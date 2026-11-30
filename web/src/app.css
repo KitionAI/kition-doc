@@ -1,0 +1,380 @@
+/* The Doc editor's own layout; colors and shapes come from @kition/sdk/editor's tokens. */
+
+.doc-page-workspace {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--kit-surface-muted);
+}
+
+.doc-page-viewport {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Comment threads the host keeps: markers in the page's right margin and the Comment button. */
+.doc-host-comments {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.doc-host-comment-marker,
+.doc-host-comment-add {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.doc-host-comment-marker > .kui-icon-button,
+.doc-host-comment-add > .kui-icon-button {
+  border-radius: var(--kui-radius-md);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+}
+
+.doc-host-comment-marker > .kui-icon-button {
+  color: var(--kit-primary);
+}
+
+.doc-host-comment-marker[data-active] > .kui-icon-button {
+  background: var(--kit-primary-soft);
+}
+
+.doc-page-workspace > .kui-scrollbar[aria-orientation='horizontal'] {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+/*
+ * Tessera's Gallery as Tessera draws it. kit-editor's styles.css (@kition/sdk 0.5.2-stage.41,
+ * loaded after Tessera's) still has an old ribbon gallery on the same class names (`.kui-gallery`
+ * a 60 px flex row, `.kui-gallery-item` 68–92 px wide with a border, a primary border on hover and
+ * a ring when pressed) that no SDK component draws; these rules put Tessera's values back. They go
+ * when kit-editor drops its `.kui-gallery` rules.
+ */
+.kui-gallery {
+  display: grid;
+  height: auto;
+  overflow: visible;
+  align-items: normal;
+}
+
+.kui-gallery-item {
+  flex-direction: row;
+  min-width: 0;
+  max-width: none;
+  padding: 2px;
+  border-color: transparent;
+  border-radius: var(--kui-radius-sm);
+  background: transparent;
+  white-space: normal;
+  text-align: center;
+}
+
+.kui-gallery-item:hover:not([data-selected]):not(:focus-visible) {
+  border-color: transparent;
+}
+
+.kui-gallery-item[aria-pressed='true']:not(:focus-visible) {
+  box-shadow: none;
+}
+
+/* Home › Styles (HomeTab.tsx): Tessera's Gallery, each cell a framed box with its style's name (room: STYLE_CELL_ROOM). */
+.doc-styles .kui-gallery-item {
+  justify-content: flex-start;
+  padding: 4px 5px;
+  font-size: var(--kui-font-size-sm);
+}
+
+.doc-styles.kui-gallery .kui-gallery-item:not([data-selected], :focus-visible) {
+  border-color: var(--kit-border);
+}
+
+.doc-styles .kui-gallery-item:not([data-selected], :hover) {
+  background: var(--kit-surface);
+}
+
+.doc-style-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.doc-styles .kui-gallery-item[data-style^='Heading'] {
+  color: var(--kit-primary);
+  font-weight: 600;
+}
+
+.doc-styles .kui-gallery-item[data-style='Title'] {
+  font-size: var(--kui-font-size-xl);
+}
+
+/* Insert › Symbol (InsertTab.tsx): Tessera's Gallery of glyphs in the menu. */
+.doc-symbols {
+  padding: 4px;
+}
+
+/* The Comments pane (Comments.tsx): Tessera's Panel; kit-editor's CommentsPanel in its body scrolls the threads itself. */
+.doc-comments-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The status bar's zoom (ZoomControl.tsx): the percentage, Tessera's ghost Button, opens the zoom choices. */
+.doc-zoom-value {
+  justify-content: flex-end;
+  min-width: 40px;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-zoom-value[aria-expanded='true'] {
+  background: var(--kui-hover);
+}
+
+.doc-zoom-custom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+/* The editor's dialogs (dialogs/): rows of a label and its field, two to a line. */
+.doc-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.doc-dialog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.doc-dialog-row > span:first-child {
+  flex: none;
+  min-width: 88px;
+  color: var(--kit-text-muted);
+}
+
+.doc-dialog-row > .kui-input,
+.doc-dialog-row > .kui-select,
+.doc-dialog-measure {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The Font dialog's name and size boxes (FontDialog.tsx NameField): Tessera's ComboInput filling
+   the row; a size that is not one is marked as TextInput's invalid is (ComboInput has no invalid). */
+.doc-dialog-combo {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-dialog-combo > .kui-combo-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-dialog-combo[data-invalid] > .kui-combo-input {
+  border-color: var(--kit-danger);
+}
+
+.doc-dialog-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+.doc-dialog-heading {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.doc-dialog-measure {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.doc-dialog-measure > .kui-input:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-dialog-measure > .kui-select {
+  flex: none;
+}
+
+.doc-dialog-suffix {
+  flex: none;
+  color: var(--kit-text-muted);
+}
+
+.doc-dialog-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.doc-dialog-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  overflow: hidden;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kui-radius-md);
+  background: var(--kit-surface);
+  white-space: nowrap;
+}
+
+.doc-dialog-table th {
+  padding: 2px 24px 2px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.doc-dialog-table td {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.doc-dialog-actions {
+  justify-content: flex-end;
+}
+
+/* The find bar and the Read Mode bar under the ribbon (FindBar.tsx, ReadModeBar.tsx): Tessera's Panel, one row. */
+.doc-bar {
+  border-bottom: 1px solid var(--kit-border);
+  background: var(--kit-surface);
+}
+
+.doc-bar-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  overflow: visible;
+}
+
+.doc-find-count {
+  min-width: 48px;
+  color: var(--kit-text-muted);
+}
+
+/* Layout Options beside the selected picture: a small button over the pages. */
+.doc-layout-options {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.doc-layout-options-button {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.doc-layout-options-button > .kui-icon-button {
+  border-radius: var(--kui-radius-md);
+  background: var(--kit-surface);
+  color: var(--kit-primary);
+  box-shadow: var(--kit-shadow-card);
+}
+
+/* The Font and Font Size boxes: Tessera's ComboInput, and the face that draws the font. */
+.doc-combo {
+  display: inline-flex;
+  align-items: center;
+}
+
+.doc-font-shown {
+  max-width: 64px;
+  margin-left: 4px;
+  overflow: hidden;
+  color: var(--kit-text-muted);
+  font-size: var(--kui-font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A row of the lists: the name, and on the right what draws it (a font) or its points (a Chinese size). */
+.doc-font-combo .kui-combo-input-option > span,
+.doc-size-combo .kui-combo-input-option > span {
+  flex: 1;
+}
+
+.doc-font-row {
+  display: flex;
+  gap: 6px;
+}
+
+.doc-font-note {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--kit-text-muted);
+  font-size: var(--kui-font-size-xs);
+}
+
+/* The paste options button: at the foot of what was just pasted, to its right. */
+.doc-paste-options {
+  position: absolute;
+  pointer-events: auto;
+}
+
+/* Tessera's secondary Button at 2xs, 36 pixels wide. */
+.doc-paste-options-button {
+  gap: 1px;
+  width: 36px;
+  padding: 0;
+  box-shadow: var(--kit-shadow-card);
+}
+
+/* The floating toolbar over selected text: two rows over the pages. */
+.doc-mini {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kui-radius-md);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+  pointer-events: auto;
+  user-select: none;
+}
+
+.doc-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* A bar's menu: Tessera's ghost Button at 2xs holding the icon and its arrow. */
+.doc-mini-menu {
+  gap: 1px;
+  padding: 0 4px;
+}
+
+/* The Font dialog's colour: Tessera's SwatchButton (its MenuButton draws no box around it), opening its ColorMenu over the dialog. */
+.doc-dialog-color {
+  flex: 1;
+  min-width: 0;
+}

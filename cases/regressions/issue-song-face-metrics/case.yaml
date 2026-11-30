@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-song-face-metrics
+feature: doc.layout.east-asian-line-height
+intent: >-
+  宋体, 黑体, 楷体 and the other Chinese family names drawn with the same metrics stand 0.969 em above the
+  baseline and 0.329 em below, and a Latin font's line gap goes above its text, so a 12 pt Song line
+  with Helvetica Neue text takes two 15.6 pt grid rows.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/support/fonts/src/word.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-fonts
+      filter: line_heights_are_fixed_for_families_drawn_in_their_own_faces
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-11-17"

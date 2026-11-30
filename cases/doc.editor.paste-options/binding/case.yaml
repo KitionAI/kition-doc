@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.paste-options/binding
+feature: doc.editor.paste-options
+intent: "The engine reports the person's last paste (the caret after it, how it was pasted, its ends) while nothing happened after it, pastes it again another way in its place as one undo step whose undo gives the first paste back, forgets it at a moved caret or a typed key, and gives an agent's paste none."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: the_paste_options_button_stands_on_the_persons_last_paste
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-11-28"

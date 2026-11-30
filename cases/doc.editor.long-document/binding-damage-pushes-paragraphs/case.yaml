@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.long-document/binding-damage-pushes-paragraphs
+feature: doc.editor.long-document
+intent: "Text that wraps onto new lines damages the paragraphs it pushes down the page, and the patch at 100 % and 133 % is the canvas drawn afresh."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/damage.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: a_line_that_wraps_anew_damages_the_paragraphs_after_it_on_the_page
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

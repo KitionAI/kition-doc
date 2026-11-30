@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-chinese-fonts-and-sizes
+feature: doc.editor.font-and-size-boxes
+intent: >-
+  The Font box takes a typed 宋体 (the Chinese text's font too) and names the face that draws it here;
+  its list has 黑体, 楷体, 仿宋, 微软雅黑 and 等线; the Font Size box's list has 小四 (12 pt, shown as 小四 in
+  Chinese), a typed 13 is 13 pt and 五号 10.5 (it was a fixed list of 12 Western fonts and 17 sizes).
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/chinese.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/chinese.mjs, chromium, font-box, size-box]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 180
+since: "2026-11-28"

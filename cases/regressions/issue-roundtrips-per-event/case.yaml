@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-roundtrips-per-event
+feature: doc.editor.long-document
+intent: >-
+  In an 88-page document a click, a typed character and an arrow key each send the engine at most 7,
+  6 and 5 messages (before, 11, 10 and 9: the ribbon's, the comments pane's and presence's reads
+  each asked their own command after every event, each reading inspect() again) and repaint the
+  canvas at most 4, 4 and 3 times; counted, not timed.
+layer: gate
+dimension: performance
+source:
+  kind: probe
+  from: web/tests/hand/roundtrips.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/roundtrips.mjs, chromium, roundtrips-per-event]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 300
+since: "2026-11-28"

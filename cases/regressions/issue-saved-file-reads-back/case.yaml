@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-saved-file-reads-back
+feature: doc.agent.guard
+intent: >-
+  After every representative write the saved file reads back as the kit served it, but for pinned causes.
+layer: gate
+tags: [headless, guard]
+source:
+  kind: synthetic
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "saved::" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 600
+since: "2026-11-17"

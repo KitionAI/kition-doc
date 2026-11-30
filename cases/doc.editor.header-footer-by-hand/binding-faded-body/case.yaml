@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.header-footer-by-hand/binding-faded-body
+feature: doc.editor.header-footer-by-hand
+intent: "While a header is edited the body is drawn faded and the header as printed, the canvas repaints (the revision moves without an edit), and each page has a dashed edge and a label for the header and the footer; Close Header and Footer puts it back."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/stories.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: the_header_being_edited_fades_the_body_and_shows_its_edges
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

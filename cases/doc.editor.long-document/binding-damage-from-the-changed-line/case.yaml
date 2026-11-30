@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.long-document/binding-damage-from-the-changed-line
+feature: doc.editor.long-document
+intent: "Typing in a paragraph's last line leaves its lines before alone: the damaged area starts below its second line."
+layer: gate
+dimension: performance
+source:
+  kind: synthetic
+  from: bindings/wasm/src/damage.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: typing_in_a_paragraphs_last_line_leaves_its_lines_before_alone
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

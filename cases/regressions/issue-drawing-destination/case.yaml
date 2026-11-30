@@ -1,0 +1,15 @@
+format: 1
+id: regressions/issue-drawing-destination
+feature: doc.agent.guard
+intent: >-
+  Positioned drawing insertion holds the text at its destination anchor.
+  A document-title edit still applies with either writer.
+layer: gate
+source: { kind: probe, from: a review of the write guard, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::a_drawing_insert_rests" }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 600
+since: "2026-11-17"

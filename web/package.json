@@ -1,0 +1,47 @@
+{
+  "name": "kition-doc-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Doc kit's own editor (Kit Harness Protocol (KHP) 1.0), embedded by hosts over the Kit UI protocol.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "engine": "sh scripts/build-engine.sh",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test:unit": "node --test src/presenceMarks.test.mjs src/exportFile.test.mjs src/hostAnchors.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:flow": "node tests/flow.mjs chromium && node tests/flow.mjs webkit",
+    "test:drawing": "node tests/drawing.mjs chromium && node tests/drawing.mjs webkit",
+    "test:chart": "node tests/chart.mjs chromium && node tests/chart.mjs webkit",
+    "test:ink": "node tests/ink.mjs chromium && node tests/ink.mjs webkit",
+    "test:modes": "node tests/modes.mjs chromium && node tests/modes.mjs webkit",
+    "test:focus-escape": "node tests/focus-escape.mjs chromium && node tests/focus-escape.mjs webkit",
+    "test:export": "node tests/export.mjs chromium && node tests/export.mjs webkit",
+    "test:host-comments": "node tests/host-comments.mjs chromium && node tests/host-comments.mjs webkit",
+    "test:replica-merge": "node tests/replica-merge.mjs chromium && node tests/replica-merge.mjs webkit",
+    "test:drafts": "node tests/drafts.mjs chromium && node tests/drafts.mjs webkit",
+    "test:hand-keys": "node tests/hand/focus.mjs chromium && node tests/hand/zoom.mjs chromium && node tests/hand/clipboard.mjs chromium && node tests/hand/keys.mjs chromium && node tests/hand/mac-keys.mjs chromium && node tests/hand/follow.mjs chromium && node tests/hand/ime.mjs chromium && node tests/hand/focus.mjs webkit && node tests/hand/zoom.mjs webkit && node tests/hand/clipboard.mjs webkit && node tests/hand/keys.mjs webkit && node tests/hand/mac-keys.mjs webkit && node tests/hand/follow.mjs webkit && node tests/hand/ime.mjs webkit",
+    "test:hand-pointer": "node tests/hand/clicks.mjs chromium && node tests/hand/edge-scroll.mjs chromium && node tests/hand/drag-text.mjs chromium && node tests/hand/cursors.mjs chromium && node tests/hand/context-menu.mjs chromium && node tests/hand/picture.mjs chromium && node tests/hand/chinese.mjs chromium && node tests/hand/stories.mjs chromium && node tests/hand/floating.mjs chromium && node tests/hand/clicks.mjs webkit && node tests/hand/edge-scroll.mjs webkit && node tests/hand/drag-text.mjs webkit && node tests/hand/cursors.mjs webkit && node tests/hand/context-menu.mjs webkit && node tests/hand/picture.mjs webkit && node tests/hand/chinese.mjs webkit && node tests/hand/stories.mjs webkit && node tests/hand/floating.mjs webkit",
+    "test:hand-table": "node tests/hand/table-select.mjs chromium && node tests/hand/table-resize.mjs chromium && node tests/hand/table-select.mjs webkit && node tests/hand/table-resize.mjs webkit",
+    "test:hand-ui": "node tests/hand/menus.mjs chromium && node tests/hand/dialogs.mjs chromium && node tests/hand/census.mjs chromium && node tests/hand/menus.mjs webkit && node tests/hand/dialogs.mjs webkit && node tests/hand/census.mjs webkit",
+    "test:hand-accept": "node tests/hand/first-ten-minutes.mjs chromium && node tests/hand/timed-task.mjs chromium && node tests/hand/roundtrips.mjs chromium && node tests/hand/first-ten-minutes.mjs webkit && node tests/hand/timed-task.mjs webkit && node tests/hand/roundtrips.mjs webkit",
+    "test:view": "node tests/scroll.mjs chromium && node tests/scrollbar.mjs chromium && node tests/page-view.mjs chromium && node tests/page-gap.mjs chromium && node tests/backdrop.mjs chromium && node tests/scroll.mjs webkit && node tests/scrollbar.mjs webkit && node tests/page-view.mjs webkit && node tests/page-gap.mjs webkit && node tests/backdrop.mjs webkit",
+    "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
+  },
+  "dependencies": {
+    "@kition/sdk": "npm:@kitionstage/sdk@0.5.2-stage.41",
+    "@kition/tessera": "npm:@kitionstage/tessera@0.1.1-stage.18",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "typescript": "6.0.3",
+    "vite": "^8.3.5",
+    "playwright": "1.59.1"
+  }
+}

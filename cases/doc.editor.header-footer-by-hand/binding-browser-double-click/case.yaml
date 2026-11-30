@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.header-footer-by-hand/binding-browser-double-click
+feature: doc.editor.header-footer-by-hand
+intent: "A host that sends only the browser's double click goes into the header and back the same way."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/stories.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: the_browsers_double_click_alone_goes_into_the_header
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

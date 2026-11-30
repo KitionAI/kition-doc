@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-typing-burst-long-document
+feature: doc.editor.long-document
+intent: >-
+  100 characters typed without a pause in an 88-page document are all in the document within twice
+  the time the same keys take in a 5-page one (before, 5.5 s against 1.3 s: each key waited for the
+  one before it to be laid out, and the keep-with-next lookahead shaped the paragraph after every
+  heading again at each layout); a ratio, never milliseconds.
+layer: gate
+dimension: performance
+source:
+  kind: probe
+  from: web/tests/hand/roundtrips.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/roundtrips.mjs, chromium, typing-burst-long-document]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 300
+since: "2026-11-28"

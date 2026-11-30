@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.header-footer-by-hand/binding-text-box
+feature: doc.editor.header-footer-by-hand
+intent: "A click on a text box's text goes into the text box, a click outside back to the body."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/stories.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: a_click_goes_into_a_text_box_and_out
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

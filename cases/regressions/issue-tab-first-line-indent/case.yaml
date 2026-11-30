@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-tab-first-line-indent
+feature: doc.editor.chinese-words
+intent: >-
+  Tab at the start of a paragraph of 12 pt text gives it a 24 pt first-line indent and no tab
+  character; Backspace takes it away; inside the text Tab is a tab character (it inserted a tab).
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/chinese.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/chinese.mjs, chromium, tab-first-line-indent]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 180
+since: "2026-11-28"

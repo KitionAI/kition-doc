@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.long-document/binding-type-keys
+feature: doc.editor.long-document
+intent: "The binding's typeKeys puts each character in as the text tool's text would one by one: the same text after AutoCorrect and AutoFormat, the same caret and the same undo steps; control characters are no text."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/lib.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: keys_typed_while_the_engine_answers_go_in_as_typed_one_by_one
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

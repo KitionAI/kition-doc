@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.header-footer-by-hand/binding-header-in-and-out
+feature: doc.editor.header-footer-by-hand
+intent: "The binding's pointer: one click above the text is the body's, a double click opens a header (made) with the caret there, Escape and one click on the body stay, one click on the footer area goes to the footer, a double click on the body comes back with the caret there, and a header with text is entered again."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/stories.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: a_double_click_goes_into_the_header_and_back_to_the_body
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

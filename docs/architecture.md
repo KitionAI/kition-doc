@@ -1,0 +1,117 @@
+# Kition Doc architecture
+
+How Kition Doc is built. Building, testing and the repository's layout are in
+[development.md](development.md).
+
+## Layers
+
+Fourteen library crates, the headless kit executable (`kition-doc`) and `xtask`. Layering is enforced by `cargo xtask layers`: a crate may
+only depend on crates in lower layers.
+
+| Layer | Crate | Job |
+|---|---|---|
+| L0 | `geom` | Units (points, twips, EMU, inches, cm), rectangles, measurement parsing |
+| L1 | `doc` | Document model: stories, paragraphs, runs, tables, sections, styles, numbering, fields, notes, comments, revisions, equations (OMML-shaped math tree, linear/LaTeX input); edit primitives; bidi |
+| L1 | `fonts` | Font database (bundled OFL + system fonts), metrics, outlines, shaping with HarfRust, Word font substitution (`word.rs`: Carlito ↔ Calibri, Caladea ↔ Cambria, Liberation ↔ Arial/Times/Courier), OpenType MATH |
+| L1 | `metafile` | Windows Metafiles (WMF) and Enhanced Metafiles (EMF) read into a neutral vector model of paths and bitmaps |
+| L1 | `proof` | Spelling (public-domain English word list), suggestions, rule-based grammar, hyphenation patterns |
+| L2 | `layout` | Shaping runs, line breaking, tabs, lists, tables (row splitting, floating tables), pagination, headers/footers, notes, floating objects and wrap, math layout, fields, hit testing; produces a display list |
+| L2 | `docx` | OOXML WordprocessingML reader and writer (Transitional and Strict namespaces, `.docx/.docm/.dotx/.dotm`), OMML, custom properties, VBA parts preserved |
+| L2 | `docbin` | Word 97-2003 `.doc` reader ([MS-DOC]: FIB, piece table, FKPs, SPRMs, stylesheet, lists, tables, notes, pictures) over a CFB container |
+| L2 | `formats` | TXT, Markdown, HTML, RTF, ODT and LaTeX import/export through a shared intermediate model |
+| L3 | `render` | vello_cpu rasteriser: pages and thumbnails from the display list; PNG/JPEG |
+| L3 | `pdf` | krilla PDF export: font subsets, selectable text, links, outline, tagging |
+| L3 | `kdm-model` | Kition's `kit.doc` KDM bridge (Apache-2.0): the `Document` as a replica (`model/schema.json`), a whole write, a diff write of what a command changed, the read back, and the repair after a merge |
+| L4 | `engine` | `Session` (document, selection, undo, layout cache, view state), **command registry** (`CommandSpec`s in `cmd/*.rs`), Word feature catalog (`catalog.rs`), samples, file I/O dispatch (`io.rs`), Read Aloud sentence model |
+| L5 | `kition-doc-kit` | Kition's in-page editor engine (Apache-2.0): the document as a `KitDocument`, typing as `KitTools`, compiled to WebAssembly |
+| app | `kition-doc` | Headless kit executable for Kition's agent, over the Kit Protocol |
+
+## Data flow
+
+1. **Open:** `engine::io` picks a reader by extension (`docx`, `docbin`, `formats`, JSON) and
+   produces a `doc::Document`.
+2. **Edit:** every user-visible action is a command id run through `Session::run`. `Session::run`
+   snapshots for undo (blocks are `Arc`-shared, so snapshots are cheap) and catches an escaped
+   panic, restoring the document (never-crash standard).
+3. **Layout:** `layout` turns the document into pages of positioned glyphs, boxes and images
+   (display list), incrementally: an edit relayouts only what changed.
+4. **Draw:** `kition-doc-kit` paints pages through `render` (CPU raster, pixel-aligned) for
+   Kition's in-page editor; PDF export walks the same display list through `pdf`. Two caches,
+   both in `bindings/wasm`: at 1 : 1 (a 100 % zoom on a 1x screen) whole pages are kept per
+   revision (`lib.rs`, up to 24 pages); at any other zoom (the editor opens at 133 %, and
+   every zoom on a 2x screen is not 1 : 1) pages are drawn and kept in bands 128 screen pixels
+   high on the canvas's pixel grid until the document or the zoom changes (`bands.rs`), so a
+   scroll draws only the bands it uncovers and typing only those its changed lines reach
+   (`damage.rs`).
+5. **Save:** `engine::io` picks a writer by extension.
+
+## Where the hand's gestures live
+
+What a person does with the mouse and the keys is handled in the engine's crate for the editor,
+`bindings/wasm` (`kition-doc-kit`), not in `web/` and not in `engine`: its `KitTools`
+implementation (`lib.rs`) takes the editor's pointer, key and text events and turns them into
+commands. Clicks, multi-clicks, the selection bar, drags with edge scrolling and dragging text
+(`text_tool.rs`), table cells, borders and handles (`table_tool.rs`), pictures and drawing
+objects (`objects.rs`), headers, footers, text boxes and links (`stories.rs`), the input method's
+composition (`composing.rs`), Chinese words (`words.rs`), the right-click menu's rows
+(`context_menu.rs`) and the paste options (`pasted.rs`) are there, each ending in a command
+(`caret.set`, `select.range`, `text.move`, `table.columnWidth`, ...) so a person and an agent go the
+same way, with the caret, the selection and the previews coming back as overlays. Where a
+person's key does something other than the command an agent runs (Tab at a paragraph's start,
+Backspace after a table or a picture, Cmd+A in a table, Read Mode), the difference is in the
+key path of `lib.rs` and the command keeps its declared behaviour. `web/` only forwards the
+events, draws the overlays and holds what is the browser's: the system clipboard, the
+right-click menu and dialogs, the input method's hidden field, following the caret with the
+view, the find bar. How the hand should behave is [parity/hand-parity.md](parity/hand-parity.md).
+`web/` is styled only with the host's theme tokens and kit-editor components, takes typed text
+through kit-editor's `TextSink`, and reads and writes files only through the host.
+
+## Typing: the commands, and a person's keys where they differ
+
+Typing, Enter, Backspace, Tab, lists, AutoCorrect and AutoFormat follow the behaviour in
+[parity/typing-parity.md](parity/typing-parity.md), pinned by
+`crates/engine/engine/src/tests_typing.rs` (keys go through the same commands as the keyboard). A
+person's keys differ from the commands in three places (Tab at a paragraph's start indents its
+first line, Backspace at the start of the paragraph after a table does nothing, Backspace after an
+inline picture selects it first): that is the key path of `bindings/wasm/src/lib.rs`, the commands
+an agent runs keep their declared behaviour, and [parity/hand-parity.md](parity/hand-parity.md)
+lists every such place. Behaviour, documentation and tests change together, and a typing fix
+lands with a test in `tests_typing.rs`.
+
+## Shared with the other Office kits
+
+Doc, Sheet and Slide share their drawing objects (shapes and text boxes) through kition-sdk's
+`kition-office-core` crate, which each of them depends on from kition-sdk's git repository, pinned
+by revision in `Cargo.toml`: the preset shape outlines, the `KitDrawing 1.0` commands
+(`drawing.*`) and the gestures, with kit-editor's drawing controls in the ribbon. A kit depends on
+them and never copies them. Whatever else all three kits hold (equations, smart graphics, charts,
+ink, and later the PDF and picture export) belongs in `kition-office-core` too: it moves there
+rather than staying a copy in one kit.
+
+## Never crash
+
+People trust Kition Doc with their writing, and a crash loses their work, so a crash is fixed
+before anything is built on top of it, and no feature ships through a panic path.
+
+- No `unwrap()`, `expect()`, `panic!`, `unreachable!`, `todo!` or `unimplemented!` outside tests,
+  and no `unsafe` (`unsafe_code = "forbid"`). Each production crate root carries
+  `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]`,
+  and a new crate starts with it; tests may unwrap (`.clippy.toml`).
+- Errors are `Result<T, E>` through the crate's error type and `?`. An unfinished feature returns
+  an error or is disabled; it never panics.
+- Numbers that come from input (files, commands, an agent's parameters) are hostile: `get()`
+  instead of `[i]`, strings sliced only at char boundaries, checked or saturating arithmetic,
+  clamped sizes, capped allocations, bounded recursion.
+- `Session::run` turns an escaped panic into an error and restores the document. It is a safety
+  net, not a licence.
+- Every crash fix lands with a regression test. `hostile_params_never_panic`
+  (`crates/engine/engine/src/tests.rs`) runs every command with junk parameters.
+
+## Testing and gates
+
+- `#[test]` functions and property-test blocks: model, layout, DOCX round-trip and hostile input,
+  `.doc`, formats, typing parity (`engine/src/tests_typing.rs`), bidi; `hostile_params_never_panic`
+  runs every command with junk params.
+- `cargo xtask ci`: fmt, clippy `-D warnings`, tests, asset attribution, layering, wasm build.
+- `cargo xtask parity` regenerates [`parity-checklist.md`](parity/parity-checklist.md); a test keeps the
+  catalog percentage above a floor that only rises.

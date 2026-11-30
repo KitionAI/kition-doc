@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-unused-style-inputs
+feature: doc.agent.guard
+intent: >-
+  Direct paragraph operations merge unrelated style-definition edits while their assigned data changes refuse.
+layer: gate
+tags: [agents, premises]
+source:
+  kind: probe
+  from: a code audit (unused-style-inputs)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc
+      test: concurrent_writes
+      filter: independent::direct_paragraph_operations_do_not_resolve_styles
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-11-17"

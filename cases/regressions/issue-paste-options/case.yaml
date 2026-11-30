@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-paste-options
+feature: doc.editor.paste-options
+intent: >-
+  After Cmd+V a paste options button sits at the foot of the pasted text; its Keep Text Only pastes
+  the same word again without its bold, the keyboard back in the text, and two undos give the bold
+  paste back and then take it out (before, a paste left no button).
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/floating.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/floating.mjs, chromium, paste-options]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 120
+since: "2026-11-28"

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-paragraph-inputs
+feature: doc.agent.guard
+intent: >-
+  Paragraph properties merge unrelated character changes; direct properties also
+  merge style definition changes. Assigned paragraph properties still refuse.
+layer: gate
+tags: [agents, premises]
+source:
+  kind: probe
+  from: a code audit (paragraph inputs)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc
+      test: concurrent_writes
+      filter: independent::paragraph_property_commands_hold_paragraph_inputs
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-11-17"

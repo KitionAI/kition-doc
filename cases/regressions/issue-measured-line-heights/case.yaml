@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-measured-line-heights
+feature: doc.layout.font-substitution
+intent: >-
+  The families 仿宋 and 微软雅黑, which no installed face matches, take single-line heights of about 1.45
+  and 1.58 em, whatever face stands in for them.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/support/fonts/src/word.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-fonts
+      filter: line_heights_are_fixed_for_families_drawn_in_their_own_faces
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-11-17"

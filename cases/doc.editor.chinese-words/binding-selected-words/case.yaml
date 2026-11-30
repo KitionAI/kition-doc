@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.chinese-words/binding-selected-words
+feature: doc.editor.chinese-words
+intent: "inspect().selectedWords counts the selection as file.wordCount does (我们用Kition: 4), and the document's words agree with Word Count (7)."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: the_status_bar_counts_the_selected_words_as_word_count_does
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

@@ -1,0 +1,22 @@
+format: 1
+id: doc.editor.long-document/typing-repaints-its-lines
+feature: doc.editor.long-document
+intent: "A character typed near the end of a paragraph in an 88-page document repaints its line and as much again above and below it, at most three and a half lines of the page's width, not the paragraph nor the view (the engine's damaged area, take_damage)."
+layer: gate
+dimension: performance
+source:
+  kind: probe
+  from: web/tests/hand/roundtrips.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/roundtrips.mjs, chromium, typing-repaints-its-lines]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 300
+since: "2026-11-28"

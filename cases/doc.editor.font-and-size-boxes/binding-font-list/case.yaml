@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.font-and-size-boxes/binding-font-list
+feature: doc.editor.font-and-size-boxes
+intent: "font.list lists 宋体 among the Chinese fonts with the face that draws it, the document's fonts and the faces on hand, each once; format.fontName 宋体 sets the Chinese text's font too, Arial only the Latin font; format.state says the text is Chinese and what draws its font."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: the_font_box_lists_fonts_and_says_what_draws_them
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

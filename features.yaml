@@ -1,0 +1,1054 @@
+format: 1
+kit: doc
+updated: "2026-11-28"
+gate_budget_s: 600
+protected: []
+features:
+  - id: doc.drawing.smart-graphic
+    title: Smart graphics are drawn from their stored drawing with the shared preset outlines and placeholder prompts
+    dimension: [fidelity]
+    priority: P1
+    status: partial
+    paths: [crates/formats/docx/src/read/diagram.rs, crates/formats/docx/src/read/drawing_color.rs, crates/engine/doc/src/outline.rs, crates/engine/layout/src/display.rs]
+    gap: The diagram layout is not run (the stored drawing is the picture), text turned other than level is drawn level, gradients show their first stop, and the reader lives in Kition Doc rather than the drawing crate the kits share.
+    cases: [regressions/issue-smart-graphic-drawing, regressions/issue-smart-graphic-prompt-outline]
+    since: "2026-11-17"
+  - id: doc.drawing.vml-art-text
+    title: VML art text (text watermarks) is drawn as its string stretched to its shape and written back as VML
+    dimension: [fidelity, function]
+    priority: P1
+    status: partial
+    paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/fixtures.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/lib.rs]
+    gap: Only plain stretched text paths are drawn (no VML text path shapes other than the plain one), the fill's opacity is shown over a white page, and picture watermarks' washout is not applied.
+    cases: [regressions/issue-vml-art-text, regressions/issue-art-text-turn]
+    since: "2026-11-17"
+  - id: doc.layout.section-pages
+    title: Section and page breaks start their pages - no blank page for an empty section mark, no empty line after a paragraph-ending page break, and blank even or odd filler pages without headers or footers
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/lib.rs, crates/engine/engine/tests/section_start_spacing.rs]
+    gap: Whether inserted blank pages show headers is not reference-checked.
+    cases: [regressions/issue-section-mark-overflow, regressions/issue-section-mark-spacing, regressions/issue-blank-page-header, regressions/issue-page-number-start-zero, regressions/issue-page-break-mark, regressions/issue-page-break-overflow, regressions/issue-page-break-next-paragraph, regressions/issue-tall-footer, regressions/issue-page-break-before-section-mark]
+    since: "2026-11-17"
+  - id: doc.layout.content-control-marks
+    title: Content controls make room for their start and end marks on their lines
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/props.rs, crates/formats/docx/src/read/story.rs, crates/engine/layout/src/para.rs, crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/src/text.rs]
+    gap: Content controls are not written back, so their marks are lost on save; controls around table rows and cells are not marked; the marks' metrics are known from 10.5 to 40 pt only.
+    cases: [regressions/issue-content-control-marks, regressions/issue-content-control-marks-read]
+    since: "2026-11-17"
+  - id: doc.layout.line-break-opportunities
+    title: Lines break - not inside a word after a slash, question mark, exclamation mark or hyphen
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/kinsoku.rs]
+    gap: Other punctuation inside Latin words follows the Unicode line breaking rules; breaks at hyphens before digits and in East Asian runs are not reference-checked.
+    cases: [regressions/issue-no-break-in-word-punctuation]
+    since: "2026-11-17"
+  - id: doc.layout.drop-cap
+    title: Drop caps keep the size and distance from the text the document gives them and span lines of the text after them
+    dimension: [fidelity, conversion]
+    priority: P1
+    status: partial
+    paths: [crates/engine/layout/src/para.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/props.rs, crates/engine/doc/src/props.rs]
+    gap: A drop cap with no room beside it (the text should then start below it) still squeezes the text into a narrow column; margin drop caps hang like dropped ones.
+    cases: [regressions/issue-drop-cap-size-space]
+    since: "2026-11-17"
+  - id: doc.layout.text-outline
+    title: Text with a visible outline (w14 text effects) is drawn as outlined letters, and text with a blurred shadow, glow or reflection as ink
+    dimension: [fidelity]
+    priority: P1
+    status: partial
+    paths: [crates/formats/docx/src/read/props.rs, crates/engine/doc/src/props.rs, crates/engine/layout/src/display.rs]
+    gap: Colour modifiers in text effects (lumMod, tint, shade) and gradients beyond their first stop are not applied, and the shadow, glow, reflection and 3-D effects themselves are not drawn (their letters are only drawn as ink).
+    cases: [regressions/issue-text-outline-read, regressions/issue-text-outline-draw, regressions/issue-text-outline-warp, regressions/issue-text-blur-read, regressions/issue-text-blur-draw]
+    since: "2026-11-17"
+  - id: doc.drawing.picture-adjust
+    title: Pictures are drawn with their colour adjustments (brightness, contrast, washout, grey scale, black and white, opacity)
+    dimension: [fidelity, function]
+    priority: P1
+    status: partial
+    commands: [image.corrections, image.color, image.transparency]
+    paths: [crates/engine/doc/src/graphic.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/render/render/src/lib.rs, crates/formats/pdf/src/lib.rs]
+    gap: Other blip effects (recolour, duotone, artistic effects) and VML picture gain and black level are not applied; brightness and contrast scale the stored values, but how brightness combines with more contrast is not reference-checked.
+    cases: [regressions/issue-picture-adjust-read, regressions/issue-picture-adjust-draw, regressions/issue-picture-adjust-pixels, regressions/issue-picture-adjust-curve]
+    since: "2026-11-17"
+  - id: doc.drawing.picture-shape
+    title: Pictures cut to a preset outline (an ellipse, a rounded rectangle, an arrow...) are drawn cut to it, with their line, shadow and glow, and keep them through saves
+    dimension: [fidelity, function]
+    priority: P1
+    status: partial
+    paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/layout/src/display.rs, crates/render/render/src/lib.rs, crates/formats/pdf/src/lib.rs]
+    gap: Vector pictures (SVG, metafiles) are not cut, custom outlines (a:custGeom), dashed lines, soft edges, inner shadows, reflections and 3-D rotation are not drawn, a picture that may have see-through pixels casts no shadow or glow (they should follow its pixels), and the drawing tools cannot set an outline yet.
+    cases: [regressions/issue-picture-shape-read, regressions/issue-picture-shape-draw, regressions/issue-picture-edge-read, regressions/issue-picture-edge-draw, regressions/issue-transparent-picture-shadow]
+    since: "2026-11-17"
+  - id: doc.drawing.blurred-group
+    title: A group holding a blurred shadow, a glow or soft edges prints its text as ink, as one picture
+    dimension: [fidelity]
+    priority: P1
+    status: partial
+    paths: [crates/engine/layout/src/lib.rs, crates/engine/layout/src/display.rs]
+    gap: The group is still drawn as vectors (not flattened to one picture), only the effects Kition Doc reads (outer shadow, glow, soft edges) count, and whether a lone shape with a blurred effect is flattened too is not reference-checked.
+    cases: [regressions/issue-blurred-group-text]
+    since: "2026-11-17"
+  - id: doc.drawing.vml-shape-line
+    title: VML shapes and text boxes take their line from their v:stroke element
+    dimension: [fidelity]
+    priority: P1
+    status: partial
+    paths: [crates/formats/docx/src/read/story.rs]
+    gap: Dash styles, line joins and VML's default fill for shapes that name none are not read, and a shape with neither a stroked attribute nor a v:stroke element draws no line.
+    cases: [regressions/issue-vml-stroke]
+    since: "2026-11-17"
+  - id: doc.layout.table-cell-spacing
+    title: Spacing between table cells takes room above every row and below the last
+    dimension: [fidelity, conversion]
+    priority: P1
+    status: partial
+    paths: [crates/engine/layout/src/table.rs, crates/engine/doc/src/props.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs]
+    gap: Only the vertical room is laid out; cells aren't inset across the row, row-level spacing (w:trPr/w:tblCellSpacing) is ignored, and the cells' separate borders are drawn as shared lines.
+    cases: [regressions/issue-table-cell-spacing]
+    since: "2026-11-17"
+  - id: doc.layout.turned-sections
+    title: Sections whose text runs top to bottom or bottom to top lay their body out turned, East Asian letters upright
+    dimension: [fidelity, conversion]
+    priority: P1
+    status: partial
+    paths: [crates/engine/layout/src/lib.rs, crates/engine/doc/src/section.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/story.rs, tools/xtask/src/render_pages.rs]
+    gap: Floating objects and footnotes in turned sections aren't turned with the text, and a header taller than its margin doesn't move the turned body.
+    cases: [regressions/issue-turned-section, regressions/issue-across-vertical]
+    since: "2026-11-17"
+  - id: doc.layout.table-position
+    title: A table's first cell text lines up with the margin plus the table's indent in every compatibility mode, and autofit columns grow for long words only while the table has room
+    dimension: [fidelity]
+    priority: P1
+    status: partial
+    paths: [crates/engine/layout/src/table.rs]
+    gap: A first cell without a left margin should start its text half a border further in, which isn't done; floating tables keep the compatibility-mode rule.
+    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-table-double-border, regressions/issue-table-room]
+    since: "2026-11-17"
+  - id: doc.layout.table-row-split
+    title: A table row split across pages keeps the first line of every cell on the first page, or moves on whole
+    dimension: [fidelity]
+    priority: P1
+    status: partial
+    paths: [crates/engine/layout/src/table.rs]
+    gap: Cells are told apart by their text's left edge, and rows holding only pictures or nested tables split as before.
+    cases: [regressions/issue-table-row-split]
+    since: "2026-11-17"
+  - id: doc.layout.float-position
+    title: Floating objects mirror inside and outside placement on even pages, read alternate-content positions, wrap tightly along an object's wrap polygon, text boxes that fit their text are placed at its size, and text boxes that don't wrap keep long lines whole
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/lib.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/mirrored_alignment.rs]
+    gap: Vertical inside and outside alignment, Word 2010 percentage positions (read from their absolute fallback, not computed), and wrap polygons of turned objects (their turned bounds are used) remain incomplete; polygons keep at most 32 points.
+    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-word-beside-float]
+    since: "2026-11-17"
+  - id: doc.layout.line-numbers
+    title: Line numbers in text formatting, as selectable text, skipping section-break marks
+    dimension: [fidelity, function]
+    priority: P1
+    status: partial
+    commands: [page.lineNumbers]
+    paths: [crates/engine/layout/src/lib.rs, crates/engine/engine/tests/line_numbers.rs]
+    gap: Numbering of empty paragraphs other than section-break marks and table rows is not reference-checked.
+    cases: [regressions/issue-line-number-format]
+    since: "2026-11-17"
+  - id: doc.layout.column-balance
+    title: Columns before a continuous section break are balanced
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/lib.rs, crates/engine/engine/tests/column_balance.rs]
+    gap: Floating objects and footnotes inside balanced columns are not reference-checked.
+    cases: [regressions/issue-column-balance, regressions/issue-unequal-columns, regressions/issue-balanced-section-mark, regressions/issue-balance-last-page]
+    since: "2026-11-17"
+  - id: doc.lists.chinese-numbering
+    title: Chinese counting, legal and enclosed-circle list numbering
+    dimension: [fidelity, conversion]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/section.rs, crates/engine/engine/tests/chinese_numbering.rs]
+    gap: The reference pages only show values up to three; forms above ten follow standard Chinese numerals, unconfirmed against a reference. Other ECMA-376 number formats still read as decimal and save as decimal.
+    cases: [regressions/issue-chinese-numbering]
+    since: "2026-11-17"
+  - id: doc.layout.font-substitution
+    title: Missing Latin families fall back to PingFang SC (Calibri and Aptos to Helvetica Neue after Carlito), missing Song, Ming, Hei, Kai and FangSong (宋体, 新細明體, 黑体, 楷体, 仿宋) families to an installed face of their style, and equation text falls back for letters its font lacks
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/support/fonts/src/word.rs, crates/engine/layout/src/math.rs]
+    gap: Families the reference pages may lack but this machine has (Arial) and run font hints on ASCII punctuation are not yet compared; the line heights of the legacy macOS faces Helvetica, Courier and Monaco are not matched.
+    cases: [regressions/issue-missing-latin-font, regressions/issue-math-text-fallback, regressions/issue-song-font-substitute, regressions/issue-chinese-family-substitutes, regressions/issue-ming-font-substitute, regressions/issue-measured-line-heights, regressions/issue-fangsong-line-height, regressions/issue-chinese-font-names, regressions/issue-gb2312-english-names, regressions/issue-japanese-font-names, regressions/issue-symbol-fallback-song]
+    since: "2026-11-17"
+  - id: doc.layout.east-asian-line-height
+    title: Fonts for East Asian text use the East Asian single line height
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/support/fonts/src/word.rs, crates/support/fonts/src/tests_line_metrics.rs]
+    gap: Applies to the font that draws each run; the rule for East Asian characters drawn by a fallback font inside a Latin run, and remaining 8pt and large-multiple grid outliers in the reference corpus, are not yet confirmed.
+    cases: [regressions/issue-east-asian-line-height, regressions/issue-song-face-metrics, regressions/issue-character-border-height]
+    since: "2026-11-17"
+  - id: doc.layout.eq-field
+    title: Uncached EQ fields are drawn from their codes in each code run's formatting
+    dimension: [fidelity, conversion]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/para.rs, crates/engine/layout/src/eq_field.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/eq_fields.rs, crates/kdm/kdm-model/tests/eq_fields.rs]
+    gap: Fractions, brackets, boxes, displacement, arrays, radicals and integrals are not yet compared with a reference; justified overstrike, Phonetic Guide alignments other than centred, line breaks between adjacent EQ fields, stacked superscripts and EQ fields nested in other fields remain incomplete.
+    cases: [regressions/issue-eq-field-code]
+    since: "2026-11-17"
+  - id: doc.layout.two-lines
+    title: Combined text uses two editable sub-rows in one logical line
+    dimension: [fidelity, conversion, function]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/props.rs, crates/engine/doc/src/resolve.rs, crates/engine/layout/src/two_lines.rs, crates/engine/layout/src/inline_groups.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/hit.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs, crates/engine/engine/tests/two_lines.rs, crates/kdm/kdm-model/src/text.rs, crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/tests/two_lines.rs]
+    gap: Enclosing brackets, rotated or bidirectional groups, explicit controls/objects, simultaneous manual widths, inherited anonymous and replica boundaries, and exact agreement with the reference pages remain incomplete.
+    cases: [regressions/issue-two-lines-in-one]
+    since: "2026-11-17"
+  - id: doc.layout.manual-run-width
+    title: Manual run widths preserve contiguous formatting groups
+    dimension: [fidelity, conversion]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/props.rs, crates/engine/doc/src/resolve.rs, crates/engine/layout/src/fit_text.rs, crates/engine/layout/src/para.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/fit_text.rs, crates/kdm/kdm-model/src/text.rs, crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/tests/fit_text.rs]
+    gap: Groups containing explicit controls or objects, inherited anonymous run boundaries, anonymous replica boundaries and exact agreement with the reference pages remain incomplete.
+    cases: [regressions/issue-manual-run-width]
+    since: "2026-11-17"
+  - id: doc.render.character-scale
+    title: Character width scales glyph outlines in raster and selectable PDF output
+    dimension: [fidelity, conversion, function]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/display.rs, crates/render/render/src/lib.rs, crates/render/render/src/tests_character_scale.rs, crates/formats/pdf/src/lib.rs, crates/formats/pdf/src/tests_character_scale.rs]
+    gap: Manual fitText widths, combined East Asian runs and exact raster agreement with the reference pages remain incomplete.
+    cases: [regressions/issue-character-horizontal-scale]
+    since: "2026-11-17"
+  - id: doc.layout.theme-fonts
+    title: Theme-only font references select language-specific and regional theme faces
+    dimension: [fidelity, conversion]
+    priority: P0
+    status: partial
+    paths: [crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/theme_fonts.rs, crates/engine/engine/tests/theme_font_languages.rs]
+    gap: Unlisted locale mappings, explicit cached-name priority and re-resolving script references after theme edits remain incomplete.
+    cases: [regressions/issue-theme-font-languages]
+    since: "2026-11-17"
+  - id: doc.layout.field-tabs
+    title: Field results honor paragraph tab stops, font runs and searchable leaders, hyperlink results keep their own formatting, and leaders fill the space
+    dimension: [fidelity, function, conversion]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/tests_field_tabs.rs, crates/formats/docx/src/read/story.rs]
+    gap: Hyperlink results are not clickable, general field-result word wrapping and mixed-direction field flows still require reference validation.
+    cases: [regressions/issue-field-result-tabs, regressions/issue-hyperlink-field-text, regressions/issue-tab-leader-fill, regressions/issue-dot-leader-step]
+    since: "2026-11-17"
+  - id: doc.layout.formula-fields
+    title: Formula fields compute again from the fields nested in their code, so a page number inside a formula shows each page's number
+    dimension: [fidelity, conversion]
+    priority: P1
+    status: partial
+    paths: [crates/engine/layout/src/fields.rs, crates/engine/doc/src/para.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs]
+    gap: Only arithmetic (+ - * / ^ and parentheses) is computed; functions such as SUM(ABOVE), bookmarks, comparisons and number pictures keep the saved result. Fields nested two levels deep keep the inner level's saved result.
+    cases: [regressions/issue-formula-field-page, regressions/issue-nested-field-code]
+    since: "2026-11-17"
+  - id: doc.layout.font-charset
+    title: Font-table character sets guide missing-font substitution and round-trip safely
+    dimension: [fidelity, conversion, data-safety]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/lib.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/lib.rs, crates/engine/layout/src/display.rs, crates/support/fonts/src/word.rs, crates/formats/docx/src/font_table.rs, crates/render/render/src/lib.rs, crates/formats/pdf/src/lib.rs, crates/engine/engine/tests/font_charsets.rs]
+    gap: Embedded font tables, named character-set values, font family classifications, Panose matching and alternate names remain incomplete.
+    cases: [regressions/issue-font-charset-fallback]
+    since: "2026-11-17"
+  - id: doc.render.custom-curves
+    title: Custom Bezier curves keep their control points in raster output and DOCX saves
+    dimension: [fidelity, conversion, function]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/freeform.rs, crates/engine/doc/src/freeform/curves.rs, crates/engine/layout/src/freeform_display.rs, crates/formats/docx/src/read/freeform.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/custom_path_curves.rs]
+    gap: Formula coordinates and arc commands still require reference validation.
+    cases: [regressions/issue-custom-path-curves]
+    since: "2026-11-17"
+  - id: doc.render.custom-path-paints
+    title: Custom paths retain independent fills and strokes and compound contour winding
+    dimension: [fidelity, conversion, data-safety]
+    priority: P0
+    status: partial
+    paths: [crates/engine/doc/src/freeform.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/freeform_display.rs, crates/formats/docx/src/read/freeform.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/custom_path_paints.rs]
+    gap: Formula coordinates and arc commands still require reference validation.
+    cases: [regressions/issue-custom-path-paints]
+    since: "2026-11-17"
+  - id: doc.format.group-freeform
+    title: Custom drawing paths survive import and save inside groups, and members keep their place in a group's own space
+    dimension: [conversion, fidelity, data-safety]
+    priority: P0
+    status: partial
+    paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/src/read/freeform.rs, crates/formats/docx/tests/group_freeform.rs]
+    gap: Formula coordinates and arc commands still require reference validation.
+    cases: [regressions/issue-group-freeform, regressions/issue-flat-group-scale]
+    since: "2026-11-17"
+  - id: doc.layout.punctuation-compression
+    title: Enabled full-width punctuation compression participates in line breaking, and closing marks hang past the right margin
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/compression.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/tests_compression.rs]
+    gap: Opening brackets, quotation marks, Japanese kana compression and historical compatibility flags still need reference validation.
+    cases: [regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression]
+    since: "2026-11-17"
+  - id: doc.editor.scrollbars
+    title: Visible document scrollbars track the viewport and support pointer and keyboard navigation
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths: [web/src/DocumentCanvas.tsx, web/src/app.css, web/tests/scrollbar.mjs]
+    gap: "Checked in the development host by web/tests/scrollbar.mjs, which a script runs (test:view, with scroll.mjs, page-view.mjs, page-gap.mjs and backdrop.mjs); a real trackpad's inertia and a real wheel's notch are for a person to confirm."
+    cases: [regressions/issue-document-scrollbar]
+    since: "2026-11-17"
+  - id: doc.editor.display-modes
+    title: The editor in Menus, Single line, Classic and Focus; Escape in Focus cancels first, and Focus shows no kit bar
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [web/src/App.tsx, web/src/FindBar.tsx, web/src/doc.ts, web/src/ribbon/HomeTab.tsx, web/src/ribbon/InsertTab.tsx, web/src/ribbon/LayoutTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/ribbon/ExportGroup.tsx, bindings/wasm/src/lib.rs, web/tests/modes.mjs, web/tests/focus-escape.mjs]
+    cases: [doc.editor.display-modes/mode-smoke, regressions/issue-focus-escape]
+    since: "2026-11-17"
+  - id: doc.editor.host-theme
+    title: "The editor follows the host's light or dark theme, live: the pasteboard the engine paints around the pages is the host's canvas color, and the pages stay white"
+    dimension: [platform]
+    priority: P1
+    status: has
+    paths: [web/src/backdrop.ts, web/src/engine.ts, web/src/App.tsx, web/tests/backdrop.mjs]
+    gap: "Export, print and previews never take the host's canvas color by design. The rulers and the navigation pane are not checked in the dark scheme yet."
+    cases: [regressions/issue-dark-backdrop]
+    since: "2026-11-19"
+  - id: doc.editor.page-view
+    title: Document pages open at a readable scale with corner guides at their body margins
+    dimension: [function, fidelity, data-safety]
+    priority: P1
+    status: has
+    paths: [web/src/DocumentCanvas.tsx, web/src/pageView.ts, bindings/wasm/src/margin_guides.rs, bindings/wasm/src/lib.rs]
+    cases: [regressions/issue-page-view-scale, doc.editor.page-view/margin-guides, regressions/issue-page-toolbar-gap, regressions/issue-3]
+    since: "2026-11-17"
+  - id: doc.editor.keyboard-and-zoom
+    title: "The editor by hand: typing goes in at the caret from the first key after opening, and the keyboard comes back to the text when the find bar or a dialog closes; the menus of Single line's rows show their items and a style chosen closes the Styles panel; the caret going on to another page brings it into view at the same zoom, and an agent's edit or Select All leaves the view; the zoom goes 10 points a wheel notch about the pointer and 10 a button step within 10%-500%, with 200%, 100%, 75%, Page Width, One Page and a typed percentage under the status bar's percentage, and Fit shows the current page; Cmd+0 is the space before the paragraph, Cmd+= Subscript, Cmd+Shift+= Superscript and Cmd+- nothing; the find bar's Enter and Shift+Enter, Cmd+G, F3 and Cmd+Shift+G (opening the bar on the text searched for), Match Case and Whole Words; Ctrl+H Replace, Cmd+8 Show/Hide, Cmd+K Link, F5 and Ctrl+G Go To, Ctrl+A Select All, Cmd+Y Redo"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [paragraph.addSpaceBefore, format.subscript, format.superscript, edit.find, edit.findNext, edit.findPrevious, edit.goto, view.marks, link.insert, edit.selectAll, edit.redo]
+    paths: [web/src/focus.ts, web/src/keys.ts, web/src/zoom.ts, web/src/ZoomControl.tsx, web/src/useDocWheel.ts, web/src/App.tsx, web/src/FindBar.tsx, web/src/DocumentCanvas.tsx, web/src/ribbon/HomeTab.tsx, web/src/ribbon/InsertTab.tsx, web/src/ribbon/LayoutTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/strings.ts, web/tests/hand/harness.mjs, web/tests/hand/focus.mjs, web/tests/hand/zoom.mjs, web/tests/hand/keys.mjs, web/tests/hand/menus.mjs]
+    target: "WPS Office"
+    gap: "Checked in the development host only: whether Kition Desktop gives the editor the keyboard as a file opens is the host's part. The percentage counts CSS pixels per point, so the page opens at 133% (a CSS pixel per point is 100%); showing the opening size as 100% waits for a maintainer (the page-view tests assert 133%). The caret's line, not only its page, is kept in view by `doc.editor.caret-in-view`. Go To opens the generic parameters (a page, a bookmark, a paragraph): it has no window of its own. A real mouse notch's delta and a trackpad pinch are checked with synthetic wheel events only."
+    cases: [regressions/issue-first-key, regressions/issue-focus-after-find, regressions/issue-single-line-menus, regressions/issue-page-change-keeps-zoom, regressions/issue-cmd-0, regressions/issue-wheel-zoom-step, regressions/issue-select-all-keeps-view, regressions/issue-find-keys, regressions/issue-find-as-you-type, doc.editor.keyboard-and-zoom/status-bar-zoom, doc.editor.keyboard-and-zoom/agent-push-keeps-view, doc.editor.keyboard-and-zoom/editor-keys, doc.editor.keyboard-and-zoom/styles-panel-closes]
+    since: "2026-11-28"
+  - id: doc.editor.system-clipboard
+    title: "The system clipboard by hand: Cmd+C and Cmd+X put the selected text on it (paragraphs CR LF apart) and its HTML beside it (the engine's copy answers both), with nothing selected Cmd+C keeps it; Cmd+V pastes what another application put there, plain text a paragraph a line, HTML with its formatting and lists, a picture as a picture, and the editor's own copy with its formatting; Cmd+Alt+Shift+V pastes the text only, Ctrl+Cmd+V opens Paste Special, and Home's Cut, Copy and Paste menu do the same"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [edit.copy, edit.cut, edit.paste, edit.pasteText, edit.pasteSpecial, image.insert]
+    paths: [web/src/clipboard.ts, web/src/keys.ts, web/src/App.tsx, web/src/ribbon/HomeTab.tsx, web/tests/hand/harness.mjs, web/tests/hand/clipboard.mjs]
+    target: "WPS Office"
+    gap: "Paste Special opens the generic parameters (no window of its own yet). Checked with Chromium's clipboard in the development host; WebKit gives the tests no clipboard permission, so there only copying and pasting inside the document is checked, and a browser that refuses the clipboard API leaves Home's Paste the editor's own copy and a notice. Copying between real applications and Kition Desktop's frame (`allow=clipboard-read; clipboard-write`) are for a person to confirm."
+    cases: [regressions/issue-system-clipboard, regressions/issue-paste-from-outside, doc.editor.system-clipboard/copy-keeps-bold, doc.editor.system-clipboard/copy-picture, doc.editor.system-clipboard/copy-html]
+    since: "2026-11-28"
+  - id: doc.editor.caret-in-view
+    title: "The view follows the caret: after the person's own key, press or command (typing, the arrows, Page Down, Undo, Find, Go To) a caret whose line is out of view brings the view just far enough to show the line with a line to spare, at the same zoom and never centred; scrolling alone leaves the caret, and the next key brings the view back; an agent's or the host's edit, Select All and a drag under way leave the view; the engine reports the caret's place on the canvas (`inspect().caret`), session state only"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [caret.down, caret.pageDown, caret.pageUp, edit.undo, edit.find, text.insert]
+    paths: [web/src/followCaret.ts, web/src/App.tsx, web/src/doc.ts, bindings/wasm/src/lib.rs, web/tests/hand/harness.mjs, web/tests/hand/follow.mjs]
+    target: "WPS Office"
+    gap: "Checked in the development host with synthetic wheel events; during a drag the view is the edge scroll's (`doc.editor.edge-scroll`), and it follows the caret once the press is let go. The caret does not blink (left to the shared editor: a blinking overlay needs the canvas to redraw the caret alone)."
+    cases: [regressions/issue-view-follows-caret, regressions/issue-typing-scrolls-back, regressions/issue-undo-shows-place, doc.editor.caret-in-view/down-to-page-3, doc.editor.caret-in-view/find-scrolls-to-match]
+    since: "2026-11-28"
+  - id: doc.editor.mac-keys
+    title: "The keys of a Mac and of the others: the engine's shortcuts have a Mac column the editor chooses (`setMac`); on a Mac Cmd+Left and Cmd+Right go to the ends of the line (Shift selecting), Option+Left and Option+Right a word, Cmd+Up and Cmd+Down a paragraph; Page Down and Page Up a screen keeping the place across (Shift selecting), Cmd+Page Down and Cmd+Page Up the start of the next or previous page; Cmd+] and Cmd+Shift+> grow the text through the size list, Cmd+[ and Cmd+Shift+< shrink it; Cmd+- types nothing; Tab and Shift+Tab between table cells are no undo step; each command gives the frame one key, the editor's keys table the others"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [caret.home, caret.end, caret.wordLeft, caret.wordRight, caret.paraUp, caret.paraDown, caret.pageUp, caret.pageDown, format.increaseFontSize, format.decreaseFontSize, text.tab, text.backTab, edit.redo]
+    paths: [crates/engine/engine/src/lib.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/caret.rs, crates/engine/engine/src/cmd/format.rs, crates/engine/engine/src/cmd/text.rs, bindings/wasm/src/lib.rs, web/src/keys.ts, web/src/engine.ts, web/tests/hand/keys.mjs, web/tests/hand/mac-keys.mjs]
+    target: "WPS Office"
+    gap: "Only a Mac's keys were checked on a real keyboard's layout; Windows and Linux keep the default column (Ctrl+Left a word), checked in the tests' browsers. Option+Left and Option+Right stay a word. With the caret inside a word and nothing selected, Cmd+B still formats the whole word (rather than formatting only what is typed next): the agent declarations pin the word, so the change waits for a maintainer. Alt+Shift+Up and Down (move a paragraph) and Alt+Shift+Left and Right (outline level) have no engine command yet."
+    cases: [regressions/issue-cmd-arrows-mac, regressions/issue-page-keys, regressions/issue-tab-is-not-undo-step, doc.editor.mac-keys/size-list-keys, doc.editor.mac-keys/cmd-page-down, doc.editor.mac-keys/alt-arrows-words]
+    since: "2026-11-28"
+  - id: doc.editor.pointer-selection
+    title: "Selecting with the mouse: a press takes effect as it goes down; two clicks select the word with its space, three the paragraph with its mark (a fourth too), and a press held after them and dragged grows by that unit, the first one always kept; a plain drag is exact to the character and goes on across pages; the left margin is the selection bar (one click a line, two the paragraph, three the whole document, Shift and a drag by lines, its own arrow); Cmd+click selects the paragraph's text; the pointer is the I-beam over text, the arrow beside the page and over the selected text, copy while the format painter is held, whose button is pressed meanwhile (one click paints once, a double click until Escape)"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [caret.set, edit.selectAll, edit.formatPainter, edit.pasteFormat]
+    paths: [bindings/wasm/src/text_tool.rs, bindings/wasm/src/lib.rs, crates/engine/engine/src/cmd/caret.rs, crates/engine/layout/src/hit.rs, web/src/ribbon/HomeTab.tsx, web/src/App.tsx, web/src/doc.ts, web/tests/hand/clicks.mjs, web/tests/hand/cursors.mjs]
+    target: "WPS Office"
+    gap: "Clicks are counted in the engine by its own clock (the SDK's Rust pointer has no click count yet): on a very busy engine two quick presses can count as two single clicks, and the browser's double click then still selects the word. Cmd+drag adding a second block, and Alt+drag selecting a column, are not done (no multi-block selection; the column drag was cut). Chinese words are cut by punctuation, not by word. The selection bar beside a table belongs to the table's rows."
+    cases: [regressions/issue-triple-click, regressions/issue-double-click-drag, regressions/issue-selection-bar, regressions/issue-pointer-shapes, regressions/issue-format-painter, doc.editor.pointer-selection/cmd-click, doc.editor.pointer-selection/zoomed-and-scrolled, doc.editor.pointer-selection/click-count, doc.editor.pointer-selection/drag-by-unit, doc.editor.pointer-selection/selection-bar-units, doc.editor.pointer-selection/drag-across-pages, doc.editor.pointer-selection/pointer-shape, doc.editor.pointer-selection/caret-set-units]
+    since: "2026-11-28"
+  - id: doc.editor.edge-scroll
+    title: "A drag past the window's edge scrolls the view: while a press on the pages is held past an edge of the canvas a timer pans the view, the pointer still or not, faster the further out (about 100 pixels a second 2 pixels out to 2000 from 32), and the selection, the selection bar's lines or the place carried text lands follow into what comes into view; inside the canvas nothing scrolls, nor while a pen, the eraser or a shape to draw is held; the zoom stays"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [caret.set]
+    paths: [web/src/edgeScroll.ts, web/src/App.tsx, bindings/wasm/src/text_tool.rs, web/tests/hand/edge-scroll.mjs]
+    target: "WPS Office"
+    gap: "Only the bottom edge was checked; the top and the sides scroll the same way. The pace is checked with synthetic pointer events; how it feels with a real mouse is for a person to confirm."
+    cases: [regressions/issue-edge-auto-scroll, doc.editor.edge-scroll/inside-no-scroll, doc.editor.edge-scroll/across-pages]
+    since: "2026-11-28"
+  - id: doc.editor.drag-text
+    title: "Dragging selected text: a press on the selection carried past three pixels moves the text, a dashed bar showing where it lands, and letting go moves it there in one undo step (`text.move`), still selected; Cmd held as it is let go puts a copy there instead, Alt moves as a plain drag does; let go on itself, or Escape, moves nothing; a press let go where it went down puts the caret there"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [text.move]
+    paths: [crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/paste.rs, bindings/wasm/src/text_tool.rs, bindings/wasm/src/family.rs, bindings/wasm/src/commands.json, web/tests/hand/drag-text.mjs]
+    target: "WPS Office"
+    gap: "Text is dragged within one story; a selection crossing a table's edge is not dragged (`text.move` refuses it), nor is text dragged to another document or out of the window. The view scrolls at the window's edge while text is carried (`doc.editor.edge-scroll`)."
+    cases: [regressions/issue-drag-text, doc.editor.drag-text/cmd-drag-copies, doc.editor.drag-text/press-places-caret, doc.editor.drag-text/text-move-one-step, doc.editor.drag-text/binding-drag]
+    since: "2026-11-28"
+  - id: doc.editor.context-menu
+    title: "The right-click menu on the pages: the engine settles the selection first (the selected text kept when pressed on it, the caret moved elsewhere, a picture, shape or chart selected), then the menu is for what was pressed: text (Cut and Copy grey with nothing selected, Paste, Keep Text Only, Paste Special, Bullets, Numbering, Format Painter, Hyperlink, New Comment), a misspelled word (its first five suggestions, Ignore All, Add to Dictionary), a table's cell (Insert, Delete, Split and Merge Cells, Select Table, AutoFit, Borders, Cell Alignment, Text Direction), a picture or shape (Delete, Alt Text, Insert Caption, Group, Bring Forward, Send Backward, Wrap Text); every row runs the ribbon's command; Shift+F10, the menu key and Ctrl+click on a Mac open it too; Escape, a press outside, the wheel or a choice close it and the text has the keyboard again"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [spelling.suggestions, spelling.applySuggestion, spelling.ignoreAll, spelling.addToDictionary, caret.set, select.range, edit.formatPainter, paragraph.bullets, paragraph.numbering, table.insertRowBelow, table.deleteRow, table.split, table.selectTable, table.autofit, table.borders, table.cellAlign, table.textDirection, text.delete, arrange.wrap, link.insert, comment.new]
+    paths: [bindings/wasm/src/context_menu.rs, bindings/wasm/src/lib.rs, web/src/ContextMenu.tsx, web/src/DocumentCanvas.tsx, web/src/App.tsx, web/src/keys.ts, web/src/strings.ts, web/tests/hand/context-menu.mjs]
+    target: "WPS Office; Word"
+    gap: "Font…, Paragraph…, Table Properties… and a picture's Size… open the editor's dialogs; the Borders and Shading… dialog is a submenu of the table's border kinds here. A link has no rows of its own (open, edit, copy, remove; Cmd+click opens it, doc.editor.header-footer-by-hand). The paste choices are four rows here, not a row of icons; a floating toolbar above the menu is not done (the one after a mouse selection is doc.editor.floating-toolbar, the paste options button doc.editor.paste-options). Ctrl+click on a Mac is for a person to confirm (the test machines are not Macs)."
+    cases: [regressions/issue-context-menu, doc.editor.context-menu/outside-moves-caret, doc.editor.context-menu/picture-and-table, doc.editor.context-menu/picture-delete, doc.editor.context-menu/settles-selection, doc.editor.context-menu/shift-f10, doc.editor.context-menu/spelling-binding, doc.editor.context-menu/spelling-suggestions, doc.editor.context-menu/table-insert-row]
+    since: "2026-11-28"
+  - id: doc.editor.paste-options
+    title: "The paste options button: after the person's paste (Cmd+V, the ribbon's and the right-click menu's Paste, Keep Text Only, a Paste Special with a format) a small button sits at the foot of the pasted content, to its right; its menu has Keep Source Formatting, Match Current Formatting, Keep Text Only and Paste Special…, the way it was pasted checked; a choice pastes the same content again that way in its place as one undo step of its own (the first undo gives the first paste back, the second takes it out), and Paste Special… selects what was pasted and opens its dialog; the engine places the button (the caret after the paste, inspect().pasted) and forgets it at the next key that types or moves the caret, a click elsewhere or any change to the document; Escape puts it away; the keyboard stays in the text"
+    dimension: [function]
+    priority: P2
+    status: partial
+    commands: [edit.paste, edit.pasteMerge, edit.pasteText, edit.pasteSpecial, select.range, text.delete]
+    paths: [bindings/wasm/src/pasted.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, bindings/wasm/src/context.rs, kit.json, web/src/PasteOptions.tsx, web/src/clipboard.ts, web/src/doc.ts, web/src/App.tsx, web/src/focus.ts, web/src/strings.ts, web/src/app.css, web/tests/hand/floating.mjs]
+    target: "WPS Office"
+    gap: "Match Current Formatting runs edit.pasteMerge, whose declared behaviour is Keep Text Only's (the text takes the formatting where it goes; bold, italic and underline are not kept), so the two give the same result. No key opens the menu. No button after a paste of a picture alone, into a block of table cells, while changes are tracked, or an agent's. Paste Special… replaces the paste only when its dialog's OK pastes (Cancel leaves the pasted content selected)."
+    cases: [regressions/issue-paste-options, doc.editor.paste-options/go-away, doc.editor.paste-options/binding]
+    since: "2026-11-28"
+  - id: doc.editor.floating-toolbar
+    title: "The floating toolbar over selected text: text selected with the mouse (a drag let go, a double or triple click, a Shift+click, the selection bar) brings a two-row bar up about 11 px above the line the pointer let go on, centred where it let go (below the line when there is no room above): Copy, Paste, the Font and Font Size boxes, Increase and Decrease Font Size; Cut, Format Painter, Bold, Italic, Underline, Text Highlight Color, Font Color, Line Spacing, Alignment; each runs the ribbon's command on the selection while the text keeps the keyboard and the selection (the boxes give it back after Enter); it goes away when the pointer moves away from it, at a key that types or moves (not a Cmd or Ctrl shortcut), an input method starting, Escape, a press elsewhere, and when the selection goes; text selected with the keys brings none, nor a picture, a block of whole cells, the format painter held or a read-only document"
+    dimension: [function]
+    priority: P2
+    status: partial
+    commands: [edit.copy, edit.paste, edit.cut, edit.formatPainter, format.fontName, format.fontSize, format.increaseFontSize, format.decreaseFontSize, format.bold, format.italic, format.underline, format.highlight, format.color, paragraph.lineSpacing, format.alignLeft, format.alignCenter, format.alignRight, format.justify]
+    paths: [web/src/FloatingBar.tsx, web/src/FontBox.tsx, web/src/SizeBox.tsx, web/src/ribbon/HomeTab.tsx, web/src/App.tsx, web/src/focus.ts, web/src/app.css, web/src/strings.ts, web/tests/hand/floating.mjs]
+    target: "WPS Office"
+    gap: "No bar over the right-click menu and no table or picture buttons on it; no live preview while the pointer rests on a button. How far the pointer may go before it goes away (120 px) is ours; a scroll moves the bar with the text."
+    cases: [regressions/issue-floating-toolbar, doc.editor.floating-toolbar/drag-keys-away]
+    since: "2026-11-28"
+  - id: doc.editor.dialogs
+    title: "The dialogs a person fills a command's parameters with, and no button that shows nothing: Font (Cmd+D, the right-click menu: the Chinese and the Western font, the style, the size as a Chinese size name or points, typed or chosen, the colour, the underline, strikethrough, superscript, subscript, the spacing, over a preview), Paragraph (Alt+Cmd+M, Layout › Indents and Paragraph Spacing, the right-click menu: alignment, left and right indents, a first-line or hanging indent, in characters, points or centimetres, a character being the caret's font size, the space before and after, the line spacing), Hyperlink (Cmd+K, Insert › Link, the right-click menu: the text and the address), Word Count, Table Properties (alignment, indent, row height and rule, breaking across pages, header row, column width, the cell's vertical alignment, cell margins), a picture's Size (width and height, the ratio locked); each starts from the document, OK is one command (one undo step; Table Properties' margins a second), Escape and Cancel run nothing, and the keyboard goes back to the text; the engine's dialog requests (its 21 `ui_requests`) reach the editor as the tool's requests and each opens something (a dialog, the find bar, the caret brought into view, Paste Special, the picture picker, the zoom choices, a notice of what the host does instead), an agent's never; the generated tabs' commands that need values ask for them first; Track Changes and the alignment buttons show their state, Show/Hide ¶ draws the marks, Read Mode says so with a way out, Table Design's Shading and Borders and Table Layout's Alignment are menus; commands that only answer agents a list are not on the ribbon (they stay in the command search); the button census checks every tab"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [format.fontDialog, format.set, paragraph.dialog, paragraph.set, paragraph.indents, paragraph.spacing, link.insert, file.wordCount, table.properties, table.cellMargins, image.size, table.shading, table.borders, table.cellAlign, change.track, view.marks, view.readMode, view.printLayout, format.state, file.selection, file.paragraph, arrange.selectionPane]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/format.rs, crates/engine/engine/src/cmd/para.rs, crates/engine/engine/src/cmd/table.rs, web/src/dialogs/**, web/src/fontSizes.ts, web/src/App.tsx, web/src/keys.ts, web/src/ContextMenu.tsx, web/src/ReadModeBar.tsx, web/src/ribbon/**, web/src/strings.ts, web/tests/hand/dialogs.mjs, web/tests/hand/census.mjs]
+    target: "WPS Office; Word"
+    gap: "No Go To, Page Setup, Manage Styles, Borders and Shading, Tabs or Symbol window of its own: they open the command's generic parameters. Crop and Corrections have none either and are off the Picture Format tab; the command search still has them. The Chinese font list is a short one for now (and the layout picks East Asian faces by script, so the font chosen is kept for the file more than drawn); Chinese sizes are named in the Font dialog only (the ribbon's size box has points). Table Properties' cell margins are a second undo step. No ruler, navigation pane or gridlines: their buttons are off the ribbon. Open, Save As, Print, Options, New Window and Split say what the host does instead. Buttons on the References and Review tabs that have nothing to act on (no table of contents, no notes, no changes, no comments) say so or are grey; Ignore All, the proofing list, the thesaurus, the reviewing pane's list, the accessibility check and Researcher are not on the ribbon."
+    cases: [regressions/issue-show-marks, regressions/issue-font-dialog, regressions/issue-table-design-menus, regressions/issue-track-changes-state, regressions/issue-paragraph-dialog, regressions/issue-read-mode-reads-only, doc.editor.dialogs/alignment-pressed, doc.editor.dialogs/binding-agent-none, doc.editor.dialogs/binding-marks, doc.editor.dialogs/binding-requests, doc.editor.dialogs/binding-table-read, doc.editor.dialogs/census-home, doc.editor.dialogs/census-insert, doc.editor.dialogs/census-pictureformat, doc.editor.dialogs/census-review, doc.editor.dialogs/census-tabledesign, doc.editor.dialogs/chinese-labels, doc.editor.dialogs/font-chinese-size, doc.editor.dialogs/layout-indents, doc.editor.dialogs/link, doc.editor.dialogs/read-mode, doc.editor.dialogs/table-properties, doc.editor.dialogs/word-count]
+    since: "2026-11-28"
+  - id: doc.editor.picture-by-hand
+    title: "Pictures by hand: a click selects a picture with its frame, eight round handles (paper inside, a ring in the kit's colour) and a rotation handle on a stem above, never the text's selection tint; a handle takes a press within 7 screen pixels of its centre (the nearest wins, at any zoom); the pointer is a double arrow along a handle (turned with the picture), a turning arrow on the rotation handle and move over a picture; a corner keeps the ratio unless Shift is held, Cmd (or Alt) sizes about the centre, an edge changes one way, and a resized inline picture stays inline; an inline picture dragged shows a dashed bar where in the text it lands and lands there inline (one text.move), a floating one moves freely; the rotation handle turns it (one arrange.rotation); each gesture is one command and one undo step, Escape drops it; Layout Options beside the picture (and Picture Format's and Layout's Wrap Text) opens In Line with Text and the six wrappings, the current one checked; Size has the width, the height, the ratio lock and the angle; selecting a picture shows Picture Format and letting it go brings back the tab it came from, a double click shows it again; the person's Backspace after an inline picture selects it first and the next deletes it, and letters typed on a selected picture go before it"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [arrange.bounds, arrange.wrap, arrange.rotation, arrange.rotate, image.size, text.move, text.insert, text.backspace]
+    paths: [bindings/wasm/src/objects.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/text_tool.rs, bindings/wasm/src/context.rs, kit.json, web/src/LayoutOptions.tsx, web/src/App.tsx, web/src/doc.ts, web/src/dialogs/PictureSize.tsx, web/src/dialogs/asks.ts, web/src/app.css, web/src/strings.ts, web/tests/hand/picture.mjs, web/tests/hand/harness.mjs]
+    target: "WPS Office; Word"
+    gap: "Not yet: cropping by hand (no crop handles; Crop and Corrections are off the Picture Format tab), the other quick buttons beside a picture (crop, more), Move with Text and Fix Position on Page in the Layout Options panel, alignment guides while a floating picture moves, Cmd+drag copying a picture, Shift+drag along one axis without copying, a picture's handles shrinking on a small picture, the anchor mark of a floating picture. A shape's corner still keeps its ratio only with Shift (Office's default for shapes). Typing on a selected picture puts the letters before it only for typed text (an input method's commit and Enter replace it as before); the person's Backspace selects only an inline picture first, and an agent's text.backspace deletes it at once (its declared behaviour). Size's new angle and new size, both changed, are two undo steps. The handles are drawn round by the editor's overlay style: every engine anchor of the kit is round."
+    cases: [regressions/issue-visible-handles, regressions/issue-corner-keeps-ratio, regressions/issue-inline-stays-inline, regressions/issue-wrap-options, doc.editor.picture-by-hand/handle-reach, doc.editor.picture-by-hand/size-dialog, doc.editor.picture-by-hand/tab-follows, doc.editor.picture-by-hand/backspace-selects-first, doc.editor.picture-by-hand/binding-handles, doc.editor.picture-by-hand/binding-pointer, doc.editor.picture-by-hand/binding-handle-reach, doc.editor.picture-by-hand/binding-corner-ratio, doc.editor.picture-by-hand/binding-inline-drag, doc.editor.picture-by-hand/binding-rotation, doc.editor.picture-by-hand/binding-backspace-typing, doc.editor.picture-by-hand/binding-double-click]
+    since: "2026-11-28"
+  - id: doc.editor.chinese-words
+    title: "Chinese by hand: a double click selects the Chinese word under the pointer (公园 in 我们一起去公园散步), a character that is no word on its own (的) and punctuation alone; a double click held and dragged grows by those words; Alt+Left and Alt+Right go a word at a time, Alt+Backspace and Alt+Delete take one; the Chinese full stop, ！ and ？ end a sentence; the words come from a replaceable word breaker that only says where words are (the web build's is the browser's own dictionary, Intl.Segmenter); Tab at the start of a paragraph (nothing before the caret) gives it a first-line indent of two characters of its text, one undo step and no tab character, and Backspace there takes it away (inside the text, in a list item and in a table cell Tab does what it did); the status bar shows the words, selected / total with a selection, counted as the word count counts them (a Chinese character a word, a Western word a word)"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [caret.set, caret.wordLeft, caret.wordRight, select.word, select.sentence, text.deleteWordBack, text.deleteWordForward, paragraph.set, text.tab, file.wordCount]
+    paths: [crates/engine/doc/src/words.rs, crates/engine/doc/src/para.rs, bindings/wasm/src/words.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/context.rs, crates/engine/engine/src/cmd/text.rs, kit.json, web/src/App.tsx, web/src/doc.ts, web/src/strings.ts, web/tests/hand/chinese.mjs]
+    target: "WPS Office; Word"
+    gap: "The headless and native builds have no word breaker: there a stretch of Chinese with no space or punctuation is still one word (docs/gaps.md). The web build's words are the browser's dictionary's, so Chromium and WebKit may cut a rare phrase differently (一起去 is one word in Chromium's). Tab on a paragraph that already has a first-line indent inserts a tab character; the person's key only: an agent's text.tab inserts a tab character (its declaration). Chinese punctuation is not counted as a word, as before (the model's count test)."
+    cases: [regressions/issue-chinese-double-click, regressions/issue-tab-first-line-indent, doc.editor.chinese-words/alt-arrow-by-word, doc.editor.chinese-words/status-bar-words, doc.editor.chinese-words/binding-word-breaker, doc.editor.chinese-words/model-word-breaker, doc.editor.chinese-words/binding-tab-first-line, doc.editor.chinese-words/binding-selected-words]
+    since: "2026-11-28"
+  - id: doc.editor.header-footer-by-hand
+    title: "The text flows by hand: a press first decides which flow of text it is in; a double click on a page's header or footer area opens that page's header or footer (Edit Header and Edit Footer make one when it has none) with the caret where it was double-clicked and no word selected, also when it already has text; the ribbon then shows Header & Footer, and coming back the tab it came from; while it is edited the body is drawn faded and the header and footer as they print, each page with a dashed edge and a label (Header, Footer) for each area; a single click on the body does nothing then, a single click on the other area goes there, a double click on the body comes back with the caret there, Escape stays and Close Header and Footer leaves; a single click on the top margin while the body is edited puts the caret on the first line; a click on a text box's text goes into the text box and a click outside comes back; Cmd+click (Ctrl elsewhere) on a link has the host open a web or mail address and puts the caret at a bookmark's, the pointer a hand over a link while Cmd is held; a click without Cmd puts the caret in the link"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [header.edit, footer.edit, header.close, caret.set, edit.goto]
+    paths: [bindings/wasm/src/stories.rs, bindings/wasm/src/text_tool.rs, bindings/wasm/src/lib.rs, web/src/flowLabels.ts, web/src/App.tsx, web/src/dialogs/asks.ts, web/src/doc.ts, web/src/strings.ts, web/tests/hand/stories.mjs]
+    target: "WPS Office; Word"
+    gap: "Not yet: a click into a footnote's or an endnote's text (the caret goes into a note only from References) and into an equation's; the first page's and the even pages' own headers labelled by their kind (every label says Header or Footer); a hint naming a link's address when the pointer rests on it; a link's own rows in the right-click menu (open, edit, copy, remove); hyperlink field results (HYPERLINK) followed by Cmd+click; the hand with Cmd pressed while the pointer stands still (it shows once the pointer moves); a text box inside a header shows no Header & Footer tab. A host without opening (open-url) says the link cannot be opened here."
+    cases: [regressions/issue-double-click-header, regressions/issue-leave-header, doc.editor.header-footer-by-hand/header-with-text, doc.editor.header-footer-by-hand/footer-one-click, doc.editor.header-footer-by-hand/text-box-click, doc.editor.header-footer-by-hand/cmd-click-link, doc.editor.header-footer-by-hand/binding-header-in-and-out, doc.editor.header-footer-by-hand/binding-faded-body, doc.editor.header-footer-by-hand/binding-browser-double-click, doc.editor.header-footer-by-hand/binding-text-box, doc.editor.header-footer-by-hand/binding-cmd-click-link]
+    since: "2026-11-28"
+  - id: doc.editor.long-document
+    title: "A long document by hand as fast as a short one: a click, a typed character and an arrow key each send the engine a few messages (the ribbon's formatting and view, the styles, the comment threads and presence are read in one call, the styles and threads only when the document changed) and repaint a few times; inspect() lists the blocks and counts the words again only after an edit; the keep-with-next lookahead keeps its paragraph layouts between layouts; keys typed while the engine is busy go in together, each as its own key (AutoCorrect, AutoFormat and the undo steps as typed one by one), laid out and drawn once; a typed character repaints from its line to its paragraph's end (more when it pushes the text below), and at a zoom that is not 100 % the pages are kept in bands, so a repaint of a part is the whole repaint pixel for pixel and a scroll draws only what it uncovers; an idle editor sends and repaints nothing"
+    dimension: [performance, function]
+    priority: P1
+    status: partial
+    commands: [text.insert, format.state, view.state, style.list, comment.threads, presence.caret, view.marks]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/damage.rs, bindings/wasm/src/bands.rs, bindings/wasm/src/objects.rs, crates/engine/layout/src/lib.rs, crates/engine/layout/src/lookahead.rs, web/src/queries.tsx, web/src/typing.ts, web/src/App.tsx, web/src/ribbon/HomeTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/ReadModeBar.tsx, web/tests/hand/roundtrips.mjs, web/tests/hand/harness.mjs]
+    target: "WPS Office"
+    gap: "kit-editor still repaints the canvas for each tool answer (a click's hover, press, release and state: four repaints) and keeps the tool's answers in the editor's own state, so each answer renders the editor again; the gathered keys show in chunks while the engine catches up; inspect() still lists 2,000 blocks of 200 characters after each edit (an agent reads them), and the word count is counted whole; typing's area covers the page's width; an input method's text and the shortcuts repaint the view whole. Measured in headless browsers on a loaded machine."
+    cases: [regressions/issue-roundtrips-per-event, regressions/issue-typing-burst-long-document, doc.editor.long-document/typing-repaints-its-lines, doc.editor.long-document/picture-is-a-whole-repaint, doc.editor.long-document/idle-repaints-nothing, doc.editor.long-document/burst-types-as-keys, doc.editor.long-document/binding-type-keys, doc.editor.long-document/binding-queries, doc.editor.long-document/binding-inspect-follows-the-document, doc.editor.long-document/binding-typing-damage, doc.editor.long-document/binding-damage-pushes-paragraphs, doc.editor.long-document/binding-damage-from-the-changed-line, doc.editor.long-document/layout-lookahead-cache]
+    since: "2026-11-28"
+  - id: doc.editor.font-and-size-boxes
+    title: "The Font and Font Size boxes: the Font box takes a typed name (Enter applies it, Escape goes back) and lists the document's fonts, the common Chinese fonts (宋体, 黑体, 楷体, 仿宋, 微软雅黑, 等线, 新宋体), the common Western ones and the families the engine has faces for (font.list); on Chinese text it shows the Chinese font; a font with no face of its name says beside it, in the box and in each row, which family draws it here; a Chinese font sets the Chinese text's font too, a Western one only the Latin; the Font Size box takes any size typed in points (13, 10.5) or as a Chinese size (小四), lists 初号 to 八号 (each with its points) and then the points, and in a Chinese interface shows a size by its Chinese name (12 as 小四); each choice is one command and the keyboard goes back to the text; the Font dialog offers the same names; the Numbering menu has 一、二、三、, （一）（二）（三） and 第一章"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [format.fontName, format.fontSize, format.state, font.list, list.define]
+    paths: [web/src/FontBox.tsx, web/src/SizeBox.tsx, web/src/fontSizes.ts, web/src/ribbon/HomeTab.tsx, web/src/dialogs/FontDialog.tsx, web/src/doc.ts, web/src/strings.ts, web/src/app.css, crates/engine/engine/src/cmd/format.rs, crates/support/fonts/src/word.rs, bindings/wasm/src/commands.json, web/tests/hand/chinese.mjs]
+    target: "WPS Office"
+    gap: "The web build has one Chinese face (Droid Sans Fallback, from kition-fonts): every Chinese font is drawn in it, which the boxes say. The list rows are not drawn each in its own face, and there is no search or Recently Used. The Font box shows the Chinese font only when the text at the selection is Chinese; a selection of mixed text shows the font of its first character's script."
+    cases: [regressions/issue-chinese-fonts-and-sizes, doc.editor.font-and-size-boxes/binding-font-list, doc.editor.font-and-size-boxes/chinese-numbering]
+    since: "2026-11-28"
+  - id: doc.editor.comment-input
+    title: "New Comment by hand (Cmd+Alt+A, Review and Insert › Comment, the right-click menu): the comments pane opens with the new comment's box on the selection, which takes the keyboard while the selected text stays selected (typing never replaces it); Enter is a new line, Cmd+Enter or Comment adds it, Escape or Cancel drops it (an empty comment is never made), and the keyboard goes back to the text; in a host that keeps comment threads it starts the host's thread as before"
+    dimension: [function]
+    priority: P1
+    status: has
+    commands: [comment.new, comment.add]
+    paths: [web/src/Comments.tsx, web/src/App.tsx, web/src/keys.ts, web/src/dialogs/asks.ts, crates/engine/engine/src/cmd/review.rs, web/tests/hand/dialogs.mjs]
+    target: "Word"
+    cases: [regressions/issue-new-comment, doc.editor.comment-input/insert-comment-button]
+    since: "2026-11-28"
+  - id: doc.editor.input-method
+    title: "Chinese, Japanese and Korean input methods in the text: what is being composed shows at the caret in the text's font and size, underlined, the text after it moved on and the caret at the input method's cursor, over the selected text if any (the selection back when it is taken away); it is session state (`inspect().preedit`), never the document, its replica, an undo step or a change to save; the input method's hidden field sits where a composition starts (`inspect().inputAt`), as tall as the line, so the candidate window opens under the line at any zoom, scroll and page and in table cells; the keys of a composition (Enter, Escape, the arrows, Tab, Backspace) are the input method's; each commit is one undo step of its own; a click, a key, an undo or another's edit takes a composition away and the commit goes in at the caret"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [text.insert, edit.undo]
+    paths: [bindings/wasm/src/composing.rs, bindings/wasm/src/lib.rs, crates/engine/engine/src/session.rs, web/src/inputMethod.ts, web/src/App.tsx, web/src/doc.ts, web/tests/hand/ime.mjs, web/tests/hand/harness.mjs]
+    target: "WPS Office"
+    gap: "Driven by Chromium's DevTools input method (WebKit checks the field's place and the commit only); no real input method (macOS Pinyin, Sogou, Microsoft Pinyin, Japanese, Korean) has been tried by hand, so the candidate window's real place and the first key are for a person to confirm. A Japanese conversion's segments are one underline (no thicker clause). Composing in an equation, with a column selection or while commenting only shows nothing until the commit."
+    cases: [regressions/issue-ime-composition, regressions/issue-ime-keys, doc.editor.input-method/selection-replaced-on-commit, doc.editor.input-method/zoomed-other-page, doc.editor.input-method/table-cell, doc.editor.input-method/other-edit, doc.editor.input-method/sink-at-caret, doc.editor.input-method/binding-no-document-change, doc.editor.input-method/binding-commit-undo-step, doc.editor.input-method/binding-selection, doc.editor.input-method/binding-moves-on, doc.editor.input-method/binding-hostile]
+    since: "2026-11-28"
+  - id: doc.editor.table-by-hand
+    title: "Tables by hand: a drag or Shift+click across cells selects the block of cells between them (session state read from the selection, shaded whole); typing on a block replaces the first cell's content only, Backspace and Delete empty its cells, Delete on the whole table removes it while Backspace only empties it, whole rows emptied stay; formatting applies to the block's cells; copy takes a table of them; Shift+Right at a cell's end selects the cell, then grows by cells; Cmd+A in a cell selects the table, then everything; Backspace at the start of the paragraph after a table changes nothing; a column border within 4 screen pixels shows its arrows and drags with a dashed line, one command and one undo step on release (the right neighbour gives up what the left column gains; Shift and the last border change one column; Escape drops it; a double click fits the column); a row's bottom border sets its height; the margin left of a row selects rows, the band over the top edge columns, the handle by the corner the table; a caret in a table shows its tabs without switching to them, a table made from Insert switches to Table Design"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [caret.set, caret.right, text.insert, text.backspace, text.delete, edit.copy, edit.cut, table.selectTable, table.columnWidth, table.rowHeight, table.autofit]
+    paths: [crates/engine/engine/src/cmd/cells.rs, crates/engine/engine/src/cmd/table.rs, crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/format.rs, crates/engine/layout/src/hit.rs, bindings/wasm/src/table_tool.rs, bindings/wasm/src/text_tool.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/place.rs, web/src/keys.ts, web/src/App.tsx, web/src/doc.ts, web/tests/hand/table-select.mjs, web/tests/hand/table-resize.mjs]
+    target: "WPS Office"
+    gap: "Not yet: the dragged border of selected cells only, Cmd+drag sharing among the right columns, the table's left border and its top border, the handle's move, the '+' buttons, cells not next to each other. Typing on a block keeps the other cells (the cautious choice). With one end outside the table the selection stays a text selection. Shift+Right in an empty cell goes on to the next cell at once. Copied cells paste as a table outside a table; pasted into a table they nest."
+    cases: [regressions/issue-drag-column-border, regressions/issue-cell-block-selection, regressions/issue-select-row-column-table, regressions/issue-backspace-after-table, regressions/issue-delete-whole-table, doc.editor.table-by-hand/resize-zoomed-and-fit, doc.editor.table-by-hand/tabs-show-without-switching, doc.editor.table-by-hand/binding-cell-block, doc.editor.table-by-hand/binding-zones-and-keys, doc.editor.table-by-hand/binding-border-drag, doc.editor.table-by-hand/binding-shift-right, doc.editor.table-by-hand/engine-cell-blocks]
+    since: "2026-11-28"
+  - id: doc.layout.east-asian-spacing
+    title: Mixed East Asian text honors automatic Latin and numeric spacing
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/auto_spacing.rs, crates/engine/layout/src/para.rs]
+    gap: Field boundaries, character grids and historical spacing compatibility flags still need reference validation.
+    cases: [regressions/issue-east-asian-auto-spacing, regressions/issue-east-asian-numeric-symbols, regressions/issue-balanced-space-width, regressions/issue-space-runs, regressions/issue-space-shrink]
+    since: "2026-11-17"
+  - id: doc.layout.paragraph-spacing
+    title: Adjacent paragraph spacing overlaps in body text and nested stories
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths: [crates/engine/layout/src/lib.rs, crates/engine/layout/src/spacing_units.rs, crates/engine/layout/src/lookahead.rs, crates/engine/doc/src/props.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs]
+    gap: Legacy automatic-spacing interactions, complex list boundaries and remaining baseline differences from the reference pages still require reference validation.
+    cases: [regressions/issue-paragraph-spacing-collapse, regressions/issue-keep-next-spacing, regressions/issue-keep-next-chain, regressions/issue-paragraph-line-units, regressions/issue-line-unit-float-anchor, regressions/issue-keep-next-table, regressions/issue-keep-next-list-label, regressions/issue-column-start-spacing, regressions/issue-automatic-paragraph-spacing, regressions/issue-multiple-line-baseline, regressions/issue-section-start-spacing, regressions/issue-empty-section-mark, regressions/issue-mid-page-section-top, regressions/issue-page-top-spacing, regressions/issue-text-extent-fit, regressions/issue-paragraph-border-room, regressions/issue-line-unit-twelve-points, regressions/issue-composite-border-room, regressions/issue-border-band-fit]
+    since: "2026-11-17"
+  - id: doc.layout.east-asian-font
+    title: East Asian and Latin font slots are selected independently during shaping
+    dimension: [fidelity]
+    priority: P0
+    status: partial
+    paths:
+      - crates/engine/doc/src/resolve.rs
+      - crates/engine/doc/src/resolve/font_slots.rs
+      - crates/engine/layout/src/para.rs
+      - crates/support/fonts/src/word.rs
+      - crates/support/fonts/src/fontdb.rs
+    gap: Theme script mappings, legacy font charsets, the Times New Roman slot exception and matching reference fonts remain necessary for full fidelity.
+    cases:
+      - regressions/issue-east-asian-font-selection
+      - regressions/issue-macos-reserved-fonts
+      - regressions/issue-nondrawable-font
+      - regressions/issue-late-font-registration
+      - regressions/issue-regional-cjk-fallback
+      - regressions/issue-east-asian-font-hint
+    since: "2026-11-17"
+  - id: doc.platform.file-parameters
+    title: File parameters declare their actual read, write or create access
+    dimension: [security, function]
+    priority: P0
+    status: has
+    paths: [bindings/wasm/src/files.rs]
+    cases: [regressions/issue-file-parameter-declarations]
+    since: "2026-11-17"
+  - id: doc.platform.document-identity
+    title: "A host asks a Word file for its document id and forks it (file.identity, file.fork; Kit Process Protocol 5.6): a .docx embeds no replica, so it carries none and forks unchanged"
+    dimension: [platform, data-safety]
+    priority: P1
+    status: has
+    paths: [bindings/headless/src/lib.rs, bindings/headless/tests/identity.rs, kit.json]
+    cases: [doc.platform.document-identity/no-replica]
+    since: "2026-11-20"
+  - id: doc.agent.guard
+    title: "An agent's write rests on what it observed: stable tool ids, call context, premises per call"
+    dimension: [ai]
+    priority: P0
+    status: has
+    paths: [bindings/wasm/src/acts.rs, bindings/wasm/src/context.rs, bindings/wasm/src/family.rs, bindings/wasm/src/place.rs, crates/engine/doc/src/lib.rs, crates/kdm/kdm-model/model/schema.json, bindings/headless/tests/concurrent_writes.rs]
+    gap: Independent comparison retains conservative family holds. Comment reports include detached threads, and destructive writes must hold the content and metadata they discard. Private geometry facts are eager. Existing saved-file identity and convergence limitations remain documented in agent/guide.md.
+    cases: [regressions/issue-refusals-formats, regressions/issue-refusals-missing-range, regressions/issue-refusals-cell-path, regressions/issue-split-anchor, regressions/issue-shortened-endpoint, regressions/issue-outside-reread-identity, regressions/issue-saved-file-reread, regressions/issue-table-order, regressions/issue-inline-scope, regressions/issue-media-scope, regressions/issue-watermark-selection, regressions/issue-comment-save-identity, regressions/issue-search-split-style, regressions/issue-scan-metadata, regressions/issue-paragraph-replacement-inputs, regressions/issue-table-style-inputs, regressions/issue-picture-inputs, regressions/issue-paragraph-inspector, regressions/issue-unused-style-inputs, regressions/issue-list-off, regressions/issue-list-definition-inputs, regressions/issue-list-properties, regressions/issue-named-comments, regressions/issue-shape-frame-appearance, regressions/issue-table-properties, regressions/issue-absolute-characters, regressions/issue-section-inputs, regressions/issue-short-references, regressions/issue-paragraph-inputs, regressions/issue-design-inputs, regressions/issue-direct-character-style, regressions/issue-paragraph-text, regressions/issue-unused-selection, regressions/issue-reference-metadata, regressions/issue-stable-tool-ids, regressions/issue-object-params-are-guarded, regressions/issue-call-context-changes-nothing, regressions/issue-write-by-position, regressions/issue-independent-writer-rounds, regressions/issue-saved-file-reads-back, regressions/issue-paragraph-id-follows-text, regressions/issue-what-a-write-holds, regressions/issue-guard-matrix, regressions/issue-independent-reading-declarations, regressions/issue-independent-reading-classes, regressions/issue-autoformat-reads, regressions/issue-block-kind, regressions/issue-call-selection, regressions/issue-column-reading, regressions/issue-comment-anchors, regressions/issue-comment-ids, regressions/issue-compare-body, regressions/issue-drawing-anchor, regressions/issue-drawing-destination, regressions/issue-drawing-id-scan, regressions/issue-drawing-paths, regressions/issue-drawing-readings, regressions/issue-empty-readings, regressions/issue-equation-number, regressions/issue-group-anchors, regressions/issue-ink-geometry, regressions/issue-layout-frame, regressions/issue-layout-reading, regressions/issue-list-containers, regressions/issue-list-neighbours, regressions/issue-merge-source, regressions/issue-next-style, regressions/issue-part-ids, regressions/issue-paste-delimiters, regressions/issue-paste-id-scan, regressions/issue-picture-number, regressions/issue-reject-equation, regressions/issue-section-breaks, regressions/issue-sort-reads, regressions/issue-split-join-reads, regressions/issue-story-scans, regressions/issue-table-point, regressions/issue-table-points, regressions/issue-clipboard, regressions/issue-comment-format, regressions/issue-discarded-table, regressions/issue-inspector-report, regressions/issue-deleted-comment, regressions/issue-recursive-headers, regressions/issue-drawing-frame, regressions/issue-connector, regressions/issue-move-layout, regressions/issue-compare-discarded-table, regressions/issue-declaration-comparison, regressions/issue-cells-two-tables, regressions/issue-paragraph-id, regressions/issue-pure-commands, regressions/issue-replace-anchors, regressions/issue-section-in-header]
+    since: "2026-11-17"
+  - id: doc.security.workspace
+    title: The kit reads and writes only its workspace's files, through its host, and starts no program
+    dimension: [security]
+    priority: P0
+    status: has
+    paths: [crates/engine/engine/src/disk.rs, crates/engine/engine/src/tests_hosted.rs, crates/engine/engine/src/io.rs, crates/engine/engine/src/speech.rs, crates/support/fonts/src/fontdb.rs, bindings/wasm/src/files.rs, bindings/headless/src/lib.rs, bindings/headless/tests/workspace_only.rs]
+    requirements: [AX11, E4]
+    gap: Links a document holds (external pictures, templates, data sources, INCLUDETEXT and the other fields) are never read and stay as data, but no check code reports them yet.
+    cases: [regressions/issue-refusals-scanner, regressions/issue-html-reader-through-host, regressions/issue-host-files-only, regressions/issue-writes-outside-workspace]
+    since: "2026-11-17"
+  - id: doc.layout.document-grid
+    title: Section line grids control paragraph spacing and survive DOCX round trips
+    dimension: [fidelity, conversion]
+    priority: P0
+    status: partial
+    paths:
+      - crates/engine/doc/src/section.rs
+      - crates/engine/doc/src/resolve.rs
+      - crates/engine/layout/src/lib.rs
+      - crates/engine/layout/src/para.rs
+      - crates/formats/docx/src/read/props.rs
+      - crates/formats/docx/src/write/story.rs
+    gap: Character grids set East Asian characters in whole cells but don't snap Latin text or compress punctuation into them; exact glyph baseline parity still needs validation against reference pages. A multiple whose text fits one row stays unrounded.
+    cases:
+      - regressions/issue-document-grid
+      - regressions/issue-grid-line-multiples
+      - regressions/issue-grid-pitch-multiple
+      - regressions/issue-styles-part-defaults
+      - regressions/issue-text-box-grid
+      - regressions/issue-inline-picture-grid
+      - regressions/issue-picture-grid-descent
+      - regressions/issue-grid-tall-multiple
+      - regressions/issue-at-least-on-grid
+      - regressions/issue-character-grid
+    since: "2026-11-17"
+  - id: doc.view.page-scroll
+    title: Scrolling stays within the document pages
+    dimension: [function, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - web/src/App.tsx
+      - web/tests/scroll.mjs
+    cases:
+      - regressions/issue-document-scroll
+    since: "2026-11-17"
+  - id: doc.agent.observe
+    title: An agent reads the document and writes what it found
+    dimension: [ai]
+    priority: P0
+    status: has
+    commands: [format.state, list.get, style.inspect, view.state, equation.get, file.inspect, file.text, file.paragraph, file.selection, file.layout, drawing.describe, ink.state, readAloud.status]
+    requirements: [AX13]
+    cases: [doc.agent.observe/title-line]
+    since: "2026-11-17"
+  - id: doc.agent.act
+    title: An agent formats words inside a paragraph
+    dimension: [ai]
+    priority: P0
+    status: has
+    requirements: [AX13]
+    cases: [doc.agent.act/bold-words, regressions/issue-param-types]
+    since: "2026-11-17"
+  - id: doc.agent.recover
+    title: An agent fixes what the check reports
+    dimension: [ai]
+    priority: P0
+    status: has
+    requirements: [AX13]
+    cases: [doc.agent.recover/empty-heading, regressions/issue-unknown-params]
+    since: "2026-11-17"
+  - id: doc.agent.draft
+    title: An agent works in a draft over a conversation
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths: [bindings/wasm/src/collab.rs, bindings/headless/tests/replica.rs]
+    requirements: [AX13]
+    cases: [doc.agent.draft/costs-paragraph, regressions/issue-draft-replica-open]
+    since: "2026-11-17"
+  - id: doc.collab.drafts
+    title: "Drafts merge in and earlier versions restore as one undo step"
+    dimension: [collab, data-safety]
+    priority: P1
+    status: partial
+    paths: [bindings/wasm/src/collab.rs, bindings/wasm/src/lib.rs, crates/engine/engine/src/kdm_bridge.rs, crates/kdm/kdm-model/src/session.rs, web/tests/drafts.mjs]
+    target: "Kit UI protocol section 7 (replica/restore); engine contract members mergeChanges, compareChanges, restoreState, changesSince, modelReply, modelBatch, modelDescribe"
+    gap: "Engine tests merge a draft, compare it first, restore a version, answer a receipt and name reply ids, and web/ test:contract checks the built engine exports every member; web/tests/drafts.mjs drives a draft (compare, merge over the person's edits, Undo, Redo) and a labelled checkpoint's restore in the editor through the dev host only. Not yet driven in the editor: a colliding draft refused, and a checkpoint kept across a save and reload; the editor has no control of its own to save a labelled version or to say why a draft was refused (the refusal reaches the host only)."
+    cases: [regressions/issue-merge-repair-reads-text, regressions/issue-merge-cancelled-by-repair, regressions/issue-merge-ids-in-step, doc.collab.drafts/editor]
+    since: "2026-11-25"
+  - id: doc.collab.replica-merges-file
+    title: "A document changed outside Kition keeps its history: the stored replica opens and the newer file is recorded on it as one import change"
+    dimension: [collab, data-safety]
+    priority: P1
+    status: has
+    paths: [web/src/App.tsx, crates/engine/engine/src/kdm_bridge.rs, crates/engine/engine/tests/kdm_bridge.rs, web/tests/replica-merge.mjs]
+    target: "Kit UI protocol section 7, UI-R1"
+    cases: [regressions/issue-replica-merges-file]
+    since: "2026-11-24"
+  - id: doc.collab.concurrent-structure
+    title: "Styles and table columns are each their own entry of the object model (a style a map entry keyed by its id, a column a Col object)"
+    dimension: [collab]
+    priority: P0
+    status: has
+    paths: [crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/src/write.rs, crates/kdm/kdm-model/src/read.rs, crates/kdm/kdm-model/tests/styles_and_columns.rs]
+    cases: [regressions/issue-schema-freeze-containers]
+    since: "2026-11-22"
+  - id: doc.collab.presence
+    title: "Carets shown to co-editors and located in the document"
+    dimension: [collab]
+    priority: P1
+    status: partial
+    commands: [presence.caret, presence.locate]
+    paths: [crates/engine/engine/src/cmd/presence.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.file.documents
+    title: "New, open, save, save as, templates, AutoSave, recovery, versions and close"
+    dimension: [function, conversion, data-safety]
+    priority: P1
+    status: partial
+    commands: [file.new, file.open, file.save, file.saveAs, file.close, file.versions, file.recover, file.newFromTemplate, file.saveTemplate, file.autosave]
+    paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/tests/source_date_epoch.rs]
+    target: "Word"
+    gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands.
+    cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes]
+    since: "2026-11-17"
+  - id: doc.file.export-print
+    title: "Export to PDF and PNG, and print"
+    dimension: [conversion, fidelity]
+    priority: P1
+    status: partial
+    commands: [file.export, file.exportPdf, file.exportPng, file.print]
+    paths: [crates/engine/engine/src/cmd/file.rs, bindings/wasm/src/files.rs, web/src/exportFile.ts, web/src/ribbon/ExportGroup.tsx]
+    target: "Word"
+    gap: Export PDF and PNG run in the editor through the host (regressions/issue-export-through-host); Print has no editor case, and no case reopens an exported file.
+    since: "2026-11-17"
+    cases: [regressions/issue-export-bytes, regressions/issue-export-through-host]
+  - id: doc.file.info
+    title: "Properties, info, options, user name, encryption, protection, accessibility, inspection, compatibility and sharing"
+    dimension: [function, security]
+    priority: P1
+    status: partial
+    commands: [file.encrypt, file.properties, file.info, file.options, file.setAuthor, file.accessibility, file.removeHiddenContent, file.protect, file.compatibility, file.share]
+    paths: [crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.text.typing
+    title: "Typing, paragraphs, breaks, tabs, deleting and special characters"
+    dimension: [function]
+    priority: P0
+    status: has
+    commands: [text.insert, text.newParagraph, text.lineBreak, text.pageBreak, text.columnBreak, text.tab, text.backTab, text.backspace, text.delete, text.deleteWordBack, text.deleteWordForward, text.nbsp, text.nbHyphen, text.optionalHyphen, file.setText, paragraph.insert, paragraph.text]
+    paths: [crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/tests_typing.rs, crates/engine/engine/src/cmd/column.rs]
+    target: "Word"
+    gap: "Save and reopen as .docx is proven by command for typing, tabs, line breaks, new paragraphs and page breaks. In the editor, typing, Enter, Backspace, Delete, Tab, lists and a page of text typed with real keys and saved are checked by web/tests/hand/first-ten-minutes.mjs (s03, s11, s12, s15, s17) and timed-task.mjs, which reads the saved file back. A person's Tab at a paragraph's start, Backspace after a table and Backspace after a picture follow the hand rules while the commands keep their own behaviour (docs/parity/hand-parity.md). Non-breaking spaces and hyphens, column breaks and file.setText are covered by engine tests only."
+    cases: [doc.text.typing/save-reopen]
+    since: "2026-11-17"
+  - id: doc.caret.navigation
+    title: "Caret movement by character, word, line, paragraph, page and document"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [caret.left, caret.right, caret.up, caret.down, caret.wordLeft, caret.wordRight, caret.home, caret.end, caret.paraUp, caret.paraDown, caret.docStart, caret.docEnd, caret.pageUp, caret.pageDown, caret.set, edit.goto]
+    paths: [crates/engine/engine/src/cmd/caret.rs, crates/engine/engine/src/tests_bidi.rs, crates/engine/engine/src/tests_typing.rs, crates/engine/engine/src/cmd/citations.rs, crates/engine/engine/src/cmd/edit.rs, crates/engine/engine/src/cmd/text.rs]
+    target: "Word"
+    gap: "In the editor the arrows, Home and End, Cmd and Option with the arrows, Page Up and Page Down and Cmd+Home and End are checked with real keys by web/tests/hand/keys.mjs, mac-keys.mjs, follow.mjs and first-ten-minutes.mjs (s09, s10), with the view following the caret at the same zoom; a caret is not saved, so no case reopens a file. Not yet: Alt+Shift with the arrows (move a paragraph, change its outline level; no engine command), macOS's Ctrl+E, B, N and P, and Go To has no window of its own."
+    cases: [regressions/issue-7]
+    since: "2026-11-17"
+  - id: doc.select.text
+    title: "Selecting words, sentences, paragraphs, lines, columns, objects and similar formatting"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [edit.selectAll, select.range, select.word, select.sentence, select.paragraph, select.line, select.text, select.collapse, select.column, select.addObject, select.objects, select.similar, select.extend]
+    paths: [crates/engine/engine/src/cmd/caret.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/objects.rs, web/src/ribbon/HomeTab.tsx]
+    target: "Word"
+    gap: "In the editor double, triple and Cmd clicks, the selection bar, a drag scrolling at the window's edge, Shift+click and Shift with the arrows, and Chinese words by double click are checked with real input by web/tests/hand/clicks.mjs, edge-scroll.mjs, chinese.mjs and first-ten-minutes.mjs (s05-s08). Not by hand yet: Option+drag for a column and Cmd+drag for a second block (select.column runs as a command); Select Similar is the command's parameter form."
+    since: "2026-11-17"
+  - id: doc.edit.clipboard
+    title: "Undo, redo, repeat, cut, copy, paste options, Office clipboard and format painter"
+    dimension: [function, data-safety]
+    priority: P1
+    status: partial
+    commands: [edit.undo, edit.redo, edit.cut, edit.copy, edit.paste, edit.pasteText, edit.pasteMerge, edit.clipboardPane, edit.clipboardItems, edit.pasteClipboardItem, edit.pasteAllClipboard, edit.deleteClipboardItem, edit.clearClipboard, edit.formatPainter, edit.copyFormat, edit.pasteFormat, edit.pasteSpecial, edit.repeat]
+    paths: [crates/engine/engine/src/cmd/edit.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/session.rs, bindings/wasm/src/lib.rs]
+    target: "Word"
+    gap: "In the editor Cmd+C, X and V through the system clipboard (text, HTML with its formatting, pictures), the paste options button and Keep Text Only, Cmd+Shift+C and V, the format painter once and held, and undo and redo by key and button are checked by web/tests/hand/clipboard.mjs, floating.mjs, cursors.mjs, keys.mjs and first-ten-minutes.mjs (s12, s19, s21); WebKit gives a test no clipboard, so there only copying inside the document is checked. Not yet: the Office clipboard pane by hand, Match Current Formatting gives Keep Text Only's result (its declared behaviour), Paste Special has no window of its own, and copying between real applications is for a person to confirm."
+    since: "2026-11-17"
+  - id: doc.edit.find-replace
+    title: "Find, advanced find and replace"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [edit.find, edit.advancedFind, edit.findNext, edit.findPrevious, edit.replace, edit.replaceAll]
+    paths: [crates/engine/engine/src/cmd/edit.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.format.character
+    title: "Character formatting: font, size, colour, highlight, effects, case, spacing, scale and position"
+    dimension: [function, fidelity]
+    priority: P0
+    status: has
+    commands: [format.bold, format.italic, format.underline, format.doubleUnderline, format.wordUnderline, format.strikethrough, format.border, format.doubleStrikethrough, format.subscript, format.superscript, format.allCaps, format.smallCaps, format.hidden, format.outline, format.shadow, format.emboss, format.engrave, format.fontName, format.fontSize, format.increaseFontSize, format.decreaseFontSize, format.increaseFontSizeByOne, format.decreaseFontSizeByOne, format.color, format.highlight, format.shading, format.changeCase, format.clear, format.resetChar, format.spacing, format.scale, format.position, format.charStyle, format.set, format.fontDialog]
+    paths: [crates/engine/engine/src/cmd/format.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/tests_bidi.rs]
+    target: "Word"
+    gap: Save and reopen as .docx is proven by command for bold, italic, underline, strikethrough, size, font, highlight, superscript and colour; the feature's other commands are covered by engine tests only.
+    cases: [doc.format.character/save-reopen, regressions/issue-5]
+    since: "2026-11-17"
+  - id: doc.format.paragraph
+    title: "Paragraph alignment, direction, indents, spacing, shading, borders, sort, pagination, tabs and outline level"
+    dimension: [function, fidelity]
+    priority: P0
+    status: has
+    commands: [format.alignLeft, format.alignCenter, format.alignRight, format.justify, paragraph.distribute, paragraph.align, paragraph.rtl, paragraph.ltr, paragraph.indent, paragraph.outdent, paragraph.hangingIndent, paragraph.removeHanging, paragraph.indents, paragraph.lineSpacing, paragraph.single, paragraph.double, paragraph.oneAndHalf, paragraph.spacing, paragraph.addSpaceBefore, paragraph.removeSpaceAfter, paragraph.shading, paragraph.borders, paragraph.sort, paragraph.keepNext, paragraph.keepLines, paragraph.pageBreakBefore, paragraph.widowControl, paragraph.asianTypography, paragraph.tabs, paragraph.outlineLevel, paragraph.set, paragraph.dialog]
+    paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/tests_bidi.rs, crates/engine/engine/src/cmd/review.rs]
+    target: "Word"
+    gap: Save and reopen as .docx is proven by command for alignment, indent and line spacing; the feature's other commands are covered by engine tests only.
+    cases: [doc.format.paragraph/save-reopen]
+    since: "2026-11-17"
+  - id: doc.lists.bullets-numbering
+    title: "Bullets, numbering, multilevel lists and list levels"
+    dimension: [function, fidelity]
+    priority: P0
+    status: has
+    commands: [paragraph.bullets, paragraph.numbering, paragraph.multilevel, paragraph.listLevel, paragraph.restartNumbering, list.define, paragraph.setNumberingValue, paragraph.defineBullet, paragraph.defineNumber]
+    paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/lists.rs, crates/engine/layout/src/lib.rs]
+    target: "Word"
+    gap: Save and reopen as .docx is proven by command for bullets, numbering and list levels; the feature's other commands are covered by engine tests only.
+    cases: [doc.lists.bullets-numbering/save-reopen, regressions/issue-text-box-list, regressions/issue-symbol-label-text]
+    since: "2026-11-17"
+  - id: doc.styles.manage
+    title: "Apply, create, modify, update, delete and inspect styles"
+    dimension: [function, fidelity]
+    priority: P0
+    status: has
+    commands: [paragraph.style, paragraph.normal, paragraph.heading1, paragraph.heading2, paragraph.heading3, style.add, style.set, style.updateToMatch, style.delete, style.manage, style.setVisibility, style.list, style.pane, style.apply, style.addToGallery, style.inspector, style.inspectorClear]
+    paths: [crates/engine/engine/src/cmd/para.rs, crates/engine/engine/src/cmd/inspector.rs, crates/engine/engine/src/cmd/citations.rs]
+    target: "Word"
+    gap: Save and reopen as .docx is proven by command for applying Heading 1, Heading 2 and a named style (Quote); the feature's other commands are covered by engine tests only.
+    cases: [doc.styles.manage/save-reopen]
+    since: "2026-11-17"
+  - id: doc.view.modes
+    title: "View modes, marks, ruler, gridlines, navigation pane, zoom, page views, panes and windows"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [view.marks, view.printLayout, view.webLayout, view.draft, view.outline, view.readMode, view.focus, view.ruler, view.gridlines, view.navigationPane, view.zoom, view.zoom100, view.zoomIn, view.zoomOut, view.onePage, view.multiplePages, view.pageWidth, view.darkMode, view.stylesPane, view.commentsPane, view.newWindow, view.split, view.immersive, view.vertical, view.sideToSide]
+    paths: [crates/engine/engine/src/cmd/view.rs, web/src/ribbon/ViewTab.tsx, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/HomeTab.tsx]
+    target: "Word"
+    gap: "In the editor the zoom (Ctrl or Cmd with the wheel, the status bar's buttons, presets and field), Read Mode (its bar, reading only), Print and Web Layout and Show/Hide ¶ are checked by web/tests/hand/zoom.mjs, dialogs.mjs, keys.mjs and first-ten-minutes.mjs (s02). Not yet: no ruler, gridlines or navigation pane are drawn (their buttons are off the ribbon; view.ruler and view.navigationPane only set a flag), Draft and Outline views, and New Window and Split say what the host does instead."
+    since: "2026-11-17"
+  - id: doc.tables.edit
+    title: "Tables: rows, columns, cells, merge and split, styles, borders, sizing, sorting, formulas and conversion"
+    dimension: [function, fidelity]
+    priority: P0
+    status: has
+    commands: [table.viewGridlines, table.insertRowAbove, table.insertRowBelow, table.insertColumnLeft, table.insertColumnRight, table.deleteRow, table.deleteColumn, table.deleteTable, table.deleteCells, table.merge, table.split, table.splitTable, table.style, table.look, table.shading, table.borders, table.cellAlign, table.textDirection, table.autofit, table.distributeColumns, table.distributeRows, table.columnWidth, table.rowHeight, table.repeatHeader, table.sort, table.toText, table.formula, table.selectTable, table.selectRow, table.selectCell, table.properties, table.fromText, table.quick, table.newStyle, table.setStyle, table.deleteStyle, table.draw, table.eraser, table.cellMargins, table.borderPainter]
+    paths: [crates/engine/engine/src/cmd/table.rs, crates/engine/engine/src/cmd/table_style.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/table_draw.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/layout/src/table.rs]
+    target: "Word"
+    gap: "Save and reopen as .docx is proven by command for inserting a table, typing in cells, inserting rows and columns, and cell formatting. In the editor, the row's table grid, Tab through the cells, a block of cells by dragging, a row from the margin, a column border dragged, Merge, and Insert Rows Below from the right-click menu are checked with real input by web/tests/hand/first-ten-minutes.mjs (s22-s24), table-select.mjs and table-resize.mjs, and a filled table is saved and read back by timed-task.mjs. Not by hand yet: Shift+Tab does not select the previous cell's text (text.backTab is declared caret only), drawing a table, moving a table by its handle, the + buttons; sorting and formulas are the commands' parameter forms."
+    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least]
+    since: "2026-11-17"
+  - id: doc.insert.objects
+    title: "Insert pages, tables, pictures, shapes, text boxes, links, bookmarks, fields, symbols, art text, charts, objects and Quick Parts"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [page.insertBreak, page.insertBlank, page.insertCover, table.insert, image.insert, shape.insert, textBox.insert, link.insert, link.remove, bookmark.insert, field.insertDateTime, symbol.insert, field.insert, dropCap.set, horizontalLine.insert, artText.insert, text.insertFromFile, equation.insert, crossReference.insert, chart.insert, quickPart.insert, autoText.insert, field.insertDocProperty, signatureLine.insert, object.insert, spreadsheet.insert]
+    paths: [crates/engine/engine/src/cmd/insert.rs, web/src/ribbon/InsertTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/drawing.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [regressions/issue-4]
+    since: "2026-11-17"
+  - id: doc.headers.footers
+    title: "Headers, footers and page numbers"
+    dimension: [function, fidelity]
+    priority: P0
+    status: has
+    commands: [header.insert, footer.insert, pageNumber.insert, header.edit, footer.edit, header.close, header.remove, footer.remove, headerFooter.next, headerFooter.previous, headerFooter.position]
+    paths: [crates/engine/engine/src/cmd/insert.rs, web/src/ribbon/InsertTab.tsx, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
+    target: "Word"
+    gap: Save and reopen as .docx is proven by command for header text and a page-number footer; the feature's other commands are covered by engine tests only.
+    cases: [doc.headers.footers/save-reopen]
+    since: "2026-11-17"
+  - id: doc.equations.edit
+    title: "Equation editing, structures, symbols, formats and numbering"
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [equation.edit, equation.exit, equation.type, equation.insertStructure, equation.insertSymbol, equation.move, equation.backspace, equation.delete, equation.enter, equation.convert, equation.inputFormat, equation.normalText, equation.display, equation.justify, equation.number, equation.set, equation.gallery, equation.structureActions, equation.structure]
+    paths: [crates/engine/engine/src/cmd/equation.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/session.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.layout.page-setup
+    title: "Margins, orientation, size, columns, breaks, hyphenation, vertical alignment and section properties"
+    dimension: [function, fidelity]
+    priority: P0
+    status: has
+    commands: [page.margins, page.orientation, page.size, page.columns, page.break, page.hyphenation, page.pageSetup, page.verticalAlign, page.differentFirstPage, page.differentOddEven, page.pageNumberFormat, page.section, page.linkToPrevious]
+    paths: [crates/engine/engine/src/cmd/page.rs, web/src/ribbon/LayoutTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/layout/src/lookahead.rs, crates/engine/engine/tests/page_setup_commands.rs]
+    target: "Word"
+    gap: Save and reopen as .docx is proven by command for page size, orientation, margins and columns; the feature's other commands are covered by engine tests only. page.hyphenation sets the document's automatic hyphenation, which is saved but doesn't break words.
+    cases: [doc.layout.page-setup/save-reopen, regressions/issue-empty-section-margins, regressions/issue-no-automatic-hyphenation, regressions/issue-8]
+    since: "2026-11-17"
+  - id: doc.review.comments
+    title: "Comments and threads"
+    dimension: [function, collab]
+    priority: P1
+    status: partial
+    commands: [comment.new, comment.replyCurrent, comment.edit, comment.deleteCurrent, comment.resolveCurrent, comment.next, comment.previous, comment.pane, comment.threads, comment.add, comment.reply, comment.resolve, comment.delete, comment.goto]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+    cases: [regressions/issue-comment-by-caret]
+  - id: doc.review.host-comments
+    title: "Comments a host keeps: select a passage, comment, and the thread's marker follows the text"
+    dimension: [function, collab]
+    priority: P1
+    status: partial
+    commands: [comment.anchor, comment.locate]
+    paths: [crates/engine/engine/src/cmd/anchors.rs, web/src/hostAnchors.ts, web/src/HostComments.tsx, web/src/App.tsx, web/src/main.tsx, web/tests/host-comments.mjs]
+    target: "Kit UI protocol 2.6 section 7k (comment-anchors, comment.create, comments/show, comments/locate, comments/activated)"
+    gap: Proven against a mocked host in the editor and by engine tests; not yet run against Kition One's own host.
+    cases: [doc.review.host-comments/anchors-through-edits]
+    since: "2026-11-17"
+  - id: doc.review.track-changes
+    title: "Track changes, accept, reject, markup, compare and combine"
+    dimension: [function, collab]
+    priority: P1
+    status: partial
+    commands: [change.track, change.acceptAll, change.rejectAll, change.accept, change.reject, change.next, change.previous, change.markup, change.options, change.list, file.compare, file.combine, change.showMarkup]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/fmt_revisions.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/files.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.review.proofing
+    title: "Spelling and grammar, word count, thesaurus, language, restrict editing and Read Aloud"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [file.wordCount, spelling.check, spelling.issues, spelling.suggestions, spelling.addToDictionary, spelling.ignoreAll, spelling.applySuggestion, spelling.proofing, spelling.thesaurus, ink.hide, file.restrictEditing, spelling.language, spelling.editor, readAloud.open, readAloud.playPause, readAloud.next, readAloud.previous, readAloud.stop, readAloud.speed, readAloud.skipCitations]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/draw.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.design.page
+    title: "Themes, style sets, paragraph spacing, watermark, page colour and borders"
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [theme.set, theme.fonts, theme.colors, theme.styleSet, theme.paragraphSpacing, page.watermark, page.color, page.borders, theme.setDefault, theme.list, theme.effects]
+    paths: [crates/engine/engine/src/cmd/design.rs, crates/engine/engine/src/cmd/tools.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.references.notes-toc
+    title: "Table of contents, footnotes, endnotes, captions and field updates"
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [toc.insert, toc.update, toc.remove, toc.addText, footnote.insert, endnote.insert, footnote.next, footnote.show, caption.insert, field.updateAll, footnote.options, caret.pastCitation]
+    paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote]
+    since: "2026-11-17"
+  - id: doc.references.citations-index
+    title: "Citations, bibliography, tables of figures and authorities, and index"
+    dimension: [function]
+    priority: P2
+    status: partial
+    commands: [citation.sources, citation.insert, citation.style, bibliography.insert, tableOfFigures.insert, tableOfFigures.update, index.markEntry, index.insert, index.update, tableOfAuthorities.markCitation, tableOfAuthorities.insert, research.open]
+    paths: [crates/engine/engine/src/cmd/citations.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.mailings.merge
+    title: "Mail merge, envelopes and labels"
+    dimension: [function]
+    priority: P2
+    status: partial
+    commands: [mailMerge.start, mailMerge.recipients, mailMerge.editRecipients, mailMerge.insertField, mailMerge.addressBlock, mailMerge.greetingLine, mailMerge.rules, mailMerge.matchFields, mailMerge.highlightFields, mailMerge.preview, mailMerge.next, mailMerge.previous, mailMerge.findRecipient, mailMerge.checkErrors, mailMerge.finish, mailMerge.envelopes, mailMerge.labels]
+    paths: [crates/engine/engine/src/cmd/mailings.rs, bindings/wasm/src/files.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+    cases: [regressions/issue-merge-empty-range]
+  - id: doc.pictures.edit
+    title: "Picture size, crop, alt text, effects, background removal, compression, styles and borders"
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [image.size, image.crop, image.altText, image.effects, image.removeBackground, image.compress, image.reset, image.change, image.style, image.border, shape.fill, shape.outline, shape.effects, shape.change]
+    paths: [crates/engine/engine/src/cmd/objects.rs, bindings/wasm/src/check.rs, bindings/wasm/src/files.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.arrange.objects
+    title: "Rotate, wrap, position, order, align, group and nudge objects"
+    dimension: [function, fidelity]
+    priority: P1
+    status: partial
+    commands: [arrange.rotate, arrange.rotation, arrange.wrap, arrange.position, arrange.bringForward, arrange.sendBackward, arrange.align, arrange.selectionPane, arrange.bounds, arrange.nudge, arrange.group, arrange.ungroup]
+    paths: [crates/engine/engine/src/cmd/objects.rs, crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/session.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.drawing.objects
+    title: "Drawing objects: insert, transform, format, connect, group, arrange; ink"
+    dimension: [function]
+    priority: P1
+    status: partial
+    commands: [drawing.insert, drawing.delete, drawing.transform, drawing.format, drawing.text, drawing.reconnect, drawing.connect, drawing.group, drawing.ungroup, drawing.arrange, drawing.chart, drawing.ink, drawing.erase]
+    paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [regressions/issue-2]
+    since: "2026-11-17"
+  - id: doc.draw.ink-tools
+    title: "Draw tab pens, highlighter and eraser"
+    dimension: [function]
+    priority: P2
+    status: partial
+    commands: [ink.select, ink.shape, ink.eraser, ink.pen, ink.pencil, ink.highlighter, ink.stroke, ink.erase]
+    paths: [crates/engine/engine/src/cmd/draw.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"
+  - id: doc.tools.macros
+    title: "Macros and AutoCorrect options"
+    dimension: [function]
+    priority: P2
+    status: partial
+    commands: [macro.record, macro.list, autocorrect.options]
+    paths: [crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/session.rs]
+    target: "Word"
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    since: "2026-11-17"

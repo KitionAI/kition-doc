@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-story-scans
+feature: doc.agent.guard
+intent: >-
+  Delete Style, Inspector and bookmark replacement hold the other paragraphs
+  they scan. Relevant edits refuse and unrelated edits apply through both writers.
+layer: gate
+tags: [agents, paragraphs]
+source:
+  kind: probe
+  from: a code audit ((whole story scans))
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::whole_story_commands" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 600
+since: "2026-11-17"

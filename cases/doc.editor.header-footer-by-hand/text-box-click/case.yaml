@@ -1,0 +1,22 @@
+format: 1
+id: doc.editor.header-footer-by-hand/text-box-click
+feature: doc.editor.header-footer-by-hand
+intent: "A click on a text box's text goes into the text box; a click on the body outside it comes back (R-P14)."
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/stories.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/stories.mjs, chromium, text-box-click]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 180
+since: "2026-11-28"

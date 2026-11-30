@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.chinese-words/model-word-breaker
+feature: doc.editor.chinese-words
+intent: "The document model's word queries cut a stretch of Chinese where the breaker says, never Latin words and never inside a character, even when the breaker answers nonsense; the Chinese full stop, ！ and ？ end a sentence."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/engine/doc/src/words.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: words::tests
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

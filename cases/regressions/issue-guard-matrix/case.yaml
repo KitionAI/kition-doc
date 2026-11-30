@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-guard-matrix
+feature: doc.agent.guard
+intent: >-
+  The guard's matrix (9 address forms x 14 colleague changes x same server / outside, 252 cells,
+  expectations written before the first run): what is left wrong, refused falsely or refused for
+  another reason only falls (2 / 12 / 7 now, 16 / 19 / 24 before).
+layer: gate
+tags: [headless, guard]
+source:
+  kind: synthetic
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "matrix::" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 1200
+since: "2026-11-17"

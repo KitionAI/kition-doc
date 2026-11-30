@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-paragraph-id-follows-text
+feature: doc.agent.guard
+intent: >-
+  A paragraph's id follows its text: Enter at a paragraph's start gives the new empty paragraph before it a new id, a join keeps the id of the paragraph whose text remains, and a pasted copy never takes its source's id; a write by id after another program's Enter at the start lands on the text.
+layer: gate
+tags: [headless, guard]
+source:
+  kind: synthetic
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "split::" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 600
+since: "2026-11-17"

@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-paragraph-text
+feature: doc.agent.guard
+intent: >-
+  Paragraph alignment, spacing and Asian typography at an implicit caret merge
+  unrelated character edits. Assigned paragraph properties and the paragraph's
+  position remain held, for both same-server and outside saved-file writers.
+layer: gate
+tags: [agents, premises]
+source:
+  kind: probe
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc
+      test: concurrent_writes
+      filter: independent::paragraph_formatting_does_not_hold_character_formatting
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-11-17"

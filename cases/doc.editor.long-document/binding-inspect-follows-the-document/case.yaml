@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.long-document/binding-inspect-follows-the-document
+feature: doc.editor.long-document
+intent: "inspect()'s blocks and word count are read again only after the document changed (an edit, an undo), its caret fields after every move."
+layer: gate
+dimension: performance
+source:
+  kind: synthetic
+  from: bindings/wasm/src/lib.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: inspect_lists_the_blocks_and_counts_the_words_again_only_after_an_edit
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

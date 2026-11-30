@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.header-footer-by-hand/binding-cmd-click-link
+feature: doc.editor.header-footer-by-hand
+intent: "Cmd+click on a web link asks the editor to have the host open it and moves no caret; on a link to a bookmark the caret goes there; without Cmd the caret goes in the link; the pointer is a hand only with Cmd held over a link; Cmd off a link still selects the paragraph's text."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/stories.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: cmd_click_follows_a_link_and_the_pointer_is_a_hand
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

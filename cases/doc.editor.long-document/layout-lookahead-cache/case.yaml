@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.long-document/layout-lookahead-cache
+feature: doc.editor.long-document
+intent: "The keep-with-next lookahead keeps its paragraph layouts from one layout to the next (nothing shaped again when nothing changed, only the edited paragraph after an edit), and the pages are those a fresh cache lays out; a change of the document's environment lays them out again."
+layer: gate
+dimension: performance
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/lookahead.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: keep_chain_lookahead
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

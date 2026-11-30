@@ -1,0 +1,22 @@
+format: 1
+id: doc.editor.long-document/picture-is-a-whole-repaint
+feature: doc.editor.long-document
+intent: "After typing by hand, fast and slow, Backspace and Enter in an 88-page document, the canvas is pixel for pixel what the engine draws afresh (Show/Hide ¶ on and off draws the pages again): the repaints of parts are the whole repaint."
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/roundtrips.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/roundtrips.mjs, chromium, picture-is-a-whole-repaint]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 300
+since: "2026-11-28"

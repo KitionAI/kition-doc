@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.long-document/binding-typing-damage
+feature: doc.editor.long-document
+intent: "Typed text names the area it changed (a line or two, not the paragraphs before it) at 100 %, 133 % and 200 %; the patched canvas is pixel for pixel the canvas drawn whole and drawn afresh; a key or a page more names none."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/damage.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: typed_text_damages_its_lines_only_and_the_patch_draws_what_a_whole_render_does
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"

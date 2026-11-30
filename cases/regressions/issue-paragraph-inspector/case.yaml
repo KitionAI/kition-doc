@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-paragraph-inspector
+feature: doc.agent.guard
+intent: >-
+  Paragraph inspector resets merge caret character changes while assigned paragraph fields remain protected.
+layer: gate
+tags: [agents, premises]
+source:
+  kind: probe
+  from: a code audit (paragraph-inspector)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc
+      test: concurrent_writes
+      filter: independent::paragraph_inspector_does_not_hold_caret_characters
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-11-17"

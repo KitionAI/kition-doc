@@ -1,0 +1,23 @@
+format: 1
+id: doc.editor.font-and-size-boxes/chinese-numbering
+feature: doc.editor.font-and-size-boxes
+intent: >-
+  The Numbering menu's 一、二、三、 numbers the paragraph with Chinese numbers (chineseCounting, %1、).
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/chinese.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/chinese.mjs, chromium, chinese-numbering]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 180
+since: "2026-11-28"

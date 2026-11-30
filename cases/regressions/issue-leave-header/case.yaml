@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-leave-header
+feature: doc.editor.header-footer-by-hand
+intent: >-
+  While the header is edited a single click on the body stays in it; a double click on the body
+  comes back with the caret where it was double-clicked and no word selected, typing goes there and
+  the Header & Footer tab goes.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/hand/stories.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/hand/stories.mjs, chromium, leave-header]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 180
+since: "2026-11-28"

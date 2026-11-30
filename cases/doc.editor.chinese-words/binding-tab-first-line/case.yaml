@@ -1,0 +1,21 @@
+format: 1
+id: doc.editor.chinese-words/binding-tab-first-line
+feature: doc.editor.chinese-words
+intent: "The person's Tab at the start of a paragraph is a two-character first-line indent in one undo step, Backspace takes it away, a paragraph already indented or a place inside the text gets a tab character, a list item goes down a level, and an agent's text.tab still inserts a tab."
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: tab_at_the_start_of_a_paragraph_indents_its_first_line
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 180
+since: "2026-11-28"
