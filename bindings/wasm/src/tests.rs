@@ -1867,6 +1867,23 @@ fn patched(
     out
 }
 
+/// A paragraph laid out anew that draws line for line as before (the process-wide user
+/// dictionary changed, which lays every paragraph out again) is no damage: typing still names
+/// only its own lines.
+#[test]
+fn paragraphs_laid_out_anew_alike_are_no_damage() {
+    let mut doc = paragraphs(30);
+    doc.set_editing(true);
+    let (_, top, _) = first_line(&mut doc);
+    doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [3], "off": 5 } })).unwrap();
+    let before = doc.layout();
+    paragraphs(1).execute("spelling.addToDictionary", json!({ "word": "Kitionlayoutanew" })).unwrap();
+    doc.execute("text.insert", json!({ "text": "x" })).unwrap();
+    let damage = crate::damage::between(&before, &doc.layout()).expect("the pages stay");
+    assert!(damage.y1 - damage.y0 < 100.0, "a line or two, not the page: {damage:?}");
+    assert!(damage.y0 > top + 30.0, "not the paragraphs before it: {damage:?}");
+}
+
 #[test]
 fn typed_text_damages_its_lines_only_and_the_patch_draws_what_a_whole_render_does() {
     // Typing repaints from the changed line to the paragraph's

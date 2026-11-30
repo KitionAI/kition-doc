@@ -80,8 +80,10 @@ fn drawn_line(para: &ParaLayout, index: usize, line: &Line) -> String {
 }
 
 /// The rows from the first of a paragraph's placed lines that is drawn differently to the end of
-/// the lines, before and after (the lines before it stay): `None` when the comparison cannot tell.
-fn changed_lines(a: &Placed, b: &Placed) -> Option<(f32, f32)> {
+/// the lines, before and after (the lines before it stay): `Some(None)` when every line draws as
+/// before (a paragraph laid out anew, say after the user dictionary changed, line for line alike),
+/// `None` when the comparison cannot tell.
+fn changed_lines(a: &Placed, b: &Placed) -> Option<Option<(f32, f32)>> {
     let (
         Placed::Lines { story, path, para, l0, l1, x, y, turn },
         Placed::Lines { story: story2, path: path2, para: para2, l0: l02, l1: l12, x: x2, y: y2, turn: turn2 },
@@ -92,7 +94,7 @@ fn changed_lines(a: &Placed, b: &Placed) -> Option<(f32, f32)> {
     let ((a0, a1), (b0, b1)) = (rows(a)?, rows(b)?);
     let whole = (a0.min(b0), a1.max(b1));
     if story != story2 || path != path2 || l0 != l02 || x != x2 || y != y2 || turn != turn2 || format!("{:?}", para.rp) != format!("{:?}", para2.rp) {
-        return Some(whole);
+        return Some(Some(whole));
     }
     let base = para.lines.get(*l0)?.top;
     let same = (*l0..(*l1).min(*l12)).take_while(|&index| match (para.lines.get(index), para2.lines.get(index)) {
@@ -100,9 +102,12 @@ fn changed_lines(a: &Placed, b: &Placed) -> Option<(f32, f32)> {
         _ => false,
     });
     let first = same.last().map_or(*l0, |index| index + 1);
+    if first == *l1 && l1 == l12 {
+        return Some(None);
+    }
     let line = para2.lines.get(first).or_else(|| para.lines.get(first))?;
     let tallest = para.lines.iter().chain(&para2.lines).map(|line| line.height).fold(0.0f32, f32::max);
-    Some(((y + line.top - base - tallest).max(whole.0), whole.1))
+    Some(Some(((y + line.top - base - tallest).max(whole.0), whole.1)))
 }
 
 fn compare(changed: Changed, before: &[Placed], after: &[Placed]) -> Changed {
@@ -114,8 +119,11 @@ fn compare(changed: Changed, before: &[Placed], after: &[Placed]) -> Changed {
         if same(a, b) {
             continue;
         }
-        let Some((top, bottom)) = changed_lines(a, b) else { return Changed::Page };
-        changed = changed.add(top, bottom);
+        match changed_lines(a, b) {
+            None => return Changed::Page,
+            Some(None) => {}
+            Some(Some((top, bottom))) => changed = changed.add(top, bottom),
+        }
     }
     changed
 }

@@ -77,6 +77,9 @@ export function FindBar({ replacing, initial, request, focus, onText, onClose }:
     const after = origin.current ? (result.matches ?? []).findIndex((match) => order(match.start, origin.current as Pos) >= 0) : 0
     setFound({ count: result.count, index: result.count ? Math.max(0, after) : -1 })
   }
+  // Escape and Close let the searches of the keys typed before them finish first: the match of
+  // the whole text stays selected, not the caret one key's search had put back meanwhile.
+  const close = () => void searches.current.then(onClose)
   const step = async (command: 'edit.findNext' | 'edit.findPrevious') => {
     const answer = await run(command, {})
     if (answer) setFound(JSON.parse(answer) as { count: number; index: number })
@@ -125,7 +128,7 @@ export function FindBar({ replacing, initial, request, focus, onText, onClose }:
           // Closing the bar is what this Escape cancelled.
           if (event.key === 'Escape') {
             event.preventDefault()
-            onClose()
+            close()
           }
         }}
         data-testid="doc-find-text"
@@ -149,7 +152,7 @@ export function FindBar({ replacing, initial, request, focus, onText, onClose }:
         </>
       ) : null}
       <span style={{ flex: 1 }} />
-      <IconButton icon={X} label={t('close')} onClick={onClose} data-testid="doc-find-close" />
+      <IconButton icon={X} label={t('close')} onClick={close} data-testid="doc-find-close" />
     </Panel>
   )
 }
