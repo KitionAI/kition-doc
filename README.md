@@ -36,8 +36,7 @@ the kit's check what still needs fixing.
 - **Everything a long document needs.** Styles from a gallery, bullets and multilevel numbering,
   tables with merged cells and sorting, sections with columns, breaks and hyphenation.
 - **See the pages you will print.** Doc lays the document out page by page, with margins,
-  headers, footers and page numbers. Show the full ribbon, a single line of tools, or none at all
-  in Focus.
+  headers, footers and page numbers. Show the full ribbon, or the menus alone.
 - **An agent works on the same file.** It reads the document's blocks, runs the commands the
   ribbon runs, and fixes what the check reports. Its edits can go to a draft that you review and
   merge.

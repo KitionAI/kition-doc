@@ -2,8 +2,8 @@ format: 1
 id: doc.editor.dialogs/alignment-pressed
 feature: doc.editor.dialogs
 intent: >-
-  The four alignment buttons are all in Single line's row and the caret's paragraph's alignment is
-  the pressed one.
+  The four alignment buttons are all on the Classic ribbon's Home tab and the caret's paragraph's
+  alignment is the pressed one.
 layer: gate
 dimension: function
 source:

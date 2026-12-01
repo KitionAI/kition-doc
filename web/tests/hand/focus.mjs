@@ -30,7 +30,7 @@ const list = [
     await e.page.keyboard.type('the', { delay: 20 })
     await e.until(async () => /\/\d+$/.test((await e.kit.getByTestId('doc-find-count').textContent()) ?? ''))
     await e.page.keyboard.press('Escape')
-    await e.until(async () => (await e.kit.getByTestId('doc-find-bar').count()) === 0, 30)
+    assert(await e.until(async () => (await e.kit.getByTestId('doc-find-bar').count()) === 0, 30), 'Escape closes the find bar')
     const found = await e.selection()
     assert.equal(found.text?.toLowerCase(), 'the', `the last match stays selected after Escape (${JSON.stringify(found.text)})`)
     await e.until(async () => (await e.active()) === 'textarea.kui-text-sink', 30)

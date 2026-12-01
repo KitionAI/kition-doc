@@ -17,7 +17,6 @@
     "test:chart": "node tests/chart.mjs chromium && node tests/chart.mjs webkit",
     "test:ink": "node tests/ink.mjs chromium && node tests/ink.mjs webkit",
     "test:modes": "node tests/modes.mjs chromium && node tests/modes.mjs webkit",
-    "test:focus-escape": "node tests/focus-escape.mjs chromium && node tests/focus-escape.mjs webkit",
     "test:export": "node tests/export.mjs chromium && node tests/export.mjs webkit",
     "test:host-comments": "node tests/host-comments.mjs chromium && node tests/host-comments.mjs webkit",
     "test:replica-merge": "node tests/replica-merge.mjs chromium && node tests/replica-merge.mjs webkit",

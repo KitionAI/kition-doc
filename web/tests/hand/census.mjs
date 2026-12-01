@@ -1,5 +1,5 @@
-// The button census ("what we say we do, we do"): every button with a test id in each tab's Single
-// line row and in its More panels, clicked once with the caret in the text (the table tabs with it
+// The button census ("what we say we do, we do"): every button with a test id on each tab of the
+// Classic ribbon and in the panels of the groups it collapsed for want of room, clicked once with the caret in the text (the table tabs with it
 // in a table, Picture Format with a picture selected), either changes what a person sees (the
 // pages, panes and status bar under the ribbon, or the ribbon's own state: pressed buttons, the
 // tab, the font boxes), opens something (a menu, a dialog, a notice), is grey, or is in EXEMPT with
@@ -12,7 +12,7 @@ import { open, segments } from './harness.mjs'
 const EXEMPT = {
   'doc-cmd-format.alignLeft': 'the paragraph is already left-aligned (its button is pressed)',
   'doc-cmd-edit.copy': 'copying shows nothing; the clipboard has it',
-  'doc-cmd-edit.formatPainter': 'held, it shows on the pointer over the text and its button, inside the closed More panel',
+  'doc-cmd-edit.formatPainter': 'held, it shows on the pointer over the text and its button',
   'doc-cmd-format.clear': 'the text has no formatting to clear',
   'doc-cmd-paragraph.outdent': 'the paragraph has no indent to take away',
   'doc-style-Normal': 'the paragraph is Normal already',
@@ -120,9 +120,9 @@ async function tabCensus(e, tab, place) {
   await e.kit.getByTestId(`ribbon-tab-${tab}`).click()
   await e.wait(300)
   const row = await e.frame().evaluate(() =>
-    [...new Set([...document.querySelectorAll('.kui-ribbon button, .kui-line button, [class*=ribbon] button')].filter((button) => button.offsetParent !== null && button.dataset.testid && !button.dataset.testid.startsWith('ribbon-tab-') && !['doc-undo', 'doc-redo', 'doc-save', 'doc-mode', 'doc-ask-agent'].includes(button.dataset.testid)).map((button) => button.dataset.testid))],
+    [...new Set([...document.querySelectorAll('.kui-ribbon button, [class*=ribbon] button')].filter((button) => button.offsetParent !== null && button.dataset.testid && !button.dataset.testid.startsWith('ribbon-tab-') && !['doc-undo', 'doc-redo', 'doc-save', 'doc-mode', 'doc-ask-agent'].includes(button.dataset.testid)).map((button) => button.dataset.testid))],
   )
-  const more = row.filter((id) => id.startsWith('kui-line-more-') || id.startsWith('kui-line-group-'))
+  const more = row.filter((id) => id.startsWith('kui-ribbon-collapsed-'))
   const targets = row.filter((id) => !more.includes(id)).map((id) => ({ id, via: null }))
   for (const panel of more) {
     // The place again for each panel: the Escapes that close the one before may have let the
@@ -173,7 +173,7 @@ async function tabCensus(e, tab, place) {
     else if (EXEMPT[target.id]) tally.exempt += 1
     else {
       tally.silent += 1
-      silent.push(`${target.id}${target.via ? ' (More)' : ''}`)
+      silent.push(`${target.id}${target.via ? ' (collapsed group)' : ''}`)
     }
     await closeAll(e)
     // What a button changed is put back for the next one: the document, the view.

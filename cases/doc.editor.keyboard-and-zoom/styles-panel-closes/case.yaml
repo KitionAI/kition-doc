@@ -1,7 +1,7 @@
 format: 1
 id: doc.editor.keyboard-and-zoom/styles-panel-closes
 feature: doc.editor.keyboard-and-zoom
-intent: "A style chosen in Single line's Styles panel applies, closes the panel and leaves the keyboard in the text (an extra Escape in the timed task)."
+intent: "A style chosen in the Classic ribbon's Styles gallery applies, leaves no panel open and leaves the keyboard in the text (an extra Escape in the timed task)."
 layer: gate
 dimension: function
 source:

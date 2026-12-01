@@ -1,7 +1,7 @@
 // The counted task ("完整任务"): what someone used to a desktop word processor does first, from an
-// empty document, in the default Single line mode, counted action by action (a key or shortcut, a
+// empty document, in the default Classic mode, counted action by action (a key or shortcut, a
 // click, a drag, or a run of typed text is one action; setup and reads are not). No click to start,
-// the row's Bullets and the row's table grid: at most 50 actions (47 is the reference count) and
+// the ribbon's Bullets and the ribbon's table grid: at most 50 actions (47 is the reference count) and
 // never stuck, and the saved .docx holds what was done. Its two-page variant writes past the first
 // page's foot, scrolls away and types, finds a word back on the first page, and saves: never stuck,
 // the zoom the same all along. Each segment prints its count ("ACTIONS n STUCK n by part {...}").
@@ -95,11 +95,10 @@ const list = [
     assert.deepEqual(await e.paragraphs(), ['Trip report', ...lines, ''], 'a title and three paragraphs')
 
     c.part('heading')
-    // A click in the title, the Styles panel on the row, Heading 1.
+    // A click in the title, Heading 1 in the ribbon's Styles gallery.
     await click(await e.textPoint(0, 3))
-    await button(kit.getByTestId('kui-line-group-Styles'))
-    const heading = kit.getByTestId('doc-style-Heading1')
-    if (!(await e.until(() => heading.isVisible(), 30))) c.stuck('the Styles panel showed no Heading 1')
+    const heading = await e.ribbon('doc-style-Heading1', () => c.act())
+    if (!(await e.until(() => heading.isVisible(), 30))) c.stuck('the Styles gallery showed no Heading 1')
     await button(heading)
     if (!(await e.until(async () => (await e.read('format.state'))?.styleName === 'Heading 1', 30))) c.stuck(`Styles › Heading 1 gave ${(await e.read('format.state'))?.styleName}`)
     if (!(await e.until(async () => (await kit.locator('.kui-drop-panel').count()) === 0, 20))) {
@@ -115,9 +114,9 @@ const list = [
 
     c.part('list')
     await click(await e.textPoint(4, 0))
-    await button(kit.locator('.kui-line-inline').getByTestId('doc-bullets'))
+    await button(await e.ribbon('doc-bullets', () => c.act()))
     const bullet = kit.locator('.kui-popover').getByRole('menuitem').first()
-    if (!(await e.until(() => bullet.isVisible(), 30))) c.stuck('the row\'s Bullets menu showed no bullet')
+    if (!(await e.until(() => bullet.isVisible(), 30))) c.stuck('the ribbon\'s Bullets menu showed no bullet')
     else await button(bullet)
     if (!(await e.until(async () => Boolean((await e.paragraph(4)).paragraph.props?.numbering), 30))) c.stuck('no list was made')
     for (const item of ['Train tickets', 'Two hotel nights', 'Museum passes']) {
@@ -131,9 +130,9 @@ const list = [
 
     c.part('table')
     await button(kit.getByTestId('ribbon-tab-insert'))
-    await button(kit.locator('.kui-line-inline').getByTestId('doc-table'))
+    await button(await e.ribbon('doc-table', () => c.act()))
     const grid = kit.getByTestId('kui-table-3x3')
-    if (!(await e.until(() => grid.isVisible(), 30))) c.stuck('the row\'s table grid was empty')
+    if (!(await e.until(() => grid.isVisible(), 30))) c.stuck('the ribbon\'s table grid was empty')
     else await button(grid)
     const tableAt = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).findIndex((block) => block.type === 'table')
     if (!(await e.until(async () => (await tableAt()) >= 0, 30))) c.stuck('no table was inserted')

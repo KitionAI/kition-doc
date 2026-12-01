@@ -1,8 +1,8 @@
 format: 1
-id: regressions/issue-single-line-menus
+id: regressions/issue-ribbon-menus
 feature: doc.editor.keyboard-and-zoom
 intent: >-
-  In the default Single line mode each of the sixteen menus a row button opens (Paste, Highlight,
+  In the default Classic mode each of the sixteen menus a ribbon button opens (Paste, Highlight,
   Font Color, Bullets, Numbering, Table, Chart, Shapes, Symbol, Header, Page Number, Margins,
   Orientation, Size, Columns, Breaks) shows its items, the first bullet makes a list and the table
   grid inserts a 3 x 3 table (they opened as empty boxes).
@@ -15,7 +15,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [node, web/tests/hand/menus.mjs, chromium, single-line-menus, bullets-from-the-row, table-from-the-row]
+      cmd: [node, web/tests/hand/menus.mjs, chromium, ribbon-menus, bullets-from-the-ribbon, table-from-the-ribbon]
 expected:
   - actual: out:exec
     compare: exit

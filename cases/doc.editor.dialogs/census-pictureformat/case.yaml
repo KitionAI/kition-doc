@@ -1,7 +1,7 @@
 format: 1
 id: doc.editor.dialogs/census-pictureformat
 feature: doc.editor.dialogs
-intent: "Every button with a test id on the pictureFormat tab, in its row and its More panels, shows a person something when clicked, is grey, or is exempt with its reason (the button census, probe14)."
+intent: "Every button with a test id on the pictureFormat tab, on the ribbon and in the panels of the groups it collapsed, shows a person something when clicked, is grey, or is exempt with its reason (the button census, probe14)."
 layer: gate
 dimension: function
 source:

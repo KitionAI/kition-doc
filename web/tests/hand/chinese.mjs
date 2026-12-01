@@ -146,7 +146,7 @@ const list = [
     await e.setup('caret.set', { pos: at([0]) })
     await e.kit.getByTestId('ribbon-tab-review').click()
     await e.wait(250)
-    await e.kit.locator('.kui-line-inline').getByTestId('doc-cmd-file.wordCount').click()
+    await (await e.ribbon('doc-cmd-file.wordCount')).click()
     const words = e.kit.getByTestId('doc-word-count-words')
     assert(await e.until(async () => (await words.textContent()) === '15'), `Word Count says the same (${await words.textContent()})`)
     await e.kit.getByTestId('doc-word-count-ok').click()

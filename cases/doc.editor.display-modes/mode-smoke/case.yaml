@@ -1,7 +1,7 @@
 format: 1
 id: doc.editor.display-modes/mode-smoke
 feature: doc.editor.display-modes
-intent: Each display mode shows as chosen; Classic still shows at Kition's editor widths (1165 and 749 px) because its ribbon gives way in steps, the Focus bar covers none of the kit's controls, and Single line's Home row holds the most used commands at 1440 and 1024 px.
+intent: Menus and Classic each show as chosen; Classic still shows at Kition's editor widths (1165 and 749 px) because its ribbon gives way in steps.
 layer: gate
 source:
   kind: probe

@@ -115,7 +115,7 @@ const CARET_INIT = () => {
   })
 }
 
-/** Opens dev.html (the sample document) in `which` browser at `width` × `height`; Single line unless `query` says otherwise. */
+/** Opens dev.html (the sample document) in `which` browser at `width` × `height`; in the kit's display mode (Classic) unless `query` says otherwise. */
 export async function open({ which = process.argv[2] ?? 'chromium', query = 'locale=en-US', width = 1600, height = 1000, mac = false, init = null } = {}) {
   const server = await createServer({ root: new URL('../..', import.meta.url).pathname, configFile: new URL('../../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
   await server.listen()
@@ -145,6 +145,28 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
   }
   await until(() => kit.getByTestId('kit-canvas-surface').isVisible())
   await until(() => kit.getByTestId('kit-zoom').isVisible())
+
+  /**
+   * The Classic ribbon's control `testId` on the tab shown: in its group on the ribbon, or, when the
+   * ribbon gave way and collapsed that group to one button, in the group's panel, which this opens
+   * with a click (`opened` is called then, for a test that counts the person's actions).
+   */
+  const ribbon = async (testId, opened = () => {}) => {
+    // The ribbon gives way a step per drawing: read it once it has settled.
+    await page.waitForTimeout(200)
+    const control = kit.locator('.kui-ribbon-group-body').getByTestId(testId).locator('visible=true')
+    if (await until(async () => (await control.count()) > 0, 10)) return control.first()
+    const groups = kit.locator('.kui-ribbon-group-collapsed > span > button')
+    for (let index = 0; index < (await groups.count()); index += 1) {
+      await groups.nth(index).click()
+      if (await until(async () => (await control.count()) > 0, 10)) {
+        opened()
+        return control.first()
+      }
+      await page.keyboard.press('Escape')
+    }
+    throw new Error(`${testId} is not on the ribbon's tab shown`)
+  }
 
   /** Runs commands as the agent: setup and reads, never a person's action. */
   const agent = (commands) => page.evaluate(async (list) => (await window.devHost.connection().ai.run(list, false)).completed?.map((item) => item.result) ?? [], commands)
@@ -322,7 +344,7 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
     await browser.close().catch(() => undefined)
     await server.close().catch(() => undefined)
   }
-  return { which, page, kit, frame, wait, until, agent, ask, details, read, setup, selection, paragraphs, paragraph, zoom, surface, view, caretDrawn, dashedDrawn, underDrawn, toScreen, cursor, caretRect, caretInView, textPoint, pathPoint, fillsDrawn, circlesDrawn, pagesOf, active, clipboardText, openFile, errors, close }
+  return { which, page, kit, frame, wait, until, ribbon, agent, ask, details, read, setup, selection, paragraphs, paragraph, zoom, surface, view, caretDrawn, dashedDrawn, underDrawn, toScreen, cursor, caretRect, caretInView, textPoint, pathPoint, fillsDrawn, circlesDrawn, pagesOf, active, clipboardText, openFile, errors, close }
 }
 
 /**

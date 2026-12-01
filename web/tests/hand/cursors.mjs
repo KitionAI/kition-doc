@@ -103,5 +103,5 @@ const list = [
   }],
 ]
 
-// Classic: the Format Painter button shows on the Home tab (Single line keeps it in its group's popover).
+// Classic: the Format Painter button shows on the Home tab.
 await segments('cursors', list, (which) => open({ which, query: 'modes=classic&locale=en-US' }))

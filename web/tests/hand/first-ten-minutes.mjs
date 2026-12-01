@@ -1,5 +1,5 @@
 // The first ten minutes: the 30 things someone used to a desktop word processor does first, one
-// segment per thing, each done with a person's mouse and keys in the default Single line mode.
+// segment per thing, each done with a person's mouse and keys in the default Classic mode.
 // Chromium drives an input method and the system clipboard; WebKit, which gives the test neither,
 // checks the hidden field's place and copying inside the document instead.
 // node tests/hand/first-ten-minutes.mjs [chromium|webkit] [segment…]
@@ -81,7 +81,6 @@ async function undoUntil(e, check, times = 6) {
 }
 const shown = (locator) => locator.isVisible().catch(() => false)
 const activeTab = (e) => e.frame().evaluate(() => document.querySelector('[data-testid^=ribbon-tab-][aria-selected=true]')?.dataset.testid?.replace('ribbon-tab-', '') ?? null)
-const row = (e, testId) => e.kit.locator('.kui-line-inline').getByTestId(testId)
 const isMac = (e) => e.frame().evaluate(() => /Mac/.test(navigator.platform))
 /** Puts `text` (and `html`, or a PNG) on the system clipboard as another application would (Chromium). */
 const outside = (e, { text = null, html = null, png = null }) =>
@@ -406,9 +405,9 @@ const list = [
     await e.page.keyboard.press('Enter')
     assert(await e.until(async () => (await e.read('format.state'))?.size === 12), `a Chinese size typed in the Size box: 小四 is 12 pt (${(await e.read('format.state'))?.size})`)
     await e.until(async () => (await e.active()) === 'textarea.kui-text-sink')
-    await row(e, 'doc-font-color').click()
+    await (await e.ribbon('doc-font-color')).click()
     const swatch = e.kit.locator('.kui-popover [data-color], .kui-popover button[title]').nth(5)
-    assert(await e.until(() => shown(swatch), 30), 'the row\'s Font Color menu has its colours')
+    assert(await e.until(() => shown(swatch), 30), 'the ribbon\'s Font Color menu has its colours')
     await swatch.click()
     assert(await e.until(async () => Boolean((await e.read('format.state'))?.color)), `a colour chosen (${(await e.read('format.state'))?.color})`)
     assert.equal((await range(e)).text, 'bravo ', 'the selection stays')
@@ -419,7 +418,7 @@ const list = [
     await clicks(e, await e.textPoint(0, 10))
     await press(e, 'ControlOrMeta+e')
     assert(await e.until(async () => (await e.paragraph(0)).resolved?.align === 'center'), 'Cmd+E centres')
-    assert.equal(await row(e, 'doc-cmd-format.alignCenter').getAttribute('aria-pressed'), 'true', 'and the row shows Center pressed')
+    assert.equal(await (await e.ribbon('doc-cmd-format.alignCenter')).getAttribute('aria-pressed'), 'true', 'and the ribbon shows Center pressed')
     // Paragraph… (Option+Cmd+M): line spacing, and a first line indent of 2 characters.
     await press(e, 'ControlOrMeta+Alt+KeyM', 400)
     await e.until(() => shown(e.kit.getByTestId('doc-paragraph-dialog')), 40)
@@ -441,10 +440,9 @@ const list = [
     await fresh(e, ['Make me a heading', LONG])
     await clicks(e, await e.textPoint(0, 3))
     await e.kit.getByTestId('ribbon-tab-home').click()
-    await e.kit.getByTestId('kui-line-group-Styles').click()
-    await e.kit.getByTestId('doc-style-Heading1').click()
-    assert(await e.until(async () => (await e.read('format.state'))?.styleName === 'Heading 1'), 'the Styles panel\'s Heading 1, the whole paragraph')
-    assert(await e.until(async () => (await e.kit.locator('.kui-drop-panel').count()) === 0, 30), 'the panel closes')
+    await (await e.ribbon('doc-style-Heading1')).click()
+    assert(await e.until(async () => (await e.read('format.state'))?.styleName === 'Heading 1'), 'the Styles gallery\'s Heading 1, the whole paragraph')
+    assert(await e.until(async () => (await e.kit.locator('.kui-drop-panel').count()) === 0, 30), 'no Styles panel is left open')
     // Enter at the heading's end: the next paragraph is body text.
     await e.setup('caret.set', { pos: at([0], 17) })
     await press(e, 'End')
@@ -458,9 +456,9 @@ const list = [
   }],
   ['lists', async (e) => {
     await fresh(e, [''])
-    await row(e, 'doc-bullets').click()
+    await (await e.ribbon('doc-bullets')).click()
     await e.kit.locator('.kui-popover').getByRole('menuitem').first().click()
-    assert(await e.until(async () => Boolean((await e.paragraph(0)).paragraph.props?.numbering)), 'the row\'s Bullets make a list')
+    assert(await e.until(async () => Boolean((await e.paragraph(0)).paragraph.props?.numbering)), 'the ribbon\'s Bullets make a list')
     await e.until(async () => (await e.active()) === 'textarea.kui-text-sink')
     await e.page.keyboard.type('One')
     await e.until(async () => (await text(e, 0)) === 'One')
@@ -481,7 +479,7 @@ const list = [
   ['chinese-numbering', async (e) => {
     await fresh(e, ['第一项', '第二项'])
     await clicks(e, await e.textPoint(0, 1))
-    await row(e, 'doc-numbering').click()
+    await (await e.ribbon('doc-numbering')).click()
     const item = e.kit.getByText('一、 二、 三、')
     assert(await e.until(() => shown(item)), 'the Numbering menu has 一、二、三、')
     await item.click()
@@ -534,9 +532,9 @@ const list = [
     await e.setup('format.bold', {})
     await e.setup('caret.set', { pos: at([0], 2) })
     await e.wait(300)
-    // The Format Painter on the Home row: one click paints once, pressed while held.
+    // The Format Painter on the Home tab: one click paints once, pressed while held.
     await e.kit.getByTestId('ribbon-tab-home').click()
-    const painter = row(e, 'doc-cmd-edit.formatPainter')
+    const painter = await e.ribbon('doc-cmd-edit.formatPainter')
     await painter.click()
     assert(await e.until(async () => (await painter.getAttribute('aria-pressed')) === 'true', 30), 'pressed while held')
     await clicks(e, await e.textPoint(0, 14), 2)
@@ -559,9 +557,9 @@ const list = [
     await fresh(e, ['Above the table.', ''])
     await clicks(e, await e.textPoint(1, 0))
     await e.kit.getByTestId('ribbon-tab-insert').click()
-    await row(e, 'doc-table').click()
+    await (await e.ribbon('doc-table')).click()
     const grid = e.kit.getByTestId('kui-table-3x3')
-    assert(await e.until(() => shown(grid), 30), 'the row\'s table grid shows its cells')
+    assert(await e.until(() => shown(grid), 30), 'the ribbon\'s table grid shows its cells')
     await grid.click()
     assert(await e.until(async () => (await tableOf(e))?.type === 'table'), 'a 3 × 3 table')
     assert.deepEqual([(await tableOf(e)).rows, (await tableOf(e)).cols], [3, 3])
@@ -673,7 +671,7 @@ const list = [
     await fresh(e, ['A paragraph above.', LONG])
     // A shape drawn on the page with a drag (the Office kits' shared drawing controls).
     await e.kit.getByTestId('ribbon-tab-insert').click()
-    await row(e, 'doc-drawing-shapes').click()
+    await (await e.ribbon('doc-drawing-shapes')).click()
     await e.kit.getByTestId('doc-drawing-shape-ellipse').click()
     const area = (await e.details()).pages[0].area
     const from = await e.toScreen(area.x + 200, area.y + 200)
@@ -709,9 +707,9 @@ const list = [
     await e.page.keyboard.type('Report header')
     const { focus } = await e.read('file.selection')
     assert(await e.until(async () => (await e.read('file.paragraph', { path: focus.path, story: focus.story }))?.paragraph?.text === 'Report header'), 'typing goes into the header')
-    // A page number from Insert's row.
+    // A page number from Insert's ribbon.
     await e.kit.getByTestId('ribbon-tab-insert').click()
-    await row(e, 'doc-page-number').click()
+    await (await e.ribbon('doc-page-number')).click()
     await e.kit.getByRole('menuitem', { name: 'Bottom of Page', exact: true }).click()
     const footers = async () => (await e.ask('file.inspect', { text: true })).sections?.[0]?.props?.footers?.default
     assert(await e.until(async () => (await footers()) != null, 40), 'a footer with the page number')

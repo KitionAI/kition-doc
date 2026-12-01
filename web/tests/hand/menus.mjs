@@ -1,12 +1,12 @@
-// The ribbon in the default Single line mode (the timed task's second and third stops): each of the
-// sixteen menus a row button opens shows its items, and choosing one does what it says: the first
-// bullet makes the paragraph a list, the table grid's third row and column insert a 3 × 3 table; a
-// style chosen from the Styles panel closes the panel and leaves the keyboard in the text.
+// The Classic ribbon's menus (the timed task's second and third stops): each of the sixteen menus a
+// ribbon button opens shows its items, and choosing one does what it says: the first bullet makes
+// the paragraph a list, the table grid's third row and column insert a 3 × 3 table; a style chosen
+// from the Styles gallery applies and leaves the keyboard in the text, with no panel left open.
 // node tests/hand/menus.mjs [chromium|webkit] [segment…]
 import assert from 'node:assert/strict'
 import { open, segments } from './harness.mjs'
 
-/** The sixteen menus of Single line's rows: tab, test id. */
+/** Sixteen menus of the ribbon's Home, Insert and Layout tabs: tab, test id. */
 const MENUS = [
   ['home', 'doc-paste'],
   ['home', 'doc-highlight'],
@@ -26,16 +26,15 @@ const MENUS = [
   ['layout', 'doc-breaks'],
 ]
 
-/** Opens the menu of the row button `testId` on tab `tab`; answers it after checking its rows show. */
+/** Opens the menu of the ribbon button `testId` on tab `tab`; answers it after checking its rows show. */
 async function openMenu(e, tab, testId) {
   const { kit, wait } = e
   await kit.getByTestId(`ribbon-tab-${tab}`).click()
   await wait(250)
-  assert.equal(await kit.locator('.kui-app').getAttribute('data-mode'), 'line', 'the editor is in Single line')
-  const trigger = kit.locator('.kui-line-inline').getByTestId(testId)
-  assert.equal(await trigger.count(), 1, `${testId} is in the row itself`)
+  assert.equal(await kit.locator('.kui-app').getAttribute('data-mode'), 'classic', 'the editor is in Classic')
+  const trigger = await e.ribbon(testId)
   await trigger.click()
-  const menu = kit.locator('.kui-line-inline .kui-popover').first()
+  const menu = kit.locator('.kui-ribbon-group-body .kui-popover').first()
   await e.until(() => menu.isVisible(), 30)
   const box = await menu.boundingBox()
   assert(box && box.height > 20, `${testId}: the menu has a height (${box?.height})`)
@@ -54,14 +53,14 @@ const caretIn = async (e, index) => {
 }
 
 const list = [
-  ['single-line-menus', async (e) => {
+  ['ribbon-menus', async (e) => {
     await caretIn(e, 2)
     for (const [tab, testId] of MENUS) {
       await openMenu(e, tab, testId)
       await closeMenus(e)
     }
   }],
-  ['bullets-from-the-row', async (e) => {
+  ['bullets-from-the-ribbon', async (e) => {
     await caretIn(e, 2)
     const before = await e.paragraph(2)
     assert(!before.paragraph.props?.numbering, 'paragraph 3 is no list yet')
@@ -73,7 +72,7 @@ const list = [
     await e.page.keyboard.press('ControlOrMeta+z')
     await e.until(async () => !(await e.paragraph(2)).paragraph.props?.numbering)
   }],
-  ['table-from-the-row', async (e) => {
+  ['table-from-the-ribbon', async (e) => {
     await caretIn(e, 2)
     const tables = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).filter((block) => block.type === 'table')
     const before = (await tables()).length
@@ -89,14 +88,12 @@ const list = [
   ['styles-panel-closes', async (e) => {
     await caretIn(e, 2)
     await e.kit.getByTestId('ribbon-tab-home').click()
-    await e.kit.getByTestId('kui-line-group-Styles').click()
-    const heading = e.kit.getByTestId('doc-style-Heading1')
-    await e.until(() => heading.isVisible(), 30)
+    const heading = await e.ribbon('doc-style-Heading1')
     await heading.click()
     await e.until(async () => (await e.read('format.state'))?.styleName === 'Heading 1')
     assert.equal((await e.read('format.state'))?.styleName, 'Heading 1', 'Heading 1 applies')
     await e.until(async () => (await e.kit.locator('.kui-drop-panel').count()) === 0, 30)
-    assert.equal(await e.kit.locator('.kui-drop-panel').count(), 0, 'the Styles panel closed by itself')
+    assert.equal(await e.kit.locator('.kui-drop-panel').count(), 0, 'no Styles panel is left open')
     assert.equal(await e.active(), 'textarea.kui-text-sink', 'the text has the keyboard')
     await e.page.keyboard.press('ControlOrMeta+z')
   }],
