@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-agent-export-handoff
+feature: doc.file.export-print
+intent: >-
+  An agent following the Doc guide in DeepSeek Harness can export a saved DOCX to PDF with
+  kit_export, then present the same output file. The headless kit supplies the declared PDF bytes.
+layer: gate
+source:
+  kind: probe
+  from: bindings/headless/tests/export.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc
+      test: export
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-01"

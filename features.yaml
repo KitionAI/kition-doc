@@ -746,7 +746,7 @@ features:
     target: "Word"
     gap: Export PDF and PNG run in the editor through the host (regressions/issue-export-through-host); Print has no editor case, and no case reopens an exported file.
     since: "2026-11-17"
-    cases: [regressions/issue-export-bytes, regressions/issue-export-through-host]
+    cases: [regressions/issue-export-bytes, regressions/issue-export-through-host, regressions/issue-agent-export-handoff]
   - id: doc.file.info
     title: "Properties, info, options, user name, encryption, protection, accessibility, inspection, compatibility and sharing"
     dimension: [function, security]

@@ -24,6 +24,23 @@ The kit's prefix is `doc`. Its tools are:
 Every tool takes `path`, the document's path in the workspace. With `draft: true` your edits go to
 your draft of the document and leave the file as it is; only the person merges or discards a draft.
 
+## Export a DOCX to PDF or PNG in DeepSeek Harness
+
+When someone asks for a PDF of a saved Word document, call the Doc kit through the unified
+`kit_export` tool. Give it the source DOCX and the workspace path for the new PDF.
+
+```text
+mcp__kition__kit_export {"path":"Report.docx","to":"Report.pdf","format":"pdf","draft":false}
+```
+
+After the export succeeds, use the path in the result’s `files` list to hand over the PDF.
+
+```text
+present {"files":[{"path":"Report.pdf","description":"Report as PDF"}]}
+```
+
+For a page image, use `"format":"png"` and a `.png` destination, then present the exported PNG.
+
 ## Addressing and coordinates
 
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them as

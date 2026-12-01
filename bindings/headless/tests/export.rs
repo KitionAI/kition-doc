@@ -35,6 +35,17 @@ fn params(value: Value) -> Map<String, Value> {
 }
 
 #[test]
+fn guide_hands_the_exported_pdf_to_deepseek_harness() {
+    let mut lines = include_str!("../../../agent/guide.md").lines();
+    let export: Value = serde_json::from_str(lines.find_map(|line| line.strip_prefix("mcp__kition__kit_export ")).unwrap()).unwrap();
+    let present: Value = serde_json::from_str(lines.find_map(|line| line.strip_prefix("present ")).unwrap()).unwrap();
+    assert!(export["path"].as_str().unwrap().ends_with(".docx"));
+    assert_eq!(export["format"], "pdf");
+    assert!(export["to"].as_str().unwrap().ends_with(".pdf"));
+    assert_eq!(present["files"][0]["path"], export["to"]);
+}
+
+#[test]
 fn the_agent_exports_every_declared_format_and_the_kit_writes_no_file() {
     let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
     let export = &manifest["agent"]["export"];
