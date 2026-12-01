@@ -62,7 +62,8 @@ Backspace after a table or a picture, Cmd+A in a table, Read Mode), the differen
 key path of `lib.rs` and the command keeps its declared behaviour. `web/` only forwards the
 events, draws the overlays and holds what is the browser's: the system clipboard, the
 right-click menu and dialogs, the input method's hidden field, following the caret with the
-view, the find bar. How the hand should behave is [parity/hand-parity.md](parity/hand-parity.md).
+view; the find bar, the export dialog, the comments panel and the zoom are the editor frame's
+(KitCommon 1.0), over the engine's common commands. How the hand should behave is [parity/hand-parity.md](parity/hand-parity.md).
 `web/` is styled only with the host's theme tokens and kit-editor components, takes typed text
 through kit-editor's `TextSink`, and reads and writes files only through the host.
 

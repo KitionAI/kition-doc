@@ -16,8 +16,8 @@ async function paragraphsOf(e, count) {
   await e.until(async () => (await e.paragraphs()).length >= count)
 }
 async function hundred(e) {
-  await e.kit.getByTestId('kit-zoom').click()
-  await e.kit.getByTestId('doc-zoom-menu-100').click()
+  await e.kit.getByTestId('kit-zoom-menu').click()
+  await e.kit.getByTestId('kit-zoom-menu-100').click()
   await e.until(async () => (await e.zoom()) === 100)
 }
 /** The selection's ends in order, paragraph indexes. */

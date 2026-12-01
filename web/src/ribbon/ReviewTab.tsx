@@ -1,6 +1,5 @@
 import { FileDiffIcon as FileDiff } from '@kition/tessera/icons/react'
 import { CommandButton, CommandTab, RibbonGroup, useEngineQuery, useKitEditor } from '@kition/sdk/editor'
-import { DOC_PRIMARY } from '../doc'
 
 /**
  * The commands Review's buttons on them grey out without: comments, and tracked changes (App's
@@ -8,7 +7,7 @@ import { DOC_PRIMARY } from '../doc'
  * call on a document without any changes nothing).
  */
 export const REVIEW_OWN = {
-  comments: ['comment.next', 'comment.previous', 'comment.deleteCurrent'],
+  comments: ['comment.next', 'comment.previous', 'comment.delete', 'comment.resolve'],
   changes: ['change.accept', 'change.reject', 'change.acceptAll', 'change.rejectAll', 'change.next', 'change.previous', 'change.markup', 'change.showMarkup'],
 }
 
@@ -24,13 +23,13 @@ const HIDDEN = ['change.track', 'change.list', 'spelling.issues', 'spelling.sugg
  */
 export function ReviewTab() {
   const { phrase: p } = useKitEditor()
-  const info = useEngineQuery<{ trackChanges?: boolean }>('file.info') ?? {}
+  const info = useEngineQuery<{ trackChanges?: boolean }>('file.properties') ?? {}
   return (
     <>
       <RibbonGroup label={p('Tracking')} icon={FileDiff}>
-        <CommandButton command="change.track" primary icon={FileDiff} size="large" pressed={info.trackChanges === true} label={p('Track Changes')} />
+        <CommandButton command="change.track" icon={FileDiff} size="large" pressed={info.trackChanges === true} label={p('Track Changes')} />
       </RibbonGroup>
-      <CommandTab menu="Review" exclude={HIDDEN} primary={DOC_PRIMARY.Review} />
+      <CommandTab menu="Review" exclude={HIDDEN} />
     </>
   )
 }

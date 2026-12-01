@@ -8,7 +8,7 @@
 // all at once.
 // node tests/hand/keys.mjs [chromium|webkit] [segment…]
 import assert from 'node:assert/strict'
-import { open, segments } from './harness.mjs'
+import { asCount, open, segments } from './harness.mjs'
 
 const caretAt = async (e, index, off = 0) => {
   await e.setup('caret.set', { pos: { story: 'body', path: [index], off } })
@@ -20,9 +20,9 @@ const startOf = async (e) => {
   const first = [anchor, focus].sort((a, b) => a.path[0] - b.path[0] || a.off - b.off)[0]
   return { at: `${first.path.join('.')}/${first.off}`, text }
 }
-const findCount = (e) => e.kit.getByTestId('doc-find-count').textContent()
+const findCount = async (e) => asCount(await e.kit.getByTestId('doc-find-bar-count').textContent())
 const closeFind = async (e) => {
-  await e.kit.getByTestId('doc-find-text').focus()
+  await e.kit.getByTestId('doc-find-bar-input').focus()
   await e.page.keyboard.press('Escape')
   await e.until(async () => (await e.kit.getByTestId('doc-find-bar').count()) === 0, 30)
 }
@@ -31,7 +31,7 @@ const list = [
   ['find-keys', async (e) => {
     await caretAt(e, 0)
     await e.page.keyboard.press('ControlOrMeta+f')
-    await e.until(() => e.kit.getByTestId('doc-find-text').isVisible(), 30)
+    await e.until(() => e.kit.getByTestId('doc-find-bar-input').isVisible(), 30)
     await e.page.keyboard.type('the', { delay: 20 })
     // The search for "the" itself done: its first match selected (not one of "t"'s or "th"'s).
     await e.until(async () => /^1\/\d+$/.test((await findCount(e)) ?? '') && (await startOf(e)).text?.toLowerCase() === 'the')
@@ -51,7 +51,7 @@ const list = [
     await e.page.keyboard.press('ControlOrMeta+g')
     await e.until(() => e.kit.getByTestId('doc-find-bar').isVisible(), 30)
     await e.until(async () => (await startOf(e)).at === second.at)
-    assert.equal(await e.kit.getByTestId('doc-find-text').inputValue(), 'the', 'Cmd+G opens the bar on the text searched for')
+    assert.equal(await e.kit.getByTestId('doc-find-bar-input').inputValue(), 'the', 'Cmd+G opens the bar on the text searched for')
     assert.equal((await startOf(e)).at, second.at, 'and goes to the next match')
     await e.page.keyboard.press('ControlOrMeta+Shift+g')
     await e.until(async () => (await startOf(e)).at === first.at)
@@ -64,31 +64,31 @@ const list = [
   ['match-case', async (e) => {
     await caretAt(e, 0)
     await e.page.keyboard.press('ControlOrMeta+f')
-    const field = e.kit.getByTestId('doc-find-text')
+    const field = e.kit.getByTestId('doc-find-bar-input')
     await e.until(() => field.isVisible(), 30)
     await field.fill('THE')
     await e.until(async () => /\/\d+$/.test((await findCount(e)) ?? ''))
     const any = Number((await findCount(e)).split('/')[1])
-    await e.kit.getByTestId('doc-find-case').click()
+    await e.kit.getByTestId('doc-find-bar-match-case').click()
     await e.until(async () => Number((await findCount(e))?.split('/')[1]) !== any)
-    assert.equal(await e.kit.getByTestId('doc-find-case').getAttribute('aria-pressed'), 'true', 'Match Case is on')
+    assert.equal(await e.kit.getByTestId('doc-find-bar-match-case').getAttribute('aria-pressed'), 'true', 'Match Case is on')
     assert(Number((await findCount(e)).split('/')[1]) < any, `Match Case finds fewer (${any} → ${await findCount(e)})`)
-    await e.kit.getByTestId('doc-find-case').click()
+    await e.kit.getByTestId('doc-find-bar-match-case').click()
     await e.until(async () => Number((await findCount(e))?.split('/')[1]) === any)
     await field.fill('he')
     await e.until(async () => /\/\d+$/.test((await findCount(e)) ?? ''))
     const parts = Number((await findCount(e)).split('/')[1])
-    await e.kit.getByTestId('doc-find-word').click()
+    await e.kit.getByTestId('doc-find-bar-whole-word').click()
     await e.until(async () => Number((await findCount(e))?.split('/')[1]) !== parts)
     assert(Number((await findCount(e)).split('/')[1]) < parts, `Whole Words finds fewer (${parts} → ${await findCount(e)})`)
-    await e.kit.getByTestId('doc-find-word').click()
+    await e.kit.getByTestId('doc-find-bar-whole-word').click()
     await closeFind(e)
   }],
   ['ctrl-h-replace', async (e) => {
     await caretAt(e, 0)
     await e.page.keyboard.press('Control+h')
-    await e.until(() => e.kit.getByTestId('doc-replace-text').isVisible(), 30)
-    assert(await e.kit.getByTestId('doc-replace-text').isVisible(), 'Ctrl+H opens the bar on Replace')
+    await e.until(() => e.kit.getByTestId('doc-find-bar-replace-input').isVisible(), 30)
+    assert(await e.kit.getByTestId('doc-find-bar-replace-input').isVisible(), 'Ctrl+H opens the bar on Replace')
     await closeFind(e)
   }],
   ['show-marks', async (e) => {
@@ -175,7 +175,7 @@ const list = [
     await e.until(async () => (await e.paragraphs()).join('|') === texts.join('|'))
     await caretAt(e, 0)
     await e.page.keyboard.press('ControlOrMeta+f')
-    await e.until(() => e.kit.getByTestId('doc-find-text').isVisible(), 30)
+    await e.until(() => e.kit.getByTestId('doc-find-bar-input').isVisible(), 30)
     // "c", "ca", "cat": each from where the search started.
     await e.page.keyboard.type('cat', { delay: 60 })
     await e.until(async () => (await findCount(e)) === '1/3')
@@ -194,10 +194,10 @@ const list = [
     await closeFind(e)
     // Ctrl+H opens the bar again on "cat": Replace All goes before any search.
     await e.page.keyboard.press('Control+h')
-    await e.until(() => e.kit.getByTestId('doc-replace-text').isVisible(), 30)
-    assert.equal(await e.kit.getByTestId('doc-find-text').inputValue(), 'cat')
-    await e.kit.getByTestId('doc-replace-text').fill('dog')
-    await e.kit.getByTestId('doc-replace-all').click()
+    await e.until(() => e.kit.getByTestId('doc-find-bar-replace-input').isVisible(), 30)
+    assert.equal(await e.kit.getByTestId('doc-find-bar-input').inputValue(), 'cat')
+    await e.kit.getByTestId('doc-find-bar-replace-input').fill('dog')
+    await e.kit.getByTestId('doc-find-bar-replace-all').click()
     await e.until(async () => (await e.paragraphs()).join('|') === 'one dog, two dogs.|A dog again.|No dog here.')
     assert.equal((await e.paragraphs()).join('|'), 'one dog, two dogs.|A dog again.|No dog here.', 'Replace All with the text the bar opened on')
     await closeFind(e)

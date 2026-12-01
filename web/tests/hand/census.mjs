@@ -95,7 +95,7 @@ async function look(e) {
       [...document.querySelectorAll('[data-testid^=ribbon-tab-]')].map((tab) => tab.dataset.testid + (tab.getAttribute('aria-selected') ?? '')),
       [...document.querySelectorAll('.kui-app button[aria-pressed]')].filter((button) => button.offsetParent !== null).map((button) => `${button.dataset.testid ?? button.getAttribute('aria-label')}=${button.getAttribute('aria-pressed')}`),
       [...document.querySelectorAll('.kui-app select')].filter((select) => select.offsetParent !== null).map((select) => select.value),
-      document.querySelector('[data-testid=kit-zoom]')?.textContent,
+      document.querySelector('[data-testid=kit-zoom]')?.value,
     ]),
   )
   return { png, ribbon }

@@ -3,6 +3,13 @@
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 
+/** The find bar's count ("2 of 3", "第 2 个，共 3 个") as `2/3`: the match shown, of the matches. */
+const asCount = (text) => {
+  const [current, count] = (text ?? '').match(/\d+/g) ?? []
+  if (current === undefined) return text ? '0/0' : text
+  return `${count === undefined ? 0 : current}/${count ?? current}`
+}
+
 const which = process.argv[2] ?? 'chromium'
 const server = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
 await server.listen()
@@ -39,7 +46,7 @@ try {
   })
   step('Chinese tab names from the upstream catalog', (await kit.getByTestId('ribbon-tab-home').textContent()) === '开始')
   step('status shows pages and words', /第 1 页/.test(await kit.getByTestId('doc-status').textContent()))
-  const zoom = Number((await kit.getByTestId('kit-zoom').textContent())?.replace('%', ''))
+  const zoom = Number((await kit.getByTestId('kit-zoom').inputValue())?.replace('%', ''))
   step('opens at page width', zoom > 100, `${zoom}%`)
   step('no header tab in the body', (await kit.getByTestId('ribbon-tab-headerFooter').count()) === 0)
 
@@ -83,11 +90,11 @@ try {
   // Find and replace.
   await kit.getByTestId('ribbon-tab-home').click()
   await kit.getByTestId('doc-replace').click()
-  await kit.getByTestId('doc-find-text').pressSequentially('oxygen', { delay: 20 })
-  await until(async () => (await kit.getByTestId('doc-find-count').textContent())?.endsWith('/2'))
-  step('finds matches', (await kit.getByTestId('doc-find-count').textContent())?.endsWith('/2'), await kit.getByTestId('doc-find-count').textContent())
-  await kit.getByTestId('doc-replace-text').fill('O₂')
-  await kit.getByTestId('doc-replace-all').click()
+  await kit.getByTestId('doc-find-bar-input').pressSequentially('oxygen', { delay: 20 })
+  await until(async () => asCount(await kit.getByTestId('doc-find-bar-count').textContent())?.endsWith('/2'))
+  step('finds matches', asCount(await kit.getByTestId('doc-find-bar-count').textContent())?.endsWith('/2'), await kit.getByTestId('doc-find-bar-count').textContent())
+  await kit.getByTestId('doc-find-bar-replace-input').fill('O₂')
+  await kit.getByTestId('doc-find-bar-replace-all').click()
   await until(async () => !(await bodyText()).includes('oxygen'))
   step('replaces all', (await bodyText()).includes('O₂') && !(await bodyText()).includes('oxygen'))
 
@@ -119,13 +126,13 @@ try {
   const before = await bodyText()
   step('a commenter cannot type', /read-only/.test((await agent('text.insert', { text: 'Typed by a commenter' })).error ?? ''))
   step('a commenter cannot undo', /read-only/.test((await agent('edit.undo')).error ?? ''))
-  const added = await agent('comment.add', { text: 'From a commenter' })
-  const threads = async () => (await agent('comment.threads')).result ?? []
+  const added = await agent('comment.add', { body: 'From a commenter' })
+  const threads = async () => (await agent('comment.list')).result ?? []
   step('a commenter comments', !added.error && (await threads()).some((thread) => thread.comments[0].body === 'From a commenter'), added.error)
-  await kit.getByTestId('doc-comments-toggle').click()
-  await kit.getByTestId('doc-comments-new').click()
-  await kit.getByTestId('doc-comments-panel-new-input').fill('Typed in the panel')
-  await kit.getByTestId('doc-comments-panel-new-send').click()
+  await kit.getByTestId('doc-comments').click()
+  await kit.getByTestId('doc-comments-panel-new').click()
+  await kit.getByTestId('doc-comments-panel-composer-input').fill('Typed in the panel')
+  await kit.getByTestId('doc-comments-panel-composer-send').click()
   await until(async () => (await threads()).some((thread) => thread.comments[0].body === 'Typed in the panel'))
   step('a commenter comments from the panel, as themselves', (await threads()).some((thread) => thread.comments[0].body === 'Typed in the panel' && thread.comments[0].author === 'dev-commenter'))
   step('a commenter leaves the text as it was', (await bodyText()) === before)

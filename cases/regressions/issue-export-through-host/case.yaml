@@ -2,10 +2,10 @@ format: 1
 id: regressions/issue-export-through-host
 feature: doc.file.export-print
 intent: >-
-  File › Export PDF and Export Page as PNG write a new file beside the document through the host
-  (Kit UI protocol `host/write` mode `export`): the engine answers the bytes (`file.export`), the
-  editor says it exported only when the host answers and names the file the host wrote, and shows
-  the host's error when it refuses.
+  File › Export… (the editor frame's export dialog: PDF of every page, PNG of the current page)
+  writes a new file beside the document through the host (Kit UI protocol `host/write` mode
+  `export`): the engine answers the bytes (`file.export`), the editor says it exported only when
+  the host answers and names the file the host wrote, and shows the host's error when it refuses.
 layer: gate
 source:
   kind: probe

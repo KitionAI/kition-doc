@@ -1,24 +1,29 @@
 /**
- * File › Export: the engine draws the file (`file.export`, answered as base64) and the host writes
- * it as a new file beside the document (`host/write` mode `export`, Kit UI protocol). The editor
- * runs in the host's page, where it cannot write files itself; only the host's answer says the file
- * was written, and the path it answers is the one the host chose (it never replaces a file).
+ * File › Export… is the editor frame's export dialog over the engine's `file.export` (KitCommon
+ * 1.0, CM-F): the frame asks the engine for the bytes and the host writes them as a new file beside
+ * the document. What the kit gives the dialog is here: its scopes (the whole document and a range
+ * of pages for PDF, the current page for both), the parameters each scope adds, and the new file's
+ * name.
  */
 
 export type ExportFormat = 'pdf' | 'png'
 
-/** What `file.export` answers. */
-export type ExportAnswer = { format: string; extension: string; mime: string; bytes: number; data: string; width?: number; height?: number }
-
-/** What the export needs of the host connection. */
-export type ExportHost = {
-  init: { document: { path: string; name: string } }
-  exportFile: (path: string, bytes: Uint8Array) => Promise<string>
+/**
+ * The engine's `file.export` parameters for a format and the current page (from 1): the whole
+ * document as PDF, the current page as PNG.
+ */
+export function exportParams(format: ExportFormat, page: number): Record<string, unknown> {
+  return format === 'png' ? { format, pages: String(Math.max(1, Math.floor(page) || 1)) } : { format }
 }
 
-/** The engine's `file.export` parameters: the whole document as PDF, one page (1-based) as PNG. */
-export function exportParams(format: ExportFormat, page: number): Record<string, unknown> {
-  return format === 'png' ? { format, page: Math.max(1, Math.floor(page) || 1) } : { format }
+/**
+ * The new file's name without its extension: the document's, and for one page of a document of
+ * several pages, which page.
+ */
+export function exportBaseName(documentPath: string, documentName: string, page: number | null = null): string {
+  const own = documentName || documentPath.slice(documentPath.lastIndexOf('/') + 1)
+  const stem = own.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'Document'
+  return page == null ? stem : `${stem} - ${page}`
 }
 
 /**
@@ -27,34 +32,25 @@ export function exportParams(format: ExportFormat, page: number): Record<string,
  */
 export function exportPath(documentPath: string, documentName: string, extension: string, page: number | null = null): string {
   const folder = documentPath.includes('/') ? documentPath.slice(0, documentPath.lastIndexOf('/') + 1) : ''
-  const own = documentName || documentPath.slice(documentPath.lastIndexOf('/') + 1)
-  const stem = own.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'Document'
-  return `${folder}${page == null ? stem : `${stem} - ${page}`}.${extension}`
+  return `${folder}${exportBaseName(documentPath, documentName, page)}.${extension}`
 }
 
-/** The file's bytes from the engine's base64. */
-export function decodeBase64(text: string): Uint8Array {
-  const binary = atob(text)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  return bytes
-}
+/** The export dialog's scopes, by id: `all` (PDF only), `current` and `range` (PDF only). */
+export type ExportScopeId = 'all' | 'current' | 'range'
 
-/** Checks the engine's answer: the format asked for, with its bytes. */
-export function parseAnswer(text: string, format: ExportFormat): ExportAnswer {
-  const answer = JSON.parse(text) as Partial<ExportAnswer> | null
-  if (!answer || typeof answer.data !== 'string' || answer.extension !== format) throw new Error(`the engine answered no ${format.toUpperCase()} file`)
-  return answer as ExportAnswer
+/** Which formats each scope is offered for: a PNG is one page, so only the current page. */
+export const SCOPE_FORMATS: Readonly<Record<ExportScopeId, readonly ExportFormat[]>> = { all: ['pdf'], current: ['pdf', 'png'], range: ['pdf'] }
+
+/** What a scope adds to `file.export`: the current page (from 1) names its page; the range its own `pages`. */
+export function scopeParams(scope: ExportScopeId, page: number): Record<string, unknown> {
+  return scope === 'current' ? { pages: String(Math.max(1, Math.floor(page) || 1)) } : {}
 }
 
 /**
- * Exports the document: the engine's bytes (`execute`, which throws the engine's error), written
- * by the host (which throws the host's). Answers the path the host wrote.
+ * The name of the file a scope writes: one page of a document of several pages says which; the
+ * whole document and a range are named after the document.
  */
-export async function exportThroughHost(execute: (id: string, params: Record<string, unknown>) => Promise<string>, host: ExportHost, format: ExportFormat, page: number, pages: number): Promise<string> {
-  const params = exportParams(format, page)
-  const answer = parseAnswer(await execute('file.export', params), format)
-  const { path, name } = host.init.document
-  const numbered = format === 'png' && pages > 1 ? (params.page as number) : null
-  return host.exportFile(exportPath(path, name, answer.extension, numbered), decodeBase64(answer.data))
+export function scopeBaseName(scope: string | undefined, documentPath: string, documentName: string, page: number, pages: number): string {
+  const numbered = scope === 'current' && pages > 1 ? Math.max(1, Math.floor(page) || 1) : null
+  return exportBaseName(documentPath, documentName, numbered)
 }

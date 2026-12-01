@@ -233,7 +233,7 @@ const list = [
 
     c.part('find on page 1')
     await press('ControlOrMeta+f')
-    if (!(await e.until(() => e.kit.getByTestId('doc-find-text').isVisible(), 30))) c.stuck('Cmd+F showed no find bar')
+    if (!(await e.until(() => e.kit.getByTestId('doc-find-bar-input').isVisible(), 30))) c.stuck('Cmd+F showed no find bar')
     await type('harbour')
     if (!(await e.until(async () => (await e.selection()).text === 'harbour', 40))) c.stuck(`the match is not selected: ${JSON.stringify((await e.selection()).text)}`)
     if (!(await e.until(async () => (await e.details()).page === 0 && (await e.caretInView()), 30))) c.stuck('the view did not go to the match on page 1')

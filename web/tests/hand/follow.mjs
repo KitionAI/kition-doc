@@ -7,8 +7,8 @@ import { open, segments } from './harness.mjs'
 
 /** Picks the status bar's 100% preset. */
 async function hundred(e) {
-  await e.kit.getByTestId('kit-zoom').click()
-  await e.kit.getByTestId('doc-zoom-menu-100').click()
+  await e.kit.getByTestId('kit-zoom-menu').click()
+  await e.kit.getByTestId('kit-zoom-menu-100').click()
   await e.until(async () => (await e.zoom()) === 100)
 }
 /** Setup: `count` short paragraphs from the agent in place of the sample's text. */
@@ -126,7 +126,7 @@ const list = [
     await e.setup('caret.set', { pos: { story: 'body', path: [0], off: 0 } })
     await e.wait(200)
     await e.page.keyboard.press('ControlOrMeta+f')
-    await e.until(() => e.kit.getByTestId('doc-find-text').isVisible(), 30)
+    await e.until(() => e.kit.getByTestId('doc-find-bar-input').isVisible(), 30)
     await e.page.keyboard.type('of page 4', { delay: 10 })
     await e.until(async () => (await e.selection()).text === 'of page 4')
     assert.equal((await e.details()).page, 3, 'the match is on page 4')

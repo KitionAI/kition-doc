@@ -143,17 +143,17 @@ export type StyleEntry = { id: string; name: string; kind: string; quick: boolea
  * The contextual tabs and when they show: while the caret is in a table, on a picture or shape,
  * in a header or footer, or in an equation.
  */
-export const CONTEXT_TABS: Array<{ id: string; menu: string; when: (enabled: (id: string) => boolean, info: DocInfo) => boolean; extra?: string[]; label?: string; primary?: readonly string[] }> = [
-  { id: 'tableDesign', menu: 'Table Design', when: (enabled) => enabled('table.style'), primary: ['table.style', 'table.shading', 'table.borders', 'table.look'] },
-  { id: 'tableLayout', menu: 'Table Layout', when: (enabled) => enabled('table.insertRowBelow'), primary: ['table.insertRowAbove', 'table.insertRowBelow', 'table.insertColumnLeft', 'table.insertColumnRight', 'table.deleteRow', 'table.deleteColumn', 'table.merge', 'table.split', 'table.cellAlign'] },
+export const CONTEXT_TABS: Array<{ id: string; menu: string; when: (enabled: (id: string) => boolean, info: DocInfo) => boolean; extra?: string[]; label?: string }> = [
+  { id: 'tableDesign', menu: 'Table Design', when: (enabled) => enabled('table.style') },
+  { id: 'tableLayout', menu: 'Table Layout', when: (enabled) => enabled('table.insertRowBelow') },
   // Its own Arrange group (Wrap Text, which opens the Layout Options panel beside the picture, and
   // Rotate) is `PictureArrangeGroup`; Crop and Corrections are off it (PICTURE_OFF).
-  { id: 'pictureFormat', menu: 'Picture Format', when: (enabled) => enabled('image.size') && !enabled('shape.fill') && !enabled('arrange.ungroup'), primary: ['image.size', 'image.color', 'image.effects', 'image.style', 'image.border', 'image.altText'] },
+  { id: 'pictureFormat', menu: 'Picture Format', when: (enabled) => enabled('image.size') && !enabled('shape.fill') && !enabled('arrange.ungroup') },
   // A shape, or a group (Arrange › Ungroup applies), takes Shape Format.
-  { id: 'shapeFormat', menu: 'Shape Format', when: (enabled) => enabled('shape.fill') || enabled('arrange.ungroup'), primary: ['shape.fill', 'shape.outline', 'shape.effects', 'shape.change'] },
+  { id: 'shapeFormat', menu: 'Shape Format', when: (enabled) => enabled('shape.fill') || enabled('arrange.ungroup') },
   { id: 'chartDesign', menu: 'Chart Design', label: 'chartDesign', when: (_, info) => info.chart != null },
-  { id: 'headerFooter', menu: 'Header & Footer', when: (_, info) => info.story === 'headerFooter', primary: ['header.close', 'page.differentFirstPage', 'page.differentOddEven', 'page.linkToPrevious', 'headerFooter.previous', 'headerFooter.next'] },
-  { id: 'equation', menu: 'Equation', when: (_, info) => info.equation, primary: ['equation.insertStructure', 'equation.insertSymbol', 'equation.display', 'equation.inputFormat', 'equation.normalText', 'equation.convert', 'equation.exit'] },
+  { id: 'headerFooter', menu: 'Header & Footer', when: (_, info) => info.story === 'headerFooter' },
+  { id: 'equation', menu: 'Equation', when: (_, info) => info.equation },
 ]
 
 /**
@@ -164,24 +164,7 @@ export const CONTEXT_TABS: Array<{ id: string; menu: string; when: (enabled: (id
 export const PICTURE_OFF = ['image.crop', 'image.corrections']
 
 /** File commands the host's own Save, Open, and Close already cover. */
-export const HOST_FILE_COMMANDS = ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'file.print', 'file.share', 'file.options']
-
-/**
- * The engine's export commands, which the File tab's own Export group runs instead: the engine's
- * bytes go to the host, which writes the file (`ribbon/ExportGroup.tsx`). `file.exportPdf` and
- * `file.exportPng` write to a path, which only the headless kit can.
- */
-export const EXPORT_COMMANDS = ['file.export', 'file.exportPdf', 'file.exportPng']
-
-/** The engine commands each generated tab shows in Single line's row (Office's Simplified Ribbon), by menu. */
-export const DOC_PRIMARY: Record<string, readonly string[]> = {
-  File: ['file.info', 'file.properties', 'file.encrypt'],
-  Design: ['theme.set', 'theme.styleSet', 'theme.colors', 'theme.fonts', 'theme.paragraphSpacing', 'page.watermark', 'page.color', 'page.borders'],
-  Layout: ['paragraph.indents', 'paragraph.spacing', 'arrange.position', 'arrange.wrap', 'arrange.align'],
-  References: ['toc.insert', 'toc.update', 'footnote.insert', 'endnote.insert', 'caption.insert', 'citation.insert', 'bibliography.insert', 'index.insert'],
-  Mailings: ['mailMerge.start', 'mailMerge.recipients', 'mailMerge.insertField', 'mailMerge.addressBlock', 'mailMerge.greetingLine', 'mailMerge.preview', 'mailMerge.finish'],
-  Review: ['spelling.check', 'file.wordCount', 'comment.new', 'comment.deleteCurrent', 'comment.previous', 'comment.next', 'change.track', 'change.accept', 'change.reject'],
-}
+export const HOST_FILE_COMMANDS = ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'file.share', 'file.options']
 
 /** The Font Size list's points, after the Chinese sizes (`fontSizes.ts`). */
 export const SIZES = [5, 5.5, 6.5, 7.5, 8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72]

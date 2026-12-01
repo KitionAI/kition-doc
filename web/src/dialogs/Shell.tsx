@@ -62,12 +62,13 @@ export function DialogShell({ title, testId, onOk, okDisabled, children, wide }:
             {children}
           </div>
         </ModalBody>
+        {/* Cancel before OK, which is last (KitCommon CM-S5). */}
         <ModalFooter className="doc-dialog-actions">
-          <Button variant="primary" disabled={okDisabled} onClick={() => void ok()} data-testid={`${testId}-ok`}>
-            {t('dialogOk')}
-          </Button>
           <Button variant="secondary" onClick={closeDialog} data-testid={`${testId}-cancel`}>
             {t('dialogCancel')}
+          </Button>
+          <Button variant="primary" disabled={okDisabled} onClick={() => void ok()} data-testid={`${testId}-ok`}>
+            {t('dialogOk')}
           </Button>
         </ModalFooter>
       </ModalContent>

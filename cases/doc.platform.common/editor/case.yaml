@@ -1,0 +1,28 @@
+format: 1
+id: doc.platform.common/editor
+feature: doc.platform.common
+intent: >-
+  kition-sdk's shared editor test of KitCommon 1.0 on the Doc kit's sample, through the
+  development host: the frame's status bar; the export button in the top bar and the export
+  dialog with the two formats of `exports` and Cancel before Export; the File menu's rows in the
+  order of CM-S1; the comments button; Mod+F opening the find bar; the zoom control with its typed
+  percentage. The keys this kit's commands hold (Mod+Shift+E, Mod+Alt+M, Mod+Shift+P) stay theirs.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: web/tests/common.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/common.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/common.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+timeout_s: 300
+since: "2026-12-01"

@@ -258,9 +258,8 @@ const chromiumOnly = [
   ['ime-zoomed-page2', async (e) => {
     const ime = await inputMethod(e)
     await e.pagesOf(3)
-    await e.kit.getByTestId('kit-zoom').click()
-    await e.kit.getByTestId('doc-zoom-menu-field').fill('150')
-    await e.kit.getByTestId('doc-zoom-menu-apply').click()
+    await e.kit.getByTestId('kit-zoom').fill('150')
+    await e.kit.getByTestId('kit-zoom').press('Enter')
     await e.until(async () => (await e.zoom()) === 150)
     assert.equal(await e.zoom(), 150, 'zoomed to 150%')
     // The second page's first line: placed by the engine's caret, brought into view by a key.

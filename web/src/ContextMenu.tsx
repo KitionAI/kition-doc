@@ -11,7 +11,7 @@
  * away; the keyboard goes back to the text, unless a choice opened a dialog.
  */
 import { useEffect } from 'react'
-import { CommandItem, ContextMenu, MenuItem, MenuSeparator, SubMenu, useKitEditor, type ContextMenuPoint } from '@kition/sdk/editor'
+import { CommandItem, ContextMenu, MenuItem, MenuSeparator, SubMenu, clipboardItems, useKitEditor, type ContextMenuPoint } from '@kition/sdk/editor'
 import type { ClipboardAction } from './ribbon/HomeTab'
 import { focusText, keyboardLost } from './focus'
 
@@ -48,7 +48,7 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
   menu: OpenMenu | null
   onClose: () => void
   onClipboard: (action: ClipboardAction) => void
-  /** Review › New Comment: the host's thread when it keeps them, else the engine's comment. */
+  /** New Comment on the selection (the editor frame's: the comments panel's new thread). */
   onNewComment: () => void
 }) {
   const { run, enabled, t } = useKitEditor()
@@ -73,15 +73,16 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
   const go = (command: string, params: Record<string, unknown> = {}) => void run(command, params)
   const issue = menu?.spelling ?? null
   const object = menu != null && menu.target !== 'text'
-  // Cut and Copy are grey with nothing selected.
+  // Cut and Copy are grey with nothing selected. The rows are the shared ones (KitCommon CM-S4),
+  // running the editor's own clipboard (the system clipboard, written while the press is the
+  // person's); Delete is there for an object.
   const nothing = menu != null && !menu.selected && menu.target === 'text'
-  const clipboard = (
-    <>
-      <MenuItem label={t('menuCut')} disabled={nothing || !enabled('edit.cut')} onSelect={() => onClipboard('cut')} testId="doc-menu-cut" />
-      <MenuItem label={t('menuCopy')} disabled={nothing || !enabled('edit.copy')} onSelect={() => onClipboard('copy')} testId="doc-menu-copy" />
-      <MenuItem label={t('menuPaste')} disabled={!enabled('edit.paste')} onSelect={() => onClipboard('paste')} testId="doc-menu-paste" />
-    </>
-  )
+  const clipboard = clipboardItems({
+    cut: { onSelect: () => onClipboard('cut'), disabled: nothing || !enabled('edit.cut') },
+    copy: { onSelect: () => onClipboard('copy'), disabled: nothing || !enabled('edit.copy') },
+    paste: { onSelect: () => onClipboard('paste'), disabled: !enabled('edit.paste') },
+    delete: object ? { onSelect: () => go('text.delete'), disabled: !enabled('text.delete') } : false,
+  })
   return (
     <ContextMenu at={menu?.client ?? null} onClose={close} label={t('contextMenu')} testId="doc-context-menu">
       {menu && issue ? (
@@ -184,7 +185,6 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
       {menu && object ? (
         <>
           <MenuSeparator />
-          <MenuItem label={t('menuDeleteObject')} disabled={!enabled('text.delete')} onSelect={() => go('text.delete')} testId="doc-menu-delete-object" />
           {menu.target === 'picture' ? <CommandItem command="image.altText" ask label={t('menuAltText')} /> : null}
           {menu.target !== 'chart' ? <MenuItem label={t('menuSize')} disabled={!enabled('image.size')} onSelect={() => go('image.size')} testId="doc-menu-size" /> : null}
           <CommandItem command="caption.insert" ask label={t('menuCaption')} />
@@ -203,7 +203,7 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
         <>
           <MenuSeparator />
           <CommandItem command="link.insert" ask label={t('menuHyperlink')} />
-          <MenuItem label={t('menuNewComment')} disabled={!enabled('comment.new')} onSelect={onNewComment} testId="doc-menu-new-comment" />
+          <MenuItem label={t('commonNewComment')} disabled={!enabled('comment.add')} onSelect={onNewComment} testId="doc-menu-new-comment" />
         </>
       ) : null}
     </ContextMenu>

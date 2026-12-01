@@ -1,7 +1,7 @@
 // Comments a host keeps (Kit UI protocol 2.6 section 7k), in a real browser against a mocked host
 // (tests/host/comments.html): node tests/host-comments.mjs [chromium|webkit]
-// Select a passage and click Comment: the kit sends `comment.create` with the selection's anchor
-// instead of writing a Word comment; the host's thread comes back as a marker beside its line that
+// Select a passage and click Comment, then write the comment in the comments panel: the kit sends
+// `comment.create` with the selection's anchor and the text instead of writing a Word comment; the host's thread comes back as a marker beside its line that
 // follows the text through edits and page breaks; clicking it sends `comments/activated`. The
 // file's own Word comments stay the kit's. A viewer gets markers but no Comment; a commenter both.
 import { chromium, webkit } from 'playwright'
@@ -46,17 +46,25 @@ try {
   // match after the caret): the Comment button and the pane follow the person's selection, which
   // an agent's run leaves as it was.
   const selectAsPerson = async (text) => {
-    if ((await kit.getByTestId('doc-find-text').count()) === 0) {
+    if ((await kit.getByTestId('doc-find-bar-input').count()) === 0) {
       await kit.getByTestId('kit-text-sink').evaluate((element) => element.focus())
       await page.keyboard.press('ControlOrMeta+f')
     }
-    await kit.getByTestId('doc-find-text').fill(text)
-    await until(async () => /^[1-9]/.test((await kit.getByTestId('doc-find-count').textContent()) ?? ''))
+    await kit.getByTestId('doc-find-bar-input').fill(text)
+    // The bar finds once typing pauses: the person's selection is the match then.
+    await until(async () => /^[1-9]/.test((await kit.getByTestId('doc-find-bar-count').textContent()) ?? '') && (await run('file.selection'))?.text === text)
   }
   const marker = (id) => kit.locator(`[data-testid=doc-host-comment-marker][data-thread=${id}]`)
   // Where a marker is on screen, or null when it is not drawn.
   const box = async (id) => ((await marker(id).count()) === 1 ? marker(id).boundingBox({ timeout: 1000 }) : null)
   const add = () => kit.getByTestId('doc-host-comment-add')
+  // New Comment opens the comments panel's new thread (the editor frame's): its text, then Send.
+  const write = async (text) => {
+    const field = kit.getByTestId('doc-comments-panel-composer-input')
+    await until(() => field.isVisible())
+    await field.fill(text)
+    await kit.getByTestId('doc-comments-panel-composer-send').click()
+  }
   step('the kit lists comment-anchors', (await mock()).capabilities.includes('comment-anchors'), (await mock()).capabilities.join(' '))
   step('no Comment button without a selection', (await add().count()) === 0)
 
@@ -65,11 +73,12 @@ try {
   await until(async () => (await add().count()) === 1)
   step('a selection offers Comment beside it', (await add().count()) === 1)
   await add().click()
+  await write('Why charged?')
   await until(async () => (await mock()).created.length === 1)
   const created = (await mock()).created[0]
   step('Comment sends comment.create with the selection\'s anchor', created?.anchor?.quote === 'charged particles' && created.anchor.ids.length >= 1 && created.anchor.range && created.anchor.range.end > created.anchor.range.start, JSON.stringify(created))
-  step('the anchor names its page, from 1', created?.anchor?.page === 1 && created.anchor.label === 'Page 1', JSON.stringify(created?.anchor))
-  const native = await run('comment.threads')
+  step('the anchor names its page, from 1', created?.anchor?.page === '1' && created.anchor.label === 'Page 1', JSON.stringify(created?.anchor))
+  const native = await run('comment.list')
   step('no Word comment is written into the file', Array.isArray(native) && native.length === 0, JSON.stringify(native))
 
   // The person's caret goes back to the start, where it was before Find: the agent's edits below
@@ -117,26 +126,29 @@ try {
   step('scrolled to page 2, the marker is beside its line there', (await marker('t1').count()) === 1)
 
   // The file's own Word comments stay the kit's.
-  await runSteps([{ command: 'select.text', params: { text: 'oxygen' } }, { command: 'comment.new', params: { text: 'A Word comment' } }])
-  await kit.getByTestId('doc-comments-toggle').click()
-  await until(async () => (await kit.getByTestId('doc-comments-panel').textContent())?.includes('A Word comment'))
+  await runSteps([{ command: 'select.text', params: { text: 'oxygen' } }, { command: 'comment.add', params: { body: 'A Word comment' } }])
+  // The comments panel (open since New Comment opened it; else the top bar's Comments button opens it).
+  if ((await kit.getByTestId('doc-comments-panel').count()) === 0) await kit.getByTestId('doc-comments').click()
+  await until(async () => (await kit.getByTestId('doc-comments-panel').textContent({ timeout: 1000 }))?.includes('A Word comment'))
   step('the Comments pane still lists the file\'s Word comment', (await kit.getByTestId('doc-comments-panel').textContent())?.includes('A Word comment'))
   await selectAsPerson('red flashlight')
   await until(async () => (await add().count()) === 1)
-  await kit.getByTestId('doc-comments-new').click()
+  await kit.getByTestId('doc-comments-panel-new').click()
+  await write('Which flashlight?')
   await until(async () => (await mock()).created.length === 2)
   step('the pane\'s New comment starts the host\'s thread', (await mock()).created[1]?.anchor?.quote === 'red flashlight', JSON.stringify((await mock()).created[1]))
-  step('and writes no second Word comment', (await run('comment.threads'))?.length === 1)
+  step('and writes no second Word comment', (await run('comment.list'))?.length === 1)
 
   // Review › New Comment (the kit's own command) is the host's thread too.
   await kit.getByTestId('ribbon-tab-review').click()
   await selectAsPerson('Spare batteries')
   await until(async () => (await add().count()) === 1)
-  await until(async () => !(await kit.getByTestId('doc-cmd-comment.new').isDisabled()))
-  await kit.getByTestId('doc-cmd-comment.new').click()
+  await until(async () => !(await kit.getByTestId('doc-cmd-comment.add').isDisabled()))
+  await kit.getByTestId('doc-cmd-comment.add').click()
+  await write('How many?')
   await until(async () => (await mock()).created.length === 3)
   step('Review › New Comment sends comment.create', (await mock()).created[2]?.anchor?.quote === 'Spare batteries', JSON.stringify((await mock()).created[2]))
-  step('still one Word comment', (await run('comment.threads'))?.length === 1)
+  step('still one Word comment', (await run('comment.list'))?.length === 1)
 
   // A resolved thread has no marker.
   await page.evaluate(() => window.mock.show(window.mock.threads.map((thread) => (thread.id === 't1' ? { ...thread, resolved: true } : thread))))
@@ -161,6 +173,7 @@ try {
   await selectAsPerson('charged particles')
   await until(async () => (await kit.getByTestId('doc-host-comment-add').count()) === 1)
   await kit.getByTestId('doc-host-comment-add').click()
+  await write('A commenter asks')
   await until(async () => (await mock()).created.length === 1)
   step('a commenter comments through the host', (await mock()).created[0]?.anchor?.quote === 'charged particles', JSON.stringify((await mock()).created))
   step('no page errors (viewer, commenter)', errors.length === 0, errors.join(' | '))

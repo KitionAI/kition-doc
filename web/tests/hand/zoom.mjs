@@ -1,15 +1,16 @@
 // The page view's zoom by hand: Ctrl or Cmd with a wheel notch goes 10 points, the
-// status bar's − and + go to the next multiple of 10, the percentage opens presets and a field;
+// status bar's − and + go to the next multiple of 10, the percentage is a field and its menu has
+// presets and Fit;
 // Cmd+0, Cmd+= and Cmd+- are formatting keys, not zoom keys; the caret going on to another page
 // keeps the zoom.
 // node tests/hand/zoom.mjs [chromium|webkit] [segment…]
 import assert from 'node:assert/strict'
 import { open, segments } from './harness.mjs'
 
-/** Picks a preset (`200`, `100`, `75`) under the status bar's percentage. */
+/** Picks a preset (`200`, `100`, `75`) from the status bar's zoom menu. */
 async function preset(e, value) {
-  await e.kit.getByTestId('kit-zoom').click()
-  await e.kit.getByTestId(`doc-zoom-menu-${value}`).click()
+  await e.kit.getByTestId('kit-zoom-menu').click()
+  await e.kit.getByTestId(`kit-zoom-menu-${value}`).click()
   await e.until(async () => (await e.zoom()) === value)
 }
 /** One wheel notch over the middle of the pages with `modifier` held. */
@@ -53,8 +54,7 @@ const list = [
     assert(Math.abs(docBefore.y - docAfter.y) * after.zoom < 2, `the point under the pointer stays (${JSON.stringify(docBefore)} → ${JSON.stringify(docAfter)})`)
   }],
   ['status-bar-steps', async (e) => {
-    await e.kit.getByTestId('kit-zoom').click()
-    const field = e.kit.getByTestId('doc-zoom-menu-field')
+    const field = e.kit.getByTestId('kit-zoom')
     await field.fill('113')
     await field.press('Enter')
     await e.until(async () => (await e.zoom()) === 113)
@@ -68,13 +68,11 @@ const list = [
     await e.kit.getByTestId('doc-zoom-out').click()
     await e.until(async () => (await e.zoom()) === 120)
     assert.equal(await e.zoom(), 120, '− goes back 10')
-    await e.kit.getByTestId('kit-zoom').click()
     await field.fill('85')
     await field.press('Enter')
     await e.until(async () => (await e.zoom()) === 85)
     assert.equal(await e.zoom(), 85, 'typed 85')
     assert.equal(await e.active(), 'textarea.kui-text-sink', 'the text has the keyboard after a zoom choice')
-    await e.kit.getByTestId('kit-zoom').click()
     await field.fill('5')
     await field.press('Enter')
     await e.until(async () => (await e.zoom()) === 10)
@@ -82,7 +80,8 @@ const list = [
     await preset(e, 200)
     assert.equal(await e.zoom(), 200, 'the 200% preset')
     // One Page and Page Width (the percentage's choices and the status bar's Fit) show the current page.
-    await e.kit.getByTestId('doc-zoom-fit').click()
+    await e.kit.getByTestId('kit-zoom-menu').click()
+    await e.kit.getByTestId('kit-zoom-menu-fit').click()
     await e.wait(300)
     const { pages, page } = await e.details()
     const view = await e.view()

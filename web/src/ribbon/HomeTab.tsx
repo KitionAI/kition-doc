@@ -39,7 +39,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
   return (
     <>
       <RibbonGroup label={p('Clipboard')} icon={ClipboardPaste}>
-        <RibbonMenu icon={ClipboardPaste} label={p('Paste')} size="large" testId={`${testId}-paste`} primary>
+        <RibbonMenu icon={ClipboardPaste} label={p('Paste')} size="large" testId={`${testId}-paste`}>
           <MenuItem label={p('Paste')} disabled={!enabled('edit.paste')} onSelect={() => onClipboard('paste')} testId="doc-paste-keep" />
           <MenuItem label={p('Keep Text Only')} disabled={!enabled('edit.pasteText')} onSelect={() => onClipboard('pasteText')} testId="doc-paste-text" />
           <MenuItem label={p('Paste Special')} disabled={!enabled('edit.pasteSpecial')} onSelect={() => onClipboard('pasteSpecial')} testId="doc-paste-special" />
@@ -48,17 +48,17 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
           <RibbonButton icon={Scissors} label={p('Cut')} disabled={!enabled('edit.cut')} onClick={() => onClipboard('cut')} data-testid="doc-cmd-edit.cut" />
           <RibbonButton icon={Copy} label={p('Copy')} disabled={!enabled('edit.copy')} onClick={() => onClipboard('copy')} data-testid="doc-cmd-edit.copy" />
           {/* On Single line's row too, so a double click can hold it (in the More panel the first click closed the panel). */}
-          <CommandButton command="edit.formatPainter" primary icon={Paintbrush} label={p('Format Painter')} pressed={painter != null} onDoubleClick={() => void run('edit.formatPainter', { sticky: true })} />
+          <CommandButton command="edit.formatPainter" icon={Paintbrush} label={p('Format Painter')} pressed={painter != null} onDoubleClick={() => void run('edit.formatPainter', { sticky: true })} />
         </RibbonStack>
       </RibbonGroup>
 
       <RibbonGroup label={p('Font')} icon={Type}>
         <RibbonStack>
           <RibbonRow>
-            <RibbonItem primary>
+            <RibbonItem>
               <FontBox format={format} />
             </RibbonItem>
-            <RibbonItem primary>
+            <RibbonItem>
               <SizeBox size={size} chinese={chinese} />
             </RibbonItem>
             <CommandButton command="format.increaseFontSize" icon={AArrowUp} size="icon" label={p('Increase Font Size')} title={p('Increase Font Size')} />
@@ -73,9 +73,9 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
             <CommandButton command="format.clear" icon={Eraser} size="icon" label={p('Clear All Formatting')} title={p('Clear All Formatting')} />
           </RibbonRow>
           <RibbonRow>
-            <CommandButton command="format.bold" primary icon={Bold} size="icon" pressed={format.bold} label={p('Bold')} title={p('Bold')} />
-            <CommandButton command="format.italic" primary icon={Italic} size="icon" pressed={format.italic} label={p('Italic')} title={p('Italic')} />
-            <CommandButton command="format.underline" primary icon={Underline} size="icon" pressed={format.underline} label={p('Underline')} title={p('Underline')} />
+            <CommandButton command="format.bold" icon={Bold} size="icon" pressed={format.bold} label={p('Bold')} title={p('Bold')} />
+            <CommandButton command="format.italic" icon={Italic} size="icon" pressed={format.italic} label={p('Italic')} title={p('Italic')} />
+            <CommandButton command="format.underline" icon={Underline} size="icon" pressed={format.underline} label={p('Underline')} title={p('Underline')} />
             <CommandButton command="format.strikethrough" icon={Strikethrough} size="icon" pressed={format.strike} label={p('Strikethrough')} title={p('Strikethrough')} />
             <CommandButton command="format.subscript" icon={Subscript} size="icon" pressed={format.subscript} label={p('Subscript')} title={p('Subscript')} />
             <CommandButton command="format.superscript" icon={Superscript} size="icon" pressed={format.superscript} label={p('Superscript')} title={p('Superscript')} />
@@ -87,10 +87,10 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
               <CommandItem command="format.allCaps" label={p('All Caps')} />
               <CommandItem command="format.doubleStrikethrough" label={p('Double Strikethrough')} />
             </RibbonMenu>
-            <RibbonMenu icon={Highlighter} label={p('Text Highlight Color')} size="icon" disabled={!enabled('format.highlight')} testId="doc-highlight" primary>
+            <RibbonMenu icon={Highlighter} label={p('Text Highlight Color')} size="icon" disabled={!enabled('format.highlight')} testId="doc-highlight">
               <HighlightChoices testId="doc-highlights" />
             </RibbonMenu>
-            <RibbonMenu icon={Baseline} label={p('Font Color')} size="icon" disabled={!enabled('format.color')} testId="doc-font-color" primary>
+            <RibbonMenu icon={Baseline} label={p('Font Color')} size="icon" disabled={!enabled('format.color')} testId="doc-font-color">
               <ColorChoices command="format.color" noneColor="auto" noneLabel={p('Automatic')} testId="doc-font-colors" />
             </RibbonMenu>
           </RibbonRow>
@@ -100,14 +100,14 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
       <RibbonGroup label={p('Paragraph')} icon={Pilcrow}>
         <RibbonStack>
           <RibbonRow>
-            <RibbonMenu icon={List} label={p('Bullets')} size="icon" testId="doc-bullets" primary>
+            <RibbonMenu icon={List} label={p('Bullets')} size="icon" testId="doc-bullets">
               {['•', '○', '▪', '◆', '✓', '–'].map((kind) => (
                 <CommandItem key={kind} command="paragraph.bullets" params={{ kind }} label={kind} />
               ))}
               <MenuSeparator />
               <CommandItem command="paragraph.bullets" params={{ off: true }} label={p('None')} />
             </RibbonMenu>
-            <RibbonMenu icon={ListOrdered} label={p('Numbering')} size="icon" testId="doc-numbering" primary>
+            <RibbonMenu icon={ListOrdered} label={p('Numbering')} size="icon" testId="doc-numbering">
               {[
                 ['1. 2. 3.', 'numbered'],
                 ['1) 2) 3)', 'numberedParen'],
@@ -146,10 +146,10 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
           </RibbonRow>
           <RibbonRow>
             {/* The caret's paragraph's alignment is the pressed one; all four are in Single line's row. */}
-            <CommandButton command="format.alignLeft" primary icon={AlignLeft} size="icon" pressed={format.align === 'left'} label={p('Align Left')} title={p('Align Left')} />
-            <CommandButton command="format.alignCenter" primary icon={AlignCenter} size="icon" pressed={format.align === 'center'} label={p('Center')} title={p('Center')} />
-            <CommandButton command="format.alignRight" primary icon={AlignRight} size="icon" pressed={format.align === 'right'} label={p('Align Right')} title={p('Align Right')} />
-            <CommandButton command="format.justify" primary icon={AlignJustify} size="icon" pressed={format.align === 'justify'} label={p('Justify')} title={p('Justify')} />
+            <CommandButton command="format.alignLeft" icon={AlignLeft} size="icon" pressed={format.align === 'left'} label={p('Align Left')} title={p('Align Left')} />
+            <CommandButton command="format.alignCenter" icon={AlignCenter} size="icon" pressed={format.align === 'center'} label={p('Center')} title={p('Center')} />
+            <CommandButton command="format.alignRight" icon={AlignRight} size="icon" pressed={format.align === 'right'} label={p('Align Right')} title={p('Align Right')} />
+            <CommandButton command="format.justify" icon={AlignJustify} size="icon" pressed={format.align === 'justify'} label={p('Justify')} title={p('Justify')} />
             <RibbonMenu icon={UnfoldVertical} label={p('Line and Paragraph Spacing')} size="icon">
               {[1, 1.15, 1.5, 2, 2.5, 3].map((value) => (
                 <CommandItem key={value} command="paragraph.lineSpacing" params={{ value }} label={String(value)} />
@@ -187,7 +187,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
 
       <RibbonGroup label={p('Editing')} icon={Search}>
         <RibbonStack>
-          <RibbonButton icon={Search} label={p('Find')} onClick={() => onFind(false)} data-testid="doc-find" primary />
+          <RibbonButton icon={Search} label={p('Find')} onClick={() => onFind(false)} data-testid="doc-find" />
           <RibbonButton icon={Replace} label={p('Replace')} onClick={() => onFind(true)} data-testid="doc-replace" />
           <RibbonMenu icon={MousePointer2} label={p('Select')}>
             <CommandItem command="edit.selectAll" label={p('Select All')} />
@@ -229,8 +229,8 @@ function styleCellWidth(names: Array<{ id: string; name: string }>) {
 /**
  * Home › Styles: the first eight quick paragraph styles, Tessera's `Gallery` of toggle cells (the
  * current paragraph's style pressed; arrows move between the cells, one Tab stop). A choice is one
- * `paragraph.style`; in Single line the gallery sits in the group's panel, which the choice closes,
- * as a menu's does. It is no primary item, so Single line's row draws none of it.
+ * `paragraph.style`; in a ribbon too narrow for it the gallery sits in the group's panel, which the
+ * choice closes, as a menu's does.
  */
 function StylesGallery({ styles, current }: { styles: StyleEntry[]; current: string | undefined }) {
   const { run, enabled, phrase: p } = useKitEditor()

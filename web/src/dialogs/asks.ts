@@ -3,7 +3,7 @@ import { openDialog, type DocDialogKind } from './store'
 /**
  * What opens when the person asks for a dialog. Two ways in, one table each:
  *
- * - The engine's requests (`ui_requests`, 21 places in `crates/engine/engine/src/cmd`), which the
+ * - The engine's requests (`ui_requests`, the places in `crates/engine/engine/src/cmd`), which the
  *   binding hands the editor as tool requests (`ToolRequest::Dialog`, `onDialog`): each name below
  *   opens something a person sees. A request no row names opens nothing, and `ENGINE_REQUESTS`
  *   lists every one the engine makes (a test keeps the two equal).
@@ -19,7 +19,7 @@ import { openDialog, type DocDialogKind } from './store'
 export type AskContext = {
   /** The editor's own dialog. */
   dialog: (kind: DocDialogKind) => void
-  /** The find bar (`replacing`: on its replace field). */
+  /** The editor frame's find bar (`replacing`: with its Replace row). */
   find: (replacing: boolean) => void
   /** The command's parameters (kit-editor's generic dialog). */
   params: (command: string) => void
@@ -29,15 +29,15 @@ export type AskContext = {
   pasteSpecial: () => void
   /** Insert › Pictures: the host's file picker. */
   picture: () => void
-  /** The status bar's zoom choices (200%, 100%, 75%, Page Width, One Page, a percentage). */
+  /** The status bar's zoom menu (Fit, Fit Width, Actual Size, 200%, 100%, 75%). */
   zoom: () => void
-  /** A notice: what the host does instead (opening, saving under another name, printing). */
+  /** A notice: what the host does instead (opening, saving under another name). */
   tell: (key: string) => void
   /** Closes the document (the host's). */
   close: () => void
-  /** The new comment's box in the comments pane. */
+  /** The comments panel's new thread on the selection (the editor frame's). */
   comment: () => void
-  /** Shows or hides the comments pane. */
+  /** Shows or hides the comments panel (the editor frame's). */
   commentsPane: () => void
   /** The Layout Options panel by the selected picture (its wrapping); the command's parameters for another object. */
   layoutOptions: () => void
@@ -61,7 +61,6 @@ export const ENGINE_REQUESTS: Record<string, string[]> = {
   newWindow: ['view.newWindow'],
   split: ['view.split'],
   zoom: ['view.zoom'],
-  print: ['file.print'],
   close: ['file.close'],
   options: ['file.options'],
   openFile: ['file.open'],
@@ -86,7 +85,6 @@ export const REQUESTS: Record<string, (context: AskContext, params: Record<strin
   // The host's: the editor says where they are.
   saveAs: (c) => c.tell('askSaveAs'),
   openFile: (c) => c.tell('askOpen'),
-  print: (c) => c.tell('askPrint'),
   options: (c) => c.tell('askOptions'),
   newWindow: (c) => c.tell('askNewWindow'),
   split: (c) => c.tell('askSplit'),
@@ -109,20 +107,15 @@ export const OWN_WINDOWS: Record<string, { open: (context: AskContext) => void; 
   'paragraph.indents': { open: (c) => c.dialog('paragraph'), fills: ['left', 'right', 'firstLine'] },
   'paragraph.spacing': { open: (c) => c.dialog('paragraph'), fills: ['before', 'after'] },
   'link.insert': { open: (c) => c.dialog('link'), fills: ['url'] },
-  'comment.new': { open: (c) => c.comment(), fills: ['text'] },
   'file.wordCount': { open: (c) => c.dialog('wordCount'), fills: ['includeTextBoxes'] },
   'table.properties': { open: (c) => c.dialog('tableProperties'), fills: ['align', 'width', 'widthPct', 'indent', 'rowHeight', 'rowHeightRule', 'allowBreak', 'headerRow', 'columnWidth', 'cellWidth', 'valign'] },
   'table.cellMargins': { open: (c) => c.dialog('tableProperties'), fills: ['top', 'left', 'bottom', 'right'] },
   'image.size': { open: (c) => c.dialog('pictureSize'), fills: ['width', 'height', 'scale'] },
   // Picture Format's and Layout's Wrap Text: the panel beside the picture.
   'arrange.wrap': { open: (c) => c.layoutOptions(), fills: ['wrap'] },
-  'edit.find': { open: (c) => c.find(false), fills: ['text'] },
+  // Advanced Find: the editor frame's find bar (Find and Replace open it themselves).
   'edit.advancedFind': { open: (c) => c.find(false), fills: ['text', 'highlight'] },
-  'edit.replace': { open: (c) => c.find(true), fills: ['text', 'with'] },
   'view.zoom': { open: (c) => c.zoom(), fills: ['percent', 'fit'] },
-  // Review's Comments Pane and Show Comments: the editor's comments pane.
-  'view.commentsPane': { open: (c) => c.commentsPane(), fills: ['value'] },
-  'comment.pane': { open: (c) => c.commentsPane(), fills: [] },
 }
 
 /**

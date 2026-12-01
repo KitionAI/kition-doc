@@ -94,8 +94,8 @@ export function PictureArrangeGroup() {
   const { phrase: p, t, enabled } = useKitEditor()
   return (
     <RibbonGroup label={p('Arrange')} icon={WrapText}>
-      <CommandButton command="arrange.wrap" icon={WrapText} label={p('Wrap Text')} primary />
-      <RibbonMenu icon={RotateCw} label={t('rotateMenu')} disabled={!enabled('arrange.rotate')} testId="doc-picture-rotate" primary>
+      <CommandButton command="arrange.wrap" icon={WrapText} label={p('Wrap Text')} />
+      <RibbonMenu icon={RotateCw} label={t('rotateMenu')} disabled={!enabled('arrange.rotate')} testId="doc-picture-rotate">
         {(['right', 'left', 'flipVertical', 'flipHorizontal'] as const).map((direction) => (
           <CommandItem key={direction} command="arrange.rotate" params={{ direction }} label={t(`rotate.${direction}`)} />
         ))}

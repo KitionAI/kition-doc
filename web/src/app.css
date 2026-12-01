@@ -17,33 +17,30 @@
   min-height: 0;
 }
 
-/* Comment threads the host keeps: markers in the page's right margin and the Comment button. */
-.doc-host-comments {
+/*
+ * Comment threads on the pages (CommentMarks.tsx): Tessera's CommentMarker at the start of each
+ * thread's text (the line's height), and, with a host that keeps threads, the Comment button in
+ * the page's right margin beside the selection.
+ */
+.doc-comment-marks {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
 }
 
-.doc-host-comment-marker,
-.doc-host-comment-add {
+.doc-comment-mark,
+.doc-comment-add {
   position: absolute;
+  display: flex;
+  align-items: flex-start;
   pointer-events: auto;
 }
 
-.doc-host-comment-marker > .kui-icon-button,
-.doc-host-comment-add > .kui-icon-button {
+.doc-comment-add > .kui-icon-button {
   border-radius: var(--kui-radius-md);
   background: var(--kit-surface);
   box-shadow: var(--kit-shadow-card);
-}
-
-.doc-host-comment-marker > .kui-icon-button {
-  color: var(--kit-primary);
-}
-
-.doc-host-comment-marker[data-active] > .kui-icon-button {
-  background: var(--kit-primary-soft);
 }
 
 .doc-page-workspace > .kui-scrollbar[aria-orientation='horizontal'] {
@@ -119,32 +116,6 @@
 /* Insert › Symbol (InsertTab.tsx): Tessera's Gallery of glyphs in the menu. */
 .doc-symbols {
   padding: 4px;
-}
-
-/* The Comments pane (Comments.tsx): Tessera's Panel; kit-editor's CommentsPanel in its body scrolls the threads itself. */
-.doc-comments-body {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* The status bar's zoom (ZoomControl.tsx): the percentage, Tessera's ghost Button, opens the zoom choices. */
-.doc-zoom-value {
-  justify-content: flex-end;
-  min-width: 40px;
-  padding: 0 4px;
-  font-variant-numeric: tabular-nums;
-}
-
-.doc-zoom-value[aria-expanded='true'] {
-  background: var(--kui-hover);
-}
-
-.doc-zoom-custom {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
 }
 
 /* The editor's dialogs (dialogs/): rows of a label and its field, two to a line. */
@@ -256,7 +227,7 @@
   justify-content: flex-end;
 }
 
-/* The find bar and the Read Mode bar under the ribbon (FindBar.tsx, ReadModeBar.tsx): Tessera's Panel, one row. */
+/* The Read Mode bar over the pages (ReadModeBar.tsx): Tessera's Panel, one row. */
 .doc-bar {
   border-bottom: 1px solid var(--kit-border);
   background: var(--kit-surface);
@@ -270,11 +241,6 @@
   height: 38px;
   padding: 0 12px;
   overflow: visible;
-}
-
-.doc-find-count {
-  min-width: 48px;
-  color: var(--kit-text-muted);
 }
 
 /* Layout Options beside the selected picture: a small button over the pages. */

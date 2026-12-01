@@ -1,6 +1,6 @@
 format: 1
 kit: doc
-updated: "2026-11-28"
+updated: "2026-12-01"
 gate_budget_s: 600
 protected: []
 features:
@@ -317,7 +317,7 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    paths: [web/src/App.tsx, web/src/FindBar.tsx, web/src/doc.ts, web/src/ribbon/HomeTab.tsx, web/src/ribbon/InsertTab.tsx, web/src/ribbon/LayoutTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/ribbon/ExportGroup.tsx, bindings/wasm/src/lib.rs, web/tests/modes.mjs]
+    paths: [web/src/App.tsx, web/src/doc.ts, web/src/ribbon/HomeTab.tsx, web/src/ribbon/InsertTab.tsx, web/src/ribbon/LayoutTab.tsx, web/src/ribbon/ViewTab.tsx, bindings/wasm/src/lib.rs, web/tests/modes.mjs]
     cases: [doc.editor.display-modes/mode-smoke]
     since: "2026-11-17"
   - id: doc.editor.host-theme
@@ -342,8 +342,8 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    commands: [paragraph.addSpaceBefore, format.subscript, format.superscript, edit.find, edit.findNext, edit.findPrevious, edit.goto, view.marks, link.insert, edit.selectAll, edit.redo]
-    paths: [web/src/focus.ts, web/src/keys.ts, web/src/zoom.ts, web/src/ZoomControl.tsx, web/src/useDocWheel.ts, web/src/App.tsx, web/src/FindBar.tsx, web/src/DocumentCanvas.tsx, web/src/ribbon/HomeTab.tsx, web/src/ribbon/InsertTab.tsx, web/src/ribbon/LayoutTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/strings.ts, web/tests/hand/harness.mjs, web/tests/hand/focus.mjs, web/tests/hand/zoom.mjs, web/tests/hand/keys.mjs, web/tests/hand/menus.mjs]
+    commands: [paragraph.addSpaceBefore, format.subscript, format.superscript, edit.find, edit.goto, view.marks, link.insert, edit.selectAll, edit.redo]
+    paths: [web/src/focus.ts, web/src/keys.ts, web/src/zoom.ts, web/src/useDocWheel.ts, web/src/App.tsx, web/src/DocumentCanvas.tsx, web/src/ribbon/HomeTab.tsx, web/src/ribbon/InsertTab.tsx, web/src/ribbon/LayoutTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/strings.ts, web/tests/hand/harness.mjs, web/tests/hand/focus.mjs, web/tests/hand/zoom.mjs, web/tests/hand/keys.mjs, web/tests/hand/menus.mjs]
     target: "WPS Office"
     gap: "Checked in the development host only: whether Kition Desktop gives the editor the keyboard as a file opens is the host's part. The percentage counts CSS pixels per point, so the page opens at 133% (a CSS pixel per point is 100%); showing the opening size as 100% waits for a maintainer (the page-view tests assert 133%). The caret's line, not only its page, is kept in view by `doc.editor.caret-in-view`. Go To opens the generic parameters (a page, a bookmark, a paragraph): it has no window of its own. A real mouse notch's delta and a trackpad pinch are checked with synthetic wheel events only."
     cases: [regressions/issue-first-key, regressions/issue-focus-after-find, regressions/issue-ribbon-menus, regressions/issue-page-change-keeps-zoom, regressions/issue-cmd-0, regressions/issue-wheel-zoom-step, regressions/issue-select-all-keeps-view, regressions/issue-find-keys, regressions/issue-find-as-you-type, doc.editor.keyboard-and-zoom/status-bar-zoom, doc.editor.keyboard-and-zoom/agent-push-keeps-view, doc.editor.keyboard-and-zoom/editor-keys, doc.editor.keyboard-and-zoom/styles-panel-closes]
@@ -496,7 +496,7 @@ features:
     dimension: [performance, function]
     priority: P1
     status: partial
-    commands: [text.insert, format.state, view.state, style.list, comment.threads, presence.caret, view.marks]
+    commands: [text.insert, format.state, view.state, style.list, presence.caret, view.marks]
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/damage.rs, bindings/wasm/src/bands.rs, bindings/wasm/src/objects.rs, crates/engine/layout/src/lib.rs, crates/engine/layout/src/lookahead.rs, web/src/queries.tsx, web/src/typing.ts, web/src/App.tsx, web/src/ribbon/HomeTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/ReadModeBar.tsx, web/tests/hand/roundtrips.mjs, web/tests/hand/harness.mjs]
     target: "WPS Office"
     gap: "kit-editor still repaints the canvas for each tool answer (a click's hover, press, release and state: four repaints) and keeps the tool's answers in the editor's own state, so each answer renders the editor again; the gathered keys show in chunks while the engine catches up; inspect() still lists 2,000 blocks of 200 characters after each edit (an agent reads them), and the word count is counted whole; typing's area covers the page's width; an input method's text and the shortcuts repaint the view whole. Measured in headless browsers on a loaded machine."
@@ -518,8 +518,8 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    commands: [comment.new, comment.add]
-    paths: [web/src/Comments.tsx, web/src/App.tsx, web/src/keys.ts, web/src/dialogs/asks.ts, crates/engine/engine/src/cmd/review.rs, web/tests/hand/dialogs.mjs]
+    commands: [comment.add]
+    paths: [web/src/CommentMarks.tsx, web/src/App.tsx, web/src/keys.ts, web/src/dialogs/asks.ts, crates/engine/engine/src/cmd/review.rs, web/tests/hand/dialogs.mjs]
     target: "Word"
     cases: [regressions/issue-new-comment, doc.editor.comment-input/insert-comment-button]
     since: "2026-11-28"
@@ -741,10 +741,10 @@ features:
     dimension: [conversion, fidelity]
     priority: P1
     status: partial
-    commands: [file.export, file.exportPdf, file.exportPng, file.print]
-    paths: [crates/engine/engine/src/cmd/file.rs, bindings/wasm/src/files.rs, web/src/exportFile.ts, web/src/ribbon/ExportGroup.tsx]
+    commands: [file.export, file.print]
+    paths: [crates/engine/engine/src/cmd/file.rs, bindings/wasm/src/files.rs, web/src/exportFile.ts, web/src/App.tsx, web/tests/export.mjs, web/tests/common.mjs]
     target: "Word"
-    gap: Export PDF and PNG run in the editor through the host (regressions/issue-export-through-host); Print has no editor case, and no case reopens an exported file.
+    gap: File › Export… (the editor frame's export dialog) writes PDF and PNG through the host (regressions/issue-export-through-host); Print… runs through the host's print (`file.print` answers the PDF) and has no editor case, and no case reopens an exported file.
     since: "2026-11-17"
     cases: [regressions/issue-export-bytes, regressions/issue-export-through-host, regressions/issue-agent-export-handoff]
   - id: doc.file.info
@@ -752,7 +752,7 @@ features:
     dimension: [function, security]
     priority: P1
     status: partial
-    commands: [file.encrypt, file.properties, file.info, file.options, file.setAuthor, file.accessibility, file.removeHiddenContent, file.protect, file.compatibility, file.share]
+    commands: [file.encrypt, file.properties, file.options, file.setAuthor, file.accessibility, file.removeHiddenContent, file.protect, file.compatibility, file.share]
     paths: [crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
@@ -804,7 +804,7 @@ features:
     dimension: [function]
     priority: P1
     status: partial
-    commands: [edit.find, edit.advancedFind, edit.findNext, edit.findPrevious, edit.replace, edit.replaceAll]
+    commands: [edit.find, edit.advancedFind, edit.replace]
     paths: [crates/engine/engine/src/cmd/edit.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
@@ -858,7 +858,7 @@ features:
     dimension: [function]
     priority: P1
     status: partial
-    commands: [view.marks, view.printLayout, view.webLayout, view.draft, view.outline, view.readMode, view.focus, view.ruler, view.gridlines, view.navigationPane, view.zoom, view.zoom100, view.zoomIn, view.zoomOut, view.onePage, view.multiplePages, view.pageWidth, view.darkMode, view.stylesPane, view.commentsPane, view.newWindow, view.split, view.immersive, view.vertical, view.sideToSide]
+    commands: [view.marks, view.printLayout, view.webLayout, view.draft, view.outline, view.readMode, view.focus, view.ruler, view.gridlines, view.navigationPane, view.zoom, view.zoomToActual, view.zoomIn, view.zoomOut, view.zoomToFit, view.multiplePages, view.pageWidth, view.darkMode, view.stylesPane, view.newWindow, view.split, view.immersive, view.vertical, view.sideToSide]
     paths: [crates/engine/engine/src/cmd/view.rs, web/src/ribbon/ViewTab.tsx, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/HomeTab.tsx]
     target: "Word"
     gap: "In the editor the zoom (Ctrl or Cmd with the wheel, the status bar's buttons, presets and field), Read Mode (its bar, reading only), Print and Web Layout and Show/Hide ¶ are checked by web/tests/hand/zoom.mjs, dialogs.mjs, keys.mjs and first-ten-minutes.mjs (s02). Not yet: no ruler, gridlines or navigation pane are drawn (their buttons are off the ribbon; view.ruler and view.navigationPane only set a flag), Draft and Outline views, and New Window and Split say what the host does instead."
@@ -917,12 +917,21 @@ features:
     gap: Save and reopen as .docx is proven by command for page size, orientation, margins and columns; the feature's other commands are covered by engine tests only. page.hyphenation sets the document's automatic hyphenation, which is saved but doesn't break words.
     cases: [doc.layout.page-setup/save-reopen, regressions/issue-empty-section-margins, regressions/issue-no-automatic-hyphenation, regressions/issue-8]
     since: "2026-11-17"
+  - id: doc.platform.common
+    title: "Doc conforms to KitCommon 1.0: the common commands (file.export with pages, file.print, file.properties, file.render, edit.find and edit.replace, comment.* and view.comments, view.zoom*), the SDK's export dialog, File menu, find bar, comments panel, properties and zoom, and a context menu that starts with Cut, Copy, Paste"
+    dimension: [function, platform]
+    priority: P1
+    status: has
+    commands: [file.export, file.print, file.properties, file.render, edit.find, edit.replace, comment.add, comment.list, comment.move, view.comments, view.zoom, view.zoomToFit, view.zoomToActual]
+    paths: [kit.json, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/edit.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/engine/src/cmd/view.rs, bindings/wasm/src/commands.json, web/src/main.tsx, web/src/App.tsx, web/src/CommentMarks.tsx, web/src/ContextMenu.tsx, web/src/exportFile.ts, web/tests/common.mjs]
+    cases: [doc.platform.common/commands, doc.platform.common/editor]
+    since: "2026-12-01"
   - id: doc.review.comments
     title: "Comments and threads"
     dimension: [function, collab]
     priority: P1
     status: partial
-    commands: [comment.new, comment.replyCurrent, comment.edit, comment.deleteCurrent, comment.resolveCurrent, comment.next, comment.previous, comment.pane, comment.threads, comment.add, comment.reply, comment.resolve, comment.delete, comment.goto]
+    commands: [comment.add, comment.reply, comment.edit, comment.resolve, comment.delete, comment.move, comment.list, comment.goto, comment.next, comment.previous, view.comments]
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
@@ -934,7 +943,7 @@ features:
     priority: P1
     status: partial
     commands: [comment.anchor, comment.locate]
-    paths: [crates/engine/engine/src/cmd/anchors.rs, web/src/hostAnchors.ts, web/src/HostComments.tsx, web/src/App.tsx, web/src/main.tsx, web/tests/host-comments.mjs]
+    paths: [crates/engine/engine/src/cmd/anchors.rs, web/src/hostAnchors.ts, web/src/CommentMarks.tsx, web/src/App.tsx, web/src/main.tsx, web/tests/host-comments.mjs]
     target: "Kit UI protocol 2.6 section 7k (comment-anchors, comment.create, comments/show, comments/locate, comments/activated)"
     gap: Proven against a mocked host in the editor and by engine tests; not yet run against Kition One's own host.
     cases: [doc.review.host-comments/anchors-through-edits]

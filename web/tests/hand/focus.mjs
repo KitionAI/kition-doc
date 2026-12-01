@@ -3,7 +3,7 @@
 // first segment needs the editor just opened, nothing clicked and nothing focused by the test.
 // node tests/hand/focus.mjs [chromium|webkit] [segment…]
 import assert from 'node:assert/strict'
-import { open, segments } from './harness.mjs'
+import { asCount, open, segments } from './harness.mjs'
 
 const list = [
   ['first-key', async (e) => {
@@ -24,11 +24,11 @@ const list = [
   ['focus-after-find', async (e) => {
     const before = (await e.paragraphs())[0]
     await e.page.keyboard.press('ControlOrMeta+f')
-    const field = e.kit.getByTestId('doc-find-text')
+    const field = e.kit.getByTestId('doc-find-bar-input')
     await e.until(() => field.isVisible(), 30)
-    assert.equal(await e.active(), 'input.kui-input', 'Cmd+F gives the find field the keyboard')
+    assert.equal(await e.active(), 'input.kui-find-input', 'Cmd+F gives the find field the keyboard')
     await e.page.keyboard.type('the', { delay: 20 })
-    await e.until(async () => /\/\d+$/.test((await e.kit.getByTestId('doc-find-count').textContent()) ?? ''))
+    await e.until(async () => /\/\d+$/.test(asCount(await e.kit.getByTestId('doc-find-bar-count').textContent()) ?? ''))
     await e.page.keyboard.press('Escape')
     assert(await e.until(async () => (await e.kit.getByTestId('doc-find-bar').count()) === 0, 30), 'Escape closes the find bar')
     const found = await e.selection()
@@ -45,7 +45,7 @@ const list = [
     // The bar's Close button does the same.
     await e.page.keyboard.press('ControlOrMeta+f')
     await e.until(() => field.isVisible(), 30)
-    await e.kit.getByTestId('doc-find-close').click()
+    await e.kit.getByTestId('doc-find-bar-close').click()
     await e.until(async () => (await e.active()) === 'textarea.kui-text-sink', 30)
     assert.equal(await e.active(), 'textarea.kui-text-sink', 'Close gives the text the keyboard')
     assert.equal((await e.paragraphs())[0], before)

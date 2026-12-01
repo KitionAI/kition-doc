@@ -47,7 +47,7 @@ const shown = async (e, id) => assert(await e.until(() => dialog(e, id).isVisibl
 const gone = async (e, id) => assert(await e.until(async () => (await dialog(e, id).count()) === 0, 40), `${id} closes`)
 /** The element with the keyboard: its test id. */
 const focused = (e) => e.frame().evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null)
-const threads = (e) => e.read('comment.threads')
+const threads = (e) => e.read('comment.list')
 
 const list = [
   ['font-dialog', async (e) => {
@@ -124,9 +124,9 @@ const list = [
     const before = (await threads(e))?.length ?? 0
     await selectBeta(e)
     await e.page.keyboard.press('ControlOrMeta+Alt+KeyA')
-    const box = e.kit.getByTestId('doc-comments-panel-new-input')
+    const box = e.kit.getByTestId('doc-comments-panel-composer-input')
     assert(await e.until(() => box.isVisible(), 40), 'the new comment box opens')
-    assert(await e.until(async () => (await focused(e)) === 'doc-comments-panel-new-input'), `the box has the keyboard (${await focused(e)})`)
+    assert(await e.until(async () => (await focused(e)) === 'doc-comments-panel-composer-input'), `the box has the keyboard (${await focused(e)})`)
     await e.page.keyboard.type('check this')
     assert.equal((await e.paragraphs())[0], 'alpha beta gamma', 'typing goes into the comment, not over the selected word')
     await e.page.keyboard.press('ControlOrMeta+Enter')
@@ -138,7 +138,7 @@ const list = [
     await e.page.keyboard.press('ControlOrMeta+Alt+KeyA')
     assert(await e.until(() => box.isVisible(), 40))
     // The box takes the keyboard a moment after it shows: Escape is pressed in it.
-    assert(await e.until(async () => (await focused(e)) === 'doc-comments-panel-new-input'), `the box has the keyboard (${await focused(e)})`)
+    assert(await e.until(async () => (await focused(e)) === 'doc-comments-panel-composer-input'), `the box has the keyboard (${await focused(e)})`)
     await e.page.keyboard.press('Escape')
     assert(await e.until(async () => (await box.count()) === 0), 'Escape closes the box')
     assert.equal((await threads(e))?.length, before + 1, 'no empty comment')
@@ -149,8 +149,8 @@ const list = [
     await selectBeta(e)
     await e.kit.getByTestId('ribbon-tab-insert').click()
     await e.wait(250)
-    await (await e.ribbon('doc-cmd-comment.new')).click()
-    assert(await e.until(() => e.kit.getByTestId('doc-comments-panel-new-input').isVisible(), 40), 'Insert › Comment opens the comment box, not a parameters table')
+    await (await e.ribbon('doc-cmd-comment.add')).click()
+    assert(await e.until(() => e.kit.getByTestId('doc-comments-panel-composer-input').isVisible(), 40), 'Insert › Comment opens the comment box, not a parameters table')
     assert.equal(await e.kit.getByTestId('command-dialog').count(), 0, 'no parameters dialog')
     await e.page.keyboard.press('Escape')
   }],

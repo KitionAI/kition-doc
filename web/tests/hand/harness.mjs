@@ -209,7 +209,7 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
   const paragraphs = async () => ((await ask('file.inspect', { text: true })).blocks ?? []).map((block) => block.text ?? '')
   /** A paragraph of the body (`file.paragraph`): its text, runs and resolved properties. */
   const paragraph = (index) => ask('file.paragraph', { path: [index] })
-  const zoom = async () => Number((await kit.getByTestId('kit-zoom').textContent()).replace('%', ''))
+  const zoom = async () => Number((await kit.getByTestId('kit-zoom').inputValue()).replace('%', ''))
   const surface = () => kit.getByTestId('kit-canvas-surface').boundingBox()
   /** The canvas's view (document point at its top-left, zoom), read from the editor's React tree. */
   const view = () =>
@@ -381,4 +381,11 @@ export async function segments(title, list, start) {
     await editor.close()
   }
   process.exit(failed ? 1 : 0)
+}
+
+/** The find bar's count ("2 of 3", "第 2 个，共 3 个") as `2/3`: the match shown, of the matches. */
+export const asCount = (text) => {
+  const [current, count] = (text ?? '').match(/\d+/g) ?? []
+  if (current === undefined) return text ? '0/0' : text
+  return `${count === undefined ? 0 : current}/${count ?? current}`
 }

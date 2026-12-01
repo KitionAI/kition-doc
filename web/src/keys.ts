@@ -1,7 +1,9 @@
 /**
  * The editor's own keys, as a table. kit-editor's frame asks the editor (`EditorFrame`'s
- * `onKeyDown`) after the engine's text tool and before its own zoom keys and the commands'
- * shortcuts, so a key here takes the place of both. Each row's action runs through the editor's
+ * `onKeyDown`) after the engine's text tool and the shared keys it keeps (KitCommon: Find, Replace
+ * off a Mac, Find Next once something was searched for, the command palette; the ones a command of
+ * this kit binds stay the kit's), and before its own zoom keys and the commands' shortcuts, so a
+ * key here takes the place of both. Each row's action runs through the editor's
  * `run` (the ordered queue with the tool's events) or opens a part of the editor.
  *
  * A row names its keys as the commands' shortcuts do: `Cmd` is Cmd on a Mac and Ctrl elsewhere
@@ -11,7 +13,7 @@
  *
  * The engine's commands may name several keys (`Mod+Y / Mod+Shift+Z`); the catalogue gives the
  * frame only the first, so the others a key outside the text tool reaches are rows here:
- * Cmd+Shift+Z, Cmd+Alt+G, Cmd+Shift+. and Cmd+Shift+, (Cmd+8 and F3 too). The keys the text tool
+ * Cmd+Shift+Z, Cmd+Alt+G, Cmd+Shift+. and Cmd+Shift+, (Cmd+8 too). The keys the text tool
  * takes (arrows, Home, End, Backspace, Delete, with any modifier) go to the engine, which knows a
  * Mac's keys from the others (`setMac`).
  */
@@ -21,10 +23,8 @@ export type KeyContext = {
   run: (command: string, params?: Record<string, unknown>) => void
   /** Opens the command's parameters (the generic dialog), as the ribbon's button does. */
   ask: (command: string) => void
-  /** Opens the find bar, on the replace field with `replacing`. */
+  /** Opens the editor frame's find bar, on its Replace row with `replacing`. */
   openFind: (replacing: boolean) => void
-  /** Find Next (`1`) or Previous (`-1`): opens the find bar first when it is closed. */
-  findStep: (direction: 1 | -1) => void
   clipboard: (action: 'copy' | 'cut' | 'pasteText' | 'pasteSpecial') => void
   /** Page Down (`1`) or Up (`-1`): a screen, or (`screen` false) to the page after or before. */
   page: (direction: 1 | -1, extend: boolean, screen: boolean) => void
@@ -32,6 +32,8 @@ export type KeyContext = {
   contextMenu: () => void
   /** Cmd+A: the table the caret is in first, everything at the second. */
   selectAll: () => void
+  /** New Comment on the selection: the editor frame's (`comment.add` run without values). */
+  newComment: () => void
 }
 
 export type KeyEvent = { key: string; code: string; shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean; keyCode?: number; isComposing?: boolean; nativeEvent?: { isComposing?: boolean } }
@@ -53,21 +55,22 @@ export const KEYS: KeyRow[] = [
   { keys: ['Cmd+Shift+='], act: (c) => c.run('format.superscript') },
   { keys: ['Cmd+0'], act: (c) => c.run('paragraph.addSpaceBefore') },
   { keys: ['Cmd+-'], act: () => undefined },
-  // Find, Replace, Go To (Cmd+H is the system's Hide, so Replace is Ctrl+H).
-  { keys: ['Cmd+F'], act: (c) => c.openFind(false) },
-  { keys: ['Ctrl+H'], act: (c) => c.openFind(true) },
-  { keys: ['Cmd+G', 'F3'], act: (c) => c.findStep(1) },
-  { keys: ['Cmd+Shift+G'], act: (c) => c.findStep(-1) },
+  // Find and Replace are the editor frame's (Cmd+F, Ctrl+H off a Mac; Cmd+G, F3 and Cmd+Shift+G
+  // once something was searched for, from the keys in `App.tsx` that open its bar first). On a Mac,
+  // where Cmd+H is the system's Hide, Ctrl+H opens Replace too. Go To.
+  { keys: ['Ctrl+H'], when: onMac, act: (c) => c.openFind(true) },
+  { keys: ['Cmd+G', 'F3'], act: (c) => c.openFind(false) },
+  { keys: ['Cmd+Shift+G'], act: (c) => c.openFind(false) },
   { keys: ['F5', 'Cmd+Alt+G'], act: (c) => c.ask('edit.goto') },
   { keys: ['Ctrl+G'], when: onMac, act: (c) => c.ask('edit.goto') },
   // Show/Hide ¶ (both of the engine's keys).
   { keys: ['Cmd+8', 'Cmd+Shift+8'], act: (c) => c.run('view.marks') },
-  // The dialogs' keys: Font, Paragraph, Hyperlink; New Comment on Cmd+Alt+A. Each runs its command
-  // without values, which opens its window.
+  // The dialogs' keys: Font, Paragraph, Hyperlink; New Comment on Cmd+Alt+A (the comments panel's
+  // new thread). Each runs its command without values, which opens its window.
   { keys: ['Cmd+D'], act: (c) => c.run('format.fontDialog') },
   { keys: ['Cmd+Alt+M'], act: (c) => c.run('paragraph.dialog') },
   { keys: ['Cmd+K'], act: (c) => c.run('link.insert') },
-  { keys: ['Cmd+Alt+A'], act: (c) => c.run('comment.new') },
+  { keys: ['Cmd+Alt+A'], act: (c) => c.newComment() },
   // Cmd+Y and Cmd+Shift+Z both redo (the catalogue gives the frame one of them).
   { keys: ['Cmd+Y', 'Cmd+Shift+Z'], act: (c) => c.run('edit.redo') },
   // Cmd+] and Cmd+Shift+> grow the text through the size list, Cmd+[ and Cmd+Shift+< shrink it

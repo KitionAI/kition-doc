@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
-  Button,
   CommandTab,
   ChartDesignGroups,
   DrawingFormatGroup,
   KitEditorProvider,
   EditorFrame,
-  FrameChrome,
   createKitStrings,
+  fileTab,
   useKitEditorState,
   useKitSession,
   usePresence,
+  type CommentAnchor,
+  type CommentsOptions,
+  type ExportOptions,
+  type FileMenuRow,
+  type FindOptionsOfKit,
   type FrameTab,
   type HostConnection,
   type KitCanvasHandle,
@@ -18,16 +22,17 @@ import {
   type Phrases,
   type RasterRect,
   type RasterView,
+  type ZoomControlOptions,
   isOpenableUrl,
   toast,
 } from '@kition/sdk/editor'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
-import { CONTEXT_TABS, EXPORT_COMMANDS, HOST_FILE_COMMANDS, DOC_PRIMARY, PICTURE_OFF, describe } from './doc'
-import { FindBar, type FindRequest } from './FindBar'
-import { CommentsPane, commenting, markerDecoration, useCommentMarkers, type CommentThread } from './Comments'
-import { HostCommentLayer, hostHighlightDecoration, useHostComments } from './HostComments'
+import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
+import { CommentMarks, CommentPlacesOf, marksOf, threadTint, type CommentPlaces } from './CommentMarks'
+import { anchorOf, type PlacedLine } from './hostAnchors'
+import { SCOPE_FORMATS, scopeBaseName, scopeParams } from './exportFile'
 import { bothDecorations, peerMarks, placesOf, presenceDecoration, sharedPresence, type PlacedCaret } from './presence'
 import { DocQueriesProvider, useEngineReads, useReads } from './queries'
 import { useTypingBursts } from './typing'
@@ -36,18 +41,17 @@ import { InsertTab } from './ribbon/InsertTab'
 import { DrawTab } from './ribbon/DrawTab'
 import { LayoutTab } from './ribbon/LayoutTab'
 import { ViewTab } from './ribbon/ViewTab'
-import { ExportGroup } from './ribbon/ExportGroup'
 import { createToolsStore, EngineToolsHost, toolsProxy, ToolCanvas } from './toolsStore'
 import { pagePanBounds } from './pageView'
-import { focusText, takeKeyboardOnOpen, textInput, useKeyboardFallback } from './focus'
+import { focusText, keyboardLost, takeKeyboardOnOpen, textInput, useKeyboardFallback } from './focus'
 import { pressKey, type KeyContext } from './keys'
 import { clipOf, copySelection, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
 import { PasteOptions, type PasteChoice } from './PasteOptions'
 import { FloatingBar, useFloatingBar } from './FloatingBar'
-import { pageWidthArea, wholePage, zoomKeepingMiddle } from './zoom'
+import { MAX_ZOOM, MIN_ZOOM, pageWidthArea, wholePage, zoomKeepingMiddle } from './zoom'
 import { useFollowCaret } from './followCaret'
 import { useInputMethod } from './inputMethod'
-import { ZoomControl, type ZoomActions } from './ZoomControl'
+import type { ZoomActions } from './ribbon/ViewTab'
 import { DocContextMenu, type MenuAnswer, type OpenMenu } from './ContextMenu'
 import { DocDialogs } from './dialogs/DocDialogs'
 import { openDialog } from './dialogs/store'
@@ -59,17 +63,13 @@ import { flowLabels } from './flowLabels'
 import { LayoutOptionsButton, LayoutOptionsPanel, PictureArrangeGroup, buttonPlace } from './LayoutOptions'
 
 const NO_PAGES: RasterRect[] = []
-const NO_THREADS: CommentThread[] = []
-/** New Comment: in a host that keeps comment threads, the host's new thread instead. */
-const NEW_COMMENT = 'comment.new'
-
-/** kit-editor's `CommentsPanel` labels, translated as `comment.<label>`. */
-const COMMENT_LABELS = ['title', 'empty', 'newComment', 'placeholder', 'replyPlaceholder', 'comment', 'reply', 'cancel', 'resolve', 'reopen', 'delete', 'resolved', 'readOnlyHistory', 'you'] as const
+const NO_PLACES: CommentPlaces = { threads: [], located: [], hosted: new Set() }
 
 /**
  * Cmd+H is the system's Hide on a Mac, so the engine's Replace key runs nothing; Replace is
- * Ctrl+H (keys.ts). The engine binds Escape to Collapse Selection; the text tool runs it when there is a selection,
- * and as a frame shortcut it would take every Escape, so Escape could never leave Focus.
+ * Ctrl+H (the editor frame's off a Mac, keys.ts on a Mac). The engine binds Escape to Collapse
+ * Selection; the text tool runs it when there is a selection, and as a frame shortcut it would take
+ * every Escape, so Escape could never close the find bar.
  */
 const hiddenShortcut = (command: string) => command === 'select.collapse' || command === 'edit.replace'
 
@@ -86,8 +86,49 @@ const HIDDEN_FROM_RIBBON = ['theme.list', 'research.open']
  */
 const OVERLAY_STYLE = { anchor: { shape: 'circle', ringWidth: 1.5 } } as const
 
-const TABS = ['file', 'home', 'insert', 'draw', 'design', 'layout', 'references', 'mailings', 'review', 'view'] as const
-const TAB_MENUS: Record<string, string> = { file: 'File', home: 'Home', insert: 'Insert', draw: 'Draw', design: 'Design', layout: 'Layout', references: 'References', mailings: 'Mailings', review: 'Review', view: 'View' }
+const TABS = ['home', 'insert', 'draw', 'design', 'layout', 'references', 'mailings', 'review', 'view'] as const
+const TAB_MENUS: Record<string, string> = { home: 'Home', insert: 'Insert', draw: 'Draw', design: 'Design', layout: 'Layout', references: 'References', mailings: 'Mailings', review: 'Review', view: 'View' }
+
+/**
+ * The File menu's own rows (KitCommon CM-S1, its fourth group): the engine's File commands that are
+ * neither the host's (New, Open, Save, Save As, Close) nor shared (Export…, Print…, Properties…,
+ * New from Template…, which `fileTab` places), by their submenu: Info, Options, Save as Template.
+ */
+const SHARED_FILE_ROWS = ['file.newFromTemplate', 'file.import', 'file.place', 'file.saveCopy', 'file.export', 'file.print', 'file.properties']
+function ownFileRows(commands: readonly { id: string; title: string; menu?: string[] | null }[], phrase: Phrases): FileMenuRow[] {
+  const rows: FileMenuRow[] = []
+  const submenus = new Map<string, FileMenuRow[]>()
+  for (const command of commands) {
+    const menu = command.menu ?? []
+    if (menu[0] !== 'File' || HOST_FILE_COMMANDS.includes(command.id) || SHARED_FILE_ROWS.includes(command.id)) continue
+    const row = { label: phrase(command.title), command: command.id }
+    const under = menu[1] && menu[1] !== 'Save As' ? menu[1] : null
+    if (!under) {
+      rows.push(row)
+      continue
+    }
+    if (!submenus.has(under)) {
+      const inner: FileMenuRow[] = []
+      submenus.set(under, inner)
+      rows.push({ label: phrase(under), rows: inner })
+    }
+    submenus.get(under)?.push(row)
+  }
+  return rows
+}
+
+/** A commenter's session (read-only content, comments allowed; Kit UI protocol `document.comments`). */
+function commenting(host: HostConnection) {
+  return host.readOnly === true && host.init.document.comments?.canComment === true
+}
+
+/**
+ * The status bar's zoom (KitCommon CM-S2): − and + go 10 points at a time to a multiple of 10,
+ * 10%–500%, the percentage's menu has Fit (the current page whole), Fit Width, Actual Size and
+ * 200%, 100%, 75%; − and + keep their test ids. The ribbon's zoom commands and the palette drive the
+ * same view (`commands: 'frame'`); Cmd+0, Cmd+= and Cmd+- are this kit's own keys (keys.ts).
+ */
+const ZOOM_CONTROL: ZoomControlOptions = { presets: [2, 1, 0.75], min: MIN_ZOOM, max: MAX_ZOOM, step: 'tens', testIds: { out: 'doc-zoom-out', in: 'doc-zoom-in' }, commands: 'frame' }
 
 export function App({ host, phrase }: { host: HostConnection; phrase: Phrases }) {
   const t = useMemo(() => createKitStrings(CATALOGS, host.init.locale), [host])
@@ -98,13 +139,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const session = useKitSession(host, manifest, describe)
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   const { doc, change, state } = session
-  // Comment threads the host keeps (Kit UI protocol section 7k, `HostComments.tsx`): a new comment
-  // is the host's thread on the selection, and Review › New Comment (and its shortcut) starts one.
+  // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
   const revision = useMemo(() => ({ revision: change.revision, state }), [change.revision, state])
-  const commentLabel = useCallback((page: number) => t('commentAnchorLabel', { page }), [t])
-  const hosted = useHostComments({ host, query: ownEditor.query, doc, revision, pages: state?.pages ?? NO_PAGES, label: commentLabel })
-  const { create: createHosted, canCreate: hostCreates, selection: hostSelection } = hosted
-  const startHosted = useCallback(() => void createHosted({ selectFirst: t('commentSelectFirst'), failed: t('commentFailed') }), [createHosted, t])
   // Select All keeps the view where it is: the caret it leaves at the end of the document does not
   // bring the last page into view, until the person's next key or press.
   const holdView = useRef(false)
@@ -126,7 +162,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const editor = useMemo(() => {
     const ownWindow = (id: string, params?: Record<string, unknown>) => {
       const own = OWN_WINDOWS[id]
-      if (!own || !asks.current || (id === NEW_COMMENT && hosted.on) || !unfilled(params, own.fills)) return false
+      if (!own || !asks.current || !unfilled(params, own.fills)) return false
       own.open(asks.current)
       return true
     }
@@ -144,18 +180,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       }
       const own = special.current(id, params)
       if (own) return own
-      if (id !== NEW_COMMENT || !hosted.on) {
-        const answer = ownEditor.run(id, params, options)
-        if (ASKING.has(id)) void answer.then(() => refreshTools.current())
-        afterRun.current(id, answer)
-        return answer
-      }
-      if (hostCreates) startHosted()
-      return Promise.resolve(null)
+      const answer = ownEditor.run(id, params, options)
+      if (ASKING.has(id)) void answer.then(() => refreshTools.current())
+      afterRun.current(id, answer)
+      return answer
     }
-    const enabled = (id: string) => (hosted.on && id === NEW_COMMENT ? hostCreates && hostSelection != null : ownEditor.enabled(id) && !greyed.current(id))
+    const enabled = (id: string) => ownEditor.enabled(id) && !greyed.current(id)
     return { ...ownEditor, run, ask, enabled }
-  }, [hostCreates, hostSelection, hosted.on, ownEditor, startHosted])
+  }, [ownEditor])
   // Select All holds the view until the person's next key (but Cmd+A itself) or press.
   useEffect(() => {
     const release = (event: Event) => {
@@ -171,7 +203,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [])
   // Escape cancels first (KitPointer 4.4): the text tool takes Escape only while the engine has
   // something for it to cancel (`escape`: a gesture, a shape chosen to draw, a selection). Any
-  // other Escape is left untaken, so in Focus it leaves Focus.
+  // other Escape is left untaken, for the find bar and the frame.
   // The header's and footer's labels while one of them is edited, in the person's language.
   const drawOverlay = useMemo(() => flowLabels((area) => t(area === 'header' ? 'flowHeader' : 'flowFooter')), [t])
   // The text tool runs in a component of its own, its answers in a store only the canvas follows
@@ -220,24 +252,17 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const [canvasHeight, setCanvasHeight] = useState(0)
   const lastCanvasView = useRef<KitCanvasView | null>(null)
   const [tab, setTab] = useState('home')
-  // The find bar: open (on the replace field or not), the step the keys asked for, and a counter
-  // that puts the keyboard back in its field; the text last searched for is shown when it opens again.
-  const [find, setFind] = useState<{ replacing: boolean; request?: FindRequest; focus: number } | null>(null)
-  const findText = useRef('')
-  const findAsks = useRef(0)
-  const [commentsOpen, setCommentsOpen] = useState(false)
-  // New Comment (Cmd+Alt+A, Review, Insert, the right-click menu): the pane with the new comment's
-  // box, which takes the keyboard; the text stays selected.
-  const [newCommentAsked, setNewCommentAsked] = useState(0)
-  const [activeThread, setActiveThread] = useState<string | null>(null)
+  // The comment threads' places on the pages, the one selected in the comments panel, how many
+  // there are, and the selection's line for a host's Comment button (CommentMarks.tsx).
+  const [places, setPlaces] = useState<CommentPlaces>(NO_PLACES)
+  const [selectedThread, setSelectedThread] = useState<string | null>(null)
+  const [threadCount, setThreadCount] = useState(0)
+  const [selectionLine, setSelectionLine] = useState<PlacedLine | null>(null)
 
   // The editor's reads after each change, at once (queries.tsx): the formatting and the view follow
   // the caret, the styles and the threads the document.
   const presenceShared = host.init.capabilities.includes('presence')
   const reads = useEngineReads(doc, change.revision, doc?.info.revision ?? null, presenceShared)
-  const threads = useReads(reads, (answers) => answers.threads) ?? NO_THREADS
-  const commentLabels = useMemo(() => Object.fromEntries(COMMENT_LABELS.map((key) => [key, t(`comment.${key}`)])), [t])
-  const markers = useCommentMarkers(threads, state?.pages ?? NO_PAGES, activeThread)
   // Presence (Kit UI protocol section 7e): this person's caret and selection as replica text
   // positions, and the other people's placed on these pages (`presence.ts`).
   const { query } = editor
@@ -258,13 +283,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const pages = state?.pages ?? NO_PAGES
   const panBounds = useMemo(() => pagePanBounds(pages, canvasHeight, zoom), [pages, canvasHeight, zoom])
   const marks = useMemo(() => (placed.peers === peers ? peerMarks(peers, placed.places, pages) : []), [pages, peers, placed])
-  // Over the engine's overlays (ToolCanvas draws them first): the host's comment highlights, the
-  // comment markers, the other people's carets.
-  const hostMarks = hosted.marks
-  const decorate = useMemo(
-    () => bothDecorations(bothDecorations(hostHighlightDecoration(hostMarks), markerDecoration(markers)), presenceDecoration(marks)),
-    [hostMarks, markers, marks],
-  )
+  // Over the engine's overlays (ToolCanvas draws them first): the tint of the host's threads (the
+  // engine tints the document's own comments), the other people's carets.
+  const commentMarks = useMemo(() => marksOf(places, pages, selectedThread), [pages, places, selectedThread])
+  const decorate = useMemo(() => bothDecorations(threadTint(commentMarks, places.hosted), presenceDecoration(marks)), [commentMarks, places.hosted, marks])
 
   // The view follows the caret after the person's own key, press or command, at the same zoom, only
   // as far as shows its line (followCaret.ts). A caret pushed on by an agent's or the host's edit
@@ -400,11 +422,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The floating toolbar over text selected with the mouse (FloatingBar.tsx).
   const floating = useFloatingBar({ state, pending: session.pending, canvas, readOnly: host.readOnly === true || commenter })
 
-  const startComment = () => {
-    setCommentsOpen(true)
-    setNewCommentAsked((count) => count + 1)
-  }
-  const newComment = () => (hosted.on ? void editor.run(NEW_COMMENT) : startComment())
+  // New Comment (Cmd+Alt+A, Review, Insert, the right-click menu): the comments panel's new thread
+  // on the selection, which takes the keyboard; the text stays selected.
+  const newComment = () => void editor.run('comment.add')
 
   // Layout Options (LayoutOptions.tsx): the panel by the selected picture, from its button or a
   // Wrap Text button; another object gets the command's parameters.
@@ -435,12 +455,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     showCaret: () => personActed.current(),
     pasteSpecial: () => clipboard('pasteSpecial'),
     picture: () => pickPicture.current(),
-    // The status bar's zoom choices.
-    zoom: () => document.querySelector<HTMLButtonElement>('[data-testid=kit-zoom]')?.click(),
+    // The status bar's zoom menu.
+    zoom: () => document.querySelector<HTMLButtonElement>('[data-testid=kit-zoom-menu]')?.click(),
     tell: (key) => void toast('info', t(key)),
     close: () => host.close(),
-    comment: startComment,
-    commentsPane: () => setCommentsOpen((open) => !open),
+    comment: () => void ownEditor.run('comment.add'),
+    commentsPane: () => void ownEditor.run('view.comments'),
     layoutOptions: () => openLayoutOptions(),
     // Cmd+click on a link: the host opens web and mail addresses, after the person
     // confirms; a host that cannot, or another address, is said.
@@ -467,7 +487,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       stale = true
     }
   }, [tab, doc, change.revision, ownEditor.query])
-  greyed.current = (id) => (REVIEW_OWN.comments.includes(id) && threads.length === 0) || (REVIEW_OWN.changes.includes(id) && revisions === 0)
+  greyed.current = (id) => (REVIEW_OWN.comments.includes(id) && threadCount === 0) || (REVIEW_OWN.changes.includes(id) && revisions === 0)
   special.current = (id) => {
     // Next Footnote, and Show Notes (which only lists them to an agent), go to the next note's
     // reference; with none in the text the caret stays, and they say so.
@@ -484,17 +504,72 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     if (notice) void answer.then((done) => done != null && toast('success', t(notice)))
   }
 
-  const openFind = (replacing: boolean) => setFind((open) => ({ replacing: replacing || (open?.replacing ?? false), request: open?.request, focus: ++findAsks.current }))
-  const closeFind = () => {
-    setFind(null)
-    window.requestAnimationFrame(() => focusText())
+  // Find and Replace are the editor frame's bar (KitCommon CM-S7): `edit.find` and `edit.replace`
+  // run without values open it. Mod+F puts the selected text in it, unless it is what the bar holds
+  // already; Cmd+G, F3 and Cmd+Shift+G with the bar closed open it on the text searched for and go
+  // on (the key goes on to the frame's next and previous once the bar is open).
+  const findOpen = useRef(false)
+  const lastQuery = useRef('')
+  const selectedText = useRef('')
+  // The match the bar left selected when it closed: opened again on it, the bar keeps its query.
+  const closedOn = useRef<string | null>(null)
+  const seedless = useRef(false)
+  const findField = () => document.querySelector<HTMLInputElement>('[data-testid=doc-find-bar-input]')
+  const openFind = (replacing: boolean) => void ownEditor.run(replacing ? 'edit.replace' : 'edit.find')
+  const findOptions: FindOptionsOfKit = {
+    selectionText: () => {
+      const text = selectedText.current
+      if (seedless.current || !text || text === closedOn.current) return undefined
+      return text === (findField()?.value ?? lastQuery.current) ? undefined : text
+    },
+    onOpenChange: (open) => {
+      findOpen.current = open
+      if (open) return
+      lastQuery.current = findField()?.value ?? lastQuery.current
+      closedOn.current = selectedText.current || null
+      // The keyboard goes back to the text, the last match selected.
+      window.requestAnimationFrame(() => focusText())
+    },
   }
+  const selectedCount = state?.selected ?? 0
+  useEffect(() => {
+    if (!doc || selectedCount === 0 || selectedCount > 200) {
+      selectedText.current = ''
+      return undefined
+    }
+    let stale = false
+    void ownEditor.query<{ text?: string }>('file.selection').then((selection) => {
+      const text = typeof selection?.text === 'string' ? selection.text : ''
+      if (!stale) selectedText.current = text.includes('\n') ? '' : text
+    })
+    return () => {
+      stale = true
+    }
+  }, [doc, selectedCount, change.revision, state?.caret, ownEditor])
+  const latestOpenFind = useRef(openFind)
+  latestOpenFind.current = openFind
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (findOpen.current || event.isComposing || event.altKey) return
+      const mod = event.metaKey || event.ctrlKey
+      const step = (mod && (event.code === 'KeyG' || event.key.toLowerCase() === 'g')) || (event.key === 'F3' && !mod && !event.shiftKey)
+      if (!step || !lastQuery.current || document.querySelector('.kui-dialog-backdrop')) return
+      seedless.current = true
+      try {
+        latestOpenFind.current(false)
+      } finally {
+        seedless.current = false
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
   // The editor's own keys are a table (keys.ts), each through the editor's ordered runs.
   const keyContext: KeyContext = {
     run: (command, params = {}) => void editor.run(command, params),
     ask: (command) => editor.ask(command),
     openFind,
-    findStep: (direction) => setFind((open) => ({ replacing: open?.replacing ?? false, request: { direction, id: ++findAsks.current }, focus: open?.focus ?? 0 })),
+    newComment,
     clipboard,
     // Page Up and Page Down go a screen (the canvas's height), the view with them, so the caret
     // keeps its place on the screen; with Cmd, to the page before or after.
@@ -521,7 +596,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   useLayoutEffect(() => {
     if (!askedFor || !asks.current) return
     const own = OWN_WINDOWS[askedFor]
-    if (!own || (askedFor === NEW_COMMENT && hosted.on) || !unfilled(ownEditor.dialog?.values, own.fills)) return
+    if (!own || !unfilled(ownEditor.dialog?.values, own.fills)) return
     ownEditor.setDialog(null)
     own.open(asks.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per dialog asked for
@@ -529,23 +604,22 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   const contextTabs = state ? CONTEXT_TABS.filter((context) => context.when(editor.enabled, state)) : []
   const ribbons: Record<(typeof TABS)[number], ReactNode> = {
-    file: (
-      <>
-        <CommandTab menu="File" exclude={[...HOST_FILE_COMMANDS, ...EXPORT_COMMANDS]} primary={DOC_PRIMARY.File} />
-        <ExportGroup page={(state?.page ?? 0) + 1} pages={state?.pages.length ?? 1} />
-      </>
-    ),
     home: <HomeTab onFind={openFind} onClipboard={clipboard} painter={state?.painter ?? null} />,
     insert: <InsertTab />,
     draw: <DrawTab />,
-    design: <CommandTab menu="Design" exclude={HIDDEN_FROM_RIBBON} primary={DOC_PRIMARY.Design} />,
+    design: <CommandTab menu="Design" exclude={HIDDEN_FROM_RIBBON} />,
     layout: <LayoutTab />,
-    references: <CommandTab menu="References" exclude={HIDDEN_FROM_RIBBON} primary={DOC_PRIMARY.References} />,
-    mailings: <CommandTab menu="Mailings" primary={DOC_PRIMARY.Mailings} />,
+    references: <CommandTab menu="References" exclude={HIDDEN_FROM_RIBBON} />,
+    mailings: <CommandTab menu="Mailings" />,
     review: <ReviewTab />,
     view: <ViewTab zoom={zoomActions} />,
   }
+  // The File menu first (KitCommon CM-S1): New from Template…, Export…, Print… where the host
+  // prints, the kit's own rows (Info, Options, Save as Template), Properties….
+  const fileRows = useMemo(() => ownFileRows(editor.commands, phrase), [editor.commands, phrase])
+  const fileMenuTab = fileTab(editor, { own: fileRows })
   const tabs: FrameTab[] = [
+    fileMenuTab,
     ...TABS.map((id) => ({ id, label: phrase(TAB_MENUS[id]), view: id === 'review' || id === 'view', ribbon: ribbons[id] })),
     ...contextTabs.map((context) => ({
       id: context.id,
@@ -557,7 +631,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           {context.id === 'tableDesign' ? <TableDesignGroups /> : null}
           {context.id === 'tableLayout' ? <TableLayoutGroups /> : null}
           {context.id === 'pictureFormat' ? <PictureArrangeGroup /> : null}
-          <CommandTab menu={context.menu} extra={context.extra} primary={context.primary} exclude={context.id === 'tableDesign' ? TABLE_DESIGN_OWN : context.id === 'tableLayout' ? TABLE_LAYOUT_OWN : context.id === 'pictureFormat' ? PICTURE_OFF : undefined} />
+          <CommandTab menu={context.menu} extra={context.extra} exclude={context.id === 'tableDesign' ? TABLE_DESIGN_OWN : context.id === 'tableLayout' ? TABLE_LAYOUT_OWN : context.id === 'pictureFormat' ? PICTURE_OFF : undefined} />
         </>
       ),
     })),
@@ -620,6 +694,50 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     return () => document.removeEventListener('dblclick', onDouble)
   }, [])
 
+  // Export… (KitCommon CM-F): the editor frame's dialog over `file.export`, with this kit's scopes:
+  // every page and a range of pages as PDF, the current page as PDF or PNG; one page of a document
+  // of several pages is named after its page.
+  const pageNow = (state?.page ?? 0) + 1
+  const pageCount = state?.pages.length ?? 1
+  const exportOptions: ExportOptions = {
+    scopes: [
+      { id: 'all', label: t('exportAllPages'), formats: SCOPE_FORMATS.all },
+      { id: 'current', label: t('exportCurrentPage'), formats: SCOPE_FORMATS.current, params: () => scopeParams('current', pageNow) },
+      { id: 'range', label: t('exportPageRange'), formats: SCOPE_FORMATS.range, range: true },
+    ],
+    ppi: 72,
+    baseName: (_, scope) => scopeBaseName(scope, host.init.document.path, host.init.document.name, pageNow, pageCount),
+  }
+  // Comments (KitCommon CM-C): the editor frame's panel and button over the engine's `comment.*`;
+  // a new thread's place is the selection (`comment.anchor`), labelled with its page.
+  const commentOptions = useMemo<CommentsOptions>(
+    () => ({
+      selectionAnchor: async () => {
+        const answer = await ownEditor.query<unknown>('comment.anchor')
+        const page = (answer as { page?: unknown } | null)?.page
+        return anchorOf(answer, typeof page === 'string' ? t('commentAnchorLabel', { page }) : undefined) as CommentAnchor | null
+      },
+      markerVariant: () => 'range',
+    }),
+    [ownEditor.query, t],
+  )
+  // With a host that keeps threads, a Comment button beside the selection starts one.
+  const hostCreates = host.commentAnchors === true && host.hasService('comment.create')
+  // Sent or dropped, a new comment gives the keyboard back to the text.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const target = event.target
+      if (!(target instanceof HTMLTextAreaElement) || !target.closest('.kui-comments-panel') || event.isComposing) return
+      if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey && !event.altKey && target.closest('[data-new]'))) {
+        window.setTimeout(() => {
+          if (keyboardLost()) focusText()
+        }, 0)
+      }
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [])
+
   return (
     <KitEditorProvider editor={editor} tools={typingTools}>
       <EngineToolsHost store={toolsStore} tool={session.tool} ready={doc != null} change={change} options={toolOptions} />
@@ -630,17 +748,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         onTab={setTab}
         canvas={canvas}
         onKeyDown={keyDown}
+        zoom={state ? zoom : null}
         onFit={zoomActions.onePage}
+        onFitWidth={zoomActions.pageWidth}
+        zoomControl={{ ...ZOOM_CONTROL, onActualSize: () => zoomActions.zoomTo(1) }}
+        zoomKeys="none"
         keyboardHome={textInput}
         hiddenCommands={hiddenShortcut}
-        statusEnd={
-          <>
-            <Button variant="ghost" aria-pressed={commentsOpen} data-testid="doc-comments-toggle" onClick={() => setCommentsOpen((open) => !open)}>
-              {threads.length ? t('commentsCount', { count: threads.length }) : t('comments')}
-            </Button>
-            {state ? <ZoomControl {...zoomActions} /> : null}
-          </>
-        }
+        exportOptions={exportOptions}
+        commentOptions={commentOptions}
+        findOptions={findOptions}
         status={
           state ? (
             <>
@@ -650,26 +767,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             </>
           ) : null
         }
-        panels={
-          commentsOpen ? (
-            <CommentsPane
-              threads={threads}
-              active={activeThread}
-              onActive={setActiveThread}
-              onClose={() => setCommentsOpen(false)}
-              onNew={hosted.on ? (hostCreates ? startHosted : null) : undefined}
-              start={newCommentAsked}
-              strings={{ title: t('comments'), newComment: t('newComment'), close: t('close'), selectFirst: t('commentOnSelection'), labels: commentLabels }}
-            />
-          ) : null
-        }
       >
         <ReadModeBar />
-        {find ? (
-          <FrameChrome>
-            <FindBar replacing={find.replacing} initial={findText.current} request={find.request} focus={find.focus} onText={(text) => (findText.current = text)} onClose={closeFind} />
-          </FrameChrome>
-        ) : null}
+        <CommentPlacesOf host={host} query={query} revision={revision} selectionWanted={hostCreates} onPlaces={setPlaces} onSelection={setSelectionLine} onThreads={(count, selected) => {
+          setThreadCount(count)
+          setSelectedThread(selected)
+        }} />
         <ToolCanvas
           store={toolsStore}
           size={canvasSize}
@@ -690,18 +793,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           decorate={decorate}
           overlay={(view) => (
             <>
-              {hosted.on ? (
-                <HostCommentLayer
-                  view={view}
-                  marks={hostMarks}
-                  pages={state?.pages ?? NO_PAGES}
-                  selection={hostSelection}
-                  canCreate={hostCreates}
-                  onCreate={startHosted}
-                  onOpen={hosted.open}
-                  strings={{ comment: t('commentAction'), open: (count) => t('commentThread', { count }) }}
-                />
-              ) : null}
+              <CommentMarks view={view} pages={pages} marks={commentMarks} hosted={places.hosted} selection={selectionLine} onComment={hostCreates ? newComment : null} commentLabel={t('commonNewComment')} />
               {picture && !layoutAt ? <LayoutOptionsButton view={view} picture={picture} onOpen={setLayoutAt} /> : null}
               <PasteOptions view={view} pasted={state?.pasted ?? null} onChoose={pasteAgain} />
               {floating.anchor && state?.caret ? <FloatingBar view={view} anchor={floating.anchor} caret={state.caret} element={floating.element} onClipboard={clipboard} onHide={floating.hide} /> : null}

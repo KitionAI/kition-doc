@@ -1,7 +1,8 @@
-// File › Export in a real browser, through the development host: node tests/export.mjs [chromium|webkit]
-// The engine draws the file and the host writes it as a new file (`host/write` mode `export`): the
-// editor says it exported only when the host answers, names the file the host wrote, and shows the
-// host's error when it refuses. The agent's export command answers the same bytes.
+// File › Export… in a real browser, through the development host: node tests/export.mjs [chromium|webkit]
+// The editor frame's export dialog (KitCommon CM-F): the engine draws the file and the host writes
+// it as a new file (`host/write` mode `export`): the editor says it exported only when the host
+// answers, names the file the host wrote, and shows the host's error when it refuses. The agent's
+// export command answers the same bytes.
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 
@@ -45,11 +46,23 @@ try {
   await page.waitForTimeout(1000)
   const pages = Number((await kit.getByTestId('doc-status').textContent()).match(/of (\d+)/)?.[1] ?? 1)
 
-  await kit.getByTestId('ribbon-tab-file').click()
-  step('the File tab offers Export PDF and Export Page as PNG', (await kit.getByTestId('doc-export-pdf').count()) === 1 && (await kit.getByTestId('doc-export-png').count()) === 1)
-  step('no path-writing export command on the File tab', (await kit.getByTestId('doc-cmd-file.exportPdf').count()) === 0 && (await kit.getByTestId('doc-cmd-file.exportPng').count()) === 0)
+  // File › Export… opens the export dialog; Export with a format and a scope writes the file.
+  const dialog = kit.getByTestId('doc-export-dialog')
+  const exportAs = async (format, scope) => {
+    await kit.getByTestId('ribbon-tab-File').click()
+    await kit.getByTestId('doc-cmd-file.export').click()
+    await until(() => dialog.isVisible())
+    await kit.getByTestId(`doc-export-dialog-format-${format}`).click()
+    // A format with one scope (PNG: the current page) shows no scope row.
+    const scoped = kit.getByTestId(`doc-export-dialog-scope-${scope}`)
+    if (await scoped.count()) await scoped.click()
+    await kit.getByTestId('doc-export-dialog-export').click()
+  }
+  await kit.getByTestId('ribbon-tab-File').click()
+  step('the File tab offers one Export…, PDF and PNG in its dialog', (await kit.getByTestId('doc-cmd-file.export').count()) === 1)
+  step('no export command of one format on the File tab', (await kit.locator('[data-testid^="doc-cmd-file.export"]').count()) === 1)
 
-  await kit.getByTestId('doc-export-pdf').click()
+  await exportAs('pdf', 'all')
   await until(async () => (await head('Sample.pdf')) != null || (await toasts('error')) !== '')
   step('Export PDF writes Sample.pdf through the host', (await head('Sample.pdf'))?.startsWith('%PDF-'), `${await head('Sample.pdf')} ${await toasts('error')} files ${await names()}`)
   step('the PDF carries the document\'s text in embedded fonts', (await holds('Sample.pdf', '/FontFile')) && (await holds('Sample.pdf', '/Type /Page') || await holds('Sample.pdf', '/Type/Page')))
@@ -57,17 +70,18 @@ try {
   step('says it exported, naming the file the host wrote', (await toasts('success')).includes('Sample.pdf'), await toasts('success'))
 
   const png = pages > 1 ? 'Sample - 1.png' : 'Sample.png'
-  await kit.getByTestId('doc-export-png').click()
+  await exportAs('png', 'current')
   await until(async () => (await head(png)) != null || (await toasts('error')) !== '')
   step('Export Page as PNG writes the current page through the host', (await head(png))?.startsWith('\x89PNG'), `${png}: ${await head(png)} files ${await names()}`)
 
   // A second PDF: the host never replaces a file, and the editor names the one it chose.
-  await kit.getByTestId('doc-export-pdf').click()
+  await exportAs('pdf', 'all')
   await until(async () => (await head('Sample 2.pdf')) != null)
   await until(async () => (await toasts('success')).includes('Sample 2.pdf'))
   step('a second export is the new file the host names', (await head('Sample 2.pdf'))?.startsWith('%PDF-') && (await toasts('success')).includes('Sample 2.pdf'), await toasts('success'))
 
-  // The host refuses the write: the editor shows its error and claims nothing.
+  // The host refuses the write: the editor shows its error in the dialog, which stays open, and
+  // claims nothing.
   await page.evaluate(() => {
     const files = window.devHost.files
     files.set = () => {
@@ -75,10 +89,12 @@ try {
     }
   })
   const before = (await names()).length
-  await kit.getByTestId('doc-export-pdf').click()
-  await until(async () => (await toasts('error')).includes('the workspace disk is full'))
-  step('the host\'s refusal shows as the export\'s error', (await toasts('error')).includes('the workspace disk is full'), await toasts('error'))
+  await exportAs('pdf', 'all')
+  const error = kit.getByTestId('doc-export-dialog-error')
+  await until(async () => ((await error.count()) ? (await error.textContent()) : '').includes('the workspace disk is full'))
+  step('the host\'s refusal shows as the export\'s error', (await error.count()) === 1 && (await error.textContent()).includes('the workspace disk is full'), (await error.count()) ? await error.textContent() : 'no error shown')
   step('and no file is claimed or written', (await names()).length === before && !(await toasts('success')).includes('Sample 3.pdf'))
+  await kit.getByTestId('doc-export-dialog-cancel').click()
   await page.evaluate(() => {
     delete window.devHost.files.set
   })

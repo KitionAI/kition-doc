@@ -1,15 +1,14 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import type { KitEngine } from '@kition/sdk/editor'
-import type { CommentThread } from './Comments'
 import type { FormatState, StyleEntry, ViewState } from './doc'
 import type { SharedCaret } from './presence'
 
 /**
  * The editor's own reads of the engine, asked together: after every change one call (`queries`, the
  * engine's batch of reads) answers what follows the caret, the formatting at it and the view (and,
- * with a host that shares presence, where this person is); the styles and the comment threads
- * follow the document only, so they are asked again only when its revision or the view changed. The
- * ribbon, the read-mode bar, the comments pane and presence read them here instead of each asking
+ * with a host that shares presence, where this person is); the styles follow the document only, so
+ * they are asked again only when its revision or the view changed. The ribbon, the read-mode bar
+ * and presence read them here instead of each asking
  * its own command after every change (each of which also read `inspect()` again in the engine's
  * worker).
  */
@@ -17,11 +16,10 @@ export type DocQueries = {
   format: FormatState | null
   view: ViewState | null
   styles: StyleEntry[] | null
-  threads: CommentThread[] | null
   presence: SharedCaret | null
 }
 
-const NONE: DocQueries = { format: null, view: null, styles: null, threads: null, presence: null }
+const NONE: DocQueries = { format: null, view: null, styles: null, presence: null }
 
 /** The reads' latest answers, for the components that show them (each renders again only for its own). */
 export type ReadsStore = {
@@ -90,7 +88,7 @@ export function useEngineReads(doc: KitEngine | null, change: number, revision: 
         ['format.state', {}],
         ['view.state', {}],
         ...(presence ? ([['presence.caret', {}]] as Read[]) : []),
-        ...(withDocument ? ([['style.list', {}], ['comment.threads', {}]] as Read[]) : []),
+        ...(withDocument ? ([['style.list', {}]] as Read[]) : []),
       ]
       const raw = await doc.invoke<string>('queries', JSON.stringify(reads)).catch(() => null)
       const parsed = raw ? (JSON.parse(raw) as unknown[]) : []
@@ -107,7 +105,6 @@ export function useEngineReads(doc: KitEngine | null, change: number, revision: 
         view: (at('view.state') as ViewState | null) ?? null,
         presence: presence ? ((at('presence.caret') as SharedCaret | null) ?? null) : null,
         styles: withDocument ? ((at('style.list') as StyleEntry[] | null) ?? []) : previous.styles,
-        threads: withDocument ? ((at('comment.threads') as CommentThread[] | null) ?? []) : previous.threads,
       }
       store.set(next)
       return JSON.stringify(next.view)
@@ -121,7 +118,7 @@ export function useEngineReads(doc: KitEngine | null, change: number, revision: 
         asked.current = { doc, revision, view }
         return
       }
-      // The view changed (another layout, Show/Hide ¶): the threads' places and the styles may have
+      // The view changed (another layout, Show/Hide ¶): the styles may have changed
       // too, without the document's revision: they are asked again once.
       if (before && view !== before.view) {
         asked.current = { doc, revision, view }

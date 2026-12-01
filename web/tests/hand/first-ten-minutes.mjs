@@ -4,7 +4,7 @@
 // checks the hidden field's place and copying inside the document instead.
 // node tests/hand/first-ten-minutes.mjs [chromium|webkit] [segment…]
 import assert from 'node:assert/strict'
-import { makeDocument, open, segments } from './harness.mjs'
+import { asCount, makeDocument, open, segments } from './harness.mjs'
 
 const at = (path, off = 0) => ({ story: 'body', path, off })
 /** Byte offset of character `ch` of `text`. */
@@ -175,8 +175,8 @@ const list = [
     assert((await e.view()).y > before.y + 100, 'the wheel scrolls')
     assert.equal(await e.zoom(), zoom, 'without zooming')
     // Ctrl+wheel: 10 points a notch; the status bar's + and −: 10 more or less.
-    await e.kit.getByTestId('kit-zoom').click()
-    await e.kit.getByTestId('doc-zoom-menu-100').click()
+    await e.kit.getByTestId('kit-zoom-menu').click()
+    await e.kit.getByTestId('kit-zoom-menu-100').click()
     await e.until(async () => (await e.zoom()) === 100)
     await e.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await e.page.keyboard.down('Control')
@@ -244,8 +244,8 @@ const list = [
   }],
   ['drag-to-the-edge', async (e) => {
     await fresh(e, words(40))
-    await e.kit.getByTestId('kit-zoom').click()
-    await e.kit.getByTestId('doc-zoom-menu-100').click()
+    await e.kit.getByTestId('kit-zoom-menu').click()
+    await e.kit.getByTestId('kit-zoom-menu-100').click()
     await e.until(async () => (await e.zoom()) === 100)
     const start = await e.textPoint(1, 3)
     const box = await e.surface()
@@ -314,8 +314,8 @@ const list = [
   }],
   ['page-down', async (e) => {
     await fresh(e, words(40))
-    await e.kit.getByTestId('kit-zoom').click()
-    await e.kit.getByTestId('doc-zoom-menu-100').click()
+    await e.kit.getByTestId('kit-zoom-menu').click()
+    await e.kit.getByTestId('kit-zoom-menu-100').click()
     await e.until(async () => (await e.zoom()) === 100)
     await clicks(e, await e.textPoint(1, 12))
     const before = await e.caretRect()
@@ -722,18 +722,18 @@ const list = [
   ['find-replace-all', async (e) => {
     await fresh(e, ['one cat, two cats.', 'A cat again.', 'No dog here.'])
     await press(e, 'ControlOrMeta+f', 300)
-    assert(await e.until(() => shown(e.kit.getByTestId('doc-find-text')), 30), 'Cmd+F opens the find bar')
+    assert(await e.until(() => shown(e.kit.getByTestId('doc-find-bar-input')), 30), 'Cmd+F opens the find bar')
     await e.page.keyboard.type('cat')
-    assert(await e.until(async () => (await e.kit.getByTestId('doc-find-count').textContent()) === '1/3'), `three found (${await e.kit.getByTestId('doc-find-count').textContent()})`)
+    assert(await e.until(async () => asCount(await e.kit.getByTestId('doc-find-bar-count').textContent()) === '1/3'), `three found (${await e.kit.getByTestId('doc-find-bar-count').textContent()})`)
     assert(await e.until(async () => (await range(e)).from === '0/4'), `the first one after the caret is selected (${JSON.stringify(await range(e))})`)
     await press(e, 'Enter', 300)
     assert(await e.until(async () => (await range(e)).from === '0/13'), `Enter: the next one (${JSON.stringify(await range(e))})`)
     await press(e, 'Escape', 300)
     await press(e, 'Control+h', 300)
-    const replace = e.kit.getByTestId('doc-replace-text')
+    const replace = e.kit.getByTestId('doc-find-bar-replace-input')
     assert(await e.until(() => shown(replace), 30), 'Ctrl+H: Replace')
     await replace.fill('dog')
-    await e.kit.getByTestId('doc-replace-all').click()
+    await e.kit.getByTestId('doc-find-bar-replace-all').click()
     assert(await e.until(async () => (await e.paragraphs()).join('|') === 'one dog, two dogs.|A dog again.|No dog here.'), `Replace All (${(await e.paragraphs()).join('|')})`)
     await press(e, 'Escape', 300)
     await press(e, 'ControlOrMeta+z', 400)
@@ -750,8 +750,13 @@ const list = [
     const before = await e.page.evaluate((file) => window.devHost.files.get(file)?.version, name)
     await press(e, 'ControlOrMeta+s', 400)
     assert(await e.until(async () => (await e.page.evaluate((file) => window.devHost.files.get(file)?.version, name)) !== before, 60), 'Cmd+S saves through the host')
-    await e.kit.getByTestId('ribbon-tab-file').click()
-    await e.kit.getByTestId('doc-export-pdf').click()
+    // File › Export…: PDF, every page.
+    await e.kit.getByTestId('ribbon-tab-File').click()
+    await e.kit.getByTestId('doc-cmd-file.export').click()
+    await e.until(() => e.kit.getByTestId('doc-export-dialog').isVisible(), 30)
+    await e.kit.getByTestId('doc-export-dialog-format-pdf').click()
+    await e.kit.getByTestId('doc-export-dialog-scope-all').click()
+    await e.kit.getByTestId('doc-export-dialog-export').click()
     const pdf = name.replace(/\.docx$/, '.pdf')
     const head = () => e.page.evaluate((file) => {
       const found = window.devHost.files.get(file)

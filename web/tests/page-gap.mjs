@@ -29,7 +29,7 @@ try {
       await page.waitForTimeout(100)
     }
     assert(gap >= 16 && gap <= 24, `${height}px window: paper should start about 20px below the ribbon, got ${gap}px`)
-    assert.equal(await kit.getByTestId('kit-zoom').textContent(), '133%', 'window height does not change reading scale')
+    assert.equal(await kit.getByTestId('kit-zoom').inputValue(), '133%', 'window height does not change reading scale')
     await page.screenshot({ path: new URL(`../../target/page-gap-${which}-${height}.png`, import.meta.url).pathname })
   }
   assert.equal(await kit.getByTestId('doc-unsaved').count(), 0, 'placing paper never edits the document')

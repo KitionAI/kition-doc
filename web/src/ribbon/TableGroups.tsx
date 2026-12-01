@@ -18,10 +18,10 @@ export function TableDesignGroups() {
   const { enabled, t, phrase: p } = useKitEditor()
   return (
     <RibbonGroup label={p('Borders')} icon={Grid2x2}>
-      <RibbonMenu icon={PaintBucket} label={p('Shading')} disabled={!enabled('table.shading')} testId="doc-table-shading" primary>
+      <RibbonMenu icon={PaintBucket} label={p('Shading')} disabled={!enabled('table.shading')} testId="doc-table-shading">
         <ColorChoices command="table.shading" noneColor={null} noneLabel={p('No Color')} testId="doc-table-shading-colors" />
       </RibbonMenu>
-      <RibbonMenu icon={Grid2x2} label={p('Borders')} disabled={!enabled('table.borders')} testId="doc-table-borders" primary>
+      <RibbonMenu icon={Grid2x2} label={p('Borders')} disabled={!enabled('table.borders')} testId="doc-table-borders">
         {BORDERS.map((kind) => (
           <CommandItem key={kind} command="table.borders" params={{ kind }} label={t(`menuBorders.${kind}`)} />
         ))}
@@ -34,7 +34,7 @@ export function TableLayoutGroups() {
   const { enabled, t, phrase: p } = useKitEditor()
   return (
     <RibbonGroup label={p('Alignment')} icon={AlignCenter}>
-      <RibbonMenu icon={AlignCenter} label={p('Alignment')} disabled={!enabled('table.cellAlign')} testId="doc-table-cell-align" primary>
+      <RibbonMenu icon={AlignCenter} label={p('Alignment')} disabled={!enabled('table.cellAlign')} testId="doc-table-cell-align">
         {ALIGNS.map((value) => (
           <CommandItem key={value} command="table.cellAlign" params={{ value }} label={t(`menuAlign.${value}`)} />
         ))}

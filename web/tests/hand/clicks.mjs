@@ -106,8 +106,7 @@ const list = [
   }],
   ['zoomed-and-scrolled', async (e) => {
     await e.pagesOf(3)
-    await e.kit.getByTestId('kit-zoom').click()
-    const field = e.kit.getByTestId('doc-zoom-menu-field')
+    const field = e.kit.getByTestId('kit-zoom')
     await field.fill('150')
     await field.press('Enter')
     await e.until(async () => (await e.zoom()) === 150)

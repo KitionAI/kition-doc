@@ -2,12 +2,12 @@
 // `comment.create`, the marks it draws for `comments/show`, and its `comments/locate` answer.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { anchorOf, foundList, hostMarks, locatedList, markerPlaces, selectionLine } from './hostAnchors.ts'
+import { anchorOf, foundList, hostMarks, locatedList, selectionLine } from './hostAnchors.ts'
 
-const answer = { ids: ['p1', 'p2'], range: { start: 4, end: 12 }, quote: 'one.\nBeta', page: 2, at: { page: 1, x: 72, y: 90, height: 14 } }
+const answer = { ids: ['p1', 'p2'], field: 'text', range: { start: 4, end: 12 }, quote: 'one.\nBeta', page: '2', at: { page: 1, x: 72, y: 90, height: 14 } }
 
 test('the selection becomes the protocol anchor, without the view’s own place', () => {
-  assert.deepEqual(anchorOf(answer, 'Page 2'), { ids: ['p1', 'p2'], range: { start: 4, end: 12 }, quote: 'one.\nBeta', page: 2, label: 'Page 2' })
+  assert.deepEqual(anchorOf(answer, 'Page 2'), { ids: ['p1', 'p2'], field: 'text', range: { start: 4, end: 12 }, quote: 'one.\nBeta', page: '2', label: 'Page 2' })
   assert.deepEqual(selectionLine(answer), { page: 1, x: 72, y: 90, height: 14 })
   assert.equal(anchorOf(null), null, 'a caret is no anchor')
   assert.equal(anchorOf({ ids: [] }), null)
@@ -38,12 +38,4 @@ test('open threads found in the document are marked on their page; resolved and 
   const located = locatedList([{ found: true, at, rects: [{ page: 1, x: 72, y: 100, width: 50, height: 14 }] }, { found: true, at, rects: [] }, { found: false }], 3)
   const marks = hostMarks(threads, located, pages, 't1')
   assert.deepEqual(marks, [{ id: 't1', count: 2, active: true, rects: [{ x: 72, y: 912, width: 50, height: 14 }], line: { x: 72, y: 912, height: 14 }, right: 612 }])
-})
-
-test('markers sit in the right margin beside their line and never overlap', () => {
-  const mark = (id, y) => ({ id, count: 1, active: false, rects: [], line: { x: 72, y, height: 14 }, right: 612 })
-  const places = markerPlaces([mark('b', 100), mark('a', 100), mark('c', 400)], 24, 12)
-  assert.deepEqual(places[0], { id: 'b', x: 576, y: 95 })
-  assert.equal(places[1].y >= places[0].y + 24, true, 'the second on the same line moves down')
-  assert.deepEqual(places[2], { id: 'c', x: 576, y: 395 })
 })
