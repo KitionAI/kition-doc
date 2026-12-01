@@ -331,7 +331,7 @@ async fn a_theme_change_holds_the_styles() {
     f.close().await;
     let f = Fixture::new(Guard::Premise);
     let basis = f.basis().await;
-    f.colleague(&[("file.properties", json!({ "title": "Another title" }))]);
+    f.colleague(&[("file.properties", json!({ "set": { "title": "Another title" } }))]);
     f.run(Some(basis), write).await.unwrap();
     f.close().await;
 }

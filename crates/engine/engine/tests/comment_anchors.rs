@@ -77,7 +77,7 @@ fn a_selection_becomes_an_anchor_of_replica_ids_a_range_and_its_quote() {
     let start = anchor["range"]["start"].as_u64().unwrap_or(u64::MAX);
     assert_eq!(start, "Beta paragraph two, with a ".chars().count() as u64);
     assert_eq!(anchor["range"]["end"].as_u64(), Some(start + "quoted passage".len() as u64));
-    assert_eq!(anchor["page"], 1, "pages count from 1");
+    assert_eq!(anchor["page"], "1", "pages count from 1 (a string, as anchors name pages)");
     let found = locate(&mut s, &anchor);
     assert_eq!(found["found"], true);
     assert_eq!(found["exact"], true);
@@ -201,7 +201,7 @@ fn comments_read_from_a_docx_leave_the_anchor_alone() {
     let anchor = anchor_on(&mut s, "quoted passage");
     // A Word comment on a word inside the quote: its anchors are not text.
     run(&mut s, "select.text", json!({ "text": "passage" }));
-    run(&mut s, "comment.new", json!({ "text": "A native comment" }));
+    run(&mut s, "comment.add", json!({ "body": "A native comment" }));
     let found = locate(&mut s, &anchor);
     assert_eq!((found["found"].clone(), found["text"].clone()), (json!(true), json!("quoted passage")), "{found}");
     // And a hosted anchor made over a Word comment quotes only the text.

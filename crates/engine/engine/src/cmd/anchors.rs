@@ -2,7 +2,8 @@
 //! capability `comment-anchors`): the selection as an anchor the host stores with a new thread,
 //! and where each stored anchor is in this view now, after any edits since.
 //!
-//! An anchor is `{ ids, range?, quote?, page?, label? }`. Here `ids` are the paragraph objects the
+//! An anchor is KitCommon's one structure, `{ ids, field?, range?, page?, quote?, label? }` (the
+//! same for the kit's own comment threads, `comment.list`). Here `ids` are the paragraph objects the
 //! selection covers in the document's replica (the first holds `range.start`), `range` is in
 //! replica text offsets of the first id's text field (comment anchors left out, as presence's
 //! positions) and runs on past its end, a paragraph break counting one, and `quote` is the selected
@@ -37,12 +38,12 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("comment.anchor", "Selection as Comment Anchor", "Comments", anchor)
             .params(
-                r#"{} → {ids: [object], range: {start, end}, quote, page, at: {page, x, y, height}} | null (the selection as a host's comment anchor, Kit UI protocol section 7k; page counts from 1, at is where the selection starts in this view in page points; null for a caret)"#,
+                r#"{} → {ids: [object], field, range: {start, end}, quote, page, at: {page, x, y, height}} | null (the selection as a comment anchor, KitCommon CM-C3; page is a string counting from 1, at is where the selection starts in this view in page points, its page an index; null for a caret)"#,
             )
             .pure(),
         CommandSpec::new("comment.locate", "Locate Comment Anchors", "Comments", locate)
             .params(
-                r#"{"anchors": [{ids: [object], range?: {start, end}, quote?, page?}]} → [{found, exact, text, page, at: {page, x, y, height} | null, rects: [{page, x, y, width, height}]}] (where each host comment anchor is in this view now, after edits: exact when its quote is still where its range says; page counts from 1)"#,
+                r#"{"anchors": [{ids: [object], field?, range?: {start, end}, quote?, page?}]} → [{found, exact, text, page, at: {page, x, y, height} | null, rects: [{page, x, y, width, height}]}] (where each host comment anchor is in this view now, after edits: exact when its quote is still where its range says; page counts from 1)"#,
             )
             .pure(),
     ]
@@ -168,29 +169,29 @@ fn story_offset(s: &Session, flow: &Flow, chars: usize) -> Option<(usize, usize)
     None
 }
 
-/// `comment.anchor`: the selection as an anchor for a host's new comment thread.
-fn anchor(s: &mut Session, _: &Value) -> CmdResult {
-    if s.sel.is_collapsed() {
-        return Ok(Value::Null);
-    }
-    let (a, b) = s.sel.ordered();
+/// `a`..`b` (one story) as an anchor (KitCommon CM-C3): the paragraph objects it covers, the
+/// text range in the first one's text, the quoted text and its page (from 1, as a string). A
+/// caret's anchor has an empty range and quote. None where the story has no such paragraph.
+pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
     if a.story != b.story {
-        return Ok(Value::Null);
+        return None;
     }
+    let page = s.layout().caret_on(a, s.page_hint).map_or(s.page_hint, |c| c.page);
+    let s = &*s;
     let flow = Flow::new(s, a.story);
-    let Some(pa) = flow.paths.iter().position(|p| *p == a.path) else { return Ok(Value::Null) };
-    let Some(pb) = flow.paths.iter().position(|p| *p == b.path) else { return Ok(Value::Null) };
+    let pa = flow.paths.iter().position(|p| *p == a.path)?;
+    let pb = flow.paths.iter().position(|p| *p == b.path)?;
     let (fa, fb) = (flow.index(pa, a.off), flow.index(pb, b.off));
     let quote: String = flow.text(fa, fb).chars().take(MAX_QUOTE).collect();
-    let length = flow.range_len(s, &a, &b);
+    let length = flow.range_len(s, a, b);
     let mut ids: Vec<String> = Vec::new();
     let start;
     let replica = s.kdm().map(|kdm| kdm.model().ids());
-    let first = replica.and_then(|ids| ids.text_position(part_of(a.story), &a.path.0, s.doc.para_at(&a).map_or(0, |p| to_chars(p, a.off))));
+    let first = replica.and_then(|ids| ids.text_position(part_of(a.story), &a.path.0, s.doc.para_at(a).map_or(0, |p| to_chars(p, a.off))));
     if let (Some(model), Some((object, offset))) = (replica, first) {
         start = offset;
         ids.push(object.as_str().to_owned());
-        for path in s.doc.paths_between(&a, &b) {
+        for path in s.doc.paths_between(a, b) {
             if ids.len() >= MAX_IDS {
                 break;
             }
@@ -204,20 +205,53 @@ fn anchor(s: &mut Session, _: &Value) -> CmdResult {
     } else {
         // No replica: the story's text read as one.
         let before = Pos { story: a.story, path: flow.paths.first().cloned().unwrap_or_else(|| Path::top(0)), off: 0 };
-        start = flow.range_len(s, &before, &a);
+        start = flow.range_len(s, &before, a);
         ids.push(story_id(a.story));
     }
-    let layout = s.layout();
-    let caret = layout.caret_on(&a, s.page_hint);
-    let page = caret.as_ref().map_or(s.page_hint, |c| c.page);
-    let at = caret.map(|c| json!({ "page": c.page, "x": c.x, "y": c.top, "height": c.height }));
-    Ok(json!({
+    let mut anchor = json!({
         "ids": ids,
+        "field": "text",
         "range": { "start": start, "end": start.saturating_add(length) },
-        "quote": quote,
-        "page": page + 1,
-        "at": at,
-    }))
+        "page": (page + 1).to_string(),
+    });
+    if !quote.is_empty() {
+        anchor["quote"] = json!(quote);
+    }
+    Some(anchor)
+}
+
+/// Where `anchor` (the one structure, as [`anchor_of`] makes it) is in the document now: its start
+/// and end, found as [`locate`] finds a host's anchors.
+pub fn range_of(s: &Session, anchor: &Value) -> Option<(Pos, Pos)> {
+    let mut flows = Flows::default();
+    let (story, from, to, _) = resolve(s, &mut flows, anchor)?;
+    let flow = flows.of(s, story);
+    Some((flow.pos(s, from)?, flow.pos(s, to)?))
+}
+
+/// `pos` as a count of its story's characters before it, comment markers and objects left out
+/// (what [`pos_at`] reads back after markers are taken out or put in).
+pub fn index_of(s: &Session, pos: &Pos) -> usize {
+    let flow = Flow::new(s, pos.story);
+    flow.paths.iter().position(|p| *p == pos.path).map_or(0, |para| flow.index(para, pos.off))
+}
+
+/// The place `index` characters into `story` (as [`index_of`] counts them).
+pub fn pos_at(s: &Session, story: StoryRef, index: usize) -> Option<Pos> {
+    Flow::new(s, story).pos(s, index)
+}
+
+/// `comment.anchor`: the selection as an anchor for a new comment thread a host keeps, with where
+/// it starts in this view (`at`); null for a caret.
+fn anchor(s: &mut Session, _: &Value) -> CmdResult {
+    if s.sel.is_collapsed() {
+        return Ok(Value::Null);
+    }
+    let (a, b) = s.sel.ordered();
+    let Some(mut anchor) = anchor_of(s, &a, &b) else { return Ok(Value::Null) };
+    let caret = s.layout().caret_on(&a, s.page_hint);
+    anchor["at"] = caret.map_or(Value::Null, |c| json!({ "page": c.page, "x": c.x, "y": c.top, "height": c.height }));
+    Ok(anchor)
 }
 
 /// The stories' flows a call has read, each read once.

@@ -15,8 +15,8 @@
 //! | `section` | the other `page.*` (margins, size, columns, breaks, line numbers) |
 //! | `design` | `theme.*`, `page.watermark`, `page.color`, `page.borders` |
 //! | `reference` | `toc.*`, `footnote.*`, `endnote.*`, `caption.*`, `citation.*`, `bibliography.*`, `tableOfFigures.*`, `index.*`, `tableOfAuthorities.*`, `research.*`, `field.updateAll` |
-//! | `review` | `change.*`, `spelling.*`, the comment commands on the current comment (`comment.new`, `comment.replyCurrent`, `comment.edit`, `comment.deleteCurrent`, `comment.resolveCurrent`, `comment.next`, `comment.previous`, `comment.pane`), `file.wordCount`, `file.compare`, `file.combine`, `file.restrictEditing`, `ink.hide`, `readAloud.open` |
-//! | `comment` | the other `comment.*` (a comment or thread named by id) |
+//! | `review` | `change.*`, `spelling.*`, `comment.next`, `comment.previous`, `file.wordCount`, `file.compare`, `file.combine`, `file.restrictEditing`, `ink.hide`, `readAloud.open` |
+//! | `comment` | the other `comment.*` (threads and their comments) |
 //! | `content` | reading and replacing the content: `file.inspect`, `file.text`, `file.paragraph`, `file.selection`, `file.layout`, `file.setText` |
 //! | `file` | the other `file.*` (open, save, export, print, properties, protection) |
 //! | `select` | `select.*` and `edit.selectAll` |
@@ -42,14 +42,8 @@ pub fn family(id: &str) -> &str {
         | "field.insertDocProperty" => "insert",
         "page.watermark" | "page.color" | "page.borders" => "design",
         "field.updateAll" => "reference",
-        "comment.new"
-        | "comment.replyCurrent"
-        | "comment.edit"
-        | "comment.deleteCurrent"
-        | "comment.resolveCurrent"
-        | "comment.next"
+        "comment.next"
         | "comment.previous"
-        | "comment.pane"
         | "file.wordCount"
         | "file.compare"
         | "file.combine"
@@ -87,7 +81,7 @@ mod tests {
             ("theme.set", "design"),
             ("field.updateAll", "reference"),
             ("field.insert", "insert"),
-            ("comment.new", "review"),
+            ("comment.next", "review"),
             ("comment.add", "comment"),
             ("file.setText", "content"),
             ("file.restrictEditing", "review"),

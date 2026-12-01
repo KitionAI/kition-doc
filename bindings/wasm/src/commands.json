@@ -1203,7 +1203,27 @@
   "description": "Sets the citation and bibliography style (APA, MLA, Chicago, IEEE)."
  },
  "comment.add": {
-  "description": "Starts a comment thread on the selection with text and an author."
+  "description": "Starts a comment thread with its first comment on the selection (or the word at the caret), or on an anchor; answers the thread id.",
+  "params": {
+   "body": {
+    "type": "string",
+    "required": true,
+    "description": "The comment text; each line a paragraph."
+   },
+   "anchor": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "Where the thread goes, as KitCommon anchors are written: {ids, field?, range?: {start, end}, page?, quote?, label?}, as comment.anchor answers it for the selection. Without it the selection, or the word at the caret."
+   },
+   "author": {
+    "type": "string",
+    "description": "The author: a principal id."
+   },
+   "name": {
+    "type": "string",
+    "description": "The author's display name."
+   }
+  }
  },
  "comment.anchor": {
   "description": "Answers the selection as a comment anchor for a host that keeps comment threads itself (Kit UI protocol section 7k): the paragraphs' object ids, the text range, the quoted text and the page; null for a caret.",
@@ -1212,16 +1232,71 @@
   }
  },
  "comment.delete": {
-  "description": "Deletes a comment thread, or one reply in it."
- },
- "comment.deleteCurrent": {
-  "description": "Deletes a comment by id, the comment at the caret, or all comments."
+  "description": "Deletes a comment thread with its range, one reply of it, or every thread.",
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "description": "The thread; by default the one the selection is in."
+   },
+   "comment": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "description": "One reply; without it the whole thread."
+   },
+   "all": {
+    "type": "boolean",
+    "description": "Every thread of the document."
+   }
+  }
  },
  "comment.edit": {
-  "description": "Replaces the text of a comment by its id."
+  "description": "Replaces a comment's text: the thread's first comment, or the one `comment` names.",
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "required": true,
+    "description": "The thread."
+   },
+   "comment": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "description": "One comment of the thread; its first by default."
+   },
+   "body": {
+    "type": "string",
+    "required": true,
+    "description": "The new text; each line a paragraph."
+   }
+  }
  },
  "comment.goto": {
-  "description": "Moves the caret to a comment thread's anchor.",
+  "description": "Selects a comment thread's range.",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -1263,6 +1338,36 @@
     }
    },
    "type": "object"
+  },
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "required": true,
+    "description": "The thread."
+   }
+  }
+ },
+ "comment.list": {
+  "description": "Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created).",
+  "output": {
+   "type": "array"
+  },
+  "params": {
+   "resolved": {
+    "type": "boolean",
+    "description": "Only resolved threads (true) or open ones (false)."
+   },
+   "author": {
+    "type": "string",
+    "description": "Only threads with a comment by this author (a principal id or a display name)."
+   }
   }
  },
  "comment.locate": {
@@ -1271,11 +1376,31 @@
    "type": "array"
   }
  },
- "comment.new": {
-  "description": "Adds a comment with text on the selection (or the word at the caret)."
+ "comment.move": {
+  "description": "Gives a comment thread another place: its range moves to the anchor.",
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "required": true,
+    "description": "The thread."
+   },
+   "anchor": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "The new place, as comment.anchor answers one.",
+    "required": true
+   }
+  }
  },
  "comment.next": {
-  "description": "Moves to the next comment and answers it.",
+  "description": "Selects the next comment thread's range (after the thread `id`, else the caret) and answers its id.",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -1317,16 +1442,23 @@
     }
    },
    "type": "object"
-  }
- },
- "comment.pane": {
-  "description": "Lists the document's comments with their ids, authors, text and the text they are on.",
-  "output": {
-   "type": "array"
+  },
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "description": "Start from this thread instead of the caret."
+   }
   }
  },
  "comment.previous": {
-  "description": "Moves to the previous comment and answers it.",
+  "description": "Selects the previous comment thread's range (after the thread `id`, else the caret) and answers its id.",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -1368,24 +1500,62 @@
     }
    },
    "type": "object"
+  },
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "description": "Start from this thread instead of the caret."
+   }
   }
  },
  "comment.reply": {
-  "description": "Adds a reply to a comment thread by its thread id."
- },
- "comment.replyCurrent": {
-  "description": "Replies to a comment by its id."
+  "description": "Adds a reply to a comment thread.",
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "required": true,
+    "description": "The thread: `c<n>`, or a tool id `thread:<id>` or `comment:<id>`."
+   },
+   "body": {
+    "type": "string",
+    "required": true,
+    "description": "The reply text."
+   }
+  }
  },
  "comment.resolve": {
-  "description": "Marks a comment thread as resolved, or reopens it."
- },
- "comment.resolveCurrent": {
-  "description": "Marks the comment at the caret as resolved."
- },
- "comment.threads": {
-  "description": "Lists the comment threads with their ids, anchors (object, range, quote, page position), comments and resolved state.",
-  "output": {
-   "type": "array"
+  "description": "Resolves a comment thread, or reopens it with `resolved: false`.",
+  "params": {
+   "id": {
+    "oneOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ],
+    "description": "The thread; by default the one the selection is in."
+   },
+   "resolved": {
+    "type": "boolean",
+    "default": true,
+    "description": "False reopens the thread."
+   }
   }
  },
  "crossReference.insert": {
@@ -1734,45 +1904,33 @@
   }
  },
  "edit.find": {
-  "description": "Finds the next occurrence of a text (with case, whole-word or regex options) after the caret and selects it; answers where it is.",
+  "description": "Selects a match of a text (with case, whole-word or regex options): a new search the first match from the selection, the same search again the next match, `backward` the one before; answers how many matches and which one is selected.",
   "output": {
-   "additionalProperties": true,
-   "properties": {
-    "count": {
-     "type": "number"
-    }
-   },
-   "type": "object"
-  }
- },
- "edit.findNext": {
-  "description": "Selects the next occurrence of the last search.",
-  "output": {
+   "type": "object",
    "additionalProperties": true,
    "properties": {
     "count": {
      "type": "number"
     },
-    "index": {
-     "type": "number"
-    }
-   },
-   "type": "object"
-  }
- },
- "edit.findPrevious": {
-  "description": "Selects the previous occurrence of the last search.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "count": {
-     "type": "number"
+    "current": {
+     "type": "number",
+     "description": "The selected match, from 1; 0 for none"
     },
-    "index": {
-     "type": "number"
+    "matches": {
+     "type": "array"
     }
+   }
+  },
+  "params": {
+   "text": {
+    "type": "string",
+    "required": true,
+    "description": "What to find."
    },
-   "type": "object"
+   "backward": {
+    "type": "boolean",
+    "description": "The match before the selection."
+   }
   }
  },
  "edit.formatPainter": {
@@ -1902,10 +2060,38 @@
   }
  },
  "edit.replace": {
-  "description": "Replaces the next occurrence of a text after the caret with another text."
- },
- "edit.replaceAll": {
-  "description": "Replaces every occurrence of a text in the document (case, whole-word or regex options) and answers how many changed."
+  "description": "Replaces the selected match of a text and selects the next one, or with `all` every match in the story; answers how many matches remain, which one is selected and how many were replaced.",
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "count": {
+     "type": "number"
+    },
+    "current": {
+     "type": "number"
+    },
+    "replaced": {
+     "type": "number"
+    }
+   }
+  },
+  "params": {
+   "text": {
+    "type": "string",
+    "required": true,
+    "description": "What to find."
+   },
+   "replacement": {
+    "type": "string",
+    "required": true,
+    "description": "What replaces it."
+   },
+   "all": {
+    "type": "boolean",
+    "description": "Every match, at once."
+   }
+  }
  },
  "edit.selectAll": {
   "description": "Selects the whole body of the document (Ctrl+A).",
@@ -2368,7 +2554,7 @@
   }
  },
  "file.export": {
-  "description": "Answers the document as a PDF, or one page (1-based) as a PNG image at a scale in pixels per point, as base64 for the host to write as a new file; nothing is written and the document does not change.",
+  "description": "Answers the document as PDF (every page, or the pages `pages` names) or one page as PNG (the page `pages` names, else the caret's), as base64 for the host to write as a new file; nothing is written and the document does not change.",
   "output": {
    "type": "object",
    "additionalProperties": false,
@@ -2402,120 +2588,28 @@
      "description": "PNG only: pixels"
     }
    }
-  }
- },
- "file.exportPdf": {
-  "description": "Writes the document as a PDF to a path, without changing the document or its path.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "path": {
-     "type": "string"
-    }
-   },
-   "type": "object"
-  }
- },
- "file.exportPng": {
-  "description": "Writes one page (1-based) as a PNG image to a path, at a scale in pixels per point.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "bytes": {
-     "type": "number"
-    },
-    "height": {
-     "type": "number"
-    },
-    "path": {
-     "type": "string"
-    },
-    "width": {
-     "type": "number"
-    }
-   },
-   "type": "object"
   },
   "params": {
-   "scale": {
-    "description": "pixels per point, 0.1 to 8 (default 2)",
-    "type": "number"
-   }
-  }
- },
- "file.info": {
-  "description": "Answers the document's file information: path, format, size, dates, properties, protection and page and word counts.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "comments": {
-     "type": "number"
-    },
-    "dirty": {
-     "type": "boolean"
-    },
-    "encrypted": {
-     "type": "boolean"
-    },
-    "layoutMs": {
-     "type": "number"
-    },
-    "pages": {
-     "type": "number"
-    },
-    "paragraphs": {
-     "type": "number"
-    },
-    "path": {
-     "type": "json"
-    },
-    "properties": {
-     "additionalProperties": true,
-     "properties": {
-      "category": {
-       "type": "string"
-      },
-      "created": {
-       "type": "string"
-      },
-      "creator": {
-       "type": "string"
-      },
-      "description": {
-       "type": "string"
-      },
-      "keywords": {
-       "type": "string"
-      },
-      "lastModifiedBy": {
-       "type": "string"
-      },
-      "modified": {
-       "type": "string"
-      },
-      "revision": {
-       "type": "number"
-      },
-      "subject": {
-       "type": "string"
-      },
-      "title": {
-       "type": "string"
-      }
-     },
-     "type": "object"
-    },
-    "sections": {
-     "type": "number"
-    },
-    "trackChanges": {
-     "type": "boolean"
-    },
-    "words": {
-     "type": "number"
-    }
+   "format": {
+    "type": "string",
+    "enum": [
+     "pdf",
+     "png"
+    ],
+    "required": true,
+    "description": "The format: pdf or png."
    },
-   "type": "object"
+   "pages": {
+    "type": "string",
+    "description": "Pages to write, counted from 1, such as 1-3,5. PDF: every page without it. PNG: one page; the caret's without it."
+   },
+   "scale": {
+    "type": "number",
+    "minimum": 0.1,
+    "maximum": 8,
+    "default": 2,
+    "description": "Formats: png. Pixels per point, from 0.1 to 8."
+   }
   }
  },
  "file.inspect": {
@@ -3106,67 +3200,68 @@
   }
  },
  "file.print": {
-  "description": "Answers the document as the PDF the editor hands to the system print dialog.",
+  "description": "Answers the pages (every one, or those `pages` names) as the PDF the editor hands to the host's print dialog, `copies` times.",
   "output": {
+   "type": "object",
    "additionalProperties": true,
    "properties": {
-    "anchor": {
-     "additionalProperties": true,
-     "properties": {
-      "off": {
-       "type": "number"
-      },
-      "path": {
-       "items": {
-        "type": "number"
-       },
-       "type": "array"
-      },
-      "story": {
-       "type": "string"
-      }
-     },
-     "type": "object"
+    "format": {
+     "type": "string"
     },
-    "focus": {
-     "additionalProperties": true,
-     "properties": {
-      "off": {
-       "type": "number"
-      },
-      "path": {
-       "items": {
-        "type": "number"
-       },
-       "type": "array"
-      },
-      "story": {
-       "type": "string"
-      }
-     },
-     "type": "object"
+    "mime": {
+     "type": "string"
+    },
+    "bytes": {
+     "type": "number"
+    },
+    "data": {
+     "type": "string",
+     "description": "The PDF's bytes, base64"
     }
+   }
+  },
+  "params": {
+   "pages": {
+    "type": "string",
+    "description": "Pages to print, counted from 1, such as 1-3,5; every page without it."
    },
-   "type": "object"
+   "copies": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 99,
+    "default": 1,
+    "description": "How many copies."
+   }
   }
  },
  "file.properties": {
-  "description": "Sets document properties (title, subject, author, keywords, comments, category, custom properties) saved with the file.",
+  "description": "Reads the document's facts (pages, words, paragraphs, sections, comments, dates) and its metadata (title, subject, author, keywords, comments, category), or with `set` changes metadata; `custom` sets or removes custom properties.",
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "facts": {
+     "type": "array"
+    },
+    "metadata": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "custom": {
+     "type": "array"
+    }
+   }
+  },
   "params": {
-   "author": {
-    "type": "string"
+   "set": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "The metadata to change, by name (each a string): title, subject, author, keywords, comments, category."
    },
-   "category": {
-    "type": "string"
-   },
-   "comments": {
-    "type": "string"
-   },
-   "keywords": {
-    "type": "string"
-   },
-   "subject": {
-    "type": "string"
+   "custom": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "Custom properties to set (a string) or remove (null), by name."
    }
   }
  },
@@ -3181,6 +3276,46 @@
  },
  "file.removeHiddenContent": {
   "description": "Removes chosen kinds of hidden content (comments, revisions, properties, hidden text, headers) and answers what was found."
+ },
+ "file.render": {
+  "description": "Answers one page as a PNG picture for an agent: the page `target` names (from 1), else the caret's, at `scale` pixels per point, at most `maxSize` pixels on its longer side.",
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "page": {
+     "type": "number"
+    },
+    "width": {
+     "type": "number"
+    },
+    "height": {
+     "type": "number"
+    },
+    "data": {
+     "type": "string",
+     "description": "The PNG's bytes, base64"
+    }
+   }
+  },
+  "params": {
+   "target": {
+    "type": "string",
+    "description": "A page, counted from 1."
+   },
+   "scale": {
+    "type": "number",
+    "minimum": 0.1,
+    "maximum": 8,
+    "default": 1,
+    "description": "Pixels per point."
+   },
+   "maxSize": {
+    "type": "integer",
+    "minimum": 1,
+    "description": "The longer side at most, in pixels."
+   }
+  }
  },
  "file.restrictEditing": {
   "description": "Restricts editing to read only, comments, tracked changes or forms, or removes the restriction."
@@ -8288,16 +8423,22 @@
  "toc.update": {
   "description": "Rebuilds the table of contents from the current headings and page numbers."
  },
- "view.commentsPane": {
-  "description": "Shows or hides the Comments pane in the editor.",
+ "view.comments": {
+  "description": "Shows or hides the comments panel.",
   "output": {
+   "type": "object",
    "additionalProperties": true,
    "properties": {
     "value": {
      "type": "boolean"
     }
-   },
-   "type": "object"
+   }
+  },
+  "params": {
+   "value": {
+    "type": "boolean",
+    "description": "Shown (true) or hidden (false); without it, toggles."
+   }
   }
  },
  "view.darkMode": {
@@ -8442,21 +8583,6 @@
       }
      },
      "type": "object"
-    }
-   },
-   "type": "object"
-  }
- },
- "view.onePage": {
-  "description": "Zooms the editor to show one whole page.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "fit": {
-     "type": "string"
-    },
-    "zoom": {
-     "type": "number"
     }
    },
    "type": "object"
@@ -8787,7 +8913,7 @@
   }
  },
  "view.zoom": {
-  "description": "Sets the editor zoom to a percentage (10 to 500) or to page width, one page or multiple pages.",
+  "description": "Sets the editor zoom to a percentage (10 to 500), or fits page width, one page or multiple pages.",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -8801,37 +8927,21 @@
    "type": "object"
   },
   "params": {
-   "value": {
-    "oneOf": [
-     {
-      "description": "percent from 10 to 500",
-      "type": "number"
-     },
-     {
-      "enum": [
-       "pageWidth",
-       "onePage",
-       "multiplePages"
-      ],
-      "type": "string"
-     }
-    ]
-   }
-  }
- },
- "view.zoom100": {
-  "description": "Sets the editor zoom to 100%.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "fit": {
-     "type": "string"
-    },
-    "zoom": {
-     "type": "number"
-    }
+   "percent": {
+    "type": "number",
+    "minimum": 10,
+    "maximum": 500,
+    "description": "The zoom in percent, from 10 to 500."
    },
-   "type": "object"
+   "fit": {
+    "type": "string",
+    "enum": [
+     "pageWidth",
+     "onePage",
+     "multiplePages"
+    ],
+    "description": "Fit the page width, one page or multiple pages instead of a percentage."
+   }
   }
  },
  "view.zoomIn": {
@@ -8851,6 +8961,36 @@
  },
  "view.zoomOut": {
   "description": "Zooms the editor out one step.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "fit": {
+     "type": "string"
+    },
+    "zoom": {
+     "type": "number"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "view.zoomToActual": {
+  "description": "Sets the editor zoom to 100%.",
+  "output": {
+   "additionalProperties": true,
+   "properties": {
+    "fit": {
+     "type": "string"
+    },
+    "zoom": {
+     "type": "number"
+    }
+   },
+   "type": "object"
+  }
+ },
+ "view.zoomToFit": {
+  "description": "Zooms the editor to show one whole page.",
   "output": {
    "additionalProperties": true,
    "properties": {

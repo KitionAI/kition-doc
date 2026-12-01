@@ -45,7 +45,7 @@ fn exchange(a: &mut DocDocument, b: &mut DocDocument) {
 }
 
 fn threads(doc: &mut DocDocument) -> Vec<Value> {
-    exec(doc, "comment.threads", json!({})).as_array().cloned().unwrap_or_default()
+    exec(doc, "comment.list", json!({})).as_array().cloned().unwrap_or_default()
 }
 
 fn select_words(doc: &mut DocDocument, from: usize, to: usize) {
@@ -62,9 +62,9 @@ fn a_commenters_changes_touch_only_comment_objects() {
     assert!(b.execute("text.insert", json!({ "text": "no" })).is_err(), "typing is refused");
     assert!(b.execute("format.bold", json!({})).is_err(), "formatting is refused");
     select_words(&mut b, 7, 12);
-    let thread = exec(&mut b, "comment.add", json!({ "text": "Which words?", "author": "user:bob", "name": "Bob" }))["thread"].clone();
-    exec(&mut b, "comment.reply", json!({ "thread": thread, "text": "These", "author": "user:bob", "name": "Bob" }));
-    exec(&mut b, "comment.resolve", json!({ "thread": thread }));
+    let thread = exec(&mut b, "comment.add", json!({ "body": "Which words?", "author": "user:bob", "name": "Bob" }))["id"].clone();
+    exec(&mut b, "comment.reply", json!({ "id": thread, "body": "These", "author": "user:bob", "name": "Bob" }));
+    exec(&mut b, "comment.resolve", json!({ "id": thread }));
     assert!(!b.dirty(), "a commenter has nothing to save");
 
     // The changes as the server sees them: every object they touch is a comment's.

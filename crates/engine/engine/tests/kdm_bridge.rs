@@ -132,7 +132,7 @@ fn each_edit_replicates_and_reproduces_in_a_peer() {
             run(s, "edit.paste", json!({}));
         }),
         ("replace all", |s| {
-            run(s, "edit.replaceAll", json!({"text": "paragraph", "with": "para"}));
+            run(s, "edit.replace", json!({"text": "paragraph", "replacement": "para", "all": true}));
         }),
         ("accept all tracked changes", |s| {
             run(s, "change.track", json!({"value": true}));
@@ -248,7 +248,7 @@ fn selection_only_commands_write_nothing() {
         ("edit.selectAll", json!({})),
         ("caret.docStart", json!({})),
         ("select.word", json!({})),
-        ("view.zoom", json!({"value": 1.5})),
+        ("view.zoom", json!({"percent": 150})),
         ("edit.copy", json!({})),
     ] {
         let _ = a.run(id, &params);
@@ -314,7 +314,7 @@ fn a_remote_deletion_of_the_caret_paragraph_leaves_a_valid_selection() {
 fn agent_edits_record_their_origin_and_undo_on_this_replica() {
     let mut s = new_session();
     let agent = Origin::agent("test");
-    s.execute_as("edit.replaceAll", &json!({"text": "Alpha", "with": "Agent"}), &agent).unwrap();
+    s.execute_as("edit.replace", &json!({"text": "Alpha", "replacement": "Agent", "all": true}), &agent).unwrap();
     assert_eq!(s.origin(), kition_doc_engine::kdm_bridge::local_person(), "the origin is restored after the call");
     assert!(para_text(&s, 0).starts_with("Agent"));
     // KitModel M12a: the person's Undo takes back the person's own last step, never the agent's.
@@ -337,7 +337,7 @@ fn agent_edits_record_their_origin_and_undo_on_this_replica() {
 fn an_agent_undo_under_the_persons_later_step_keeps_the_persons_edit() {
     let mut s = new_session();
     let agent = Origin::agent("test");
-    s.execute_as("edit.replaceAll", &json!({"text": "Alpha", "with": "Agent"}), &agent).unwrap();
+    s.execute_as("edit.replace", &json!({"text": "Alpha", "replacement": "Agent", "all": true}), &agent).unwrap();
     caret_at(&mut s, 0, 0);
     run(&mut s, "text.insert", json!({"text": "Person: "}));
     assert!(para_text(&s, 0).starts_with("Person: Agent"));
@@ -355,7 +355,7 @@ fn a_file_newer_than_its_stored_replica_wins_on_open() {
     let snapshot = a.snapshot().unwrap();
     let blobs = a.blobs_since(&Version::empty()).unwrap();
     let doc_id = a.doc_id().unwrap();
-    run(&mut a, "edit.replaceAll", json!({"text": "Alpha", "with": "Newer"}));
+    run(&mut a, "edit.replace", json!({"text": "Alpha", "replacement": "Newer", "all": true}));
     let file = kdm_model::encode("x.docx", &a.doc).unwrap();
 
     let mut b = Session::new(Document::new());
@@ -450,7 +450,7 @@ fn random_command(s: &mut Session, rng: &mut Rng, picture: &str) -> String {
         }
         11 => {
             let (text, with) = (["a", "paragraph", "Hello"][rng.below(3)], ["A", "para", ""][rng.below(3)]);
-            ("edit.replaceAll", json!({ "text": text, "with": with }))
+            ("edit.replace", json!({ "text": text, "replacement": with, "all": true }))
         }
         12 => (["format.bold", "format.italic"][rng.below(2)], json!({})),
         13 => (["paragraph.bullets", "paragraph.numbering"][rng.below(2)], json!({})),

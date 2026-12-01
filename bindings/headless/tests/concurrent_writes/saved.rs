@@ -87,7 +87,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ),
         ("centre a paragraph", json!([caret(0, 0), { "command": "format.alignCenter", "params": {} }])),
         ("apply a heading style", json!([caret(0, 0), { "command": "paragraph.style", "params": { "style": "Heading2" } }])),
-        ("add a comment", json!([by_index(0, 0, 2), { "command": "comment.add", "params": { "text": "Note" } }])),
+        ("add a comment", json!([by_index(0, 0, 2), { "command": "comment.add", "params": { "body": "Note" } }])),
         ("insert a paragraph by index", json!([{ "command": "paragraph.insert", "params": { "after": 0, "text": "New one" } }])),
         ("replace a paragraph's text", json!([{ "command": "paragraph.text", "params": { "index": 0, "text": "Replaced" } }])),
         (

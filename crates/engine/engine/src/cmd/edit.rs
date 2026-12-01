@@ -74,16 +74,14 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("edit.find", "Find", "Home › Editing", find)
             .key("Mod+F")
-            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool}"#)
+            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool, "backward"?: bool (the match before)} → {count, current (from 1), matches}"#)
             .pure(),
         CommandSpec::new("edit.advancedFind", "Advanced Find", "Home › Editing › Find", advanced_find)
             .params(r#"{"text"?: string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool, "in"?: "main|selection", "highlight"?: bool}"#)
             .pure(),
-        CommandSpec::new("edit.findNext", "Find Next", "Home › Editing › Find", |s, _| step(s, 1)).key("Mod+G / F3").pure(),
-        CommandSpec::new("edit.findPrevious", "Find Previous", "Home › Editing › Find", |s, _| step(s, -1)).key("Mod+Shift+G").pure(),
-        CommandSpec::new("edit.replace", "Replace", "Home › Editing", replace).key("Mod+H").params(r#"{"text": string, "with": string}"#),
-        CommandSpec::new("edit.replaceAll", "Replace All", "Home › Editing › Replace", replace_all)
-            .params(r#"{"text": string, "with": string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool}"#),
+        CommandSpec::new("edit.replace", "Replace", "Home › Editing", replace).key("Mod+H").params(
+            r#"{"text": string, "replacement": string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool, "all"?: bool (every match)} → {count, current, replaced}"#,
+        ),
         CommandSpec::new("edit.goto", "Go To", "Home › Editing › Find", goto)
             .key("Mod+Alt+G / F5")
             .params(r#"{"page"?: n (from 1), "bookmark"?: string, "paragraph"?: n (file.inspect block index from 0)}"#)
@@ -363,31 +361,59 @@ fn read_opts(s: &mut Session, v: &Value) {
     if let Some(b) = p::bool(v, "regex") {
         s.find.regex = b;
     }
-    if let Some(t) = p::str(v, "with") {
+    if let Some(t) = p::str(v, "replacement") {
         s.find.replace = t.to_string();
     }
 }
 
+/// What `edit.find` and `edit.replace` answer (KitCommon section 3.1): how many matches, the one
+/// selected from 1 (`current`; `index` counts it from 0), and where the first 200 are.
+fn found(s: &Session, selected: bool) -> Value {
+    let count = s.find.results.len();
+    let current = if selected && count > 0 { s.find.current + 1 } else { 0 };
+    json!({
+        "count": count,
+        "current": current,
+        "index": current.saturating_sub(1),
+        "matches": s.find.results.iter().take(200).map(|(a, b)| json!({"start": pos_json(a), "end": pos_json(b)})).collect::<Vec<_>>(),
+    })
+}
+
+/// `edit.find`: selects a match of `text`. A new search goes to the first match from the
+/// selection's start (so typing a longer query keeps the match being typed); the same search
+/// again, with its match still selected, goes on to the next one; `backward` to the one before.
 fn find(s: &mut Session, v: &Value) -> CmdResult {
-    read_opts(s, v);
     if p::str(v, "text").is_none() {
+        read_opts(s, v);
         s.view.nav_pane = true;
         s.ui_requests.push(json!({"open": "find"}));
         return Ok(json!({"count": s.find.results.len()}));
     }
+    let before = (s.find.query.clone(), s.find.match_case, s.find.whole_word, s.find.regex);
+    let shown = s.find.results.get(s.find.current).cloned();
+    read_opts(s, v);
+    let (start, end) = s.sel.ordered();
+    let again = before == (s.find.query.clone(), s.find.match_case, s.find.whole_word, s.find.regex)
+        && shown.as_ref().is_some_and(|(a, b)| *a == start && *b == end);
     let story = s.sel.focus.story;
     s.find.results = search(s, story)?;
-    // Select the first match after the caret.
-    let caret = s.sel.focus.clone();
-    let idx = s.find.results.iter().position(|(a, _)| *a >= caret).unwrap_or(0);
+    let n = s.find.results.len();
+    if n == 0 {
+        s.find.current = 0;
+        return Ok(found(s, false));
+    }
+    let idx = if p::bool(v, "backward").unwrap_or(false) {
+        s.find.results.iter().rposition(|(_, b)| *b <= start).unwrap_or(n - 1)
+    } else if again {
+        s.find.results.iter().position(|(a, _)| *a >= end).unwrap_or(0)
+    } else {
+        s.find.results.iter().position(|(a, _)| *a >= start).unwrap_or(0)
+    };
     s.find.current = idx;
     if let Some((a, b)) = s.find.results.get(idx).cloned() {
         s.sel = Selection { anchor: a, focus: b };
     }
-    Ok(json!({
-        "count": s.find.results.len(),
-        "matches": s.find.results.iter().take(200).map(|(a, b)| json!({"start": pos_json(a), "end": pos_json(b)})).collect::<Vec<_>>(),
-    }))
+    Ok(found(s, true))
 }
 
 /// Find in the classic dialog: every match in the body or the selection, optionally highlighted while you read.
@@ -439,18 +465,27 @@ fn step(s: &mut Session, dir: i64) -> CmdResult {
     Ok(json!({"index": idx, "count": n}))
 }
 
+/// `edit.replace`: replaces the selected match and goes on to the next (with `all`, every match).
 fn replace(s: &mut Session, v: &Value) -> CmdResult {
+    if p::bool(v, "all").unwrap_or(false) {
+        return replace_all(s, v);
+    }
     read_opts(s, v);
     let story = s.sel.focus.story;
     let results = search(s, story)?;
     let (a, b) = s.sel.ordered();
     // Replace the current match if selected, then move to the next.
+    let mut replaced = 0;
     if results.iter().any(|(x, y)| *x == a && *y == b) {
         let with = s.find.replace.clone();
         super::type_text(s, &with)?;
+        replaced = 1;
     }
-    let _ = step(s, 1);
-    Ok(json!({"remaining": search(s, story)?.len()}))
+    let moved = step(s, 1).is_ok();
+    let mut answer = found(s, moved);
+    answer["replaced"] = json!(replaced);
+    answer["remaining"] = json!(s.find.results.len());
+    Ok(answer)
 }
 
 fn replace_all(s: &mut Session, v: &Value) -> CmdResult {
@@ -472,7 +507,11 @@ fn replace_all(s: &mut Session, v: &Value) -> CmdResult {
         s.doc.insert_text(&a, &with, &props)?;
     }
     s.status = format!("All done. We made {n} replacements.");
-    Ok(json!({"replaced": n}))
+    s.find.results = search(s, story)?;
+    s.find.current = 0;
+    let mut answer = found(s, false);
+    answer["replaced"] = json!(n);
+    Ok(answer)
 }
 
 fn goto(s: &mut Session, v: &Value) -> CmdResult {

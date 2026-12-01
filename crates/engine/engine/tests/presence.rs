@@ -140,7 +140,7 @@ fn a_caret_follows_a_peers_typing_before_it() {
 fn comment_anchors_do_not_count() {
     let mut a = new_session();
     run(&mut a, "select.text", json!({ "text": "paragraph" }));
-    run(&mut a, "comment.add", json!({ "text": "Which one?" }));
+    run(&mut a, "comment.add", json!({ "body": "Which one?" }));
     let mut b = peer(&mut a);
     after(&mut a, "one");
     let shared = run(&mut a, "presence.caret", json!({}));

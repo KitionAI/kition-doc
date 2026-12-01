@@ -1,0 +1,161 @@
+//! The common commands of KitCommon 1.0 (Kition platform `sets/common.md` section 3): `file.export`
+//! takes `pages` by number from 1 and refuses a parameter that does not apply to the format;
+//! `file.print` answers the pages as one PDF, `copies` times; `file.properties` reads the facts and
+//! the metadata and changes the metadata only with `set`; `file.render` answers a page as a
+//! picture; `edit.find` answers how many matches and the one shown, `backward` the one before;
+//! `edit.replace` with `all` replaces every match; `view.zoom` takes `percent`; a comment thread's
+//! anchor is one structure, and `comment.move` gives it another place.
+
+use base64::Engine as _;
+use kition_doc_engine::Session;
+use kition_doc_engine::doc::{Document, Pos};
+use serde_json::{Value, json};
+
+fn run(s: &mut Session, id: &str, params: Value) -> Value {
+    s.run(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+fn bytes(answer: &Value) -> Vec<u8> {
+    base64::engine::general_purpose::STANDARD.decode(answer["data"].as_str().unwrap_or_default()).unwrap_or_default()
+}
+
+/// Three pages: page breaks after the first and the second paragraph.
+fn three_pages() -> Session {
+    let mut s = Session::new(Document::new());
+    for (i, text) in ["One cat here.", "Two cats there.", "A cat again."].iter().enumerate() {
+        if i > 0 {
+            run(&mut s, "page.insertBreak", json!({}));
+        }
+        run(&mut s, "text.insert", json!({ "text": text }));
+    }
+    s
+}
+
+#[test]
+fn export_takes_pages_and_refuses_what_does_not_apply_to_the_format() {
+    let mut s = three_pages();
+    let rev = s.rev();
+    let whole = bytes(&run(&mut s, "file.export", json!({ "format": "pdf" })));
+    let two = bytes(&run(&mut s, "file.export", json!({ "format": "pdf", "pages": "2-3" })));
+    assert!(whole.starts_with(b"%PDF-") && two.starts_with(b"%PDF-"));
+    assert!(two.len() < whole.len(), "two pages of three make a smaller file");
+    let png = run(&mut s, "file.export", json!({ "format": "png", "pages": "3", "scale": 1 }));
+    assert!(bytes(&png).starts_with(b"\x89PNG"));
+    assert_eq!((png["width"].as_u64(), png["height"].as_u64()), (Some(612), Some(792)), "a Letter page at 1 pixel per point");
+    // Without `pages`, a PNG is the page the caret is on.
+    run(&mut s, "caret.docStart", json!({}));
+    let first = run(&mut s, "file.export", json!({ "format": "png", "scale": 1 }));
+    assert_eq!(first["width"].as_u64(), Some(612));
+    for (params, why) in [
+        (json!({ "format": "pdf", "scale": 2 }), "scale is PNG's"),
+        (json!({ "format": "png", "pages": "1-2" }), "a PNG is one page"),
+        (json!({ "format": "pdf", "pages": "4" }), "no page 4"),
+        (json!({ "format": "pdf", "pages": "x" }), "no page range"),
+        (json!({ "format": "pdf", "path": "out.pdf" }), "the engine writes no file"),
+        (json!({}), "a format is required"),
+    ] {
+        assert!(s.run("file.export", &params).is_err(), "{why}: {params}");
+    }
+    assert_eq!(s.rev(), rev, "exporting changes nothing");
+}
+
+#[test]
+fn print_answers_the_pages_as_one_pdf_copies_times() {
+    let mut s = three_pages();
+    let once = run(&mut s, "file.print", json!({}));
+    assert_eq!(once["mime"], "application/pdf");
+    let one = bytes(&run(&mut s, "file.print", json!({ "pages": "2" })));
+    let twice = bytes(&run(&mut s, "file.print", json!({ "pages": "2", "copies": 2 })));
+    assert!(one.starts_with(b"%PDF-") && twice.starts_with(b"%PDF-"));
+    assert!(twice.len() > one.len(), "two copies hold the page twice");
+    assert!(s.run("file.print", &json!({ "copies": 0 })).is_err());
+}
+
+#[test]
+fn properties_read_facts_and_metadata_and_change_metadata_only_with_set() {
+    let mut s = three_pages();
+    let rev = s.rev();
+    let read = run(&mut s, "file.properties", json!({}));
+    let facts = read["facts"].as_array().cloned().unwrap_or_default();
+    let fact = |label: &str| facts.iter().find(|f| f["label"] == label).map(|f| f["value"].clone());
+    assert_eq!(fact("Pages"), Some(json!(3)));
+    assert!(fact("Words").is_some_and(|w| w.as_u64().unwrap_or(0) >= 9));
+    assert_eq!(read["metadata"]["title"], "");
+    assert_eq!(s.rev(), rev, "a read changes nothing");
+    run(&mut s, "file.properties", json!({ "set": { "title": "Cats", "author": "Ana" } }));
+    let read = run(&mut s, "file.properties", json!({}));
+    assert_eq!((read["metadata"]["title"].as_str(), read["metadata"]["author"].as_str()), (Some("Cats"), Some("Ana")));
+    assert!(s.run("file.properties", &json!({ "set": { "colour": "red" } })).is_err(), "no such metadata");
+    assert!(s.run("file.properties", &json!({ "set": { "title": 5 } })).is_err(), "metadata are strings");
+}
+
+#[test]
+fn render_answers_a_page_as_a_picture() {
+    let mut s = three_pages();
+    let page = run(&mut s, "file.render", json!({ "target": "2", "maxSize": 200 }));
+    assert!(bytes(&page).starts_with(b"\x89PNG"));
+    assert_eq!(page["page"], 2);
+    assert!(page["width"].as_u64().unwrap_or(0) <= 200 && page["height"].as_u64().unwrap_or(0) <= 200);
+    assert!(s.run("file.render", &json!({ "target": "9" })).is_err());
+}
+
+#[test]
+fn find_counts_the_matches_and_goes_back_and_on() {
+    let mut s = Session::new(Document::new());
+    run(&mut s, "file.setText", json!({ "text": "one cat, two cats, a cat" }));
+    run(&mut s, "caret.docStart", json!({}));
+    let found = run(&mut s, "edit.find", json!({ "text": "cat" }));
+    assert_eq!((found["count"].as_u64(), found["current"].as_u64()), (Some(3), Some(1)));
+    // A longer query from the same place keeps the match being typed.
+    let longer = run(&mut s, "edit.find", json!({ "text": "cats" }));
+    assert_eq!((longer["count"].as_u64(), longer["current"].as_u64()), (Some(1), Some(1)));
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "edit.find", json!({ "text": "cat" }));
+    assert_eq!(run(&mut s, "edit.find", json!({ "text": "cat" }))["current"], 2, "the same search again: the next match");
+    assert_eq!(run(&mut s, "edit.find", json!({ "text": "cat" }))["current"], 3);
+    assert_eq!(run(&mut s, "edit.find", json!({ "text": "cat", "backward": true }))["current"], 2, "backward: the one before");
+    let none = run(&mut s, "edit.find", json!({ "text": "dog" }));
+    assert_eq!((none["count"].as_u64(), none["current"].as_u64()), (Some(0), Some(0)));
+    let all = run(&mut s, "edit.replace", json!({ "text": "cat", "replacement": "dog", "all": true }));
+    assert_eq!((all["replaced"].as_u64(), all["count"].as_u64()), (Some(3), Some(0)));
+    assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body).trim_end(), "one dog, two dogs, a dog");
+}
+
+#[test]
+fn zoom_takes_a_percentage() {
+    let mut s = Session::new(Document::new());
+    assert_eq!(run(&mut s, "view.zoom", json!({ "percent": 150 }))["zoom"], 1.5);
+    assert!(s.run("view.zoom", &json!({ "percent": 900 })).is_err());
+    run(&mut s, "view.zoomToActual", json!({}));
+    assert_eq!(s.view.zoom, 1.0);
+    run(&mut s, "view.zoomToFit", json!({}));
+    assert_eq!(s.view.fit, "onePage");
+}
+
+#[test]
+fn a_thread_has_one_anchor_structure_and_moves() {
+    let mut s = Session::new(Document::new());
+    run(&mut s, "file.setText", json!({ "text": "alpha beta gamma" }));
+    run(&mut s, "select.range", json!({ "anchor": Pos::body(0, 6), "focus": Pos::body(0, 10) }));
+    let id = run(&mut s, "comment.add", json!({ "body": "Why beta?", "name": "Ana", "author": "user:ana" }))["id"].clone();
+    let list = run(&mut s, "comment.list", json!({}));
+    let anchor = list[0]["anchor"].clone();
+    assert_eq!(anchor["quote"], "beta");
+    assert_eq!(anchor["page"], "1", "the page is a string, from 1");
+    assert!(anchor.get("object").is_none() && anchor["ids"].as_array().is_some_and(|ids| !ids.is_empty()));
+    assert_eq!((list[0]["comments"][0]["author"].as_str(), list[0]["comments"][0]["name"].as_str()), (Some("user:ana"), Some("Ana")));
+    // Given the anchor of another word, the thread moves there.
+    run(&mut s, "select.text", json!({ "text": "gamma" }));
+    let gamma = run(&mut s, "comment.anchor", json!({}));
+    run(&mut s, "comment.move", json!({ "id": id, "anchor": gamma }));
+    assert_eq!(run(&mut s, "comment.list", json!({}))[0]["anchor"]["quote"], "gamma");
+    assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body).trim_end(), "alpha beta gamma", "the text is as it was");
+    // A thread on an anchor, and the filters.
+    run(&mut s, "comment.add", json!({ "body": "And alpha", "anchor": { "ids": ["doc:body"], "quote": "alpha" } }));
+    let list = run(&mut s, "comment.list", json!({}));
+    assert_eq!(list.as_array().map(Vec::len), Some(2));
+    assert_eq!(list[0]["anchor"]["quote"], "alpha", "in document order");
+    run(&mut s, "comment.resolve", json!({ "id": id }));
+    assert_eq!(run(&mut s, "comment.list", json!({ "resolved": false })).as_array().map(Vec::len), Some(1));
+    assert_eq!(run(&mut s, "comment.list", json!({ "author": "Ana" })).as_array().map(Vec::len), Some(1));
+}

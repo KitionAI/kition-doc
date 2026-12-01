@@ -48,32 +48,6 @@
    "index": 0
   }
  },
- "edit.findNext": {
-  "setup": [
-   [
-    "edit.find",
-    {
-     "text": "e"
-    }
-   ]
-  ],
-  "params": {}
- },
- "edit.findPrevious": {
-  "setup": [
-   [
-    "edit.find",
-    {
-     "text": "e"
-    }
-   ],
-   [
-    "edit.findNext",
-    {}
-   ]
-  ],
-  "params": {}
- },
  "list.get": {
   "setup": [
    [
@@ -194,16 +168,6 @@
   "params": {
    "format": "png",
    "scale": 0.5
-  }
- },
- "file.exportPdf": {
-  "params": {
-   "path": "$tmp/out.pdf"
-  }
- },
- "file.exportPng": {
-  "params": {
-   "path": "$tmp/out.png"
   }
  },
  "file.setAuthor": {

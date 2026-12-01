@@ -255,7 +255,7 @@ fn failed_command_keeps_undo_and_redo() {
 
 #[test]
 fn failed_command_restores_history_changed_by_nested_commands() {
-    // `file.removeHiddenContent` runs `comment.deleteCurrent` (allowed in a comments-only document, and it
+    // `file.removeHiddenContent` runs `comment.delete` (allowed in a comments-only document, and it
     // checkpoints), then `change.acceptAll` (refused). The refusal must leave the undo and
     // redo stacks exactly as they were, including at and next to the history limit, where the
     // outer and nested checkpoints each evict the oldest step.
@@ -292,8 +292,8 @@ fn failed_command_restores_history_changed_by_nested_commands() {
                 run(&mut s, "paragraph.indents", json!({"left": i as f32}));
             }
             run(&mut s, "file.restrictEditing", json!({"mode": "comments"}));
-            run(&mut s, "comment.new", json!({"text": "one"}));
-            run(&mut s, "comment.new", json!({"text": "two"}));
+            run(&mut s, "comment.add", json!({"body": "one"}));
+            run(&mut s, "comment.add", json!({"body": "two"}));
             if redo.is_some() {
                 run(&mut s, "edit.undo", json!({}));
             }
@@ -438,7 +438,7 @@ fn find_replace() {
     run(&mut s, "file.setText", json!({"text": "cat dog cat\nCat bird"}));
     let r = run(&mut s, "edit.find", json!({"text": "cat"}));
     assert_eq!(r["count"], 3);
-    let r = run(&mut s, "edit.replaceAll", json!({"text": "cat", "with": "fox", "matchCase": true}));
+    let r = run(&mut s, "edit.replace", json!({"text": "cat", "replacement": "fox", "matchCase": true, "all": true}));
     assert_eq!(r["replaced"], 2);
     assert_eq!(text(&s), "fox dog fox\nCat bird");
     let r = run(&mut s, "edit.find", json!({"text": "\\b\\w{3}\\b", "regex": true, "matchCase": false}));
@@ -456,7 +456,7 @@ fn replace_under_track_changes_skips_deleted_text() {
     assert_eq!(run(&mut s, "edit.find", json!({"text": "cat"}))["count"], 2);
     let mut remaining = Vec::new();
     for _ in 0..4 {
-        remaining.push(run(&mut s, "edit.replace", json!({"text": "cat", "with": "dog"}))["remaining"].clone());
+        remaining.push(run(&mut s, "edit.replace", json!({"text": "cat", "replacement": "dog"}))["remaining"].clone());
     }
     assert_eq!(remaining, [json!(1), json!(0), json!(0), json!(0)]);
     assert_eq!(run(&mut s, "edit.find", json!({"text": "cat"}))["count"], 0);
@@ -478,8 +478,8 @@ fn replace_under_track_changes_skips_deleted_text() {
     run(&mut s, "file.setText", json!({"text": "one cat two cat"}));
     run(&mut s, "caret.docStart", json!({}));
     run(&mut s, "edit.find", json!({"text": "cat"}));
-    run(&mut s, "edit.replace", json!({"text": "cat", "with": "dog"}));
-    let r = run(&mut s, "edit.replace", json!({"text": "cat", "with": "dog"}));
+    run(&mut s, "edit.replace", json!({"text": "cat", "replacement": "dog"}));
+    let r = run(&mut s, "edit.replace", json!({"text": "cat", "replacement": "dog"}));
     assert_eq!(r["remaining"], 0);
     assert_eq!(text(&s), "one dog two dog");
 }
@@ -507,7 +507,7 @@ fn find_reads_the_text_around_tracked_deletions() {
     let mut s = tracked("aaa", &[(0, 1)]);
     assert_eq!(offs(&run(&mut s, "edit.find", json!({"text": "aa"}))), [(1, 3)]);
     assert_eq!(offs(&run(&mut s, "edit.find", json!({"text": "^a", "regex": true}))), [(1, 2)]);
-    assert_eq!(run(&mut s, "edit.replaceAll", json!({"text": "aa", "with": "b"}))["replaced"], 1);
+    assert_eq!(run(&mut s, "edit.replace", json!({"text": "aa", "replacement": "b", "all": true}))["replaced"], 1);
 
     // Whole words follow the live text: deleting the space joins "cat" and "fish"...
     let mut s = tracked("cat fish", &[(3, 4)]);
@@ -523,9 +523,9 @@ fn find_reads_the_text_around_tracked_deletions() {
     let mut s = tracked("aaa aaa", &[(4, 5), (0, 1)]);
     run(&mut s, "caret.docStart", json!({}));
     assert_eq!(run(&mut s, "edit.find", json!({"text": "aa"}))["count"], 2);
-    assert_eq!(run(&mut s, "edit.findNext", json!({}))["index"], 1);
-    assert_eq!(run(&mut s, "edit.findPrevious", json!({}))["index"], 0);
-    let r = run(&mut s, "edit.replace", json!({"text": "aa", "with": "b"}));
+    assert_eq!(run(&mut s, "edit.find", json!({"text": "aa"}))["index"], 1);
+    assert_eq!(run(&mut s, "edit.find", json!({"text": "aa", "backward": true}))["index"], 0);
+    let r = run(&mut s, "edit.replace", json!({"text": "aa", "replacement": "b"}));
     assert_eq!(r["remaining"], 1);
 }
 
@@ -1141,7 +1141,7 @@ fn set_author_names_tracked_changes_headlessly() {
     assert!(ch.iter().all(|c| c["author"] == "Claude (copyedit)"), "{ch:?}");
     // Comments use the same name.
     run(&mut s, "select.text", json!({"text": "added"}));
-    run(&mut s, "comment.new", json!({"text": "Tightened."}));
+    run(&mut s, "comment.add", json!({"body": "Tightened."}));
     assert!(s.doc.comments.values().all(|c| c.author == "Claude (copyedit)" && c.initials == "C("));
 }
 
@@ -1197,7 +1197,7 @@ fn replace_all_is_tracked() {
     let original = "We walked towards the light, then towards home.";
     run(&mut s, "file.setText", json!({"text": original}));
     run(&mut s, "change.track", json!({"value": true}));
-    let r = run(&mut s, "edit.replaceAll", json!({"text": "towards", "with": "toward", "matchCase": true}));
+    let r = run(&mut s, "edit.replace", json!({"text": "towards", "replacement": "toward", "matchCase": true, "all": true}));
     assert_eq!(r["replaced"], 2);
     let ch = run(&mut s, "change.list", json!({}));
     assert!(!ch.as_array().unwrap().is_empty(), "replace all must leave tracked revisions");
@@ -1210,20 +1210,21 @@ fn comments() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "Some text here"}));
     run(&mut s, "select.text", json!({"text": "text"}));
-    let r = run(&mut s, "comment.new", json!({"text": "Nice"}));
-    let id = r["id"].as_u64().unwrap();
-    let l = run(&mut s, "comment.pane", json!({}));
-    assert_eq!(l[0]["text"], "Nice");
+    let r = run(&mut s, "comment.add", json!({"body": "Nice"}));
+    let id = r["id"].clone();
+    let number = |id: &serde_json::Value| id.as_str().and_then(|id| id.trim_start_matches('c').parse::<u32>().ok()).unwrap();
+    let l = run(&mut s, "comment.list", json!({}));
+    assert_eq!(l[0]["comments"][0]["body"], "Nice");
     assert_eq!(text(&s), "Some text here");
     // Editing the text is one undo step; replies hang off their comment.
-    run(&mut s, "comment.edit", json!({"id": id, "text": "Nicer\nTwo lines"}));
-    assert_eq!(run(&mut s, "comment.pane", json!({}))[0]["text"], "Nicer\nTwo lines");
+    run(&mut s, "comment.edit", json!({"id": id, "body": "Nicer\nTwo lines"}));
+    assert_eq!(run(&mut s, "comment.list", json!({}))[0]["comments"][0]["body"], "Nicer\nTwo lines");
     assert!(s.undo());
-    assert_eq!(run(&mut s, "comment.pane", json!({}))[0]["text"], "Nice");
-    assert!(s.run("comment.edit", &json!({"id": 999, "text": "x"})).is_err());
-    let r = run(&mut s, "comment.replyCurrent", json!({"id": id, "text": "Agreed"}));
-    assert_eq!(s.doc.comments.get(&(r["id"].as_u64().unwrap() as u32)).unwrap().parent, Some(id as u32));
-    run(&mut s, "comment.deleteCurrent", json!({"id": id}));
+    assert_eq!(run(&mut s, "comment.list", json!({}))[0]["comments"][0]["body"], "Nice");
+    assert!(s.run("comment.edit", &json!({"id": 999, "body": "x"})).is_err());
+    let r = run(&mut s, "comment.reply", json!({"id": id, "body": "Agreed"}));
+    assert_eq!(s.doc.comments.get(&number(&r["comment"])).unwrap().parent, Some(number(&id)));
+    run(&mut s, "comment.delete", json!({"id": id}));
     assert!(s.doc.comments.is_empty());
     assert_eq!(s.doc.para_at(&Pos::body(0, 0)).unwrap().objects.len(), 0);
 }
@@ -2300,7 +2301,7 @@ fn zoom_in_and_out_step_from_current_zoom_and_leave_fit_modes() {
     run(&mut s, "view.zoomOut", json!({}));
     run(&mut s, "view.zoomOut", json!({}));
     assert_eq!(pct(&s), 90);
-    for fit in ["view.pageWidth", "view.onePage", "view.multiplePages"] {
+    for fit in ["view.pageWidth", "view.zoomToFit", "view.multiplePages"] {
         run(&mut s, fit, json!({}));
         assert!(!s.view.fit.is_empty());
         // What the canvas reports while a fit mode shows the page at 163%.
@@ -2325,7 +2326,7 @@ fn zoom_in_and_out_step_from_current_zoom_and_leave_fit_modes() {
         last = pct(&s);
     }
     assert_eq!(last, 10);
-    run(&mut s, "view.zoom100", json!({}));
+    run(&mut s, "view.zoomToActual", json!({}));
     assert_eq!(pct(&s), 100);
 }
 
@@ -2337,8 +2338,8 @@ fn timestamps_come_from_the_clock() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "Dated"}));
     run(&mut s, "select.text", json!({"text": "Dated"}));
-    run(&mut s, "comment.new", json!({"text": "When?"}));
-    let date = run(&mut s, "comment.pane", json!({}))[0]["date"].as_str().unwrap_or_default().to_string();
+    run(&mut s, "comment.add", json!({"body": "When?"}));
+    let date = run(&mut s, "comment.list", json!({}))[0]["comments"][0]["created"].as_str().unwrap_or_default().to_string();
     // Fixed-width ISO strings sort by time.
     assert!(date >= cmd::iso_from_unix_secs(before) && date <= cmd::iso_from_unix_secs(cmd::now_unix()), "{date}");
 }
@@ -2496,7 +2497,7 @@ fn password_protected_documents_round_trip() {
     let r = run(&mut t, "file.open", json!({"path": path_str, "password": "hunter2"}));
     assert_eq!(r["encrypted"], true);
     assert_eq!(text(&t), "Quarterly numbers");
-    assert_eq!(run(&mut t, "file.info", json!({}))["encrypted"], true);
+    assert_eq!(run(&mut t, "file.properties", json!({}))["encrypted"], true);
     // Saving again keeps the password.
     run(&mut t, "text.insert", json!({"text": "Q3 "}));
     run(&mut t, "file.save", json!({}));
@@ -3107,10 +3108,10 @@ fn a_pattern_does_not_match_object_anchors_it_does_not_name() {
     run(&mut s, "equation.insert", json!({"linear": "x^2", "edit": false}));
     let objects = |s: &Session| s.doc.para_at(&Pos::new(StoryRef::Body, kition_doc_doc::Path::top(0), 0)).map_or(0, |p| p.object_offsets().len());
     assert_eq!(objects(&s), 1);
-    run(&mut s, "edit.replaceAll", json!({"text": ".+", "with": "X", "regex": true}));
+    run(&mut s, "edit.replace", json!({"text": ".+", "replacement": "X", "regex": true, "all": true}));
     assert_eq!(objects(&s), 1, "{}", text(&s));
     // A pattern naming the anchor matches it.
-    run(&mut s, "edit.replaceAll", json!({"text": "\u{FFFC}", "with": "", "regex": true}));
+    run(&mut s, "edit.replace", json!({"text": "\u{FFFC}", "replacement": "", "regex": true, "all": true}));
     assert_eq!(objects(&s), 0);
 }
 

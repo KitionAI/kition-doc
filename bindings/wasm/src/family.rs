@@ -68,7 +68,6 @@ fn reads_document(command: &str) -> bool {
             "crossReference.insert"
                 | "quickPart.insert"
                 | "field.insert"
-                | "edit.replaceAll"
                 | "edit.replace"
                 | "equation.convert"
                 | "change.acceptAll"
@@ -230,7 +229,7 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         "footnote.options" => &["settings.footnoteFormat", "settings.endnoteFormat"],
         "page.hyphenation" => &["settings.autoHyphenation"],
         "page.differentOddEven" => &["settings.evenOddHeaders"],
-        "comment.add" | "comment.delete" | "comment.reply" | "comment.deleteCurrent" | "comment.new" | "comment.replyCurrent" => &["parts"],
+        "comment.add" | "comment.delete" | "comment.reply" | "comment.move" => &["parts"],
         "file.properties" => &["customProps"],
         // A chart keeps its parts as read; Set Text replaces the body.
         "drawing.chart" => &["passthrough"],
@@ -374,7 +373,7 @@ fn core_reads(command: &str, params: &Value) -> Vec<&'static str> {
         "field.insert" | "field.updateAll" | "text.updateFields" => vec!["core.title", "core.creator"],
         "file.removeHiddenContent" => vec!["core.creator", "core.lastModifiedBy"],
         "file.save" | "file.saveAs" => vec!["core.revision"],
-        "file.properties" => params.as_object().into_iter().flatten().filter_map(|(key, _)| member(key)).collect(),
+        "file.properties" => params.get("set").and_then(Value::as_object).into_iter().flatten().filter_map(|(key, _)| member(key)).collect(),
         _ => Vec::new(),
     }
 }
@@ -580,23 +579,19 @@ fn selected_drawings<'d>(
 }
 
 /// The comment a comment command acts on, as its handler resolves it
-/// (`review.rs` `comment_param`, `comment_at_caret`): the one its `thread` (and `comment`) or `id`
-/// names, else, for Delete and Resolve, the one the selection is in.
+/// (`review.rs` `comment_param`, `comment_at_caret`): the one its `comment` or `id` names, else,
+/// for Delete and Resolve, the one the selection is in.
 fn named_comment(session: &kition_doc_engine::Session, command: &str, params: &Value) -> Option<u32> {
     use kition_doc_engine::cmd::review;
+    let given = |key: &str| params.get(key).is_some_and(|v| !v.is_null());
     match command {
-        "comment.reply" | "comment.resolve" => review::comment_param(session, params, "thread").ok(),
-        "comment.delete" => match params.get("comment") {
-            Some(_) => review::comment_param(session, params, "comment").ok(),
-            None => review::comment_param(session, params, "thread").ok(),
-        },
-        "comment.replyCurrent" | "comment.edit" => review::comment_param(session, params, "id").ok(),
-        "comment.deleteCurrent" | "comment.resolveCurrent" if params.get("all").and_then(Value::as_bool) != Some(true) => {
-            match params.get("id").filter(|id| !id.is_null()) {
-                Some(_) => review::comment_param(session, params, "id").ok(),
-                None => review::comment_at_caret(session),
-            }
-        }
+        "comment.reply" | "comment.move" => review::comment_param(session, params, "id").ok(),
+        "comment.edit" if given("comment") => review::comment_param(session, params, "comment").ok(),
+        "comment.edit" => review::comment_param(session, params, "id").ok().map(|id| review::thread_root(session, id)),
+        "comment.delete" if params.get("all").and_then(Value::as_bool) == Some(true) => None,
+        "comment.delete" if given("comment") => review::comment_param(session, params, "comment").ok(),
+        "comment.delete" | "comment.resolve" if given("id") => review::comment_param(session, params, "id").ok(),
+        "comment.delete" | "comment.resolve" => review::comment_at_caret(session),
         _ => None,
     }
 }
@@ -623,7 +618,7 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
     use kition_doc_engine::cmd::review;
     // Document Inspector's Remove Comments deletes every thread and every comment's text.
     if (command == "file.removeHiddenContent" && params.get("remove").and_then(Value::as_array).is_some_and(|r| r.iter().any(|v| v == "comments")))
-        || (command == "comment.deleteCurrent" && params.get("all") == Some(&Value::Bool(true)))
+        || (command == "comment.delete" && params.get("all") == Some(&Value::Bool(true)))
     {
         under.premises.push(Premise::on(ROOT).fields(["~commentCount"]).positions(Vec::<String>::new()));
         for (id, c) in &session.doc.comments {
@@ -645,7 +640,7 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
         return;
     }
     let root = review::thread_root(session, id);
-    // `comment.delete` without a `comment` deletes the whole thread its `thread` is in.
+    // `comment.delete` without a `comment` deletes the whole thread its `id` is in.
     let id = if command == "comment.delete" && params.get("comment").is_none() { root } else { id };
     let members: Vec<u32> = comments.keys().copied().filter(|c| review::thread_root(session, *c) == root).collect();
     let comment = |id: u32, fields: &[&str], under: &mut Under| {
@@ -673,18 +668,21 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
     }
     match command {
         "comment.reply" => chain.iter().for_each(|c| comment(*c, &["props"], under)),
-        "comment.replyCurrent" => comment(id, &[], under),
         "comment.edit" => comment(id, &["body", "props.blocks"], under),
         // The comments up to the first, whose flag (the thread's) it writes.
-        "comment.resolve" | "comment.resolveCurrent" if id == root || command == "comment.resolve" => {
+        "comment.resolve" => {
             chain.iter().filter(|c| **c != root || id == root).for_each(|c| comment(*c, &["props"], under));
             thread(&["resolved"], under);
         }
-        // A reply's own flag (Resolve by `id`; with the caret in a reply, its thread's).
-        "comment.resolveCurrent" => {
-            comment(id, &["props"], under);
-            if params.get("id").is_none_or(Value::is_null) {
-                thread(&["resolved"], under);
+        // The thread's range, moved: the anchor is found again in its story read as one text
+        // (`anchors.rs` `range_of`), every paragraph's text there; its markers come out of the
+        // paragraph they are in and go round the place found.
+        "comment.move" => {
+            chain.iter().for_each(|c| comment(*c, &["props"], under));
+            if let Some((a, _)) = params.get("anchor").and_then(|anchor| kition_doc_engine::cmd::anchors::range_of(session, anchor)) {
+                for id in story_paragraphs(&session.doc, a.story) {
+                    under.premises.push(Premise::on(id.as_str()).fields(["text"]).positions(Vec::<String>::new()));
+                }
             }
         }
         // The whole thread: its comments, each with its text and parent.
@@ -698,18 +696,12 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
         }
         // A reply, and the replies that answer it (they answer its parent from now on); Delete
         // reads its replies' parents, not its own.
-        "comment.delete" | "comment.deleteCurrent" => {
+        "comment.delete" => {
             if let Some(tool) = comments.get(&id).and_then(review::comment_tool_id) {
                 under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
             }
             for (c, _) in comments.iter().filter(|(_, c)| c.parent == Some(id)) {
-                if command == "comment.deleteCurrent" {
-                    if let Some(tool) = comments.get(c).and_then(review::comment_tool_id) {
-                        under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
-                    }
-                } else {
-                    comment(*c, &["props"], under);
-                }
+                comment(*c, &["props"], under);
             }
             if id == root {
                 thread(&["comments"], under);
@@ -1258,8 +1250,8 @@ impl DocDocument {
                 }
             }
         }
-        if matches!(command, "edit.replace" | "edit.replaceAll")
-            && params.get("with").and_then(Value::as_str).unwrap_or(&session.find.replace).contains(['\r', '\u{2029}'])
+        if command == "edit.replace"
+            && params.get("replacement").and_then(Value::as_str).unwrap_or(&session.find.replace).contains(['\r', '\u{2029}'])
         {
             // type_text splits paragraphs on this path. At a paragraph end,
             // split_para resolves the current style's next style.
@@ -1652,7 +1644,7 @@ impl DocDocument {
         // Replace in a header, footer or note searches that story only (`edit.rs` `search(s,
         // story)`, the focus's): its paragraphs and the part's paragraph list.
         let part_story = match focus.story {
-            StoryRef::Part(part) if matches!(command, "edit.replace" | "edit.replaceAll") => Some(part),
+            StoryRef::Part(part) if command == "edit.replace" => Some(part),
             _ => None,
         };
         if let Some(part) = part_story {
@@ -1767,15 +1759,8 @@ impl DocDocument {
                         "change.track" | "file.restrictEditing" => &[],
                         // A command on one comment holds that comment by its tool id, not every
                         // comment.
-                        "comment.resolve" | "comment.resolveCurrent" | "comment.edit" => &[],
-                        _ if family == "comment"
-                            || matches!(
-                                command,
-                                "comment.new" | "comment.replyCurrent" | "comment.edit" | "comment.deleteCurrent" | "comment.resolveCurrent"
-                            ) =>
-                        {
-                            &[]
-                        }
+                        "comment.resolve" | "comment.edit" => &[],
+                        _ if family == "comment" => &[],
                         _ => &["revisions"],
                     };
                     if !fields.is_empty() {

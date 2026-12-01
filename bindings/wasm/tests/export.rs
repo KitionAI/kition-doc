@@ -37,7 +37,7 @@ fn exports_the_document_as_pdf_bytes_without_changing_it() {
 #[test]
 fn exports_one_page_as_a_png_at_a_scale() {
     let mut doc = document();
-    let answer = doc.execute("file.export", json!({ "format": "png", "page": 1, "scale": 1 })).unwrap();
+    let answer = doc.execute("file.export", json!({ "format": "png", "pages": "1", "scale": 1 })).unwrap();
     let png = bytes(&answer);
     assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert_eq!((answer["mime"].as_str(), answer["extension"].as_str()), (Some("image/png"), Some("png")));
@@ -54,7 +54,7 @@ fn refuses_a_format_or_page_it_cannot_write() {
     let mut doc = document();
     let error = doc.execute("file.export", json!({ "format": "docx" })).unwrap_err();
     assert!(error.contains("pdf") && error.contains("png"), "{error}");
-    let error = doc.execute("file.export", json!({ "format": "png", "page": 9 })).unwrap_err();
+    let error = doc.execute("file.export", json!({ "format": "png", "pages": "9" })).unwrap_err();
     assert!(error.contains("no page 9"), "{error}");
     assert!(doc.execute("file.export", json!({})).is_err(), "a format is required");
     assert!(doc.execute("file.export", json!({ "format": "pdf", "path": "/tmp/x.pdf" })).is_err(), "no file system");

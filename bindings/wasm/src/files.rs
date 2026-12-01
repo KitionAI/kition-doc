@@ -29,8 +29,6 @@ pub const FILES: &[FileParam] = &[
     FileParam::read("text.insertFromFile", "path", &[]),
     FileParam::read("file.open", "path", &[]),
     FileParam::create("file.saveAs", "path", &[]),
-    FileParam::create("file.exportPdf", "path", &[]),
-    FileParam::create("file.exportPng", "path", &[]),
     FileParam::read("file.newFromTemplate", "path", &[]),
     FileParam::create("file.saveTemplate", "path", &[]),
     FileParam::read("object.insert", "path", &[]),
@@ -129,7 +127,7 @@ mod tests {
         let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap_or_default();
         let excluded: Vec<&str> = manifest["agent"]["exclude"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
         assert_eq!(excluded, AGENT_EXCLUDED);
-        for command in AGENT_EXCLUDED.iter().chain(&["file.save", "file.exportPng", "image.insert", "mailMerge.recipients", "file.open"]) {
+        for command in AGENT_EXCLUDED.iter().chain(&["file.save", "file.saveAs", "image.insert", "mailMerge.recipients", "file.open"]) {
             assert!(refuse_for_agent(command).is_err(), "{command}");
         }
         for command in ["text.insert", "macro.list", "edit.repeat", "file.export", "readAloud.stop"] {
@@ -145,11 +143,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kition-doc-gate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("{error}"));
-        let target = dir.join("made.png").to_string_lossy().into_owned();
+        let target = dir.join("made.docx").to_string_lossy().into_owned();
         let mut doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
         let agent = kition_doc_engine::Origin::agent("agent:test");
-        let step = serde_json::json!({ "command": "file.exportPng", "params": { "path": target } });
-        assert!(doc.execute_as("file.exportPng", serde_json::json!({ "path": target }), &agent).is_err());
+        let step = serde_json::json!({ "command": "file.saveAs", "params": { "path": target } });
+        assert!(doc.execute_as("file.saveAs", serde_json::json!({ "path": target }), &agent).is_err());
         let wrapped = serde_json::json!({ "define": { "name": "m", "steps": [step] }, "run": "m" });
         assert!(doc.execute_as("macro.list", wrapped.clone(), &agent).is_err(), "a macro's step is gated");
         // A person's macro may export (here, with no host, on the file system); an agent may not

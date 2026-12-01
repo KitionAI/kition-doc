@@ -41,15 +41,15 @@ acts on: `page`, `comment`, `file`; not the ribbon tab it is on):
 | `change` | 11 | 5 | 11 | `change.track`, `change.acceptAll`, `change.rejectAll` |
 | `chart` | 1 | 1 | 1 | `chart.insert` |
 | `citation` | 3 | 3 | 3 | `citation.sources`, `citation.insert`, `citation.style` |
-| `comment` | 16 | 9 | 16 | `comment.new`, `comment.replyCurrent`, `comment.edit` |
+| `comment` | 12 | 6 | 12 | `comment.add`, `comment.reply`, `comment.edit` |
 | `crossReference` | 1 | 1 | 1 | `crossReference.insert` |
 | `drawing` | 14 | 13 | 14 | `drawing.describe`, `drawing.insert`, `drawing.delete` |
 | `dropCap` | 1 | 1 | 1 | `dropCap.set` |
-| `edit` | 26 | 12 | 26 | `edit.selectAll`, `edit.undo`, `edit.redo` |
+| `edit` | 23 | 11 | 23 | `edit.selectAll`, `edit.undo`, `edit.redo` |
 | `endnote` | 1 | 1 | 1 | `endnote.insert` |
 | `equation` | 21 | 13 | 21 | `equation.insert`, `equation.edit`, `equation.exit` |
 | `field` | 4 | 4 | 4 | `field.insertDateTime`, `field.insert`, `field.updateAll` |
-| `file` | 34 | 16 | 34 | `file.wordCount`, `file.new`, `file.open` |
+| `file` | 32 | 16 | 32 | `file.wordCount`, `file.new`, `file.open` |
 | `footer` | 3 | 3 | 3 | `footer.insert`, `footer.edit`, `footer.remove` |
 | `footnote` | 4 | 2 | 4 | `footnote.insert`, `footnote.next`, `footnote.show` |
 | `format` | 40 | 38 | 40 | `format.bold`, `format.italic`, `format.underline` |

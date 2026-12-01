@@ -7,51 +7,36 @@ use serde_json::{Value, json};
 use super::{fmt_revisions, now_iso, pos_json, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
-/// The comment `id` names: its number in this session (comments are numbered in 32 bits, so a
-/// larger number names none, rather than being cut to its low bits and naming another comment), or
-/// its tool id (`comment:<durable id>`).
-fn comment_id(s: &Session, v: &Value) -> Result<Option<u32>, CmdError> {
-    match v.get("id") {
-        None | Some(Value::Null) => Ok(None),
-        Some(_) => comment_param(s, v, "id").map(Some),
-    }
-}
-
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("comment.new", "New Comment", "Review › Comments", new_comment).key("Mod+Alt+A").params(r#"{"text": string}"#),
-        CommandSpec::new("comment.replyCurrent", "Reply", "Review › Comments", reply).params(r#"{"id": n, "text": string}"#),
-        CommandSpec::new("comment.edit", "Edit Comment", "Review › Comments", edit_comment).params(r#"{"id": n, "text": string}"#),
-        CommandSpec::new("comment.deleteCurrent", "Delete", "Review › Comments", delete_comment).params(r#"{"id"?: n, "all"?: bool}"#),
-        CommandSpec::new("comment.resolveCurrent", "Resolve", "Review › Comments", |s, v| {
-            let id = comment_id(s, v)?.or_else(|| comment_at_caret(s)).ok_or_else(|| CmdError::Params("`id` required".into()))?;
-            // A reply's thread is resolved: the flag is the thread's first comment's.
-            let mut id = id;
-            for _ in 0..64 {
-                match s.doc.comments.get(&id).and_then(|c| c.parent).filter(|parent| s.doc.comments.contains_key(parent)) {
-                    Some(parent) => id = parent,
-                    None => break,
-                }
-            }
-            let c = s.doc.comments.get_mut(&id).ok_or_else(|| CmdError::Params("no such comment".into()))?;
-            c.resolved = p::bool(v, "value").unwrap_or(!c.resolved);
-            sel_result(s)
-        }),
-        CommandSpec::new("comment.next", "Next", "Review › Comments", |s, _| nav_comment(s, 1)).pure(),
-        CommandSpec::new("comment.previous", "Previous", "Review › Comments", |s, _| nav_comment(s, -1)).pure(),
-        CommandSpec::new("comment.pane", "Show Comments", "Review › Comments", list_comments).pure(),
-        // Comment threads (Kition platform rule M23), as kit-editor's comments panel shows them.
-        CommandSpec::new("comment.threads", "Comment Threads", "Comments", threads)
-            .params(r#"{} → [{id, anchor: {object, field?, range?, quote?, place?: {page, x, y, height}}, resolved, comments: [{id, author, name, body, created}]}]"#)
+        // Comment threads (KitCommon 1.0 section 3, kept as KitModel M23's threads): one set of
+        // commands, for the editor's comments panel, the Review tab and agents alike.
+        CommandSpec::new("comment.add", "New Comment", "Review › Comments", add_thread).key("Mod+Alt+A").params(
+            r#"{"body": string, "anchor"?: object (where: default the selection, or the word at the caret), "author"?: string (principal id), "name"?: string, "created"?: string (ISO 8601 UTC)} → {id, threadId?}"#,
+        ),
+        CommandSpec::new("comment.reply", "Reply", "Review › Comments", reply_thread).params(
+            r#"{"id": string (the thread: `c<n>`, or a tool id `thread:<id>`/`comment:<id>`), "body": string, "author"?: string, "name"?: string, "created"?: string} → {id, comment, threadId?, commentId?}"#,
+        ),
+        CommandSpec::new("comment.edit", "Edit Comment", "Review › Comments", edit_comment)
+            .params(r#"{"id": string (the thread), "comment"?: string (one of its comments; default its first), "body": string}"#),
+        CommandSpec::new("comment.resolve", "Resolve", "Review › Comments", resolve_thread)
+            .params(r#"{"id"?: string (the thread; default the one the selection is in), "resolved"?: bool (default true; false reopens)}"#),
+        CommandSpec::new("comment.delete", "Delete Comment", "Review › Comments", delete_from_thread).params(
+            r#"{"id"?: string (the thread; default the one the selection is in), "comment"?: string (one reply; absent: the whole thread), "all"?: bool (every thread)}"#,
+        ),
+        CommandSpec::new("comment.move", "Move Comment", "Comments", move_thread).params(r#"{"id": string, "anchor": object}"#),
+        CommandSpec::new("comment.list", "Comment Threads", "Comments", threads)
+            .params(r#"{"resolved"?: bool, "author"?: string} → [{id, anchor: {ids, field, range, page, quote}, resolved, orphaned?, comments: [{id, author, name, body, created}]}]"#)
             .pure(),
-        CommandSpec::new("comment.add", "Add Comment", "Comments", add_thread)
-            .params(r#"{"text": string, "author"?: string (principal id), "name"?: string, "created"?: string (ISO 8601 UTC)} → {thread, threadId} (on the selection, or the word at the caret)"#),
-        CommandSpec::new("comment.reply", "Reply to Comment", "Comments", reply_thread)
-            .params(r#"{"thread": string (`c<n>`, or a tool id `thread:<id>`/`comment:<id>`), "text": string, "author"?: string, "name"?: string, "created"?: string} → {thread, comment, threadId, commentId}"#),
-        CommandSpec::new("comment.resolve", "Resolve Comment Thread", "Comments", resolve_thread).params(r#"{"thread": string, "resolved"?: bool}"#),
-        CommandSpec::new("comment.delete", "Delete Comment", "Comments", delete_from_thread)
-            .params(r#"{"thread": string, "comment"?: string (a reply; omitted or the first comment: the whole thread)}"#),
-        CommandSpec::new("comment.goto", "Go to Comment", "Comments", goto_thread).params(r#"{"thread": string}"#).pure(),
+        CommandSpec::new("comment.goto", "Go to Comment", "Comments", goto_thread).params(r#"{"id": string}"#).pure(),
+        CommandSpec::new("comment.next", "Next", "Review › Comments", |s, v| nav_comment(s, v, 1)).params(r#"{"id"?: string}"#).pure(),
+        CommandSpec::new("comment.previous", "Previous", "Review › Comments", |s, v| nav_comment(s, v, -1)).params(r#"{"id"?: string}"#).pure(),
+        CommandSpec::new("view.comments", "Show Comments", "Review › Comments", |s, v| {
+            s.view.comments_pane = p::bool(v, "value").unwrap_or(!s.view.comments_pane);
+            Ok(json!({"value": s.view.comments_pane}))
+        })
+        .params(r#"{"value"?: bool}"#)
+        .pure(),
         CommandSpec::new("change.track", "Track Changes", "Review › Tracking", |s, v| {
             s.doc.settings.track_changes = p::bool(v, "value").unwrap_or(!s.doc.settings.track_changes);
             Ok(json!({"value": s.doc.settings.track_changes}))
@@ -128,66 +113,56 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn new_comment(s: &mut Session, v: &Value) -> CmdResult {
-    let text = p::str(v, "text").unwrap_or("").to_string();
+/// The range a new comment goes on: the selection, or the word at the caret.
+fn selection_range(s: &Session) -> (Pos, Pos) {
     let (a, b) = s.sel.ordered();
-    let (a, b) = if a == b {
-        // Comment on the word at the caret.
-        match s.doc.para_at(&a) {
-            Some(para) if !para.is_empty() => {
-                let (x, y) = para.word_at(a.off);
-                let y = para.text.get(x..y).map(|w| x + w.trim_end().len()).unwrap_or(y);
-                (Pos { off: x, ..a.clone() }, Pos { off: y, ..a })
-            }
-            _ => (a.clone(), a),
+    if a != b {
+        return (a, b);
+    }
+    // Comment on the word at the caret.
+    match s.doc.para_at(&a) {
+        Some(para) if !para.is_empty() => {
+            let (x, y) = para.word_at(a.off);
+            let y = para.text.get(x..y).map(|w| x + w.trim_end().len()).unwrap_or(y);
+            (Pos { off: x, ..a.clone() }, Pos { off: y, ..a })
         }
-    } else {
-        (a, b)
-    };
-    let part = s.doc.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(&text, Default::default()))]);
+        _ => (a.clone(), a),
+    }
+}
+
+/// A comment's text as its part's paragraphs: each line one paragraph.
+fn comment_blocks(text: &str) -> Vec<std::sync::Arc<kition_doc_doc::Block>> {
+    text.split('\n').take(10_000).map(|l| para_block(Paragraph::with_text(l.trim_end_matches('\r'), Default::default()))).collect()
+}
+
+/// A new comment by `who` (shown name, principal id, time), the first of a thread on `a`..`b`
+/// (`range`), or a reply to `parent`.
+fn insert_comment(
+    s: &mut Session,
+    text: &str,
+    who: (String, String, String),
+    range: Option<(Pos, Pos)>,
+    parent: Option<u32>,
+) -> Result<u32, CmdError> {
+    let part = s.doc.add_part(PartKind::Comment, comment_blocks(text));
     let id = s.doc.comments.keys().next_back().map(|k| k + 1).unwrap_or(0);
-    let initials: String = s.author.split_whitespace().filter_map(|w| w.chars().next()).collect();
+    let (name, author, created) = who;
+    let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).collect();
     s.doc
         .comments
-        .insert(id, Comment { author: s.author.clone(), initials, date: now_iso(), parent: None, resolved: false, part, ..Default::default() });
-    let props = Default::default();
-    s.doc.insert_object(&b, InlineObject::CommentEnd { id }, &props)?;
-    s.doc.insert_object(&a, InlineObject::CommentStart { id }, &props)?;
-    s.view.comments_pane = true;
-    Ok(json!({"id": id, "story": part}))
-}
-
-fn reply(s: &mut Session, v: &Value) -> CmdResult {
-    let parent = comment_id(s, v)?.ok_or_else(|| CmdError::Params("`id` required".into()))?;
-    if !s.doc.comments.contains_key(&parent) {
-        return Err(CmdError::Params("no such comment".into()));
+        .insert(id, Comment { author: name, author_id: author, initials, date: created, parent, resolved: false, part, ..Default::default() });
+    if let Some((a, b)) = range {
+        let props = Default::default();
+        s.doc.insert_object(&b, InlineObject::CommentEnd { id }, &props)?;
+        s.doc.insert_object(&a, InlineObject::CommentStart { id }, &props)?;
     }
-    let text = p::req_str(v, "text")?;
-    let part = s.doc.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(text, Default::default()))]);
-    let id = s.doc.comments.keys().next_back().map(|k| k + 1).unwrap_or(0);
-    let initials: String = s.author.split_whitespace().filter_map(|w| w.chars().next()).collect();
-    s.doc.comments.insert(
-        id,
-        Comment { author: s.author.clone(), initials, date: now_iso(), parent: Some(parent), resolved: false, part, ..Default::default() },
-    );
-    Ok(json!({"id": id}))
-}
-
-/// Replace a comment's (or reply's) text; each line becomes a paragraph.
-fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
-    let id = comment_id(s, v)?.ok_or_else(|| CmdError::Params("`id` required".into()))?;
-    let text = p::req_str(v, "text")?;
-    let part = s.doc.comments.get(&id).map(|c| c.part).ok_or_else(|| CmdError::Params("no such comment".into()))?;
-    let blocks = text.split('\n').take(10_000).map(|l| para_block(Paragraph::with_text(l.trim_end_matches('\r'), Default::default()))).collect();
-    s.doc.set_story(StoryRef::Part(part), blocks)?;
-    Ok(json!({"id": id}))
+    Ok(id)
 }
 
 /// The comment the selection is in: the innermost one whose range overlaps the selection's part
 /// in the focus paragraph (a caret at the range's end is in it, one before its first character is
-/// not). None when the selection is in no comment (not the paragraph's
-/// first comment, wherever the caret is).
-/// The comment the selection is in (Delete and Resolve with no `id`).
+/// not). None when the selection is in no comment (not the paragraph's first comment, wherever the
+/// caret is): what Delete and Resolve act on without an `id`.
 pub fn comment_at_caret(s: &Session) -> Option<u32> {
     let (a, b) = s.sel.ordered();
     let p = s.doc.para_at(&b)?;
@@ -209,8 +184,11 @@ pub fn comment_at_caret(s: &Session) -> Option<u32> {
     ranges.into_iter().filter(|(_, start, end)| *start < to && from <= *end).max_by_key(|(_, start, _)| *start).map(|(id, _, _)| id)
 }
 
+/// Takes the range markers of comments `ids` out of the content (body, notes, headers, text boxes).
 fn remove_anchors(s: &mut Session, ids: &[u32]) -> Result<(), CmdError> {
-    for story in [StoryRef::Body] {
+    let mut stories = vec![StoryRef::Body];
+    stories.extend(s.doc.parts.iter().filter(|(_, p)| p.kind != PartKind::Comment).map(|(id, _)| StoryRef::Part(*id)));
+    for story in stories {
         for path in s.doc.para_paths(story) {
             let offs: Vec<usize> = s
                 .doc
@@ -234,69 +212,58 @@ fn remove_anchors(s: &mut Session, ids: &[u32]) -> Result<(), CmdError> {
     Ok(())
 }
 
-fn delete_comment(s: &mut Session, v: &Value) -> CmdResult {
-    let ids: Vec<u32> = if p::bool(v, "all").unwrap_or(false) {
-        s.doc.comments.keys().copied().collect()
-    } else {
-        let id = comment_id(s, v)?.or_else(|| comment_at_caret(s)).ok_or_else(|| CmdError::Params("no comment here".into()))?;
-        // The comment and its replies.
-        let mut v = vec![id];
-        v.extend(s.doc.comments.iter().filter(|(_, c)| c.parent == Some(id)).map(|(k, _)| *k));
-        v
-    };
-    remove_anchors(s, &ids)?;
-    for id in &ids {
+/// Removes comments `ids` (their range markers and their text).
+fn remove_comments(s: &mut Session, ids: &[u32]) -> Result<(), CmdError> {
+    remove_anchors(s, ids)?;
+    for id in ids {
         if let Some(c) = s.doc.comments.remove(id) {
             s.doc.parts.remove(&c.part);
         }
     }
     s.clamp_selection();
-    Ok(json!({"deleted": ids}))
+    Ok(())
 }
 
-/// Comments in document order with their anchors.
+/// Thread roots in document order with where their range starts (threads without a range last).
 pub fn comment_list(s: &Session) -> Vec<(u32, Option<Pos>)> {
-    let mut found: Vec<(u32, Option<Pos>)> = Vec::new();
-    for path in s.doc.para_paths(StoryRef::Body) {
-        let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
-        for o in p.object_offsets() {
-            if let Some(InlineObject::CommentStart { id }) = p.object_at(o) {
-                found.push((*id, Some(Pos { story: StoryRef::Body, path: path.clone(), off: o })));
-            }
-        }
-    }
-    for id in s.doc.comments.keys() {
-        if !found.iter().any(|(x, _)| x == id) {
-            found.push((*id, None));
-        }
-    }
-    found
+    let ends = comment_ends(s);
+    let mut roots: Vec<(Option<Pos>, u32)> = s
+        .doc
+        .comments
+        .keys()
+        .filter(|id| thread_root(s, **id) == **id)
+        .map(|id| (ends.get(id).and_then(|e| e.0.clone().or(e.1.clone())), *id))
+        .collect();
+    roots.sort_by(|a, b| match (&a.0, &b.0) {
+        (Some(x), Some(y)) => x.cmp(y).then(a.1.cmp(&b.1)),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => a.1.cmp(&b.1),
+    });
+    roots.into_iter().map(|(pos, id)| (id, pos)).collect()
 }
 
-fn list_comments(s: &mut Session, _: &Value) -> CmdResult {
-    let list = comment_list(s);
-    Ok(Value::Array(
-        list.iter()
-            .filter_map(|(id, pos)| {
-                let c = s.doc.comments.get(id)?;
-                Some(json!({
-                    "id": id, "author": c.author, "date": c.date, "resolved": c.resolved, "parent": c.parent,
-                    "text": s.doc.plain_text(StoryRef::Part(c.part)),
-                    "anchor": pos.as_ref().map(pos_json),
-                }))
-            })
-            .collect(),
-    ))
-}
-
-fn nav_comment(s: &mut Session, dir: i32) -> CmdResult {
-    let list: Vec<Pos> = comment_list(s).into_iter().filter_map(|(_, p)| p).collect();
-    let caret = s.sel.focus.clone();
-    let t = if dir > 0 { list.iter().find(|p| **p > caret).or(list.first()) } else { list.iter().rev().find(|p| **p < caret).or(list.last()) };
-    if let Some(p) = t {
-        s.sel = Selection::caret(p.clone());
+/// Next and Previous: the thread after (or before) the one `id` names, else after the caret;
+/// its range selected, and the thread answered.
+fn nav_comment(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
+    let list: Vec<(u32, Pos)> = comment_list(s).into_iter().filter_map(|(id, p)| Some((id, p?))).collect();
+    let from = match v.get("id").filter(|id| !id.is_null()) {
+        Some(_) => {
+            let root = thread_root(s, comment_param(s, v, "id")?);
+            list.iter().find(|(id, _)| *id == root).map(|(_, p)| p.clone())
+        }
+        None => None,
+    };
+    let caret = from.unwrap_or_else(|| s.sel.focus.clone());
+    let t =
+        if dir > 0 { list.iter().find(|(_, p)| *p > caret).or(list.first()) } else { list.iter().rev().find(|(_, p)| *p < caret).or(list.last()) };
+    let Some((id, _)) = t.cloned() else { return sel_result(s) };
+    select_thread(s, id);
+    let mut r = sel_result(s)?;
+    if let Some(o) = r.as_object_mut() {
+        o.insert("id".into(), json!(thread_key(id)));
     }
-    sel_result(s)
+    Ok(r)
 }
 
 /// Accept or reject a revision range in one paragraph; `mark` includes its paragraph mark (and
@@ -931,37 +898,27 @@ fn comment_ends(s: &Session) -> std::collections::HashMap<u32, (Option<Pos>, Opt
     out
 }
 
-/// The text of a paragraph between two places, inline objects left out.
-fn quote(s: &Session, a: &Pos, b: &Pos) -> String {
-    if a.story != b.story || a.path != b.path || b.off <= a.off {
-        return String::new();
-    }
-    s.doc
-        .para_at(a)
-        .and_then(|p| p.text.get(a.off..b.off))
-        .map(|t| t.chars().filter(|c| *c != kition_doc_doc::para::OBJ).collect())
-        .unwrap_or_default()
-}
-
-/// `comment.threads`: each thread (in the order of its range in the document, then the ones
-/// without a range) with its comments, as `@kition/sdk/kdm`'s `CommentThread`; the anchor's `place`
-/// is where the range starts on its page.
-fn threads(s: &mut Session, _: &Value) -> CmdResult {
+/// `comment.list`: each thread (in the order of its range in the document, then the ones without
+/// a range) with its comments, as KitCommon's `comment.list` answers them. A thread's anchor is
+/// one structure (`{ ids, field, range, page, quote }`, as `comment.anchor` makes one for the
+/// selection); a thread whose range is gone from the content is `orphaned`. `resolved` and
+/// `author` (a principal id or a shown name) narrow the list.
+fn threads(s: &mut Session, v: &Value) -> CmdResult {
     let ends = comment_ends(s);
-    let layout = s.layout();
-    let mut roots: Vec<(Option<Pos>, u32)> = s
-        .doc
-        .comments
-        .keys()
-        .filter(|id| thread_root(s, **id) == **id)
-        .map(|id| (ends.get(id).and_then(|e| e.0.clone().or(e.1.clone())), *id))
-        .collect();
-    roots.sort_by(|a, b| match (&a.0, &b.0) {
-        (Some(x), Some(y)) => x.cmp(y).then(a.1.cmp(&b.1)),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.1.cmp(&b.1),
-    });
+    let only_resolved = p::bool(v, "resolved");
+    let only_author = p::str(v, "author").filter(|a| !a.is_empty()).map(str::to_owned);
+    // Each thread's anchor first (finding its page lays the document out).
+    let mut anchors: Vec<(u32, Option<Value>)> = Vec::new();
+    for (root, _) in comment_list(s) {
+        let (start, end) = ends.get(&root).cloned().unwrap_or_default();
+        let anchor = match (start, end) {
+            (Some(a), Some(b)) if a.story == b.story && a <= b => super::anchors::anchor_of(s, &a, &b),
+            (Some(a), _) | (None, Some(a)) => super::anchors::anchor_of(s, &a, &a),
+            (None, None) => None,
+        };
+        anchors.push((root, anchor));
+    }
+    let s = &*s;
     let comment_json = |id: u32| -> Option<Value> {
         let c = s.doc.comments.get(&id)?;
         let author = if c.author_id.is_empty() { c.author.clone() } else { c.author_id.clone() };
@@ -974,31 +931,28 @@ fn threads(s: &mut Session, _: &Value) -> CmdResult {
         Some(out)
     };
     let mut out = Vec::new();
-    for (start, root) in roots {
+    for (root, anchor) in anchors {
         let Some(c) = s.doc.comments.get(&root) else { continue };
+        if only_resolved.is_some_and(|resolved| resolved != c.resolved) {
+            continue;
+        }
         let mut members: Vec<u32> = vec![root];
         members.extend(s.doc.comments.keys().filter(|id| **id != root && thread_root(s, **id) == root));
-        let end = ends.get(&root).and_then(|e| e.1.clone());
-        let anchor = match &start {
-            Some(a) => {
-                let mut anchor = json!({ "object": format!("{}", pos_json(a)), "field": "text" });
-                let q = end.as_ref().map(|b| quote(s, a, b)).unwrap_or_default();
-                if !q.is_empty() {
-                    anchor["quote"] = json!(q);
-                }
-                if let Some(caret) = layout.caret_on(a, s.page_hint) {
-                    anchor["place"] = json!({ "page": caret.page, "x": caret.x, "y": caret.top, "height": caret.height });
-                }
-                anchor
-            }
-            None => json!({ "object": "document" }),
-        };
+        let comments: Vec<Value> = members.into_iter().filter_map(comment_json).collect();
+        if let Some(author) = &only_author
+            && !comments.iter().any(|c| c["author"] == author.as_str() || c["name"] == author.as_str())
+        {
+            continue;
+        }
         let mut thread = json!({
             "id": thread_key(root),
-            "anchor": anchor,
+            "anchor": anchor.clone().unwrap_or_else(|| json!({})),
             "resolved": c.resolved,
-            "comments": members.into_iter().filter_map(comment_json).collect::<Vec<_>>(),
+            "comments": comments,
         });
+        if anchor.is_none() {
+            thread["orphaned"] = json!(true);
+        }
         if let Some(tool) = thread_tool_id(c) {
             thread["toolId"] = json!(tool);
         }
@@ -1008,7 +962,8 @@ fn threads(s: &mut Session, _: &Value) -> CmdResult {
 }
 
 /// Who writes a comment: `name` (shown) and the principal id `author` (when it is not the name),
-/// from the params, else the session's author.
+/// from the params, which the editor fills from the host's identity (KitCommon CM-C5); an agent's
+/// call without them is the session's author (`file.setAuthor`).
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
     let name = p::str(v, "name").filter(|n| !n.is_empty()).map(str::to_owned).unwrap_or_else(|| s.author.clone());
     let author = p::str(v, "author").filter(|a| *a != name).unwrap_or("").to_owned();
@@ -1016,19 +971,30 @@ fn writer(s: &Session, v: &Value) -> (String, String, String) {
     (name, author, created)
 }
 
-/// `comment.add`: a thread on the selection (or the word at the caret).
-fn add_thread(s: &mut Session, v: &Value) -> CmdResult {
-    let text = p::req_str(v, "text")?.to_owned();
-    let (name, author, created) = writer(s, v);
-    let made = new_comment(s, &json!({ "text": text }))?;
-    let id = made.get("id").and_then(Value::as_u64).and_then(|x| u32::try_from(x).ok()).ok_or_else(|| CmdError::Failed("no comment made".into()))?;
-    if let Some(c) = s.doc.comments.get_mut(&id) {
-        c.initials = name.split_whitespace().filter_map(|w| w.chars().next()).collect();
-        c.author = name;
-        c.author_id = author;
-        c.date = created;
+/// The text a comment command writes: `body`, a string.
+fn body(v: &Value) -> Result<String, CmdError> {
+    Ok(p::req_str(v, "body")?.to_owned())
+}
+
+/// The place an `anchor` parameter names now (the one structure of `comment.anchor`), or why not.
+fn anchored_range(s: &Session, v: &Value) -> Result<Option<(Pos, Pos)>, CmdError> {
+    match v.get("anchor").filter(|a| !a.is_null()) {
+        None => Ok(None),
+        Some(anchor) if anchor.is_object() => {
+            super::anchors::range_of(s, anchor).map(Some).ok_or_else(|| CmdError::Params("`anchor`: no such place in the document".into()))
+        }
+        Some(_) => Err(CmdError::Params("`anchor` is an object: {ids, range?, quote?, page?}".into())),
     }
-    Ok(with_tool_ids(s, json!({ "thread": thread_key(id) }), id, None))
+}
+
+/// `comment.add`: a thread on `anchor`, else on the selection (or the word at the caret).
+fn add_thread(s: &mut Session, v: &Value) -> CmdResult {
+    let text = body(v)?;
+    let range = anchored_range(s, v)?.unwrap_or_else(|| selection_range(s));
+    let who = writer(s, v);
+    let id = insert_comment(s, &text, who, Some(range), None)?;
+    s.view.comments_pane = true;
+    Ok(with_tool_ids(s, json!({ "id": thread_key(id) }), id, None))
 }
 
 /// `answer` with the tool ids of thread `root` (`threadId`) and of comment `comment`
@@ -1047,49 +1013,64 @@ fn with_tool_ids(s: &mut Session, mut answer: Value, root: u32, comment: Option<
     answer
 }
 
+/// The thread a command names by `id`, else (where the command allows) the one the selection is in.
+fn named_thread(s: &Session, v: &Value, at_caret: bool) -> Result<u32, CmdError> {
+    let id = match v.get("id").filter(|id| !id.is_null()) {
+        Some(_) => comment_param(s, v, "id")?,
+        None if at_caret => comment_at_caret(s).ok_or_else(|| CmdError::Params("no comment here: give `id`".into()))?,
+        None => return Err(CmdError::Params("`id` required".into())),
+    };
+    if !s.doc.comments.contains_key(&id) {
+        return Err(CmdError::Params("`id`: no such comment".into()));
+    }
+    Ok(thread_root(s, id))
+}
+
 fn reply_thread(s: &mut Session, v: &Value) -> CmdResult {
-    let thread = comment_param(s, v, "thread")?;
-    if !s.doc.comments.contains_key(&thread) {
-        return Err(CmdError::Params("`thread`: no such comment".into()));
-    }
-    let root = thread_root(s, thread);
-    let text = p::req_str(v, "text")?.to_owned();
-    let (name, author, created) = writer(s, v);
-    let made = reply(s, &json!({ "id": root, "text": text }))?;
-    let id = made.get("id").and_then(Value::as_u64).and_then(|x| u32::try_from(x).ok()).ok_or_else(|| CmdError::Failed("no reply made".into()))?;
-    if let Some(c) = s.doc.comments.get_mut(&id) {
-        c.initials = name.split_whitespace().filter_map(|w| w.chars().next()).collect();
-        c.author = name;
-        c.author_id = author;
-        c.date = created;
-    }
-    Ok(with_tool_ids(s, json!({ "thread": thread_key(root), "comment": thread_key(id) }), root, Some(id)))
+    let root = named_thread(s, v, false)?;
+    let text = body(v)?;
+    let who = writer(s, v);
+    let id = insert_comment(s, &text, who, None, Some(root))?;
+    Ok(with_tool_ids(s, json!({ "id": thread_key(root), "comment": thread_key(id) }), root, Some(id)))
 }
 
+/// `comment.edit`: a comment's text (the thread's first comment without `comment`); each line
+/// becomes a paragraph.
+fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
+    let root = named_thread(s, v, false)?;
+    let id = if v.get("comment").is_some_and(|c| !c.is_null()) { comment_param(s, v, "comment")? } else { root };
+    if thread_root(s, id) != root {
+        return Err(CmdError::Params("`comment` is not in this thread".into()));
+    }
+    let text = body(v)?;
+    let part = s.doc.comments.get(&id).map(|c| c.part).ok_or_else(|| CmdError::Params("`comment`: no such comment".into()))?;
+    s.doc.set_story(StoryRef::Part(part), comment_blocks(&text))?;
+    Ok(json!({ "id": thread_key(root), "comment": thread_key(id) }))
+}
+
+/// `comment.resolve`: resolves (or with `resolved: false` reopens) a thread; the flag is the
+/// thread's first comment's, so a reply named resolves its thread.
 fn resolve_thread(s: &mut Session, v: &Value) -> CmdResult {
-    let root = thread_root(s, comment_param(s, v, "thread")?);
-    let c = s.doc.comments.get_mut(&root).ok_or_else(|| CmdError::Params("`thread`: no such comment".into()))?;
+    let root = named_thread(s, v, true)?;
+    let c = s.doc.comments.get_mut(&root).ok_or_else(|| CmdError::Params("`id`: no such comment".into()))?;
     c.resolved = p::bool(v, "resolved").unwrap_or(true);
-    Ok(json!({ "thread": thread_key(root), "resolved": c.resolved }))
+    Ok(json!({ "id": thread_key(root), "resolved": c.resolved }))
 }
 
-/// `comment.delete`: a reply, or the whole thread (its first comment, with its replies and range).
+/// `comment.delete`: a reply, or the whole thread (its first comment, with its replies and range),
+/// or with `all` every thread.
 fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
-    let root = thread_root(s, comment_param(s, v, "thread")?);
-    if !s.doc.comments.contains_key(&root) {
-        return Err(CmdError::Params("`thread`: no such comment".into()));
+    if p::bool(v, "all").unwrap_or(false) {
+        let ids: Vec<u32> = s.doc.comments.keys().copied().collect();
+        remove_comments(s, &ids)?;
+        return Ok(json!({ "deleted": ids.iter().map(|id| thread_key(*id)).collect::<Vec<_>>() }));
     }
-    let comment = if v.get("comment").is_some() { comment_param(s, v, "comment")? } else { root };
+    let root = named_thread(s, v, true)?;
+    let comment = if v.get("comment").is_some_and(|c| !c.is_null()) { comment_param(s, v, "comment")? } else { root };
     if comment == root {
         let mut ids: Vec<u32> = s.doc.comments.keys().copied().filter(|id| thread_root(s, *id) == root).collect();
         ids.sort_unstable();
-        remove_anchors(s, &ids)?;
-        for id in &ids {
-            if let Some(c) = s.doc.comments.remove(id) {
-                s.doc.parts.remove(&c.part);
-            }
-        }
-        s.clamp_selection();
+        remove_comments(s, &ids)?;
         return Ok(json!({ "deleted": ids.iter().map(|id| thread_key(*id)).collect::<Vec<_>>() }));
     }
     if thread_root(s, comment) != root {
@@ -1102,24 +1083,45 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
             c.parent = parent;
         }
     }
-    remove_anchors(s, &[comment])?;
-    if let Some(c) = s.doc.comments.remove(&comment) {
-        s.doc.parts.remove(&c.part);
-    }
-    s.clamp_selection();
+    remove_comments(s, &[comment])?;
     Ok(json!({ "deleted": [thread_key(comment)] }))
 }
 
-/// `comment.goto`: selects the thread's range.
-fn goto_thread(s: &mut Session, v: &Value) -> CmdResult {
-    let root = thread_root(s, comment_param(s, v, "thread")?);
+/// `comment.move`: the thread's range moved to `anchor`.
+fn move_thread(s: &mut Session, v: &Value) -> CmdResult {
+    let root = named_thread(s, v, false)?;
+    let Some((a, b)) = anchored_range(s, v)? else { return Err(CmdError::Params("`anchor` required".into())) };
+    if a.story != b.story || b < a {
+        return Err(CmdError::Params("`anchor`: the range must run forward in one story".into()));
+    }
+    // Where the range goes, counted in the story's text without this thread's markers.
+    let (from, to) = (super::anchors::index_of(s, &a), super::anchors::index_of(s, &b));
+    remove_anchors(s, &[root])?;
+    let (Some(a), Some(b)) = (super::anchors::pos_at(s, a.story, from), super::anchors::pos_at(s, a.story, to)) else {
+        return Err(CmdError::Params("`anchor`: no such place in the document".into()));
+    };
+    let props = Default::default();
+    s.doc.insert_object(&b, InlineObject::CommentEnd { id: root }, &props)?;
+    s.doc.insert_object(&a, InlineObject::CommentStart { id: root }, &props)?;
+    s.clamp_selection();
+    Ok(json!({ "id": thread_key(root) }))
+}
+
+/// Selects thread `root`'s range (its start, without an end).
+fn select_thread(s: &mut Session, root: u32) {
     let ends = comment_ends(s);
-    let Some((start, end)) = ends.get(&root).cloned() else { return sel_result(s) };
+    let Some((start, end)) = ends.get(&root).cloned() else { return };
     match (start, end) {
         (Some(a), Some(b)) if a.story == b.story && a <= b => s.sel = Selection { anchor: a, focus: b },
         (Some(a), _) | (None, Some(a)) => s.sel = Selection::caret(a),
         (None, None) => {}
     }
+}
+
+/// `comment.goto`: selects the thread's range.
+fn goto_thread(s: &mut Session, v: &Value) -> CmdResult {
+    let root = named_thread(s, v, false)?;
+    select_thread(s, root);
     sel_result(s)
 }
 
@@ -1154,12 +1156,12 @@ mod tests {
         let mut s = Session::new(Document::new());
         s.run("file.setText", &json!({"text": "words to talk about"})).unwrap();
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 5}})).unwrap();
-        s.run("comment.new", &json!({"text": "first"})).unwrap();
+        s.run("comment.add", &json!({"body": "first"})).unwrap();
         let first = *s.doc.comments.keys().next().unwrap();
         let past = u64::from(first) + (1u64 << 32);
-        assert!(s.run("comment.deleteCurrent", &json!({"id": past})).is_err());
-        assert!(s.run("comment.replyCurrent", &json!({"id": past, "text": "x"})).is_err());
-        assert!(s.run("comment.resolveCurrent", &json!({"id": past})).is_err());
+        assert!(s.run("comment.delete", &json!({"id": past})).is_err());
+        assert!(s.run("comment.reply", &json!({"id": past, "body": "x"})).is_err());
+        assert!(s.run("comment.resolve", &json!({"id": past})).is_err());
         assert_eq!(s.doc.comments.len(), 1);
         assert!(!s.doc.comments[&first].resolved);
     }
@@ -1172,20 +1174,20 @@ mod tests {
         let mut s = Session::new(Document::new());
         s.run("file.setText", &json!({"text": "words to talk about"})).unwrap();
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 5}})).unwrap();
-        s.run("comment.new", &json!({"text": "first"})).unwrap();
+        s.run("comment.add", &json!({"body": "first"})).unwrap();
         // The caret in "about", outside the comment on "words".
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 18}, "focus": {"block": 0, "off": 18}})).unwrap();
-        assert!(s.run("comment.deleteCurrent", &json!({})).is_err());
-        assert!(s.run("comment.resolveCurrent", &json!({})).is_err());
+        assert!(s.run("comment.delete", &json!({})).is_err());
+        assert!(s.run("comment.resolve", &json!({})).is_err());
         assert_eq!(s.doc.comments.len(), 1);
         assert!(!s.doc.comments.values().any(|c| c.resolved));
         // The commented word selected whole (the focus at its end), and the caret inside it.
         let focus = s.doc.para_at(&s.sel.focus).map(|p| p.text.find("words").map_or(0, |i| i + 5)).unwrap_or(0);
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": focus}})).unwrap();
-        s.run("comment.resolveCurrent", &json!({})).unwrap();
+        s.run("comment.resolve", &json!({})).unwrap();
         assert!(s.doc.comments.values().all(|c| c.resolved));
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 3}, "focus": {"block": 0, "off": 3}})).unwrap();
-        s.run("comment.deleteCurrent", &json!({})).unwrap();
+        s.run("comment.delete", &json!({})).unwrap();
         assert!(s.doc.comments.is_empty());
     }
 
@@ -1196,11 +1198,11 @@ mod tests {
         let mut s = Session::new(Document::new());
         s.run("file.setText", &json!({"text": "words to talk about"})).unwrap();
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 5}})).unwrap();
-        s.run("comment.new", &json!({"text": "first"})).unwrap();
+        s.run("comment.add", &json!({"body": "first"})).unwrap();
         let first = *s.doc.comments.keys().next().unwrap();
-        s.run("comment.replyCurrent", &json!({"id": first, "text": "reply"})).unwrap();
+        s.run("comment.reply", &json!({"id": first, "body": "reply"})).unwrap();
         let reply = *s.doc.comments.iter().find(|(_, c)| c.parent == Some(first)).unwrap().0;
-        s.run("comment.resolveCurrent", &json!({"id": reply})).unwrap();
+        s.run("comment.resolve", &json!({"id": reply})).unwrap();
         assert!(s.doc.comments[&first].resolved);
         assert!(!s.doc.comments[&reply].resolved);
     }

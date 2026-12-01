@@ -19,11 +19,14 @@ const ID_ALLOW: &[(&str, &str)] = &[
     // the handler resolves either (`review.rs` `comment_param`), and `under` holds the
     // comment and its thread by their tool ids (`family.rs` `comment_premises`). Not marked as an
     // object: the session number, which every existing caller passes, is no tool id.
-    ("comment.replyCurrent", "id"),
     ("comment.edit", "id"),
-    ("comment.deleteCurrent", "id"),
-    ("comment.resolveCurrent", "id"),
     ("comment.reply", "id"),
+    ("comment.resolve", "id"),
+    ("comment.delete", "id"),
+    ("comment.goto", "id"),
+    ("comment.move", "id"),
+    ("comment.next", "id"),
+    ("comment.previous", "id"),
     // A list's numbering id (`w:numId`) in this session: lists are entries of the root's `lists`
     // map keyed by UUID, with no tool id (reported gap: redefining a list in place holds nothing).
     ("list.define", "num"),
@@ -53,6 +56,7 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("table.newStyle", "name", "the new table style's name"),
     ("table.setStyle", "name", "the table style's new name"),
     ("comment.add", "name", "the author's display name, written into the new comment"),
+    ("file.render", "target", "a page, counted from 1: no object"),
     ("comment.reply", "name", "the author's display name, written into the reply"),
     ("file.setAuthor", "name", "the author of new tracked changes: a session setting"),
     ("format.fontName", "name", "a font family name, no object"),
@@ -68,25 +72,13 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("field.insertDocProperty", "name", "a document property by its name (Title, Author): a member of the root's `core` register"),
     ("macro.record", "name", "a macro of this session, never in the document"),
     ("edit.goto", "bookmark", "moves the caret only (no edit): navigation an agent's later step reads through the selection"),
-    ("comment.goto", "bookmark", "moves the caret only (no edit)"),
-    ("comment.goto", "thread", "moves the caret only (no edit)"),
-    (
-        "comment.reply",
-        "thread",
-        "a comment's session number (`c<n>`) or its tool id (`comment:<id>`, `thread:<id>`): `under` holds it by its tool id",
-    ),
-    (
-        "comment.resolve",
-        "thread",
-        "a comment's session number (`c<n>`) or its tool id (`comment:<id>`, `thread:<id>`): `under` holds it by its tool id",
-    ),
     (
         "comment.delete",
-        "thread",
+        "comment",
         "a comment's session number (`c<n>`) or its tool id (`comment:<id>`, `thread:<id>`): `under` holds it by its tool id",
     ),
     (
-        "comment.delete",
+        "comment.edit",
         "comment",
         "a comment's session number (`c<n>`) or its tool id (`comment:<id>`, `thread:<id>`): `under` holds it by its tool id",
     ),

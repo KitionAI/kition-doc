@@ -43,25 +43,24 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("view.navigationPane", "Navigation Pane", "View › Show", |s, v| toggle(s, v, |x| &mut x.nav_pane)).pure(),
         CommandSpec::new("view.zoom", "Zoom", "View › Zoom", zoom)
-            .params(r#"{"value": percent (10-500) | "pageWidth" | "onePage" | "multiplePages"}"#)
+            .params(r#"{"percent"?: number (10-500), "fit"?: "pageWidth" | "onePage" | "multiplePages"}"#)
             .pure(),
-        CommandSpec::new("view.zoom100", "100%", "View › Zoom", |s, _| zoom(s, &json!({"value": 100}))).pure(),
+        CommandSpec::new("view.zoomToActual", "100%", "View › Zoom", |s, _| zoom(s, &json!({"percent": 100}))).pure(),
         CommandSpec::new("view.zoomIn", "Zoom In", "View › Zoom", |s, _| {
             let z = ((s.view.zoom * 10.0).round() / 10.0 + 0.1).min(5.0);
-            zoom(s, &json!({"value": z * 100.0}))
+            zoom(s, &json!({"percent": z * 100.0}))
         })
         .pure(),
         CommandSpec::new("view.zoomOut", "Zoom Out", "View › Zoom", |s, _| {
             let z = ((s.view.zoom * 10.0).round() / 10.0 - 0.1).max(0.1);
-            zoom(s, &json!({"value": z * 100.0}))
+            zoom(s, &json!({"percent": z * 100.0}))
         })
         .pure(),
-        CommandSpec::new("view.onePage", "One Page", "View › Zoom", |s, _| zoom(s, &json!({"value": "onePage"}))).pure(),
-        CommandSpec::new("view.multiplePages", "Multiple Pages", "View › Zoom", |s, _| zoom(s, &json!({"value": "multiplePages"}))).pure(),
-        CommandSpec::new("view.pageWidth", "Page Width", "View › Zoom", |s, _| zoom(s, &json!({"value": "pageWidth"}))).pure(),
+        CommandSpec::new("view.zoomToFit", "One Page", "View › Zoom", |s, _| zoom(s, &json!({"fit": "onePage"}))).pure(),
+        CommandSpec::new("view.multiplePages", "Multiple Pages", "View › Zoom", |s, _| zoom(s, &json!({"fit": "multiplePages"}))).pure(),
+        CommandSpec::new("view.pageWidth", "Page Width", "View › Zoom", |s, _| zoom(s, &json!({"fit": "pageWidth"}))).pure(),
         CommandSpec::new("view.darkMode", "Switch Modes", "View › Dark Mode", |s, v| toggle(s, v, |x| &mut x.dark_mode)).pure(),
         CommandSpec::new("view.stylesPane", "Styles Pane", "Home › Styles", |s, v| toggle(s, v, |x| &mut x.styles_pane)).pure(),
-        CommandSpec::new("view.commentsPane", "Comments Pane", "Review › Comments", |s, v| toggle(s, v, |x| &mut x.comments_pane)).pure(),
         CommandSpec::new("view.newWindow", "New Window", "View › Window", |s, _| {
             s.ui_requests.push(json!({"open": "newWindow"}));
             sel_result(s)
@@ -84,24 +83,25 @@ fn mode(s: &mut Session, m: ViewMode, read: bool) -> CmdResult {
     Ok(json!({"mode": m, "readMode": read}))
 }
 
+/// `view.zoom`: a percentage, or a fit (`pageWidth`, `onePage`, `multiplePages`); neither asks the
+/// editor for its zoom choices.
 fn zoom(s: &mut Session, v: &Value) -> CmdResult {
-    match v.get("value") {
-        Some(Value::String(f)) if ["pageWidth", "onePage", "multiplePages", "textWidth"].contains(&f.as_str()) => {
-            s.view.fit = f.clone();
-            s.view.multi_page = f == "multiplePages";
+    if let Some(f) = p::str(v, "fit") {
+        if !["pageWidth", "onePage", "multiplePages", "textWidth"].contains(&f) {
+            return Err(CmdError::Params("`fit` is pageWidth, onePage or multiplePages".into()));
         }
-        Some(x) => {
-            let pct = x.as_f64().ok_or_else(|| CmdError::Params("zoom percent or fit mode".into()))? as f32;
-            if !(10.0..=500.0).contains(&pct) {
-                return Err(CmdError::Params("zoom must be 10–500%".into()));
-            }
-            s.view.zoom = pct / 100.0;
-            s.view.fit.clear();
-            s.view.multi_page = false;
+        s.view.fit = f.to_owned();
+        s.view.multi_page = f == "multiplePages";
+    } else if let Some(x) = v.get("percent").filter(|x| !x.is_null()) {
+        let pct = x.as_f64().ok_or_else(|| CmdError::Params("`percent` is a number".into()))? as f32;
+        if !(10.0..=500.0).contains(&pct) {
+            return Err(CmdError::Params("zoom must be 10–500%".into()));
         }
-        None => {
-            s.ui_requests.push(json!({"open": "zoom"}));
-        }
+        s.view.zoom = pct / 100.0;
+        s.view.fit.clear();
+        s.view.multi_page = false;
+    } else {
+        s.ui_requests.push(json!({"open": "zoom"}));
     }
     Ok(json!({"zoom": s.view.zoom, "fit": s.view.fit}))
 }

@@ -784,7 +784,7 @@ fn accessibility(s: &mut Session, _: &Value) -> CmdResult {
         }
     }
     if s.doc.core.title.is_empty() {
-        issues.push(json!({"kind": "tip", "issue": "Document has no title", "fix": "file.properties {title}"}));
+        issues.push(json!({"kind": "tip", "issue": "Document has no title", "fix": "file.properties {set: {title}}"}));
     }
     Ok(json!({"issues": issues, "ok": issues.is_empty()}))
 }
@@ -807,7 +807,7 @@ fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
     for r in &remove {
         match r.as_str() {
             "comments" => {
-                s.run("comment.deleteCurrent", &json!({"all": true}))?;
+                s.run("comment.delete", &json!({"all": true}))?;
             }
             "revisions" => {
                 s.run("change.acceptAll", &json!({}))?;

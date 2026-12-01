@@ -128,7 +128,7 @@ fn sets_selection(command: &str, on: bool) -> bool {
     on || !positions(command).is_empty()
         || !crate::acts::places(command).is_empty()
         || ["select.", "caret.", "nav."].iter().any(|prefix| command.starts_with(prefix))
-        || matches!(command, "edit.selectAll" | "edit.goto" | "edit.find" | "edit.findNext" | "edit.findPrevious" | "comment.goto")
+        || matches!(command, "edit.selectAll" | "edit.goto" | "edit.find" | "comment.goto" | "comment.next" | "comment.previous")
 }
 
 /// These handlers format or resolve paragraph properties through `paths_between`;
@@ -540,9 +540,8 @@ impl DocDocument {
         if crate::family::new_unlinked_list(command, params) && params.get("apply").and_then(Value::as_bool) == Some(false) {
             return false;
         }
-        if (command == "comment.delete" && params.get("thread").is_some_and(|v| !v.is_null()))
-            || (matches!(command, "comment.deleteCurrent" | "comment.resolveCurrent") && params.get("id").is_some_and(|v| !v.is_null()))
-            || (command == "comment.deleteCurrent" && params.get("all").and_then(Value::as_bool) == Some(true))
+        if (matches!(command, "comment.delete" | "comment.resolve") && params.get("id").is_some_and(|v| !v.is_null()))
+            || (command == "comment.delete" && params.get("all").and_then(Value::as_bool) == Some(true))
         {
             // The comment id or all-comments branch chooses the target without
             // the body caret. Keep selection reads on the caret fallback.

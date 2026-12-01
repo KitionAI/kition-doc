@@ -14,10 +14,10 @@ File|Backstage|Save|file.save
 File|Backstage|Save As|file.saveAs
 File|Backstage|Print|file.print
 File|Backstage|Close|file.close
-File|Backstage|Info|file.info
+File|Backstage|Info|file.properties
 File|Backstage|Properties|file.properties
-File|Backstage|Export PDF|file.exportPdf
-File|Backstage|Export Image|file.exportPng
+File|Backstage|Export PDF|file.export
+File|Backstage|Export Image|file.export
 File|Backstage|Options|file.options
 File|Backstage|Share|file.share
 File|Backstage|Protect Document|file.protect
@@ -123,11 +123,11 @@ Home|Styles|Manage Styles|style.manage
 Home|Styles|Apply Styles|style.apply
 Home|Styles|Character Style|format.charStyle
 Home|Editing|Find|edit.find
-Home|Editing|Find Next|edit.findNext
-Home|Editing|Find Previous|edit.findPrevious
+Home|Editing|Find Next|edit.find
+Home|Editing|Find Previous|edit.find
 Home|Editing|Advanced Find|edit.advancedFind
 Home|Editing|Replace|edit.replace
-Home|Editing|Replace All|edit.replaceAll
+Home|Editing|Replace All|edit.replace
 Home|Editing|Go To|edit.goto
 Home|Editing|Select All|edit.selectAll
 Home|Editing|Select Objects|select.objects
@@ -157,7 +157,7 @@ Insert|Links|Link|link.insert
 Insert|Links|Remove Link|link.remove
 Insert|Links|Bookmark|bookmark.insert
 Insert|Links|Cross-reference|crossReference.insert
-Insert|Comments|Comment|comment.new
+Insert|Comments|Comment|comment.add
 Insert|Header & Footer|Header|header.insert
 Insert|Header & Footer|Footer|footer.insert
 Insert|Header & Footer|Page Number|pageNumber.insert
@@ -275,13 +275,13 @@ Review|Speech|Read Aloud|readAloud.open
 Review|Accessibility|Check Accessibility|file.accessibility
 Review|Language|Translate|review.translate
 Review|Language|Language|spelling.language
-Review|Comments|New Comment|comment.new
-Review|Comments|Delete|comment.deleteCurrent
+Review|Comments|New Comment|comment.add
+Review|Comments|Delete|comment.delete
 Review|Comments|Previous|comment.previous
 Review|Comments|Next|comment.next
-Review|Comments|Show Comments|comment.pane
-Review|Comments|Resolve|comment.resolveCurrent
-Review|Comments|Reply|comment.replyCurrent
+Review|Comments|Show Comments|view.comments
+Review|Comments|Resolve|comment.resolve
+Review|Comments|Reply|comment.reply
 Review|Tracking|Track Changes|change.track
 Review|Tracking|Display for Review|change.markup
 Review|Tracking|Show Markup|change.showMarkup
@@ -311,8 +311,8 @@ View|Show|Ruler|view.ruler
 View|Show|Gridlines|view.gridlines
 View|Show|Navigation Pane|view.navigationPane
 View|Zoom|Zoom|view.zoom
-View|Zoom|100%|view.zoom100
-View|Zoom|One Page|view.onePage
+View|Zoom|100%|view.zoomToActual
+View|Zoom|One Page|view.zoomToFit
 View|Zoom|Multiple Pages|view.multiplePages
 View|Zoom|Page Width|view.pageWidth
 View|Zoom|Zoom In|view.zoomIn

@@ -628,7 +628,7 @@ mod tests {
         doc.execute("text.newParagraph", json!({})).unwrap();
         doc.execute("caret.docStart", json!({})).unwrap();
         doc.execute("text.insert", json!({ "text": "Meanwhile" })).unwrap();
-        doc.execute("file.properties", json!({ "title": "Meanwhile title" })).unwrap();
+        doc.execute("file.properties", json!({ "set": { "title": "Meanwhile title" } })).unwrap();
         let version = doc.version().unwrap();
         let (state, before) = (doc.replicated_state().unwrap(), view(&doc));
         let preview = doc.compare_changes(&changes).unwrap();

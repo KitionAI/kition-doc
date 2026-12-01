@@ -176,7 +176,7 @@ async fn design_commands_hold_their_design_inputs() {
                 } else if metadata {
                     vec![("paragraph.insert", json!({ "before": 0, "text": "Peer paragraph" }))]
                 } else {
-                    vec![("file.properties", json!({ "title": "Peer title", "custom": { "Peer": "kept" } }))]
+                    vec![("file.properties", json!({ "set": { "title": "Peer title" }, "custom": { "Peer": "kept" } }))]
                 };
                 if outside {
                     f.colleague(&steps);
@@ -596,7 +596,7 @@ async fn a_plain_clipboard_paste_rests_on_the_properties_its_lines_copy() {
 async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
     let (bytes, _) = with_comment();
     let mut reread = DocDocument::open(FILE, &bytes).unwrap();
-    let thread = reread.execute("comment.threads", json!({})).unwrap();
+    let thread = reread.execute("comment.list", json!({})).unwrap();
     let comment: u32 = thread[0]["comments"][0]["id"].as_str().unwrap().trim_start_matches('c').parse().unwrap();
     let part = (0..32u64)
         .find(|part| {
@@ -617,13 +617,13 @@ async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
                 same_server(&f, &steps).await;
             }
             let before = std::fs::read(f.root.join(FILE)).unwrap();
-            let result = f.run(Some(basis), json!([{ "command": "comment.edit", "params": { "id": comment, "text": "Replaced" } }])).await;
+            let result = f.run(Some(basis), json!([{ "command": "comment.edit", "params": { "id": comment, "body": "Replaced" } }])).await;
             if relevant {
                 conflict(&result.unwrap_err(), "changed");
                 assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
             } else {
                 result.unwrap();
-                assert!(f.disk().execute("comment.threads", json!({})).unwrap().to_string().contains("Replaced"));
+                assert!(f.disk().execute("comment.list", json!({})).unwrap().to_string().contains("Replaced"));
             }
             f.close().await;
         }
@@ -744,7 +744,7 @@ async fn formatting_and_replacing_drawing_text_rest_on_the_frame_they_validate()
                 let basis = f.basis().await;
                 let steps = match change {
                     "validity" => vec![("page.pageSetup", json!({ "section": { "marginLeft": 90 } }))],
-                    "title" => vec![("file.properties", json!({ "title": "Unrelated" }))],
+                    "title" => vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))],
                     _ => vec![
                         ("select.range", json!({ "anchor": { "block": 2, "off": 0 }, "focus": { "block": 3, "off": 0 } })),
                         ("edit.cut", json!({})),
@@ -782,7 +782,7 @@ async fn converting_all_equations_rests_on_each_equations_value() {
                     ("equation.set", json!({ "linear": "y^3" })),
                 ]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -841,7 +841,7 @@ async fn comparing_rests_on_the_table_contents_it_discards() {
                         ("text.insert", json!({ "text": "New " })),
                     ]
                 } else {
-                    vec![("file.properties", json!({ "title": "Unrelated" }))]
+                    vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
                 };
                 if outside {
                     f.colleague(&steps);
@@ -916,7 +916,7 @@ async fn rejection_navigation_rests_on_table_format_changes() {
                     ("table.properties", json!({ "align": "right" })),
                 ]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -944,7 +944,7 @@ async fn moving_a_drawing_rests_on_the_layout_at_its_destination() {
             let steps = if relevant {
                 vec![("caret.set", json!({ "pos": { "block": 5, "off": 0 } })), ("paragraph.set", json!({ "props": { "spaceBefore": 80 } }))]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -972,7 +972,7 @@ async fn text_to_table_rests_on_the_existing_table_it_discards() {
             let steps = if relevant {
                 vec![("caret.set", json!({ "pos": { "story": "body", "path": [4, 0, 0, 0], "off": 0 } })), ("text.insert", json!({ "text": "New " }))]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -1011,7 +1011,7 @@ async fn text_to_table_rests_on_the_existing_table_properties_it_discards() {
                     ("table.properties", json!({ "align": "center" })),
                 ]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -1043,17 +1043,17 @@ async fn inspector_removals_rest_on_unanchored_comments_they_count() {
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
     doc.execute("paragraph.text", json!({ "index": 2, "text": "" })).unwrap();
     let bytes = doc.save(None).unwrap();
-    let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.threads", json!({})).unwrap();
+    let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.list", json!({})).unwrap();
     assert_eq!(threads.as_array().unwrap().len(), 1, "{threads}");
-    for command in ["file.removeHiddenContent", "comment.deleteCurrent"] {
+    for command in ["file.removeHiddenContent", "comment.delete"] {
         for outside in [false, true] {
             for relevant in [true, false] {
                 let f = Fixture::with(Guard::Premise, &bytes);
                 let basis = f.basis().await;
                 let steps = if relevant {
-                    vec![("comment.replyCurrent", json!({ "id": 0, "text": "Unanchored reply" }))]
+                    vec![("comment.reply", json!({ "id": 0, "body": "Unanchored reply" }))]
                 } else {
-                    vec![("file.properties", json!({ "title": "Unrelated" }))]
+                    vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
                 };
                 if outside {
                     f.colleague(&steps);
@@ -1081,9 +1081,9 @@ async fn inspector_removals_rest_on_the_comment_count_they_report() {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
             let steps = if relevant {
-                vec![("comment.replyCurrent", json!({ "id": 0, "text": "Another reply" }))]
+                vec![("comment.reply", json!({ "id": 0, "body": "Another reply" }))]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -1105,9 +1105,9 @@ async fn inspector_removals_rest_on_the_comment_count_they_report() {
 async fn deleting_a_reply_rests_on_its_discarded_initials() {
     let (bytes, _) = with_comment();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.replyCurrent", json!({ "id": 0, "text": "Reply" })).unwrap();
+    doc.execute("comment.reply", json!({ "id": 0, "body": "Reply" })).unwrap();
     let bytes = doc.save(None).unwrap();
-    let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.threads", json!({})).unwrap();
+    let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.list", json!({})).unwrap();
     let reply = threads[0]["comments"][1]["toolId"].clone();
     assert!(reply.as_str().is_some_and(|id| id.starts_with("comment:")), "{threads}");
     for outside in [false, true] {
@@ -1126,11 +1126,11 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
                     assert!(matches!(answer, Some(Ok(_))), "{answer:?}");
                 }
             } else if outside {
-                f.colleague(&[("file.properties", json!({ "title": "Unrelated" }))]);
+                f.colleague(&[("file.properties", json!({ "set": { "title": "Unrelated" } }))]);
             } else {
-                same_server(&f, &[("file.properties", json!({ "title": "Unrelated" }))]).await;
+                same_server(&f, &[("file.properties", json!({ "set": { "title": "Unrelated" } }))]).await;
             }
-            let result = f.run(Some(basis), json!([{ "command": "comment.deleteCurrent", "params": { "id": 1 } }])).await;
+            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": 0, "comment": 1 } }])).await;
             if relevant {
                 conflict(&result.unwrap_err(), "changed");
             } else {
@@ -1145,7 +1145,7 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
 async fn deleting_comments_rests_on_the_formatting_they_discard() {
     let (bytes, _) = with_comment();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.replyCurrent", json!({ "id": 0, "text": "Reply" })).unwrap();
+    doc.execute("comment.reply", json!({ "id": 0, "body": "Reply" })).unwrap();
     let bytes = doc.save(None).unwrap();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
     let part = (0..32u64)
@@ -1153,7 +1153,7 @@ async fn deleting_comments_rests_on_the_formatting_they_discard() {
             doc.execute("file.paragraph", json!({ "story": { "part": part }, "path": [0] })).is_ok_and(|v| v["paragraph"]["text"] == "Reply")
         })
         .unwrap();
-    for command in ["comment.deleteCurrent", "file.removeHiddenContent"] {
+    for command in ["comment.delete", "file.removeHiddenContent"] {
         for outside in [false, true] {
             for relevant in [true, false] {
                 let f = Fixture::with(Guard::Premise, &bytes);
@@ -1165,14 +1165,14 @@ async fn deleting_comments_rests_on_the_formatting_they_discard() {
                         ("format.bold", json!({ "value": true })),
                     ]
                 } else {
-                    vec![("file.properties", json!({ "title": "Unrelated" }))]
+                    vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
                 };
                 if outside {
                     f.colleague(&steps);
                 } else {
                     same_server(&f, &steps).await;
                 }
-                let params = if command == "file.removeHiddenContent" { json!({ "remove": ["comments"] }) } else { json!({ "id": 1 }) };
+                let params = if command == "file.removeHiddenContent" { json!({ "remove": ["comments"] }) } else { json!({ "id": 0, "comment": 1 }) };
                 let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
                 if relevant {
                     conflict(&result.unwrap_err(), "changed");
@@ -1382,7 +1382,7 @@ async fn whole_story_commands_rest_on_the_paragraphs_they_scan() {
                 let basis = f.basis().await;
                 let edit = match (command, relevant) {
                     ("bookmark.insert", false) => ("text.insert", json!({ "text": "Unrelated " })),
-                    (_, false) => ("file.properties", json!({ "title": "Another title" })),
+                    (_, false) => ("file.properties", json!({ "set": { "title": "Another title" } })),
                     ("style.delete", true) => ("paragraph.style", json!({ "style": "Mine" })),
                     ("file.removeHiddenContent", true) => ("format.hidden", json!({ "value": true })),
                     _ => ("bookmark.insert", json!({ "name": "Shared" })),
@@ -1433,7 +1433,7 @@ async fn rejection_rests_on_paragraph_changes_beyond_its_text_range() {
                 if fallback && relevant {
                     steps.push(("text.insert", json!({ "text": "Shift " })));
                 } else if fallback {
-                    steps.push(("file.properties", json!({ "title": "Unrelated" })));
+                    steps.push(("file.properties", json!({ "set": { "title": "Unrelated" } })));
                 } else {
                     steps.push(("format.alignCenter", json!({})));
                 }
@@ -1572,7 +1572,7 @@ async fn comparing_rests_on_body_paragraphs_and_not_document_properties() {
                         ("format.alignCenter", json!({})),
                     ]
                 } else {
-                    vec![("file.properties", json!({ "title": "Colleague title" }))]
+                    vec![("file.properties", json!({ "set": { "title": "Colleague title" } }))]
                 };
                 if outside {
                     f.colleague(&steps);
@@ -1697,7 +1697,7 @@ async fn inserting_a_drawing_rests_on_the_id_scan() {
                     ("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "w": 20, "h": 20 } })),
                 ]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -1782,7 +1782,7 @@ async fn a_drawing_insert_rests_on_its_destination_text() {
             let steps = if relevant {
                 vec![("select.range", json!({ "anchor": at, "focus": end })), ("format.underline", json!({}))]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -1831,7 +1831,7 @@ async fn an_eraser_rests_on_the_ink_geometry_even_when_a_hit_disappears() {
             let steps = if relevant {
                 vec![("select.addObject", json!({ "index": 0 })), ("shape.outline", json!({ "width": 1 }))]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -1999,7 +1999,7 @@ async fn list_neighbours_rest_on_the_lists_containing_them() {
             let steps = if relevant {
                 vec![("caret.set", json!({ "pos": { "story": "body", "path": [0, 0, 0, 0], "off": 0 } })), ("table.sort", json!({ "header": false }))]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -2025,7 +2025,7 @@ async fn list_neighbours_rest_on_the_lists_containing_them() {
 async fn deleting_a_comment_rests_on_its_body_anchors() {
     let mut doc = document();
     doc.execute("caret.set", json!({ "pos": { "block": 1, "off": 3 } })).unwrap();
-    let added = doc.execute("comment.add", json!({ "text": "Check" })).unwrap();
+    let added = doc.execute("comment.add", json!({ "body": "Check" })).unwrap();
     let tool = added["threadId"].clone();
     assert!(tool.is_string(), "{added}");
     let bytes = doc.save(None).unwrap();
@@ -2040,7 +2040,7 @@ async fn deleting_a_comment_rests_on_its_body_anchors() {
             } else {
                 same_server(&f, &steps).await;
             }
-            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "thread": tool } }])).await;
+            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": tool } }])).await;
             if relevant {
                 match result {
                     Ok(_) => failures.push(format!("comment deleted after its anchors moved; outside={outside}")),
@@ -2083,7 +2083,7 @@ async fn restarting_a_list_rests_on_the_rows_its_forward_scan_visits() {
                     ("table.sort", json!({ "header": false })),
                 ]
             } else {
-                vec![("file.properties", json!({ "title": "Unrelated" }))]
+                vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
             if outside {
                 f.colleague(&steps);
@@ -2206,11 +2206,11 @@ async fn a_reply_rests_on_the_comments_not_on_the_tracked_changes() {
     doc.execute("text.insert", json!({ "text": "Z" })).unwrap();
     doc.execute("change.track", json!({ "value": false })).unwrap();
     doc.execute("select.range", json!({ "anchor": { "block": 3, "off": 0 }, "focus": { "block": 3, "off": 5 } })).unwrap();
-    let thread = doc.execute("comment.add", json!({ "text": "Look" })).unwrap()["thread"].clone();
+    let thread = doc.execute("comment.add", json!({ "body": "Look" })).unwrap()["id"].clone();
     let f = Fixture::with(Guard::Premise, &doc.save(None).unwrap());
     let basis = f.basis().await;
     same_server(&f, &[("change.acceptAll", json!({}))]).await;
-    f.run(Some(basis), json!([{ "command": "comment.reply", "params": { "thread": thread, "text": "Reply" } }])).await.unwrap();
+    f.run(Some(basis), json!([{ "command": "comment.reply", "params": { "id": thread, "body": "Reply" } }])).await.unwrap();
     f.close().await;
 }
 
@@ -2375,7 +2375,7 @@ async fn a_title_field_rests_on_the_title_only() {
     for outside in [false, true] {
         let f = Fixture::new(Guard::Premise);
         let basis = f.basis().await;
-        let title = ("file.properties", json!({ "title": "Another title" }));
+        let title = ("file.properties", json!({ "set": { "title": "Another title" } }));
         if outside {
             f.colleague(&[title]);
         } else {
@@ -2609,13 +2609,13 @@ async fn an_equation_command_rests_on_the_equation() {
 }
 
 /// The document of [`TEXTS`] with a comment on `Gamma` (block 2), and its thread's tool id as the
-/// file reads (`comment.threads`).
+/// file reads (`comment.list`).
 fn with_comment() -> (Vec<u8>, Value) {
     let mut doc = document();
     doc.execute("select.range", json!({ "anchor": { "block": 2, "off": 0 }, "focus": { "block": 2, "off": 5 } })).unwrap();
-    doc.execute("comment.add", json!({ "text": "Look", "name": "Ann" })).unwrap();
+    doc.execute("comment.add", json!({ "body": "Look", "name": "Ann" })).unwrap();
     let bytes = doc.save(None).unwrap();
-    let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.threads", json!({})).unwrap();
+    let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.list", json!({})).unwrap();
     let id = threads[0]["toolId"].clone();
     assert!(id.as_str().is_some_and(|id| id.starts_with("thread:")), "a thread has its tool id: {threads}");
     (bytes, id)
@@ -2630,14 +2630,14 @@ fn with_comment() -> (Vec<u8>, Value) {
 #[tokio::test]
 async fn a_thread_command_rests_on_the_thread_by_its_tool_id() {
     let (bytes, thread) = with_comment();
-    let write = json!([{ "command": "comment.delete", "params": { "thread": thread } }]);
+    let write = json!([{ "command": "comment.delete", "params": { "id": thread } }]);
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
         if outside {
-            f.colleague(&[("comment.reply", json!({ "thread": "c0", "text": "Not yet", "name": "Bo" }))]);
+            f.colleague(&[("comment.reply", json!({ "id": "c0", "body": "Not yet", "name": "Bo" }))]);
         } else {
-            same_server(&f, &[("comment.reply", json!({ "thread": thread, "text": "Not yet", "name": "Bo" }))]).await;
+            same_server(&f, &[("comment.reply", json!({ "id": thread, "body": "Not yet", "name": "Bo" }))]).await;
         }
         let before = std::fs::read(f.root.join(FILE)).unwrap();
         let error = f.run(Some(basis), write.clone()).await.unwrap_err();
@@ -2649,7 +2649,7 @@ async fn a_thread_command_rests_on_the_thread_by_its_tool_id() {
         let basis = f.basis().await;
         let elsewhere = [
             ("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 7 } })),
-            ("comment.add", json!({ "text": "Other", "name": "Cy" })),
+            ("comment.add", json!({ "body": "Other", "name": "Cy" })),
         ];
         if outside {
             f.colleague(&elsewhere);
@@ -2657,7 +2657,7 @@ async fn a_thread_command_rests_on_the_thread_by_its_tool_id() {
             same_server(&f, &elsewhere).await;
         }
         f.run(Some(basis), write.clone()).await.unwrap();
-        let threads = f.disk().execute("comment.threads", json!({})).unwrap();
+        let threads = f.disk().execute("comment.list", json!({})).unwrap();
         assert_eq!(threads.as_array().map(Vec::len), Some(1), "outside {outside}: {threads}");
         assert_ne!(threads[0]["toolId"], thread, "outside {outside}: {threads}");
         f.close().await;
@@ -2694,7 +2694,7 @@ async fn replace_all_in_a_header_rests_on_the_header() {
     // An agent names a part's position by its number with `caret.set` (its `story` takes one).
     let write = json!([
         { "command": "caret.set", "params": { "pos": at } },
-        { "command": "edit.replaceAll", "params": { "text": "note", "with": "N" } }
+        { "command": "edit.replace", "params": { "text": "note", "replacement": "N", "all": true } }
     ]);
     let end = json!({ "story": { "part": part }, "path": [0], "off": 12 });
     for outside in [false, true] {
@@ -3235,9 +3235,9 @@ async fn document_operations_do_not_hold_unrelated_metadata() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, marker) in [
-            ("file.properties", json!({ "title": "Agent title" }), "Agent title"),
-            ("edit.replace", json!({ "text": "Beta", "with": "Agent" }), "Agent three four"),
-            ("edit.replaceAll", json!({ "text": "three", "with": "Agent" }), "Beta Agent four"),
+            ("file.properties", json!({ "set": { "title": "Agent title" } }), "Agent title"),
+            ("edit.replace", json!({ "text": "Beta", "replacement": "Agent" }), "Agent three four"),
+            ("edit.replace", json!({ "text": "three", "replacement": "Agent", "all": true }), "Beta Agent four"),
             ("caption.insert", json!({ "text": "Agent caption" }), "Agent caption"),
             ("toc.insert", json!({ "title": "Agent contents" }), "Agent contents"),
             ("mailMerge.insertField", json!({ "field": "City" }), "MERGEFIELD"),
@@ -3254,7 +3254,7 @@ async fn document_operations_do_not_hold_unrelated_metadata() {
                 let steps = if !necessary {
                     vec![("file.properties", json!({ "custom": { "Peer": "kept" } }))]
                 } else if command == "file.properties" {
-                    vec![(command, json!({ "title": "Peer title" }))]
+                    vec![(command, json!({ "set": { "title": "Peer title" } }))]
                 } else {
                     vec![("paragraph.text", json!({ "index": 1, "text": "Peer three four" }))]
                 };
@@ -3331,7 +3331,7 @@ async fn replacement_paragraph_breaks_hold_the_split_style() {
             let result = f
                 .run(
                     Some(basis),
-                    json!([by_index(1, 0, TEXTS[1].len()), { "command": "edit.replace", "params": { "text": TEXTS[1], "with": "Agent\rNext" } }]),
+                    json!([by_index(1, 0, TEXTS[1].len()), { "command": "edit.replace", "params": { "text": TEXTS[1], "replacement": "Agent\rNext" } }]),
                 )
                 .await;
             if necessary {
@@ -3363,34 +3363,36 @@ async fn replacement_paragraph_breaks_hold_the_split_style() {
 async fn named_comment_operations_do_not_hold_the_body_caret() {
     let (bytes, thread) = with_comment();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.reply", json!({ "thread": thread, "text": "Reply", "name": "Bo" })).unwrap();
+    doc.execute("comment.reply", json!({ "id": thread, "body": "Reply", "name": "Bo" })).unwrap();
     let bytes = doc.save(None).unwrap();
     let mut reread = DocDocument::open(FILE, &bytes).unwrap();
-    let threads = reread.execute("comment.threads", json!({})).unwrap();
+    let threads = reread.execute("comment.list", json!({})).unwrap();
     let root: u64 = threads[0]["comments"][0]["id"].as_str().unwrap().trim_start_matches('c').parse().unwrap();
     let reply: u64 = threads[0]["comments"][1]["id"].as_str().unwrap().trim_start_matches('c').parse().unwrap();
     let mut failures = Vec::new();
     for outside in [false, true] {
-        for command in ["comment.delete", "comment.deleteCurrent", "comment.resolveCurrent"] {
+        // The whole thread, one reply of it, and the thread's resolved flag, each named.
+        for case in ["thread", "reply", "resolve"] {
+            let command = if case == "resolve" { "comment.resolve" } else { "comment.delete" };
             for necessary in [false, true] {
                 let f = Fixture::with(Guard::Premise, &bytes);
                 let basis = f.basis().await;
                 let steps = if !necessary {
                     vec![("paragraph.insert", json!({ "before": 0, "text": "Peer paragraph" }))]
-                } else if command == "comment.resolveCurrent" {
-                    vec![(command, json!({ "id": root, "value": true }))]
+                } else if case == "resolve" {
+                    vec![(command, json!({ "id": root, "resolved": true }))]
                 } else {
-                    vec![("comment.edit", json!({ "id": reply, "text": "Peer reply" }))]
+                    vec![("comment.edit", json!({ "id": root, "comment": reply, "body": "Peer reply" }))]
                 };
                 if outside {
                     f.colleague(&steps);
                 } else {
                     same_server(&f, &steps).await;
                 }
-                let params = match command {
-                    "comment.delete" => json!({ "thread": thread }),
-                    "comment.deleteCurrent" => json!({ "id": reply }),
-                    _ => json!({ "id": root, "value": true }),
+                let params = match case {
+                    "thread" => json!({ "id": thread }),
+                    "reply" => json!({ "id": root, "comment": reply }),
+                    _ => json!({ "id": root, "resolved": true }),
                 };
                 let before = std::fs::read(f.root.join(FILE)).unwrap();
                 let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
@@ -3400,16 +3402,16 @@ async fn named_comment_operations_do_not_hold_the_body_caret() {
                             conflict(&error, "changed");
                             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
                         }
-                        Ok(_) => failures.push(format!("{command}, outside {outside}: necessary write applied")),
+                        Ok(_) => failures.push(format!("{command} ({case}), outside {outside}: necessary write applied")),
                     }
                 } else if let Err(error) = result {
-                    failures.push(format!("{command}, outside {outside}: {error}"));
+                    failures.push(format!("{command} ({case}), outside {outside}: {error}"));
                 } else {
                     assert_eq!(f.texts(), [vec!["Peer paragraph".to_owned()], TEXTS.iter().map(|s| s.to_string()).collect()].concat());
-                    let threads = f.disk().execute("comment.threads", json!({})).unwrap();
-                    if command == "comment.delete" {
+                    let threads = f.disk().execute("comment.list", json!({})).unwrap();
+                    if case == "thread" {
                         assert!(threads.as_array().unwrap().is_empty());
-                    } else if command == "comment.deleteCurrent" {
+                    } else if case == "reply" {
                         assert_eq!(threads[0]["comments"].as_array().unwrap().len(), 1);
                         assert_eq!(threads[0]["comments"][0]["body"], "Look");
                     } else {

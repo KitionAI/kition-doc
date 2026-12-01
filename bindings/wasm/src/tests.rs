@@ -223,17 +223,9 @@ fn the_catalog_flags_as_mutating_exactly_what_changes_the_document() {
         assert!(mutates(id), "{id} changes the document");
     }
     // The reads the command naming standard moved into `file`: a read-only session runs them.
-    for id in [
-        "edit.selectAll",
-        "edit.copy",
-        "file.exportPdf",
-        "file.print",
-        "file.inspect",
-        "file.text",
-        "file.paragraph",
-        "file.selection",
-        "file.layout",
-    ] {
+    for id in
+        ["edit.selectAll", "edit.copy", "file.export", "file.print", "file.inspect", "file.text", "file.paragraph", "file.selection", "file.layout"]
+    {
         assert!(!mutates(id), "{id} does not change the document");
     }
 }
@@ -1805,7 +1797,7 @@ fn queries_answer_the_editors_reads_at_once_and_run_no_edit() {
     let mut doc = DocDocument::open("Letter.docx", &fixture()).unwrap();
     let before = doc.revision();
     let answer: Value = serde_json::from_str(&doc.queries(
-        r#"[["format.state", {}], ["text.insert", {"text": "x"}], ["view.state"], ["no.such", {}], ["style.list", {}], "junk", ["comment.threads", 7]]"#,
+        r#"[["format.state", {}], ["text.insert", {"text": "x"}], ["view.state"], ["no.such", {}], ["style.list", {}], "junk", ["comment.list", 7]]"#,
     ))
     .unwrap();
     let answers = answer.as_array().unwrap();

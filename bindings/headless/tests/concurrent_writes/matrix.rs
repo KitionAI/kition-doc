@@ -157,8 +157,8 @@ fn base(tracked: bool) -> Base {
     let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "w": 50, "h": 20 } })).unwrap();
     let uid = shape["id"].as_str().and_then(|id| id.parse().ok()).or_else(|| shape["id"].as_u64()).unwrap();
     doc.execute("select.range", json!({ "anchor": { "block": 3, "off": 0 }, "focus": { "block": 3, "off": 5 } })).unwrap();
-    let added = doc.execute("comment.add", json!({ "text": "Look" })).unwrap();
-    let thread = added["thread"].as_str().unwrap().to_owned();
+    let added = doc.execute("comment.add", json!({ "body": "Look" })).unwrap();
+    let thread = added["id"].as_str().unwrap().to_owned();
     Base { bytes: doc.save(None).unwrap(), uid, thread }
 }
 
@@ -206,7 +206,7 @@ fn write(form: usize, ids: &[(Value, Value)], base: &Base) -> Value {
         5 => json!([{ "command": "text.insert", "params": { "text": "X" } }]),
         6 => json!([by_index(2, 0, 0), { "command": "paragraph.style", "params": { "style": "Heading1" } }]),
         7 => json!([{ "command": "drawing.format", "params": { "ids": [base.uid], "fill": "#FF0000" } }]),
-        _ => json!([{ "command": "comment.reply", "params": { "thread": base.thread, "text": "Reply" } }]),
+        _ => json!([{ "command": "comment.reply", "params": { "id": base.thread, "body": "Reply" } }]),
     }
 }
 

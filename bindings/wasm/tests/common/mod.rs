@@ -220,9 +220,9 @@ impl DocKit {
             85..90 => {
                 let focus = span(rng);
                 self.select(doc, pos, focus)?;
-                ("comment", self.run(doc, "comment.new", json!({ "text": format!("note {}", rng.below(100)) })))
+                ("comment", self.run(doc, "comment.add", json!({ "body": format!("note {}", rng.below(100)) })))
             }
-            90..95 => ("title", self.run(doc, "file.properties", json!({ "title": format!("Title {}", rng.below(1000)) }))),
+            90..95 => ("title", self.run(doc, "file.properties", json!({ "set": { "title": format!("Title {}", rng.below(1000)) } }))),
             _ => {
                 let color = format!("{:06X}", rng.below(1 << 24));
                 ("page color", self.run(doc, "page.color", json!({ "color": color })))
@@ -323,7 +323,7 @@ impl KitAdapter for DocKit {
             // Two registers of the document object: its properties (`core`) and its settings.
             // (A paragraph's properties are one register, `Block.para`: see the report.)
             Script::SetField { slot: 0, value } => {
-                self.run(doc, "file.properties", json!({ "title": format!("Title {value}") }))?;
+                self.run(doc, "file.properties", json!({ "set": { "title": format!("Title {value}") } }))?;
             }
             Script::SetField { value, .. } => {
                 self.run(doc, "page.color", json!({ "color": format!("{:06X}", value.wrapping_mul(2_654_435_761) & 0xFF_FFFF) }))?;

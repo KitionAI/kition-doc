@@ -58,7 +58,7 @@ fn select(s: &mut Session, block: usize, from: usize, to: usize) {
 }
 
 fn threads(s: &mut Session) -> Vec<Value> {
-    run(s, "comment.threads", json!({})).as_array().cloned().unwrap_or_default()
+    run(s, "comment.list", json!({})).as_array().cloned().unwrap_or_default()
 }
 
 fn bodies(thread: &Value) -> Vec<String> {
@@ -90,32 +90,32 @@ use kition_doc_engine::kdm_model::kition_kit::session as kition_kit_model;
 fn a_thread_on_a_selection_with_replies_resolve_delete_and_go_to() {
     let mut s = new_session();
     select(&mut s, 1, 0, 4);
-    let made = run(&mut s, "comment.add", json!({ "text": "Why Beta?", "author": "user:ann", "name": "Ann", "created": "2026-10-19T10:00:00Z" }));
-    let thread = made["thread"].as_str().unwrap_or_default().to_owned();
+    let made = run(&mut s, "comment.add", json!({ "body": "Why Beta?", "author": "user:ann", "name": "Ann", "created": "2026-10-19T10:00:00Z" }));
+    let thread = made["id"].as_str().unwrap_or_default().to_owned();
     let found = threads(&mut s);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0]["id"], json!(thread));
     assert_eq!(found[0]["anchor"]["quote"], json!("Beta"));
-    assert!(found[0]["anchor"]["place"]["page"].is_number(), "placed on its page");
+    assert_eq!(found[0]["anchor"]["page"], json!("1"), "placed on its page");
     assert_eq!(found[0]["comments"][0]["author"], json!("user:ann"));
     assert_eq!(found[0]["comments"][0]["name"], json!("Ann"));
     assert_eq!(found[0]["comments"][0]["created"], json!("2026-10-19T10:00:00Z"));
 
-    let answer = run(&mut s, "comment.reply", json!({ "thread": thread, "text": "Second", "author": "user:bob", "name": "Bob" }));
-    run(&mut s, "comment.reply", json!({ "thread": thread, "text": "Third" }));
-    run(&mut s, "comment.resolve", json!({ "thread": thread, "resolved": true }));
+    let answer = run(&mut s, "comment.reply", json!({ "id": thread, "body": "Second", "author": "user:bob", "name": "Bob" }));
+    run(&mut s, "comment.reply", json!({ "id": thread, "body": "Third" }));
+    run(&mut s, "comment.resolve", json!({ "id": thread, "resolved": true }));
     let found = threads(&mut s);
     assert_eq!(bodies(&found[0]), ["Why Beta?", "Second", "Third"]);
     assert_eq!(found[0]["resolved"], json!(true));
 
-    run(&mut s, "comment.delete", json!({ "thread": thread, "comment": answer["comment"] }));
+    run(&mut s, "comment.delete", json!({ "id": thread, "comment": answer["comment"] }));
     assert_eq!(bodies(&threads(&mut s)[0]), ["Why Beta?", "Third"]);
 
     run(&mut s, "caret.docStart", json!({}));
-    run(&mut s, "comment.goto", json!({ "thread": thread }));
+    run(&mut s, "comment.goto", json!({ "id": thread }));
     assert_eq!(s.selected_text(), "Beta");
 
-    run(&mut s, "comment.delete", json!({ "thread": thread }));
+    run(&mut s, "comment.delete", json!({ "id": thread }));
     assert!(threads(&mut s).is_empty());
     assert!(s.doc.comments.is_empty() && !s.doc.parts.values().any(|p| p.kind == kition_doc_engine::doc::PartKind::Comment));
     assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body).trim_end(), "Alpha paragraph one.\nBeta paragraph two.");
@@ -141,9 +141,9 @@ fn a_commenter_comments_but_cannot_edit_and_writes_only_comments() {
     assert_eq!(b.doc.plain_text(kition_doc_engine::doc::StoryRef::Body), text, "the content is as it was");
     // Selecting still works, and a comment goes on the selection.
     select(&mut b, 0, 6, 15);
-    let thread = run(&mut b, "comment.add", json!({ "text": "Nice", "author": "user:bob", "name": "Bob" }))["thread"].clone();
-    run(&mut b, "comment.reply", json!({ "thread": thread, "text": "And this", "author": "user:bob", "name": "Bob" }));
-    run(&mut b, "comment.resolve", json!({ "thread": thread }));
+    let thread = run(&mut b, "comment.add", json!({ "body": "Nice", "author": "user:bob", "name": "Bob" }))["id"].clone();
+    run(&mut b, "comment.reply", json!({ "id": thread, "body": "And this", "author": "user:bob", "name": "Bob" }));
+    run(&mut b, "comment.resolve", json!({ "id": thread }));
     let types = touched(&mut b, &before, &since);
     assert_eq!(types, ["Comment", "CommentThread"].into_iter().map(str::to_owned).collect(), "only comment objects");
     // Undo takes the commenter's own last step back.

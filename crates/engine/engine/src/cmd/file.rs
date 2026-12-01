@@ -43,37 +43,32 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.encrypt", "Encrypt with Password", "File › Info › Protect Document", encrypt)
             .params(r#"{"password": string (Word documents are saved encrypted with it) | null or "" (saved unencrypted)}"#)
             .pure(),
-        CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", |s, v| {
-            let path = p::req_str(v, "path")?;
-            let path = if path.to_ascii_lowercase().ends_with(".pdf") { path.to_string() } else { format!("{path}.pdf") };
-            crate::io::save_path(std::path::Path::new(&path), &s.doc).map_err(CmdError::Failed)?;
-            Ok(json!({"path": path}))
-        })
-        .params(r#"{"path": string}"#)
-        .pure(),
-        CommandSpec::new("file.exportPng", "Export Page as PNG", "File › Export", export_png)
-            .params(r#"{"path": string, "page"?: n (1-based), "scale"?: px per pt}"#)
-            .pure(),
-        // The editor's Export buttons and the agent's `doc_export` (kit.json `agent.export`): the
-        // file comes back as base64 and the host writes it as a new file, never the engine.
+        // Every format the kit writes (kit.json `exports`): the editor's Export dialog and the
+        // agent's `doc_export` get the file as base64, and the host writes it as a new file; the
+        // engine writes no file by path.
         CommandSpec::new("file.export", "Export", "File › Export", export_file)
-            .params(r#"{"format": "pdf|png", "page"?: n (1-based, PNG; 1 by default), "scale"?: px per pt (PNG, 0.1 to 8; 2 by default)}"#)
+            .params(r#"{"format": "pdf|png", "pages"?: string (a range from 1, such as 1-3,5), "scale"?: number (PNG: pixels per point, 0.1 to 8; 2 by default)}"#)
             .pure(),
-        CommandSpec::new("file.print", "Print", "File", |s, _| {
-            s.ui_requests.push(json!({"open": "print"}));
-            sel_result(s)
-        })
-        .key("Mod+P")
-        .pure(),
+        // Printing (KitCommon CM-F15): the pages as the PDF the editor hands to the host's print.
+        CommandSpec::new("file.print", "Print", "File", print_file)
+            .key("Mod+P")
+            .params(r#"{"pages"?: string (a range from 1, such as 1-3,5), "copies"?: n (1 to 99)}"#)
+            .pure(),
         CommandSpec::new("file.close", "Close", "File", |s, _| {
             s.ui_requests.push(json!({"close": true}));
             sel_result(s)
         })
         .key("Mod+W")
         .pure(),
+        // KitCommon CM-S10: without `set` a read; with it the metadata changes.
         CommandSpec::new("file.properties", "Properties", "File › Info", properties)
-            .params(r#"{"title"?, "subject"?, "author"?, "keywords"?, "comments"?, "category"?, "custom"?: {name: string | null (removes)}}"#),
-        CommandSpec::new("file.info", "Info", "File", info).pure(),
+            // A read (no `set`, no `custom`) is no edit: no undo step, the document unchanged.
+            .moves_only_when(|_, v| v.get("set").is_none_or(Value::is_null) && v.get("custom").is_none())
+            .params(r#"{"set"?: {title?, subject?, author?, keywords?, comments?, category?}, "custom"?: {name: string | null (removes)}} → {facts: [{label, value}], metadata: {title, subject, author, keywords, comments, category}, custom}"#),
+        // A picture for an agent (KitCommon section 3): one page as PNG.
+        CommandSpec::new("file.render", "Render Page", "Agents", render_file)
+            .params(r#"{"target"?: string (a page from 1; default the caret's), "scale"?: number (pixels per point, 0.1 to 8; 1 by default), "maxSize"?: n (the longer side's largest pixel count)}"#)
+            .pure(),
         CommandSpec::new("file.options", "Options", "File", |s, _| {
             s.ui_requests.push(json!({"open": "options"}));
             sel_result(s)
@@ -262,70 +257,203 @@ fn save_as(s: &mut Session, v: &Value) -> CmdResult {
     save(s, v)
 }
 
-fn export_png(s: &mut Session, v: &Value) -> CmdResult {
-    let path = p::req_str(v, "path")?;
-    let page = p::u64(v, "page").unwrap_or(1).max(1) as usize - 1;
-    let scale = p::f32(v, "scale").unwrap_or(2.0).clamp(0.1, 8.0);
-    let (doc, l) = s.export_document();
-    let pg = l.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {}", page + 1)))?;
-    let img = kition_doc_render::render_page(&doc, pg, scale, &Default::default());
-    let png = img.to_png();
-    #[cfg(not(target_arch = "wasm32"))]
-    crate::disk::write(path, &png).map_err(|e| CmdError::Failed(format!("{path}: {e}")))?;
-    Ok(json!({"path": path, "width": img.width, "height": img.height, "bytes": png.len()}))
+/// Page indexes (from 0) of a range written from 1 (`1-3,5`, `4-`, `-2`) in a document of `count`
+/// pages, in order, each once.
+pub fn page_range(text: &str, count: usize) -> Result<Vec<usize>, CmdError> {
+    let bad = || CmdError::Params(format!("`pages`: `{text}` is no page range of this document (pages 1 to {count}, such as 1-3,5)"));
+    let mut out: Vec<usize> = Vec::new();
+    for part in text.split(',').map(str::trim).filter(|part| !part.is_empty()) {
+        let number = |t: &str| t.trim().parse::<usize>().ok();
+        let (from, to) = match part.split_once('-') {
+            Some((a, b)) => (if a.trim().is_empty() { Some(1) } else { number(a) }, if b.trim().is_empty() { Some(count) } else { number(b) }),
+            None => (number(part), number(part)),
+        };
+        let (Some(from), Some(to)) = (from, to) else { return Err(bad()) };
+        if let Some(missing) = [from, to].into_iter().find(|n| !(1..=count).contains(n)) {
+            return Err(CmdError::Params(format!("`pages`: no page {missing} (the document has {count} pages)")));
+        }
+        if to < from {
+            return Err(bad());
+        }
+        for page in from..=to {
+            if !out.contains(&(page - 1)) {
+                out.push(page - 1);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err(bad());
+    }
+    Ok(out)
 }
 
-/// `file.export`: the document as PDF, or one page as PNG, answered as base64 (`data`) without
-/// writing a file or changing the document.
-fn export_file(s: &mut Session, v: &Value) -> CmdResult {
-    use base64::Engine as _;
-    let format = p::req_str(v, "format")?.to_ascii_lowercase();
-    let (bytes, mime, size) = match format.as_str() {
-        "pdf" => {
-            let doc = crate::print::printed(&s.doc);
-            let bytes =
-                kition_doc_pdf::export(doc.as_ref().unwrap_or(&s.doc), &Default::default()).map_err(|e| CmdError::Failed(format!("PDF: {e}")))?;
-            (bytes, "application/pdf", None)
+/// The document as PDF, every page or the pages `pages` names.
+fn pdf_bytes(s: &mut Session, pages: Option<&str>) -> Result<Vec<u8>, CmdError> {
+    let pages = match pages {
+        Some(range) => {
+            let count = s.export_document().1.pages.len();
+            Some(page_range(range, count)?)
         }
-        "png" => {
-            let page = p::u64(v, "page").unwrap_or(1).max(1);
-            let index = usize::try_from(page - 1).unwrap_or(usize::MAX);
-            let scale = p::f32(v, "scale").filter(|scale| scale.is_finite()).unwrap_or(2.0).clamp(0.1, 8.0);
-            let (doc, l) = s.export_document();
-            let pg = l.pages.get(index).ok_or_else(|| CmdError::Params(format!("no page {page} (the document has {} pages)", l.pages.len())))?;
-            let img = kition_doc_render::render_page(&doc, pg, scale, &Default::default());
-            let png = img.to_png();
-            (png, "image/png", Some((img.width, img.height)))
-        }
-        other => return Err(CmdError::Params(format!("`format` must be `pdf` or `png`, not `{other}`"))),
+        None => None,
     };
-    let mut answer = json!({
+    let doc = crate::print::printed(&s.doc);
+    let opts = kition_doc_pdf::PdfOptions { pages, ..Default::default() };
+    kition_doc_pdf::export(doc.as_ref().unwrap_or(&s.doc), &opts).map_err(|e| CmdError::Failed(format!("PDF: {e}")))
+}
+
+/// One page as PNG at `scale` pixels per point (at most `max_side` pixels on its longer side).
+fn png_bytes(s: &mut Session, page: usize, scale: f32, max_side: Option<u32>) -> Result<(Vec<u8>, u32, u32), CmdError> {
+    let (doc, l) = s.export_document();
+    let pg = l.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {} (the document has {} pages)", page + 1, l.pages.len())))?;
+    let longer = pg.w.max(pg.h).max(1.0);
+    let scale = match max_side {
+        Some(side) if longer * scale > side as f32 => (side as f32 / longer).max(0.01),
+        _ => scale,
+    };
+    let img = kition_doc_render::render_page(&doc, pg, scale, &Default::default());
+    Ok((img.to_png(), img.width, img.height))
+}
+
+/// The page the caret is on (from 0).
+fn caret_page(s: &mut Session) -> usize {
+    let layout = s.layout();
+    layout.caret_on(&s.sel.focus, s.page_hint).map_or(s.page_hint, |c| c.page)
+}
+
+/// `bytes` as the answer of a file command: base64 (`data`) and what it is.
+fn file_answer(format: &str, mime: &str, bytes: Vec<u8>) -> CmdResult {
+    use base64::Engine as _;
+    Ok(json!({
         "format": format,
         "extension": format,
         "mime": mime,
         "bytes": bytes.len(),
         "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
-    });
-    if let (Some((width, height)), Some(o)) = (size, answer.as_object_mut()) {
+    }))
+}
+
+/// `file.export`: the document as PDF (every page, or `pages`), or one page as PNG (the one
+/// `pages` names, else the caret's), answered as base64 (`data`) without writing a file or
+/// changing the document. A parameter that does not apply to the format is refused (KitCommon
+/// CM-F3).
+fn export_file(s: &mut Session, v: &Value) -> CmdResult {
+    if v.get("path").is_some_and(|path| !path.is_null()) {
+        return Err(crate::disk::refusal("Exporting to a file by its path"));
+    }
+    let format = p::req_str(v, "format")?.to_ascii_lowercase();
+    let pages = p::str(v, "pages").filter(|pages| !pages.trim().is_empty());
+    match format.as_str() {
+        "pdf" => {
+            if v.get("scale").is_some_and(|scale| !scale.is_null()) {
+                return Err(CmdError::Params("`scale` applies to png, not pdf".into()));
+            }
+            let bytes = pdf_bytes(s, pages)?;
+            file_answer("pdf", "application/pdf", bytes)
+        }
+        "png" => {
+            let page = match pages {
+                Some(range) => {
+                    let count = s.export_document().1.pages.len();
+                    let chosen = page_range(range, count)?;
+                    if chosen.len() > 1 {
+                        return Err(CmdError::Params("`pages`: a PNG is one page; name one".into()));
+                    }
+                    chosen[0]
+                }
+                None => caret_page(s),
+            };
+            let scale = p::f32(v, "scale").unwrap_or(2.0).clamp(0.1, 8.0);
+            let (png, width, height) = png_bytes(s, page, scale, None)?;
+            let mut answer = file_answer("png", "image/png", png)?;
+            if let Some(o) = answer.as_object_mut() {
+                o.insert("width".into(), json!(width));
+                o.insert("height".into(), json!(height));
+            }
+            Ok(answer)
+        }
+        other => Err(CmdError::Params(format!("`format` must be `pdf` or `png`, not `{other}`"))),
+    }
+}
+
+/// `file.print`: the pages (every one, or `pages`) as the PDF the editor gives the host's print,
+/// `copies` times over.
+fn print_file(s: &mut Session, v: &Value) -> CmdResult {
+    let copies = match v.get("copies").filter(|c| !c.is_null()) {
+        Some(c) => c.as_u64().filter(|n| (1..=99).contains(n)).ok_or_else(|| CmdError::Params("`copies` is a whole number from 1 to 99".into()))?,
+        None => 1,
+    };
+    let pages = p::str(v, "pages").filter(|pages| !pages.trim().is_empty()).map(str::to_owned);
+    let bytes = if copies > 1 {
+        let count = s.export_document().1.pages.len();
+        let once = match &pages {
+            Some(range) => page_range(range, count)?,
+            None => (0..count).collect(),
+        };
+        let indexes: Vec<usize> = (0..copies).flat_map(|_| once.iter().copied()).collect();
+        let doc = crate::print::printed(&s.doc);
+        kition_doc_pdf::export(doc.as_ref().unwrap_or(&s.doc), &kition_doc_pdf::PdfOptions { pages: Some(indexes), ..Default::default() })
+            .map_err(|e| CmdError::Failed(format!("PDF: {e}")))?
+    } else {
+        pdf_bytes(s, pages.as_deref())?
+    };
+    file_answer("pdf", "application/pdf", bytes)
+}
+
+/// `file.render`: one page as a PNG picture for an agent.
+fn render_file(s: &mut Session, v: &Value) -> CmdResult {
+    let page = match v.get("target").filter(|t| !t.is_null()) {
+        Some(target) => {
+            let number = target.as_u64().or_else(|| target.as_str().and_then(|t| t.trim().trim_start_matches("page:").parse().ok()));
+            let count = s.export_document().1.pages.len();
+            match number.and_then(|n| usize::try_from(n).ok()).filter(|n| (1..=count).contains(n)) {
+                Some(n) => n - 1,
+                None => return Err(CmdError::Params(format!("`target` is a page from 1 to {count}"))),
+            }
+        }
+        None => caret_page(s),
+    };
+    let scale = p::f32(v, "scale").unwrap_or(1.0).clamp(0.1, 8.0);
+    let max_side = p::u64(v, "maxSize").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
+    let (png, width, height) = png_bytes(s, page, scale, max_side)?;
+    let mut answer = file_answer("png", "image/png", png)?;
+    if let Some(o) = answer.as_object_mut() {
+        o.insert("page".into(), json!(page + 1));
         o.insert("width".into(), json!(width));
         o.insert("height".into(), json!(height));
     }
     Ok(answer)
 }
 
+/// The metadata a person may change (`file.properties`' `metadata`, and its `set`), by name, with
+/// the core property each is.
+const METADATA: [&str; 6] = ["title", "subject", "author", "keywords", "comments", "category"];
+
+fn metadata_field<'a>(core: &'a mut kition_doc_doc::CoreProps, name: &str) -> Option<&'a mut String> {
+    Some(match name {
+        "title" => &mut core.title,
+        "subject" => &mut core.subject,
+        "author" => &mut core.creator,
+        "keywords" => &mut core.keywords,
+        "comments" => &mut core.description,
+        "category" => &mut core.category,
+        _ => return None,
+    })
+}
+
+/// `file.properties` (KitCommon CM-S10): the file's facts and its metadata; `set` changes metadata
+/// (`title`, `subject`, `author`, `keywords`, `comments`, `category`), `custom` the custom
+/// properties.
 fn properties(s: &mut Session, v: &Value) -> CmdResult {
-    let c = &mut s.doc.core;
-    let set = |dst: &mut String, k: &str| {
-        if let Some(x) = p::str(v, k) {
-            *dst = x.to_string();
+    if let Some(set) = v.get("set").filter(|set| !set.is_null()) {
+        let Some(set) = set.as_object() else { return Err(CmdError::Params("`set` is an object of metadata names and strings".into())) };
+        for (name, value) in set {
+            let Some(value) = value.as_str() else { return Err(CmdError::Params(format!("`set.{name}` must be a string"))) };
+            let Some(field) = metadata_field(&mut s.doc.core, name) else {
+                return Err(CmdError::Params(format!("`set.{name}`: the metadata are {}", METADATA.join(", "))));
+            };
+            *field = value.to_string();
         }
-    };
-    set(&mut c.title, "title");
-    set(&mut c.subject, "subject");
-    set(&mut c.creator, "author");
-    set(&mut c.keywords, "keywords");
-    set(&mut c.description, "comments");
-    set(&mut c.category, "category");
+    }
     if let Some(custom) = v.get("custom") {
         let Some(m) = custom.as_object() else {
             return Err(CmdError::Params("`custom` must be an object of name → string or null".into()));
@@ -343,34 +471,47 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
             }
         }
     }
-    let mut out = serde_json::to_value(&s.doc.core).unwrap_or(Value::Null);
-    if let Some(o) = out.as_object_mut() {
-        o.insert("custom".into(), serde_json::to_value(&s.doc.custom_props).unwrap_or(Value::Null));
+    let mut metadata = serde_json::Map::new();
+    let mut core = s.doc.core.clone();
+    for name in METADATA {
+        if let Some(value) = metadata_field(&mut core, name) {
+            metadata.insert(name.to_owned(), json!(value));
+        }
     }
-    Ok(out)
+    let custom = serde_json::to_value(&s.doc.custom_props).unwrap_or(Value::Null);
+    // A change is written blind: it answers what it wrote, not the file's facts.
+    if v.get("set").is_some_and(|set| !set.is_null()) || v.get("custom").is_some() {
+        return Ok(json!({ "metadata": metadata, "custom": custom }));
+    }
+    let l = s.layout();
+    let core = &s.doc.core;
+    let mut facts = vec![
+        json!({"label": "Pages", "value": l.pages.len()}),
+        json!({"label": "Words", "value": s.doc.word_count()}),
+        json!({"label": "Paragraphs", "value": s.doc.paragraph_count()}),
+        json!({"label": "Sections", "value": s.doc.sections().len()}),
+        json!({"label": "Comments", "value": s.doc.comments.len()}),
+        json!({"label": "Track Changes", "value": if s.doc.settings.track_changes { "On" } else { "Off" }}),
+        json!({"label": "Encrypted", "value": if s.password.is_some() { "Yes" } else { "No" }}),
+    ];
+    for (label, value) in [("Created", &core.created), ("Modified", &core.modified), ("Last Modified By", &core.last_modified_by)] {
+        if !value.is_empty() {
+            facts.push(json!({"label": label, "value": value}));
+        }
+    }
+    Ok(json!({
+        "facts": facts,
+        "metadata": metadata,
+        "custom": custom,
+        "trackChanges": s.doc.settings.track_changes,
+        "encrypted": s.password.is_some(),
+    }))
 }
 
 /// Longest custom property name.
 const MAX_CUSTOM_NAME: usize = 255;
 /// Largest custom property value we accept from a command.
 const MAX_CUSTOM_VALUE: usize = 1024 * 1024;
-
-fn info(s: &mut Session, _: &Value) -> CmdResult {
-    let l = s.layout();
-    Ok(json!({
-        "path": s.path.as_ref().map(|p| p.to_string_lossy().to_string()),
-        "dirty": s.dirty,
-        "pages": l.pages.len(),
-        "words": s.doc.word_count(),
-        "paragraphs": s.doc.paragraph_count(),
-        "properties": s.doc.core,
-        "trackChanges": s.doc.settings.track_changes,
-        "comments": s.doc.comments.len(),
-        "sections": s.doc.sections().len(),
-        "encrypted": s.password.is_some(),
-        "layoutMs": l.ms,
-    }))
-}
 
 /// Structure for agents: blocks with text and formatting summary, selection, stats.
 fn inspect(s: &mut Session, v: &Value) -> CmdResult {

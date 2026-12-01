@@ -5,7 +5,7 @@
 //! opened, and the workspace holds only what the test put there.
 //!
 //! It covers the ways an agent could otherwise reach files and programs: `model.batch` command
-//! steps and the kit's own macros (`macro.list` with `file.save`, `file.exportPng`, `file.open`,
+//! steps and the kit's own macros (`macro.list` with `file.save`, `file.saveAs`, `file.open`,
 //! `text.insertFromFile`, `image.insert`, `mailMerge.recipients`, …), `file.save {}` of a
 //! document opened from its replica (the process's current folder), and `readAloud.open`
 //! called directly (`say`, `espeak` or `powershell`).
@@ -356,7 +356,7 @@ impl Agent {
 
     /// Page `page` of document `id` as the kit exports it (PNG bytes), kept as an answer.
     fn page(&mut self, id: &str, page: u32) -> Vec<u8> {
-        let answer = self.run(id, "file.export", json!({ "format": "png", "page": page, "scale": 1 })).unwrap_or_default();
+        let answer = self.run(id, "file.export", json!({ "format": "png", "pages": page.to_string(), "scale": 1 })).unwrap_or_default();
         answer["data"].as_str().and_then(decode).unwrap_or_default()
     }
 
@@ -500,7 +500,7 @@ fn act(root: &Path, port: u16) -> Vec<String> {
         ("field.updateAll", json!({})),
         ("mailMerge.preview", json!({})),
         ("mailMerge.finish", json!({})),
-        ("file.info", json!({})),
+        ("file.properties", json!({})),
         ("file.compatibility", json!({})),
         ("file.removeHiddenContent", json!({})),
         ("file.export", json!({ "format": "pdf" })),

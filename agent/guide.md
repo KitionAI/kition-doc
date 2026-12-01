@@ -66,7 +66,7 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   drawing object (shape, text box, group, chart) and a picture its number (the file's
   `wp:docPr/@id`), as `drawing.*` take a drawing object's; an equation its number from 1000001
   (its place among the document's equations); a comment `comment:` and its durable id (kept in
-  the file), a thread `thread:` and its first comment's (`comment.threads` lists them as
+  the file), a thread `thread:` and its first comment's (`comment.list` lists them as
   `toolId`; the comment commands take them, or `c<n>`); a header, footer, note or text box
   `part:` and what a save keeps of it (`part:header-1-default`: section 1's default header;
   `part:footnote-2`; `part:textbox-7`, the text box of shape 7). A position may name its
@@ -237,8 +237,8 @@ whose handlers read the same things; it is not always one namespace):
 | `table` | the table the selection is in (its columns, properties) and each row's and cell's properties; a table style without a name: the styles |
 | the commands that insert at the caret (`page.insertBreak`, `table.insert`, `image.insert`, `shape.insert`, `link.insert`, `header.insert`, `field.insert`, …) | tracked changes; cross-references, captions, tables of contents, indexes, Quick Parts, fields: every paragraph's text and properties and the document |
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
-| `change`, `spelling`, the commands on the current comment (`comment.new`, `comment.replyCurrent`, `comment.edit`, `comment.deleteCurrent`, `comment.resolveCurrent`), `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; the comment commands: the comments; Track Changes and Restrict Editing: the settings |
-| the `comment` commands that name a comment by id | the comments |
+| `change`, `spelling`, `comment.next`, `comment.previous`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Next and Previous Comment: the comments; Track Changes and Restrict Editing: the settings |
+| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`; without `id`, Resolve and Delete act on the thread the selection is in) | the comments |
 | the section commands of `page` (`page.margins`, `page.size`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `arrange.position`, `table.autofit`, `table.fromText`, `table.quick`, `table.draw`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
 | `arrange`, `shape`, `image` on the selected drawing object | the object (`arrange`: where it is and how it wraps; `shape.effects`: its look; the other `shape` commands only that it is there); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |

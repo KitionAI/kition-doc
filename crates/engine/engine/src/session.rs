@@ -218,7 +218,8 @@ pub struct Session {
     /// Page the caret was last on (headers/footers repeat on many pages).
     pub page_hint: usize,
     pub registry: Arc<Registry>,
-    /// Author name for comments and tracked changes.
+    /// Author name for tracked changes, the saved file's last author, and comments written without
+    /// a `name` (an agent's call; the editor passes the host's identity, KitCommon CM-C5).
     pub author: String,
     /// Format painter: copied formatting waiting to be applied (and whether it stays on).
     pub painter: Option<(CharProps, kition_doc_doc::props::ParaProps, bool)>,
@@ -1065,9 +1066,8 @@ impl Session {
         // Restrict Editing.
         if mutates && let Some(mode) = self.doc.settings.protection.clone() {
             let allowed = id == "file.restrictEditing" || family == "file" || id == "edit.undo" || id == "edit.redo";
-            // The commands on the current comment (the Review tab's); not the ones naming a comment by id.
-            let comment_ok =
-                matches!(id, "comment.new" | "comment.replyCurrent" | "comment.edit" | "comment.deleteCurrent" | "comment.resolveCurrent");
+            // The comment commands.
+            let comment_ok = matches!(id, "comment.add" | "comment.reply" | "comment.edit" | "comment.delete" | "comment.resolve" | "comment.move");
             match mode.as_str() {
                 "readOnly" | "forms" if !allowed => return Err(CmdError::Disabled(format!("{id}: the document is protected (read only)"))),
                 "comments" if !allowed && !comment_ok => return Err(CmdError::Disabled(format!("{id}: only comments are allowed in this document"))),
