@@ -937,8 +937,10 @@ impl KitDocument for DocDocument {
     /// exactly what the saved file holds, who last modified it included. A batch of object-model
     /// operations (no command) is not stamped.
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
+        let name = name.unwrap_or("document.docx");
+        let extension = |name: &str| std::path::Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
         if let Some(file) = &self.checkpoint_file
-            && std::path::Path::new(name.unwrap_or(&file.name)).extension() == std::path::Path::new(&file.name).extension()
+            && extension(name) == extension(&file.name)
             && self.session().version().is_ok_and(|version| version == file.version)
         {
             return Ok(file.bytes.clone());
@@ -946,7 +948,7 @@ impl KitDocument for DocDocument {
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
         let doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
-        kition_doc_engine::io::save_bytes(name.unwrap_or("document.docx"), &doc)
+        kition_doc_engine::io::save_bytes(name, &doc)
     }
 
     fn mark_saved(&mut self) {

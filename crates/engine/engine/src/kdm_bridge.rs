@@ -351,13 +351,19 @@ impl Session {
     /// one `import` change (not an undo step) under the replica's own identity, so collaborators
     /// get it as ordinary changes. The document opens clean either way.
     pub fn open_with_replica(&mut self, file: &[u8], snapshot: &[u8], blobs: MemoryBlobs) -> Result<(), CmdError> {
-        let loaded = if file.is_empty() { None } else { Some(kdm_model::decode("", file).map_err(kdm_error)?) };
+        let name = if file.starts_with(b"PK\x03\x04") { "document.docx" } else { "" };
+        self.open_named_with_replica(name, file, snapshot, blobs)
+    }
+
+    /// Open a checkpoint using the same format that produced the saved file.
+    pub fn open_named_with_replica(&mut self, name: &str, file: &[u8], snapshot: &[u8], blobs: MemoryBlobs) -> Result<(), CmdError> {
+        let loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
         let mut kdm = DocSession::open_snapshot(snapshot, blobs).map_err(kdm_error)?;
         let file_core = loaded.as_ref().map(|doc| doc.core.clone());
         if let Some(doc) = loaded {
             let mut unstamped = doc.clone();
             crate::session::copy_stamp(&kdm.document().core, &mut unstamped.core);
-            if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_docx_projection(kdm.document(), &unstamped, file)? {
+            if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
                 kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
             }
         }
@@ -738,14 +744,16 @@ fn part_of(story: StoryRef) -> Option<u32> {
     }
 }
 
-fn same_docx_projection(replica: &Document, file_doc: &Document, file: &[u8]) -> Result<bool, CmdError> {
-    if !file.starts_with(b"PK\x03\x04") {
-        return Ok(false);
+fn same_file_projection(name: &str, replica: &Document, file_doc: &Document, file: &[u8]) -> Result<bool, CmdError> {
+    // Compare only what the file can represent. For example, TXT drops marks and DOCX
+    // rounds geometry to integer units and assigns package-local list numbers.
+    let mut stamped = replica.clone();
+    crate::session::copy_stamp(&file_doc.core, &mut stamped.core);
+    let Ok(bytes) = crate::io::save_bytes(name, &stamped) else { return Ok(false) };
+    if bytes == file {
+        return Ok(true);
     }
-    // DOCX stores geometry in integer units and can assign its own list numbers.
-    // Compare the same saved representation on both sides before importing an outside change.
-    let bytes = kdm_model::encode("document.docx", replica).map_err(kdm_error)?;
-    let projected = kdm_model::decode("document.docx", &bytes).map_err(kdm_error)?;
+    let projected = kdm_model::decode(name, &bytes).map_err(kdm_error)?;
     Ok(kdm_model::normalize(&projected) == kdm_model::normalize(file_doc))
 }
 

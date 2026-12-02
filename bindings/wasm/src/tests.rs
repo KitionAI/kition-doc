@@ -2114,11 +2114,23 @@ fn live_editing_checkpoint_uses_the_named_file_format() {
     doc.execute("format.bold", json!({})).unwrap();
     let snap = doc.snapshot().unwrap();
     let blobs = doc.blobs().unwrap();
-    for name in ["Shared.html", "Shared.txt", "Shared.json"] {
+    for name in ["Shared.html", "Shared.txt", "Shared.json", "Shared.md", "Shared.rtf", "Shared.odt", "Shared.tex"] {
         let file = doc.save(Some(name)).unwrap();
         let mut opened = DocDocument::open_with_replica(name, &file, &snap, &blobs).unwrap();
-        assert_eq!(opened.version().unwrap(), doc.version().unwrap(), "{name}");
+        let version = doc.version().unwrap();
+        assert_eq!(opened.version().unwrap(), version, "{name}");
+        assert_eq!(opened.snapshot().unwrap(), snap, "{name}");
+        let export: Value = serde_json::from_slice(&opened.export_changes(&version).unwrap()).unwrap();
+        assert_eq!(export["changes"], json!([]), "{name}");
+        assert_eq!(opened.export_changes(&[]).unwrap(), doc.export_changes(&[]).unwrap(), "{name}");
         assert!(opened.save(Some(name)).unwrap() == file);
         assert!(opened.save(None).unwrap().starts_with(b"PK"), "the default save still gives DOCX");
+        opened.execute("caret.docEnd", json!({})).unwrap();
+        opened.execute("text.insert", json!({ "text": " outside" })).unwrap();
+        let outside = opened.save(Some(name)).unwrap();
+        let mut imported = DocDocument::open_with_replica(name, &outside, &snap, &blobs).unwrap();
+        assert_eq!(imported.doc_id(), doc.doc_id(), "{name}");
+        assert_ne!(imported.version().unwrap(), version, "{name}");
+        assert!(text(&imported).contains("outside"), "{name}");
     }
 }

@@ -210,16 +210,11 @@ impl DocDocument {
         let areas = Self::areas(&layout);
         let page = Self::page_at(&areas, y);
         let Some(area) = areas.get(page) else { return Vec::new() };
-        let (x, y) = ((x - area.x) as f32, (y - area.y) as f32);
-        let selected = self.selected_object().filter(|(h, _, _)| {
-            h.page == page && {
-                let reach = (24.0 / zoom.max(0.05)) as f32;
-                x >= h.rect.x - reach && x <= h.rect.right() + reach && y >= h.rect.y - reach && y <= h.rect.bottom() + reach
-            }
-        });
+        let (x, y) = (x - area.x, y - area.y);
+        let hit = self.object_press_hit(page, x, y, zoom);
         let session = self.session.borrow();
         let Some(kdm) = session.kdm() else { return Vec::new() };
-        if let Some(hit) = selected.map(|(h, _, _)| h).or_else(|| layout.object_at(page, x, y, (5.0 / zoom.max(0.05)) as f32)) {
+        if let Some(hit) = hit {
             let uid = session.doc.para_at(&hit.pos()).and_then(|p| p.object_at(hit.off)).and_then(|o| o.tool_uid());
             if let Some(id) = uid.and_then(|uid| {
                 kdm.replica()
@@ -232,7 +227,7 @@ impl DocDocument {
         }
         use kition_doc_engine::layout::TableZone;
         if let Some(TableZone::ColumnBorder { story, table, .. } | TableZone::RowBorder { story, table, .. }) =
-            layout.table_zone(page, x, y, (4.0 / zoom.max(0.05)) as f32, session.sel.focus.story)
+            layout.table_zone(page, x as f32, y as f32, (4.0 / zoom.max(0.05)) as f32, session.sel.focus.story)
         {
             let part = match story {
                 StoryRef::Body => None,
@@ -252,6 +247,8 @@ impl DocDocument {
         let session = self.session.borrow();
         let Some(kdm) = session.kdm() else { return vec![Vec::new(); targets.len()] };
         let owners = Owners::new(&session, kdm);
+        let ids = kdm.model().ids();
+        let revisions = std::cell::OnceCell::new();
         targets
             .iter()
             .map(|target| {
@@ -269,6 +266,13 @@ impl DocDocument {
                         let a = Pos::new(*story, path.clone(), 0);
                         return range(&layout, &session, &a, &Pos { off: para.text.len(), ..a.clone() });
                     }
+                }
+                if let Some(index) = ids.revisions.iter().position(|rev| rev == &id) {
+                    let spans = revisions.get_or_init(|| kition_doc_engine::cmd::review::revision_ranges(&session));
+                    return spans.iter().filter(|(rev, _, _)| *rev as usize == index).flat_map(|(_, a, b)| range(&layout, &session, a, b)).collect();
+                }
+                if let Some((key, _)) = ids.media.iter().find(|(_, media)| **media == id) {
+                    return picture_places(&layout, &session, key);
                 }
                 if let Some(part) = kdm.model().ids().part_of(&id) {
                     let story = StoryRef::Part(part);
@@ -303,6 +307,25 @@ impl DocDocument {
             })
             .collect()
     }
+}
+
+/// A media record can appear in several frames, including a repeated header or footer.
+fn picture_places(layout: &DocLayout, session: &Session, key: &str) -> Vec<Value> {
+    use kition_doc_engine::{doc::InlineObject, layout::Placed};
+
+    let mut places = Vec::new();
+    for (page, p) in layout.pages.iter().enumerate() {
+        for item in p.items.iter().chain(&p.header).chain(&p.footer) {
+            if let Placed::Object { story, path, off, rect: frame, spin, .. } = item
+                && let Some(InlineObject::Image { media, .. }) = session.doc.para(*story, path).and_then(|p| p.object_at(*off))
+                && media == key
+            {
+                let r = spin.bounds(*frame);
+                places.push(rect(page, r.x, r.y, r.w, r.h));
+            }
+        }
+    }
+    places
 }
 
 fn rect(page: usize, x: f32, y: f32, width: f32, height: f32) -> Value {

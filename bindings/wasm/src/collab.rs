@@ -399,7 +399,7 @@ impl kition_kit::session::model::ReplicaPort for DocDocument {
 fn restore(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Session, String> {
     let blobs = decode_blobs(blobs)?;
     let mut session = crate::files::session(kition_doc_engine::doc::Document::new());
-    session.open_with_replica(bytes, snapshot, blobs).map_err(engine_error)?;
+    session.open_named_with_replica(name, bytes, snapshot, blobs).map_err(engine_error)?;
     // The new document is the active one, as after `open`, and is saved to `name`.
     session.path = Some(std::path::PathBuf::from(name));
     Ok(session)

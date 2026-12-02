@@ -184,6 +184,26 @@ try {
     assert(dragged.caret.offset > carried.caret.offset)
   } finally { await e.page.mouse.up() }
 
+  // A version viewer opens the file and the replica that supplied its durable IDs.
+  await e.page.evaluate(async () => {
+    const url = new URL(location.href)
+    url.searchParams.set('role', 'viewer')
+    history.replaceState(null, '', url)
+    await window.devHost.reload()
+  })
+  await e.kit.getByTestId('kit-canvas-surface').waitFor()
+  assert(await e.until(() => e.page.evaluate(() => Boolean(window.devHost.connection()?.historyAuthors))))
+  await e.page.evaluate(async ({ caret, peer }) => {
+    window.devHost.setPeers([{ ...peer, caret }])
+    const { principal, name, color } = peer
+    await window.devHost.connection().historyAuthors.show([{ author: { principal, name, color }, objects: [caret.object] }])
+  }, { caret: current.caret, peer })
+  const outline = e.kit.locator('[data-mark="history"]').first()
+  await outline.waitFor()
+  assert.equal(await outline.evaluate(el => getComputedStyle(el).outlineColor), 'rgb(189, 71, 118)')
+  await e.page.evaluate(() => window.devHost.connection().historyAuthors.clear())
+  await outline.waitFor({ state: 'hidden' })
+  await e.kit.locator('[data-mark="caret"]').first().waitFor()
 } finally {
   await e.close()
 }

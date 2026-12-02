@@ -478,15 +478,15 @@ fn resolve_sel(s: &mut Session, accept: bool) -> CmdResult {
     sel_result(s)
 }
 
-fn changes(s: &Session) -> Vec<Change> {
+fn story_changes(s: &Session, story: StoryRef) -> Vec<Change> {
     let mut out: Vec<Change> = Vec::new();
-    let mk = |path: &kition_doc_doc::Path, off| Pos { story: StoryRef::Body, path: path.clone(), off };
-    for path in s.doc.para_paths(StoryRef::Body) {
-        let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+    let mk = |path: &kition_doc_doc::Path, off| Pos { story, path: path.clone(), off };
+    for path in s.doc.para_paths(story) {
+        let Some(p) = s.doc.para(story, &path) else { continue };
         // A table's, row's and cell's changes sit at the start of the cell's first paragraph.
         if path.last() == 0
             && let Some((tp, r, c)) = path.cell()
-            && let Some(t) = s.doc.table(StoryRef::Body, &tp)
+            && let Some(t) = s.doc.table(story, &tp)
         {
             let row = t.rows.get(r);
             let cell = row.and_then(|x| x.cells.get(c));
@@ -528,17 +528,32 @@ fn changes(s: &Session) -> Vec<Change> {
             let end = mk(&path, p.len());
             out.push(Change::format(end.clone(), end, ch.rev, fmt_revisions::char_diff(&p.mark)));
         }
-        out.extend(mark_change(s, StoryRef::Body, &path));
+        out.extend(mark_change(s, story, &path));
         if let Some(ch) = p.section.as_ref().and_then(|x| x.fmt_change.as_ref().map(|ch| (ch.rev, x))) {
             let end = mk(&path, p.len());
             out.push(Change::format(end.clone(), end, ch.0, fmt_revisions::section_diff(ch.1)));
         }
     }
-    if let Some(ch) = &s.doc.last_section.fmt_change {
+    if story == StoryRef::Body
+        && let Some(ch) = &s.doc.last_section.fmt_change
+    {
         let end = s.doc.end_of(StoryRef::Body);
         out.push(Change::format(end.clone(), end, ch.rev, fmt_revisions::section_diff(&s.doc.last_section)));
     }
     out
+}
+
+fn changes(s: &Session) -> Vec<Change> {
+    story_changes(s, StoryRef::Body)
+}
+
+/// Positions of tracked revisions in all stories, including tables, paragraph marks and sections.
+pub fn revision_ranges(s: &Session) -> Vec<(u32, Pos, Pos)> {
+    std::iter::once(StoryRef::Body)
+        .chain(s.doc.parts.keys().copied().map(StoryRef::Part))
+        .flat_map(|story| story_changes(s, story))
+        .filter_map(|change| Some((change.rev?, change.a, change.b)))
+        .collect()
 }
 
 /// The formatting changes in the body, for balloons: (position, author, properties set).

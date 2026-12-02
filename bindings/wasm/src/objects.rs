@@ -359,6 +359,42 @@ impl DocDocument {
         self.session().sel = kition_doc_engine::Selection { anchor: pos.clone(), focus: end };
     }
 
+    /// The drag that would begin on a selected handle. Lease acquisition and pointer down
+    /// use the same hit and zoom, including the handles outside a rotated frame.
+    fn handle_drag_at(&self, page: usize, p: Point, zoom: f64) -> Option<(ObjectHit, ObjectDrag)> {
+        let (hit, uid, turns) = self.selected_object().filter(|(h, _, _)| h.page == page)?;
+        let tol = REACH_PX / zoom;
+        if uid > 0
+            && let Some((connector, objects)) = self.page_objects(uid, page)
+            && let Some(end) = kition_office_core::connect::hit_end(&connector, p, tol)
+        {
+            let drag = kition_office_core::connect::EndDrag::start(&connector, end, &objects);
+            let frame = drag.frame();
+            return Some((hit, ObjectDrag { end: Some((drag, frame)), ..ObjectDrag::new(Gesture::moving(Vec::new(), p), page, uid) }));
+        }
+        let frame = frame_of(&hit);
+        if let Some(geometry) = self.selected_geometry()
+            && let Some(index) = hit_adjust(&frame, &geometry, p, tol)
+        {
+            return Some((hit, ObjectDrag::new(Gesture::adjusting(uid.to_string(), frame, geometry, index), page, uid)));
+        }
+        let id = uid.to_string();
+        let gesture = match handle_at(&frame, p, zoom, turns)? {
+            HandleHit::Resize(i) => Gesture::resizing(id, i, frame, p),
+            HandleHit::Rotate => Gesture::rotating(vec![(id, frame)], &frame, p),
+        };
+        let picture = self.object_is_picture(&hit.pos());
+        let drag = ObjectDrag { picture, inline: hit.wrap == Wrap::Inline, ..ObjectDrag::new(gesture, page, uid) };
+        Some((hit, drag))
+    }
+
+    pub(crate) fn object_press_hit(&self, page: usize, px: f64, py: f64, zoom: f64) -> Option<ObjectHit> {
+        let zoom = zoom.max(0.05);
+        self.handle_drag_at(page, Point::new(px, py), zoom)
+            .map(|(hit, _)| hit)
+            .or_else(|| self.layout().object_at(page, px as f32, py as f32, (REACH_PX / zoom) as f32))
+    }
+
     /// A pointer event for objects; `true` when it was theirs. (`px`, `py`): the point on `page`.
     pub(crate) fn object_pointer(&mut self, event: &ToolPointer, page: usize, px: f64, py: f64) -> Result<bool, String> {
         let p = Point::new(px, py);
@@ -379,35 +415,8 @@ impl DocDocument {
                     self.object_drag = Some(ObjectDrag { create: Some((drag, frame)), ..ObjectDrag::new(Gesture::moving(Vec::new(), p), page, 0) });
                     return Ok(true);
                 }
-                // A selected connector's end: drag it onto another shape's site, or off.
-                if let Some((_, uid, _)) = self.selected_object().filter(|(h, u, _)| h.page == page && *u > 0)
-                    && let Some((connector, objects)) = self.page_objects(uid, page)
-                    && let Some(end) = kition_office_core::connect::hit_end(&connector, p, tol)
-                {
-                    let drag = kition_office_core::connect::EndDrag::start(&connector, end, &objects);
-                    let frame = drag.frame();
-                    self.object_drag = Some(ObjectDrag { end: Some((drag, frame)), ..ObjectDrag::new(Gesture::moving(Vec::new(), p), page, uid) });
-                    return Ok(true);
-                }
-                if let Some((hit, uid, _)) = self.selected_object().filter(|(h, _, _)| h.page == page)
-                    && let Some(geometry) = self.selected_geometry()
-                    && let Some(index) = hit_adjust(&frame_of(&hit), &geometry, p, tol)
-                {
-                    let gesture = Gesture::adjusting(uid.to_string(), frame_of(&hit), geometry, index);
-                    self.object_drag = Some(ObjectDrag::new(gesture, page, uid));
-                    return Ok(true);
-                }
-                if let Some((hit, uid, turns)) = self.selected_object().filter(|(h, _, _)| h.page == page)
-                    && let Some(h) = handle_at(&frame_of(&hit), p, zoom, turns)
-                {
-                    let id = uid.to_string();
-                    let frame = frame_of(&hit);
-                    let gesture = match h {
-                        HandleHit::Resize(i) => Gesture::resizing(id, i, frame, p),
-                        HandleHit::Rotate => Gesture::rotating(vec![(id, frame)], &frame, p),
-                    };
-                    let picture = self.object_is_picture(&hit.pos());
-                    self.object_drag = Some(ObjectDrag { picture, inline: hit.wrap == Wrap::Inline, ..ObjectDrag::new(gesture, page, uid) });
+                if let Some((_, drag)) = self.handle_drag_at(page, p, zoom) {
+                    self.object_drag = Some(drag);
                     return Ok(true);
                 }
                 let layout = self.layout();
