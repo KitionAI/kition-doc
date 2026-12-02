@@ -1,0 +1,19 @@
+format: 1
+id: doc.collab.live/writers
+feature: doc.collab.live
+intent: "Three writers keep concurrent typing, compositions and personal undo, then reopen the checkpoint with identical bytes."
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: web/tests/live-engine.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/live-engine.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-02"

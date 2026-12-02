@@ -707,6 +707,14 @@ features:
     target: "Kit UI protocol section 7, UI-R1"
     cases: [regressions/issue-replica-merges-file]
     since: "2026-11-24"
+  - id: doc.collab.live
+    title: "Ordered document co-editing, personal undo and collaborator colours"
+    dimension: [collab, data-safety]
+    priority: P0
+    status: partial
+    paths: [bindings/wasm/src/collab.rs, web/tests/live-engine.mjs, web/tests/live-colours.mjs]
+    cases: [doc.collab.live/writers, doc.collab.live/colours]
+    since: "2026-12-02"
   - id: doc.collab.concurrent-structure
     title: "Styles and table columns are each their own entry of the object model (a style a map entry keyed by its id, a column a Col object)"
     dimension: [collab]

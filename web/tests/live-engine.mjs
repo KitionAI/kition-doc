@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import init, { DocDocument } from '../public/engine/kition_doc_kit.js'
+
+await init({ module_or_path: await readFile(new URL('../public/engine/kition_doc_kit_bg.wasm', import.meta.url)) })
+const name = 'Shared.docx'
+const first = DocDocument.create(name, 612, 792)
+const editors = [first]
+let seq = 0n
+const run = (doc, command, params = {}) => JSON.parse(doc.execute(command, JSON.stringify(params)))
+const text = doc => run(doc, 'file.paragraph', { path: [0] }).paragraph.text
+const pos = off => ({ story: 'body', path: [0], off })
+const caret = (doc, off) => run(doc, 'caret.set', { pos: pos(off) })
+const type = (doc, value) => run(doc, 'text.insert', { text: value })
+
+function join() {
+  const snapshot = first.snapshot()
+  const file = first.save(name)
+  const peer = DocDocument.openWithReplica(name, file, snapshot, first.blobs())
+  assert.deepEqual(peer.version(), first.version(), 'opening a saved file with its replica keeps its version')
+  assert.deepEqual(peer.snapshot(), snapshot, 'opening the checkpoint preserves every snapshot byte')
+  peer.startLive(seq)
+  assert.equal(peer.exportLive().length, 0, 'a late join has nothing pending')
+  return peer
+}
+function submit(author) {
+  const batch = author.exportLive()
+  if (!batch.length) return false
+  seq += 1n
+  for (const doc of editors) {
+    if (doc === author) continue
+    doc.addBlobs(author.blobs())
+    doc.receiveLive(seq, batch)
+  }
+  author.acceptLive(seq, batch)
+  return batch
+}
+function converged() {
+  for (const doc of editors) {
+    assert.deepEqual(doc.snapshot(), first.snapshot())
+    assert.deepEqual(doc.version(), first.version())
+    assert.equal(doc.exportLive().length, 0)
+  }
+}
+try {
+  type(first, 'xy')
+  first.startLive(seq)
+  const second = join()
+  editors.push(second)
+  for (const doc of editors) caret(doc, 1)
+  type(first, 'A')
+  type(second, 'B')
+  second.toolPreedit('ni', 1, 1)
+  const a = submit(first)
+  assert(a)
+  assert.equal(text(second), 'xABy')
+  assert.equal(run(second, 'presence.caret').caret.offset, 3)
+  assert.deepEqual(JSON.parse(second.inspect()).preedit, { text: 'ni', cursor: 1 })
+  assert(JSON.parse(second.touchedObjects([a]))[0].includes(run(second, 'presence.caret').caret.object))
+  second.toolPreedit('', 0, 1)
+  assert(submit(second))
+  converged()
+  first.undo()
+  assert(submit(first))
+  assert.equal(text(second), 'xBy', 'Undo keeps the peer insertion')
+  const third = join()
+  editors.push(third)
+  // One formatting command changes marks on two paragraphs. A later insertion survives Undo.
+  run(first, 'caret.docEnd')
+  run(first, 'text.newParagraph')
+  type(first, 'last')
+  assert(submit(first))
+  run(first, 'edit.selectAll')
+  run(first, 'format.bold')
+  assert(submit(first))
+  run(second, 'caret.docEnd')
+  type(second, '!')
+  assert(submit(second))
+  first.undo()
+  assert(submit(first))
+  for (const doc of editors) {
+    assert.equal(run(doc, 'file.paragraph', { path: [1] }).paragraph.text, 'last!')
+    caret(doc, 1)
+    assert(!run(doc, 'format.state').bold)
+  }
+  converged()
+  // Concurrent insertions and overlapping deletions, with different writers going first.
+  let seed = 31945
+  const pick = max => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % max)
+  for (let round = 0; round < 32; round++) {
+    for (const doc of editors) {
+      const size = text(doc).length
+      const offset = pick(size + 1)
+      if (size && pick(3) === 0) {
+        const start = Math.min(size - 1, offset)
+        run(doc, 'select.range', { anchor: pos(start), focus: pos(start + 1) })
+        run(doc, 'text.delete')
+      } else {
+        caret(doc, offset)
+        type(doc, String.fromCharCode(97 + pick(26)))
+      }
+    }
+    const start = pick(editors.length)
+    editors.forEach((_, i) => submit(editors[(i + start) % editors.length]))
+    converged()
+  }
+  const reopened = join()
+  reopened.free()
+} finally {
+  editors.forEach(doc => doc.free())
+}

@@ -1,0 +1,19 @@
+format: 1
+id: doc.collab.live/colours
+feature: doc.collab.live
+intent: "The editor shares a text range and displays named collaborator marks in both themes."
+layer: gate
+dimension: collab
+source:
+  kind: synthetic
+  from: web/tests/live-colours.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/live-colours.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-02"
