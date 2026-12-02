@@ -277,8 +277,7 @@ pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         w.open("w:comments", &ns_refs);
         for (cid, c) in &doc.comments {
             let id = cid.to_string();
-            let author = if c.author.is_empty() { "Unknown" } else { c.author.as_str() };
-            let mut a = vec![("w:id", id.as_str()), ("w:author", author)];
+            let mut a = vec![("w:id", id.as_str()), ("w:author", c.author.as_str())];
             if !c.date.is_empty() {
                 a.push(("w:date", c.date.as_str()));
             }
