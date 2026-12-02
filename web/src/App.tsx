@@ -743,8 +743,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   // Comments (KitCommon CM-C): the editor frame's panel and button over the engine's `comment.*`;
   // a new thread's place is the selection (`comment.anchor`), labelled with its page.
+  const commentRevision = doc?.info.replica?.join(',') ?? state?.documentRevision
   const commentOptions = useMemo<CommentsOptions>(
     () => ({
+      revisionKey: commentRevision,
       selectionAnchor: async () => {
         const answer = await ownEditor.query<unknown>('comment.anchor')
         const page = (answer as { page?: unknown } | null)?.page
@@ -753,7 +755,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       markerVariant: () => 'range',
       markers: 'kit',
     }),
-    [ownEditor.query, t],
+    [commentRevision, ownEditor.query, t],
   )
   // Sent or dropped, a new comment gives the keyboard back to the text.
   useEffect(() => {

@@ -908,6 +908,7 @@ fn a_composition_shows_at_the_caret_without_changing_the_document() {
     assert_eq!(doc.session.borrow().undo_depth(), depth, "nor its undo history");
     assert!(!doc.dirty(), "nor does it need saving");
     let inspected = doc.inspect().unwrap();
+    assert_eq!(inspected["documentRevision"], json!(rev), "comment threads keep their revision during composition");
     assert_eq!(inspected["preedit"], json!({ "text": "ni hao", "cursor": 6 }));
     assert_eq!(inspected["inputAt"], caret, "the input method's text input stays where the composition starts");
     assert_eq!(inspected["caret"], caret, "the person's caret is where it was");

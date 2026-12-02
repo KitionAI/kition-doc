@@ -3,6 +3,7 @@ import type { CaretRect } from './followCaret'
 
 /** What the editor reads from the engine's `inspect()`. */
 export type DocInfo = {
+  documentRevision: number
   page: number
   /** Where the caret (the selection's moving end) is on the canvas, in points. */
   caret: CaretRect | null
@@ -79,8 +80,9 @@ const preeditOf = (preedit: unknown): { text: string; cursor: number } | null =>
 }
 
 export function describe(info: KitEngineInfo): DocInfo {
-  const inspected = info.inspected as { page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown }
+  const inspected = info.inspected as { documentRevision: number; page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown }
   return {
+    documentRevision: inspected.documentRevision,
     page: inspected.page ?? 0,
     caret: caretOf(inspected.caret),
     preedit: preeditOf(inspected.preedit),

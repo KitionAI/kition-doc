@@ -1,30 +1,19 @@
-import { useEffect, useImperativeHandle, type Ref } from 'react'
+import { useImperativeHandle, type Ref } from 'react'
 import { Checkbox, EditorFrame, useFrameFind, useFramePalette, useKitEditor, useUi, type EditorFrameProps } from '@kition/sdk/editor'
-import { anchorOf } from './hostAnchors'
 
 /** A host can keep its threads and either use Doc's composer or take over the panel as well. */
 export function DocFrame(props: EditorFrameProps) {
-  const { host, opens, report, t } = useKitEditor()
+  const { host } = useKitEditor()
   const ui = useUi()
   const hostPanel = host.commentAnchors === true && ui.state('panel:comments').hostHidden
-  const newAllowed = host.hasService('comment.create') && !ui.state('command:comment.add').denied
-  const selectionAnchor = props.commentOptions?.selectionAnchor
-  useEffect(() => {
-    if (!hostPanel) return
-    return opens('comment.add', async () => {
-      if (!newAllowed) return
-      const selection = await selectionAnchor?.()
-      const anchor = anchorOf(selection, selection?.label)
-      if (!anchor) return
-      try {
-        await host.service('comment.create', { anchor })
-      } catch (error) {
-        const refusal = error as { data?: { reason?: string } }
-        if (refusal?.data?.reason !== 'cancelled') report(t('commandFailed'), error)
-      }
-    })
-  }, [host, hostPanel, newAllowed, opens, report, selectionAnchor, t])
-  return <EditorFrame {...props} commentOptions={hostPanel ? { ...props.commentOptions, panel: false } : props.commentOptions} />
+  if (!hostPanel) return <EditorFrame {...props} />
+  return <EditorFrame {...props} commentOptions={{
+    ...props.commentOptions,
+    panel: false,
+    // A host can show existing threads without offering a composer.
+    selectionAnchor: host.hasService('comment.create') ? props.commentOptions?.selectionAnchor : () => null,
+    onNew: (anchor) => host.service('comment.create', { anchor }),
+  }} />
 }
 
 /** The File menu lives above the frame's palette provider. */

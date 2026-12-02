@@ -759,6 +759,7 @@ impl KitDocument for DocDocument {
         let selection = session.selected_text();
         let selected = selection.chars().count();
         Ok(json!({
+            "documentRevision": session.rev(),
             "blocks": blocks,
             "pages": pages,
             "page": page,

@@ -78,6 +78,7 @@ try {
   const created = (await mock()).created[0]
   step('Comment sends comment.create with the selection\'s anchor', created?.anchor?.quote === 'charged particles' && created.anchor.ids.length >= 1 && created.anchor.range && created.anchor.range.end > created.anchor.range.start, JSON.stringify(created))
   step('the anchor names its page, from 1', created?.anchor?.page === '1' && created.anchor.label === 'Page 1', JSON.stringify(created?.anchor))
+  step('the frame composer sends the entered text', created?.text === 'Why charged?', JSON.stringify(created))
   const native = await run('comment.list')
   step('no Word comment is written into the file', Array.isArray(native) && native.length === 0, JSON.stringify(native))
 
@@ -181,8 +182,16 @@ try {
   await selectAsPerson('charged particles')
   await add().click()
   step('the host receives the anchor to compose its own thread', await until(async () => (await mock()).created[0]?.anchor?.quote === 'charged particles'))
+  const firstRequest = (await mock()).created[0]
+  step('the host composer receives a labelled range without a drafted comment',
+    firstRequest?.anchor?.ids?.length > 0 && firstRequest.anchor.range?.end > firstRequest.anchor.range?.start &&
+    firstRequest.anchor.page === '1' && firstRequest.anchor.label === 'Page 1' && firstRequest.text === undefined, JSON.stringify(firstRequest))
+  await selectAsPerson('red flashlight')
   await add().click()
   step('a cancelled host composer can be opened again', await until(async () => (await marker('t2').count()) === 1))
+  const requests = (await mock()).created
+  step('the retry sends the new selection once', requests.length === 2 && requests[1].anchor.quote === 'red flashlight', JSON.stringify(requests))
+  step('a host-composed thread leaves the file comments empty', (await run('comment.list'))?.length === 0)
   step('the host owns the panel and cancellation is quiet', (await kit.getByTestId('doc-comments-panel').count()) === 0 && (await kit.locator('.kui-toast[data-level="error"]').count()) === 0)
 } catch (error) {
   failures += 1

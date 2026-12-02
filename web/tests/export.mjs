@@ -48,10 +48,13 @@ try {
 
   // File › Export… opens the export dialog; Export with a format and a scope writes the file.
   const dialog = kit.getByTestId('doc-export-dialog')
-  const exportAs = async (format, scope) => {
+  const openExport = async () => {
     await kit.getByTestId('ribbon-tab-File').click()
     await kit.getByTestId('doc-cmd-file.export').click()
-    await until(() => dialog.isVisible())
+    await dialog.waitFor({ state: 'visible' })
+  }
+  const exportAs = async (format, scope) => {
+    await openExport()
     await kit.getByTestId(`doc-export-dialog-format-${format}`).click()
     // A format with one scope (PNG: the current page) shows no scope row.
     const scoped = kit.getByTestId(`doc-export-dialog-scope-${scope}`)
@@ -79,6 +82,23 @@ try {
   await until(async () => (await head('Sample 2.pdf')) != null)
   await until(async () => (await toasts('success')).includes('Sample 2.pdf'))
   step('a second export is the new file the host names', (await head('Sample 2.pdf'))?.startsWith('%PDF-') && (await toasts('success')).includes('Sample 2.pdf'), await toasts('success'))
+
+  // The host receives the requested name even when it chooses a different name for a collision.
+  const requested = await page.evaluate(() => window.devHost.exportNames.slice())
+  step('the host received the document and page names', JSON.stringify(requested) === JSON.stringify(['Sample.pdf', png, 'Sample.pdf']), JSON.stringify(requested))
+
+  await openExport()
+  await kit.getByTestId('doc-export-dialog-format-png').click()
+  const name = kit.getByTestId('doc-export-dialog-file-name')
+  step('the file name suggests the current page', await name.inputValue() === png.slice(0, -4))
+  await name.fill('Review proof')
+  await kit.getByTestId('doc-export-dialog-field-scale-3').click()
+  await kit.getByTestId('doc-export-dialog-format-pdf').click()
+  await kit.getByTestId('doc-export-dialog-export').click()
+  await dialog.waitFor({ state: 'hidden' })
+  const typed = await page.evaluate((start) => window.devHost.exportNames.slice(start), requested.length)
+  step('changing from PNG to PDF exports once with the typed stem and the new extension',
+    JSON.stringify(typed) === '["Review proof.pdf"]' && (await head('Review proof.pdf'))?.startsWith('%PDF-'), JSON.stringify(typed))
 
   // The host refuses the write: the editor shows its error in the dialog, which stays open, and
   // claims nothing.
