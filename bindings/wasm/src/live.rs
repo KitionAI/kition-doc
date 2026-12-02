@@ -31,6 +31,9 @@ impl Owners {
                 .parts
                 .get(&id)
                 .is_some_and(|p| matches!(p.kind, PartKind::Header | PartKind::Footer | PartKind::Footnote | PartKind::Endnote));
+            if coordinated {
+                result.stories.insert(part.object.to_string(), scope.clone());
+            }
             result.blocks(&part.blocks, StoryRef::Part(id), &[], coordinated.then_some(scope.as_str()), None);
         }
         let replica = kdm.replica();
@@ -147,6 +150,17 @@ impl DocDocument {
         let diff = after.replica().changes_since(&version).map_err(|e| e.to_string())?;
         let owners = Owners::new(&old, before);
         let mut scopes = BTreeSet::new();
+        // Creation and removal in an owned list report the child's position.
+        // Inserting a row or a reply must acquire the existing owner.
+        for child in diff.created.iter().chain(&diff.deleted) {
+            if let Some(place) = &child.at {
+                if matches!(child.ty.as_str(), "Row" | "Col" | "Cell" | "Comment") {
+                    owners.edit(&place.parent, &mut scopes);
+                } else if child.ty == "Block" {
+                    scopes.extend(owners.stories.get(&place.parent).cloned());
+                }
+            }
+        }
         for obj in diff.changed.iter().chain(&diff.deleted) {
             owners.edit(&obj.id, &mut scopes);
             if obj.ty == "Document" {
@@ -247,10 +261,16 @@ impl DocDocument {
                 }
                 if let Some(thread) = owners.scopes.get(raw).and_then(|s| s.strip_prefix("thread:"))
                     && let Ok(anchor) = kdm.replica().get(&ObjectId::from_string(thread), "anchor")
-                    && let Some((story, path)) = anchor["object"].as_str().and_then(|id| owners.blocks.get(id))
+                    && let Some(object) = anchor["object"].as_str()
                 {
-                    let a = Pos::new(*story, path.clone(), 0);
-                    return range(&layout, &session, &a, &Pos { off: session.doc.para_at(&a).map_or(0, |p| p.text.len()), ..a.clone() });
+                    let resolve =
+                        |id, offset: &Value| kition_doc_engine::cmd::presence::local_position(&session, id, offset.as_u64()?.try_into().ok()?);
+                    let end = &anchor["end"];
+                    let end_object = end["object"].as_str().unwrap_or(object);
+                    let end_offset = end.get("offset").unwrap_or(&anchor["range"]["end"]);
+                    if let (Some(a), Some(b)) = (resolve(object, &anchor["range"]["start"]), resolve(end_object, end_offset)) {
+                        return range(&layout, &session, &a, &b);
+                    }
                 }
                 if kind == "document" || kdm.replica().root_id().as_ref() == Some(&id) {
                     return layout.pages.iter().enumerate().map(|(page, p)| rect(page, 0.0, 0.0, p.w, p.h)).collect();

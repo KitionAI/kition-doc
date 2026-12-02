@@ -98,12 +98,17 @@ fn shared(s: &Session, pos: &Pos) -> Option<Value> {
 
 /// A replica text position as a place in this view, when it shows here.
 fn local(s: &Session, value: &Value) -> Option<Pos> {
-    let ids = s.kdm()?.model().ids();
     if value.get("field").and_then(Value::as_str).is_some_and(|field| field != TEXT_FIELD) {
         return None;
     }
     let object = value.get("object").and_then(Value::as_str)?;
     let offset = value.get("offset").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok())?;
+    local_position(s, object, offset)
+}
+
+/// A character offset in a replica text field, including split and joined paragraphs.
+pub fn local_position(s: &Session, object: &str, offset: usize) -> Option<Pos> {
+    let ids = s.kdm()?.model().ids();
     let (part, path, chars) = ids.view_position(&kdm_model::kition_kit::kdm::ObjectId::from_string(object), offset)?;
     let story = part.map_or(StoryRef::Body, StoryRef::Part);
     let path = Path(path);
@@ -132,6 +137,32 @@ fn caret(s: &mut Session, _: &Value) -> CmdResult {
                     if !selection.contains(&object) {
                         selection.push(object);
                     }
+                }
+            }
+        }
+    }
+    // A selected frame also has an inline identity. Publish it for the object
+    // outline, including each shape added to the selection with Shift.
+    if let Some(kdm) = s.kdm() {
+        let (a, b) = s.sel.ordered();
+        let is_frame = a.story == b.story && a.path == b.path && b.off == a.off.saturating_add(OBJ.len_utf8());
+        let mut frames = std::iter::once(&a)
+            .filter(|_| is_frame)
+            .chain(&s.also_selected)
+            .filter_map(|pos| {
+                let uid = s.doc.para_at(pos)?.object_at(pos.off)?.tool_uid()?;
+                Some(u64::from(uid))
+            })
+            .collect::<std::collections::HashSet<_>>();
+        if !frames.is_empty() {
+            for id in kdm.replica().objects_of_type("Inline") {
+                if kdm.replica().get(&id, "uid").ok().and_then(|v| v.as_u64()).is_some_and(|uid| frames.remove(&uid))
+                    && selection.len() < MAX_SELECTION
+                {
+                    selection.push(id.to_string());
+                }
+                if frames.is_empty() {
+                    break;
                 }
             }
         }

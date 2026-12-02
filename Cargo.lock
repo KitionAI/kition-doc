@@ -1159,7 +1159,6 @@ dependencies = [
  "hayro-interpret",
  "hayro-syntax",
  "image",
- "js-sys",
  "kition-doc-doc",
  "kition-doc-fonts",
  "kition-doc-geom",

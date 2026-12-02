@@ -244,7 +244,7 @@ fn metadata(doc: &Document, opts: &PdfOptions) -> Metadata {
     if let Some(lang) = doc.styles.default_chr.lang.clone().filter(|l| !l.is_empty() && l.is_ascii()) {
         m = m.language(lang);
     }
-    let date = parse_iso(&c.created).or_else(|| now_unix().map(civil));
+    let date = parse_iso(&c.created).or_else(|| kition_doc_doc::source_date_epoch().and_then(|secs| i64::try_from(secs).ok()).map(civil));
     if let Some((y, mo, d, h, mi, s)) = date {
         m = m.creation_date(
             DateTime::new(y.clamp(0, 9999) as u16).month(mo).day(d).hour(h).minute(mi).second(s).utc_offset_hour(0).utc_offset_minute(0),
@@ -266,26 +266,6 @@ fn parse_iso(s: &str) -> Option<Civil> {
     let mi = n(14, 16).unwrap_or(0).clamp(0, 59);
     let sec = n(17, 19).unwrap_or(0).clamp(0, 59);
     Some((y, mo as u8, d as u8, h as u8, mi as u8, sec as u8))
-}
-
-/// `SOURCE_DATE_EPOCH` when it is set (reproducible headless builds), else the system clock, or
-/// the browser's on the web.
-fn now_unix() -> Option<i64> {
-    if let Some(secs) = kition_doc_doc::source_date_epoch() {
-        return i64::try_from(secs).ok();
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let secs = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-        i64::try_from(secs).ok()
-    }
-    // `SystemTime::now()` panics on wasm32-unknown-unknown, so ask the browser's clock.
-    #[cfg(target_arch = "wasm32")]
-    {
-        let ms = js_sys::Date::now();
-        (ms.is_finite() && ms > 0.0).then(|| (ms / 1000.0) as i64)
-    }
 }
 
 /// Unix seconds (UTC) → civil time (proleptic Gregorian).

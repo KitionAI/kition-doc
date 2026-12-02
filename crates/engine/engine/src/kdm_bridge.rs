@@ -677,8 +677,20 @@ impl Session {
         let Some(kdm) = self.link.kdm.as_ref() else { return };
         let doc = kdm.document().clone();
         let [a, f] = anchors;
-        let anchor = doc.clamp(&self.resolve_position(&a).unwrap_or_else(|| self.sel.anchor.clone()));
-        let focus = doc.clamp(&self.resolve_position(&f).unwrap_or_else(|| self.sel.focus.clone()));
+        // An ordinary file reread can be the first operation to create the
+        // replica. Its pre-import positions then have text but no object ID.
+        let follow = |at: &Pos, anchor: &Anchor| {
+            let pos = self.resolve_position(anchor).unwrap_or_else(|| {
+                let mut pos = at.clone();
+                if let (Some(old), Some(para)) = (&anchor.text, doc.para_at(at)) {
+                    pos.off = shift_offset(old, &para.text, anchor.off);
+                }
+                pos
+            });
+            doc.clamp(&pos)
+        };
+        let anchor = follow(&self.sel.anchor, &a);
+        let focus = follow(&self.sel.focus, &f);
         self.doc = doc;
         // Two replicas that each made a drawing object or picture gave both the same number (and
         // an equation's number is its place): the view renumbers as a document opened from the
