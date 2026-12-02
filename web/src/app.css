@@ -360,3 +360,7 @@
   flex: 1;
   min-width: 0;
 }
+
+@media print {
+  .kui-collaboration-overlay { display: none; }
+}

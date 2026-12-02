@@ -729,14 +729,18 @@ fn part_of(story: StoryRef) -> Option<u32> {
 /// `off` (in `old`) in `new`, one paragraph's text before and after a change: unchanged before
 /// what changed, moved with the text after it, at the end of the change inside it.
 fn shift_offset(old: &str, new: &str, off: usize) -> usize {
-    let prefix: usize = old.chars().zip(new.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
-    if off <= prefix {
-        return off;
+    if old == new {
+        return off.min(new.len());
     }
-    let room = old.len().min(new.len()).saturating_sub(prefix);
-    let suffix: usize = old.chars().rev().zip(new.chars().rev()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum::<usize>().min(room);
-    let tail = old.len().saturating_sub(off);
-    if tail <= suffix { new.len().saturating_sub(tail) } else { new.len().saturating_sub(suffix) }
+    let original = old.char_indices().take_while(|(at, _)| *at < off).count();
+    let mut moved = original;
+    // Work back from the end so each operation still uses its original index.
+    for edit in kdm_model::kition_kit::session::diff_text(old, new).into_iter().rev() {
+        if moved > edit.index {
+            moved = moved.saturating_sub((moved - edit.index).min(edit.delete)) + edit.insert.chars().count();
+        }
+    }
+    new.char_indices().nth(moved).map_or(new.len(), |(at, _)| at)
 }
 
 /// `pos` (made on `old`) on `new` after an undo or redo through the replica: the top-level block

@@ -15,6 +15,21 @@ const e = await open({ query: 'locale=en-US&presence=1&leases=1&replica=1&live=1
 } })
 const peer = { name: 'Ada', principal: 'ada', color: '#bd4776', selection: [] }
 const pos = off => ({ story: 'body', path: [0], off })
+const hasPeerColour = png => e.page.evaluate(async encoded => {
+  const image = new Image()
+  image.src = 'data:image/png;base64,' + encoded
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(image, 0, 0)
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i] === 189 && pixels[i + 1] === 71 && pixels[i + 2] === 118) return true
+  }
+  return false
+}, png.toString('base64'))
 try {
   const outputs = async () => {
     const result = []
@@ -40,21 +55,7 @@ try {
       if (kind === 'caret') await e.page.mouse.move(...await mark.boundingBox().then(b => [b.x + 1, b.y + 3]))
       if (kind === 'caret') assert.equal(await mark.locator('.kui-collaborator-flag').textContent(), peer.name)
       const png = await mark.screenshot()
-      assert(await e.page.evaluate(async encoded => {
-        const image = new Image()
-        image.src = 'data:image/png;base64,' + encoded
-        await image.decode()
-        const canvas = document.createElement('canvas')
-        canvas.width = image.width
-        canvas.height = image.height
-        const ctx = canvas.getContext('2d')
-        ctx.drawImage(image, 0, 0)
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
-        for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i] === 189 && pixels[i + 1] === 71 && pixels[i + 2] === 118) return true
-        }
-        return false
-      }, png.toString('base64')), scheme + ' ' + kind + ' includes the assigned colour')
+      assert(await hasPeerColour(png), scheme + ' ' + kind + ' includes the assigned colour')
     }
     assert.deepEqual(await outputs(), clean, 'PDF, raster export and thumbnail ignore peer marks')
   }
@@ -70,18 +71,23 @@ try {
   assert(scope, 'inserting a row leases the table by identity')
   await e.page.evaluate(({ scope, peer }) => window.devHost.setPeers([peer], [{ scope, holder: { principalId: peer.principal, name: peer.name, color: peer.color, self: false } }]), { scope, peer })
   const before = await e.ask('file.inspect', { text: true })
-  const history = (await e.details()).undo
+  const undoState = async () => {
+    const { canUndo, canRedo } = await e.details()
+    return { canUndo, canRedo }
+  }
+  const history = await undoState()
+  assert.equal(history.canUndo, true)
   const held = e.kit.locator('[data-mark="lease"]').first()
   await held.waitFor()
   for (const scheme of ['light', 'dark']) {
     await e.page.evaluate(s => window.devHost.setScheme(s), scheme)
-    assert(await held.screenshot().then(png => png.length > 64))
+    assert(await hasPeerColour(await held.screenshot()), scheme + ' held table includes the assigned colour')
     assert.equal(await held.evaluate(el => getComputedStyle(el).borderColor), 'rgb(189, 71, 118)')
   }
   await e.setup('table.deleteTable')
   assert(await e.until(() => e.frame().evaluate(() => window.docNotices.some(n => n.title.includes('Ada') && n.color === '#bd4776'))))
   assert.deepEqual((await e.ask('file.inspect', { text: true })).blocks, before.blocks)
-  assert.deepEqual((await e.details()).undo, history)
+  assert.deepEqual(await undoState(), history)
   await e.page.evaluate(() => window.devHost.setPeers([], []))
   await e.setup('text.insert', { text: 'saved with the replica' })
   assert(await e.until(() => e.frame().evaluate(() => window.docReplicaChanges > 0)))

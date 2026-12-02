@@ -1061,7 +1061,7 @@ impl Writer<'_, '_> {
         } else if before.rows == after.rows {
             (0..after.rows.len()).map(Some).collect()
         } else {
-            align(&keyless(&before.rows), &keyless(&after.rows))
+            pair_rows(&before.rows, &after.rows)
         };
         let mut kept = vec![false; ids.rows.len()];
         let mut rows = Vec::with_capacity(after.rows.len());
@@ -1193,6 +1193,42 @@ pub(crate) fn block_tool_id(block: &Block) -> Value {
         Block::Para(p) => p.props.para_id.map_or(Value::Null, |v| json!(format!("p{v:08X}"))),
         Block::Table(t) => t.rows.first().and_then(|r| r.props.para_id).map_or(Value::Null, |v| json!(format!("t{v:08X}"))),
     }
+}
+
+/// A row can cross its neighbours in a sort. Keep its replica object (and the
+/// text objects in its cells) even when it falls outside the common subsequence.
+fn pair_rows(before: &[Row], after: &[Row]) -> Vec<Option<usize>> {
+    let first_block = |row: &Row| row.cells.first()?.blocks.first().map(Arc::as_ptr);
+    let mut by_id = HashMap::new();
+    let mut by_block = HashMap::new();
+    for (i, row) in before.iter().enumerate() {
+        if let Some(id) = row.props.para_id {
+            by_id.entry(id).or_insert(i);
+        }
+        if let Some(block) = first_block(row) {
+            by_block.entry(block).or_insert(i);
+        }
+    }
+    let mut used = HashSet::new();
+    let mut pairs: Vec<_> = after
+        .iter()
+        .map(|row| {
+            row.props
+                .para_id
+                .and_then(|id| by_id.get(&id))
+                .or_else(|| first_block(row).and_then(|b| by_block.get(&b)))
+                .copied()
+                .filter(|i| used.insert(*i))
+        })
+        .collect();
+    let remaining: Vec<_> = (0..before.len()).filter(|i| !used.contains(i)).collect();
+    let old: Vec<_> = remaining.iter().map(|&i| (&before[i], ())).collect();
+    let new: Vec<_> = after.iter().zip(&pairs).filter_map(|(row, pair)| pair.is_none().then_some((row, ()))).collect();
+    let unmatched = align(&old, &new);
+    for (pair, other) in pairs.iter_mut().filter(|p| p.is_none()).zip(unmatched) {
+        *pair = other.map(|i| remaining[i]);
+    }
+    pairs
 }
 
 /// A table row's tool id: `r` and its `w14:paraId`.

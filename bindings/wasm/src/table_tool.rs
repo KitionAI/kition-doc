@@ -50,6 +50,44 @@ pub(crate) enum TableGesture {
     Columns { story: StoryRef, table: Path, anchor: usize },
 }
 
+impl TableGesture {
+    /// The content on which the press started. Its paragraph follows a row or
+    /// table move even if another editor changes the surrounding story.
+    pub(crate) fn cell_start(&self) -> Pos {
+        let (story, path, row, cell) = match self {
+            Self::Resize { story, table, row, cell, .. } => (story, table, *row, *cell),
+            Self::Rows { story, table, anchor } => (story, table, *anchor, 0),
+            Self::Columns { story, table, anchor } => (story, table, 0, *anchor),
+        };
+        let mut path = path.clone();
+        path.0.extend([row as u32, cell as u32, 0]);
+        Pos::new(*story, path, 0)
+    }
+
+    pub(crate) fn follow(&mut self, pos: Pos) -> bool {
+        let Some((_, cell_path)) = pos.path.0.split_last() else { return false };
+        let [table_path @ .., row, cell] = cell_path else { return false };
+        let (story, table) = match self {
+            Self::Resize { story, table, row: r, cell: c, .. } => {
+                *r = *row as usize;
+                *c = *cell as usize;
+                (story, table)
+            }
+            Self::Rows { story, table, anchor } => {
+                *anchor = *row as usize;
+                (story, table)
+            }
+            Self::Columns { story, table, anchor } => {
+                *anchor = *cell as usize;
+                (story, table)
+            }
+        };
+        *story = pos.story;
+        *table = Path(table_path.to_vec());
+        true
+    }
+}
+
 /// The table tool's state: session state, never in the file.
 #[derive(Debug, Default)]
 pub(crate) struct TableTool {

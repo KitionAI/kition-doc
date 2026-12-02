@@ -89,14 +89,41 @@ impl DocDocument {
         let session = self.session.borrow();
         let mut gesture = self.text_tool.gesture.clone();
         let positions: Vec<_> = gesture.as_mut().into_iter().flat_map(|g| g.positions()).map(|pos| session.anchor_position(pos)).collect();
+        let table = self.table_tool.gesture.as_ref().map(|g| session.anchor_position(&g.cell_start()));
+        let body_return = session.body_return.as_ref().map(|p| session.anchor_position(p));
+        let column = session.column.as_ref().filter(|c| c.sel == session.sel).map(|c| {
+            let segments: Vec<_> = c.segments.iter().map(|(a, b)| (session.anchor_position(a), session.anchor_position(b))).collect();
+            (c.clone(), segments)
+        });
         let other = session.also_selected.iter().map(|pos| session.anchor_position(pos)).collect::<Vec<_>>();
         let selected_frame = saved.pointer("/identities/anchor/object").and_then(Value::as_u64);
         drop(session);
         let damage = self.session().import_changes(bytes).map_err(engine_error)?;
         if self.session.borrow().kdm().is_some_and(|kdm| kdm.received() != received) {
-            self.before_live_receive = Some(saved);
             let mut session = self.session.borrow_mut();
             session.also_selected = other.iter().filter_map(|anchor| session.resolve_position(anchor)).collect();
+            session.body_return = body_return.as_ref().and_then(|anchor| session.resolve_position(anchor));
+            session.column = column.and_then(|(mut column, anchors)| {
+                column.segments =
+                    anchors.into_iter().filter_map(|(a, b)| Some((session.resolve_position(&a)?, session.resolve_position(&b)?))).collect();
+                column.sel = session.sel.clone();
+                (!column.segments.is_empty()).then_some(column)
+            });
+            let table_gone = table.is_some_and(|anchor| {
+                let followed = session.resolve_position(&anchor).is_some_and(|pos| self.table_tool.gesture.as_mut().is_some_and(|g| g.follow(pos)));
+                if !followed {
+                    self.table_tool.gesture = None;
+                }
+                !followed
+            });
+            if let Some(uid) = saved.pointer("/identities/math/object").and_then(Value::as_u64) {
+                let at = session.doc.numbered().into_iter().find(|(_, o)| o.tool_uid().map(u64::from) == Some(uid)).map(|(pos, _)| pos);
+                if let (Some(math), Some(at)) = (&mut session.math, at) {
+                    math.at = at;
+                } else {
+                    session.math = None;
+                }
+            }
             let mut gesture_gone = false;
             for (pos, anchor) in gesture.as_mut().into_iter().flat_map(|g| g.positions()).zip(positions) {
                 if let Some(next) = session.resolve_position(&anchor) {
@@ -108,8 +135,10 @@ impl DocDocument {
             self.text_tool.gesture = gesture.filter(|_| !gesture_gone);
             let frame_gone = selected_frame.is_some_and(|uid| !session.doc.numbered().iter().any(|(_, o)| o.tool_uid().map(u64::from) == Some(uid)));
             drop(session);
-            let deleted =
-                frame_gone || selected.is_some_and(|id| self.session.borrow().kdm().is_some_and(|kdm| kdm.model().ids().find_block(&id).is_none()));
+            self.before_live_receive = Some(saved);
+            let deleted = frame_gone
+                || table_gone
+                || selected.is_some_and(|id| self.session.borrow().kdm().is_some_and(|kdm| kdm.model().ids().find_block(&id).is_none()));
             if deleted {
                 self.preedit = None;
                 self.object_drag = None;
