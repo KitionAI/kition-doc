@@ -48,7 +48,7 @@ import { ViewTab } from './ribbon/ViewTab'
 import { createToolsStore, EngineToolsHost, toolsProxy, ToolCanvas } from './toolsStore'
 import { pagePanBounds } from './pageView'
 import { focusText, keyboardLost, takeKeyboardOnOpen, textInput, useKeyboardFallback } from './focus'
-import { pressKey, type KeyContext } from './keys'
+import { keyMatches, pressKey, type KeyContext } from './keys'
 import { clipOf, copySelection, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
 import { PasteOptions, type PasteChoice } from './PasteOptions'
 import { FloatingBar, useFloatingBar } from './FloatingBar'
@@ -182,6 +182,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const [threadCount, setThreadCount] = useState(0)
   const [commentsAvailable, setCommentsAvailable] = useState(false)
   const editor = useMemo(() => {
+    const offered = (id: string) => !readOnly || viewerCommand(id, commenter, commentsAvailable, threadCount)
     const ownWindow = (id: string, params?: Record<string, unknown>) => {
       const own = OWN_WINDOWS[id]
       if (!own || !asks.current || !unfilled(params, own.fills)) return false
@@ -189,9 +190,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return true
     }
     const ask: typeof ownEditor.ask = (id, values) => {
+      if (!offered(id)) return
       if (!ownWindow(id, values)) ownEditor.ask(id, values)
     }
     const run: typeof ownEditor.run = (id, params, options) => {
+      if (!offered(id)) {
+        // Keep the shell's read-only notice for attempted edits, without opening an
+        // editing dialog. Some dialog launchers (such as Font) are pure engine commands.
+        if (ownEditor.byId.get(id)?.mutates) return ownEditor.run(id, params ?? {}, options)
+        return Promise.resolve(null)
+      }
       if (id === 'edit.selectAll') holdView.current = true
       if (id === 'table.insert' || id === 'table.quick' || id === 'table.fromText') tableMade.current = true
       personActed.current()
@@ -207,8 +215,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       afterRun.current(id, answer)
       return answer
     }
-    const enabled = (id: string) => ownEditor.enabled(id) && !greyed.current(id)
-    const commands = readOnly ? ownEditor.commands.filter(({ id }) => viewerCommand(id, commenter, commentsAvailable, threadCount)) : ownEditor.commands
+    const enabled = (id: string) => offered(id) && ownEditor.enabled(id) && !greyed.current(id)
+    const commands = readOnly ? ownEditor.commands.filter(({ id }) => offered(id)) : ownEditor.commands
     return { ...ownEditor, commands, run, ask, enabled }
   }, [ownEditor, readOnly, commenter, commentsAvailable, threadCount])
   // Select All holds the view until the person's next key (but Cmd+A itself) or press.
@@ -339,12 +347,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // browser's paste event, which carries the clipboard without asking for permission.
   const clipEditor: ClipboardEditor = { run: (command, params) => editor.run(command, params), enabled: editor.enabled, ask: editor.ask, t }
   const clipboard = (action: 'copy' | 'cut' | 'paste' | 'pasteText' | 'pasteSpecial') => {
-    if (action === 'copy' || action === 'cut') void copySelection(clipEditor, action === 'cut', (state?.selected ?? 0) > 0 || state?.shape != null || editor.enabled('edit.cut'))
+    if (readOnly && (action !== 'copy' || !editor.enabled('edit.copy'))) return
+    if (action === 'copy' || action === 'cut') void copySelection(clipEditor, action === 'cut', (state?.selected ?? 0) > 0 || state?.shape != null || (readOnly && (state?.picture != null || state?.chart != null)) || editor.enabled('edit.cut'))
     else void pasteFromClipboard(clipEditor, action === 'paste' ? 'keep' : action === 'pasteText' ? 'text' : 'special')
   }
   const latestClip = useRef(clipEditor)
   latestClip.current = clipEditor
   useEffect(() => {
+    if (readOnly) return
     const inText = (target: EventTarget | null) => target instanceof HTMLTextAreaElement && target.classList.contains('kui-text-sink')
     // Cmd+V in the text goes on to the browser, which pastes: the editor's shortcuts do not see it
     // (they would prevent the paste event).
@@ -371,7 +381,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       window.removeEventListener('keydown', onKey, true)
       document.removeEventListener('paste', onPaste, true)
     }
-  }, [])
+  }, [readOnly])
 
   // The right-click menu (ContextMenu.tsx): the engine settles the selection for the press (in the
   // editor's input order, after the presses before it) and says what the menu is for; it opens at
@@ -527,7 +537,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const closedOn = useRef<string | null>(null)
   const seedless = useRef(false)
   const findField = () => document.querySelector<HTMLInputElement>('[data-testid=doc-find-bar-input]')
-  const openFind = (replacing: boolean) => void ownEditor.run(replacing ? 'edit.replace' : 'edit.find')
+  const openFind = (replacing: boolean) => {
+    if (!replacing || !readOnly) void ownEditor.run(replacing ? 'edit.replace' : 'edit.find')
+  }
   const findOptions: FindOptionsOfKit = {
     options: <RegexOption checked={regex} set={setRegex} />,
     params: () => ({ regex }),
@@ -588,7 +600,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     contextMenu: () => openMenu(null),
     selectAll: () => void editor.run(state?.selectsTable ? 'table.selectTable' : 'edit.selectAll'),
   }
-  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => pressKey(event, keyContext)
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (readOnly && keyMatches('Cmd+V', event)) return true
+    return pressKey(event, keyContext)
+  }
 
   // The commands the editor has a window for never show their parameters dialog, whatever asked
   // for it (a ribbon tab's command list, the command search): the window opens instead.

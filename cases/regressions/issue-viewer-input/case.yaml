@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-viewer-input
+feature: doc.editor.viewer
+intent: "Cut, paste, drop, composition and editing shortcuts leave a viewer’s document and clipboard intact. Copy and Find work on the selected text."
+layer: gate
+source:
+  kind: probe
+  from: web/tests/hand/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/viewer.mjs, chromium, input]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 240
+since: "2026-12-02"

@@ -136,6 +136,70 @@ await segments('viewer', [
     assert.equal(await e.kit.getByTestId('ribbon-tab-pictureFormat').count(), 0)
     assert.deepEqual(await e.circlesDrawn(), [], 'no object resize handles')
   }],
+  ['input', async (e) => {
+    await fixture(e)
+    const sink = e.kit.getByTestId('kit-text-sink')
+    await sink.focus()
+    assert.equal(await sink.evaluate((el) => el.readOnly), true)
+    const popups = e.kit.locator('[role="dialog"], .kui-toast, [data-testid="doc-paste-options"], [data-testid="doc-mini"]')
+    assert.equal(await popups.count(), 0, 'the document opens quietly')
+    await e.page.keyboard.press('ControlOrMeta+a')
+    assert.ok(await e.until(async () => (await e.selection()).text === TEXT))
+    if (e.which === 'chromium') await e.page.evaluate(() => navigator.clipboard.writeText('kept'))
+    await e.page.keyboard.press('ControlOrMeta+x')
+    assert.equal((await e.selection()).text, TEXT)
+    assert.equal(await popups.count(), 0, 'Cut is silent')
+    if (e.which === 'chromium') assert.equal(await e.clipboardText(), 'kept')
+    await e.page.keyboard.press('ControlOrMeta+c')
+    if (e.which === 'chromium') assert.ok(await e.until(async () => (await e.clipboardText()) === TEXT))
+
+    for (const key of ['ControlOrMeta+d', 'ControlOrMeta+Alt+m', 'ControlOrMeta+k', 'Control+h',
+      'ControlOrMeta+Alt+v', 'ControlOrMeta+v']) {
+      await e.page.keyboard.press(key)
+      assert.equal(await popups.count(), 0, key)
+      assert.equal(await e.kit.getByTestId('doc-find-bar-replace-input').count(), 0, key)
+    }
+    // Use cancelable native events as well as keys. A drop must not open a file or
+    // change the hidden input; Find and the comment composer live outside the viewport.
+    for (const [type, target] of [['cut', sink], ['paste', sink], ['dragover', e.kit.getByTestId('kit-canvas-surface')], ['drop', e.kit.getByTestId('kit-canvas-surface')]]) {
+      assert.ok(await target.evaluate((el, type) => {
+        const data = new DataTransfer()
+        data.setData('text/plain', 'should not appear')
+        const event = new Event(type, { bubbles: true, cancelable: true })
+        Object.defineProperty(event, type === 'paste' || type === 'cut' ? 'clipboardData' : 'dataTransfer', { value: data })
+        return !el.dispatchEvent(event)
+      }, type), type)
+    }
+    await sink.evaluate((el) => {
+      el.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'あ', bubbles: true }))
+    })
+    await e.page.keyboard.type('XYZ')
+    await e.page.keyboard.press('Backspace')
+    assert.equal((await e.details()).preedit, null)
+    assert.equal((await e.ask('file.text')).text, TEXT)
+    assert.equal(await e.page.evaluate(() => window.devHost.changes.some((change) => change.dirty)), false)
+    assert.equal(await e.page.evaluate(() => window.devHost.files.get('Viewer.docx').version), 1)
+
+    await e.page.keyboard.press('ControlOrMeta+f')
+    const find = e.kit.getByTestId('doc-find-bar-input')
+    await find.fill('bravo')
+    assert.ok(await e.until(async () => (await e.selection()).text === 'bravo'))
+    assert.equal(await e.kit.getByTestId('doc-find-bar-replace-input').count(), 0)
+  }],
+  ['agent-read', async (e) => {
+    const tail = 'The shipment arrives on Friday.'
+    const long = 'Reading the document. '.repeat(12) + tail
+    await fixture(e, (run) => {
+      run('text.newParagraph')
+      run('text.insert', { text: long })
+    })
+    const blocks = (await e.details()).blocks
+    assert.equal(blocks[0].text, TEXT, 'agent inspect gives paragraph text')
+    assert.ok(!blocks[1].text.includes(tail))
+    const catalog = await e.page.evaluate(() => window.devHost.connection().ai.commands('file.text'))
+    assert.ok(catalog.some((c) => c.id === 'file.text' && c.mutates === false && c.enabled !== false))
+    assert.equal((await e.ask('file.text')).text, TEXT + '\n' + long)
+  }],
   ['comments', async (e) => {
     await fixture(e)
     await e.kit.getByTestId('ribbon-tab-review').click()

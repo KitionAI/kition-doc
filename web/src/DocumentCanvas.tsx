@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
-import { KitDocumentCanvas, useKitEditor, type KitCanvasView, type RasterRect, type RasterView } from '@kition/sdk/editor'
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
+import { KitDocumentCanvas, useKitEditor, useReadOnly, type KitCanvasView, type RasterRect, type RasterView } from '@kition/sdk/editor'
 import { Scrollbar } from '@kition/tessera/ui'
 import { initialPageView } from './pageView'
 import { useDocWheel } from './useDocWheel'
@@ -25,6 +25,17 @@ export function DocumentCanvas({ page, viewMemory, canvas, panBounds, onView, ov
   const [ready, setReady] = useState(false)
   const [view, setView] = useState<KitCanvasView | null>(null)
   const { session, t } = useKitEditor()
+  const readOnly = useReadOnly()
+  // Only the page surface and its hidden keyboard input are inside this viewport.
+  // Find and the comment composer keep their own text-field clipboard behaviour.
+  const blockEdit = readOnly ? (event: SyntheticEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+  } : undefined
+  useLayoutEffect(() => {
+    const sink = region.current?.querySelector<HTMLTextAreaElement>('.kui-text-sink')
+    if (sink) sink.readOnly = readOnly
+  }, [readOnly, ready, session.doc])
   const viewportId = useId()
   useDocWheel(region, canvas)
   const horizontalPage = view ? view.width / view.zoom : 0
@@ -53,6 +64,10 @@ export function DocumentCanvas({ page, viewMemory, canvas, panBounds, onView, ov
         className="doc-page-viewport"
         id={viewportId}
         ref={region}
+        onPasteCapture={blockEdit}
+        onCutCapture={blockEdit}
+        onDragOverCapture={blockEdit}
+        onDropCapture={blockEdit}
         // Ctrl+click on a Mac is a right-click: its context menu follows, and the text tool gets no press.
         onPointerDownCapture={(event) => {
           if (onMenu && onMac() && event.button === 0 && event.ctrlKey && !event.metaKey && onSurface(event.target)) {
