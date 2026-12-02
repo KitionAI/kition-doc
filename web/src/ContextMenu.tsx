@@ -11,7 +11,7 @@
  * away; the keyboard goes back to the text, unless a choice opened a dialog.
  */
 import { useEffect } from 'react'
-import { CommandItem, ContextMenu, MenuItem, MenuSeparator, SubMenu, clipboardItems, useKitEditor, type ContextMenuPoint } from '@kition/sdk/editor'
+import { CommandItem, ContextMenu, MenuItem, MenuSeparator, SubMenu, clipboardItems, useFrameComments, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
 import type { ClipboardAction } from './ribbon/HomeTab'
 import { focusText, keyboardLost } from './focus'
 
@@ -52,6 +52,8 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
   onNewComment: () => void
 }) {
   const { run, enabled, t } = useKitEditor()
+  const readOnly = useReadOnly()
+  const comments = useFrameComments()
   // The window going away, or the view scrolled under it: the menu no longer points at its place.
   useEffect(() => {
     if (!menu) return undefined
@@ -77,6 +79,16 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
   // running the editor's own clipboard (the system clipboard, written while the press is the
   // person's); Delete is there for an object.
   const nothing = menu != null && !menu.selected && menu.target === 'text'
+  if (readOnly) {
+    return (
+      <ContextMenu at={menu?.client ?? null} onClose={close} label={t('contextMenu')} testId="doc-context-menu">
+        {menu && !nothing && clipboardItems({ copy: { onSelect: () => onClipboard('copy'), disabled: !enabled('edit.copy') }, cut: false, paste: false, delete: false })}
+        <CommandItem command="edit.selectAll" />
+        {menu?.table && !object && <CommandItem command="table.selectTable" label={t('menuSelectTable')} />}
+        {comments?.canComment && enabled('comment.add') && <MenuItem label={t('commonNewComment')} onSelect={onNewComment} testId="doc-menu-new-comment" />}
+      </ContextMenu>
+    )
+  }
   const clipboard = clipboardItems({
     cut: { onSelect: () => onClipboard('cut'), disabled: nothing || !enabled('edit.cut') },
     copy: { onSelect: () => onClipboard('copy'), disabled: nothing || !enabled('edit.copy') },

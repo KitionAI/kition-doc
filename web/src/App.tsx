@@ -120,6 +120,21 @@ function ownFileRows(commands: readonly { id: string; title: string; menu?: stri
   return rows
 }
 
+// Commands offered by Doc's viewer in the ribbon, command palette and shortcut list.
+const READING_COMMANDS = new Set([
+  'edit.copy', 'edit.selectAll', 'edit.find', 'edit.advancedFind', 'edit.goto', 'file.wordCount',
+  'file.export', 'file.print', 'file.saveCopy', 'file.properties', 'change.next', 'change.previous',
+  'change.markup', 'change.showMarkup', 'table.selectTable', 'table.selectRow', 'table.selectCell',
+  'footnote.next', 'footnote.show',
+])
+function viewerCommand(id: string, commenter: boolean, commentsAvailable: boolean, threads: number) {
+  if (id === 'view.comments') return commentsAvailable
+  if (id === 'comment.next' || id === 'comment.previous') return threads > 0
+  if (commenter && (manifest.collaboration.comments.commands.includes(id) || id === 'edit.undo' || id === 'edit.redo')) return true
+  return READING_COMMANDS.has(id) || id.startsWith('caret.') || id.startsWith('select.') ||
+    (id.startsWith('view.') && !['view.stylesPane', 'view.marks', 'view.ruler', 'view.gridlines'].includes(id))
+}
+
 /** A commenter's session (read-only content, comments allowed; Kit UI protocol `document.comments`). */
 function commenting(host: HostConnection) {
   return host.readOnly === true && host.init.document.comments?.canComment === true
@@ -137,6 +152,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const t = useMemo(() => createKitStrings(CATALOGS, host.init.locale), [host])
   // A commenter's session stays read-only: kit-editor runs only the manifest's comment commands, and
   // the engine writes comments and refuses every other edit itself (`setCommentOnly`).
+  const readOnly = host.readOnly === true
   const commenter = commenting(host)
   const identity = host.init.document.comments
   const engine = useMemo(() => engineManifest(commenter, identity), [commenter, identity])
@@ -163,6 +179,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // A run the editor does its own way first (Next Footnote with none), and what follows a run (a notice).
   const special = useRef<(id: string, params?: Record<string, unknown>) => Promise<string | null> | null>(() => null)
   const afterRun = useRef<(id: string, answer: Promise<string | null>) => void>(() => undefined)
+  const [threadCount, setThreadCount] = useState(0)
+  const [commentsAvailable, setCommentsAvailable] = useState(false)
   const editor = useMemo(() => {
     const ownWindow = (id: string, params?: Record<string, unknown>) => {
       const own = OWN_WINDOWS[id]
@@ -190,8 +208,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return answer
     }
     const enabled = (id: string) => ownEditor.enabled(id) && !greyed.current(id)
-    return { ...ownEditor, run, ask, enabled }
-  }, [ownEditor])
+    const commands = readOnly ? ownEditor.commands.filter(({ id }) => viewerCommand(id, commenter, commentsAvailable, threadCount)) : ownEditor.commands
+    return { ...ownEditor, commands, run, ask, enabled }
+  }, [ownEditor, readOnly, commenter, commentsAvailable, threadCount])
   // Select All holds the view until the person's next key (but Cmd+A itself) or press.
   useEffect(() => {
     const release = (event: Event) => {
@@ -260,8 +279,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // there are, and the selection's line for a host's Comment button (CommentMarks.tsx).
   const [places, setPlaces] = useState<CommentPlaces>(NO_PLACES)
   const [selectedThread, setSelectedThread] = useState<string | null>(null)
-  const [threadCount, setThreadCount] = useState(0)
-  const hostCreates = host.commentAnchors === true && host.hasService('comment.create')
+  const hostCreates = (!readOnly || commenter) && host.commentAnchors === true && host.hasService('comment.create')
 
   // The editor's reads after each change, at once (queries.tsx): the formatting and the view follow
   // the caret, the styles and the threads the document.
@@ -756,7 +774,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf host={host} query={editor.query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected) => {
+        <CommentPlacesOf host={host} query={editor.query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected, available) => {
+          setCommentsAvailable(available)
           setThreadCount(count)
           setSelectedThread(selected)
         }} />

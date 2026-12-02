@@ -1,5 +1,5 @@
 import { FileDiffIcon as FileDiff } from '@kition/tessera/icons/react'
-import { CommandButton, CommandTab, RibbonGroup, useEngineQuery, useKitEditor } from '@kition/sdk/editor'
+import { CommandButton, CommandTab, RibbonGroup, useEngineQuery, useKitEditor, useReadOnly } from '@kition/sdk/editor'
 
 /**
  * The commands Review's buttons on them grey out without: comments, and tracked changes (App's
@@ -23,12 +23,13 @@ const HIDDEN = ['change.track', 'change.list', 'spelling.issues', 'spelling.sugg
  */
 export function ReviewTab() {
   const { phrase: p } = useKitEditor()
+  const readOnly = useReadOnly()
   const info = useEngineQuery<{ trackChanges?: boolean }>('file.properties') ?? {}
   return (
     <>
-      <RibbonGroup label={p('Tracking')} icon={FileDiff}>
+      {!readOnly && <RibbonGroup label={p('Tracking')} icon={FileDiff}>
         <CommandButton command="change.track" icon={FileDiff} size="large" pressed={info.trackChanges === true} label={p('Track Changes')} />
-      </RibbonGroup>
+      </RibbonGroup>}
       <CommandTab menu="Review" exclude={HIDDEN} />
     </>
   )

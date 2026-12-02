@@ -35,14 +35,15 @@ export function CommentPlacesOf({ host, query, revision, onPlaces, onThreads }: 
   revision: number | undefined
   onPlaces: (places: CommentPlaces) => void
   /** How many threads the document has, and the one selected in the comments panel. */
-  onThreads: (count: number, selected: string | null) => void
+  onThreads: (count: number, selected: string | null, available: boolean) => void
 }) {
   const comments = useFrameComments()
   const count = comments?.threads.length ?? 0
   const selected = comments?.selected ?? null
+  const available = comments?.available === true
   const latestThreads = useRef(onThreads)
   latestThreads.current = onThreads
-  useEffect(() => latestThreads.current(count, selected), [count, selected])
+  useEffect(() => latestThreads.current(count, selected, available), [count, selected, available])
   const latestQuery = useRef(query)
   latestQuery.current = query
   // `comments/locate`: whether each anchor is in the document now (registered once).
