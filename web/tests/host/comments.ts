@@ -5,7 +5,7 @@
  * `?role=viewer` or `?role=commenter` opens the document read-only as that person would.
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
-import type { KitCommentAnchor, KitShownThread, StoredReplica } from '@kition/sdk/protocol'
+import { KitRpcError, type KitCommentAnchor, type KitShownThread, type StoredReplica } from '@kition/sdk/protocol'
 
 declare global {
   interface Window {
@@ -51,7 +51,7 @@ mock.connection = await mountKit(frame, {
   theme,
   locale: 'en-US',
   shortcuts: [],
-  ui: { modes: { allowed: ['classic'], default: 'classic' } },
+  ui: { hide: role === 'host-panel' ? ['panel:comments'] : [], modes: { allowed: ['classic'], default: 'classic' } },
   handlers: {
     read: () => ({ bytes: bytes.slice(0), version: '1', size: bytes.byteLength }),
     stamp: () => ({ version: '1' }),
@@ -64,6 +64,7 @@ mock.connection = await mountKit(frame, {
     services: {
       'comment.create': ({ anchor, text }) => {
         mock.created.push({ anchor, ...(text ? { text } : {}) })
+        if (role === 'host-panel' && mock.created.length === 1) throw new KitRpcError(-32000, 'Cancelled', { reason: 'cancelled' })
         const id = `t${mock.created.length}`
         mock.show([...mock.threads, { id, anchor, resolved: false, count: 1 }])
         return { thread: id }

@@ -14,6 +14,8 @@ export type DocInfo = {
   words: number
   /** Characters selected. */
   selected: number
+  /** A short, single-line selection to seed Find. */
+  findSeed: string
   /** Words selected, counted as `file.wordCount` counts them (a Chinese character a word). */
   selectedWords: number
   /** Where the caret is: `body`, `headerFooter`, `textBox`, `note` or `comment`. */
@@ -77,7 +79,7 @@ const preeditOf = (preedit: unknown): { text: string; cursor: number } | null =>
 }
 
 export function describe(info: KitEngineInfo): DocInfo {
-  const inspected = info.inspected as { page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown }
+  const inspected = info.inspected as { page?: number; caret?: CaretRect | null; preedit?: unknown; inputAt?: unknown; pages?: Array<{ area?: Area }>; words?: number; selected?: number; selectedWords?: number; findSeed?: string; story?: unknown; equation?: boolean; shape?: string | null; shapes?: string[]; picture?: unknown; chart?: string | null; escape?: boolean; all?: boolean; painter?: unknown; selectsTable?: boolean; cells?: unknown; pasted?: unknown }
   return {
     page: inspected.page ?? 0,
     caret: caretOf(inspected.caret),
@@ -86,6 +88,7 @@ export function describe(info: KitEngineInfo): DocInfo {
     pages: (inspected.pages ?? []).map(({ area }) => (area ? { x0: area.x, y0: area.y, x1: area.x + area.width, y1: area.y + area.height } : { x0: 0, y0: 0, x1: 0, y1: 0 })),
     words: inspected.words ?? 0,
     selected: inspected.selected ?? 0,
+    findSeed: inspected.findSeed ?? '',
     selectedWords: inspected.selectedWords ?? 0,
     story: typeof inspected.story === 'string' ? inspected.story : 'body',
     equation: inspected.equation === true,

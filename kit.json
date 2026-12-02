@@ -14,7 +14,7 @@
     "class": "DocDocument",
     "contract": 2,
     "crate": "kition-doc-kit",
-    "editorState": ["/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
+    "editorState": ["/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/findSeed", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
   },
   "formats": [
     {

@@ -38,6 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"path"?: string, "password"?: string (encrypt this and later saves with it, as file.encrypt does)}"#)
             .pure(),
         CommandSpec::new("file.saveAs", "Save As", "File", save_as).key("F12").params(r#"{"path": string, "password"?: string}"#).pure(),
+        CommandSpec::new("file.saveCopy", "Save a Copy", "File", save_copy).pure(),
         // Pure: the password must not land in Repeat or a recorded macro, and it isn't an edit
         // to undo; it marks the document as changed itself.
         CommandSpec::new("file.encrypt", "Encrypt with Password", "File › Info › Protect Document", encrypt)
@@ -330,6 +331,16 @@ fn file_answer(format: &str, mime: &str, bytes: Vec<u8>) -> CmdResult {
         "bytes": bytes.len(),
         "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
     }))
+}
+
+/// The working document for the host to write as a separate DOCX, including its save password.
+fn save_copy(s: &mut Session, v: &Value) -> CmdResult {
+    if v.get("path").is_some_and(|path| !path.is_null()) {
+        return Err(crate::disk::refusal("Saving a copy by its path"));
+    }
+    let bytes =
+        crate::io::save_bytes_with("document.docx", &s.doc, s.password.as_ref().map(crate::io::Password::as_str)).map_err(CmdError::Failed)?;
+    file_answer("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes)
 }
 
 /// `file.export`: the document as PDF (every page, or `pages`), or one page as PNG (the one

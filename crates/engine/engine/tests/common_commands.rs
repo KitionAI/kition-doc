@@ -32,6 +32,19 @@ fn three_pages() -> Session {
 }
 
 #[test]
+fn save_copy_returns_the_working_document_and_preserves_the_session() {
+    let mut s = three_pages();
+    let before = (s.rev(), s.path.clone(), s.dirty, s.sel.clone());
+    let answer = run(&mut s, "file.saveCopy", json!({}));
+    assert_eq!(answer["extension"], "docx");
+    let copy = kition_doc_engine::io::open_bytes("copy.docx", &bytes(&answer)).unwrap();
+    assert_eq!(copy.word_count(), s.doc.word_count());
+    assert_eq!(copy.paragraph_count(), s.doc.paragraph_count());
+    assert_eq!((s.rev(), s.path.clone(), s.dirty, s.sel.clone()), before);
+    assert!(s.run("file.saveCopy", &json!({"path": "copy.docx"})).is_err());
+}
+
+#[test]
 fn export_takes_pages_and_refuses_what_does_not_apply_to_the_format() {
     let mut s = three_pages();
     let rev = s.rev();

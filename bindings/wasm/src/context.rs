@@ -25,6 +25,7 @@ pub const EDITOR_STATE: &[&str] = &[
     "/inputAt",
     "/selected",
     "/selectedWords",
+    "/findSeed",
     "/story",
     "/equation",
     "/shape",

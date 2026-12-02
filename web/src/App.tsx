@@ -4,7 +4,6 @@ import {
   ChartDesignGroups,
   DrawingFormatGroup,
   KitEditorProvider,
-  EditorFrame,
   createKitStrings,
   fileTab,
   useKitEditorState,
@@ -28,12 +27,13 @@ import {
   toast,
 } from '@kition/sdk/editor'
 import manifest from '../../kit.json'
+import { DocFrame, PaletteAction, RegexOption } from './DocFrame'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
 import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
-import { anchorOf, type PlacedLine } from './hostAnchors'
+import { anchorOf } from './hostAnchors'
 import { SCOPE_FORMATS, scopeBaseName, scopeParams } from './exportFile'
 import { peerMarks, placesOf, presenceDecoration, sharedPresence, type PlacedCaret } from './presence'
 import { DocQueriesProvider, useEngineReads, useReads } from './queries'
@@ -143,7 +143,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   const { doc, change, state } = session
   // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
-  const revision = useMemo(() => ({ revision: change.revision, state }), [change.revision, state])
+  const revision = doc?.info.revision
   // Select All keeps the view where it is: the caret it leaves at the end of the document does not
   // bring the last page into view, until the person's next key or press.
   const holdView = useRef(false)
@@ -260,12 +260,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const [places, setPlaces] = useState<CommentPlaces>(NO_PLACES)
   const [selectedThread, setSelectedThread] = useState<string | null>(null)
   const [threadCount, setThreadCount] = useState(0)
-  const [selectionLine, setSelectionLine] = useState<PlacedLine | null>(null)
+  const hostCreates = host.commentAnchors === true && host.hasService('comment.create')
 
   // The editor's reads after each change, at once (queries.tsx): the formatting and the view follow
   // the caret, the styles and the threads the document.
   const presenceShared = host.init.capabilities.includes('presence')
-  const reads = useEngineReads(doc, change.revision, doc?.info.revision ?? null, presenceShared)
+  const reads = useEngineReads(doc, change.revision, presenceShared, hostCreates && (state?.selected ?? 0) > 0)
+  const selectionLine = useReads(reads, (answers) => answers.selectionLine)
   // Presence (Kit UI protocol section 7e): this person's caret and selection as replica text
   // positions, and the other people's placed on these pages (`presence.ts`).
   const { query } = editor
@@ -509,17 +510,22 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // run without values open it. Mod+F puts the selected text in it, unless it is what the bar holds
   // already; Cmd+G, F3 and Cmd+Shift+G with the bar closed open it on the text searched for and go
   // on (the key goes on to the frame's next and previous once the bar is open).
+  const [regex, setRegex] = useState(false)
+  const hasFindMatch = useRef(false)
   const findOpen = useRef(false)
   const lastQuery = useRef('')
-  const selectedText = useRef('')
+  const selectedText = state?.findSeed ?? ''
   // The match the bar left selected when it closed: opened again on it, the bar keeps its query.
   const closedOn = useRef<string | null>(null)
   const seedless = useRef(false)
   const findField = () => document.querySelector<HTMLInputElement>('[data-testid=doc-find-bar-input]')
   const openFind = (replacing: boolean) => void ownEditor.run(replacing ? 'edit.replace' : 'edit.find')
   const findOptions: FindOptionsOfKit = {
+    options: <RegexOption checked={regex} set={setRegex} />,
+    params: () => ({ regex }),
+    onMatch: (match) => { hasFindMatch.current = (match?.current ?? 0) > 0 },
     selectionText: () => {
-      const text = selectedText.current
+      const text = selectedText
       if (seedless.current || !text || text === closedOn.current) return undefined
       return text === (findField()?.value ?? lastQuery.current) ? undefined : text
     },
@@ -527,26 +533,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       findOpen.current = open
       if (open) return
       lastQuery.current = findField()?.value ?? lastQuery.current
-      closedOn.current = selectedText.current || null
+      closedOn.current = hasFindMatch.current ? selectedText : null
       // The keyboard goes back to the text, the last match selected.
       window.requestAnimationFrame(() => focusText())
     },
   }
-  const selectedCount = state?.selected ?? 0
-  useEffect(() => {
-    if (!doc || selectedCount === 0 || selectedCount > 200) {
-      selectedText.current = ''
-      return undefined
-    }
-    let stale = false
-    void ownEditor.query<{ text?: string }>('file.selection').then((selection) => {
-      const text = typeof selection?.text === 'string' ? selection.text : ''
-      if (!stale) selectedText.current = text.includes('\n') ? '' : text
-    })
-    return () => {
-      stale = true
-    }
-  }, [doc, selectedCount, change.revision, state?.caret, ownEditor])
   const latestOpenFind = useRef(openFind)
   latestOpenFind.current = openFind
   useEffect(() => {
@@ -618,7 +609,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // The File menu first (KitCommon CM-S1): New from Template…, Export…, Print… where the host
   // prints, the kit's own rows (Info, Options, Save as Template), Properties….
   const fileRows = useMemo(() => ownFileRows(editor.commands, phrase), [editor.commands, phrase])
-  const fileMenuTab = fileTab(editor, { own: fileRows })
+  const palette = useRef<{ show: () => void } | null>(null)
+  const fileMenuTab = fileTab(editor, {
+    own: fileRows,
+    before: [{ label: t('commandPalette'), onSelect: () => palette.current?.show(), testId: 'doc-open-palette' }],
+  })
   const tabs: FrameTab[] = [
     fileMenuTab,
     ...TABS.map((id) => ({ id, label: phrase(TAB_MENUS[id]), view: id === 'review' || id === 'view', ribbon: ribbons[id] })),
@@ -723,8 +718,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }),
     [ownEditor.query, t],
   )
-  // With a host that keeps threads, a Comment button beside the selection starts one.
-  const hostCreates = host.commentAnchors === true && host.hasService('comment.create')
   // Sent or dropped, a new comment gives the keyboard back to the text.
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -744,7 +737,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     <KitEditorProvider editor={editor} tools={typingTools}>
       <EngineToolsHost store={toolsStore} tool={session.tool} ready={doc != null} change={change} options={toolOptions} />
       <DocQueriesProvider value={reads}>
-      <EditorFrame
+      <DocFrame
         tabs={tabs}
         tab={activeTab}
         onTab={setTab}
@@ -753,10 +746,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         zoom={state ? zoom : null}
         onFit={zoomActions.onePage}
         onFitWidth={zoomActions.pageWidth}
-        zoomControl={{ ...ZOOM_CONTROL, onActualSize: () => zoomActions.zoomTo(1) }}
+        zoomControl={{ ...ZOOM_CONTROL, fit: page != null, onActualSize: () => zoomActions.zoomTo(1) }}
         keyboardHome={textInput}
         hiddenCommands={hiddenShortcut}
         ownKeys={manifest.ui.keys as KitOwnKey[]}
+        saveCopy={{ extension: 'docx' }}
         exportOptions={exportOptions}
         commentOptions={commentOptions}
         findOptions={findOptions}
@@ -770,8 +764,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           ) : null
         }
       >
+        <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf host={host} query={query} revision={revision} selectionWanted={hostCreates} onPlaces={setPlaces} onSelection={setSelectionLine} onThreads={(count, selected) => {
+        <CommentPlacesOf host={host} query={query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected) => {
           setThreadCount(count)
           setSelectedThread(selected)
         }} />
@@ -805,7 +800,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         <LayoutOptionsPanel at={layoutAt} wrap={picture?.wrap ?? null} onClose={closeLayout} />
         <DocContextMenu menu={menu} onClose={closeMenu} onClipboard={clipboard} onNewComment={newComment} />
         <DocDialogs pick={pickPicture} />
-      </EditorFrame>
+      </DocFrame>
       </DocQueriesProvider>
     </KitEditorProvider>
   )

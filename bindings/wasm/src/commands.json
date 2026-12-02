@@ -3326,6 +3326,34 @@
  "file.saveAs": {
   "description": "Saves the document under a new path, which becomes its path; optionally encrypted with a password."
  },
+ "file.saveCopy": {
+  "description": "Returns a copy of the current document as DOCX bytes for the host to save. The active document keeps its path and save state.",
+  "output": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "format": {
+     "type": "string",
+     "enum": [
+      "docx"
+     ]
+    },
+    "extension": {
+     "type": "string"
+    },
+    "mime": {
+     "type": "string"
+    },
+    "bytes": {
+     "type": "number"
+    },
+    "data": {
+     "type": "string",
+     "description": "The file's bytes, base64"
+    }
+   }
+  }
+ },
  "file.saveTemplate": {
   "description": "Saves the document as a template to a path.",
   "output": {

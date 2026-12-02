@@ -148,6 +148,21 @@ const list = [
     assert(arrow.repaints <= LIMITS.arrow.repaints, `an arrow repaints at most ${LIMITS.arrow.repaints} times (${arrow.repaints})`)
     console.log(`  per event at most: click ${JSON.stringify(click)}, character ${JSON.stringify(character)}, arrow ${JSON.stringify(arrow)}`)
   }],
+  ['click-with-comments-open', async (e) => {
+    await e.openFile('long.docx', long)
+    const places = await placesInView(e, 30)
+    assert.equal(places.length, 30)
+    await e.kit.getByTestId('doc-comments').click()
+    await e.kit.getByTestId('doc-comments-panel').waitFor({ state: 'visible' })
+    const click = await perEvent(e, 30, async (index) => {
+      const { x, y } = places[index]
+      await e.page.mouse.move(x, y)
+      await e.page.mouse.down()
+      await e.page.mouse.up()
+    })
+    assert(click.messages <= LIMITS.click.messages, `click with comments open: ${click.messages} messages`)
+    console.log(`  click with comments open at most: ${JSON.stringify(click)}`)
+  }],
   ['typing-repaints-its-lines', async (e) => {
     await e.openFile('long.docx', long)
     // Near the end of a paragraph of four lines: its last line changes, the three before it stay.

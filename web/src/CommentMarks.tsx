@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { CommentMarker, IconButton, useFrameComments, type HostConnection, type KitCanvasView, type RasterRect } from '@kition/sdk/editor'
 import type { KitCommentAnchor } from '@kition/sdk/protocol'
 import { MessageSquarePlusIcon as MessageSquarePlus } from '@kition/tessera/icons/react'
-import { foundList, hostMarks, locatedList, selectionLine, type HostMark, type LocatedAnchor, type PlacedLine } from './hostAnchors'
+import { foundList, hostMarks, locatedList, type HostMark, type LocatedAnchor, type PlacedLine } from './hostAnchors'
 
 /**
  * Where comment threads are on the pages (KitCommon CM-C8). The editor frame lists the threads
@@ -29,13 +29,11 @@ export function marksOf(places: CommentPlaces, pages: readonly RasterRect[], sel
  * whose comments it reads) and answers the host's `comments/locate`; with a host that keeps
  * threads, also where the selection starts, for the Comment button beside it.
  */
-export function CommentPlacesOf({ host, query, revision, selectionWanted, onPlaces, onSelection, onThreads }: {
+export function CommentPlacesOf({ host, query, revision, onPlaces, onThreads }: {
   host: HostConnection
   query: Query
-  revision: unknown
-  selectionWanted: boolean
+  revision: number | undefined
   onPlaces: (places: CommentPlaces) => void
-  onSelection: (line: PlacedLine | null) => void
   /** How many threads the document has, and the one selected in the comments panel. */
   onThreads: (count: number, selected: string | null) => void
 }) {
@@ -80,22 +78,6 @@ export function CommentPlacesOf({ host, query, revision, selectionWanted, onPlac
     }
   }, [open, query, revision])
 
-  // Where the selection starts, for the Comment button beside it (a host that keeps threads).
-  const latestSelection = useRef(onSelection)
-  latestSelection.current = onSelection
-  useEffect(() => {
-    if (!selectionWanted) {
-      latestSelection.current(null)
-      return undefined
-    }
-    let stale = false
-    void query<unknown>('comment.anchor').then((answer) => {
-      if (!stale) latestSelection.current(selectionLine(answer))
-    })
-    return () => {
-      stale = true
-    }
-  }, [query, revision, selectionWanted])
   return null
 }
 

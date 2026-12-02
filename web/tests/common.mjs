@@ -7,6 +7,7 @@
 // Mod+Alt+M Paragraph, Mod+Shift+P Font Size, Mod+Alt+F Footnote) stay the kit's, and the shared
 // test does not press them. It runs once the frame says it is ready (`data-ready`). Prints PASS or
 // FAIL per step. Run it with no HTTP proxy set: the dev server is on loopback.
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
@@ -31,6 +32,26 @@ try {
     if (!result.ok) failures += 1
     console.log(`${result.ok ? 'PASS' : 'FAIL'} ${manifest.id} ${result.step} - ${result.detail}`)
   }
+  await kit.getByTestId('ribbon-tab-File').click()
+  const previousFiles = await page.evaluate(() => [...window.devHost.files.keys()])
+  await kit.getByTestId('doc-cmd-file.saveCopy').click()
+  await page.waitForFunction((previous) => [...window.devHost.files].some(([name, file]) => {
+    const bytes = new Uint8Array(file.bytes)
+    return !previous.includes(name) && name.endsWith('.docx') && bytes[0] === 0x50 && bytes[1] === 0x4b
+  }), previousFiles)
+  await kit.getByTestId('doc-open-palette').click()
+  await kit.getByTestId('doc-palette-field').waitFor({ state: 'visible' })
+  await kit.getByTestId('doc-palette-field').press('Escape')
+  await kit.getByTestId('kit-text-sink').focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  const field = kit.getByTestId('doc-find-bar-input')
+  await field.fill('charged part[ia]cles')
+  const count = kit.getByTestId('doc-find-bar-count')
+  await kit.getByTestId('doc-find-regex').click()
+  await kit.waitForFunction(() => /^[1-9]/.test(document.querySelector('[data-testid=doc-find-bar-count]')?.textContent ?? ''))
+  assert.match(await count.textContent(), /^[1-9]/)
+  await field.fill('')
+  await field.press('Escape')
   if (errors.length) failures += 1
   console.log(`${errors.length ? 'FAIL' : 'PASS'} no page errors${errors.length ? ` - ${errors.join(' | ')}` : ''}`)
 } finally {

@@ -922,7 +922,7 @@ features:
     dimension: [function, platform]
     priority: P1
     status: has
-    commands: [file.export, file.print, file.properties, file.render, edit.find, edit.replace, comment.add, comment.list, comment.move, view.comments, view.zoom, view.zoomToFit, view.zoomToActual]
+    commands: [file.saveCopy, file.export, file.print, file.properties, file.render, edit.find, edit.replace, comment.add, comment.list, comment.move, view.comments, view.zoom, view.zoomToFit, view.zoomToActual]
     paths: [kit.json, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/edit.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/engine/src/cmd/view.rs, bindings/wasm/src/commands.json, web/src/main.tsx, web/src/App.tsx, web/src/CommentMarks.tsx, web/src/ContextMenu.tsx, web/src/exportFile.ts, web/tests/common.mjs]
     cases: [doc.platform.common/commands, doc.platform.common/editor]
     since: "2026-12-01"

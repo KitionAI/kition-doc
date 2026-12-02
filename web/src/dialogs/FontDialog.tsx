@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Checkbox, Select, TextInput, toast, useKitEditor } from '@kition/sdk/editor'
 import { ColorMenu, ComboInput, MenuButton, SwatchButton } from '@kition/tessera/ui'
 import { hex } from '../ColorMenus'
-import { SIZES, type FontEntry, type FormatState } from '../doc'
+import { SIZES, type FormatState } from '../doc'
+import { useFontList } from '../fontList'
 import { CHINESE_SIZES, sizeOf } from '../fontSizes'
 import { DialogShell, Row, numberOf } from './Shell'
 
@@ -29,16 +30,8 @@ export function FontDialog() {
   const [start, setStart] = useState<Fields | null>(null)
   const [fields, setFields] = useState<Fields | null>(null)
   // The names the two font fields offer: the Font box's list (`font.list`), East Asian ones for the Chinese font.
-  const [fonts, setFonts] = useState<FontEntry[]>([])
-  useEffect(() => {
-    let stale = false
-    void query<{ fonts?: FontEntry[] }>('font.list').then((answer) => {
-      if (!stale) setFonts(answer?.fonts ?? [])
-    })
-    return () => {
-      stale = true
-    }
-  }, [query])
+  const { fonts, load } = useFontList()
+  useEffect(load, [load])
   useEffect(() => {
     let stale = false
     void query<FormatState>('format.state').then((format) => {

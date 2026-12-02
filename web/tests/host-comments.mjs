@@ -177,6 +177,13 @@ try {
   await until(async () => (await mock()).created.length === 1)
   step('a commenter comments through the host', (await mock()).created[0]?.anchor?.quote === 'charged particles', JSON.stringify((await mock()).created))
   step('no page errors (viewer, commenter)', errors.length === 0, errors.join(' | '))
+  kit = await open('host-panel')
+  await selectAsPerson('charged particles')
+  await add().click()
+  step('the host receives the anchor to compose its own thread', await until(async () => (await mock()).created[0]?.anchor?.quote === 'charged particles'))
+  await add().click()
+  step('a cancelled host composer can be opened again', await until(async () => (await marker('t2').count()) === 1))
+  step('the host owns the panel and cancellation is quiet', (await kit.getByTestId('doc-comments-panel').count()) === 0 && (await kit.locator('.kui-toast[data-level="error"]').count()) === 0)
 } catch (error) {
   failures += 1
   console.log(`FAIL ${error.stack ?? error}`)
