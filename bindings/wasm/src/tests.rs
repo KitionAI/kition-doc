@@ -2072,3 +2072,53 @@ fn live_editing_checkpoint_with_a_floating_frame_reopens_exactly() {
     assert_ne!(imported.version().unwrap(), version);
     assert!(text(&imported).contains("outside"));
 }
+
+#[test]
+fn live_editing_history_locates_revisions_and_picture_media() {
+    let mut doc = DocDocument::create("History.docx", 612, 792).unwrap();
+    doc.execute("change.track", json!({ "value": true })).unwrap();
+    doc.execute("text.insert", json!({ "text": "tracked" })).unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(4, 4).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png.into_inner());
+    doc.execute("image.insert", json!({ "data": data, "width": 48 })).unwrap();
+    doc.version().unwrap();
+    let objects = {
+        let session = doc.session.borrow();
+        let ids = session.kdm().unwrap().model().ids();
+        [ids.revisions.first().unwrap().to_string(), ids.media.values().next().unwrap().to_string()]
+    };
+    for (id, rects) in objects.iter().zip(doc.object_places(&objects)) {
+        assert!(rects.iter().any(|r| r["width"].as_f64().unwrap() > 0.0), "visible history object {id} has geometry");
+    }
+}
+
+#[test]
+fn live_editing_pointer_outside_a_selected_frame_leaves_text_free() {
+    let mut doc = DocDocument::create("Shared.docx", 612, 792).unwrap();
+    doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 80, "y": 125, "w": 80, "h": 50 } })).unwrap();
+    doc.version().unwrap();
+    let (hit, _, _) = doc.selected_object().unwrap();
+    let area = DocDocument::areas(&doc.layout())[hit.page];
+    let x = area.x + f64::from(hit.rect.x + hit.rect.w / 2.0);
+    let y = area.y + f64::from(hit.rect.bottom());
+    assert!(!doc.pointer_scopes(x, y, 1.0).is_empty(), "the resize handle takes the lease");
+    assert!(doc.pointer_scopes(x, y + 16.0, 1.0).is_empty(), "nearby body text does not touch the frame");
+}
+
+#[test]
+fn live_editing_checkpoint_uses_the_named_file_format() {
+    let mut doc = DocDocument::create("Shared.docx", 612, 792).unwrap();
+    doc.execute("text.insert", json!({ "text": "A formatted document" })).unwrap();
+    doc.execute("edit.selectAll", json!({})).unwrap();
+    doc.execute("format.bold", json!({})).unwrap();
+    let snap = doc.snapshot().unwrap();
+    let blobs = doc.blobs().unwrap();
+    for name in ["Shared.html", "Shared.txt", "Shared.json"] {
+        let file = doc.save(Some(name)).unwrap();
+        let mut opened = DocDocument::open_with_replica(name, &file, &snap, &blobs).unwrap();
+        assert_eq!(opened.version().unwrap(), doc.version().unwrap(), "{name}");
+        assert!(opened.save(Some(name)).unwrap() == file);
+        assert!(opened.save(None).unwrap().starts_with(b"PK"), "the default save still gives DOCX");
+    }
+}
