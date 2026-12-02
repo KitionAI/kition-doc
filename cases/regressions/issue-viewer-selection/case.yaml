@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-viewer-selection
+feature: doc.editor.viewer
+intent: "A viewer reads the printed page, can drag or double-click to select text and sees its highlight. The page shows no insertion caret, proofing marks, floating formatting bar or object handles. Table borders and header and footer gestures leave the document intact."
+layer: gate
+source:
+  kind: probe
+  from: web/tests/hand/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/viewer.mjs, chromium, selection, objects]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 240
+since: "2026-12-02"

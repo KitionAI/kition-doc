@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   CommandTab,
+  HAND_TOOL,
   ChartDesignGroups,
   DrawingFormatGroup,
   KitEditorProvider,
@@ -154,8 +155,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // the engine writes comments and refuses every other edit itself (`setCommentOnly`).
   const readOnly = host.readOnly === true
   const commenter = commenting(host)
-  const identity = host.init.document.comments
-  const engine = useMemo(() => engineManifest(commenter, identity), [commenter, identity])
+  const engine = useMemo(() => engineManifest(host), [host])
   const session = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }))
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   const { doc, change, state } = session
@@ -234,7 +234,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const toolsStore = useMemo(() => createToolsStore(), [])
   const tools = useMemo(() => toolsProxy(toolsStore), [toolsStore])
   const toolOptions: Parameters<typeof EngineToolsHost>[0]['options'] = {
-    initial: 'text',
+    initial: readOnly ? HAND_TOOL.id : 'text',
     hostTools: {},
     overlayStyle: OVERLAY_STYLE,
     drawOverlay,
@@ -312,13 +312,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // (inputMethod.ts).
   const placeInput = useInputMethod({
     composer: {
-      invoke: doc ? (method, ...args) => doc.invoke(method, ...args) : null,
+      invoke: doc && !readOnly ? (method, ...args) => doc.invoke(method, ...args) : null,
       inOrder: session.inOrder,
       settle: () => session.tool('tool', [], true),
       refresh: () => tools.refresh(),
     },
     canvas,
-    at: state?.inputAt,
+    at: readOnly ? null : state?.inputAt,
   })
 
   // The zoom (zoom.ts, ZoomControl.tsx): the status bar, View › Zoom, and the frame's Fit.
@@ -430,7 +430,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       .catch((error: unknown) => void toast('error', t('pasteFailed'), error instanceof Error ? error.message : String(error)))
   }
   // The floating toolbar over text selected with the mouse (FloatingBar.tsx).
-  const floating = useFloatingBar({ state, pending: session.pending, canvas, readOnly: host.readOnly === true || commenter })
+  const floating = useFloatingBar({ state, pending: session.pending, canvas, readOnly })
 
   // New Comment (Cmd+Alt+A, Review, Insert, the right-click menu): the comments panel's new thread
   // on the selection, which takes the keyboard; the text stays selected.
@@ -602,7 +602,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per dialog asked for
   }, [ownEditor.dialog])
 
-  const contextTabs = state ? CONTEXT_TABS.filter((context) => context.when(editor.enabled, state)) : []
+  const contextTabs = state && !readOnly ? CONTEXT_TABS.filter((context) => context.when(editor.enabled, state)) : []
   const ribbons: Record<(typeof TABS)[number], ReactNode> = {
     home: <HomeTab onFind={openFind} onClipboard={clipboard} painter={state?.painter ?? null} />,
     insert: <InsertTab />,
@@ -743,7 +743,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
 
   return (
     <KitEditorProvider editor={editor} tools={typingTools}>
-      <EngineToolsHost store={toolsStore} tool={session.tool} ready={doc != null} change={change} options={toolOptions} />
+      <EngineToolsHost store={toolsStore} tool={session.tool} ready={doc != null && !readOnly} change={change} options={toolOptions} />
       <DocQueriesProvider value={reads}>
       <DocFrame
         tabs={tabs}
@@ -780,6 +780,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           setSelectedThread(selected)
         }} />
         <ToolCanvas
+          viewer={readOnly ? { pages, selected: (state?.selected ?? 0) > 0 || state?.cells === true } : undefined}
           store={toolsStore}
           size={canvasSize}
           page={state?.pages[0]}
@@ -800,13 +801,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             <>
               {doc && <Collaboration doc={doc} revision={change.revision} pages={pages} view={view} local={local} />}
               <CommentMarks view={view} pages={pages} marks={commentMarks} hosted={places.hosted} selection={selectionLine} onComment={hostCreates ? newComment : null} commentLabel={t('commonNewComment')} />
-              {picture && !layoutAt ? <LayoutOptionsButton view={view} picture={picture} onOpen={setLayoutAt} /> : null}
-              <PasteOptions view={view} pasted={state?.pasted ?? null} onChoose={pasteAgain} />
+              {!readOnly && picture && !layoutAt ? <LayoutOptionsButton view={view} picture={picture} onOpen={setLayoutAt} /> : null}
+              {!readOnly && <PasteOptions view={view} pasted={state?.pasted ?? null} onChoose={pasteAgain} />}
               {floating.anchor && state?.caret ? <FloatingBar view={view} anchor={floating.anchor} caret={state.caret} element={floating.element} onClipboard={clipboard} onHide={floating.hide} /> : null}
             </>
           )}
         />
-        <LayoutOptionsPanel at={layoutAt} wrap={picture?.wrap ?? null} onClose={closeLayout} />
+        {!readOnly && <LayoutOptionsPanel at={layoutAt} wrap={picture?.wrap ?? null} onClose={closeLayout} />}
         <DocContextMenu menu={menu} onClose={closeMenu} onClipboard={clipboard} onNewComment={newComment} />
         <DocDialogs pick={pickPicture} />
       </DocFrame>

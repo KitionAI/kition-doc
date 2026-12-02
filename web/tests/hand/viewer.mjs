@@ -27,6 +27,13 @@ async function menuAt(e, pt) {
   return menu.getByRole('menuitem').evaluateAll((rows) => rows.map((r) => r.dataset.testid))
 }
 
+async function drag(e, from, to) {
+  await e.page.mouse.move(from.x, from.y)
+  await e.page.mouse.down()
+  await e.page.mouse.move(to.x, to.y, { steps: 6 })
+  await e.page.mouse.up()
+}
+
 const all = 'doc-cmd-edit.selectAll'
 const copy = 'doc-clipboard-copy'
 
@@ -48,6 +55,87 @@ await segments('viewer', [
     await e.kit.getByTestId('doc-cmd-table.selectTable').click()
     assert.ok(await e.until(async () => (await e.details()).cells != null))
   }],
+  ['selection', async (e) => {
+    await fixture(e, (run) => {
+      run('header.edit')
+      run('text.insert', { text: 'HEADER HEADER HEADER' })
+      run('header.close')
+    })
+    const page = (await e.details()).pages[0].area
+    const header = await e.toScreen(page.x + 140, page.y + 40)
+    const footer = await e.toScreen(page.x + 140, page.y + page.height - 40)
+    const from = await point(e, [0], 6)
+    const to = await point(e, [0], 11)
+    await e.page.mouse.click(from.x, from.y)
+    assert.ok(await e.until(async () => (await e.selection()).focus.off === 6))
+    assert.equal(await e.caretDrawn(), null, 'no insertion caret or margin guide')
+    await drag(e, from, to)
+    assert.ok(await e.until(async () => (await e.selection()).text === 'bravo'))
+    assert.ok(await e.until(async () => (await e.fillsDrawn()).some((f) =>
+      !f.rect && f.x0 <= from.x + 2 && f.x1 >= to.x - 2 && f.y0 <= from.y && f.y1 >= from.y)), 'the passage is highlighted')
+    assert.equal(await e.kit.getByTestId('doc-mini').count(), 0)
+    const bounds = await e.surface()
+    for (const pt of [header, footer]) {
+      assert.ok(pt.y > bounds.y && pt.y < bounds.y + bounds.height)
+      await e.page.mouse.dblclick(pt.x, pt.y)
+      assert.equal((await e.details()).story, 'body')
+      assert.equal(await e.kit.getByTestId('ribbon-tab-headerFooter').count(), 0)
+    }
+
+    // Sample the rendered page itself, away from other UI. A printed header uses black
+    // ink and spelling errors in the body have no red squiggles.
+    const start = await e.toScreen(page.x, page.y)
+    const end = await e.toScreen(page.x + page.width, page.y + 180)
+    const body = await e.toScreen(page.x, page.y + 72)
+    const surface = await e.surface()
+    const sample = () => e.kit.getByTestId('kit-canvas-surface').evaluate((canvas, { start, end, body, surface }) => {
+      const scale = canvas.width / surface.width
+      const x = Math.ceil((start.x - surface.x + 2) * scale)
+      const y = Math.ceil((start.y - surface.y + 2) * scale)
+      const width = Math.floor((end.x - start.x - 4) * scale)
+      const height = Math.floor((end.y - start.y - 4) * scale)
+      const bytes = canvas.getContext('2d').getImageData(x, y, width, height).data
+      const headerEnd = (Math.floor((body.y - surface.y) * scale) - y) * width * 4
+      let ink = false, bodyInk = false, red = false
+      for (let i = 0; i < bytes.length; i += 4) {
+        const [r, g, b] = [bytes[i], bytes[i + 1], bytes[i + 2]]
+        if (i < headerEnd && Math.max(r, g, b) < 60) ink = true
+        if (i >= headerEnd && Math.max(r, g, b) < 60) bodyInk = true
+        if (r > g + 50 && g === b) red = true
+      }
+      return ink && bodyInk && !red
+    }, { start, end, body, surface })
+    assert.ok(await e.until(sample), 'the page is drawn as printed')
+    await e.wait(600)
+    await e.page.mouse.dblclick(from.x + 2, from.y)
+    assert.ok(await e.until(async () => (await e.selection()).text.trim() === 'bravo'))
+  }],
+  ['objects', async (e) => {
+    await fixture(e, (run) => {
+      run('text.newParagraph')
+      run('image.insert', { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' })
+      run('select.range', { anchor: at([1]), focus: at([1], 3) })
+      run('image.size', { width: 60, height: 45, lockAspect: false })
+      run('caret.docEnd')
+      run('text.newParagraph')
+      run('table.insert', { rows: 2, cols: 2 })
+    })
+    const first = await point(e, [2, 0, 0, 0])
+    const col = await point(e, [2, 0, 1, 0])
+    const border = { x: col.x - 5.4 * (await e.view()).zoom, y: col.y }
+    await e.page.mouse.move(border.x, border.y)
+    assert.equal(await e.cursor(), 'text')
+    await drag(e, border, { x: border.x + 38, y: first.y })
+    assert.deepEqual(await point(e, [2, 0, 1, 0]), col, 'the border stays in place')
+    await e.setup('select.range', { anchor: at([1]), focus: at([1], 3) })
+    const picture = (await e.details()).picture
+    const middle = await e.toScreen(picture.x + picture.width / 2, picture.y + picture.height / 2)
+    assert.deepEqual(await menuAt(e, middle), [copy, all])
+    await e.page.keyboard.press('Escape')
+    assert.equal(await e.kit.getByTestId('doc-layout-options').count(), 0)
+    assert.equal(await e.kit.getByTestId('ribbon-tab-pictureFormat').count(), 0)
+    assert.deepEqual(await e.circlesDrawn(), [], 'no object resize handles')
+  }],
   ['comments', async (e) => {
     await fixture(e)
     await e.kit.getByTestId('ribbon-tab-review').click()
@@ -65,4 +153,4 @@ await segments('viewer', [
     assert.ok(await e.until(async () => (await panel.textContent()).includes('A note for the reader')))
     assert.equal(await e.kit.getByTestId('doc-comments-panel-new').count(), 0)
   }],
-], (which) => open({ which, query: 'locale=en-US&modes=classic&role=viewer' }))
+], (which) => open({ which, height: 1450, query: 'locale=en-US&modes=classic&role=viewer' }))

@@ -308,8 +308,8 @@ features:
     dimension: [function]
     priority: P1
     status: has
-    paths: [web/src/App.tsx, web/src/ContextMenu.tsx, web/src/ribbon/ReviewTab.tsx, web/tests/hand/viewer.mjs]
-    cases: [regressions/issue-viewer-menus, regressions/issue-viewer-comments]
+    paths: [web/src/App.tsx, web/src/ContextMenu.tsx, web/src/ribbon/ReviewTab.tsx, web/src/engine.ts, web/src/ViewerCanvas.tsx, web/src/toolsStore.tsx, web/tests/hand/viewer.mjs]
+    cases: [regressions/issue-viewer-menus, regressions/issue-viewer-comments, regressions/issue-viewer-selection]
     since: "2026-12-02"
   - id: doc.editor.scrollbars
     title: Visible document scrollbars track the viewport and support pointer and keyboard navigation

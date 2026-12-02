@@ -8,7 +8,8 @@
  * (`toolsProxy`), whose members are the latest answer's when they are read.
  */
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps } from 'react'
-import { useEngineTools, type KitTools } from '@kition/sdk/editor'
+import { useEngineTools, type KitTools, type RasterRect } from '@kition/sdk/editor'
+import { ViewerCanvas } from './ViewerCanvas'
 import { DocumentCanvas } from './DocumentCanvas'
 import { edgeScrolling } from './edgeScroll'
 
@@ -92,11 +93,18 @@ function useTools<R>(store: ToolsStore, select: (tools: KitTools | null) => R): 
  * overlays under the editor's own decorations (`decorate`), its cursor. It alone renders again for
  * a tool's answer.
  */
-export function ToolCanvas({ store, size, ...props }: Omit<ComponentProps<typeof DocumentCanvas>, 'tool' | 'decorate'> & {
+type CanvasProps = Omit<ComponentProps<typeof DocumentCanvas>, 'tool' | 'decorate'> & {
   store: ToolsStore
   /** The canvas's size now, for the edge scroll. */
   size: () => { width: number; height: number } | null
-}) {
+}
+
+export function ToolCanvas({ viewer, store, ...props }: CanvasProps & { viewer?: { pages: RasterRect[]; selected: boolean } }) {
+  if (viewer) return <ViewerCanvas {...props} {...viewer} />
+  return <EditingCanvas {...props} store={store} />
+}
+
+function EditingCanvas({ store, size, ...props }: CanvasProps) {
   const canvasTool = useTools(store, (tools) => tools?.canvasTool ?? null)
   const overlays = useTools(store, (tools) => tools?.decorate ?? null)
   // A drag past the window's edge scrolls the view (edgeScroll.ts), whatever the text tool's
