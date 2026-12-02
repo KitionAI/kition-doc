@@ -704,9 +704,15 @@ impl Session {
         self.can_redo_in(self.undo_scope())
     }
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
+        if let Some(kdm) = self.live_history() {
+            return kdm.can_undo_in(scope);
+        }
         self.history.iter().any(|u| u.scope == scope)
     }
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
+        if let Some(kdm) = self.live_history() {
+            return kdm.can_redo_in(scope);
+        }
         self.redo.iter().any(|u| u.scope == scope)
     }
     pub fn undo_label(&self) -> Option<&str> {
@@ -745,6 +751,9 @@ impl Session {
         self.typing_open = false;
         // What changed since the last write belongs to the step on top.
         self.sync_kdm();
+        if self.live_history().is_some() {
+            return self.step_live(!redo, scope);
+        }
         let from = if redo { &self.redo } else { &self.history };
         let Some(i) = from.iter().rposition(|u| u.scope == scope) else { return false };
         if i + 1 < from.len() {

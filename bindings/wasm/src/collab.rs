@@ -74,7 +74,36 @@ impl DocDocument {
     /// Imports a peer's (or stored) changes; add their blobs first with
     /// [`DocDocument::add_blobs`]. Answers what went stale on screen.
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage, String> {
-        self.session().import_changes(bytes).map_err(engine_error)
+        let received = self.session.borrow().kdm().map_or(0, |kdm| kdm.received());
+        let saved = self.editor_state();
+        let composing = self.shown_preedit().map(|p| (p.text.clone(), p.cursor));
+        let selected = {
+            let session = self.session.borrow();
+            let pos = &session.sel.focus;
+            let part = match pos.story {
+                kition_doc_engine::doc::StoryRef::Body => None,
+                kition_doc_engine::doc::StoryRef::Part(id) => Some(id),
+            };
+            session.kdm().and_then(|kdm| kdm.model().ids().block_at(part, &pos.path.0)).cloned()
+        };
+        let damage = self.session().import_changes(bytes).map_err(engine_error)?;
+        if self.session.borrow().kdm().is_some_and(|kdm| kdm.received() != received) {
+            self.before_live_receive = Some(saved);
+            let deleted = selected.is_some_and(|id| self.session.borrow().kdm().is_some_and(|kdm| kdm.model().ids().find_block(&id).is_none()));
+            if deleted {
+                self.preedit = None;
+                self.object_drag = None;
+                self.cancel_table_gesture();
+                self.cancel_text_gesture();
+                let mut session = self.session();
+                session.math = None;
+                session.sel = kition_doc_engine::Selection::caret(session.sel.focus.clone());
+                session.status = "Another editor removed the content you were editing.".into();
+            } else if let Some((text, cursor)) = composing {
+                self.set_preedit(&text, cursor);
+            }
+        }
+        Ok(damage)
     }
 
     /// The document's replica as a snapshot, for a peer to open as a new replica of the same

@@ -22,6 +22,7 @@ mod damage;
 mod describe;
 mod family;
 pub mod files;
+mod live;
 mod margin_guides;
 mod objects;
 mod params;
@@ -112,6 +113,7 @@ pub struct DocDocument {
     pub(crate) copied: std::cell::Cell<bool>,
     validating_reread: bool,
     planning: bool,
+    before_live_receive: Option<Value>,
     selection_active: bool,
     /// The chart the last `drawing.insert` made, with the selection it left: the caret after the
     /// chart (so typing follows it), where the chart is still the object at the caret and the
@@ -223,6 +225,7 @@ impl DocDocument {
             pass: place::Pass::default(),
             validating_reread: false,
             planning: false,
+            before_live_receive: None,
             selection_active: false,
             inserted_chart: None,
             preedit: None,
@@ -833,6 +836,11 @@ impl KitDocument for DocDocument {
     }
 
     fn restore_editor_state(&mut self, saved: &Value) -> Result<(), String> {
+        // The worker restores the state it captured immediately before this batch.
+        // Our import has already followed its endpoints through the change.
+        if self.before_live_receive.take().as_ref() == Some(saved) {
+            return Ok(());
+        }
         self.restore_selection_state(saved)
     }
 
@@ -1211,6 +1219,23 @@ pub mod web {
 
     #[wasm_bindgen(js_class = "DocDocument", wasm_bindgen = kition_kit::wasm_bindgen)]
     impl WebDocument {
+        #[wasm_bindgen(js_name = commandScopes)]
+        pub fn command_scopes(&mut self, command: &str, params: &str) -> Result<String, JsError> {
+            let params = serde_json::from_str(params).map_err(|e| error(e.to_string()))?;
+            self.0.command_scopes(command, params).map(|scopes| json!(scopes).to_string()).map_err(error)
+        }
+
+        #[wasm_bindgen(js_name = pointerScopes)]
+        pub fn pointer_scopes(&self, x: f64, y: f64, zoom: f64) -> String {
+            json!(self.0.pointer_scopes(x, y, zoom)).to_string()
+        }
+
+        #[wasm_bindgen(js_name = objectPlaces)]
+        pub fn object_places(&self, ids: &str) -> Result<String, JsError> {
+            let ids: Vec<String> = serde_json::from_str(ids).map_err(|e| error(e.to_string()))?;
+            Ok(json!(self.0.object_places(&ids)).to_string())
+        }
+
         /// The canvas around the pages in `#rrggbb` (the editor's canvas color).
         #[wasm_bindgen(js_name = setBackdrop)]
         pub fn set_backdrop(&mut self, color: &str) -> Result<(), JsError> {

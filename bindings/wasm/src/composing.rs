@@ -35,7 +35,7 @@ pub(crate) struct Preedit {
     /// What is composed (no line breaks or other control characters).
     pub(crate) text: String,
     /// The input method's cursor in it, in characters.
-    cursor: usize,
+    pub(crate) cursor: usize,
     /// The document (its id and revision) and the selection it was typed into: it shows while
     /// they are the session's.
     document: u64,

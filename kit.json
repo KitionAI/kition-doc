@@ -156,11 +156,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "rich-text",
-      "binary"
-    ],
-    "leases": [],
+    "leases": ["table:{objectId}", "frame:{objectId}", "part:{objectId}", "thread:{objectId}", "paragraph:{objectId}", "item:{objectId}", "document:{field}", "document:{field}:{key}"],
     "serverValidation": false,
     "comments": {
       "commands": [

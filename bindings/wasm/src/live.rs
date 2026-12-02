@@ -1,0 +1,252 @@
+//! Ownership of coordinated edits and their locations in the current layout.
+use std::collections::{BTreeMap, BTreeSet};
+
+use kdm_model::{BlockIds, DocSession};
+use kition_doc_engine::doc::{PartKind, Path, Pos, StoryRef};
+use kition_doc_engine::{Session, layout::DocLayout};
+use kition_kit::KitDocument;
+use kition_kit::kdm::{ObjectId, Replica};
+use serde_json::{Value, json};
+
+use crate::DocDocument;
+
+#[derive(Default)]
+struct Owners {
+    scopes: BTreeMap<String, String>,
+    stories: BTreeMap<String, String>,
+    blocks: BTreeMap<String, (StoryRef, Path)>,
+}
+
+impl Owners {
+    fn new(session: &Session, kdm: &DocSession) -> Self {
+        let mut result = Self::default();
+        let ids = kdm.model().ids();
+        result.blocks(&ids.body, StoryRef::Body, &[], None, None);
+        for (&id, part) in &ids.parts {
+            let scope = format!("part:{}", part.object);
+            result.scopes.insert(part.object.to_string(), scope.clone());
+            let coordinated = session
+                .doc
+                .parts
+                .get(&id)
+                .is_some_and(|p| matches!(p.kind, PartKind::Header | PartKind::Footer | PartKind::Footnote | PartKind::Endnote));
+            result.blocks(&part.blocks, StoryRef::Part(id), &[], coordinated.then_some(scope.as_str()), None);
+        }
+        let replica = kdm.replica();
+        for id in replica.objects_of_type("Inline") {
+            let scope = format!("frame:{id}");
+            if let Ok(Some(chart)) = replica.get(&id, "chart").map(|v| v.as_str().map(str::to_owned)) {
+                result.scopes.insert(chart, scope.clone());
+            }
+            result.scopes.insert(id.to_string(), scope);
+        }
+        for id in ids.threads.values() {
+            let scope = format!("thread:{id}");
+            result.scopes.insert(id.to_string(), scope.clone());
+            for child in replica.list(id, "comments").unwrap_or_default() {
+                result.scopes.insert(child.to_string(), scope.clone());
+            }
+        }
+        for id in ids.media.values().chain(&ids.revisions) {
+            result.scopes.insert(id.to_string(), format!("item:{id}"));
+        }
+        result
+    }
+
+    fn blocks(&mut self, blocks: &[BlockIds], story: StoryRef, prefix: &[u32], part: Option<&str>, parent_table: Option<&str>) {
+        for (i, block) in blocks.iter().enumerate() {
+            let mut path = prefix.to_vec();
+            path.push(i as u32);
+            let id = block.object.to_string();
+            self.blocks.insert(id.clone(), (story, Path(path.clone())));
+            if let Some(scope) = part {
+                self.stories.insert(id.clone(), scope.to_owned());
+            }
+            let Some(table) = &block.table else { continue };
+            let scope = format!("table:{}", table.object);
+            if let Some(parent) = parent_table {
+                self.stories.insert(table.object.to_string(), parent.to_owned());
+            }
+            for owner in std::iter::once(&block.object).chain(std::iter::once(&table.object)).chain(&table.cols) {
+                self.scopes.insert(owner.to_string(), scope.clone());
+                self.blocks.insert(owner.to_string(), (story, Path(path.clone())));
+            }
+            for (ri, row) in table.rows.iter().enumerate() {
+                self.scopes.insert(row.object.to_string(), scope.clone());
+                self.blocks.insert(row.object.to_string(), (story, Path(path.clone())));
+                for (ci, cell) in row.cells.iter().enumerate() {
+                    self.scopes.insert(cell.object.to_string(), scope.clone());
+                    self.blocks.insert(cell.object.to_string(), (story, Path(path.clone())));
+                    let mut inside = path.clone();
+                    inside.extend([ri as u32, ci as u32]);
+                    self.blocks(&cell.blocks, story, &inside, part, Some(&scope));
+                }
+            }
+        }
+    }
+
+    fn edit(&self, id: &str, scopes: &mut BTreeSet<String>) {
+        scopes.extend(self.scopes.get(id).cloned());
+        scopes.extend(self.stories.get(id).cloned());
+    }
+}
+
+fn root_scopes(before: &Replica, after: &Replica, id: &ObjectId, field: &str, scopes: &mut BTreeSet<String>) {
+    match field {
+        "body" | "parts" | "media" | "revisions" | "passthrough" => {}
+        "styles" | "lists" => {
+            let entries = |r: &Replica| r.map_entries(id, field).unwrap_or_default().into_iter().collect::<BTreeMap<_, _>>();
+            let (left, right) = (entries(before), entries(after));
+            for key in left.keys().chain(right.keys()) {
+                if left.get(key) != right.get(key) {
+                    scopes.insert(format!("document:{field}:{key}"));
+                }
+            }
+        }
+        _ => {
+            scopes.insert(format!("document:{field}"));
+        }
+    }
+}
+
+impl DocDocument {
+    /// Plan the actual command on an isolated session. Only existing coordinated objects can be held by a peer.
+    pub fn command_scopes(&mut self, command: &str, params: Value) -> Result<Vec<String>, String> {
+        if !self.session.borrow().registry.get(command).is_some_and(|spec| spec.mutates) {
+            return Ok(Vec::new());
+        }
+        self.version()?;
+        let mut trial = self.fork_for_premises()?;
+        let version = trial.session().version().map_err(|e| e.to_string())?;
+        trial.execute(command, params)?;
+        trial.version()?;
+        let old = self.session.borrow();
+        let new = trial.session.borrow();
+        let (Some(before), Some(after)) = (old.kdm(), new.kdm()) else { return Err("The document has no replica".into()) };
+        let diff = after.replica().changes_since(&version).map_err(|e| e.to_string())?;
+        let owners = Owners::new(&old, before);
+        let mut scopes = BTreeSet::new();
+        for obj in diff.changed.iter().chain(&diff.deleted) {
+            owners.edit(&obj.id, &mut scopes);
+            if obj.ty == "Document" {
+                let id = ObjectId::from_string(&obj.id);
+                for field in &obj.fields {
+                    root_scopes(before.replica(), after.replica(), &id, field, &mut scopes);
+                }
+            } else if obj.ty == "Block" && obj.fields.iter().any(|f| f == "para") {
+                scopes.insert(format!("paragraph:{}", obj.id));
+            }
+        }
+        for m in diff.moved {
+            owners.edit(&m.id, &mut scopes);
+            for place in m.from.iter().chain(&m.to) {
+                owners.edit(&place.parent, &mut scopes);
+            }
+        }
+        Ok(scopes.into_iter().collect())
+    }
+
+    pub fn pointer_scopes(&self, x: f64, y: f64, zoom: f64) -> Vec<String> {
+        let layout = self.layout();
+        let areas = Self::areas(&layout);
+        let page = Self::page_at(&areas, y);
+        let Some(area) = areas.get(page) else { return Vec::new() };
+        let (x, y) = ((x - area.x) as f32, (y - area.y) as f32);
+        let selected = self.selected_object().filter(|(h, _, _)| {
+            h.page == page && {
+                let reach = (24.0 / zoom.max(0.05)) as f32;
+                x >= h.rect.x - reach && x <= h.rect.right() + reach && y >= h.rect.y - reach && y <= h.rect.bottom() + reach
+            }
+        });
+        let session = self.session.borrow();
+        let Some(kdm) = session.kdm() else { return Vec::new() };
+        if let Some(hit) = selected.map(|(h, _, _)| h).or_else(|| layout.object_at(page, x, y, (5.0 / zoom.max(0.05)) as f32)) {
+            let uid = session.doc.para_at(&hit.pos()).and_then(|p| p.object_at(hit.off)).and_then(|o| o.tool_uid());
+            if let Some(id) = uid.and_then(|uid| {
+                kdm.replica()
+                    .objects_of_type("Inline")
+                    .into_iter()
+                    .find(|id| kdm.replica().get(id, "uid").ok().and_then(|v| v.as_u64()) == Some(u64::from(uid)))
+            }) {
+                return vec![format!("frame:{id}")];
+            }
+        }
+        use kition_doc_engine::layout::TableZone;
+        if let Some(TableZone::ColumnBorder { story, table, .. } | TableZone::RowBorder { story, table, .. }) =
+            layout.table_zone(page, x, y, (4.0 / zoom.max(0.05)) as f32, session.sel.focus.story)
+        {
+            let part = match story {
+                StoryRef::Body => None,
+                StoryRef::Part(id) => Some(id),
+            };
+            if let Some(block) = kdm.model().ids().block_at(part, &table.0)
+                && let Some(id) = kdm.replica().get(block, "table").ok().and_then(|v| v.as_str().map(str::to_owned))
+            {
+                return vec![format!("table:{id}")];
+            }
+        }
+        Vec::new()
+    }
+
+    pub fn object_places(&self, targets: &[String]) -> Vec<Vec<Value>> {
+        let layout = self.layout();
+        let session = self.session.borrow();
+        let Some(kdm) = session.kdm() else { return vec![Vec::new(); targets.len()] };
+        let owners = Owners::new(&session, kdm);
+        targets
+            .iter()
+            .map(|target| {
+                let (kind, raw) = target.split_once(':').unwrap_or(("", target));
+                let id = ObjectId::from_string(raw);
+                if let Some((story, path)) = owners.blocks.get(raw) {
+                    if session.doc.table(*story, path).is_some() {
+                        return layout
+                            .table_cells(*story, path, 0..=layout.pages.len())
+                            .into_iter()
+                            .map(|(page, _, _, r)| rect(page, r.x, r.y, r.w, r.h))
+                            .collect();
+                    }
+                    if let Some(para) = session.doc.para(*story, path) {
+                        let a = Pos::new(*story, path.clone(), 0);
+                        return range(&layout, &session, &a, &Pos { off: para.text.len(), ..a.clone() });
+                    }
+                }
+                if let Some(part) = kdm.model().ids().part_of(&id) {
+                    let story = StoryRef::Part(part);
+                    return range(&layout, &session, &session.doc.start_of(story), &session.doc.end_of(story));
+                }
+                if let Some(frame) = owners.scopes.get(raw).and_then(|s| s.strip_prefix("frame:")) {
+                    let uid = kdm.replica().get(&ObjectId::from_string(frame), "uid").ok().and_then(|v| v.as_u64());
+                    if let Some((p, _)) = session.doc.numbered().into_iter().find(|(_, o)| o.tool_uid().map(u64::from) == uid)
+                        && let Some(hit) = layout.object(&p, session.page_hint)
+                    {
+                        let r = hit.bounds();
+                        return vec![rect(hit.page, r.x, r.y, r.w, r.h)];
+                    }
+                }
+                if let Some(thread) = owners.scopes.get(raw).and_then(|s| s.strip_prefix("thread:"))
+                    && let Ok(anchor) = kdm.replica().get(&ObjectId::from_string(thread), "anchor")
+                    && let Some((story, path)) = anchor["object"].as_str().and_then(|id| owners.blocks.get(id))
+                {
+                    let a = Pos::new(*story, path.clone(), 0);
+                    return range(&layout, &session, &a, &Pos { off: session.doc.para_at(&a).map_or(0, |p| p.text.len()), ..a.clone() });
+                }
+                if kind == "document" || kdm.replica().root_id().as_ref() == Some(&id) {
+                    return layout.pages.iter().enumerate().map(|(page, p)| rect(page, 0.0, 0.0, p.w, p.h)).collect();
+                }
+                Vec::new()
+            })
+            .collect()
+    }
+}
+
+fn rect(page: usize, x: f32, y: f32, width: f32, height: f32) -> Value {
+    json!({ "page": page, "x": x, "y": y, "width": width, "height": height })
+}
+
+fn range(layout: &DocLayout, session: &Session, a: &Pos, b: &Pos) -> Vec<Value> {
+    if a == b {
+        return layout.caret_on(a, session.page_hint).map(|c| rect(c.page, c.x, c.top, 2.0, c.height)).into_iter().collect();
+    }
+    layout.selection_rects(&session.doc, a, b, session.page_hint).into_iter().map(|(page, r)| rect(page, r.x, r.y, r.w, r.h)).collect()
+}

@@ -22,6 +22,8 @@ use crate::{DocModel, Ids, Result, kit_err, normalize, read_document, write_chan
 /// One open document as a KDM replica and the engine's view of it. See the module docs.
 pub struct DocSession {
     replica: Replica,
+    live: bool,
+    received: u64,
     model: DocModel,
     blobs: MemoryBlobs,
     /// Which blobs are still needed ([`crate::blob_gc`]); the rest are dropped after each change.
@@ -59,7 +61,7 @@ impl DocSession {
         replica.take_changed();
         let index = BlobIndex::build(&replica);
         let model = DocModel::from_parts(document.clone(), ids);
-        Ok(Self { replica, model, blobs, index, blob_log: Vec::new() })
+        Ok(Self { replica, live: false, received: 0, model, blobs, index, blob_log: Vec::new() })
     }
 
     /// Opens a snapshot (or a full change export) of another replica as a new replica of a fresh
@@ -69,7 +71,7 @@ impl DocSession {
         replica.take_changed();
         let model = DocModel::load(&replica, &blobs)?;
         let index = BlobIndex::build(&replica);
-        let mut session = Self { replica, model, blobs, index, blob_log: Vec::new() };
+        let mut session = Self { replica, live: false, received: 0, model, blobs, index, blob_log: Vec::new() };
         // Best effort: a replica merged elsewhere may need the read repair; a failure leaves it.
         let _ = session.repair_read();
         session.index.collect_garbage(&mut session.blobs);
@@ -96,7 +98,9 @@ impl DocSession {
         let result = self.replica.transact(origin, |tx| write_changes(tx, &model.document, after, &mut ids, blobs).map(|_| ()));
         let changed = self.replica.take_changed();
         if let Err(error) = result {
-            self.index.collect_garbage(&mut self.blobs);
+            if !self.live {
+                self.index.collect_garbage(&mut self.blobs);
+            }
             return Err(kit_err(error));
         }
         let moved = self.index.update(&self.replica, &changed);
@@ -107,7 +111,9 @@ impl DocSession {
         if undoable {
             self.index.push_step(moved);
         }
-        self.index.collect_garbage(&mut self.blobs);
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
         Ok(u32::from(undoable))
     }
 
@@ -125,7 +131,9 @@ impl DocSession {
         let joined = match result {
             Ok(((), joined)) => joined,
             Err(error) => {
-                self.index.collect_garbage(&mut self.blobs);
+                if !self.live {
+                    self.index.collect_garbage(&mut self.blobs);
+                }
                 return Err(kit_err(error));
             }
         };
@@ -137,7 +145,9 @@ impl DocSession {
         } else {
             self.index.drop_step();
         }
-        self.index.collect_garbage(&mut self.blobs);
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
         Ok(joined)
     }
 
@@ -197,7 +207,9 @@ impl DocSession {
                 self.index.redone(outcome.passed.len(), outcome.is_done(), moved);
             }
         }
-        self.index.collect_garbage(&mut self.blobs);
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
         Ok((outcome, damage?))
     }
 
@@ -212,19 +224,26 @@ impl DocSession {
     }
 
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_undo_in(scope) && self.index.undo_steps() > 0
+        self.replica.can_undo_in(scope) && (self.live || self.index.undo_steps() > 0)
     }
 
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_redo_in(scope) && self.index.redo_steps() > 0
+        self.replica.can_redo_in(scope) && (self.live || self.index.redo_steps() > 0)
     }
 
     /// Keeps only the newest `undo` undo steps and the next `redo` redo steps reachable (the
     /// engine history's own) and drops the blobs only older steps needed: the replica has no
     /// limit of its own, so this is what keeps a long session's media bounded.
     pub fn retain_steps(&mut self, undo: usize, redo: usize) {
+        // The SDK can regroup acknowledged transactions across the engine's typing steps.
+        // Keep blobs reachable from its personal history for the duration of the live session.
+        if self.live {
+            return;
+        }
         self.index.retain(undo, redo);
-        self.index.collect_garbage(&mut self.blobs);
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
         let blobs = &self.blobs;
         self.blob_log.retain(|(_, hashes)| hashes.iter().any(|hash| blobs.0.contains_key(hash)));
     }
@@ -239,19 +258,36 @@ impl DocSession {
     /// has still imported its changes: [`DocSession::view_loaded`] tells whether the view
     /// followed.
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<Damage> {
+        use kition_kit::kdm::live_port::LiveRequest;
+        if let Some(request) = LiveRequest::from_import(bytes) {
+            let receive = matches!(request, LiveRequest::Receive(..));
+            let mut changed = request.apply(&mut self.replica, repair).map_err(kit_err)?;
+            self.live = true;
+            if receive {
+                self.received += 1;
+            }
+            changed.extend(self.replica.take_changed());
+            let moved = self.index.update(&self.replica, &changed);
+            self.log_added(moved.added);
+            return self.refresh(&changed);
+        }
         if let Err(error) = self.replica.import_changes(bytes) {
             // A refused import of a newer schema's changes leaves the state as it was but clears
             // the replica's undo history: drop the steps (and the blobs only they kept) too.
             if [UndoScope::Person, UndoScope::Agent].iter().all(|&scope| !self.replica.can_undo_in(scope) && !self.replica.can_redo_in(scope)) {
                 self.index.retain(0, 0);
-                self.index.collect_garbage(&mut self.blobs);
+                if !self.live {
+                    self.index.collect_garbage(&mut self.blobs);
+                }
             }
             return Err(kit_err(error));
         }
         let (damage, moved) = self.settle();
         self.log_added(moved.added.iter().cloned());
         self.index.imported();
-        self.index.collect_garbage(&mut self.blobs);
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
         damage
     }
 
@@ -325,11 +361,21 @@ impl DocSession {
             self.index.push_step(moved);
         }
         self.index.imported();
-        self.index.collect_garbage(&mut self.blobs);
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
         damage.map(|damage| (scope, damage))
     }
 
     /// Whether the view matches the replica as it is now (its own read succeeds).
+    pub fn live(&self) -> bool {
+        self.live
+    }
+
+    pub fn received(&self) -> u64 {
+        self.received
+    }
+
     pub fn view_loaded(&self) -> bool {
         read_document(&self.replica, &self.blobs).is_ok()
     }

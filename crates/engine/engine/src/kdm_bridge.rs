@@ -146,6 +146,27 @@ impl Session {
         self.link.kdm.as_mut().ok_or_else(no_replica)
     }
 
+    pub(crate) fn live_history(&self) -> Option<&DocSession> {
+        self.kdm().filter(|kdm| kdm.live())
+    }
+
+    pub(crate) fn step_live(&mut self, undo: bool, scope: UndoScope) -> bool {
+        let anchors = self.anchors();
+        let Some(kdm) = self.link.kdm.as_mut() else { return false };
+        match kdm.step_in(scope, undo) {
+            Ok((outcome, _)) => {
+                if outcome.is_done() {
+                    self.follow_kdm(anchors);
+                }
+                outcome.steps() != 0
+            }
+            Err(error) => {
+                log::warn!("live history: {error}");
+                false
+            }
+        }
+    }
+
     /// The replica's version.
     pub fn version(&mut self) -> Result<Version, CmdError> {
         Ok(self.active_kdm()?.version())

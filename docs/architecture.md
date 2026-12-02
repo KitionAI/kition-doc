@@ -116,3 +116,23 @@ before anything is built on top of it, and no feature ships through a panic path
 - `cargo xtask ci`: fmt, clippy `-D warnings`, tests, asset attribution, layering, wasm build.
 - `cargo xtask parity` regenerates [`parity-checklist.md`](parity/parity-checklist.md); a test keeps the
   catalog percentage above a floor that only rises.
+
+## Live document editing
+
+With a host that offers ordered editing, the editor announces `live-editing` in the UI protocol handshake. The document macro exposes start, export, receive, acknowledge and per-batch object attribution through Doc's replica. The SDK rebases pending transactions and owns personal undo in a live session. The host saves the file, replica snapshot and media together. A late writer opens that checkpoint, starts at its server sequence and receives each subsequent batch in order.
+
+The lease scope names a persistent model object. A command affecting several existing objects acquires its scopes before execution and releases them on completion. Moving or resizing an existing frame or dragging a table border holds the scope from press to release. A host refusal supplies the holder's name and colour.
+
+| Content | Lease scope |
+|---|---|
+| Body or table-cell text, character marks and text-box text | Free positional editing |
+| Table structure, rows, columns, cell properties and merges | `table:{objectId}` |
+| Image, shape, chart and text box frames, their properties and chart data | `frame:{objectId}` of the inline |
+| Header, footer, footnote or endnote | `part:{objectId}` |
+| An existing comment thread and its replies | `thread:{objectId}`, with comment permission |
+| Paragraph properties stored together | `paragraph:{objectId}` |
+| Existing revision and media entries | `item:{objectId}` |
+| Document registers, including settings, core properties, sources, style defaults, final section and numbering | `document:{field}` |
+| Individual style and list definitions stored in maps | `document:{field}:{key}` |
+
+Page breaks produced by layout and the screen rectangles used for presence are derived. The editor shares its selection endpoints in replica text coordinates. The SDK draws peer and author marks over the canvas using the local layout, scroll position and zoom.

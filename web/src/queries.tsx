@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalS
 import type { KitEngine } from '@kition/sdk/editor'
 import type { FormatState, StyleEntry, ViewState } from './doc'
 import { selectionLine, type PlacedLine } from './hostAnchors'
-import type { SharedCaret } from './presence'
+import type { SharedCaret } from './presenceMarks'
 
 /**
  * The editor's own reads of the engine, asked together: after every change one call (`queries`, the

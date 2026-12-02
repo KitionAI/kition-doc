@@ -8,10 +8,9 @@
  * (`toolsProxy`), whose members are the latest answer's when they are read.
  */
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps } from 'react'
-import { useEngineTools, type KitTools, type RasterDecoration } from '@kition/sdk/editor'
+import { useEngineTools, type KitTools } from '@kition/sdk/editor'
 import { DocumentCanvas } from './DocumentCanvas'
 import { edgeScrolling } from './edgeScroll'
-import { bothDecorations } from './presence'
 
 /** The latest tools, for the components that follow them. */
 export type ToolsStore = {
@@ -93,9 +92,8 @@ function useTools<R>(store: ToolsStore, select: (tools: KitTools | null) => R): 
  * overlays under the editor's own decorations (`decorate`), its cursor. It alone renders again for
  * a tool's answer.
  */
-export function ToolCanvas({ store, decorate, size, ...props }: Omit<ComponentProps<typeof DocumentCanvas>, 'tool' | 'decorate'> & {
+export function ToolCanvas({ store, size, ...props }: Omit<ComponentProps<typeof DocumentCanvas>, 'tool' | 'decorate'> & {
   store: ToolsStore
-  decorate: RasterDecoration | null
   /** The canvas's size now, for the edge scroll. */
   size: () => { width: number; height: number } | null
 }) {
@@ -108,7 +106,5 @@ export function ToolCanvas({ store, decorate, size, ...props }: Omit<ComponentPr
   const latestSize = useRef(size)
   latestSize.current = size
   const tool = useMemo(() => (canvasTool ? edgeScrolling(canvasTool, () => ({ cursor: cursor.current ?? 'default', size: latestSize.current() })) : undefined), [canvasTool])
-  // A kit's decoration replaces the engine's overlays (the caret and the selection): drawn first.
-  const drawn = useMemo(() => bothDecorations(overlays, decorate), [overlays, decorate])
-  return <DocumentCanvas {...props} tool={tool} decorate={drawn} />
+  return <DocumentCanvas {...props} tool={tool} decorate={overlays} />
 }

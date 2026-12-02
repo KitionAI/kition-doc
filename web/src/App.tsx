@@ -8,7 +8,6 @@ import {
   fileTab,
   useKitEditorState,
   useKitSession,
-  usePresence,
   type CommentAnchor,
   type CommentsOptions,
   type ExportOptions,
@@ -35,7 +34,9 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { SCOPE_FORMATS, scopeBaseName, scopeParams } from './exportFile'
-import { peerMarks, placesOf, presenceDecoration, sharedPresence, type PlacedCaret } from './presence'
+import { sharedPresence, textPosition } from './presenceMarks'
+import { Collaboration } from './Collaboration'
+import { agentLeaseScope, useDocLeases } from './leases'
 import { DocQueriesProvider, useEngineReads, useReads } from './queries'
 import { useTypingBursts } from './typing'
 import { HomeTab } from './ribbon/HomeTab'
@@ -139,7 +140,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const commenter = commenting(host)
   const identity = host.init.document.comments
   const engine = useMemo(() => engineManifest(commenter, identity), [commenter, identity])
-  const session = useKitSession(host, engine, describe)
+  const session = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }))
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   const { doc, change, state } = session
   // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
@@ -269,26 +270,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const selectionLine = useReads(reads, (answers) => answers.selectionLine)
   // Presence (Kit UI protocol section 7e): this person's caret and selection as replica text
   // positions, and the other people's placed on these pages (`presence.ts`).
-  const { query } = editor
   const shared = useReads(reads, (answers) => answers.presence)
-  const local = useMemo(() => sharedPresence(shared), [shared])
-  const { peers } = usePresence(host, local)
-  const [placed, setPlaced] = useState<{ peers: typeof peers; places: PlacedCaret[] }>({ peers: [], places: [] })
-  useEffect(() => {
-    if (!doc || !peers.length) return undefined
-    let stale = false
-    void query<PlacedCaret[]>('presence.locate', { places: placesOf(peers) }).then((places) => {
-      if (!stale) setPlaced({ peers, places: Array.isArray(places) ? places : [] })
-    })
-    return () => {
-      stale = true
-    }
-  }, [change.revision, doc, peers, query])
+  const local = useMemo(() => {
+    const presence = sharedPresence(shared)
+    const anchor = textPosition(shared?.anchor)
+    return presence?.caret && anchor ? { ...presence, textRange: { anchor, focus: presence.caret } } : presence
+  }, [shared])
   const pages = state?.pages ?? NO_PAGES
   const panBounds = useMemo(() => pagePanBounds(pages, canvasHeight, zoom), [pages, canvasHeight, zoom])
-  const marks = useMemo(() => (placed.peers === peers ? peerMarks(peers, placed.places, pages) : []), [pages, peers, placed])
   const commentMarks = useMemo(() => marksOf(places, pages, selectedThread), [pages, places, selectedThread])
-  const decorate = useMemo(() => presenceDecoration(marks), [marks])
 
   // The view follows the caret after the person's own key, press or command, at the same zoom, only
   // as far as shows its line (followCaret.ts). A caret pushed on by an agent's or the host's edit
@@ -766,7 +756,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf host={host} query={query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected) => {
+        <CommentPlacesOf host={host} query={editor.query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected) => {
           setThreadCount(count)
           setSelectedThread(selected)
         }} />
@@ -787,9 +777,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
             if (previous && previous.height !== view.height && previous.zoom === view.zoom) canvas.current?.panTo(view.x, previous.y)
             placeInput(view)
           }}
-          decorate={decorate}
           overlay={(view) => (
             <>
+              {doc && <Collaboration doc={doc} revision={change.revision} pages={pages} view={view} local={local} />}
               <CommentMarks view={view} pages={pages} marks={commentMarks} hosted={places.hosted} selection={selectionLine} onComment={hostCreates ? newComment : null} commentLabel={t('commonNewComment')} />
               {picture && !layoutAt ? <LayoutOptionsButton view={view} picture={picture} onOpen={setLayoutAt} /> : null}
               <PasteOptions view={view} pasted={state?.pasted ?? null} onChoose={pasteAgain} />
