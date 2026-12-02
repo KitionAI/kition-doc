@@ -303,6 +303,14 @@ features:
     gap: Opening brackets, quotation marks, Japanese kana compression and historical compatibility flags still need reference validation.
     cases: [regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression]
     since: "2026-11-17"
+  - id: doc.editor.viewer
+    title: "Read and select document text in a read-only viewer"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths: [web/src/App.tsx, web/src/ContextMenu.tsx, web/src/ribbon/ReviewTab.tsx, web/tests/hand/viewer.mjs]
+    cases: [regressions/issue-viewer-menus, regressions/issue-viewer-comments]
+    since: "2026-12-02"
   - id: doc.editor.scrollbars
     title: Visible document scrollbars track the viewport and support pointer and keyboard navigation
     dimension: [function, data-safety]

@@ -29,6 +29,7 @@
     "test:hand-table": "node tests/hand/table-select.mjs chromium && node tests/hand/table-resize.mjs chromium && node tests/hand/table-select.mjs webkit && node tests/hand/table-resize.mjs webkit",
     "test:hand-ui": "node tests/hand/menus.mjs chromium && node tests/hand/dialogs.mjs chromium && node tests/hand/census.mjs chromium && node tests/hand/menus.mjs webkit && node tests/hand/dialogs.mjs webkit && node tests/hand/census.mjs webkit",
     "test:hand-accept": "node tests/hand/first-ten-minutes.mjs chromium && node tests/hand/timed-task.mjs chromium && node tests/hand/roundtrips.mjs chromium && node tests/hand/first-ten-minutes.mjs webkit && node tests/hand/timed-task.mjs webkit && node tests/hand/roundtrips.mjs webkit",
+    "test:hand-viewer": "node tests/hand/viewer.mjs chromium && node tests/hand/viewer.mjs webkit",
     "test:view": "node tests/scroll.mjs chromium && node tests/scrollbar.mjs chromium && node tests/page-view.mjs chromium && node tests/page-gap.mjs chromium && node tests/backdrop.mjs chromium && node tests/scroll.mjs webkit && node tests/scrollbar.mjs webkit && node tests/page-view.mjs webkit && node tests/page-gap.mjs webkit && node tests/backdrop.mjs webkit",
     "test:contract": "node ../../kition-sdk/tools/check-manifest.mjs ../kit.json --module public/engine"
   },

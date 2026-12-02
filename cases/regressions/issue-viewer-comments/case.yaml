@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-viewer-comments
+feature: doc.editor.viewer
+intent: "A viewer sees existing comment threads. An empty document offers no comments panel or controls to start a thread, including on the Review tab."
+layer: gate
+source:
+  kind: probe
+  from: web/tests/hand/viewer.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/viewer.mjs, chromium, comments]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 240
+since: "2026-12-02"
