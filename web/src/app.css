@@ -29,7 +29,23 @@
   pointer-events: none;
 }
 
-.doc-comment-mark,
+/* The marker places each range rectangle in viewport coordinates. Only its flag and text take clicks. */
+.doc-comment-marks .kui-comment-marker[data-rects] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.doc-comment-marks .kui-comment-rect,
+.doc-comment-marks .kui-comment-flag {
+  pointer-events: auto;
+}
+
+/* The page renderer already shades the file's comment ranges in the document's markup style. */
+.doc-file-comment-mark:not([data-selected]) .kui-comment-rect {
+  background: transparent;
+}
+
 .doc-comment-add {
   position: absolute;
   display: flex;

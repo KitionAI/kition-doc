@@ -221,6 +221,8 @@ pub struct Session {
     /// Author name for tracked changes, the saved file's last author, and comments written without
     /// a `name` (an agent's call; the editor passes the host's identity, KitCommon CM-C5).
     pub author: String,
+    /// Principal and display name supplied by the host for comment commands.
+    pub host_comment_identity: Option<(String, String)>,
     /// Format painter: copied formatting waiting to be applied (and whether it stays on).
     pub painter: Option<(CharProps, kition_doc_doc::props::ParaProps, bool)>,
     /// Last message for the status bar / agents.
@@ -374,6 +376,7 @@ impl Session {
         fork.page_hint = self.page_hint;
         fork.registry = self.registry.clone();
         fork.author = self.author.clone();
+        fork.host_comment_identity.clone_from(&self.host_comment_identity);
         fork.painter = self.painter.clone();
         fork.history = self
             .history
@@ -449,7 +452,8 @@ impl Session {
             goal_x: None,
             page_hint: 0,
             registry: Arc::new(crate::cmd::registry()),
-            author: "Kition Doc User".into(),
+            author: String::new(),
+            host_comment_identity: None,
             painter: None,
             status: String::new(),
             history: Vec::new(),
@@ -863,6 +867,7 @@ impl Session {
             page_hint: _,
             registry: _,
             author: _,
+            host_comment_identity: _,
             painter: _,
             status: _,
             history,

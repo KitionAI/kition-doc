@@ -1226,6 +1226,12 @@ pub mod web {
             self.0.set_mac(mac);
         }
 
+        /// The host's identity for comment commands that omit their author.
+        #[wasm_bindgen(js_name = setCommentIdentity)]
+        pub fn set_comment_identity(&mut self, principal: String, name: String) {
+            self.0.session().host_comment_identity = Some((principal, name));
+        }
+
         /// Opens the document for commenting only (see `DocDocument::set_comment_only`).
         #[wasm_bindgen(js_name = setCommentOnly)]
         pub fn set_comment_only(&mut self, comment_only: bool) {

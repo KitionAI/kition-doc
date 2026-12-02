@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { CommentMarker, IconButton, useFrameComments, type HostConnection, type KitCanvasView, type RasterDecoration, type RasterRect } from '@kition/sdk/editor'
+import { CommentMarker, IconButton, useFrameComments, type HostConnection, type KitCanvasView, type RasterRect } from '@kition/sdk/editor'
 import type { KitCommentAnchor } from '@kition/sdk/protocol'
 import { MessageSquarePlusIcon as MessageSquarePlus } from '@kition/tessera/icons/react'
 import { foundList, hostMarks, locatedList, selectionLine, type HostMark, type LocatedAnchor, type PlacedLine } from './hostAnchors'
@@ -9,8 +9,7 @@ import { foundList, hostMarks, locatedList, selectionLine, type HostMark, type L
  * (`comment.list`) and, with a host that keeps threads itself (`comment-anchors`), the host's;
  * the engine finds every open thread's anchor in this view (`comment.locate`: through edits and
  * page breaks) and the kit draws Tessera's `CommentMarker` (`range`: a flag at the start of the
- * text) there. The engine tints a thread's own text on the page; a host's thread's text is tinted
- * here (`threadTint`). Resolved threads have no marker.
+ * text) over the visible lines. Resolved threads have no marker.
  */
 
 type Query = <R>(id: string, params?: Record<string, unknown>) => Promise<R | null>
@@ -100,26 +99,6 @@ export function CommentPlacesOf({ host, query, revision, selectionWanted, onPlac
   return null
 }
 
-/** Tints the text of each open thread the host keeps (the engine tints the document's own), more for the selected one. */
-export function threadTint(marks: readonly HostMark[], hosted: ReadonlySet<string>): RasterDecoration | null {
-  const tinted = marks.filter((mark) => hosted.has(mark.id) && mark.rects.length)
-  if (!tinted.length) return null
-  return (context, toScreen) => {
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--kit-primary').trim() || '#2b5cd9'
-    context.save()
-    context.fillStyle = accent
-    for (const mark of tinted) {
-      context.globalAlpha = mark.active ? 0.3 : 0.16
-      for (const rect of mark.rects) {
-        const a = toScreen(rect.x, rect.y)
-        const b = toScreen(rect.x + rect.width, rect.y + rect.height)
-        context.fillRect(a.x, a.y, b.x - a.x, b.y - a.y)
-      }
-    }
-    context.restore()
-  }
-}
-
 /** The Comment button's size and its distance from the page's right edge, in CSS pixels. */
 const BUTTON = 24
 const INSET = 12
@@ -127,8 +106,8 @@ const INSET = 12
 /**
  * The markers over the canvas, each at the start of its thread's text, and, with a host that keeps
  * threads, the Comment button beside the selection in the page's right margin: positioned from the
- * canvas view so they follow scrolling and zooming. A marker opens its thread in the comments panel
- * (a host's thread: in the host, `comments/activated`).
+ * canvas view so they follow scrolling and zooming. A document thread opens by its marker.
+ * A host thread opens in the host through `comments/activated`.
  */
 export function CommentMarks({ view, pages, marks, hosted, selection, onComment, commentLabel }: {
   view: KitCanvasView
@@ -148,21 +127,18 @@ export function CommentMarks({ view, pages, marks, hosted, selection, onComment,
   const add = selection && selectionPage ? screen(selectionPage.x1 - (INSET + BUTTON) / zoom, selectionPage.y0 + selection.y + selection.height / 2 - BUTTON / zoom / 2) : null
   return (
     <div className="doc-comment-marks" data-testid="doc-comment-marks">
-      {marks.map(({ id, line }) => {
-        const props = comments?.markerProps(id)
-        if (!props) return null
-        const at = screen(line.x, line.y)
-        if (!shown(at.top)) return null
-        const style = { left: at.left, top: at.top, height: line.height * zoom }
-        // A press anywhere on the line's mark opens the thread: the panel's (CM-C9), or a host's
-        // own thread in the host (`comments/activated`), whose panel the kit does not open.
-        const { onPress, ...marker } = props
-        const press = hosted.has(id) ? () => comments?.select(id) : onPress
-        return (
-          <span key={id} className="doc-comment-mark" style={style} onClick={press ? (event) => press(event) : undefined} data-testid={hosted.has(id) ? 'doc-host-comment-marker' : undefined} data-thread={id}>
-            <CommentMarker {...marker} />
-          </span>
-        )
+      {marks.map(({ id, line, rects }) => {
+        // Keep the flag beside the first visible line, including when the range spans pages.
+        const range = rects.length ? rects : [{ ...line, width: 1 }]
+        const visible = range.map((rect) => ({
+          x: (rect.x - view.x) * zoom,
+          y: (rect.y - view.y) * zoom,
+          width: rect.width * zoom,
+          height: rect.height * zoom,
+        })).filter((rect) => rect.y + rect.height > 0 && rect.y < view.height)
+        if (!visible.length) return null
+        const props = comments?.markerProps(id, { rects: visible })
+        return props ? <CommentMarker key={id} {...props} className={hosted.has(id) ? 'doc-host-comment-mark' : 'doc-file-comment-mark'} /> : null
       })}
       {onComment && add && shown(add.top) ? (
         <span className="doc-comment-add" style={{ left: add.left, top: add.top }}>

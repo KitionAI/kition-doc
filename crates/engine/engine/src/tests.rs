@@ -1123,6 +1123,8 @@ fn tracked_backspace_and_delete_mark_a_paragraph_break_deleted() {
     assert!(s.doc.body.iter().filter_map(|b| b.as_para()).all(|p| p.mark.ins.is_none() && p.mark.del.is_none()));
 }
 
+const TEST_AUTHOR: &str = "Kition Doc User";
+
 #[test]
 fn set_author_names_tracked_changes_headlessly() {
     // A script or agent labels its own edits without any dialog.
@@ -1148,9 +1150,10 @@ fn set_author_names_tracked_changes_headlessly() {
 #[test]
 fn set_author_refuses_blank_names_and_clamps_long_ones() {
     let mut s = s();
+    run(&mut s, "file.setAuthor", json!({"name": TEST_AUTHOR}));
     for bad in [json!(null), json!({}), json!({"name": 5}), json!({"name": ""}), json!({"name": " \t\n "}), json!({"name": "\u{0}\u{7}"})] {
         assert!(s.run("file.setAuthor", &bad).is_err(), "{bad} should be refused");
-        assert_eq!(s.author, "Kition Doc User", "a refused name leaves the author alone");
+        assert_eq!(s.author, TEST_AUTHOR, "a refused name leaves the author alone");
     }
     run(&mut s, "file.setAuthor", json!({"name": "Ada\u{0}\u{1b} Lovelace"}));
     assert_eq!(s.author, "Ada Lovelace", "control characters can't reach the saved XML");
@@ -2846,6 +2849,7 @@ fn saving_with_nothing_new_writes_the_same_bytes() {
     assert_eq!(std::fs::read(&again).unwrap(), original);
 
     // An edit stamps the next save, once.
+    run(&mut a, "file.setAuthor", json!({"name": TEST_AUTHOR}));
     run(&mut a, "text.insert", json!({"text": "New words. "}));
     run(&mut a, "file.save", json!({}));
     let edited = std::fs::read(&again).unwrap();

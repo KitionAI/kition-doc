@@ -128,6 +128,9 @@ const list = [
     assert(await e.until(() => box.isVisible(), 40), 'the new comment box opens')
     assert(await e.until(async () => (await focused(e)) === 'doc-comments-panel-composer-input'), `the box has the keyboard (${await focused(e)})`)
     await e.page.keyboard.type('check this')
+    await box.press('Enter')
+    assert.equal(await box.inputValue(), 'check this\n', 'Enter starts another line in the comment')
+    assert.equal((await threads(e))?.length, before, 'Enter leaves the comment unsent')
     assert.equal((await e.paragraphs())[0], 'alpha beta gamma', 'typing goes into the comment, not over the selected word')
     await e.page.keyboard.press('ControlOrMeta+Enter')
     assert(await e.until(async () => ((await threads(e))?.length ?? 0) === before + 1), 'Cmd+Enter adds the comment')
@@ -143,6 +146,16 @@ const list = [
     assert(await e.until(async () => (await box.count()) === 0), 'Escape closes the box')
     assert.equal((await threads(e))?.length, before + 1, 'no empty comment')
     assert(await e.until(async () => (await e.active()) === 'textarea.kui-text-sink'), `the keyboard is back in the text (${await e.active()})`)
+
+    await e.kit.getByTestId('doc-comments').click()
+    const panel = e.kit.getByTestId('doc-comments-panel')
+    assert(await e.until(async () => !(await panel.isVisible())), 'the panel is closed')
+    const marker = `doc-comment-marker-${made.id}`
+    await e.kit.getByTestId(`${marker}-rect-0`).click()
+    const popover = e.kit.getByTestId(`${marker}-popover`)
+    assert(await e.until(() => popover.isVisible()), 'pressing the range opens its thread beside the marker')
+    assert((await popover.textContent()).includes('check this'), 'the popover shows the selected thread')
+    assert.equal(await panel.isVisible(), false, 'the marker leaves the panel closed')
   }],
   ['insert-comment-button', async (e) => {
     await plain(e)

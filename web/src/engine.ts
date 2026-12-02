@@ -1,11 +1,11 @@
-import type { KitModuleManifest } from '@kition/sdk/editor'
+import type { HostConnection, KitModuleManifest } from '@kition/sdk/editor'
 import { canvasColor } from './backdrop'
 import { onMac } from './keys'
 import kit from '../../kit.json'
 
 /** The engine, from this package's own folder, on the host's canvas color. Called after the theme is applied. */
 /** `commentOnly`: a commenter's session (Kit UI protocol `document.comments`): the engine writes only comments. */
-export function engineManifest(commentOnly = false): KitModuleManifest {
+export function engineManifest(commentOnly: boolean, identity: HostConnection['init']['document']['comments']): KitModuleManifest {
   const canvas = canvasColor()
   return {
     kitId: 'kit.doc',
@@ -16,6 +16,7 @@ export function engineManifest(commentOnly = false): KitModuleManifest {
     // thumbnails and agents get them as printed.
     setup: [
       { method: 'setEditing', args: [true] },
+      ...(identity?.me || identity?.name ? [{ method: 'setCommentIdentity', args: [identity.me ?? '', identity.name ?? ''] }] : []),
       // A Mac's keys: Cmd+Left and Cmd+Right go to the ends of the line, Option+Left and
       // Option+Right a word (the engine has no platform of its own).
       ...(onMac() ? [{ method: 'setMac', args: [true] }] : []),

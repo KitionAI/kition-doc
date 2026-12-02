@@ -129,6 +129,7 @@ try {
   const added = await agent('comment.add', { body: 'From a commenter' })
   const threads = async () => (await agent('comment.list')).result ?? []
   step('a commenter comments', !added.error && (await threads()).some((thread) => thread.comments[0].body === 'From a commenter'), added.error)
+  step('the agent comment inherits the host identity', (await threads()).some((thread) => thread.comments[0].body === 'From a commenter' && thread.comments[0].author === 'dev-commenter'))
   await kit.getByTestId('doc-comments').click()
   await kit.getByTestId('doc-comments-panel-new').click()
   await kit.getByTestId('doc-comments-panel-composer-input').fill('Typed in the panel')

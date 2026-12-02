@@ -63,6 +63,20 @@
     "mode": "embedded",
     "display": "classic",
     "entry": "ui/index.html",
+    "keys": [
+      "Cmd+=", "Cmd+Shift+=", "Cmd+0", "Cmd+-",
+      "F5", "Cmd+Alt+G", "Cmd+8", "Cmd+Shift+8",
+      "Cmd+D", "Cmd+Alt+M", "Cmd+K", "Cmd+Alt+A",
+      "Cmd+Y", "Cmd+Shift+Z", "Cmd+Shift+.", "Cmd+Shift+,",
+      "PageDown", "Alt+PageDown", "Shift+PageDown", "Alt+Shift+PageDown",
+      "PageUp", "Alt+PageUp", "Shift+PageUp", "Alt+Shift+PageUp",
+      "Cmd+PageDown", "Cmd+Shift+PageDown", "Cmd+PageUp", "Cmd+Shift+PageUp",
+      "Cmd+A", "Cmd+C", "Cmd+X", "Cmd+V", "Cmd+Alt+Shift+V", "Ctrl+Cmd+V", "Cmd+Alt+V",
+      "Shift+F10", "ContextMenu",
+      { "key": "Ctrl+H", "platform": "mac" },
+      { "key": "Ctrl+G", "platform": "mac" },
+      { "key": "Ctrl+A", "platform": "mac" }
+    ],
     "menus": [
       "File",
       "Home",
@@ -126,6 +140,10 @@
     ]
   },
   "extras": {
+    "setCommentIdentity": {
+      "params": ["principal: string", "name: string"],
+      "returns": "void"
+    },
     "setBackdrop": {
       "params": [
         "color: string"

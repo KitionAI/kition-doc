@@ -19,6 +19,7 @@ import {
   type HostConnection,
   type KitCanvasHandle,
   type KitCanvasView,
+  type KitOwnKey,
   type Phrases,
   type RasterRect,
   type RasterView,
@@ -26,14 +27,15 @@ import {
   isOpenableUrl,
   toast,
 } from '@kition/sdk/editor'
+import manifest from '../../kit.json'
 import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
 import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
-import { CommentMarks, CommentPlacesOf, marksOf, threadTint, type CommentPlaces } from './CommentMarks'
+import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf, type PlacedLine } from './hostAnchors'
 import { SCOPE_FORMATS, scopeBaseName, scopeParams } from './exportFile'
-import { bothDecorations, peerMarks, placesOf, presenceDecoration, sharedPresence, type PlacedCaret } from './presence'
+import { peerMarks, placesOf, presenceDecoration, sharedPresence, type PlacedCaret } from './presence'
 import { DocQueriesProvider, useEngineReads, useReads } from './queries'
 import { useTypingBursts } from './typing'
 import { HomeTab } from './ribbon/HomeTab'
@@ -135,8 +137,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // A commenter's session stays read-only: kit-editor runs only the manifest's comment commands, and
   // the engine writes comments and refuses every other edit itself (`setCommentOnly`).
   const commenter = commenting(host)
-  const manifest = useMemo(() => engineManifest(commenter), [commenter])
-  const session = useKitSession(host, manifest, describe)
+  const identity = host.init.document.comments
+  const engine = useMemo(() => engineManifest(commenter, identity), [commenter, identity])
+  const session = useKitSession(host, engine, describe)
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   const { doc, change, state } = session
   // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
@@ -283,10 +286,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const pages = state?.pages ?? NO_PAGES
   const panBounds = useMemo(() => pagePanBounds(pages, canvasHeight, zoom), [pages, canvasHeight, zoom])
   const marks = useMemo(() => (placed.peers === peers ? peerMarks(peers, placed.places, pages) : []), [pages, peers, placed])
-  // Over the engine's overlays (ToolCanvas draws them first): the tint of the host's threads (the
-  // engine tints the document's own comments), the other people's carets.
   const commentMarks = useMemo(() => marksOf(places, pages, selectedThread), [pages, places, selectedThread])
-  const decorate = useMemo(() => bothDecorations(threadTint(commentMarks, places.hosted), presenceDecoration(marks)), [commentMarks, places.hosted, marks])
+  const decorate = useMemo(() => presenceDecoration(marks), [marks])
 
   // The view follows the caret after the person's own key, press or command, at the same zoom, only
   // as far as shows its line (followCaret.ts). A caret pushed on by an agent's or the host's edit
@@ -718,6 +719,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         return anchorOf(answer, typeof page === 'string' ? t('commentAnchorLabel', { page }) : undefined) as CommentAnchor | null
       },
       markerVariant: () => 'range',
+      markers: 'kit',
     }),
     [ownEditor.query, t],
   )
@@ -728,7 +730,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const onKey = (event: globalThis.KeyboardEvent) => {
       const target = event.target
       if (!(target instanceof HTMLTextAreaElement) || !target.closest('.kui-comments-panel') || event.isComposing) return
-      if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey && !event.altKey && target.closest('[data-new]'))) {
+      if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && target.closest('[data-new]'))) {
         window.setTimeout(() => {
           if (keyboardLost()) focusText()
         }, 0)
@@ -752,9 +754,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         onFit={zoomActions.onePage}
         onFitWidth={zoomActions.pageWidth}
         zoomControl={{ ...ZOOM_CONTROL, onActualSize: () => zoomActions.zoomTo(1) }}
-        zoomKeys="none"
         keyboardHome={textInput}
         hiddenCommands={hiddenShortcut}
+        ownKeys={manifest.ui.keys as KitOwnKey[]}
         exportOptions={exportOptions}
         commentOptions={commentOptions}
         findOptions={findOptions}

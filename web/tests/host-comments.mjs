@@ -54,7 +54,7 @@ try {
     // The bar finds once typing pauses: the person's selection is the match then.
     await until(async () => /^[1-9]/.test((await kit.getByTestId('doc-find-bar-count').textContent()) ?? '') && (await run('file.selection'))?.text === text)
   }
-  const marker = (id) => kit.locator(`[data-testid=doc-host-comment-marker][data-thread=${id}]`)
+  const marker = (id) => kit.getByTestId(`doc-comment-marker-${id}-flag`)
   // Where a marker is on screen, or null when it is not drawn.
   const box = async (id) => ((await marker(id).count()) === 1 ? marker(id).boundingBox({ timeout: 1000 }) : null)
   const add = () => kit.getByTestId('doc-host-comment-add')
@@ -161,10 +161,10 @@ try {
   step('a viewer is offered no comment.create', !(await mock()).capabilities.includes('service:comment.create') && (await mock()).capabilities.includes('comment-anchors'))
   const [, anchor] = await runSteps([{ command: 'select.text', params: { text: 'charged particles' } }, { command: 'comment.anchor', params: {} }])
   await page.evaluate((at) => window.mock.show([{ id: 'v1', anchor: { ids: at.ids, range: at.range, quote: at.quote }, resolved: false, count: 3 }]), anchor)
-  await until(async () => (await kit.locator('[data-testid=doc-host-comment-marker][data-thread=v1]').count()) === 1)
-  step('a viewer sees the thread\'s marker', (await kit.locator('[data-testid=doc-host-comment-marker][data-thread=v1]').count()) === 1)
+  await until(async () => (await marker('v1').count()) === 1)
+  step('a viewer sees the thread\'s marker', (await marker('v1').count()) === 1)
   step('and no Comment button on a selection', (await kit.getByTestId('doc-host-comment-add').count()) === 0)
-  await kit.locator('[data-testid=doc-host-comment-marker][data-thread=v1]').click()
+  await marker('v1').click()
   await until(async () => (await mock()).activated.includes('v1'))
   step('a viewer\'s click opens the thread in the host', (await mock()).activated.includes('v1'))
 

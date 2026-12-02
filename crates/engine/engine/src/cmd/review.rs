@@ -962,13 +962,15 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// Who writes a comment: `name` (shown) and the principal id `author` (when it is not the name),
-/// from the params, which the editor fills from the host's identity (KitCommon CM-C5); an agent's
-/// call without them is the session's author (`file.setAuthor`).
+/// from the call, then the host (CM-C5), then any name the caller set with `file.setAuthor`.
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
-    let name = p::str(v, "name").filter(|n| !n.is_empty()).map(str::to_owned).unwrap_or_else(|| s.author.clone());
-    let author = p::str(v, "author").filter(|a| *a != name).unwrap_or("").to_owned();
+    let (author, name) = match (p::str(v, "author"), p::str(v, "name")) {
+        (Some(principal), name) => (principal, name.unwrap_or("")),
+        (None, Some(name)) => ("", name),
+        (None, None) => s.host_comment_identity.as_ref().map_or(("", s.author.as_str()), |(id, name)| (id.as_str(), name.as_str())),
+    };
     let created = p::str(v, "created").filter(|c| !c.is_empty()).map(str::to_owned).unwrap_or_else(now_iso);
-    (name, author, created)
+    (name.to_owned(), if author == name { String::new() } else { author.to_owned() }, created)
 }
 
 /// The text a comment command writes: `body`, a string.
