@@ -78,6 +78,13 @@ pub(crate) struct PageArea {
     h: f64,
 }
 
+/// Original package for an unchanged checkpoint. DOCX has file-local numbering and relationship IDs.
+struct CheckpointFile {
+    name: String,
+    version: kition_doc_engine::Version,
+    bytes: Vec<u8>,
+}
+
 /// One open Kition Doc document.
 pub struct DocDocument {
     /// In a cell: laying out needs `&mut` (Kition Doc caches the layout per revision), and
@@ -114,6 +121,7 @@ pub struct DocDocument {
     validating_reread: bool,
     planning: bool,
     before_live_receive: Option<Value>,
+    checkpoint_file: Option<CheckpointFile>,
     selection_active: bool,
     /// The chart the last `drawing.insert` made, with the selection it left: the caret after the
     /// chart (so typing follows it), where the chart is still the object at the caret and the
@@ -226,6 +234,7 @@ impl DocDocument {
             validating_reread: false,
             planning: false,
             before_live_receive: None,
+            checkpoint_file: None,
             selection_active: false,
             inserted_chart: None,
             preedit: None,
@@ -928,6 +937,12 @@ impl KitDocument for DocDocument {
     /// exactly what the saved file holds, who last modified it included. A batch of object-model
     /// operations (no command) is not stamped.
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
+        if let Some(file) = &self.checkpoint_file
+            && std::path::Path::new(name.unwrap_or(&file.name)).extension() == std::path::Path::new(&file.name).extension()
+            && self.session().version().is_ok_and(|version| version == file.version)
+        {
+            return Ok(file.bytes.clone());
+        }
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
         let doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };

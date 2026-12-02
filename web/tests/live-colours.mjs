@@ -106,6 +106,17 @@ try {
   await e.setup('drawing.transform', { ids: [id], dx: 30 })
   assert.deepEqual(await drawing(), original)
   assert(await e.until(() => e.frame().evaluate(() => window.docNotices.some(n => n.title.includes('Ada') && n.color === '#bd4776'))))
+  const box = await held.boundingBox()
+  const frameHistory = await undoState()
+  await e.frame().evaluate(() => { window.docNotices.length = 0 })
+  await e.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await e.page.mouse.down()
+  try {
+    await e.page.mouse.move(box.x + box.width + 20, box.y + box.height, { steps: 4 })
+  } finally { await e.page.mouse.up() }
+  assert(await e.until(() => e.frame().evaluate(() => window.docNotices.some(n => n.title.includes('Ada') && n.color === '#bd4776'))))
+  assert.deepEqual(await drawing(), original, 'a refused drag leaves the whole frame in place')
+  assert.deepEqual(await undoState(), frameHistory)
   await e.page.evaluate(() => window.devHost.setPeers([], []))
   await e.setup('caret.docEnd')
   await e.setup('text.insert', { text: 'saved with the replica' })
@@ -160,7 +171,14 @@ try {
     const carried = await e.read('presence.caret')
     assert.equal(carried.anchor.offset, selection.anchor.offset + 1)
     assert.equal(carried.caret.offset, selection.caret.offset + 1)
-    await e.page.mouse.move(to.x + 18, to.y, { steps: 3 })
+    // The remote X is wider than some adjacent letters in the title. Move the
+    // pointer to a measured character boundary in the updated line.
+    const target = { ...carried.caret, offset: carried.caret.offset + 3 }
+    const [{ caret: end }] = await e.read('presence.locate', { places: [{ caret: target }] })
+    const { area } = (await e.details()).pages[end.page]
+    const point = await e.toScreen(area.x + end.x, area.y + end.y + end.height / 2)
+    await e.page.mouse.move(point.x, point.y, { steps: 3 })
+    assert(await e.until(async () => (await e.read('presence.caret')).caret.offset === target.offset))
     const dragged = await e.read('presence.caret')
     assert.equal(dragged.anchor.offset, carried.anchor.offset)
     assert(dragged.caret.offset > carried.caret.offset)

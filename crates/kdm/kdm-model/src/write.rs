@@ -128,11 +128,22 @@ struct Writer<'w, 'tx> {
     doomed: Vec<ObjectId>,
     /// `Inline` objects a field this write wrote names.
     claimed: HashSet<ObjectId>,
+    /// Numbered drawings can move between paragraphs in one write.
+    numbered_inlines: Option<HashMap<u64, ObjectId>>,
 }
 
 impl<'w, 'tx> Writer<'w, 'tx> {
     fn new(tx: &'w mut Tx<'tx>, blobs: &'w mut dyn BlobSink) -> Self {
-        Self { tx, blobs, objects: Objects::default(), remap: false, wrote: false, doomed: Vec::new(), claimed: HashSet::new() }
+        Self {
+            tx,
+            blobs,
+            objects: Objects::default(),
+            remap: false,
+            wrote: false,
+            doomed: Vec::new(),
+            claimed: HashSet::new(),
+            numbered_inlines: None,
+        }
     }
 }
 
@@ -853,7 +864,7 @@ impl Writer<'_, '_> {
             let Some(o) = p.objects.get(k) else { break };
             k += 1;
             let value = self.objects.translated(inline_value(o)?);
-            let reuse = kept
+            let at_anchor = kept
                 .get(j)
                 .copied()
                 .flatten()
@@ -861,6 +872,14 @@ impl Writer<'_, '_> {
                 .filter(|id| !used.contains(*id))
                 .map(ObjectId::from_string)
                 .filter(|id| self.is_inline(id));
+            let uid = o.tool_uid().filter(|uid| *uid > 0);
+            let reuse = match uid {
+                Some(uid) => {
+                    let uid = u64::from(uid);
+                    at_anchor.filter(|id| self.tx.get(id, "uid").ok().and_then(|v| v.as_u64()) == Some(uid)).or_else(|| self.numbered_inline(uid))
+                }
+                None => at_anchor,
+            };
             // A shape's frame is its own register, so a move and a format both stay; an edited
             // chart's description its own object.
             let (value, chart) = crate::charts::split(value);
@@ -886,7 +905,7 @@ impl Writer<'_, '_> {
                     if let Some(frame) = frame {
                         fields.push(("frame", frame));
                     }
-                    let id = self.create_inline(o.tool_uid().filter(|uid| *uid > 0), fields)?;
+                    let id = self.create_inline(uid, fields)?;
                     if shape {
                         crate::frames::write_look(self.tx, &id, &value)?;
                     }
@@ -927,6 +946,20 @@ impl Writer<'_, '_> {
             return Ok(object);
         }
         self.tx.create(INLINE, fields(pairs))
+    }
+
+    fn numbered_inline(&mut self, uid: u64) -> Option<ObjectId> {
+        let by_number = self.numbered_inlines.get_or_insert_with(|| {
+            self.tx
+                .objects_of_type(INLINE)
+                .into_iter()
+                .filter_map(|id| {
+                    let number = self.tx.get(&id, "uid").ok()?.as_u64()?;
+                    Some((number, id))
+                })
+                .collect()
+        });
+        by_number.get(&uid).filter(|id| !self.claimed.contains(*id)).cloned()
     }
 
     fn is_inline(&self, id: &ObjectId) -> bool {

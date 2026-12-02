@@ -2049,3 +2049,26 @@ fn live_editing_leases_follow_table_ownership_without_locking_cell_text() {
     let deletion = doc.command_scopes("table.deleteTable", json!({})).unwrap();
     assert!(deletion.contains(frame) && deletion.contains(&structure[0]), "removing the table checks its frame too: {deletion:?}");
 }
+
+#[test]
+fn live_editing_checkpoint_with_a_floating_frame_reopens_exactly() {
+    let name = "Sample.docx";
+    let mut doc = DocDocument::open(name, include_bytes!("../../../web/public/sample/Sample.docx")).unwrap();
+    let id =
+        doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 80, "y": 125, "w": 80, "h": 50 } })).unwrap()["id"]
+            .clone();
+    doc.execute("drawing.transform", json!({ "ids": [id], "dx": 4 })).unwrap();
+    let file = doc.save(Some(name)).unwrap();
+    let version = doc.version().unwrap();
+    let snapshot = doc.snapshot().unwrap();
+    let blobs = doc.blobs().unwrap();
+    let mut peer = DocDocument::open_with_replica(name, &file, &snapshot, &blobs).unwrap();
+    assert_eq!(peer.version().unwrap(), version, "DOCX rounding is part of the saved representation");
+    assert_eq!(peer.snapshot().unwrap(), snapshot);
+    assert!(peer.save(Some(name)).unwrap() == file, "a cold save keeps the file bytes");
+    peer.execute("text.insert", json!({ "text": "outside" })).unwrap();
+    let outside = peer.save(Some(name)).unwrap();
+    let mut imported = DocDocument::open_with_replica(name, &outside, &snapshot, &blobs).unwrap();
+    assert_ne!(imported.version().unwrap(), version);
+    assert!(text(&imported).contains("outside"));
+}

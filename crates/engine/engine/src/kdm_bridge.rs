@@ -357,7 +357,7 @@ impl Session {
         if let Some(doc) = loaded {
             let mut unstamped = doc.clone();
             crate::session::copy_stamp(&kdm.document().core, &mut unstamped.core);
-            if !kdm.holds(&unstamped).map_err(kdm_error)? {
+            if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_docx_projection(kdm.document(), &unstamped, file)? {
                 kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
             }
         }
@@ -736,6 +736,17 @@ fn part_of(story: StoryRef) -> Option<u32> {
         StoryRef::Body => None,
         StoryRef::Part(id) => Some(id),
     }
+}
+
+fn same_docx_projection(replica: &Document, file_doc: &Document, file: &[u8]) -> Result<bool, CmdError> {
+    if !file.starts_with(b"PK\x03\x04") {
+        return Ok(false);
+    }
+    // DOCX stores geometry in integer units and can assign its own list numbers.
+    // Compare the same saved representation on both sides before importing an outside change.
+    let bytes = kdm_model::encode("document.docx", replica).map_err(kdm_error)?;
+    let projected = kdm_model::decode("document.docx", &bytes).map_err(kdm_error)?;
+    Ok(kdm_model::normalize(&projected) == kdm_model::normalize(file_doc))
 }
 
 /// `off` (in `old`) in `new`, one paragraph's text before and after a change: unchanged before

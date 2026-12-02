@@ -22,7 +22,7 @@ impl Owners {
     fn new(session: &Session, kdm: &DocSession) -> Self {
         let mut result = Self::default();
         let ids = kdm.model().ids();
-        result.blocks(&ids.body, StoryRef::Body, &[], None, None);
+        result.blocks(&ids.body, StoryRef::Body, &[], None);
         for (&id, part) in &ids.parts {
             let scope = format!("part:{}", part.object);
             result.scopes.insert(part.object.to_string(), scope.clone());
@@ -34,12 +34,15 @@ impl Owners {
             if coordinated {
                 result.stories.insert(part.object.to_string(), scope.clone());
             }
-            result.blocks(&part.blocks, StoryRef::Part(id), &[], coordinated.then_some(scope.as_str()), None);
+            result.blocks(&part.blocks, StoryRef::Part(id), &[], coordinated.then_some(scope.as_str()));
         }
         let replica = kdm.replica();
         for id in replica.objects_of_type("Inline") {
             let scope = format!("frame:{id}");
             if let Ok(Some(chart)) = replica.get(&id, "chart").map(|v| v.as_str().map(str::to_owned)) {
+                if let Some(part) = result.stories.get(id.as_str()).cloned() {
+                    result.stories.insert(chart.clone(), part);
+                }
                 result.scopes.insert(chart, scope.clone());
             }
             result.scopes.insert(id.to_string(), scope);
@@ -57,36 +60,55 @@ impl Owners {
         result
     }
 
-    fn blocks(&mut self, blocks: &[BlockIds], story: StoryRef, prefix: &[u32], part: Option<&str>, parent_table: Option<&str>) {
+    fn blocks(&mut self, blocks: &[BlockIds], story: StoryRef, prefix: &[u32], part: Option<&str>) {
         for (i, block) in blocks.iter().enumerate() {
             let mut path = prefix.to_vec();
             path.push(i as u32);
             let id = block.object.to_string();
             self.blocks.insert(id.clone(), (story, Path(path.clone())));
             if let Some(scope) = part {
-                self.stories.insert(id.clone(), scope.to_owned());
+                for field in std::iter::once(block).chain(&block.merged) {
+                    self.stories.insert(field.object.to_string(), scope.to_owned());
+                    if let Some(text) = &field.text {
+                        for inline in text.inlines() {
+                            self.stories.insert(inline.to_string(), scope.to_owned());
+                        }
+                    }
+                }
             }
             let Some(table) = &block.table else { continue };
             let scope = format!("table:{}", table.object);
-            if let Some(parent) = parent_table {
-                self.stories.insert(table.object.to_string(), parent.to_owned());
-            }
             for owner in std::iter::once(&block.object).chain(std::iter::once(&table.object)).chain(&table.cols) {
+                if let Some(part) = part {
+                    self.stories.insert(owner.to_string(), part.to_owned());
+                }
                 self.scopes.insert(owner.to_string(), scope.clone());
                 self.blocks.insert(owner.to_string(), (story, Path(path.clone())));
             }
             for (ri, row) in table.rows.iter().enumerate() {
+                if let Some(part) = part {
+                    self.stories.insert(row.object.to_string(), part.to_owned());
+                }
                 self.scopes.insert(row.object.to_string(), scope.clone());
                 self.blocks.insert(row.object.to_string(), (story, Path(path.clone())));
                 for (ci, cell) in row.cells.iter().enumerate() {
+                    if let Some(part) = part {
+                        self.stories.insert(cell.object.to_string(), part.to_owned());
+                    }
                     self.scopes.insert(cell.object.to_string(), scope.clone());
                     self.blocks.insert(cell.object.to_string(), (story, Path(path.clone())));
                     let mut inside = path.clone();
                     inside.extend([ri as u32, ci as u32]);
-                    self.blocks(&cell.blocks, story, &inside, part, Some(&scope));
+                    self.blocks(&cell.blocks, story, &inside, part);
                 }
             }
         }
+    }
+
+    fn edit_scopes(&self, id: &str) -> Vec<String> {
+        let mut scopes = BTreeSet::new();
+        self.edit(id, &mut scopes);
+        scopes.into_iter().collect()
     }
 
     fn edit(&self, id: &str, scopes: &mut BTreeSet<String>) {
@@ -147,7 +169,9 @@ impl DocDocument {
         let old = self.session.borrow();
         let new = trial.session.borrow();
         let (Some(before), Some(after)) = (old.kdm(), new.kdm()) else { return Err("The document has no replica".into()) };
-        let diff = after.replica().changes_since(&version).map_err(|e| e.to_string())?;
+        // Leases and presence name replica objects. A command receipt can collapse a
+        // table into its paragraph's tool ID and expand a JSON register into paths.
+        let diff = after.replica().diff_since(&version).map_err(|e| e.to_string())?;
         let owners = Owners::new(&old, before);
         let mut scopes = BTreeSet::new();
         // Creation and removal in an owned list report the child's position.
@@ -203,7 +227,7 @@ impl DocDocument {
                     .into_iter()
                     .find(|id| kdm.replica().get(id, "uid").ok().and_then(|v| v.as_u64()) == Some(u64::from(uid)))
             }) {
-                return vec![format!("frame:{id}")];
+                return Owners::new(&session, kdm).edit_scopes(id.as_str());
             }
         }
         use kition_doc_engine::layout::TableZone;
@@ -217,7 +241,7 @@ impl DocDocument {
             if let Some(block) = kdm.model().ids().block_at(part, &table.0)
                 && let Some(id) = kdm.replica().get(block, "table").ok().and_then(|v| v.as_str().map(str::to_owned))
             {
-                return vec![format!("table:{id}")];
+                return Owners::new(&session, kdm).edit_scopes(&id);
             }
         }
         Vec::new()

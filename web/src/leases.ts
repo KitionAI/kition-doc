@@ -25,7 +25,7 @@ async function guarded<T>(host: HostConnection, scopes: string[], edit: () => Pr
 }
 
 export function useDocLeases(host: HostConnection, session: Session): Session {
-  const { doc, tool, run } = session
+  const { doc, tool, run, inOrder } = session
   const coordinated = !!doc && kitLeases(host).available
   useEffect(() => {
     if (!coordinated) return
@@ -37,6 +37,8 @@ export function useDocLeases(host: HostConnection, session: Session): Session {
       let firstGrant = null as Extract<Awaited<ReturnType<typeof acquire>>, { granted: true }>['lease']
       try {
         for (const s of JSON.parse(scope) as string[]) {
+          const conflict = leases.heldByOther(s)
+          if (conflict) return { granted: false, reason: 'held', holder: conflict.holder }
           const result = await acquire(s, options)
           if (!result.granted) return result
           if (result.lease) { firstGrant ??= result.lease; taken.push(s) }
@@ -55,54 +57,54 @@ export function useDocLeases(host: HostConnection, session: Session): Session {
   }, [coordinated, host])
   const dispatch = useMemo(() => {
     if (!coordinated || !doc) return null
-    let tail: Promise<unknown> = Promise.resolve()
     let finish: (() => void) | null = null
     let blocked = false
-    function order<T>(work: () => Promise<T>) {
-      const result = tail.then(work)
-      tail = result.catch(() => undefined)
-      return result
-    }
     const release = () => { finish?.(); finish = null }
-    const command: Session['run'] = (id, params = {}, ...rest) => order(async () => {
-      const scopes = await commandScopes(doc, id, params)
-      return guarded(host, scopes, () => run(id, params, ...rest), { permission: id.startsWith('comment.') ? 'comment' : 'edit' })
-    })
-    const input: Session['tool'] = <R,>(name: Parameters<Session['tool']>[0], args: unknown[] = [], settled = false) => order(async () => {
+    const command: Session['run'] = (id, params = {}, damage, options = {}) => {
+      const edit = async () => {
+        const scopes = await commandScopes(doc, id, params)
+        return guarded(host, scopes, () => run(id, params, damage, { ...options, inOrder: true }), {
+          permission: id.startsWith('comment.') ? 'comment' : 'edit',
+        })
+      }
+      return options.inOrder ? edit() : inOrder(edit)
+    }
+    const input: Session['tool'] = <R,>(name: Parameters<Session['tool']>[0], args: unknown[] = [], settled = false) => {
       const act = () => tool<R>(name, args, settled)
-      if (name !== 'pointer') {
-        if (name === 'toolKey' && args[0] === 'Escape') { blocked = false; release(); return act() }
-        if (name === 'toolKey' || name === 'toolText') {
+      // The IME can already be inside the document queue when it refreshes the tool.
+      if (name !== 'toolKey' && name !== 'toolText' && name !== 'pointer') return act()
+      return inOrder(async () => {
+        if (name !== 'pointer') {
+          if (name === 'toolKey' && args[0] === 'Escape') { blocked = false; release(); return act() }
           const scopes: string[] = JSON.parse(await doc.invoke<string>('inputScopes', name, JSON.stringify(args)))
           return guarded(host, scopes, act)
         }
-        return act()
-      }
-      const event = JSON.parse(String(args[0]))
-      if (event.action === 'down' || event.action === 'doubleClick') {
-        release()
-        blocked = false
-        const scopes: string[] = JSON.parse(await doc.invoke<string>('pointerScopes', event.x, event.y, event.zoom))
-        if (!scopes.length) return act()
-        // Keep the helper's callback open for the whole drag. Its result for the
-        // press must reach the input queue immediately so drag and up can run.
-        const end = new Promise<void>(resolve => { finish = resolve })
-        return new Promise<R | null>((resolve, reject) => {
-          let granted = false
-          void guarded(host, scopes, async () => {
-            granted = true
-            const result = await act()
-            resolve(result)
-            if (event.action === 'down') await end
-            return result
-          }).then(() => { if (!granted && event.action === 'down') blocked = true; resolve(null) }, reject)
-        })
-      }
-      try { return blocked ? null : await act() }
-      finally { if (event.action === 'up') { blocked = false; release() } }
-    })
+        const event = JSON.parse(String(args[0]))
+        if (event.action === 'down' || event.action === 'doubleClick') {
+          release()
+          blocked = false
+          const scopes: string[] = JSON.parse(await doc.invoke<string>('pointerScopes', event.x, event.y, event.zoom))
+          if (!scopes.length) return act()
+          // Keep the helper's callback open for the whole drag. Its result for the
+          // press must reach the input queue immediately so drag and up can run.
+          const end = new Promise<void>(resolve => { finish = resolve })
+          return new Promise<R | null>((resolve, reject) => {
+            let granted = false
+            void guarded(host, scopes, async () => {
+              granted = true
+              const result = await act()
+              resolve(result)
+              if (event.action === 'down') await end
+              return result
+            }).then(() => { if (!granted && event.action === 'down') blocked = true; resolve(null) }, reject)
+          })
+        }
+        try { return blocked ? null : await act() }
+        finally { if (event.action === 'up') { blocked = false; release() } }
+      })
+    }
     return { run: command, tool: input, release }
-  }, [host, doc, coordinated, run, tool])
+  }, [host, doc, coordinated, run, tool, inOrder])
   useEffect(() => () => dispatch?.release(), [dispatch])
   return dispatch ? { ...session, run: dispatch.run, tool: dispatch.tool } : session
 }

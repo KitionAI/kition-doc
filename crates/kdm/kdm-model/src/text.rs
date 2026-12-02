@@ -107,7 +107,7 @@ impl ParaText {
     }
 
     /// The `Inline` objects the field's anchors name.
-    pub(crate) fn inlines(&self) -> Vec<ObjectId> {
+    pub fn inlines(&self) -> Vec<ObjectId> {
         self.0.iter().filter_map(|run| run.attributes.get(OBJECT_MARK)?.as_str().map(ObjectId::from_string)).collect()
     }
 }

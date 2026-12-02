@@ -40,7 +40,14 @@ impl DocDocument {
     /// document is the replica's alone.
     pub fn open_with_replica(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
         match restore(name, bytes, snapshot, blobs) {
-            Ok(session) => Ok(Self::from_session(session)),
+            Ok(mut session) => {
+                let checkpoint_file = if bytes.is_empty() {
+                    None
+                } else {
+                    Some(crate::CheckpointFile { name: name.to_owned(), version: session.version().map_err(engine_error)?, bytes: bytes.to_vec() })
+                };
+                Ok(Self { checkpoint_file, ..Self::from_session(session) })
+            }
             Err(_) => Self::open(name, bytes),
         }
     }
