@@ -23,15 +23,17 @@ try {
     for (const bytes of result) assert(bytes?.length > 64)
     return result
   }
-  const clean = await outputs()
   await e.setup('select.range', { anchor: pos(0), focus: pos(3) })
   assert(await e.until(() => e.page.evaluate(() => Boolean(window.devHost.presences.at(-1)?.textRange))), 'presence carries both ends of the selected text')
   const current = await e.page.evaluate(() => window.devHost.presences.at(-1))
   for (const scheme of ['light', 'dark']) {
-    await e.page.evaluate(({ current, peer, scheme }) => {
-      window.devHost.setScheme(scheme)
+    await e.page.evaluate(s => { window.devHost.setPeers([], []); window.devHost.setScheme(s) }, scheme)
+    await e.kit.locator('[data-mark="caret"]').waitFor({ state: 'hidden' })
+    await e.frame().waitForFunction(s => document.documentElement.dataset.colorScheme === s, scheme)
+    const clean = await outputs()
+    await e.page.evaluate(({ current, peer }) => {
       window.devHost.setPeers([{ ...peer, selection: current.selection, caret: current.caret, textRange: current.textRange }])
-    }, { current, peer, scheme })
+    }, { current, peer })
     for (const kind of ['caret', 'selection']) {
       const mark = e.kit.locator('[data-mark="' + kind + '"]').first()
       await mark.waitFor()
@@ -54,8 +56,8 @@ try {
         return false
       }, png.toString('base64')), scheme + ' ' + kind + ' includes the assigned colour')
     }
+    assert.deepEqual(await outputs(), clean, 'PDF, raster export and thumbnail ignore peer marks')
   }
-  assert.deepEqual(await outputs(), clean, 'PDF, raster export and thumbnail ignore peer marks')
   await e.page.emulateMedia({ media: 'print' })
   assert(await e.kit.locator('[data-mark="caret"]').first().isHidden())
   await e.page.emulateMedia({ media: 'screen' })
@@ -87,6 +89,58 @@ try {
   await e.kit.getByTestId('kit-canvas-surface').waitFor()
   await e.read('file.selection')
   assert.equal(await e.frame().evaluate(() => window.docReplicaChanges), 0, 'cold open emits no replica/changed')
+  // Make the remote submissions in a separate Wasm engine and deliver them through the host protocol.
+  const remote = await e.page.evaluate(async () => {
+    const host = window.devHost
+    const stored = host.history.replica('Sample.docx')
+    const mod = await import('/engine/kition_doc_kit.js')
+    await mod.default()
+    const remote = mod.DocDocument.openWithReplica('Sample.docx', new Uint8Array(), new Uint8Array(stored.snapshot), new Uint8Array(stored.blobs))
+    remote.startLive(0n)
+    const batches = []
+    for (const n of [1, 2]) {
+      remote.execute('caret.docStart', '{}')
+      remote.execute('text.insert', JSON.stringify({ text: 'X' }))
+      const bytes = remote.exportLive()
+      batches.push(Array.from(bytes))
+      remote.acceptLive(BigInt(n), bytes)
+    }
+    remote.free()
+    return batches
+  })
+  const receive = i => e.page.evaluate(async ([seq, bytes]) => window.devHost.connection().live.receive(seq, new Uint8Array(bytes).buffer, new ArrayBuffer(0)), [i + 1, remote[i]])
+  await e.setup('caret.set', { pos: pos(3) })
+  const sink = e.kit.locator('textarea.kui-text-sink')
+  await sink.focus()
+  await sink.evaluate(field => {
+    for (const type of ['compositionstart', 'compositionupdate']) field.dispatchEvent(new CompositionEvent(type, { bubbles: true, data: 'ni' }))
+  })
+  assert(await e.until(async () => (await e.details()).preedit?.text === 'ni'))
+  const originalView = await e.view()
+  await receive(0)
+  assert.equal((await e.details()).preedit.text, 'ni')
+  assert.equal((await e.read('presence.caret')).caret.offset, 4)
+  assert.equal(await sink.evaluate(field => field === document.activeElement), true)
+  assert.deepEqual(await e.view(), originalView)
+  await sink.evaluate(field => field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' })))
+  const from = await e.textPoint(0, 2)
+  const to = await e.textPoint(0, 7)
+  await e.page.mouse.move(from.x, from.y)
+  await e.page.mouse.down()
+  try {
+    await e.page.mouse.move(to.x, to.y, { steps: 4 })
+    const selection = await e.read('presence.caret')
+    assert(selection.anchor)
+    await receive(1)
+    const carried = await e.read('presence.caret')
+    assert.equal(carried.anchor.offset, selection.anchor.offset + 1)
+    assert.equal(carried.caret.offset, selection.caret.offset + 1)
+    await e.page.mouse.move(to.x + 18, to.y, { steps: 3 })
+    const dragged = await e.read('presence.caret')
+    assert.equal(dragged.anchor.offset, carried.anchor.offset)
+    assert(dragged.caret.offset > carried.caret.offset)
+  } finally { await e.page.mouse.up() }
+
 } finally {
   await e.close()
 }

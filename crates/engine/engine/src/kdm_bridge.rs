@@ -88,7 +88,8 @@ impl Link {
 
 /// Where a position's paragraph is, to find it again after the document changed under it: its
 /// block's object, and its text then.
-struct Anchor {
+pub struct Anchor {
+    off: usize,
     object: Option<ObjectId>,
     text: Option<String>,
 }
@@ -649,34 +650,35 @@ impl Session {
 
     /// Where the selection's ends are, by object, before an import.
     fn anchors(&self) -> [Anchor; 2] {
-        let ids = self.link.kdm.as_ref().map(|k| k.model().ids());
-        let anchor = |p: &Pos| Anchor {
-            object: ids.and_then(|ids| ids.block_at(part_of(p.story), &p.path.0)).cloned(),
+        [self.anchor_position(&self.sel.anchor), self.anchor_position(&self.sel.focus)]
+    }
+
+    pub fn anchor_position(&self, p: &Pos) -> Anchor {
+        Anchor {
+            object: self.kdm().and_then(|k| k.model().ids().block_at(part_of(p.story), &p.path.0)).cloned(),
             text: self.doc.para_at(p).map(|q| q.text.clone()),
-        };
-        [anchor(&self.sel.anchor), anchor(&self.sel.focus)]
+            off: p.off,
+        }
+    }
+
+    pub fn resolve_position(&self, anchor: &Anchor) -> Option<Pos> {
+        let kdm = self.kdm()?;
+        let (part, path) = kdm.model().ids().find_block(anchor.object.as_ref()?)?;
+        let mut pos = Pos::new(part.map_or(StoryRef::Body, StoryRef::Part), Path(path), anchor.off);
+        if let (Some(old), Some(new)) = (anchor.text.as_deref(), kdm.document().para_at(&pos)) {
+            pos.off = shift_offset(old, &new.text, anchor.off);
+        }
+        Some(pos)
     }
 
     /// After an import: the document follows the replica, and the selection follows its
     /// paragraphs (by object), its offsets past what changed before them.
     fn follow_kdm(&mut self, anchors: [Anchor; 2]) {
         let Some(kdm) = self.link.kdm.as_ref() else { return };
-        let ids = kdm.model().ids();
         let doc = kdm.document().clone();
         let [a, f] = anchors;
-        let moved = |pos: &Pos, at: Anchor| -> Pos {
-            let found = at.object.as_ref().and_then(|o| ids.find_block(o));
-            let mut p = match found {
-                Some((part, path)) => Pos { story: part.map_or(StoryRef::Body, StoryRef::Part), path: Path(path), off: pos.off },
-                None => pos.clone(),
-            };
-            if let (Some(old), Some(new)) = (at.text.as_deref(), doc.para_at(&p).map(|q| q.text.as_str())) {
-                p.off = shift_offset(old, new, p.off);
-            }
-            doc.clamp(&p)
-        };
-        let anchor = moved(&self.sel.anchor, a);
-        let focus = moved(&self.sel.focus, f);
+        let anchor = doc.clamp(&self.resolve_position(&a).unwrap_or_else(|| self.sel.anchor.clone()));
+        let focus = doc.clamp(&self.resolve_position(&f).unwrap_or_else(|| self.sel.focus.clone()));
         self.doc = doc;
         // Two replicas that each made a drawing object or picture gave both the same number (and
         // an equation's number is its place): the view renumbers as a document opened from the

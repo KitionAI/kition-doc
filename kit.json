@@ -156,7 +156,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "leases": ["table:{objectId}", "frame:{objectId}", "part:{objectId}", "thread:{objectId}", "paragraph:{objectId}", "item:{objectId}", "document:{field}", "document:{field}:{key}"],
+    "leases": ["table:{objectId}", "frame:{objectId}", "part:{objectId}", "thread:{objectId}", "paragraph:{objectId}", "item:{objectId}", "document:{objectId}"],
     "serverValidation": false,
     "comments": {
       "commands": [

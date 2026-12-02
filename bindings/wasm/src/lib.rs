@@ -1008,6 +1008,11 @@ impl KitTools for DocDocument {
         Ok(self.respond())
     }
 
+    fn preedit(&mut self, text: &str, cursor: u32, _zoom: f64) -> Option<Result<ToolResponse, String>> {
+        self.set_preedit(text, cursor as usize);
+        Some(Ok(self.respond()))
+    }
+
     /// The area the last typed text changed; everything after any other event.
     fn take_damage(&mut self) -> Option<kition_kit::tools::ToolDamage> {
         self.damage.take()
@@ -1223,6 +1228,12 @@ pub mod web {
         pub fn command_scopes(&mut self, command: &str, params: &str) -> Result<String, JsError> {
             let params = serde_json::from_str(params).map_err(|e| error(e.to_string()))?;
             self.0.command_scopes(command, params).map(|scopes| json!(scopes).to_string()).map_err(error)
+        }
+
+        #[wasm_bindgen(js_name = inputScopes)]
+        pub fn input_scopes(&mut self, name: &str, args: &str) -> Result<String, JsError> {
+            let args: Vec<serde_json::Value> = serde_json::from_str(args).map_err(|e| error(e.to_string()))?;
+            self.0.input_scopes(name, &args).map(|scopes| json!(scopes).to_string()).map_err(error)
         }
 
         #[wasm_bindgen(js_name = pointerScopes)]

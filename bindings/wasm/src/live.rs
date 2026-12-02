@@ -6,6 +6,7 @@ use kition_doc_engine::doc::{PartKind, Path, Pos, StoryRef};
 use kition_doc_engine::{Session, layout::DocLayout};
 use kition_kit::KitDocument;
 use kition_kit::kdm::{ObjectId, Replica};
+use kition_kit::tools::{KitTools, ToolMods};
 use serde_json::{Value, json};
 
 use crate::DocDocument;
@@ -115,10 +116,30 @@ impl DocDocument {
         if !self.session.borrow().registry.get(command).is_some_and(|spec| spec.mutates) {
             return Ok(Vec::new());
         }
+        self.plan_scopes(|trial| trial.execute(command, params).map(drop))
+    }
+
+    pub fn input_scopes(&mut self, name: &str, args: &[Value]) -> Result<Vec<String>, String> {
+        let key = args.first().and_then(Value::as_str).unwrap_or_default();
+        if name == "toolPreedit" || (name == "toolKey" && matches!(key, "Escape" | "Shift" | "Control" | "Meta" | "Alt")) {
+            return Ok(Vec::new());
+        }
+        self.plan_scopes(|trial| {
+            if name == "toolText" {
+                return trial.typed(key);
+            }
+            let mods: ToolMods = serde_json::from_str(args.get(1).and_then(Value::as_str).unwrap_or("{}")).map_err(|e| e.to_string())?;
+            trial.key(key, mods, args.get(2).and_then(Value::as_f64).unwrap_or(1.0)).map(drop)
+        })
+    }
+
+    fn plan_scopes(&mut self, edit: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<Vec<String>, String> {
         self.version()?;
         let mut trial = self.fork_for_premises()?;
+        trial.platform = self.platform;
+        trial.editing = self.editing;
         let version = trial.session().version().map_err(|e| e.to_string())?;
-        trial.execute(command, params)?;
+        edit(&mut trial)?;
         trial.version()?;
         let old = self.session.borrow();
         let new = trial.session.borrow();

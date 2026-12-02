@@ -86,10 +86,30 @@ impl DocDocument {
             };
             session.kdm().and_then(|kdm| kdm.model().ids().block_at(part, &pos.path.0)).cloned()
         };
+        let session = self.session.borrow();
+        let mut gesture = self.text_tool.gesture.clone();
+        let positions: Vec<_> = gesture.as_mut().into_iter().flat_map(|g| g.positions()).map(|pos| session.anchor_position(pos)).collect();
+        let other = session.also_selected.iter().map(|pos| session.anchor_position(pos)).collect::<Vec<_>>();
+        let selected_frame = saved.pointer("/identities/anchor/object").and_then(Value::as_u64);
+        drop(session);
         let damage = self.session().import_changes(bytes).map_err(engine_error)?;
         if self.session.borrow().kdm().is_some_and(|kdm| kdm.received() != received) {
             self.before_live_receive = Some(saved);
-            let deleted = selected.is_some_and(|id| self.session.borrow().kdm().is_some_and(|kdm| kdm.model().ids().find_block(&id).is_none()));
+            let mut session = self.session.borrow_mut();
+            session.also_selected = other.iter().filter_map(|anchor| session.resolve_position(anchor)).collect();
+            let mut gesture_gone = false;
+            for (pos, anchor) in gesture.as_mut().into_iter().flat_map(|g| g.positions()).zip(positions) {
+                if let Some(next) = session.resolve_position(&anchor) {
+                    *pos = next;
+                } else {
+                    gesture_gone = true;
+                }
+            }
+            self.text_tool.gesture = gesture.filter(|_| !gesture_gone);
+            let frame_gone = selected_frame.is_some_and(|uid| !session.doc.numbered().iter().any(|(_, o)| o.tool_uid().map(u64::from) == Some(uid)));
+            drop(session);
+            let deleted =
+                frame_gone || selected.is_some_and(|id| self.session.borrow().kdm().is_some_and(|kdm| kdm.model().ids().find_block(&id).is_none()));
             if deleted {
                 self.preedit = None;
                 self.object_drag = None;

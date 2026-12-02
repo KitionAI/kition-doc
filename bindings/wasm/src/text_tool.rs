@@ -95,6 +95,16 @@ pub(crate) struct TextTool {
     pub(crate) clock: Option<f64>,
 }
 
+impl Gesture {
+    pub(crate) fn positions(&mut self) -> Vec<&mut Pos> {
+        match self {
+            Self::Select { start, end, .. } => vec![start, end],
+            Self::Text { press, to, .. } => std::iter::once(press).chain(to.as_mut().map(|(_, p)| p)).collect(),
+            Self::Cross { .. } => Vec::new(),
+        }
+    }
+}
+
 impl TextTool {
     fn now(&self) -> f64 {
         self.clock.unwrap_or_else(kition_doc_engine::cmd::clock_ms)

@@ -230,7 +230,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   latestEscape.current = state?.escape === true
   refreshTools.current = tools.refresh
   // Keys typed while the engine is still answering go in together (typing.ts).
-  const typingTools = useTypingBursts(tools, { doc, pending: session.pending, inOrder: session.inOrder, settle: () => session.tool('tool', [], true) }, host.readOnly !== true)
+  const typingTools = useTypingBursts(tools, { doc, pending: session.pending, inOrder: session.inOrder, settle: () => session.tool('tool', [], true) }, host.readOnly !== true && !host.init.capabilities.includes('lease'))
   const canvas = useRef<KitCanvasHandle>(null)
   useEngineBackdrop(doc, canvas)
   const canvasSize = useCallback(() => {

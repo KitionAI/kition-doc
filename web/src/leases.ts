@@ -34,15 +34,15 @@ export function useDocLeases(host: HostConnection, session: Session): Session {
     leases.acquire = async (scope, options) => {
       if (!scope?.startsWith('[')) return acquire(scope, options)
       const taken: string[] = []
+      let firstGrant = null as Extract<Awaited<ReturnType<typeof acquire>>, { granted: true }>['lease']
       try {
         for (const s of JSON.parse(scope) as string[]) {
           const result = await acquire(s, options)
           if (!result.granted) return result
-          if (result.lease) taken.push(s)
+          if (result.lease) { firstGrant ??= result.lease; taken.push(s) }
         }
-        const lease = leases.list().find(l => l.holder.self && taken.includes(l.scope)) ?? null
-        if (lease) taken.length = 0
-        return { granted: true, lease }
+        taken.length = 0
+        return { granted: true, lease: firstGrant }
       } finally {
         await Promise.all(taken.map(release))
       }
@@ -71,7 +71,11 @@ export function useDocLeases(host: HostConnection, session: Session): Session {
     const input: Session['tool'] = <R,>(name: Parameters<Session['tool']>[0], args: unknown[] = [], settled = false) => order(async () => {
       const act = () => tool<R>(name, args, settled)
       if (name !== 'pointer') {
-        if (name === 'toolKey' && args[0] === 'Escape') { blocked = false; release() }
+        if (name === 'toolKey' && args[0] === 'Escape') { blocked = false; release(); return act() }
+        if (name === 'toolKey' || name === 'toolText') {
+          const scopes: string[] = JSON.parse(await doc.invoke<string>('inputScopes', name, JSON.stringify(args)))
+          return guarded(host, scopes, act)
+        }
         return act()
       }
       const event = JSON.parse(String(args[0]))
@@ -84,12 +88,14 @@ export function useDocLeases(host: HostConnection, session: Session): Session {
         // press must reach the input queue immediately so drag and up can run.
         const end = new Promise<void>(resolve => { finish = resolve })
         return new Promise<R | null>((resolve, reject) => {
+          let granted = false
           void guarded(host, scopes, async () => {
+            granted = true
             const result = await act()
             resolve(result)
             if (event.action === 'down') await end
             return result
-          }).then(() => { if (finish && event.action === 'down') blocked = true; resolve(null) }, reject)
+          }).then(() => { if (!granted && event.action === 'down') blocked = true; resolve(null) }, reject)
         })
       }
       try { return blocked ? null : await act() }
