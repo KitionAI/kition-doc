@@ -18,6 +18,7 @@ function join() {
   const file = first.save(name)
   const peer = DocDocument.openWithReplica(name, file, snapshot, first.blobs())
   assert.deepEqual(peer.version(), first.version(), 'opening a saved file with its replica keeps its version')
+  assert.deepEqual(peer.save(name), file, 'the checkpoint file reopens byte-identical')
   assert.deepEqual(peer.snapshot(), snapshot, 'opening the checkpoint preserves every snapshot byte')
   assert.deepEqual(peer.blobs(), first.blobs(), 'a cold open keeps the checkpoint media')
   assert.deepEqual(peer.exportChanges(new Uint8Array()), first.exportChanges(new Uint8Array()), 'the complete replica export reopens byte-identical')

@@ -34,6 +34,7 @@ try {
   const outputs = async () => {
     const result = []
     for (const format of ['pdf', 'png']) result.push((await e.ask('file.export', { format })).data)
+    result.push((await e.ask('file.print', { copies: 2 })).data)
     result.push(await e.page.evaluate(async () => (await window.devHost.connection().ai.preview(256)).png))
     for (const bytes of result) assert(bytes?.length > 64)
     return result

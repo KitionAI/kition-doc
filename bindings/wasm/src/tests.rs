@@ -2022,3 +2022,30 @@ fn the_paste_options_button_stands_on_the_persons_last_paste() {
     doc.execute_as("edit.pasteText", json!({ "text": "agent" }), &kition_doc_engine::Origin::agent("user:agent-1")).unwrap();
     assert_eq!(doc.inspect().unwrap()["pasted"], Value::Null, "an agent's paste has no button");
 }
+
+#[test]
+fn live_editing_leases_follow_a_frames_owning_story() {
+    let mut doc = DocDocument::create("Shared.docx", 612, 792).unwrap();
+    doc.execute("header.edit", json!({})).unwrap();
+    let id = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" } })).unwrap()["id"].clone();
+    let version = doc.version().unwrap();
+    let scopes = doc.command_scopes("drawing.format", json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap();
+    assert!(scopes.iter().any(|s| s.starts_with("frame:")), "{scopes:?}");
+    assert!(scopes.iter().any(|s| s.starts_with("part:")), "editing a frame inside a held header checks its owner: {scopes:?}");
+    assert_eq!(doc.version().unwrap(), version, "planning the change leaves the real document alone");
+}
+
+#[test]
+fn live_editing_leases_follow_table_ownership_without_locking_cell_text() {
+    let mut doc = DocDocument::create("Shared.docx", 612, 792).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    assert!(doc.command_scopes("text.insert", json!({ "text": "A" })).unwrap().is_empty());
+    let structure = doc.command_scopes("table.insertRowBelow", json!({})).unwrap();
+    assert_eq!(structure.len(), 1, "{structure:?}");
+    assert!(structure[0].starts_with("table:"));
+    let id = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" } })).unwrap()["id"].clone();
+    let scopes = doc.command_scopes("drawing.format", json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap();
+    let frame = scopes.iter().find(|s| s.starts_with("frame:")).unwrap();
+    let deletion = doc.command_scopes("table.deleteTable", json!({})).unwrap();
+    assert!(deletion.contains(frame) && deletion.contains(&structure[0]), "removing the table checks its frame too: {deletion:?}");
+}
