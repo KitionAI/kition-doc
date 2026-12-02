@@ -43,6 +43,8 @@ await segments('viewer', [
       run('text.newParagraph')
       run('table.insert', { rows: 2, cols: 2 })
     })
+    await e.page.evaluate(() => window.devHost.configure({ hide: ['tab:*'] }))
+    assert.ok(await e.until(async () => (await e.kit.getByTestId('ribbon-tab-review').count()) === 0))
     const word = await point(e, [0], 28)
     assert.deepEqual(await menuAt(e, word), [all])
     await e.kit.getByTestId(all).click()
@@ -69,6 +71,9 @@ await segments('viewer', [
     await e.page.mouse.click(from.x, from.y)
     assert.ok(await e.until(async () => (await e.selection()).focus.off === 6))
     assert.equal(await e.caretDrawn(), null, 'no insertion caret or margin guide')
+    await e.page.keyboard.press('Shift+ArrowRight')
+    assert.ok(await e.until(async () => (await e.selection()).text === 'b'), 'extend with the keyboard')
+    await e.wait(600)
     await drag(e, from, to)
     assert.ok(await e.until(async () => (await e.selection()).text === 'bravo'))
     assert.ok(await e.until(async () => (await e.fillsDrawn()).some((f) =>
@@ -135,6 +140,20 @@ await segments('viewer', [
     assert.equal(await e.kit.getByTestId('doc-layout-options').count(), 0)
     assert.equal(await e.kit.getByTestId('ribbon-tab-pictureFormat').count(), 0)
     assert.deepEqual(await e.circlesDrawn(), [], 'no object resize handles')
+
+    await fixture(e, (run) => {
+      run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 160, y: 240, w: 80, h: 50 } })
+    })
+    const shape = async () => (await e.ask('drawing.describe')).objects[0].frame
+    const before = await shape()
+    const page = (await e.details()).pages[0].area
+    const center = await e.toScreen(page.x + before.x + before.w / 2, page.y + before.y + before.h / 2)
+    assert.deepEqual(await menuAt(e, center), [copy, all])
+    await e.page.keyboard.press('Escape')
+    assert.equal(await e.kit.getByTestId('ribbon-tab-shapeFormat').count(), 0)
+    assert.deepEqual(await e.circlesDrawn(), [], 'no shape handles')
+    await drag(e, center, { x: center.x + 40, y: center.y + 20 })
+    assert.deepEqual(await shape(), before, 'dragging the shape leaves it in place')
   }],
   ['input', async (e) => {
     await fixture(e)
@@ -185,6 +204,10 @@ await segments('viewer', [
     await find.fill('bravo')
     assert.ok(await e.until(async () => (await e.selection()).text === 'bravo'))
     assert.equal(await e.kit.getByTestId('doc-find-bar-replace-input').count(), 0)
+    await find.press('Escape')
+    await sink.focus()
+    await e.page.keyboard.press('ControlOrMeta+=')
+    await e.kit.getByText('This document is view only', { exact: true }).waitFor()
   }],
   ['agent-read', async (e) => {
     const tail = 'The shipment arrives on Friday.'
@@ -202,12 +225,22 @@ await segments('viewer', [
   }],
   ['comments', async (e) => {
     await fixture(e)
+    // The host may keep the attachment's toolbar hidden across file opens.
+    await e.page.evaluate(() => window.devHost.configure({ hide: [] }))
     await e.kit.getByTestId('ribbon-tab-review').click()
     await e.kit.getByTestId('doc-cmd-file.wordCount').waitFor()
     for (const id of ['doc-comments', 'doc-comments-panel', 'doc-cmd-view.comments', 'doc-cmd-comment.add',
       'doc-cmd-change.track', 'doc-cmd-change.accept', 'doc-host-comment-add']) {
       assert.equal(await e.kit.getByTestId(id).count(), 0, id)
     }
+    await e.kit.getByTestId('kit-text-sink').focus()
+    await e.page.keyboard.press('ControlOrMeta+Shift+p')
+    const palette = e.kit.getByTestId('doc-palette-field')
+    await palette.fill('format.fontDialog')
+    await e.kit.getByTestId('doc-palette-empty').waitFor()
+    await palette.fill('edit.find')
+    await e.kit.locator('[data-testid="doc-palette-item"][data-command="edit.find"]').waitFor()
+    await palette.press('Escape')
     await fixture(e, (run) => {
       run('select.text', { text: 'bravo' })
       run('comment.add', { body: 'A note for the reader' })
@@ -216,5 +249,16 @@ await segments('viewer', [
     const panel = e.kit.getByTestId('doc-comments-panel')
     assert.ok(await e.until(async () => (await panel.textContent()).includes('A note for the reader')))
     assert.equal(await e.kit.getByTestId('doc-comments-panel-new').count(), 0)
+
+    // A read-only commenter has permission to start a thread from the same menu.
+    const url = new URL(e.page.url())
+    url.searchParams.set('role', 'commenter')
+    await e.page.goto(url.href)
+    await e.page.waitForFunction(() => document.getElementById('status')?.textContent.includes(' open in '))
+    await fixture(e)
+    const word = await point(e, [0], 8)
+    assert.deepEqual(await menuAt(e, word), [all, 'doc-menu-new-comment'])
+    await e.kit.getByTestId('doc-menu-new-comment').click()
+    await e.kit.getByTestId('doc-comments-panel-composer-input').waitFor()
   }],
 ], (which) => open({ which, height: 1450, query: 'locale=en-US&modes=classic&role=viewer' }))

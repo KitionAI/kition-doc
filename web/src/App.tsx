@@ -195,8 +195,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     const run: typeof ownEditor.run = (id, params, options) => {
       if (!offered(id)) {
-        // Keep the shell's read-only notice for attempted edits, without opening an
-        // editing dialog. Some dialog launchers (such as Font) are pure engine commands.
+        // Ignore a shortcut asking for an editing window. A direct edit still gets
+        // the shell's read-only notice.
+        const dialog = OWN_WINDOWS[id]
+        if (dialog && unfilled(params, dialog.fills)) return Promise.resolve(null)
         if (ownEditor.byId.get(id)?.mutates) return ownEditor.run(id, params ?? {}, options)
         return Promise.resolve(null)
       }
@@ -601,7 +603,19 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     selectAll: () => void editor.run(state?.selectsTable ? 'table.selectTable' : 'edit.selectAll'),
   }
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (readOnly && keyMatches('Cmd+V', event)) return true
+    if (readOnly) {
+      if (keyMatches('Cmd+V', event)) return true
+      // The engine's text tool normally extends movement with Shift. Use the same
+      // navigation commands and platform shortcuts while the editing tool is inactive.
+      if (event.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(event.key)) {
+        const key = { ...event, key: event.key.replace(/^Arrow/, ''), shiftKey: false }
+        const movement = editor.commands.find((c) => c.id.startsWith('caret.') && c.shortcut && keyMatches(c.shortcut, key))
+        if (movement) {
+          void editor.run(movement.id, { extend: true })
+          return true
+        }
+      }
+    }
     return pressKey(event, keyContext)
   }
 
