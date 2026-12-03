@@ -127,6 +127,8 @@ fn every_char_prop_round_trips() {
         fmt_change: None,
         // Read from content controls for layout; not written back.
         control: None,
+        // The content controls around runs are wrappers, not run properties (tests/kept_parts.rs).
+        sdt: Vec::new(),
     };
     let auto =
         CharProps { color: Some(TextColor::Auto), highlight: Some(Highlight::None), vert_align: Some(VertAlign::Subscript), ..Default::default() };

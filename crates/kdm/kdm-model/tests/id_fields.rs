@@ -60,6 +60,9 @@ const HANDLED: &[&str] = &[
     "props.rs: space_after_lines: Option<u32>",
     // Manual-width and East Asian group IDs only link adjacent runs, never replica objects.
     "props.rs: id: Option<i32>",
+    // A kept content control's or custom XML element's id (`Wrapper::id`) only tells adjacent
+    // blocks or runs in one wrapper from those in the next, never a replica object.
+    "props.rs: id: u32",
     // `w14:paraId` of a paragraph or row: the file's id, kept as a value (the writer keeps the
     // package's ids unique), not a reference.
     "props.rs: para_id: Option<u32>",

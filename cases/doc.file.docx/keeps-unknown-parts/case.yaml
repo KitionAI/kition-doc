@@ -1,0 +1,30 @@
+format: 1
+id: doc.file.docx/keeps-unknown-parts
+feature: doc.file.docx
+intent: >-
+  A .docx holding custom XML data with its properties part, a glossary of building blocks, web
+  settings, a thumbnail, content controls around paragraphs, a table and a run, and a custom XML
+  element around a paragraph, opened and saved, still holds every one of those parts byte for
+  byte (with its content type and relationships) and every wrapper with its properties around the
+  same content; the replica keeps the wrappers as the block's `wrap` field and the run's `sdt` mark.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/docx/tests/kept_parts.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_parts
+      filter: written_back
+  - cargo-test:
+      package: kdm-model
+      test: wrappers
+      filter: wrappers_are_a_block_field_and_a_run_mark_and_read_back
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-03"

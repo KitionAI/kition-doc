@@ -431,6 +431,19 @@ pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         }
     }
 
+    // The parts a file had that this writer does not write (custom XML data, a glossary…), byte
+    // for byte, related from where the file related them.
+    let mut kept_root: Vec<(String, String)> = Vec::new();
+    let mut kept_written = HashSet::new();
+    for (source, kind, part) in embed::kept_roots(doc) {
+        let Some(name) = wr.embeds.kept_tree(&part, &mut kept_written) else { continue };
+        if source == "/" {
+            kept_root.push((kind, name));
+        } else {
+            rels.add(&kind, &crate::package::relative("word/document.xml", &name), false);
+        }
+    }
+
     // Parts of charts, diagrams and OLE objects kept from a file, as the objects written need them.
     for (name, bytes, ct, prels) in std::mem::take(&mut wr.embeds.parts) {
         push_part(&mut entries, &mut overrides, &name, bytes, &ct, prels);
@@ -482,6 +495,9 @@ pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     root.add(rt::OFFICE_DOC, "word/document.xml", false);
     root.add(rt::CORE, "docProps/core.xml", false);
     root.add(rt::APP, "docProps/app.xml", false);
+    for (kind, name) in &kept_root {
+        root.add(kind, name, false);
+    }
     entries.push(("docProps/core.xml".into(), core_xml(doc)));
     overrides.push(("/docProps/core.xml".into(), "application/vnd.openxmlformats-package.core-properties+xml".into()));
     entries.push(("docProps/app.xml".into(), app_xml(doc)));
@@ -578,7 +594,7 @@ impl Writer<'_> {
             };
             let (stem, ext) = base.rsplit_once('.').map(|(s, e)| (s.to_string(), e.to_string())).unwrap_or((base.clone(), "bin".into()));
             let mut i = 1;
-            while used.contains(&base.to_ascii_lowercase()) {
+            while used.contains(&base.to_ascii_lowercase()) || self.embeds.is_taken(&format!("word/media/{base}")) {
                 i += 1;
                 base = format!("{stem}_{i}.{ext}");
             }

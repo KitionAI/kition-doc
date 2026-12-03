@@ -13,7 +13,9 @@ use kition_doc_doc::graphic::Embedded;
 use kition_doc_doc::para::Float;
 
 use super::PartRels;
-use crate::package::{EMBEDDED_PARTS, EmbeddedManifest, MAX_EMBEDDED_PARTS, OWN_MEDIA, VBA_PROJECT_PART, VBA_RELATED, relative};
+use crate::package::{
+    EMBEDDED_PARTS, EmbeddedManifest, KEPT_PARTS, MAX_EMBEDDED_PARTS, OWN_MEDIA, VBA_PROJECT_PART, VBA_RELATED, manifest_field_ok, relative,
+};
 use crate::units::emu;
 use crate::xml::{self, El, MAX_DEPTH};
 
@@ -58,6 +60,8 @@ pub(crate) struct EmbedWriter<'d> {
     pub parts: Vec<(String, Vec<u8>, String, PartRels)>,
     /// A part written with other bytes than the kept ones (an edited chart's part), by original name.
     replace: Option<(String, EditedChart)>,
+    /// The parts kept as the file had them ([`KEPT_PARTS`]) that keep their names (lower case).
+    kept: HashSet<String>,
 }
 
 impl<'d> EmbedWriter<'d> {
@@ -87,6 +91,20 @@ impl<'d> EmbedWriter<'d> {
                 }
             }
         }
+        // The parts kept as the file had them keep their names (see `kept_tree`).
+        // A kept part never takes a name this writer writes itself (a hostile file may relate one).
+        let mut kept = HashSet::new();
+        for name in kept_roots(doc).into_iter().flat_map(|(_, _, root)| tree_names(&manifest, &root)) {
+            let lower = name.to_ascii_lowercase();
+            let own = lower.ends_with(".rels")
+                || lower.starts_with("_rels/")
+                || matches!(lower.as_str(), "docprops/core.xml" | "docprops/app.xml" | "docprops/custom.xml")
+                || ((lower.starts_with("word/header") || lower.starts_with("word/footer")) && lower.ends_with(".xml"));
+            if !own && !taken.contains(&lower) {
+                kept.insert(lower);
+            }
+        }
+        taken.extend(kept.iter().cloned());
         EmbedWriter {
             manifest,
             passthrough: &doc.passthrough,
@@ -97,7 +115,13 @@ impl<'d> EmbedWriter<'d> {
             markup_bytes: MAX_MARKUP_BYTES,
             parts: Vec::new(),
             replace: None,
+            kept,
         }
+    }
+
+    /// Whether part `name` is taken (a part of this writer's own, or a kept one).
+    pub(super) fn is_taken(&self, name: &str) -> bool {
+        self.taken.contains(&name.to_ascii_lowercase())
     }
 
     /// Reserve the names of the media files this writer writes.
@@ -221,6 +245,69 @@ impl<'d> EmbedWriter<'d> {
             self.parts.push((new, bytes, ct, rels));
         }
         Some(name)
+    }
+}
+
+/// The parts a file had that the writer does not write ([`KEPT_PARTS`]): (source, relationship
+/// type, part), the source being `/` (the package) or the main document.
+pub(super) fn kept_roots(doc: &kition_doc_doc::Document) -> Vec<(String, String, String)> {
+    let Some(lines) = doc.passthrough.get(KEPT_PARTS) else { return Vec::new() };
+    String::from_utf8_lossy(lines)
+        .lines()
+        .filter_map(|line| {
+            let mut f = line.split('\t');
+            match (f.next(), f.next(), f.next(), f.next()) {
+                (Some(source), Some(kind), Some(part), None) if manifest_field_ok(kind) && manifest_field_ok(part) => {
+                    Some((source.to_string(), kind.to_string(), part.to_string()))
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// `root` and every part it reaches through the manifest's relationships.
+fn tree_names(manifest: &EmbeddedManifest, root: &str) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut todo = vec![root.to_string()];
+    while let Some(part) = todo.pop() {
+        if seen.contains(&part) || seen.len() >= MAX_EMBEDDED_PARTS {
+            continue;
+        }
+        if let Some(info) = manifest.parts.get(&part) {
+            todo.extend(info.rels.iter().filter(|r| !r.external).map(|r| r.target.clone()));
+            seen.push(part);
+        }
+    }
+    seen
+}
+
+impl EmbedWriter<'_> {
+    /// Queues part `root`, kept as the file had it, and the parts it reaches, under their own
+    /// names and with their own relationships (ids included), byte for byte. Parts already
+    /// queued through `written` are not queued again. `None` when `root` was not kept.
+    pub(super) fn kept_tree(&mut self, root: &str, written: &mut HashSet<String>) -> Option<String> {
+        let ok = |s: &Self, part: &str| s.available(part) && s.kept.contains(&part.to_ascii_lowercase());
+        if !ok(self, root) {
+            return None;
+        }
+        for part in tree_names(&self.manifest, root) {
+            if !ok(self, &part) || !written.insert(part.to_ascii_lowercase()) {
+                continue;
+            }
+            let (Some(info), Some(bytes)) = (self.manifest.parts.get(&part), self.passthrough.get(&part)) else { continue };
+            let mut rels = PartRels::default();
+            for r in &info.rels {
+                if r.external {
+                    rels.add_with_id(&r.id, &r.kind, &r.target, true);
+                } else if ok(self, &r.target) {
+                    rels.add_with_id(&r.id, &r.kind, &relative(&part, &r.target), false);
+                }
+            }
+            let ct = if info.content_type.is_empty() { "application/octet-stream".to_string() } else { info.content_type.clone() };
+            self.parts.push((part.clone(), bytes.to_vec(), ct, rels));
+        }
+        Some(root.to_string())
     }
 }
 

@@ -39,6 +39,10 @@ pub struct Table {
     /// Grid column widths, points.
     pub grid: Vec<f32>,
     pub rows: Vec<Row>,
+    /// The content controls and custom XML elements around the table, outermost first, kept to
+    /// be written back (see [`crate::props::Wrapper`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrap: Vec<crate::props::Wrapper>,
 }
 
 /// Hard limits that keep hostile input from exhausting memory.
@@ -66,6 +70,7 @@ impl Table {
                         .collect(),
                 })
                 .collect(),
+            wrap: Vec::new(),
         }
     }
 

@@ -1,6 +1,6 @@
 format: 1
 kit: doc
-updated: "2026-12-01"
+updated: "2026-12-03"
 gate_budget_s: 600
 protected: []
 features:
@@ -37,7 +37,7 @@ features:
     priority: P0
     status: partial
     paths: [crates/engine/doc/src/props.rs, crates/formats/docx/src/read/story.rs, crates/engine/layout/src/para.rs, crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/src/text.rs]
-    gap: Content controls are not written back, so their marks are lost on save; controls around table rows and cells are not marked; the marks' metrics are known from 10.5 to 40 pt only.
+    gap: Controls around table rows and cells are not marked (nor kept); the marks' metrics are known from 10.5 to 40 pt only.
     cases: [regressions/issue-content-control-marks, regressions/issue-content-control-marks-read]
     since: "2026-11-17"
   - id: doc.layout.line-break-opportunities
@@ -752,6 +752,15 @@ features:
     gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands.
     cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes]
     since: "2026-11-17"
+  - id: doc.file.docx
+    title: "A .docx is opened and saved as a .docx, keeping what the writer does not write: every other package part byte for byte, and the content controls and custom XML elements around content"
+    dimension: [conversion, data-safety]
+    priority: P0
+    status: has
+    paths: [crates/formats/docx/src/read/embed.rs, crates/formats/docx/src/write/embed.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/doc/src/props.rs, crates/kdm/kdm-model/src/refs.rs]
+    gap: Content controls are kept, not edited (no content control commands); a wrapper is kept around the paragraphs, tables and runs it held, not around table rows or cells; the parts headers and footers relate to without a writer of their own are not kept.
+    cases: [doc.file.docx/keeps-unknown-parts]
+    since: "2026-12-03"
   - id: doc.file.export-print
     title: "Export to PDF and PNG, and print"
     dimension: [conversion, fidelity]

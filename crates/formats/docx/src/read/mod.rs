@@ -62,8 +62,11 @@ pub(crate) struct Reader<'p> {
     main: String,
     /// The package's content types, read when first needed.
     content_types: Option<ContentTypes>,
-    /// Parts kept for charts, diagrams and OLE objects (see `embed`).
+    /// Parts kept for charts, diagrams and OLE objects (see `embed`), and the parts kept as the
+    /// file had them because the writer does not write them ([`Reader::keep_unknown_parts`]).
     embedded: EmbeddedManifest,
+    /// The last id given a content control or custom XML element kept around content.
+    pub(crate) next_wrapper: u32,
 }
 
 /// The package path that internal relationship `id` points at, if it has type `kind` (an `rt`
@@ -115,6 +118,7 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         main: main.clone(),
         content_types: None,
         embedded: EmbeddedManifest::default(),
+        next_wrapper: 0,
     };
     r.pc.major_font = r.doc.settings.major_font.clone();
     r.pc.minor_font = r.doc.settings.minor_font.clone();
@@ -202,6 +206,8 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         r.doc.passthrough.insert(VBA_PROJECT_PART.into(), Arc::new(b.to_vec()));
         r.read_vba_related(&v);
     }
+    // Every other part the package or the document relates to, as the file had it.
+    r.keep_unknown_parts(&root_rels, &rels, &[]);
     if !r.embedded.parts.is_empty() {
         let manifest = r.embedded.to_bytes();
         r.doc.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(manifest));

@@ -45,6 +45,26 @@ only depend on crates in lower layers.
    (`damage.rs`).
 5. **Save:** `engine::io` picks a writer by extension.
 
+## Files
+
+### `.docx`
+
+A `.docx` is read into the model and written again from the model on every save: the writer
+makes the main document, styles, numbering, settings, theme, font table, notes, comments, headers,
+footers and the package's properties. What it does not make is kept as the file had it:
+
+- Every other part the package or the main document relates to (custom XML data and its properties
+  part, a glossary of building blocks, web settings, a thumbnail, add-in parts...) is kept in
+  `Document::passthrough` with the parts it reaches, its content type and its relationships
+  (`kition-doc:package.kept` and the embedded-parts manifest, `crates/formats/docx/src/package.rs`)
+  and written back byte for byte, related from where the file related it. Charts, smart graphics,
+  OLE objects and a macro project keep their parts the same way.
+- Content controls (`w:sdt`) and custom XML elements (`w:customXml`) around paragraphs, tables and
+  runs are kept as `Wrapper`s (the element with its properties, without its content): a block's
+  `wrap` (the KDM `Block.wrap` field) and a run's `sdt` (the text field's `sdt` mark), written back
+  around the same content. They are kept, not edited: there are no content control commands. A
+  table of contents' control is the writer's own.
+
 ## Where the hand's gestures live
 
 What a person does with the mouse and the keys is handled in the engine's crate for the editor,

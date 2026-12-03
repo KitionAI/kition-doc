@@ -733,6 +733,10 @@ pub struct Paragraph {
     /// Set when this paragraph ends a section (OOXML keeps `w:sectPr` on the last paragraph).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<Box<SectionProps>>,
+    /// The content controls and custom XML elements around the paragraph, outermost first, kept
+    /// to be written back (consecutive blocks with the same wrapper are inside one).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrap: Vec<crate::props::Wrapper>,
     /// Change counter for caches (not part of equality).
     #[serde(skip, default = "next_rev")]
     pub rev: u64,
@@ -746,6 +750,7 @@ impl PartialEq for Paragraph {
             && self.mark == o.mark
             && self.objects == o.objects
             && self.section == o.section
+            && self.wrap == o.wrap
     }
 }
 
@@ -764,6 +769,7 @@ impl Paragraph {
             mark: CharProps::default(),
             objects: Vec::new(),
             section: None,
+            wrap: Vec::new(),
             rev: next_rev(),
         }
     }
@@ -1120,6 +1126,7 @@ impl Paragraph {
             mark: if self.text.is_empty() && off == 0 { self.mark.clone() } else { carry },
             objects: tail_objs,
             section: self.section.take(),
+            wrap: self.wrap.clone(),
             rev: next_rev(),
         };
         if tail.text.is_empty() {

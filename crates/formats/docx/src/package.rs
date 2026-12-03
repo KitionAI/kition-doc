@@ -125,6 +125,49 @@ pub const MAX_VBA_RELATED: usize = 64;
 /// types and own relationships, as [`EmbeddedManifest`] lines. Each part's bytes are kept under its
 /// part name. Not a package part: Kition Doc's own bookkeeping.
 pub const EMBEDDED_PARTS: &str = "kition-doc:embedded.parts";
+/// `Document::passthrough` key listing the parts a file had that the writer does not write
+/// (custom XML data, a glossary of building blocks, web settings, a thumbnail, add-in parts…),
+/// each kept with the parts it reaches in the [`EMBEDDED_PARTS`] manifest and written back byte
+/// for byte: one `source \t relationship type \t part` line each, `source` being `/` for the
+/// package and `word/document.xml` for the main document (the parts that relate to it). Not a
+/// package part: Kition Doc's own bookkeeping.
+pub const KEPT_PARTS: &str = "kition-doc:package.kept";
+
+/// The relationship types of the package and of the main document whose parts the writer writes
+/// itself (or keeps through another record): every other part a file relates to is kept as it was
+/// ([`KEPT_PARTS`]).
+pub const WRITTEN_RELS: &[&str] = &[
+    rt::OFFICE_DOC,
+    rt::CORE,
+    rt::APP,
+    rt::CUSTOM,
+    rt::STYLES,
+    rt::NUMBERING,
+    rt::SETTINGS,
+    rt::THEME,
+    rt::FONT_TABLE,
+    rt::FOOTNOTES,
+    rt::ENDNOTES,
+    rt::COMMENTS,
+    rt::COMMENTS_EX,
+    rt::COMMENTS_IDS,
+    rt::COMMENTS_EXTENSIBLE,
+    rt::PEOPLE,
+    rt::HEADER,
+    rt::FOOTER,
+    rt::IMAGE,
+    rt::HYPERLINK,
+    rt::VBA_PROJECT,
+    rt::CHART,
+    rt::DIAGRAM_DATA,
+    rt::DIAGRAM_DRAWING,
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramLayout",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramQuickStyle",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramColors",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
+];
+
 /// Most parts we carry along for a file's embedded objects.
 pub const MAX_EMBEDDED_PARTS: usize = 4096;
 /// Most relationships we keep for one such part.

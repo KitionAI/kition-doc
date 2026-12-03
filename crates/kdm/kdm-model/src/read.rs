@@ -381,7 +381,8 @@ impl Reader<'_> {
         for (object, entry) in pending {
             match entry {
                 Pending::Table(table) => {
-                    let (t, table_ids) = self.table(table, depth)?;
+                    let (mut t, table_ids) = self.table(table, depth)?;
+                    t.wrap = crate::refs::wrap_from(&self.replica.get(&object, "wrap")?);
                     blocks.push(Arc::new(Block::Table(t)));
                     ids.push(BlockIds::new(object, Some(table_ids), None));
                 }
@@ -399,7 +400,7 @@ impl Reader<'_> {
                         }
                         continue;
                     }
-                    let p = match (layout.pieces.get(&object), fields.get(&object)) {
+                    let mut p = match (layout.pieces.get(&object), fields.get(&object)) {
                         (Some(pieces), _) => {
                             let shown: Vec<TextRun> = pieces
                                 .iter()
@@ -410,6 +411,7 @@ impl Reader<'_> {
                         (None, Some(c)) => self.paragraph(&v, &c.visible)?,
                         (None, None) => self.paragraph(&v, &runs)?,
                     };
+                    p.wrap = crate::refs::wrap_from(&self.replica.get(&object, "wrap")?);
                     blocks.push(Arc::new(Block::Para(p)));
                     ids.push(BlockIds::new(object, None, Some(ParaText::new(runs))));
                 }
@@ -442,7 +444,7 @@ impl Reader<'_> {
     }
 
     fn table(&mut self, object: ObjectId, depth: usize) -> KdmResult<(Table, TableIds)> {
-        let mut t = Table { props: from(self.translated(&object, "props")?)?, grid: Vec::new(), rows: Vec::new() };
+        let mut t = Table { props: from(self.translated(&object, "props")?)?, grid: Vec::new(), rows: Vec::new(), wrap: Vec::new() };
         let cols = self.live(&object, "cols")?;
         for col in &cols {
             // A width a merge left unreadable reads as 0 (the layout sizes such a column).

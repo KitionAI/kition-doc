@@ -9,7 +9,7 @@ const MISSING_NOTE: u32 = u32::MAX;
 use kition_doc_doc::effects::{Glow, Shadow, ShapeEffects};
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, ShapeKind, Wrap, WrapPolygon};
-use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, TextColor};
+use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, TextColor, Wrapper};
 use kition_doc_doc::table::{Cell, MAX_COLS, MAX_ROWS, Row, Table};
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, para_block};
 
@@ -37,6 +37,8 @@ pub struct RunCtx {
     ins: Option<u32>,
     del: Option<u32>,
     control: Option<ControlMarks>,
+    /// The content controls and custom XML elements around the runs, outermost first.
+    sdt: Vec<Wrapper>,
 }
 
 #[derive(PartialEq)]
@@ -256,6 +258,11 @@ impl Reader<'_> {
                     if let Some(c) = e.child("w:sdtContent") {
                         let before = out.len();
                         self.read_blocks(sc, c, rels, out, depth + 1);
+                        // The control itself is kept around what it holds; a table of contents'
+                        // control is the writer's own (it writes one around a TOC).
+                        if !is_toc_control(e) {
+                            self.wrap_blocks(e, out, before);
+                        }
                         // The control's start mark goes with its first paragraph, its end mark with its last.
                         let marks = control_marks(e);
                         if let Some(Block::Para(p)) = out.get_mut(before).map(Arc::make_mut) {
@@ -270,7 +277,12 @@ impl Reader<'_> {
                         }
                     }
                 }
-                "w:customXml" | "w:smartTag" | "w:ins" | "w:moveTo" => self.read_blocks(sc, e, rels, out, depth + 1),
+                "w:customXml" => {
+                    let before = out.len();
+                    self.read_blocks(sc, e, rels, out, depth + 1);
+                    self.wrap_blocks(e, out, before);
+                }
+                "w:smartTag" | "w:ins" | "w:moveTo" => self.read_blocks(sc, e, rels, out, depth + 1),
                 "mc:AlternateContent" => {
                     if let Some(c) = children_of_choice(e) {
                         self.read_blocks(sc, c, rels, out, depth + 1);
@@ -467,10 +479,20 @@ impl Reader<'_> {
                 if let Some(c) = k.child("w:sdtContent") {
                     let mut c2 = ctx.clone();
                     c2.control = Some(control_marks(k));
+                    if let Some(w) = self.wrapper(k) {
+                        c2.sdt.push(w);
+                    }
                     self.read_inline_children(sc, pb, c, rels, &c2, depth + 1);
                 }
             }
-            "w:smartTag" | "w:customXml" | "w:dir" | "w:bdo" => self.read_inline_children(sc, pb, k, rels, ctx, depth + 1),
+            "w:customXml" => {
+                let mut c2 = ctx.clone();
+                if let Some(w) = self.wrapper(k) {
+                    c2.sdt.push(w);
+                }
+                self.read_inline_children(sc, pb, k, rels, &c2, depth + 1);
+            }
+            "w:smartTag" | "w:dir" | "w:bdo" => self.read_inline_children(sc, pb, k, rels, ctx, depth + 1),
             "m:oMath" => {
                 let props = self.run_props_none(ctx);
                 let math = super::math::read_omath(k, Default::default());
@@ -506,11 +528,41 @@ impl Reader<'_> {
         p.ins = ctx.ins;
         p.del = ctx.del;
         p.control = ctx.control;
+        p.sdt = ctx.sdt.clone();
         p.fmt_change = self.rpr_change(rpr);
         p
     }
     fn run_props_none(&self, ctx: &RunCtx) -> CharProps {
-        CharProps { link: ctx.link.clone(), ins: ctx.ins, del: ctx.del, control: ctx.control, ..Default::default() }
+        CharProps { link: ctx.link.clone(), ins: ctx.ins, del: ctx.del, control: ctx.control, sdt: ctx.sdt.clone(), ..Default::default() }
+    }
+
+    /// A content control (`w:sdt`) or custom XML element (`w:customXml`) as the wrapper kept
+    /// around what it holds: the element without its content (with its namespace declarations),
+    /// with a fresh id. `None` past [`MAX_WRAPPER_XML`] (the content is still read, unwrapped).
+    pub(crate) fn wrapper(&mut self, e: &El) -> Option<Wrapper> {
+        let props: &[&str] = if e.name == "w:sdt" { &["w:sdtPr", "w:sdtEndPr"] } else { &["w:customXmlPr"] };
+        let kids = e.kids.iter().filter(|n| matches!(n, crate::xml::Node::El(k) if props.contains(&k.name.as_str()))).cloned().collect();
+        let xml = super::embed::standalone_xml(&El { name: e.name.clone(), attrs: e.attrs.clone(), kids }).unwrap_or_default();
+        if xml.is_empty() || xml.len() > MAX_WRAPPER_XML {
+            log::warn!("docx: a {} too large to keep; its content is kept without it", e.name);
+            return None;
+        }
+        self.next_wrapper = self.next_wrapper.saturating_add(1);
+        Some(Wrapper { id: self.next_wrapper, xml })
+    }
+
+    /// Puts the wrapper `e` around the blocks read into `out` from `from` on (outermost first).
+    fn wrap_blocks(&mut self, e: &El, out: &mut Blocks, from: usize) {
+        if out.len() <= from {
+            return;
+        }
+        let Some(w) = self.wrapper(e) else { return };
+        for b in out.iter_mut().skip(from) {
+            match Arc::make_mut(b) {
+                Block::Para(p) => p.wrap.insert(0, w.clone()),
+                Block::Table(t) => t.wrap.insert(0, w.clone()),
+            }
+        }
     }
 
     fn read_run(&mut self, sc: &mut StoryCtx, pb: &mut PB, r: &El, rels: &Rels, ctx: &RunCtx, depth: usize) {
@@ -1923,6 +1975,19 @@ fn text_frame(body: &El) -> Option<kition_doc_doc::graphic::TextFrame> {
     let fit = unwrapped && auto_fit;
     let frame = TextFrame { anchor, insets, fit, no_wrap: unwrapped && !fit, fit_height: auto_fit && !unwrapped };
     (frame != TextFrame::default()).then_some(frame)
+}
+
+/// Longest wrapper (a content control's or custom XML element's properties) kept.
+const MAX_WRAPPER_XML: usize = 256 * 1024;
+
+/// Whether `sdt` is a table of contents' control (`w:docPartGallery` "Table of Contents"), which
+/// the writer writes itself around a TOC.
+fn is_toc_control(sdt: &El) -> bool {
+    sdt.child("w:sdtPr")
+        .and_then(|p| p.child("w:docPartObj"))
+        .and_then(|d| d.child("w:docPartGallery"))
+        .and_then(|g| g.attr("w:val"))
+        .is_some_and(|v| v.eq_ignore_ascii_case("Table of Contents"))
 }
 
 /// A content control's marks: their font size is `w:sz` in the `w:rPr` of its `w:sdtPr` (start)

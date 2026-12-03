@@ -2,7 +2,7 @@
 
 use kition_doc_doc::effects::ShapeEffects;
 use kition_doc_doc::para::{Anchor, CodeField, Float, NoteKind, ShapeKind, Wrap, WrapPolygon};
-use kition_doc_doc::props::{CharProps, PropChange, Rgb};
+use kition_doc_doc::props::{CharProps, PropChange, Rgb, Wrapper};
 use kition_doc_doc::section::{LineNumberRestart, SectionProps, SectionStart};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind, Run};
@@ -54,7 +54,10 @@ impl Writer<'_> {
         let toc = if top { toc_span(bl) } else { None };
         // Whether the heading's TOC field was written and still needs its end.
         let mut toc_field_open = false;
+        // The content controls and custom XML elements open around the blocks.
+        let mut open = OpenWrappers::default();
         for (i, b) in bl.iter().enumerate() {
+            open.follow(w, block_wrap(b));
             if let Some((start, end)) = toc {
                 if i == start {
                     w.raw(TOC_SDT_OPEN);
@@ -78,9 +81,15 @@ impl Writer<'_> {
                 }
             }
         }
+        let wrapped_table_last = bl.last().is_some_and(|b| matches!(**b, Block::Table(_)) && !block_wrap(b).is_empty());
+        if wrapped_table_last {
+            // The paragraph a story must end with goes outside the table's wrapper.
+            open.follow(w, &[]);
+        }
         if bl.last().is_none_or(|b| matches!(**b, Block::Table(_))) {
             w.raw("<w:p/>");
         }
+        open.follow(w, &[]);
     }
 
     fn para(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize) {
@@ -234,10 +243,19 @@ impl Writer<'_> {
         }
 
         let mut open_link: Option<String> = None;
+        // The content controls and custom XML elements open around the runs (outside a link).
+        let mut open_sdt = OpenWrappers::default();
         let mut i = 0;
         while i < pieces.len() {
             let Some((piece, props)) = pieces.get(i) else { break };
             let props: &CharProps = props;
+            if !open_sdt.same(&props.sdt) {
+                if open_link.is_some() {
+                    w.close("w:hyperlink");
+                    open_link = None;
+                }
+                open_sdt.follow(w, &props.sdt);
+            }
             // Hyperlink grouping.
             if props.link != open_link {
                 if open_link.is_some() {
@@ -292,6 +310,7 @@ impl Writer<'_> {
         if open_link.is_some() {
             w.close("w:hyperlink");
         }
+        open_sdt.follow(w, &[]);
     }
 
     fn rev_kind(&self, idx: Option<u32>) -> Option<RevisionKind> {
@@ -1536,6 +1555,73 @@ fn field_run(w: &mut W, props: &CharProps, f: &dyn Fn(&mut W)) {
 }
 
 /// Word's Table of Contents content control, which gives the TOC its frame and Update Table.
+/// The wrappers kept around block `b` (see [`kition_doc_doc::Wrapper`]).
+fn block_wrap(b: &Block) -> &[Wrapper] {
+    match b {
+        Block::Para(p) => &p.wrap,
+        Block::Table(t) => &t.wrap,
+    }
+}
+
+/// The kept wrappers open at a point of the markup, outermost first: each with the markup that
+/// closes it.
+#[derive(Default)]
+struct OpenWrappers(Vec<(u32, &'static str)>);
+
+impl OpenWrappers {
+    /// Whether exactly `want` is open.
+    fn same(&self, want: &[Wrapper]) -> bool {
+        self.0.len() == want.len() && self.0.iter().zip(want).all(|((id, _), w)| *id == w.id)
+    }
+
+    /// Closes the open wrappers `want` does not continue and opens the rest of `want`.
+    fn follow(&mut self, w: &mut W, want: &[Wrapper]) {
+        let keep = self.0.iter().zip(want).take_while(|((id, _), wr)| *id == wr.id).count();
+        while self.0.len() > keep {
+            if let Some((_, close)) = self.0.pop() {
+                w.raw(close);
+            }
+        }
+        for wr in want.iter().skip(keep) {
+            // A wrapper that no longer reads is left out (its content is still written).
+            if let Some((open, close)) = wrapper_markup(&wr.xml) {
+                w.raw(&open);
+                self.0.push((wr.id, close));
+            } else {
+                // Nothing to close, but its place is held so the ones inside it still match.
+                self.0.push((wr.id, ""));
+            }
+        }
+    }
+}
+
+/// A kept wrapper's opening markup (the element, its properties, and `w:sdtContent` for a
+/// content control) and closing markup. `None` when `xml` is not a content control or custom
+/// XML element.
+fn wrapper_markup(xml: &str) -> Option<(String, &'static str)> {
+    let el = crate::xml::parse(xml.as_bytes()).ok()?;
+    let close = match el.name.as_str() {
+        "w:sdt" => "</w:sdtContent></w:sdt>",
+        "w:customXml" => "</w:customXml>",
+        _ => return None,
+    };
+    let mut open = format!("<{}", el.name);
+    for (k, v) in &el.attrs {
+        if k.starts_with("?:") || k.starts_with("xmlns") {
+            continue;
+        }
+        open.push_str(&format!(" {k}=\"{}\"", crate::xml::esc(v)));
+    }
+    open.push('>');
+    for k in el.els() {
+        open.push_str(&k.to_xml());
+    }
+    if el.name == "w:sdt" {
+        open.push_str("<w:sdtContent>");
+    }
+    Some((open, close))
+}
+
 const TOC_SDT_OPEN: &str =
     r#"<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>"#;
 

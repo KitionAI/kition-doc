@@ -9,7 +9,7 @@ land work, then this list. The comparison with the target application is in
 
 - `doc.format.group-freeform` (P0, partial): Custom drawing paths survive import and save inside groups, and members keep their place in a group's own space. Formula coordinates and arc commands still require reference validation.
 - `doc.layout.column-balance` (P0, partial): Columns before a continuous section break are balanced. Floating objects and footnotes inside balanced columns are not reference-checked.
-- `doc.layout.content-control-marks` (P0, partial): Content controls make room for their start and end marks on their lines. Content controls are not written back, so their marks are lost on save; controls around table rows and cells are not marked; the marks' metrics are known from 10.5 to 40 pt only.
+- `doc.layout.content-control-marks` (P0, partial): Content controls make room for their start and end marks on their lines. Controls around table rows and cells are not marked (nor kept); the marks' metrics are known from 10.5 to 40 pt only.
 - `doc.layout.document-grid` (P0, partial): Section line grids control paragraph spacing and survive DOCX round trips. Character grids set East Asian characters in whole cells but don't snap Latin text or compress punctuation into them; exact glyph baseline parity still needs validation against reference pages. A multiple whose text fits one row stays unrounded.
 - `doc.layout.east-asian-font` (P0, partial): East Asian and Latin font slots are selected independently during shaping. Theme script mappings, legacy font charsets, the Times New Roman slot exception and matching reference fonts remain necessary for full fidelity.
 - `doc.layout.east-asian-line-height` (P0, partial): Fonts for East Asian text use the East Asian single line height. Applies to the font that draws each run; the rule for East Asian characters drawn by a fallback font inside a Latin run, and remaining 8pt and large-multiple grid outliers in the reference corpus, are not yet confirmed.
@@ -83,6 +83,7 @@ land work, then this list. The comparison with the target application is in
 ## Differences on working features
 
 - `doc.agent.guard`: Independent comparison retains conservative family holds. Comment reports include detached threads, and destructive writes must hold the content and metadata they discard. Private geometry facts are eager. Existing saved-file identity and convergence limitations remain documented in agent/guide.md.
+- `doc.file.docx`: Content controls are kept, not edited (no content control commands); a wrapper is kept around the paragraphs, tables and runs it held, not around table rows or cells; the parts headers and footers relate to without a writer of their own are not kept.
 - `doc.format.character`: Save and reopen as .docx is proven by command for bold, italic, underline, strikethrough, size, font, highlight, superscript and colour; the feature's other commands are covered by engine tests only.
 - `doc.format.paragraph`: Save and reopen as .docx is proven by command for alignment, indent and line spacing; the feature's other commands are covered by engine tests only.
 - `doc.headers.footers`: Save and reopen as .docx is proven by command for header text and a page-number footer; the feature's other commands are covered by engine tests only.

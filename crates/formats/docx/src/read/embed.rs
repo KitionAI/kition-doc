@@ -13,7 +13,9 @@ use std::sync::Arc;
 use kition_doc_doc::graphic::{Embedded, EmbeddedRef};
 
 use super::Reader;
-use crate::package::{ContentTypes, MAX_EMBEDDED_PARTS, MAX_EMBEDDED_RELS, MAX_EMBEDDED_XML, OWN_MEDIA, Rel, Rels, manifest_field_ok};
+use crate::package::{
+    ContentTypes, KEPT_PARTS, MAX_EMBEDDED_PARTS, MAX_EMBEDDED_RELS, MAX_EMBEDDED_XML, OWN_MEDIA, Rel, Rels, WRITTEN_RELS, manifest_field_ok, rel_is,
+};
 use crate::xml::{El, MAX_DEPTH, NAMESPACES, esc};
 
 /// Most relationship ids one object's markup may use.
@@ -55,6 +57,35 @@ impl Reader<'_> {
         }
         let xml = standalone_xml(el)?;
         Some(Arc::new(Embedded { xml, refs }))
+    }
+
+    /// Keeps every part the package or the main document relates to that the writer does not
+    /// write (see [`KEPT_PARTS`]), with the parts it reaches, as the file had them. A part
+    /// already kept (for an embedded object, a macro project) or the writer's own is left to
+    /// that record; `skip` names parts read as something else (Kition Doc's own document id).
+    pub(super) fn keep_unknown_parts(&mut self, root: &Rels, main: &Rels, skip: &[String]) {
+        let mut lines = String::new();
+        let main_name = self.main.clone();
+        for (source, rels) in [("/", root), ("word/document.xml", main)] {
+            for r in rels.list.iter().filter(|r| !r.external) {
+                if WRITTEN_RELS.iter().any(|t| rel_is(&r.kind, t))
+                    || !manifest_field_ok(&r.kind)
+                    || skip.iter().any(|s| s.eq_ignore_ascii_case(&r.target))
+                    || r.target.eq_ignore_ascii_case(&main_name)
+                    || self.embedded.parts.contains_key(&r.target)
+                    || self.doc.passthrough.contains_key(&r.target)
+                {
+                    continue;
+                }
+                if !self.keep_part_tree(&r.target) {
+                    continue;
+                }
+                lines.push_str(&format!("{source}\t{}\t{}\n", r.kind, r.target));
+            }
+        }
+        if !lines.is_empty() {
+            self.doc.passthrough.insert(KEPT_PARTS.into(), Arc::new(lines.into_bytes()));
+        }
     }
 
     /// Keep part `root` and every part it reaches through its relationships. False when `root`

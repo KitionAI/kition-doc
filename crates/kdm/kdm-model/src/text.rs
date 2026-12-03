@@ -88,6 +88,7 @@ pub(crate) const RUN_MARKS: &[&str] = &[
     "del",
     "fmtChange",
     "control",
+    "sdt",
 ];
 
 type Marks = BTreeMap<String, Value>;
@@ -395,6 +396,7 @@ mod tests {
             del: Some(0),
             fmt_change: kition_doc_doc::props::PropChange::boxed(0, CharProps::default()),
             control: Some(kition_doc_doc::props::ControlMarks { start: Some(0.0), end: Some(20.0) }),
+            sdt: vec![kition_doc_doc::Wrapper { id: 1, xml: "<w:sdt/>".into() }],
         };
         let marks = char_marks(&props, &Objects::default()).unwrap_or_else(|e| panic!("{e}"));
         assert!(!marks.contains_key(EXTRA_MARK), "a CharProps field has no mark of its own: {:?}", marks.get(EXTRA_MARK));

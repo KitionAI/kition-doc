@@ -355,8 +355,21 @@ pub(crate) fn para_meta(p: &Paragraph) -> KdmResult<Value> {
         map.remove("text");
         map.remove("runs");
         map.remove("objects");
+        // The wrappers kept around the block are the block's own field (`wrap`).
+        map.remove("wrap");
     }
     Ok(v)
+}
+
+/// A block's `wrap` field: the content controls and custom XML elements kept around it, `null`
+/// for none.
+pub(crate) fn wrap_value(wrap: &[kition_doc_doc::Wrapper]) -> KdmResult<Value> {
+    if wrap.is_empty() { Ok(Value::Null) } else { serde_json::to_value(wrap).map_err(kdm_err) }
+}
+
+/// [`wrap_value`] back; anything else reads as no wrapper.
+pub(crate) fn wrap_from(v: &Value) -> Vec<kition_doc_doc::Wrapper> {
+    if v.is_null() { Vec::new() } else { serde_json::from_value(v.clone()).unwrap_or_default() }
 }
 
 /// [`para_meta`] back: a paragraph with no text (ids already local).

@@ -604,7 +604,7 @@ impl CombineBrackets {
 
 /// A content control's (`w:sdt`) start and end marks, which take room on the line as if
 /// they were glyphs: each mark's font size in points (0 = the paragraph style's). Read from the
-/// file for layout only; content controls aren't written back.
+/// file for layout; the controls themselves are kept as [`Wrapper`]s.
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ControlMarks {
@@ -623,6 +623,17 @@ impl ControlMarks {
         };
         ControlMarks { start: max(self.start, other.start), end: max(self.end, other.end) }
     }
+}
+
+/// A wrapper a file had around paragraphs, tables or runs that Kition Doc keeps but does not edit:
+/// a content control (`w:sdt`) or a custom XML element (`w:customXml`), written back around the
+/// same content. `id` tells one wrapper from the next (two controls side by side with the same
+/// properties stay two); `xml` is the wrapper element with its properties and without its content
+/// (no `w:sdtContent`; of a `w:customXml`, only its `w:customXmlPr`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wrapper {
+    pub id: u32,
+    pub xml: String,
 }
 
 /// Character formatting (direct or in a style). `None` = inherit.
@@ -767,6 +778,10 @@ pub struct CharProps {
     /// The run is inside a content control (`w:sdt` around runs) with these marks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlMarks>,
+    /// The content controls and custom XML elements around the run, outermost first, kept to be
+    /// written back ([`Wrapper`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sdt: Vec<Wrapper>,
 }
 
 /// A tracked formatting change (ECMA-376 §17.13.5: `w:rPrChange`, `w:pPrChange`,
@@ -850,12 +865,13 @@ impl CharProps {
             del: self.del,
             fmt_change: self.fmt_change.clone(),
             control: self.control,
+            sdt: self.sdt.clone(),
             ..Default::default()
         }
     }
     /// Just the formatting: without the link, revision marks and tracked formatting change.
     pub fn formatting(&self) -> CharProps {
-        CharProps { link: None, ins: None, del: None, fmt_change: None, control: None, ..self.clone() }
+        CharProps { link: None, ins: None, del: None, fmt_change: None, control: None, sdt: Vec::new(), ..self.clone() }
     }
 }
 

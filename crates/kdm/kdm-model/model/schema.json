@@ -86,6 +86,7 @@
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "kind": { "kind": "enum", "values": ["para", "table"], "sample": false },
         "para": { "kind": "json", "optional": true },
+        "wrap": { "kind": "json", "optional": true, "readOnly": true },
         "text": {
           "kind": "text",
           "marks": {
@@ -137,6 +138,7 @@
             "del": { "expand": "none" },
             "fmtChange": { "expand": "none" },
             "control": { "expand": "none" },
+            "sdt": { "expand": "none" },
             "object": { "expand": "none" },
             "extra": { "expand": "after" }
           }

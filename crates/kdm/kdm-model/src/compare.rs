@@ -296,6 +296,7 @@ impl Mapper<'_> {
                                 })
                             })
                             .collect::<KdmResult<_>>()?,
+                        wrap: t.wrap.clone(),
                     }),
                 }))
             })

@@ -35,7 +35,7 @@ use crate::comments::{self, Stripped};
 use crate::ids::{BlockIds, CellIds, Ids, PartIds, RowIds, TableIds};
 use crate::list::{align, longest_increasing, sync_list, sync_set};
 use crate::pieces::{Composition, Mark, Piece, anchor, assign, char_len, compose, has_anchor, layout, slice, text_of};
-use crate::refs::{Objects, inline_value, para_meta};
+use crate::refs::{Objects, inline_value, para_meta, wrap_value};
 use crate::text::{INLINE, OBJECT_MARK, ParaText, TEXT, kept_from, merged, para_runs};
 use crate::{KdmResult, kdm_err, root_id};
 
@@ -622,6 +622,7 @@ impl Writer<'_, '_> {
             self.set(&object, "para", meta)?;
             self.set(&object, "kind", json!("para"))?;
             self.set(&object, "id", block_tool_id(block))?;
+            self.set(&object, "wrap", wrap_value(&p.wrap)?)?;
             let olds: Vec<Vec<TextRun>> = parts.iter().map(|(k, t)| fields.was(*k).piece(*t).to_vec()).collect();
             let old_view = merged(olds.iter().flatten().cloned().collect());
             let new_view = self.view_runs(&old_view, p)?;
@@ -772,14 +773,22 @@ impl Writer<'_, '_> {
         match block {
             Block::Para(p) => {
                 let meta = self.objects.translated(para_meta(p)?);
-                let object = self.create("Block", vec![("id", block_tool_id(block)), ("kind", json!("para")), ("para", meta)])?;
+                let object = self
+                    .create("Block", vec![("id", block_tool_id(block)), ("kind", json!("para")), ("para", meta), ("wrap", wrap_value(&p.wrap)?)])?;
                 let text = self.write_text_field(&object, &[], p)?;
                 Ok(BlockIds::new(object, None, Some(text)))
             }
             Block::Table(t) => {
                 let table = self.create_table(t, depth)?;
-                let object =
-                    self.create("Block", vec![("id", block_tool_id(block)), ("kind", json!("table")), ("table", object_value(&table.object))])?;
+                let object = self.create(
+                    "Block",
+                    vec![
+                        ("id", block_tool_id(block)),
+                        ("kind", json!("table")),
+                        ("table", object_value(&table.object)),
+                        ("wrap", wrap_value(&t.wrap)?),
+                    ],
+                )?;
                 Ok(BlockIds::new(object, Some(table), None))
             }
         }
@@ -802,6 +811,7 @@ impl Writer<'_, '_> {
                 self.set(&object, "para", meta)?;
                 self.set(&object, "kind", json!("para"))?;
                 self.set(&object, "id", block_tool_id(after))?;
+                self.set(&object, "wrap", wrap_value(&p.wrap)?)?;
                 Ok(BlockIds { object, table: None, text: Some(text), merged: ids.merged.clone() })
             }
             Block::Table(t) => {
@@ -824,6 +834,7 @@ impl Writer<'_, '_> {
                     }
                 };
                 self.set(&object, "id", block_tool_id(after))?;
+                self.set(&object, "wrap", wrap_value(&t.wrap)?)?;
                 Ok(BlockIds::new(object, Some(table), None))
             }
         }
