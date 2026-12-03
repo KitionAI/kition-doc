@@ -1,19 +1,9 @@
 import { useImperativeHandle, type Ref } from 'react'
-import { Checkbox, EditorFrame, useFrameFind, useFramePalette, useKitEditor, useUi, type EditorFrameProps } from '@kition/sdk/editor'
+import { Checkbox, EditorFrame, useFrameFind, useFramePalette, useKitEditor, type EditorFrameProps } from '@kition/sdk/editor'
 
-/** A host can keep its threads and either use Doc's composer or take over the panel as well. */
+/** The editor frame; its comments panel reads and writes the document's own threads (D2). */
 export function DocFrame(props: EditorFrameProps) {
-  const { host } = useKitEditor()
-  const ui = useUi()
-  const hostPanel = host.commentAnchors === true && ui.state('panel:comments').hostHidden
-  if (!hostPanel) return <EditorFrame {...props} />
-  return <EditorFrame {...props} commentOptions={{
-    ...props.commentOptions,
-    panel: false,
-    // A host can show existing threads without offering a composer.
-    selectionAnchor: host.hasService('comment.create') ? props.commentOptions?.selectionAnchor : () => null,
-    onNew: (anchor) => host.service('comment.create', { anchor }),
-  }} />
+  return <EditorFrame {...props} />
 }
 
 /** The File menu lives above the frame's palette provider. */

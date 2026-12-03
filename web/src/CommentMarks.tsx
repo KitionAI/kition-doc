@@ -1,23 +1,22 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { CommentMarker, IconButton, useFrameComments, type HostConnection, type KitCanvasView, type RasterRect } from '@kition/sdk/editor'
+import { CommentMarker, useFrameComments, type KitCanvasView, type RasterRect } from '@kition/sdk/editor'
 import type { KitCommentAnchor } from '@kition/sdk/protocol'
-import { MessageSquarePlusIcon as MessageSquarePlus } from '@kition/tessera/icons/react'
-import { foundList, hostMarks, locatedList, type HostMark, type LocatedAnchor, type PlacedLine } from './hostAnchors'
+import { hostMarks, locatedList, type HostMark, type LocatedAnchor } from './hostAnchors'
 
 /**
- * Where comment threads are on the pages (KitCommon CM-C8). The editor frame lists the threads
- * (`comment.list`) and, with a host that keeps threads itself (`comment-anchors`), the host's;
- * the engine finds every open thread's anchor in this view (`comment.locate`: through edits and
- * page breaks) and the kit draws Tessera's `CommentMarker` (`range`: a flag at the start of the
- * text) over the visible lines. Resolved threads have no marker.
+ * Where comment threads are on the pages (KitCommon CM-C8). The editor frame lists the document's
+ * threads (`comment.list`; comments are the document's threads only, on every host, D2); the
+ * engine finds every open thread's anchor in this view (`comment.locate`: through edits and page
+ * breaks) and the kit draws Tessera's `CommentMarker` (`range`: a flag at the start of the text)
+ * over the visible lines. Resolved threads have no marker.
  */
 
 type Query = <R>(id: string, params?: Record<string, unknown>) => Promise<R | null>
 
-/** Where each thread's anchor is now (in the order asked, not found ones too), and which threads are the host's. */
-export type CommentPlaces = { threads: ReadonlyArray<{ id: string; resolved: boolean; count: number }>; located: readonly LocatedAnchor[]; hosted: ReadonlySet<string> }
+/** Where each thread's anchor is now (in the order asked, not found ones too). */
+export type CommentPlaces = { threads: ReadonlyArray<{ id: string; resolved: boolean; count: number }>; located: readonly LocatedAnchor[] }
 
-const NO_PLACES: CommentPlaces = { threads: [], located: [], hosted: new Set() }
+const NO_PLACES: CommentPlaces = { threads: [], located: [] }
 
 /** The marks to draw: the open threads found in the document, on the canvas (`hostMarks`). */
 export function marksOf(places: CommentPlaces, pages: readonly RasterRect[], selected: string | null): HostMark[] {
@@ -26,11 +25,9 @@ export function marksOf(places: CommentPlaces, pages: readonly RasterRect[], sel
 
 /**
  * Finds the open threads in the document after every change (rendered inside the editor frame,
- * whose comments it reads) and answers the host's `comments/locate`; with a host that keeps
- * threads, also where the selection starts, for the Comment button beside it.
+ * whose comments it reads).
  */
-export function CommentPlacesOf({ host, query, revision, onPlaces, onThreads }: {
-  host: HostConnection
+export function CommentPlacesOf({ query, revision, onPlaces, onThreads }: {
   query: Query
   revision: number | undefined
   onPlaces: (places: CommentPlaces) => void
@@ -44,20 +41,11 @@ export function CommentPlacesOf({ host, query, revision, onPlaces, onThreads }: 
   const latestThreads = useRef(onThreads)
   latestThreads.current = onThreads
   useEffect(() => latestThreads.current(count, selected, available), [count, selected, available])
-  const latestQuery = useRef(query)
-  latestQuery.current = query
-  // `comments/locate`: whether each anchor is in the document now (registered once).
-  const keeps = host.commentAnchors === true
-  useEffect(() => {
-    if (!keeps) return
-    host.locateComments(async (anchors) => (anchors.length ? foundList(locatedList(await latestQuery.current('comment.locate', { anchors }), anchors.length)) : []))
-  }, [host, keeps])
 
-  const open = useMemo(() => {
-    const own = (comments?.threads ?? []).filter((thread) => !thread.resolved && (thread.anchor.ids?.length ?? 0) > 0).map((thread) => ({ id: thread.id, anchor: thread.anchor as KitCommentAnchor, resolved: false, count: thread.comments.length, hosted: false }))
-    const kept = (comments?.hostThreads ?? []).filter((thread) => !thread.resolved).map((thread) => ({ id: thread.id, anchor: thread.anchor, resolved: false, count: thread.count, hosted: true }))
-    return [...own, ...kept]
-  }, [comments?.threads, comments?.hostThreads])
+  const open = useMemo(
+    () => (comments?.threads ?? []).filter((thread) => !thread.resolved && (thread.anchor.ids?.length ?? 0) > 0).map((thread) => ({ id: thread.id, anchor: thread.anchor as KitCommentAnchor, resolved: false, count: thread.comments.length })),
+    [comments?.threads],
+  )
   const latestPlaces = useRef(onPlaces)
   latestPlaces.current = onPlaces
   useEffect(() => {
@@ -71,7 +59,6 @@ export function CommentPlacesOf({ host, query, revision, onPlaces, onThreads }: 
       latestPlaces.current({
         threads: open.map(({ id, resolved, count }) => ({ id, resolved, count })),
         located: locatedList(answer, open.length),
-        hosted: new Set(open.filter((thread) => thread.hosted).map((thread) => thread.id)),
       })
     })
     return () => {
@@ -82,32 +69,13 @@ export function CommentPlacesOf({ host, query, revision, onPlaces, onThreads }: 
   return null
 }
 
-/** The Comment button's size and its distance from the page's right edge, in CSS pixels. */
-const BUTTON = 24
-const INSET = 12
-
 /**
- * The markers over the canvas, each at the start of its thread's text, and, with a host that keeps
- * threads, the Comment button beside the selection in the page's right margin: positioned from the
- * canvas view so they follow scrolling and zooming. A document thread opens by its marker.
- * A host thread opens in the host through `comments/activated`.
+ * The markers over the canvas, each at the start of its thread's text: positioned from the canvas
+ * view so they follow scrolling and zooming. A thread opens by its marker.
  */
-export function CommentMarks({ view, pages, marks, hosted, selection, onComment, commentLabel }: {
-  view: KitCanvasView
-  pages: readonly RasterRect[]
-  marks: readonly HostMark[]
-  hosted: ReadonlySet<string>
-  selection: PlacedLine | null
-  /** New Comment on the selection; none: no Comment button. */
-  onComment: (() => void) | null
-  commentLabel: string
-}) {
+export function CommentMarks({ view, marks }: { view: KitCanvasView; marks: readonly HostMark[] }) {
   const comments = useFrameComments()
   const { zoom } = view
-  const screen = (x: number, y: number) => ({ left: (x - view.x) * zoom, top: (y - view.y) * zoom })
-  const shown = (top: number) => top > -BUTTON && top < view.height + BUTTON
-  const selectionPage = selection ? pages[selection.page] : undefined
-  const add = selection && selectionPage ? screen(selectionPage.x1 - (INSET + BUTTON) / zoom, selectionPage.y0 + selection.y + selection.height / 2 - BUTTON / zoom / 2) : null
   return (
     <div className="doc-comment-marks" data-testid="doc-comment-marks">
       {marks.map(({ id, line, rects }) => {
@@ -121,13 +89,8 @@ export function CommentMarks({ view, pages, marks, hosted, selection, onComment,
         })).filter((rect) => rect.y + rect.height > 0 && rect.y < view.height)
         if (!visible.length) return null
         const props = comments?.markerProps(id, { rects: visible })
-        return props ? <CommentMarker key={id} {...props} className={hosted.has(id) ? 'doc-host-comment-mark' : 'doc-file-comment-mark'} /> : null
+        return props ? <CommentMarker key={id} {...props} className="doc-file-comment-mark" /> : null
       })}
-      {onComment && add && shown(add.top) ? (
-        <span className="doc-comment-add" style={{ left: add.left, top: add.top }}>
-          <IconButton icon={MessageSquarePlus} label={commentLabel} size="2xs" onPointerDown={(event) => event.preventDefault()} onClick={onComment} data-testid="doc-host-comment-add" />
-        </span>
-      ) : null}
     </div>
   )
 }

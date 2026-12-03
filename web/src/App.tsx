@@ -71,7 +71,7 @@ import { flowLabels } from './flowLabels'
 import { LayoutOptionsButton, LayoutOptionsPanel, PictureArrangeGroup, buttonPlace } from './LayoutOptions'
 
 const NO_PAGES: RasterRect[] = []
-const NO_PLACES: CommentPlaces = { threads: [], located: [], hosted: new Set() }
+const NO_PLACES: CommentPlaces = { threads: [], located: [] }
 
 /**
  * Cmd+H is the system's Hide on a Mac, so the engine's Replace key runs nothing; Replace is
@@ -341,13 +341,11 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // there are, and the selection's line for a host's Comment button (CommentMarks.tsx).
   const [places, setPlaces] = useState<CommentPlaces>(NO_PLACES)
   const [selectedThread, setSelectedThread] = useState<string | null>(null)
-  const hostCreates = (!readOnly || commenter) && host.commentAnchors === true && host.hasService('comment.create')
 
   // The editor's reads after each change, at once (queries.tsx): the formatting and the view follow
   // the caret, the styles and the threads the document.
   const presenceShared = host.init.capabilities.includes('presence')
-  const reads = useEngineReads(doc, change.revision, presenceShared, hostCreates && (state?.selected ?? 0) > 0)
-  const selectionLine = useReads(reads, (answers) => answers.selectionLine)
+  const reads = useEngineReads(doc, change.revision, presenceShared)
   // Presence (Kit UI protocol section 7e): this person's caret and selection as replica text
   // positions, and the other people's placed on these pages (`presence.ts`).
   const shared = useReads(reads, (answers) => answers.presence)
@@ -878,7 +876,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf host={host} query={editor.query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected, available) => {
+        <CommentPlacesOf query={editor.query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected, available) => {
           setCommentsAvailable(available)
           setThreadCount(count)
           setSelectedThread(selected)
@@ -904,7 +902,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           overlay={(view) => (
             <>
               {doc && <Collaboration doc={doc} revision={change.revision} pages={pages} view={view} local={local} />}
-              <CommentMarks view={view} pages={pages} marks={commentMarks} hosted={places.hosted} selection={selectionLine} onComment={hostCreates ? newComment : null} commentLabel={t('commonNewComment')} />
+              <CommentMarks view={view} marks={commentMarks} />
               {!readOnly && picture && !layoutAt ? <LayoutOptionsButton view={view} picture={picture} onOpen={setLayoutAt} /> : null}
               {!readOnly && <PasteOptions view={view} pasted={state?.pasted ?? null} onChoose={pasteAgain} />}
               {floating.anchor && state?.caret ? <FloatingBar view={view} anchor={floating.anchor} caret={state.caret} element={floating.element} onClipboard={clipboard} onHide={floating.hide} /> : null}

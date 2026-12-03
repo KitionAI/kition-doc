@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import type { KitEngine } from '@kition/sdk/editor'
 import type { FormatState, StyleEntry, ViewState } from './doc'
-import { selectionLine, type PlacedLine } from './hostAnchors'
 import type { SharedCaret } from './presenceMarks'
 
 /**
@@ -16,11 +15,10 @@ export type DocQueries = {
   format: FormatState | null
   view: ViewState | null
   styles: StyleEntry[] | null
-  selectionLine: PlacedLine | null
   presence: SharedCaret | null
 }
 
-const NONE: DocQueries = { format: null, view: null, styles: null, presence: null, selectionLine: null }
+const NONE: DocQueries = { format: null, view: null, styles: null, presence: null }
 
 /** The reads' latest answers, for the components that show them (each renders again only for its own). */
 export type ReadsStore = {
@@ -73,7 +71,7 @@ export function useDocQueries() {
 type Read = [command: string, params: Record<string, unknown>]
 
 /** Caret reads share a single message. Styles depend only on the document. */
-export function useEngineReads(doc: KitEngine | null, change: number, presence: boolean, hostComments: boolean): ReadsStore {
+export function useEngineReads(doc: KitEngine | null, change: number, presence: boolean): ReadsStore {
   const store = useMemo(() => createReadsStore(), [doc])
   const version = doc?.info.replica?.join(',') ?? doc?.info.revision
   const styleVersion = useRef<{ store: ReadsStore; version: typeof version } | null>(null)
@@ -82,7 +80,6 @@ export function useEngineReads(doc: KitEngine | null, change: number, presence: 
     let stale = false
     const reads: Read[] = [['format.state', {}], ['view.state', {}]]
     if (presence) reads.push(['presence.caret', {}])
-    if (hostComments) reads.push(['comment.anchor', {}])
     const needStyles = styleVersion.current?.store !== store || styleVersion.current.version !== version
     if (needStyles) reads.push(['style.list', {}])
     void doc.invoke<string>('queries', JSON.stringify(reads)).then((raw) => {
@@ -95,11 +92,10 @@ export function useEngineReads(doc: KitEngine | null, change: number, presence: 
         format: at('format.state') as FormatState | null,
         view: at('view.state') as ViewState | null,
         presence: at('presence.caret') as SharedCaret | null,
-        selectionLine: selectionLine(at('comment.anchor')),
         styles,
       })
     }).catch(() => undefined)
     return () => { stale = true }
-  }, [change, doc, hostComments, presence, store, version])
+  }, [change, doc, presence, store, version])
   return store
 }

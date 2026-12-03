@@ -1,0 +1,27 @@
+format: 1
+id: doc.comments.host/editor-on-anchor-host
+feature: doc.comments.host
+intent: >-
+  On a host that offers to keep comment threads (comment-anchors), the editor does not take the
+  offer: a comment written in the comments panel (its New comment, or Review › New Comment) goes
+  into the document as a thread, the panel lists it and a marker sits beside its text, nothing is
+  sent to the host's comment.create, the host's own threads are not drawn, and the saved .docx
+  holds the comments as Word comments.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: web/tests/host-comments.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/host-comments.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 120
+since: "2026-12-03"

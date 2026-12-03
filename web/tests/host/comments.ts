@@ -1,11 +1,11 @@
 /**
- * A mocked host that keeps comment threads itself (Kit UI protocol 2.6 section 7k), for
- * `tests/host-comments.mjs`: it serves `comment.create` (a new thread on the anchor the kit sends,
- * shown back with `comments/show`), hears `comments/activated`, and keeps the document's replica.
- * `?role=viewer` or `?role=commenter` opens the document read-only as that person would.
+ * A mocked host that offers to keep comment threads itself (Kit UI protocol 2.6 section 7k,
+ * `comment-anchors`), for `tests/host-comments.mjs`: it serves `comment.create` (a new thread on
+ * the anchor a kit sends, shown back with `comments/show`), hears `comments/activated`, keeps the
+ * document's replica and records the bytes a save writes. The Doc kit takes no part in it (D2).
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
-import { KitRpcError, type KitCommentAnchor, type KitShownThread, type StoredReplica } from '@kition/sdk/protocol'
+import type { KitCommentAnchor, KitShownThread, StoredReplica } from '@kition/sdk/protocol'
 
 declare global {
   interface Window {
@@ -14,12 +14,13 @@ declare global {
       created: Array<{ anchor: KitCommentAnchor; text?: string }>
       activated: string[]
       threads: KitShownThread[]
+      /** The bytes of the last write (a save), base64. */
+      written: string | null
       show: (threads: KitShownThread[]) => void
     }
   }
 }
 
-const role = new URLSearchParams(location.search).get('role')
 const frame = document.getElementById('kit') as HTMLIFrameElement
 const status = document.getElementById('status') as HTMLElement
 const theme = { colorScheme: 'light' as const, tokens: { '--kit-primary': '#5645d4', '--kit-surface': '#ffffff', '--kit-surface-muted': '#fafaf9', '--kit-canvas': '#f6f5f4', '--kit-text': '#1a1a1a', '--kit-text-muted': '#5d5b54', '--kit-border': '#e5e3df' } }
@@ -28,6 +29,7 @@ const mock: Window['mock'] = {
   created: [],
   activated: [],
   threads: [],
+  written: null,
   show: (threads) => {
     mock.threads = threads
     mock.connection?.showComments(threads)
@@ -46,16 +48,21 @@ mock.connection = await mountKit(frame, {
     name: 'Sample.docx',
     bytes,
     version: '1',
-    ...(role === 'viewer' || role === 'commenter' ? { readOnly: true, comments: { me: `mock-${role}`, name: role, canComment: role === 'commenter', othersReadOnly: false } } : {}),
   },
   theme,
   locale: 'en-US',
   shortcuts: [],
-  ui: { hide: role === 'host-panel' ? ['panel:comments'] : [], modes: { allowed: ['classic'], default: 'classic' } },
+  ui: { hide: [], modes: { allowed: ['classic'], default: 'classic' } },
   handlers: {
     read: () => ({ bytes: bytes.slice(0), version: '1', size: bytes.byteLength }),
     stamp: () => ({ version: '1' }),
-    write: () => ({ path: 'Sample.docx', version: '2' }),
+    write: ({ bytes: written }) => {
+      const view = new Uint8Array(written)
+      let text = ''
+      for (let at = 0; at < view.length; at += 0x8000) text += String.fromCharCode(...view.subarray(at, at + 0x8000))
+      mock.written = btoa(text)
+      return { path: 'Sample.docx', version: '2' }
+    },
     changed: () => {},
     replicaRead: () => replica,
     replicaWrite: ({ snapshot, blobs, fileStamp }) => {
@@ -64,7 +71,6 @@ mock.connection = await mountKit(frame, {
     services: {
       'comment.create': ({ anchor, text }) => {
         mock.created.push({ anchor, ...(text ? { text } : {}) })
-        if (role === 'host-panel' && mock.created.length === 1) throw new KitRpcError(-32000, 'Cancelled', { reason: 'cancelled' })
         const id = `t${mock.created.length}`
         mock.show([...mock.threads, { id, anchor, resolved: false, count: 1 }])
         return { thread: id }

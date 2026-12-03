@@ -18,13 +18,14 @@ const alone = window.setTimeout(() => {
 // The upstream editor's translations of its English labels and command titles.
 const PHRASES = import.meta.glob('./i18n/upstream/*.tsv', { query: '?raw', import: 'default' })
 
-// `comment-anchors` (Kit UI protocol section 7k): with a host that keeps comment threads, the kit
-// anchors them (`CommentMarks.tsx`). `exports`: the formats the editor frame's Export… dialog offers
-// (KitCommon CM-F4), `file.export` answering each as base64 under `data`.
+// Comments are the document's threads only (D2): the kit does not hand them to a host to keep
+// (no `comment-anchors`); the comments panel reads and writes them on every host alike. `exports`:
+// the formats the editor frame's Export… dialog offers (KitCommon CM-F4), `file.export` answering
+// each as base64 under `data`.
 void connectHost({
   id: manifest.id,
   version: manifest.version,
-  capabilities: ['ai', 'replica', 'presence', 'history-authors', 'comment-anchors'],
+  capabilities: ['ai', 'replica', 'presence', 'history-authors'],
   brand: manifest.ui.brand,
   display: manifest.ui.display,
   exports: manifest.exports,

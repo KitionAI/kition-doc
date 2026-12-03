@@ -605,7 +605,7 @@ features:
     priority: P1
     status: has
     paths: [bindings/headless/src/lib.rs, bindings/headless/tests/identity.rs, kit.json]
-    cases: [doc.platform.document-identity/no-replica, doc.file.docx/doc-id]
+    cases: [doc.platform.document-identity/docx-doc-id, doc.file.docx/doc-id]
     since: "2026-11-20"
   - id: doc.agent.guard
     title: "An agent's write rests on what it observed: stable tool ids, call context, premises per call"
@@ -984,20 +984,19 @@ features:
     title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]
     priority: P0
-    status: partial
-    paths: [crates/kdm/kdm-model/src/comments.rs, crates/formats/docx/src/write/mod.rs, bindings/wasm/tests/file_formats.rs]
-    gap: The editor still hands new comments to a host that announces it keeps threads (comment-anchors, web/src/hostAnchors.ts, App.tsx); removing that path changes the browser test web/tests/host-comments.mjs, which waits for the owner.
-    cases: [doc.comments.host/word-export]
+    status: has
+    paths: [crates/kdm/kdm-model/src/comments.rs, crates/formats/docx/src/write/mod.rs, bindings/wasm/tests/file_formats.rs, web/src/main.tsx, web/src/DocFrame.tsx, web/src/CommentMarks.tsx, web/tests/host-comments.mjs]
+    cases: [doc.comments.host/word-export, doc.comments.host/editor-on-anchor-host]
     since: "2026-12-03"
   - id: doc.review.host-comments
-    title: "Comments a host keeps: select a passage, comment, and the thread's marker follows the text"
+    title: "A comment thread's anchor follows its text: select a passage, comment, and the thread's marker follows the words through edits and page breaks"
     dimension: [function, collab]
     priority: P1
     status: partial
     commands: [comment.anchor, comment.locate]
-    paths: [crates/engine/engine/src/cmd/anchors.rs, web/src/hostAnchors.ts, web/src/CommentMarks.tsx, web/src/App.tsx, web/src/main.tsx, web/tests/host-comments.mjs]
-    target: "Kit UI protocol 2.6 section 7k (comment-anchors, comment.create, comments/show, comments/locate, comments/activated)"
-    gap: Proven against a mocked host in the editor and by engine tests; not yet run against Kition One's own host.
+    paths: [crates/engine/engine/src/cmd/anchors.rs, web/src/hostAnchors.ts, web/src/CommentMarks.tsx, web/src/App.tsx]
+    target: "KitCommon CM-C3, CM-C8 (the threads are the document's own, D2; the kit does not list comment-anchors)"
+    gap: The engine tests follow anchors through edits; no case shows a marker following its text in the editor.
     cases: [doc.review.host-comments/anchors-through-edits]
     since: "2026-11-17"
   - id: doc.review.track-changes

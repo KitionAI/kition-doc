@@ -3,13 +3,9 @@ import type { RasterRect } from '@kition/sdk/editor'
 
 /**
  * Comment anchors on the pages (KitCommon CM-C3, CM-C8): the selection as an anchor (the engine's
- * `comment.anchor`), where each anchor is now (`comment.locate`: through edits and pagination), and
- * the marks drawn there (`CommentMarks.tsx`). With a host that keeps threads itself (Kit UI
- * protocol section 7k, `comment-anchors`) the editor frame sends a new thread to the host
- * (`comment.create` with the selection's anchor) instead of writing a Word comment, and the kit
- * marks the host's threads too, answers `comments/locate`, and a press on a marker sends
- * `comments/activated`. The file's own Word comments stay the document's: listed in the comments
- * panel, marked, replied to and resolved.
+ * `comment.anchor`, the comments panel's new thread), where each thread's anchor is now
+ * (`comment.locate`: through edits and pagination), and the marks drawn there (`CommentMarks.tsx`).
+ * The threads are the document's own (D2).
  */
 
 /** `comment.anchor`: the selection as an anchor, and where it starts in this view. */
@@ -71,11 +67,6 @@ export function anchorOf(answer: unknown, label?: string): KitCommentAnchor | nu
   return anchor
 }
 
-/** Where `comment.anchor` says the selection starts, or null. */
-export function selectionLine(answer: unknown): PlacedLine | null {
-  return isRecord(answer) ? placedLine(answer.at) : null
-}
-
 /** `comment.locate`'s answer for `count` anchors, one well-formed entry each (not found when malformed). */
 export function locatedList(answer: unknown, count: number): LocatedAnchor[] {
   const list = Array.isArray(answer) ? answer : []
@@ -110,9 +101,4 @@ export function hostMarks(threads: ReadonlyArray<Pick<KitShownThread, 'id' | 're
     marks.push({ id: thread.id, count: thread.count, active: thread.id === active, rects, line: { x: page.x0 + line.x, y: page.y0 + line.y, height: line.height }, right: page.x1 })
   })
   return marks
-}
-
-/** Whether each anchor is found now, for `comments/locate`. */
-export function foundList(located: readonly LocatedAnchor[]): boolean[] {
-  return located.map((place) => place.found)
 }

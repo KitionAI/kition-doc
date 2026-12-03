@@ -1,14 +1,13 @@
-// Comment threads a host keeps (Kit UI protocol section 7k): the anchor the kit sends with
-// `comment.create`, the marks it draws for `comments/show`, and its `comments/locate` answer.
+// Comment anchors (the document's threads, D2): the anchor of a new thread on the selection, where
+// each thread's anchor is now, and the marks drawn there.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { anchorOf, foundList, hostMarks, locatedList, selectionLine } from './hostAnchors.ts'
+import { anchorOf, hostMarks, locatedList } from './hostAnchors.ts'
 
 const answer = { ids: ['p1', 'p2'], field: 'text', range: { start: 4, end: 12 }, quote: 'one.\nBeta', page: '2', at: { page: 1, x: 72, y: 90, height: 14 } }
 
 test('the selection becomes the protocol anchor, without the view’s own place', () => {
   assert.deepEqual(anchorOf(answer, 'Page 2'), { ids: ['p1', 'p2'], field: 'text', range: { start: 4, end: 12 }, quote: 'one.\nBeta', page: '2', label: 'Page 2' })
-  assert.deepEqual(selectionLine(answer), { page: 1, x: 72, y: 90, height: 14 })
   assert.equal(anchorOf(null), null, 'a caret is no anchor')
   assert.equal(anchorOf({ ids: [] }), null)
   assert.deepEqual(anchorOf({ ids: ['p1'], range: { start: 5, end: 2 }, quote: '' }), { ids: ['p1'] }, 'a backwards range and an empty quote are left out')
@@ -20,8 +19,7 @@ test('located anchors are read defensively, one per anchor asked', () => {
   const located = locatedList([{ found: true, exact: false, text: 'quoted', page: 2, at: { page: 1, x: 1, y: 2, height: 3 }, rects: [{ page: 1, x: 1, y: 2, width: 3, height: 4 }, { page: -1 }] }, { found: false }, 'junk'], 4)
   assert.equal(located.length, 4)
   assert.deepEqual(located[0], { found: true, exact: false, text: 'quoted', page: 2, at: { page: 1, x: 1, y: 2, height: 3 }, rects: [{ page: 1, x: 1, y: 2, width: 3, height: 4 }] })
-  assert.deepEqual(foundList(located), [true, false, false, false])
-  assert.deepEqual(foundList(locatedList(null, 2)), [false, false], 'no document yet: nothing found')
+  assert.deepEqual(locatedList(null, 2).map((place) => place.found), [false, false], 'no document yet: nothing found')
 })
 
 test('open threads found in the document are marked on their page; resolved and lost ones are not', () => {
