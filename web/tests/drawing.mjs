@@ -14,6 +14,8 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await (which === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+// The editor's autosave off: this test saves with the Save button, which shows only while unsaved.
+await page.addInitScript(() => window.localStorage.setItem('kit.doc.autosave', 'off'))
 const kit = page.frameLocator('#kit')
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))

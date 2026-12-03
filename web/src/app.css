@@ -279,20 +279,10 @@
   box-shadow: var(--kit-shadow-card);
 }
 
-/* The Font and Font Size boxes: Tessera's ComboInput, and the face that draws the font. */
+/* The Font and Font Size boxes: Tessera's ComboInput (the face that draws the font is in the tooltip). */
 .doc-combo {
   display: inline-flex;
   align-items: center;
-}
-
-.doc-font-shown {
-  max-width: 64px;
-  margin-left: 4px;
-  overflow: hidden;
-  color: var(--kit-text-muted);
-  font-size: var(--kui-font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* A row of the lists: the name, and on the right what draws it (a font) or its points (a Chinese size). */

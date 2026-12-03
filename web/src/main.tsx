@@ -5,7 +5,7 @@ import './app.css'
 import { App } from './App'
 import { CATALOGS } from './strings'
 import manifest from '../../kit.json'
-import './commandIcons'
+import { registerFileMenuIcons } from './commandIcons'
 
 const root = createRoot(document.getElementById('root')!)
 
@@ -32,6 +32,7 @@ void connectHost({
 }).then(async (host) => {
   window.clearTimeout(alone)
   const phrase = await loadPhrases(PHRASES, host.init.locale)
+  registerFileMenuIcons(phrase)
   // No StrictMode: its doubled effects would open the document twice, in two engine workers.
   root.render(<App host={host} phrase={phrase} />)
 })

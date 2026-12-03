@@ -1,10 +1,12 @@
 /**
  * Tessera icons for the Doc engine's commands that kit-editor's rules cannot read (they draw
  * the neutral command mark otherwise): its own vocabulary, by command id. Registered once, when the
- * editor loads (`main.tsx`); ribbons and menus built from engine commands draw them.
+ * editor loads (`main.tsx`); ribbons and menus built from engine commands draw them. The File
+ * menu's Options submenu is keyed by its menu path, which holds its label in the person's language
+ * (`registerFileMenuIcons`, once the phrases are loaded).
  */
-import { registerCommandIcons } from '@kition/sdk/editor'
-import { ALargeSmallIcon, ArrowLeftRightIcon, BookmarkIcon, CaseLowerIcon, CaseUpperIcon, ContactIcon, EraserIcon, EyeOffIcon, GaugeIcon, HighlighterIcon, LibraryIcon, LinkIcon, ListChecksIcon, MailIcon, MoveIcon, PackageIcon, PuzzleIcon, QuoteIcon, RepeatIcon, RotateCwIcon, StampIcon, StarIcon, StrikethroughIcon, TerminalIcon, TypeIcon, UnderlineIcon, WandSparklesIcon } from '@kition/tessera/icons/react'
+import { registerCommandIcons, type Phrases } from '@kition/sdk/editor'
+import { LayoutTemplateIcon, SettingsIcon, ALargeSmallIcon, ArrowLeftRightIcon, BookmarkIcon, CaseLowerIcon, CaseUpperIcon, ContactIcon, EraserIcon, EyeOffIcon, GaugeIcon, HighlighterIcon, LibraryIcon, LinkIcon, ListChecksIcon, MailIcon, MoveIcon, PackageIcon, PuzzleIcon, QuoteIcon, RepeatIcon, RotateCwIcon, StampIcon, StarIcon, StrikethroughIcon, TerminalIcon, TypeIcon, UnderlineIcon, WandSparklesIcon } from '@kition/tessera/icons/react'
 
 registerCommandIcons({
   "arrange.position": MoveIcon,
@@ -13,6 +15,7 @@ registerCommandIcons({
   "crossReference.insert": LinkIcon,
   "dropCap.set": ALargeSmallIcon,
   "edit.repeat": RepeatIcon,
+  "file.saveTemplate": LayoutTemplateIcon,
   "format.allCaps": CaseUpperIcon,
   "format.doubleStrikethrough": StrikethroughIcon,
   "format.doubleUnderline": UnderlineIcon,
@@ -38,3 +41,8 @@ registerCommandIcons({
   "theme.effects": WandSparklesIcon,
   "theme.setDefault": StarIcon,
 })
+
+/** The File menu's Options submenu (`File/<Options>`, its label phrased as the menu shows it). */
+export function registerFileMenuIcons(phrase: Phrases) {
+  registerCommandIcons({ [`File/${phrase('Options')}`]: SettingsIcon })
+}

@@ -28,6 +28,9 @@ export async function makeDocument(name, build) {
   return bytes
 }
 
+/** The page's switch that turns the editor's autosave off (kit-editor's `autosaveSwitch('kit.doc')`), read as it loads. */
+export const AUTOSAVE_OFF = () => window.localStorage.setItem('kit.doc.autosave', 'off')
+
 /**
  * Records the caret the editor draws over the pages on the canvas surface, frame by frame (a frame
  * starts where the rendered pages are copied in): a vertical stroke of one segment, in the
@@ -115,14 +118,19 @@ const CARET_INIT = () => {
   })
 }
 
-/** Opens dev.html (the sample document) in `which` browser at `width` × `height`; in the kit's display mode (Classic) unless `query` says otherwise. */
-export async function open({ which = process.argv[2] ?? 'chromium', query = 'locale=en-US', width = 1600, height = 1000, mac = false, init = null } = {}) {
+/**
+ * Opens dev.html (the sample document) in `which` browser at `width` × `height`; in the kit's display
+ * mode (Classic) unless `query` says otherwise. The editor's autosave is off unless `autosave`: the
+ * tests read and click the unsaved state (the Save button, Cmd+S's save).
+ */
+export async function open({ which = process.argv[2] ?? 'chromium', query = 'locale=en-US', width = 1600, height = 1000, mac = false, init = null, autosave = false } = {}) {
   const server = await createServer({ root: new URL('../..', import.meta.url).pathname, configFile: new URL('../../vite.config.ts', import.meta.url).pathname, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
   await server.listen()
   const browser = await (which === 'webkit' ? webkit : chromium).launch()
   const context = await browser.newContext({ viewport: { width, height } })
   if (which === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await context.addInitScript(CARET_INIT)
+  if (!autosave) await context.addInitScript(AUTOSAVE_OFF)
   // A test's own records of the editor's frame (`init`), before any of its scripts run.
   if (init) await context.addInitScript(init)
   // A Mac's keyboard on any machine (`mac`): the editor and its frame read the platform.

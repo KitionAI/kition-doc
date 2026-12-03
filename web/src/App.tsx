@@ -90,13 +90,19 @@ const HIDDEN_FROM_RIBBON = ['theme.list', 'research.open']
  */
 const OVERLAY_STYLE = { anchor: { shape: 'circle', ringWidth: 1.5 } } as const
 
+/** The command palette's key in this kit (Cmd+Shift+P is Font Size's). */
+const PALETTE_KEY = 'Cmd+Alt+Shift+P'
+
 const TABS = ['home', 'insert', 'draw', 'design', 'layout', 'references', 'mailings', 'review', 'view'] as const
 const TAB_MENUS: Record<string, string> = { home: 'Home', insert: 'Insert', draw: 'Draw', design: 'Design', layout: 'Layout', references: 'References', mailings: 'Mailings', review: 'Review', view: 'View' }
 
 /**
  * The File menu's own rows (KitCommon CM-S1, its fourth group): the engine's File commands that are
  * neither the host's (New, Open, Save, Save As, Close) nor shared (Export…, Print…, Properties…,
- * New from Template…, which `fileTab` places), by their submenu: Info, Options, Save as Template.
+ * New from Template…, which `fileTab` places), by their submenu: Options, Save as Template.
+ * The engine's Info commands have no rows: the file's facts are in Properties…, protecting it is
+ * Review › Restrict Editing and its versions are the host's Version History; the commands stay for
+ * agents and the command palette.
  */
 const SHARED_FILE_ROWS = ['file.newFromTemplate', 'file.import', 'file.place', 'file.saveCopy', 'file.export', 'file.print', 'file.properties']
 function ownFileRows(commands: readonly { id: string; title: string; menu?: string[] | null }[], phrase: Phrases): FileMenuRow[] {
@@ -104,7 +110,7 @@ function ownFileRows(commands: readonly { id: string; title: string; menu?: stri
   const submenus = new Map<string, FileMenuRow[]>()
   for (const command of commands) {
     const menu = command.menu ?? []
-    if (menu[0] !== 'File' || HOST_FILE_COMMANDS.includes(command.id) || SHARED_FILE_ROWS.includes(command.id)) continue
+    if (menu[0] !== 'File' || menu[1] === 'Info' || HOST_FILE_COMMANDS.includes(command.id) || SHARED_FILE_ROWS.includes(command.id)) continue
     const row = { label: phrase(command.title), command: command.id }
     const under = menu[1] && menu[1] !== 'Save As' ? menu[1] : null
     if (!under) {
@@ -644,13 +650,14 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     view: <ViewTab zoom={zoomActions} />,
   }
   // The File menu first (KitCommon CM-S1): New from Template…, Export…, Print… where the host
-  // prints, the kit's own rows (Info, Options, Save as Template), Properties….
+  // prints, the kit's own rows (Options, Save as Template), Properties….
   const fileRows = useMemo(() => ownFileRows(editor.commands, phrase), [editor.commands, phrase])
+  const fileMenuTab = fileTab(editor, { own: fileRows })
+  // The command palette: Font Size holds the shared Cmd+Shift+P, so the palette has a key of this
+  // kit's (PALETTE_KEY), in the list of shortcuts too.
   const palette = useRef<{ show: () => void } | null>(null)
-  const fileMenuTab = fileTab(editor, {
-    own: fileRows,
-    before: [{ label: t('commandPalette'), onSelect: () => palette.current?.show(), testId: 'doc-open-palette' }],
-  })
+  const frameKeys = useMemo(() => [{ key: PALETTE_KEY, run: () => palette.current?.show() }], [])
+  const shortcutRows = useMemo(() => [{ group: t('paletteGroup'), label: t('commandPalette'), keys: [PALETTE_KEY] }], [t])
   const tabs: FrameTab[] = [
     fileMenuTab,
     ...TABS.map((id) => ({ id, label: phrase(TAB_MENUS[id]), view: id === 'review' || id === 'view', ribbon: ribbons[id] })),
@@ -789,6 +796,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         keyboardHome={textInput}
         hiddenCommands={hiddenShortcut}
         ownKeys={manifest.ui.keys as KitOwnKey[]}
+        frameKeys={frameKeys}
+        shortcuts={shortcutRows}
+        autosave
         saveCopy={{ extension: 'docx' }}
         exportOptions={exportOptions}
         commentOptions={commentOptions}

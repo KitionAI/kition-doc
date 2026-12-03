@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useKitEditor, useReadOnly } from '@kition/sdk/editor'
 import { ComboInput, type ComboInputOption } from '@kition/tessera/ui'
 import type { FontEntry, FormatState } from './doc'
@@ -13,9 +12,10 @@ const ARROW = 16
 /**
  * Home › Font › Font: a box that takes a typed name, Enter applying it, and a list of the
  * document's fonts, the common Chinese fonts (宋体, 黑体, 楷体, 仿宋, 微软雅黑, 等线, 新宋体), the common Western
- * ones and the families the engine has faces for (`font.list`, shared by all the font pickers). On Chinese text the box shows the East Asian font. A font with no face of its name says
- * beside it which family draws it here (the box and each row of the list): nothing pretends a face
- * is there. A choice is one `format.fontName` (a Chinese font sets the Chinese text's font too);
+ * ones and the families the engine has faces for (`font.list`, shared by all the font pickers). On Chinese text the box shows the East Asian font. The box shows the
+ * document's font name alone; a font with no face of its name says which family draws it here in
+ * the box's tooltip (and `data-font-shown`), and beside each row of the list: nothing pretends a
+ * face is there. A choice is one `format.fontName` (a Chinese font sets the Chinese text's font too);
  * the keyboard goes back to the text. Tessera's `ComboInput` with `keepFocus`: the arrow and the
  * list leave the caret in the document; with `listKeys`, Down, Up, PageDown and PageUp pressed in
  * the text move through the open list and Enter applies the row moved to, while letters still type
@@ -24,13 +24,10 @@ const ARROW = 16
 export function FontBox({ format, testId = 'doc-font', width = 104 }: { format: FormatState; testId?: string; width?: number }) {
   const { run, enabled, phrase: p, t } = useKitEditor()
   const readOnly = useReadOnly()
-  // Something is typed in the box: the face note beside it waits until it is applied or dropped.
-  const [typing, setTyping] = useState(false)
   const { fonts, load } = useFontList()
   const disabled = readOnly || !enabled('format.fontName')
   const current = (format.eastAsian ? format.fontEa : format.font) ?? ''
   const apply = (name: string) => {
-    setTyping(false)
     const clean = name.trim()
     if (!clean) return
     void run('format.fontName', { name: clean }).finally(() => focusText())
@@ -57,6 +54,10 @@ export function FontBox({ format, testId = 'doc-font', width = 104 }: { format: 
   return (
     <span
       className="doc-combo"
+      // The face that draws the font here, when it is not the font's own: in the tooltip, not beside the name.
+      title={format.fontShown ? t('fontShownWith', { name: format.fontShown }) : undefined}
+      data-font-shown={format.fontShown || undefined}
+      data-testid={`${testId}-box`}
       // The document's fonts change with it: load the current list as it opens (the arrow, or Down/Up in the box).
       onPointerDown={(event) => {
         if (event.target instanceof Element && event.target.closest('.kui-combo-input-arrow')) load()
@@ -64,8 +65,6 @@ export function FontBox({ format, testId = 'doc-font', width = 104 }: { format: 
       onKeyDown={(event) => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') load()
       }}
-      onInput={() => setTyping(true)}
-      onBlur={() => setTyping(false)}
     >
       <ComboInput
         value={current}
@@ -80,17 +79,9 @@ export function FontBox({ format, testId = 'doc-font', width = 104 }: { format: 
         disabled={disabled}
         className="doc-font-combo"
         onCommit={apply}
-        onDone={() => {
-          setTyping(false)
-          focusText()
-        }}
+        onDone={() => focusText()}
         testId={testId}
       />
-      {format.fontShown && !typing ? (
-        <span className="doc-font-shown" title={t('fontShownAs', { name: format.fontShown })} data-testid={`${testId}-shown`}>
-          {t('fontShownShort', { name: format.fontShown })}
-        </span>
-      ) : null}
     </span>
   )
 }

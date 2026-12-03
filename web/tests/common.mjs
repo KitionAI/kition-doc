@@ -39,7 +39,10 @@ try {
     const bytes = new Uint8Array(file.bytes)
     return !previous.includes(name) && name.endsWith('.docx') && bytes[0] === 0x50 && bytes[1] === 0x4b
   }), previousFiles)
-  await kit.getByTestId('doc-open-palette').click()
+  // The command palette: Font Size holds the shared Cmd+Shift+P, so this kit's key opens it (the
+  // File menu has no row for it).
+  await kit.getByTestId('kit-text-sink').focus()
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+P')
   await kit.getByTestId('doc-palette-field').waitFor({ state: 'visible' })
   await kit.getByTestId('doc-palette-field').press('Escape')
   await kit.getByTestId('kit-text-sink').focus()
