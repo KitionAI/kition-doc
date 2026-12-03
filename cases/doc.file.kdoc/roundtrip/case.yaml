@@ -1,0 +1,26 @@
+format: 1
+id: doc.file.kdoc/roundtrip
+feature: doc.file.kdoc
+intent: >-
+  A new document typed, given a picture and a comment by a person, saved as .kdoc, holds
+  mimetype, meta.json (format kition.doc, kit kit.doc, the docId) and content.json, the picture
+  only as a kition-asset: reference and no picture bytes anywhere; opened again it is the same
+  document (docId, object ids), with its text, its comment by the same person, and its picture once
+  the bytes are handed over from the host; an edit keeps the objects it did not touch.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/file_formats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: file_formats
+      filter: a_kdoc_round_trips_with_ids_comment_authors_and_picture_references
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-03"

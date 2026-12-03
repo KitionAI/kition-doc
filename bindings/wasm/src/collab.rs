@@ -386,11 +386,18 @@ impl DocDocument {
 }
 
 /// The replica a file of this kit embeds (`file.identity` and `file.fork`, Kit Process Protocol
-/// section 5.6): a `.docx` that carries a Kition document id (D5) is that document, its content
+/// section 5.6): a `.kdoc` holds it (its content); a `.docx` that carries a Kition document id (D5) is that document, its content
 /// the file's; `None` for a file that carries none (another program's, an empty one). The replica
 /// is the KDM content (`Replica::content_snapshot`).
 pub fn embedded_replica(file: &[u8]) -> Result<Option<Vec<u8>>, String> {
-    if file.is_empty() || kdm_model::docx_doc_id(file).is_none() {
+    if file.is_empty() {
+        return Ok(None);
+    }
+    // Kition Doc's own file holds the content itself.
+    if kdm_model::kdoc::is_kdoc(file) {
+        return kdm_model::kdoc::read(file).map(|read| Some(read.content)).map_err(engine_error);
+    }
+    if kdm_model::docx_doc_id(file).is_none() {
         return Ok(None);
     }
     let document = kdm_model::decode("document.docx", file).map_err(engine_error)?;
@@ -401,6 +408,9 @@ pub fn embedded_replica(file: &[u8]) -> Result<Option<Vec<u8>>, String> {
 /// `file` carrying the document `snapshot` (KDM content) is instead (`file.fork`): a `.docx`'s
 /// Kition part names the snapshot's document id, every other part as it was.
 pub fn replace_replica(file: &[u8], snapshot: &[u8]) -> Result<Vec<u8>, String> {
+    if kdm_model::kdoc::is_kdoc(file) {
+        return kdm_model::kdoc::replace_replica(file, snapshot).map_err(engine_error);
+    }
     let schema = <kdm_model::DocModel as kition_kit::session::KitModel>::schema();
     let replica = kition_kit::kdm::Replica::load(schema, snapshot, kition_kit::kdm::ActorId::random()).map_err(engine_error)?;
     kdm_model::docx_with_doc_id(file, &replica.doc_id().to_string()).map_err(engine_error)

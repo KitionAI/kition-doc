@@ -38,7 +38,7 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, type AssetStore } from './assets'
-import { SCOPE_FORMATS, scopeBaseName, scopeParams } from './exportFile'
+import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
 import { agentLeaseScope, useDocLeases } from './leases'
@@ -108,6 +108,25 @@ const TAB_MENUS: Record<string, string> = { home: 'Home', insert: 'Insert', draw
  * Review › Restrict Editing and its versions are the host's Version History; the commands stay for
  * agents and the command palette.
  */
+/**
+ * The File menu's rows for the document's other format (the kit's own, not engine commands): with
+ * a `.docx` open, Save as Kition Document writes a `.kdoc` beside it; with a `.kdoc` open, Export ›
+ * Word Document writes a `.docx` (its pictures in `word/media/`, its comments as Word comments,
+ * with the document id). The document open stays as it is. Each is the extension it writes.
+ */
+const COPY_ROWS: ReadonlyMap<string, string> = new Map([
+  ['file.saveAsKdoc', 'kdoc'],
+  ['file.exportDocx', 'docx'],
+])
+
+/** The copy rows for the document at `path`: by its extension. */
+export function copyRows(path: string, t: (key: string) => string): FileMenuRow[] {
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+  if (['docx', 'docm', 'dotx', 'dotm'].includes(ext)) return [{ label: t('saveAsKdoc'), command: 'file.saveAsKdoc' }]
+  if (ext === 'kdoc') return [{ label: t('exportAs'), rows: [{ label: t('wordDocument'), command: 'file.exportDocx' }] }]
+  return []
+}
+
 const SHARED_FILE_ROWS = ['file.newFromTemplate', 'file.import', 'file.place', 'file.saveCopy', 'file.export', 'file.print', 'file.properties']
 function ownFileRows(commands: readonly { id: string; title: string; menu?: string[] | null }[], phrase: Phrases): FileMenuRow[] {
   const rows: FileMenuRow[] = []
@@ -250,7 +269,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       afterRun.current(id, answer)
       return answer
     }
-    const enabled = (id: string) => offered(id) && ownEditor.enabled(id) && !greyed.current(id)
+    const enabled = (id: string) => offered(id) && (COPY_ROWS.has(id) || ownEditor.enabled(id)) && !greyed.current(id)
     const commands = readOnly ? ownEditor.commands.filter(({ id }) => offered(id)) : ownEditor.commands
     return { ...ownEditor, commands, run, ask, enabled }
   }, [ownEditor, readOnly, commenter, commentsAvailable, threadCount])
@@ -544,6 +563,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [tab, doc, change.revision, ownEditor.query])
   greyed.current = (id) => (REVIEW_OWN.comments.includes(id) && threadCount === 0) || (REVIEW_OWN.changes.includes(id) && revisions === 0)
   special.current = (id) => {
+    const extension = COPY_ROWS.get(id)
+    if (extension) return doc ? writeCopy(extension) : Promise.resolve(null)
     // Next Footnote, and Show Notes (which only lists them to an agent), go to the next note's
     // reference; with none in the text the caret stays, and they say so.
     if (id !== 'footnote.next' && id !== 'footnote.show') return null
@@ -553,6 +574,20 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       if ((await where()) === before) toast('info', t('noNotes'))
       return answer
     })
+  }
+  /** Writes the document in `extension`'s format beside it, through the host, and says where. */
+  const writeCopy = async (extension: string): Promise<string | null> => {
+    if (!doc) return null
+    try {
+      const { path, name } = host.init.document
+      const bytes = await doc.invoke<Uint8Array>('bytesAs', `document.${extension}`)
+      const written = await host.exportFile(exportPath(path, name, extension), bytes)
+      toast('success', t('copyWritten', { name: written.slice(written.lastIndexOf('/') + 1) }))
+      return JSON.stringify({ path: written })
+    } catch (error) {
+      toast('error', t('copyFailed'), error instanceof Error ? error.message : String(error))
+      return null
+    }
   }
   afterRun.current = (id, answer) => {
     const notice = NOTICES[id]
@@ -678,7 +713,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   // The File menu first (KitCommon CM-S1): New from Template…, Export…, Print… where the host
   // prints, the kit's own rows (Options, Save as Template), Properties….
-  const fileRows = useMemo(() => ownFileRows(editor.commands, phrase), [editor.commands, phrase])
+  const documentPath = host.init.document.path
+  const fileRows = useMemo(() => [...copyRows(documentPath, t), ...ownFileRows(editor.commands, phrase)], [documentPath, editor.commands, phrase, t])
   const fileMenuTab = fileTab(editor, { own: fileRows })
   // The command palette: Font Size holds the shared Cmd+Shift+P, so the palette has a key of this
   // kit's (PALETTE_KEY), in the list of shortcuts too.

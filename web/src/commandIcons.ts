@@ -6,7 +6,7 @@
  * (`registerFileMenuIcons`, once the phrases are loaded).
  */
 import { registerCommandIcons, type Phrases } from '@kition/sdk/editor'
-import { LayoutTemplateIcon, SettingsIcon, ALargeSmallIcon, ArrowLeftRightIcon, BookmarkIcon, CaseLowerIcon, CaseUpperIcon, ContactIcon, EraserIcon, EyeOffIcon, GaugeIcon, HighlighterIcon, LibraryIcon, LinkIcon, ListChecksIcon, MailIcon, MoveIcon, PackageIcon, PuzzleIcon, QuoteIcon, RepeatIcon, RotateCwIcon, StampIcon, StarIcon, StrikethroughIcon, TerminalIcon, TypeIcon, UnderlineIcon, WandSparklesIcon } from '@kition/tessera/icons/react'
+import { FileOutputIcon, FileTextIcon, LayoutTemplateIcon, SettingsIcon, ALargeSmallIcon, ArrowLeftRightIcon, BookmarkIcon, CaseLowerIcon, CaseUpperIcon, ContactIcon, EraserIcon, EyeOffIcon, GaugeIcon, HighlighterIcon, LibraryIcon, LinkIcon, ListChecksIcon, MailIcon, MoveIcon, PackageIcon, PuzzleIcon, QuoteIcon, RepeatIcon, RotateCwIcon, StampIcon, StarIcon, StrikethroughIcon, TerminalIcon, TypeIcon, UnderlineIcon, WandSparklesIcon } from '@kition/tessera/icons/react'
 
 registerCommandIcons({
   "arrange.position": MoveIcon,
@@ -16,6 +16,9 @@ registerCommandIcons({
   "dropCap.set": ALargeSmallIcon,
   "edit.repeat": RepeatIcon,
   "file.saveTemplate": LayoutTemplateIcon,
+  // The File menu's rows for the document's other format (App.tsx `COPY_ROWS`).
+  "file.saveAsKdoc": FileTextIcon,
+  "file.exportDocx": FileOutputIcon,
   "format.allCaps": CaseUpperIcon,
   "format.doubleStrikethrough": StrikethroughIcon,
   "format.doubleUnderline": UnderlineIcon,

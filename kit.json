@@ -18,6 +18,14 @@
   },
   "formats": [
     {
+      "id": "kdoc",
+      "extensions": [
+        "kdoc"
+      ],
+      "mime": "application/vnd.kition.doc+zip",
+      "role": "edit"
+    },
+    {
       "id": "docx",
       "extensions": [
         "docx"
@@ -35,7 +43,7 @@
   "creates": [
     {
       "id": "doc",
-      "extension": "docx",
+      "extension": "kdoc",
       "baseName": "Untitled doc",
       "size": {
         "width": 612,

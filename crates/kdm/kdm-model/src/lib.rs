@@ -63,6 +63,7 @@ mod comments;
 mod compare;
 mod frames;
 mod ids;
+pub mod kdoc;
 mod list;
 mod pieces;
 mod read;
@@ -156,6 +157,12 @@ fn ext_of(name: &str) -> String {
 /// LaTeX), by `name`'s extension. List ids are made unique (a replica names each list once).
 pub fn decode(name: &str, bytes: &[u8]) -> Result<Document> {
     let ext = ext_of(name);
+    // Kition Doc's own file: the document its content holds (pictures read as empty until the
+    // editor hands their bytes over).
+    if ext == "kdoc" || kdoc::is_kdoc(bytes) {
+        let replica = kdoc::open(bytes, ActorId::random())?;
+        return read_document(&replica, &kition_kit::session::MemoryBlobs::default()).map(|(doc, _)| doc).map_err(kit_err);
+    }
     let package = matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm") || (bytes.starts_with(b"PK\x03\x04") && ext != "odt");
     let mut doc = if package || kition_doc_docx::is_encrypted(bytes) {
         kition_doc_docx::read_with_password(bytes, None).map_err(kit_err)?
@@ -193,6 +200,9 @@ fn dedupe_nums(doc: &mut Document) {
 /// and `.dotm` (and any name the engine has no other format for), else the engine's other formats.
 pub fn encode(name: &str, doc: &Document) -> Result<Vec<u8>> {
     let ext = ext_of(name);
+    if ext == "kdoc" {
+        return Err(kit_err(format!("{name}: a .kdoc file is written from the document's replica (kdoc::write)")));
+    }
     if let Some(flavor) = kition_doc_docx::Flavor::from_ext(&ext) {
         return kition_doc_docx::write_as(doc, flavor).map_err(kit_err);
     }
@@ -304,6 +314,10 @@ impl KitModel for DocModel {
     }
 
     fn import(name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica> {
+        // A `.kdoc` is the document's content: the same document, same ids.
+        if ext_of(name) == "kdoc" || kdoc::is_kdoc(bytes) {
+            return kdoc::open(bytes, actor);
+        }
         let document = decode(name, bytes)?;
         let mut ids = Ids::default();
         let (replica, ()) = Replica::create_with(Self::schema(), doc_id_of(&document), actor, &Origin::system("import"), |tx| {
@@ -316,6 +330,9 @@ impl KitModel for DocModel {
 
     /// The file in `name`'s format; a Word package carries the replica's document id (D5).
     fn export(&self, replica: &Replica, name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
+        if ext_of(name) == "kdoc" {
+            return kdoc::write(replica, &[]);
+        }
         let mut document = self.document.clone();
         document.passthrough.insert(kition_doc_docx::DOC_ID_KEY.into(), Arc::new(replica.doc_id().to_string().into_bytes()));
         encode(name, &document)

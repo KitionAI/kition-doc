@@ -97,3 +97,28 @@ async fn a_docx_file_carries_its_document_id_and_forks_under_a_new_one() {
     kit.shutdown(Duration::from_secs(5)).await;
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A `.kdoc` holds its document's content: it, and a byte copy, are that document; a fork is a
+/// copy under a new id.
+#[tokio::test]
+async fn a_kdoc_file_is_its_document_and_forks_under_a_new_id() {
+    let dir = workspace("kdoc");
+    let mut doc = DocDocument::create("Notes.kdoc", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "Kition document" })).unwrap();
+    let id = doc.doc_id().unwrap();
+    let bytes = doc.save(Some("Notes.kdoc")).unwrap();
+    std::fs::write(dir.join("Notes.kdoc"), &bytes).unwrap();
+    std::fs::copy(dir.join("Notes.kdoc"), dir.join("Copy.kdoc")).unwrap();
+    let kit = launch(&dir).await;
+    for path in ["Notes.kdoc", "Copy.kdoc"] {
+        assert_eq!(kit.identity(path, LIMIT).await.unwrap().doc_id.map(|id| id.to_string()), Some(id.clone()), "{path}");
+    }
+    let fork = kit.fork("Notes.kdoc", "Fork.kdoc", LIMIT).await.unwrap();
+    let fork_id = fork.doc_id.map(|id| id.to_string()).expect("the fork has an id");
+    assert_ne!(fork_id, id);
+    let forked = DocDocument::open("Fork.kdoc", &std::fs::read(dir.join("Fork.kdoc")).unwrap()).unwrap();
+    assert_eq!(forked.doc_id().as_deref(), Some(fork_id.as_str()));
+    assert_eq!(std::fs::read(dir.join("Notes.kdoc")).unwrap(), bytes, "the source is unchanged");
+    kit.shutdown(Duration::from_secs(5)).await;
+    let _ = std::fs::remove_dir_all(dir);
+}

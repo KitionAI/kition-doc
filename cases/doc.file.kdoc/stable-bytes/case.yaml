@@ -1,0 +1,24 @@
+format: 1
+id: doc.file.kdoc/stable-bytes
+feature: doc.file.kdoc
+intent: A .kdoc saved twice, or opened and saved with no change, is the same bytes.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/file_formats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: file_formats
+      filter: an_unchanged_kdoc_saves_the_same_bytes
+  - cargo-test:
+      package: kition-doc-kdoc
+      filter: round_trips_every_part_with_mimetype_first_and_stored
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-03"

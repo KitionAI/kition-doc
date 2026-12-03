@@ -959,6 +959,7 @@ dependencies = [
  "kition-doc-docbin",
  "kition-doc-docx",
  "kition-doc-formats",
+ "kition-doc-kdoc",
  "kition-kit",
  "kition-office-core",
  "serde",
@@ -1102,6 +1103,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-doc-kdoc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "kition-doc-kit"
 version = "0.1.0"
 dependencies = [
@@ -1113,6 +1124,7 @@ dependencies = [
  "kition-doc-doc",
  "kition-doc-engine",
  "kition-doc-fonts",
+ "kition-doc-kdoc",
  "kition-doc-layout",
  "kition-doc-render",
  "kition-kit",

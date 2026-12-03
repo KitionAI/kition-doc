@@ -1,0 +1,25 @@
+format: 1
+id: doc.file.convert/docx-kdoc-docx
+feature: doc.file.kdoc
+intent: >-
+  A .docx with text, a picture, a comment and another program's custom XML part, saved as .kdoc
+  (no picture bytes in it) and that exported as .docx (the picture bytes from the host's store),
+  keeps its text, its picture in word/media, its comment as a Word comment, the custom XML part
+  byte for byte, and carries the document id.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/file_formats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: file_formats
+      filter: a_docx_saved_as_kdoc_and_exported_again_keeps_everything
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-03"

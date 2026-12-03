@@ -96,3 +96,177 @@ fn a_picture_is_a_reference_and_changes_carry_no_bytes() {
     zip.by_name(&media[0]).unwrap().read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, picture);
 }
+
+/// The `Block` object ids of a `.kdoc` file's body, and its document id.
+fn kdoc_ids(file: &[u8]) -> (String, Vec<String>) {
+    let content = kition_doc_kit::kdm_model::kdoc::read(file).unwrap().content;
+    let schema = <kition_doc_kit::kdm_model::DocModel as kition_kit::session::KitModel>::schema();
+    let replica = kition_kit::kdm::Replica::load(schema, &content, kition_kit::kdm::ActorId::random()).unwrap();
+    let body = replica.list(&kition_kit::kdm::ObjectId::from_string("document"), "body").unwrap();
+    (replica.doc_id().to_string(), body.iter().map(|o| o.as_str().to_owned()).collect())
+}
+
+fn entries(file: &[u8]) -> Vec<String> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().to_owned()).collect()
+}
+
+fn entry(file: &[u8], name: &str) -> Vec<u8> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    let mut out = Vec::new();
+    zip.by_name(name).unwrap().read_to_end(&mut out).unwrap();
+    out
+}
+
+/// A document typed, given a picture and a comment by a person.
+fn kdoc_document() -> (DocDocument, Vec<u8>) {
+    let picture = png();
+    let mut doc = DocDocument::create("Notes.kdoc", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "Kition document" })).unwrap();
+    doc.execute("text.newParagraph", json!({})).unwrap();
+    doc.execute("text.insert", json!({ "text": "Second paragraph " })).unwrap();
+    doc.execute("image.insert", json!({ "data": base64(&picture) })).unwrap();
+    doc.execute("select.range", json!({ "anchor": { "story": "body", "path": [0], "off": 0 }, "focus": { "story": "body", "path": [0], "off": 6 } }))
+        .unwrap();
+    doc.execute("comment.add", json!({ "body": "Check this", "author": "person:ada", "name": "Ada" })).unwrap();
+    (doc, picture)
+}
+
+/// `doc.file.kdoc/roundtrip`: a `.kdoc` holds `mimetype`, `meta.json` (with the docId) and
+/// `content.json`, the picture only as a `kition-asset:` reference and no picture bytes anywhere;
+/// opened again it is the same document (docId, object ids), with its text, its picture (once the
+/// bytes are handed over) and its comment by the same person.
+#[test]
+fn a_kdoc_round_trips_with_ids_comment_authors_and_picture_references() {
+    let (doc, picture) = kdoc_document();
+    let id = doc.doc_id().unwrap();
+    let file = doc.save(Some("Notes.kdoc")).unwrap();
+    assert_eq!(entries(&file), ["mimetype", "meta.json", "content.json"]);
+    let meta: serde_json::Value = serde_json::from_slice(&entry(&file, "meta.json")).unwrap();
+    assert_eq!(meta["format"], "kition.doc");
+    assert_eq!(meta["kit"], "kit.doc");
+    assert_eq!(meta["docId"], id.as_str());
+    let content = entry(&file, "content.json");
+    let reference = format!("kition-asset:{}", kition_kit::session::sha256_hex(&picture));
+    assert!(contains(&content, reference.as_bytes()), "the picture is a reference");
+    assert!(!contains(&file, &picture) && !contains(&content, &picture), "no picture bytes in the file");
+    assert!(!contains(&content, base64(&picture).as_bytes()));
+
+    let mut back = DocDocument::open("Notes.kdoc", &file).unwrap();
+    assert_eq!(back.doc_id().as_deref(), Some(id.as_str()));
+    assert!(!back.dirty());
+    assert_eq!(kdoc_ids(&back.save(Some("Notes.kdoc")).unwrap()), kdoc_ids(&file), "the same objects");
+    let inspect = back.execute("file.inspect", json!({})).unwrap().to_string();
+    assert!(inspect.contains("Kition document") && inspect.contains("Second paragraph"), "{inspect}");
+    let threads = back.execute("comment.list", json!({})).unwrap().to_string();
+    assert!(threads.contains("person:ada") && threads.contains("Check this") && threads.contains("Ada"), "{threads}");
+    assert_eq!(back.wanted_assets(), [reference.clone()]);
+    assert!(back.add_asset(&reference, &picture).unwrap());
+    assert_eq!(back.asset_bytes(&reference), picture);
+    // An edit keeps the objects it did not touch.
+    back.execute("caret.set", json!({ "pos": { "story": "body", "path": [1], "off": 0 } })).unwrap();
+    back.execute("text.insert", json!({ "text": "More. " })).unwrap();
+    let (_, after) = kdoc_ids(&back.save(Some("Notes.kdoc")).unwrap());
+    assert_eq!(after, kdoc_ids(&file).1);
+}
+
+/// `doc.file.kdoc/stable-bytes`: a `.kdoc` opened and saved with no change is the same bytes.
+#[test]
+fn an_unchanged_kdoc_saves_the_same_bytes() {
+    let (doc, _) = kdoc_document();
+    let file = doc.save(Some("Notes.kdoc")).unwrap();
+    assert_eq!(doc.save(Some("Notes.kdoc")).unwrap(), file, "saved twice");
+    let back = DocDocument::open("Notes.kdoc", &file).unwrap();
+    assert_eq!(back.save(Some("Notes.kdoc")).unwrap(), file, "opened and saved");
+    let again = DocDocument::open("Notes.kdoc", &back.save(Some("Notes.kdoc")).unwrap()).unwrap();
+    assert_eq!(again.save(Some("Notes.kdoc")).unwrap(), file);
+}
+
+/// `doc.file.kdoc/refuses`: bytes that are no `.kdoc`, or a damaged one, open as nothing (an
+/// error naming why), never a panic.
+#[test]
+fn a_damaged_or_foreign_kdoc_is_refused() {
+    let (doc, _) = kdoc_document();
+    let file = doc.save(Some("Notes.kdoc")).unwrap();
+    for cut in [10, 60, file.len() / 2, file.len() - 3] {
+        assert!(DocDocument::open("Notes.kdoc", &file[..cut]).is_err(), "cut at {cut}");
+    }
+    let refused = DocDocument::open("Notes.kdoc", b"plain text").err().unwrap();
+    assert!(refused.contains("not-a-doc"), "{refused}");
+    // meta.json naming another document than the content.
+    let mut container = kition_doc_kdoc::read(&file).unwrap();
+    container.meta.doc_id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".into();
+    let refused = DocDocument::open("Notes.kdoc", &kition_doc_kdoc::write(&container).unwrap()).err().unwrap();
+    assert!(refused.contains("damaged"), "{refused}");
+}
+
+/// `doc.file.kdoc/unknown-entries`: entries a newer build wrote are written back as they were.
+#[test]
+fn a_kdoc_keeps_entries_it_does_not_know() {
+    let (doc, _) = kdoc_document();
+    let mut container = kition_doc_kdoc::read(&doc.save(Some("Notes.kdoc")).unwrap()).unwrap();
+    container.extra.push(("later/notes.bin".into(), vec![9, 8, 7, 0, 255]));
+    let file = kition_doc_kdoc::write(&container).unwrap();
+    let mut back = DocDocument::open("Notes.kdoc", &file).unwrap();
+    back.execute("text.insert", json!({ "text": "x" })).unwrap();
+    let saved = back.save(Some("Notes.kdoc")).unwrap();
+    assert_eq!(entry(&saved, "later/notes.bin"), [9, 8, 7, 0, 255]);
+}
+
+/// `doc.file.convert/docx-kdoc-docx`: a `.docx` saved as a `.kdoc` and that exported as a `.docx`
+/// keeps its text, its picture, its comment and the parts kept as the file had them.
+#[test]
+fn a_docx_saved_as_kdoc_and_exported_again_keeps_everything() {
+    let picture = png();
+    let mut doc = DocDocument::create("Report.docx", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "Quarterly report " })).unwrap();
+    doc.execute("image.insert", json!({ "data": base64(&picture) })).unwrap();
+    doc.execute("select.range", json!({ "anchor": { "story": "body", "path": [0], "off": 0 }, "focus": { "story": "body", "path": [0], "off": 9 } }))
+        .unwrap();
+    doc.execute("comment.add", json!({ "body": "Numbers?", "name": "Ada" })).unwrap();
+    let docx = with_custom_xml(&doc.save(Some("Report.docx")).unwrap());
+
+    let opened = DocDocument::open("Report.docx", &docx).unwrap();
+    let kdoc = opened.save(Some("Report.kdoc")).unwrap();
+    assert!(!contains(&kdoc, &picture), "the .kdoc holds no picture bytes");
+    let mut from_kdoc = DocDocument::open("Report.kdoc", &kdoc).unwrap();
+    for reference in from_kdoc.wanted_assets() {
+        // The host's store: the bytes the .docx brought.
+        let bytes = opened.asset_bytes(&reference);
+        assert!(!bytes.is_empty(), "{reference}");
+        assert!(from_kdoc.add_asset(&reference, &bytes).unwrap());
+    }
+    let exported = from_kdoc.save(Some("Report.docx")).unwrap();
+    let back = kition_doc_kit::kdm_model::decode("Report.docx", &exported).unwrap();
+    assert!(back.plain_text(kition_doc_doc::StoryRef::Body).contains("Quarterly report"));
+    assert_eq!(back.media.values().map(|m| m.as_slice()).collect::<Vec<_>>(), [picture.as_slice()]);
+    assert_eq!(back.comments.len(), 1);
+    assert!(part(&exported, "word/comments.xml").unwrap().contains("Numbers?"));
+    assert_eq!(part(&exported, "customXml/item2.xml").as_deref(), Some(CUSTOM_ITEM), "the kept part, byte for byte");
+    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&exported), from_kdoc.doc_id(), "it carries the document id");
+}
+
+const CUSTOM_ITEM: &str = r#"<?xml version="1.0" encoding="UTF-8"?><data xmlns="urn:example:data"><value>42</value></data>"#;
+
+/// `package` with a custom XML part of another program's (`customXml/item2.xml`), related from
+/// the document.
+fn with_custom_xml(package: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut file = zip.by_index(i).unwrap();
+        let name = file.name().to_owned();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        if name == "word/_rels/document.xml.rels" {
+            let rel = r#"<Relationship Id="rIdOther" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/item2.xml"/></Relationships>"#;
+            bytes = String::from_utf8(bytes).unwrap().replace("</Relationships>", rel).into_bytes();
+        }
+        out.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.start_file("customXml/item2.xml", zip::write::SimpleFileOptions::default()).unwrap();
+    out.write_all(CUSTOM_ITEM.as_bytes()).unwrap();
+    out.finish().unwrap().into_inner()
+}

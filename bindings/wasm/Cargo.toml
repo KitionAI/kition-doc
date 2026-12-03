@@ -35,5 +35,7 @@ base64 = { workspace = true }
 # The conformance fixture writer (examples/checks.rs) takes parts out of a written package.
 zip = { workspace = true }
 image = { workspace = true }
+# The `.kdoc` container, for damaged and newer files (tests/file_formats.rs).
+kition-doc-kdoc = { workspace = true }
 # The Kition platform kit suite's performance mode (tests/perf.rs), on the same kition-sdk revision.
 kition-convergence = { workspace = true }

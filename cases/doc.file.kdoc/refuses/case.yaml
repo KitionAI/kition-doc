@@ -1,0 +1,28 @@
+format: 1
+id: doc.file.kdoc/refuses
+feature: doc.file.kdoc
+intent: >-
+  A wrong or missing mimetype first entry is not-a-doc; a missing meta.json or content.json, an
+  unsafe or repeated entry name, an encrypted entry, ZIP64, more entries or bytes than the limits,
+  a deflate bomb in meta.json, a truncated archive and a meta.json naming another document than its
+  content are damaged; a newer formatVersion is too-new: each refused with an error, never a panic.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/kdoc/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kdoc
+      filter: refuses
+  - cargo-test:
+      package: kition-doc-kit
+      test: file_formats
+      filter: a_damaged_or_foreign_kdoc_is_refused
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-03"

@@ -5,7 +5,7 @@ How Kition Doc is built. Building, testing and the repository's layout are in
 
 ## Layers
 
-Fourteen library crates, the headless kit executable (`kition-doc`) and `xtask`. Layering is enforced by `cargo xtask layers`: a crate may
+Fifteen library crates, the headless kit executable (`kition-doc`) and `xtask`. Layering is enforced by `cargo xtask layers`: a crate may
 only depend on crates in lower layers.
 
 | Layer | Crate | Job |
@@ -19,6 +19,7 @@ only depend on crates in lower layers.
 | L2 | `docx` | OOXML WordprocessingML reader and writer (Transitional and Strict namespaces, `.docx/.docm/.dotx/.dotm`), OMML, custom properties, VBA parts preserved |
 | L2 | `docbin` | Word 97-2003 `.doc` reader ([MS-DOC]: FIB, piece table, FKPs, SPRMs, stylesheet, lists, tables, notes, pictures) over a CFB container |
 | L2 | `formats` | TXT, Markdown, HTML, RTF, ODT and LaTeX import/export through a shared intermediate model |
+| L0 | `kdoc` | The `.kdoc` container (ZIP of `mimetype`, `meta.json`, `content.json`): bytes only |
 | L3 | `render` | vello_cpu rasteriser: pages and thumbnails from the display list; PNG/JPEG |
 | L3 | `pdf` | krilla PDF export: font subsets, selectable text, links, outline, tagging |
 | L3 | `kdm-model` | Kition's `kit.doc` KDM bridge (Apache-2.0): the `Document` as a replica (`model/schema.json`), a whole write, a diff write of what a command changed, the read back, and the repair after a merge |
@@ -28,8 +29,8 @@ only depend on crates in lower layers.
 
 ## Data flow
 
-1. **Open:** `engine::io` picks a reader by extension (`docx`, `docbin`, `formats`, JSON) and
-   produces a `doc::Document`.
+1. **Open:** a `.kdoc` opens as its replica (Files, below); otherwise `engine::io` picks a reader
+   by extension (`docx`, `docbin`, `formats`, JSON) and produces a `doc::Document`.
 2. **Edit:** every user-visible action is a command id run through `Session::run`. `Session::run`
    snapshots for undo (blocks are `Arc`-shared, so snapshots are cheap) and catches an escaped
    panic, restoring the document (never-crash standard).
@@ -43,9 +44,27 @@ only depend on crates in lower layers.
    high on the canvas's pixel grid until the document or the zoom changes (`bands.rs`), so a
    scroll draws only the bands it uncovers and typing only those its changed lines reach
    (`damage.rs`).
-5. **Save:** `engine::io` picks a writer by extension.
+5. **Save:** a `.kdoc` is the replica's content; otherwise `engine::io` picks a writer by extension.
 
 ## Files
+
+A document is a `.kdoc` (Kition Doc's own format; new documents are `.kdoc`) or a `.docx` (the
+exchange format, edited and saved as a `.docx`). File › Save as Kition Document writes a `.kdoc`
+beside an open `.docx`, File › Export › Word Document a `.docx` beside an open `.kdoc`
+(`web/src/App.tsx`, through the host's `exportFile`).
+
+### `.kdoc`
+
+A ZIP (`crates/formats/kdoc`, MIME `application/vnd.kition.doc+zip`): a stored `mimetype` entry
+first, then `meta.json` (`format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`) and
+`content.json`, the replica's KDM content (state only, no history; the same state is the same
+bytes). Pictures and kept package parts are `kition-asset:` references, never bytes, and comments
+are the replica's threads with their authors' identities. Entries this build does not know are
+written back as they were. The reader refuses what is no `.kdoc` (`not-a-doc`), a damaged one
+(`damaged`: missing entries, unsafe or repeated names, encryption, ZIP64, the entry and size
+limits, a `meta.json` naming another document) and a newer one (`too-new`). Opened, the document
+is its replica, with its docId and object ids (`crates/kdm/kdm-model/src/kdoc.rs`); saved, the
+replica's content is written. The headless kit answers `file.identity` and `file.fork` from it.
 
 ### `.docx`
 

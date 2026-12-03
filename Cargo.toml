@@ -25,6 +25,7 @@ kition-doc-doc = { path = "crates/engine/doc" }
 kition-doc-fonts = { path = "crates/support/fonts" }
 kition-doc-layout = { path = "crates/engine/layout" }
 kition-doc-docx = { path = "crates/formats/docx" }
+kition-doc-kdoc = { path = "crates/formats/kdoc" }
 kition-doc-docbin = { path = "crates/formats/docbin" }
 kition-doc-formats = { path = "crates/formats/formats" }
 kition-doc-render = { path = "crates/render/render" }

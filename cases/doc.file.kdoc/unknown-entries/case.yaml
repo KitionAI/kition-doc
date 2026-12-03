@@ -1,0 +1,24 @@
+format: 1
+id: doc.file.kdoc/unknown-entries
+feature: doc.file.kdoc
+intent: An entry of a .kdoc this build does not know is written back byte for byte, also after an edit.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/kdoc/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kdoc
+      filter: unknown_entries_are_written_back_byte_for_byte
+  - cargo-test:
+      package: kition-doc-kit
+      test: file_formats
+      filter: a_kdoc_keeps_entries_it_does_not_know
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-03"

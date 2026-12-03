@@ -137,6 +137,14 @@ impl Session {
         Some(self.kdm()?.doc_id().to_string())
     }
 
+    /// The document's `.kdoc` file (its replica's content, `kdm_model::kdoc::write`), with
+    /// `extra` (entries the file it was opened from had and this build does not know) written back.
+    /// Anything not written to the replica yet is written first.
+    pub fn kdoc_bytes(&mut self, extra: &[(String, Vec<u8>)]) -> Result<Vec<u8>, CmdError> {
+        let kdm = self.active_kdm()?;
+        kdm_model::kdoc::write(kdm.replica(), extra).map_err(kdm_error)
+    }
+
     /// The document id a saved file carries (D5): the replica's, the replica made now if there is
     /// none yet (under the id the opened file carried, if any). `None` when no replica can be made.
     pub fn file_doc_id(&mut self) -> Option<String> {

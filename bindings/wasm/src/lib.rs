@@ -133,6 +133,9 @@ pub struct DocDocument {
     /// The hashes of the asset bytes the document held when [`DocDocument::assets`] last looked,
     /// so unchanged pictures are not hashed again.
     asset_hashes: RefCell<Vec<(Arc<Vec<u8>>, String)>>,
+    /// The entries the `.kdoc` file the document was opened from had that this build does not
+    /// know, written back with it.
+    kdoc_extra: Vec<(String, Vec<u8>)>,
     /// What an input method composes at the caret (`composing`): session state, never the
     /// document. The pages are drawn with it typed in.
     preedit: Option<composing::Preedit>,
@@ -244,6 +247,7 @@ impl DocDocument {
             selection_active: false,
             inserted_chart: None,
             asset_hashes: RefCell::new(Vec::new()),
+            kdoc_extra: Vec::new(),
             preedit: None,
             drawn: 0,
             look: std::cell::Cell::new((false, 0)),
@@ -569,6 +573,11 @@ fn straight(pixels: &mut [u8]) {
     }
 }
 
+/// Whether `name` is a `.kdoc` file (Kition Doc's own format).
+fn is_kdoc(name: &str) -> bool {
+    std::path::Path::new(name).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("kdoc"))
+}
+
 /// `Mod+B` (Kition Doc) as `Cmd+B` (the Kition platform, where Cmd is Control off macOS). The
 /// catalogue takes one key a command: of `Mod+Y / Mod+Shift+Z` the first; the editor binds the
 /// others it needs itself (`web/src/keys.ts`), and the text tool takes every one (`KitTools::key`).
@@ -599,6 +608,14 @@ fn dialog_request(request: Value) -> Option<ToolRequest> {
 impl KitDocument for DocDocument {
     /// Opens a Word document (and the other formats Kition Doc reads).
     fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
+        // Kition Doc's own file: the document its content holds, same id, same objects.
+        if is_kdoc(name) || kdm_model::kdoc::is_kdoc(bytes) {
+            let file = kdm_model::kdoc::read(bytes).map_err(|error| error.to_string())?;
+            let mut session = files::session(kition_doc_engine::doc::Document::new());
+            session.open_snapshot(&file.content, kition_doc_engine::MemoryBlobs::default()).map_err(|error| error.to_string())?;
+            session.dirty = false;
+            return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session) });
+        }
         let doc = kition_doc_engine::io::open_bytes(name, bytes)?;
         Ok(Self::from_session(files::session(files::as_saved(name, doc))))
     }
@@ -952,6 +969,10 @@ impl KitDocument for DocDocument {
             && self.session().version().is_ok_and(|version| version == file.version)
         {
             return Ok(file.bytes.clone());
+        }
+        // Kition Doc's own file: the replica's content.
+        if is_kdoc(name) {
+            return self.session.borrow_mut().kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string());
         }
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
@@ -1372,6 +1393,14 @@ pub mod web {
         #[wasm_bindgen(js_name = blobsSince)]
         pub fn blobs_since(&mut self, since: &[u8]) -> Result<Vec<u8>, JsError> {
             self.0.blobs_since(since).map_err(error)
+        }
+
+        /// The document as a file named `name`, in that name's format (`.kdoc`, `.docx`, ...),
+        /// for a copy the editor writes beside it (File › Save as Kition Document, Export › Word
+        /// Document). The document stays as it is.
+        #[wasm_bindgen(js_name = bytesAs)]
+        pub fn bytes_as(&self, name: &str) -> Result<Vec<u8>, JsError> {
+            kition_kit::KitDocument::save(&self.0, Some(name)).map_err(error)
         }
 
         /// Every asset the document names, as JSON `[{"ref", "mime"}]`: the editor keeps each in

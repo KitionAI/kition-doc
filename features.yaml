@@ -752,6 +752,15 @@ features:
     gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands.
     cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes]
     since: "2026-11-17"
+  - id: doc.file.kdoc
+    title: "The .kdoc file, Kition Doc's own format: a ZIP of mimetype, meta.json (docId) and content.json (the KDM content), pictures as asset references; new documents are .kdoc; Save as Kition Document beside a .docx and Export › Word Document beside a .kdoc"
+    dimension: [conversion, data-safety, collab]
+    priority: P0
+    status: partial
+    paths: [crates/formats/kdoc/src/lib.rs, crates/kdm/kdm-model/src/kdoc.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, bindings/headless/src/lib.rs, kit.json, web/src/App.tsx]
+    gap: Save as Kition Document writes the .kdoc beside the .docx but the editor stays on the .docx (switching to the new file is the host's); Send a Copy's package and the icon of the .kdoc file are the host's; the container is a copy of the board kit's, not yet one container in kition-sdk.
+    cases: [doc.file.kdoc/roundtrip, doc.file.kdoc/stable-bytes, doc.file.kdoc/refuses, doc.file.kdoc/unknown-entries, doc.file.convert/docx-kdoc-docx]
+    since: "2026-12-03"
   - id: doc.file.docx
     title: "A .docx is opened and saved as a .docx, keeping what the writer does not write (every other package part byte for byte, the content controls and custom XML elements around content) and carrying the document id"
     dimension: [conversion, data-safety]
