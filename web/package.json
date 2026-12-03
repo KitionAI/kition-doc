@@ -10,7 +10,7 @@
     "engine": "sh scripts/build-engine.sh",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test:unit": "node --test src/presenceMarks.test.mjs src/exportFile.test.mjs src/hostAnchors.test.mjs",
+    "test:unit": "node --test src/presenceMarks.test.mjs src/exportFile.test.mjs src/hostAnchors.test.mjs src/leaseDispatch.test.mjs",
     "typecheck": "tsc --noEmit",
     "test:flow": "node tests/flow.mjs chromium && node tests/flow.mjs webkit",
     "test:drawing": "node tests/drawing.mjs chromium && node tests/drawing.mjs webkit",

@@ -121,7 +121,7 @@ before anything is built on top of it, and no feature ships through a panic path
 
 With a host that offers ordered editing, the editor announces `live-editing` in the UI protocol handshake. The document macro exposes start, export, receive, acknowledge and per-batch object attribution through Doc's replica. The SDK rebases pending transactions and owns personal undo in a live session. The host saves the file, replica snapshot and media together. A late writer opens that checkpoint, starts at its server sequence and receives each subsequent batch in order.
 
-The lease scope names a persistent model object. A command affecting several existing objects acquires its scopes before execution and releases them on completion. Moving or resizing an existing frame or dragging a table border holds the scope from press to release. A host refusal supplies the holder's name and colour.
+The lease scope names a persistent model object. A command affecting several existing objects acquires its scopes before execution and releases them on completion. Moving or resizing an existing frame or dragging a table border holds the scope from press to release; before the release writes, the editor confirms the scope is still this session's (`reconfirm`). If it expired and another session holds it, or the host cannot be reached, the drag is dropped, nothing is written and the person is told (`web/src/leaseDispatch.ts`). A host refusal supplies the holder's name and colour.
 
 | Content | Lease scope |
 |---|---|

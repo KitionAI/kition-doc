@@ -118,6 +118,38 @@ try {
   assert.deepEqual(await drawing(), original, 'a refused drag leaves the whole frame in place')
   assert.deepEqual(await undoState(), frameHistory)
   await e.page.evaluate(() => window.devHost.setPeers([], []))
+  // L2: the frame's lease is taken at the press and confirmed before the release writes. Mid-drag
+  // the connection drops, this session's lease expires and Ada takes the frame: the release is
+  // refused, the drag dropped and nothing written.
+  await held.waitFor({ state: 'hidden' })
+  await e.frame().evaluate(() => { window.docNotices.length = 0; window.docGrants.length = 0 })
+  const centre = [box.x + box.width / 2, box.y + box.height / 2]
+  await e.page.mouse.move(...centre)
+  await e.page.mouse.down()
+  try {
+    await e.page.mouse.move(centre[0] + 40, centre[1] + 10, { steps: 4 })
+    assert(await e.until(() => e.frame().evaluate(s => window.docGrants.includes(s), frameScope)), 'the press leases the frame')
+    await e.page.evaluate(({ scope, peer }) => {
+      const lease = { scope, holder: { principalId: peer.principal, name: peer.name, color: peer.color, self: false } }
+      window.devHost.setPeers([peer], [lease])
+      window.devHost.connection().leasesChanged([lease])
+    }, { scope: frameScope, peer })
+    await held.waitFor()
+  } finally { await e.page.mouse.up() }
+  assert(await e.until(() => e.frame().evaluate(() => window.docNotices.some(n => n.title === 'Ada is editing this object' && n.color === '#bd4776'))))
+  assert.deepEqual(await drawing(), original, 'a drag whose lease was lost writes nothing')
+  assert.deepEqual(await undoState(), frameHistory)
+  await e.page.evaluate(() => window.devHost.setPeers([], []))
+  await held.waitFor({ state: 'hidden' })
+  // Still held at the release: the same drag commits.
+  await e.frame().evaluate(() => { window.docNotices.length = 0 })
+  await e.page.mouse.move(...centre)
+  await e.page.mouse.down()
+  try {
+    await e.page.mouse.move(centre[0] + 40, centre[1] + 10, { steps: 4 })
+  } finally { await e.page.mouse.up() }
+  assert(await e.until(async () => (await drawing()).x > original.x), 'a drag whose lease is still held moves the frame')
+  assert.equal(await e.frame().evaluate(() => window.docNotices.length), 0)
   await e.setup('caret.docEnd')
   await e.setup('text.insert', { text: 'saved with the replica' })
   assert(await e.until(() => e.frame().evaluate(() => window.docReplicaChanges > 0)))

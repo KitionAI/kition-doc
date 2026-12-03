@@ -242,6 +242,9 @@ const enUS: Catalog = {
   'done.themeDefault': 'These settings will be used for new documents.',
   readModeOn: 'Read Mode: the document is open for reading; typing changes nothing.',
   readModeExit: 'Exit Read Mode',
+  leaseHeld: '{name} is editing this object',
+  leaseHeldSomeone: 'Someone else is editing this object',
+  leaseUnreachable: 'The other editors cannot be reached: the change was not made',
 }
 
 const zhCN: Catalog = {
@@ -503,6 +506,9 @@ const zhCN: Catalog = {
   galleryRemove: '删除 {label}',
   tabClose: '关闭 {label}',
   listRename: '重命名',
+  leaseHeld: '{name} 正在编辑这个对象',
+  leaseHeldSomeone: '有人正在编辑这个对象',
+  leaseUnreachable: '无法连接其他编辑者：修改没有生效',
 }
 
 export const CATALOGS: Record<string, Catalog> = { 'en-US': enUS, 'zh-CN': zhCN }

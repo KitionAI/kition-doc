@@ -162,7 +162,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const readOnly = host.readOnly === true
   const commenter = commenting(host)
   const engine = useMemo(() => engineManifest(host), [host])
-  const session = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }))
+  const session = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }), t)
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   const { doc, change, state } = session
   // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
