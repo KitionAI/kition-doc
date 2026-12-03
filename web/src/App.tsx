@@ -112,7 +112,8 @@ const TAB_MENUS: Record<string, string> = { home: 'Home', insert: 'Insert', draw
  * The File menu's rows for the document's other format (the kit's own, not engine commands): with
  * a `.docx` open, Save as Kition Document writes a `.kdoc` beside it; with a `.kdoc` open, Export ›
  * Word Document writes a `.docx` (its pictures in `word/media/`, its comments as Word comments,
- * with the document id). The document open stays as it is. Each is the extension it writes.
+ * with the document id). After Save as Kition Document the host opens the `.kdoc` in this tab;
+ * after an export the document open stays as it is. Each is the extension it writes.
  */
 const COPY_ROWS: ReadonlyMap<string, string> = new Map([
   ['file.saveAsKdoc', 'kdoc'],
@@ -581,6 +582,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       const bytes = await doc.invoke<Uint8Array>('bytesAs', `document.${extension}`)
       const written = await host.exportFile(exportPath(path, name, extension), bytes)
       toast('success', t('copyWritten', { name: written.slice(written.lastIndexOf('/') + 1) }))
+      // Saved as the kit's own format: the person goes on in the new file, in this tab (the host
+      // replaces the tab only for a file this frame just wrote; the .docx stays as last saved).
+      if (extension === 'kdoc') void host.peer.request('host/open', { link: { path: `/${written}` }, placement: 'tab' }).catch(() => undefined)
       return JSON.stringify({ path: written })
     } catch (error) {
       toast('error', t('copyFailed'), error instanceof Error ? error.message : String(error))
