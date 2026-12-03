@@ -73,6 +73,20 @@ footers and the package's properties. What it does not make is kept as the file 
   `bindings/headless/src/lib.rs`): a `.docx` another program wrote carries no id and is a new
   document each time it opens.
 
+### Pictures and kept parts are the host's assets
+
+The replica never holds bytes. A picture is a `Media { key, asset, mime }` object and a package
+part kept verbatim a `passthrough` entry `{ asset, contentType, rels }`, `asset` being
+`kition-asset:<sha256>` (the kit asset standard, `crates/kdm/kdm-model/src/asset.rs`), so a change
+carries references only and the SDK's blob bundles (`blobs`, `blobsSince`, `addBlobs`) are always
+empty. The engine still needs the bytes to lay out, draw and write a `.docx`: the session keeps
+them by hash for this session only. The editor (`web/src/assets.ts`) keeps every asset the
+document names in the host's store once (`assets`, `assetBytes`, then `asset.put`; a picture
+inserted from the ribbon is kept before it is inserted, and refused where the host keeps no
+assets), and hands the engine the bytes of those it shows and lacks (`wantedAssets`, `asset.get`,
+then `addAsset`). A file brings the bytes of its own pictures, and a `.docx` is saved with them in
+`word/media/`.
+
 ## Where the hand's gestures live
 
 What a person does with the mouse and the keys is handled in the engine's crate for the editor,
@@ -147,7 +161,7 @@ before anything is built on top of it, and no feature ships through a panic path
 
 ## Live document editing
 
-With a host that offers ordered editing, the editor announces `live-editing` in the UI protocol handshake. The document macro exposes start, export, receive, acknowledge and per-batch object attribution through Doc's replica. The SDK rebases pending transactions and owns personal undo in a live session. The host saves the file, replica snapshot and media together. A late writer opens that checkpoint, starts at its server sequence and receives each subsequent batch in order.
+With a host that offers ordered editing, the editor announces `live-editing` in the UI protocol handshake. The document macro exposes start, export, receive, acknowledge and per-batch object attribution through Doc's replica. The SDK rebases pending transactions and owns personal undo in a live session. The host saves the file and the replica snapshot together; pictures are the host's assets (above). A late writer opens that checkpoint, starts at its server sequence and receives each subsequent batch in order.
 
 The lease scope names a persistent model object. A command affecting several existing objects acquires its scopes before execution and releases them on completion. Moving or resizing an existing frame or dragging a table border holds the scope from press to release; before the release writes, the editor confirms the scope is still this session's (`reconfirm`). If it expired and another session holds it, or the host cannot be reached, the drag is dropped, nothing is written and the person is told (`web/src/leaseDispatch.ts`). A host refusal supplies the holder's name and colour.
 

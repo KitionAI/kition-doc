@@ -519,3 +519,37 @@ mod tests {
         assert!(junk.parts.is_empty());
     }
 }
+
+/// What the replica says of a package part kept verbatim (`Document::passthrough`): its content
+/// type and its own relationships, `(id, type, target, external)`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeptPart {
+    pub content_type: String,
+    pub rels: Vec<(String, String, String, bool)>,
+}
+
+/// The content types and relationships of the package parts `doc` keeps verbatim, by part name
+/// (from the embedded-parts manifest and the macro project's list). Keys of `passthrough` that are
+/// no package part (Kition Doc's own records) are not listed.
+pub fn kept_part_info(doc: &kition_doc_doc::Document) -> BTreeMap<String, KeptPart> {
+    let mut out = BTreeMap::new();
+    if let Some(m) = doc.passthrough.get(EMBEDDED_PARTS) {
+        for (name, part) in EmbeddedManifest::parse(m).parts {
+            let rels = part.rels.into_iter().map(|r| (r.id, r.kind, r.target, r.external)).collect();
+            out.insert(name, KeptPart { content_type: part.content_type, rels });
+        }
+    }
+    if let Some(m) = doc.passthrough.get(VBA_RELATED) {
+        for line in String::from_utf8_lossy(m).lines() {
+            let f: Vec<&str> = line.split('\t').collect();
+            if let [_, path, ct] = f.as_slice() {
+                out.entry((*path).to_string()).or_insert_with(|| KeptPart { content_type: (*ct).to_string(), rels: Vec::new() });
+            }
+        }
+    }
+    if doc.passthrough.contains_key(VBA_PROJECT_PART) {
+        out.entry(VBA_PROJECT_PART.to_string())
+            .or_insert_with(|| KeptPart { content_type: "application/vnd.ms-office.vbaProject".into(), rels: Vec::new() });
+    }
+    out
+}

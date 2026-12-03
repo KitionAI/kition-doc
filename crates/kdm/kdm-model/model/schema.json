@@ -242,7 +242,8 @@
       "batchOps": { "*": { "direct": true } },
       "fields": {
         "key": { "kind": "string" },
-        "blob": { "kind": "blob", "optional": true }
+        "asset": { "kind": "string", "optional": true },
+        "mime": { "kind": "string", "optional": true }
       }
     }
   }

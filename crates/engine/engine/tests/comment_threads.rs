@@ -28,14 +28,14 @@ fn new_session() -> Session {
 
 fn peer(a: &mut Session) -> Session {
     let mut b = Session::new(Document::new());
-    let blobs = a.blobs_since(&Version::empty()).unwrap_or_else(|e| panic!("{e}"));
+    let blobs = a.blobs().unwrap_or_else(|e| panic!("{e}"));
     b.open_snapshot(&a.snapshot().unwrap_or_else(|e| panic!("{e}")), blobs).unwrap_or_else(|e| panic!("{e}"));
     b
 }
 
 fn send(from: &mut Session, to: &mut Session) {
     let since = to.version().unwrap_or_else(|e| panic!("{e}"));
-    to.add_blobs(&from.blobs_since(&since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    to.add_blobs(&from.blobs().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
     to.import_changes(&from.export_changes(&since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
 }
 

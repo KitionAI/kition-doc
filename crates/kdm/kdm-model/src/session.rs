@@ -28,10 +28,6 @@ pub struct DocSession {
     blobs: MemoryBlobs,
     /// Which blobs are still needed ([`crate::blob_gc`]); the rest are dropped after each change.
     index: BlobIndex,
-    /// The hashes each record, import, undo and redo started referencing, with the version right
-    /// after it, for [`DocSession::blobs_since`] (Kition Photo's blob log: chronological, so
-    /// `since` cleanly splits it into "already has" and "needs"; trimmed with the store).
-    blob_log: Vec<(Version, Vec<String>)>,
 }
 
 impl std::fmt::Debug for DocSession {
@@ -63,7 +59,7 @@ impl DocSession {
         replica.take_changed();
         let index = BlobIndex::build(&replica);
         let model = DocModel::from_parts(document.clone(), ids);
-        Ok(Self { replica, live: false, received: 0, model, blobs, index, blob_log: Vec::new() })
+        Ok(Self { replica, live: false, received: 0, model, blobs, index })
     }
 
     /// Opens a snapshot (or a full change export) of another replica as a new replica of a fresh
@@ -73,7 +69,7 @@ impl DocSession {
         replica.take_changed();
         let model = DocModel::load(&replica, &blobs)?;
         let index = BlobIndex::build(&replica);
-        let mut session = Self { replica, live: false, received: 0, model, blobs, index, blob_log: Vec::new() };
+        let mut session = Self { replica, live: false, received: 0, model, blobs, index };
         // Best effort: a replica merged elsewhere may need the read repair; a failure leaves it.
         let _ = session.repair_read();
         session.index.collect_garbage(&mut session.blobs);
@@ -109,7 +105,6 @@ impl DocSession {
         self.model.adopt(after.clone(), ids);
         let wrote = self.replica.version() != before;
         let undoable = wrote && !matches!(origin.kind, OriginKind::System | OriginKind::Import);
-        self.log_added(moved.added.iter().cloned());
         if undoable {
             self.index.push_step(moved);
         }
@@ -141,7 +136,6 @@ impl DocSession {
         };
         let moved = self.index.update(&self.replica, &changed);
         self.model.adopt(after.clone(), ids);
-        self.log_added(moved.added.iter().cloned());
         if joined.is_some() {
             self.index.join_step(moved);
         } else {
@@ -200,9 +194,6 @@ impl DocSession {
         let outcome = if undo { self.replica.undo_in(scope) } else { self.replica.redo_in(scope) }.map_err(kit_err)?;
         let (damage, moved) = self.settle();
         if outcome.steps() > 0 {
-            if outcome.is_done() {
-                self.log_added(moved.added.iter().cloned());
-            }
             if undo {
                 self.index.undone(outcome.passed.len(), outcome.is_done(), moved);
             } else {
@@ -246,8 +237,6 @@ impl DocSession {
         if !self.live {
             self.index.collect_garbage(&mut self.blobs);
         }
-        let blobs = &self.blobs;
-        self.blob_log.retain(|(_, hashes)| hashes.iter().any(|hash| blobs.0.contains_key(hash)));
     }
 
     /// Undo and redo steps reachable, as [`DocSession::retain_steps`] left them.
@@ -269,8 +258,7 @@ impl DocSession {
                 self.received += 1;
             }
             changed.extend(self.replica.take_changed());
-            let moved = self.index.update(&self.replica, &changed);
-            self.log_added(moved.added);
+            self.index.update(&self.replica, &changed);
             return self.refresh(&changed);
         }
         if let Err(error) = self.replica.import_changes(bytes) {
@@ -284,8 +272,7 @@ impl DocSession {
             }
             return Err(kit_err(error));
         }
-        let (damage, moved) = self.settle();
-        self.log_added(moved.added.iter().cloned());
+        let (damage, _) = self.settle();
         self.index.imported();
         if !self.live {
             self.index.collect_garbage(&mut self.blobs);
@@ -358,7 +345,6 @@ impl DocSession {
     fn took_in(&mut self, before: Version, scope: Option<UndoScope>) -> Result<(Option<UndoScope>, Damage)> {
         let scope = scope.filter(|_| self.replica.version() != before);
         let (damage, moved) = self.settle();
-        self.log_added(moved.added.iter().cloned());
         if scope.is_some() {
             self.index.push_step(moved);
         }
@@ -380,38 +366,6 @@ impl DocSession {
 
     pub fn view_loaded(&self) -> bool {
         read_document(&self.replica, &self.blobs).is_ok()
-    }
-
-    /// The blobs a peer at `since` needs to reach this session's current state (Kition Photo's
-    /// `blobs_since`): the hashes logged for a version `since` does not include, still in the
-    /// store. An empty `since` answers every blob the current state references (a creating
-    /// transaction or a snapshot is never logged).
-    pub fn blobs_since(&self, since: &Version) -> Vec<(String, Arc<[u8]>)> {
-        if *since == Version::empty() {
-            return self.index.referenced().into_iter().filter_map(|hash| self.blobs.0.get(&hash).cloned().map(|bytes| (hash, bytes))).collect();
-        }
-        let mut seen = BTreeSet::new();
-        let mut out = Vec::new();
-        for (version, hashes) in &self.blob_log {
-            if since.includes(version) {
-                continue;
-            }
-            for hash in hashes {
-                if seen.insert(hash.clone())
-                    && let Some(bytes) = self.blobs.0.get(hash)
-                {
-                    out.push((hash.clone(), bytes.clone()));
-                }
-            }
-        }
-        out
-    }
-
-    fn log_added(&mut self, added: impl IntoIterator<Item = String>) {
-        let added: Vec<String> = added.into_iter().collect();
-        if !added.is_empty() {
-            self.blob_log.push((self.replica.version(), added));
-        }
     }
 
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {
@@ -443,9 +397,24 @@ impl DocSession {
         &self.blobs
     }
 
-    /// Adds blobs (from a peer, before importing its changes): kept until the next import. Blobs
-    /// that arrive after their changes (the view read them as empty) are read into the view: the
-    /// answer is whether the view changed.
+    /// The hashes of the assets the replica's current state references (`kition-asset:` in a
+    /// `Media` object or a kept package part), sorted.
+    pub fn assets(&self) -> Vec<String> {
+        let mut out = self.index.referenced();
+        out.sort();
+        out
+    }
+
+    /// The hashes of the assets the view read as empty bytes because the engine was not given
+    /// them yet (the editor reads them from the host, [`DocSession::add_blobs`]).
+    pub fn missing_assets(&self) -> Vec<String> {
+        self.model.missing_blobs().iter().cloned().collect()
+    }
+
+    /// Adds asset bytes by hash (the editor read them from the host's asset store): kept while
+    /// referenced, or until the next import. Bytes that arrive after the changes that reference
+    /// them (the view read them as empty) are read into the view: the answer is whether the view
+    /// changed. A change never carries bytes, only the references (`crate::asset`).
     pub fn add_blobs(&mut self, blobs: &MemoryBlobs) -> Result<bool> {
         for (hash, bytes) in &blobs.0 {
             self.blobs.0.entry(hash.clone()).or_insert_with(|| bytes.clone());
@@ -496,8 +465,7 @@ impl DocSession {
         if !result.map_err(kit_err)? {
             return Ok(None);
         }
-        let moved = self.index.update(&self.replica, &changed);
-        self.log_added(moved.added.iter().cloned());
+        self.index.update(&self.replica, &changed);
         self.refresh(&changed).map(Some)
     }
 

@@ -194,25 +194,28 @@ impl Session {
         self.active_kdm()?.export_changes(since).map_err(kdm_error)
     }
 
-    /// Every blob the replica references or can still bring back.
+    /// The bytes the session holds by hash (pictures and kept parts: the host's assets, handed
+    /// over by the editor or read from a file).
     pub fn blobs(&mut self) -> Result<MemoryBlobs, CmdError> {
         Ok(self.active_kdm()?.blobs().clone())
     }
 
-    /// Adds a peer's blobs (before importing its changes): kept until the next import.
+    /// Adds asset bytes by hash, read from the host's asset store: a picture a collaborator
+    /// inserted (its change carried only the reference) is shown once its bytes arrive.
     pub fn add_blobs(&mut self, blobs: &MemoryBlobs) -> Result<(), CmdError> {
         let anchors = self.anchors();
-        // Blobs that arrive after their changes: the document reads them now.
+        // Bytes that arrive after their changes: the document reads them now.
         if self.active_kdm()?.add_blobs(blobs).map_err(kdm_error)? {
             self.follow_kdm(anchors);
         }
         Ok(())
     }
 
-    /// The blobs a peer at `since` needs (`Version::empty()`: every blob the current state
-    /// references), so a live change ships only its own pictures.
-    pub fn blobs_since(&mut self, since: &Version) -> Result<MemoryBlobs, CmdError> {
-        Ok(MemoryBlobs(self.active_kdm()?.blobs_since(since).into_iter().collect()))
+    /// The hashes of the assets the replica references whose bytes the engine was not given (the
+    /// editor reads them from the host); empty without a replica (a file's bytes are the
+    /// document's own).
+    pub fn wanted_assets(&self) -> Vec<String> {
+        self.kdm().map(DocSession::missing_assets).unwrap_or_default()
     }
 
     /// Imports a collaborator's (or stored) changes (their blobs added first,
@@ -367,6 +370,13 @@ impl Session {
         // The id the file carries is the replica's own (D5), not content to compare.
         if let Some(doc) = loaded.as_mut() {
             doc.passthrough.remove(kdm_model::DOC_ID_KEY);
+        }
+        // The file brings the bytes of the assets its replica names (its pictures and kept parts).
+        let mut blobs = blobs;
+        if let Some(doc) = &loaded {
+            for (hash, bytes) in kdm_model::document_blobs(doc).0 {
+                blobs.0.entry(hash).or_insert(bytes);
+            }
         }
         let mut kdm = DocSession::open_snapshot(snapshot, blobs).map_err(kdm_error)?;
         let file_core = loaded.as_ref().map(|doc| doc.core.clone());

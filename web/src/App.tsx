@@ -6,6 +6,9 @@ import {
   DrawingFormatGroup,
   KitEditorProvider,
   createKitStrings,
+  getAsset,
+  hostKeepsAssets,
+  putAsset,
   fileTab,
   useKitEditorState,
   useKitSession,
@@ -34,6 +37,7 @@ import { CATALOGS } from './strings'
 import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
+import { DocAssets, type AssetStore } from './assets'
 import { SCOPE_FORMATS, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -165,6 +169,29 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const session = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }), t)
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   const { doc, change, state } = session
+  // The document's pictures and kept parts in the host's asset store (assets.ts): kept there once,
+  // and the engine handed the bytes of those it shows and lacks, at open and after every change.
+  const assetStore = useMemo<AssetStore>(
+    () => ({ keeps: () => hostKeepsAssets(host), put: (bytes, mime, name) => putAsset(host, bytes, mime, name), get: (ref) => getAsset(host, ref) }),
+    [host],
+  )
+  const docAssets = useMemo(
+    () =>
+      doc
+        ? new DocAssets(assetStore, {
+            assets: async () => JSON.parse(await doc.invoke<string>('assets')) as Array<{ ref: string; mime: string }>,
+            bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
+            wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
+            give: (ref, bytes) => doc.invoke<boolean>('addAsset', ref, bytes),
+          })
+        : null,
+    [assetStore, doc],
+  )
+  const settleTool = session.tool
+  useEffect(() => {
+    // Bytes handed over change what the pages show: the editor takes the engine's new state.
+    if (docAssets) void docAssets.sync().then((took) => took && settleTool('tool', [], true))
+  }, [change.revision, docAssets, settleTool])
   // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
   const revision = doc?.info.revision
   // Select All keeps the view where it is: the caret it leaves at the end of the document does not

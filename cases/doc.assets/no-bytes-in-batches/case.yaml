@@ -1,0 +1,35 @@
+format: 1
+id: doc.assets/no-bytes-in-batches
+feature: doc.assets
+intent: >-
+  A picture inserted is a kition-asset:<sha256> reference (with its MIME type) in the replica; the
+  changes carry the reference and none of the picture's bytes, and the blob bundles are empty. A
+  peer that takes the changes lists the reference as wanted until the bytes are handed over from
+  the host's store (bytes that do not hash to the reference are refused), then shows the picture;
+  saved as a .docx, the bytes go into word/media/.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/file_formats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: file_formats
+      filter: a_picture_is_a_reference_and_changes_carry_no_bytes
+  - cargo-test:
+      package: kdm-model
+      test: session
+      filter: a_new_picture_is_a_reference_and_its_change_carries_no_bytes
+  - exec:
+      cmd: [node, --test, web/src/assets.test.mjs]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-03"

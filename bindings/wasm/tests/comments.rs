@@ -32,7 +32,7 @@ fn join(of: &mut DocDocument) -> DocDocument {
 
 fn send(from: &mut DocDocument, to: &mut DocDocument) {
     let since = to.version().unwrap_or_else(|e| panic!("{e}"));
-    to.add_blobs(&from.blobs_since(&since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    to.add_blobs(&from.blobs().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
     to.import_changes(&from.export_changes(&since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
 }
 

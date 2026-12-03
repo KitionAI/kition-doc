@@ -4,8 +4,8 @@
 //! (`comment.locate`) through typing before it and inside it, new and deleted paragraphs, page
 //! breaks, Word's own comments, a co-editor's edits, and without a replica.
 
+use kition_doc_engine::Session;
 use kition_doc_engine::doc::{Document, Pos};
-use kition_doc_engine::{Session, Version};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
@@ -55,14 +55,14 @@ fn locate(s: &mut Session, anchor: &Value) -> Value {
 
 fn peer(a: &mut Session) -> Session {
     let mut b = Session::new(Document::new());
-    let blobs = a.blobs_since(&Version::empty()).unwrap_or_else(|e| panic!("{e}"));
+    let blobs = a.blobs().unwrap_or_else(|e| panic!("{e}"));
     b.open_snapshot(&a.snapshot().unwrap_or_else(|e| panic!("{e}")), blobs).unwrap_or_else(|e| panic!("{e}"));
     b
 }
 
 fn send(from: &mut Session, to: &mut Session) {
     let since = to.version().unwrap_or_else(|e| panic!("{e}"));
-    to.add_blobs(&from.blobs_since(&since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    to.add_blobs(&from.blobs().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
     to.import_changes(&from.export_changes(&since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
 }
 

@@ -130,6 +130,9 @@ pub struct DocDocument {
     /// chart (so typing follows it), where the chart is still the object at the caret and the
     /// editor shows its Chart Design until the selection moves.
     pub(crate) inserted_chart: Option<(u32, kition_doc_engine::Selection)>,
+    /// The hashes of the asset bytes the document held when [`DocDocument::assets`] last looked,
+    /// so unchanged pictures are not hashed again.
+    asset_hashes: RefCell<Vec<(Arc<Vec<u8>>, String)>>,
     /// What an input method composes at the caret (`composing`): session state, never the
     /// document. The pages are drawn with it typed in.
     preedit: Option<composing::Preedit>,
@@ -240,6 +243,7 @@ impl DocDocument {
             checkpoint_file: None,
             selection_active: false,
             inserted_chart: None,
+            asset_hashes: RefCell::new(Vec::new()),
             preedit: None,
             drawn: 0,
             look: std::cell::Cell::new((false, 0)),
@@ -1353,23 +1357,47 @@ pub mod web {
             self.0.execute_as(command, params, &origin).map(|value| value.to_string()).map_err(error)
         }
 
-        /// Every blob the replica references or can still bring back, for a peer's `addBlobs`.
+        /// The blobs a change needs: none (an empty bundle); pictures are the host's assets.
         pub fn blobs(&mut self) -> Result<Vec<u8>, JsError> {
             self.0.blobs().map_err(error)
         }
 
-        /// Adds a peer's blobs (from their `blobs()`): kept until the next `importChanges`.
+        /// Takes a peer's blobs: only an empty bundle (changes carry none).
         #[wasm_bindgen(js_name = addBlobs)]
         pub fn add_blobs(&mut self, bytes: &[u8]) -> Result<(), JsError> {
             self.0.add_blobs(bytes).map_err(error)
         }
 
-        /// The blobs newly needed since `since` (empty bytes: everything the current state
-        /// references), encoded like `blobs()`: for live sync, so a change ships only the blobs
-        /// it needs.
+        /// The blobs newly needed since `since`: none, an empty bundle.
         #[wasm_bindgen(js_name = blobsSince)]
         pub fn blobs_since(&mut self, since: &[u8]) -> Result<Vec<u8>, JsError> {
             self.0.blobs_since(since).map_err(error)
+        }
+
+        /// Every asset the document names, as JSON `[{"ref", "mime"}]`: the editor keeps each in
+        /// the host's store.
+        pub fn assets(&self) -> String {
+            self.0.assets().to_string()
+        }
+
+        /// The bytes of the asset `reference` names, when the document holds them (else empty).
+        #[wasm_bindgen(js_name = assetBytes)]
+        pub fn asset_bytes(&self, reference: &str) -> Vec<u8> {
+            self.0.asset_bytes(reference)
+        }
+
+        /// The references of the assets the document shows whose bytes the engine was not
+        /// given, as JSON: the editor reads them from the host's store.
+        #[wasm_bindgen(js_name = wantedAssets)]
+        pub fn wanted_assets(&self) -> String {
+            serde_json::to_string(&self.0.wanted_assets()).unwrap_or_else(|_| "[]".into())
+        }
+
+        /// Gives the engine an asset's bytes read from the host's store; not an edit. Answers
+        /// whether what the document shows changed.
+        #[wasm_bindgen(js_name = addAsset)]
+        pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, JsError> {
+            self.0.add_asset(reference, bytes).map_err(error)
         }
 
         #[wasm_bindgen(js_name = kdmResets)]

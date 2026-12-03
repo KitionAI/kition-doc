@@ -9,12 +9,13 @@
 //! mirrors Kition Slide's `bindings/wasm/src/collab.rs`, same owner and licence). The wasm
 //! bindings live in [`crate::web`].
 //!
-//! Word documents embed media (pictures) in the replica, so [`DocDocument::blobs`],
-//! [`DocDocument::add_blobs`] and [`DocDocument::blobs_since`] move real content, encoded the
-//! same way Kition Slide's and Kition Photo's do: `(64-char ASCII-hex sha256, u64 LE length,
-//! bytes) * N`.
+//! A document's changes carry no bytes: a picture or a package part kept verbatim is a reference
+//! to an asset the host keeps (`kition-asset:<sha256>`, the kit asset standard), so the blob
+//! bundles of the SDK's contract (`blobs`, `blobsSince`, `addBlobs`) are always empty. The editor
+//! keeps the document's assets in the host's store ([`DocDocument::assets`],
+//! [`DocDocument::asset_bytes`]) and hands the engine the bytes it lacks
+//! ([`DocDocument::wanted_assets`], [`DocDocument::add_asset`]).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use kition_doc_engine::{Damage, MemoryBlobs, Origin, Session, Version};
@@ -219,27 +220,89 @@ impl DocDocument {
         Ok(answer)
     }
 
-    /// Every blob the document's replica references or can still bring back, as one buffer a peer
-    /// feeds straight into [`DocDocument::add_blobs`].
+    /// The blobs a change needs: none, an empty bundle. A picture or a kept package part is a
+    /// reference to an asset the host keeps (`kition-asset:<sha256>`), and every replica reads the
+    /// bytes by hash from the host ([`DocDocument::add_asset`]).
     pub fn blobs(&mut self) -> Result<Vec<u8>, String> {
-        let blobs = self.session().blobs().map_err(engine_error)?;
-        Ok(encode_blobs(&blobs))
+        Ok(Vec::new())
     }
 
-    /// Adds a peer's blobs (from their [`DocDocument::blobs`]): kept until the next
-    /// [`DocDocument::import_changes`], which a host calls right after.
+    /// Takes a peer's blobs: changes carry none, so only an empty bundle is accepted.
     pub fn add_blobs(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let blobs = decode_blobs(bytes)?;
-        self.session().add_blobs(&blobs).map_err(engine_error)
+        check_no_blobs(bytes)
     }
 
-    /// The blobs the document's replica has newly needed since `since` (empty bytes: every blob
-    /// the current state references), encoded the same way as [`DocDocument::blobs`]: for live
-    /// sync, so one change ships only the blobs it needs rather than the whole store.
-    pub fn blobs_since(&mut self, since: &[u8]) -> Result<Vec<u8>, String> {
-        let since = if since.is_empty() { Version::empty() } else { Version::decode(since).map_err(engine_error)? };
-        let blobs = self.session().blobs_since(&since).map_err(engine_error)?;
-        Ok(encode_blobs(&blobs))
+    /// The blobs newly needed since `since`: none, an empty bundle (see [`DocDocument::blobs`]).
+    pub fn blobs_since(&mut self, _since: &[u8]) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Every asset the document names, `[{"ref", "mime"}]` sorted by reference: its pictures and
+    /// the package parts it keeps verbatim, as the replica names them (`kition-asset:<sha256>`).
+    /// The editor keeps each in the host's store (`asset.put`, with [`DocDocument::asset_bytes`])
+    /// so other replicas and later sessions read them from there.
+    pub fn assets(&self) -> Value {
+        let session = self.session.borrow();
+        let doc = &session.doc;
+        let mut cache = self.asset_hashes.borrow_mut();
+        let mut out = std::collections::BTreeMap::new();
+        let mut kept = Vec::new();
+        let named = doc.media.iter().map(|(key, bytes)| (kdm_model::media_mime(key), bytes)).chain(
+            doc.passthrough.iter().filter(|(key, _)| key.as_str() != kdm_model::DOC_ID_KEY).map(|(_, bytes)| ("application/octet-stream", bytes)),
+        );
+        for (mime, bytes) in named {
+            if bytes.is_empty() {
+                continue;
+            }
+            let hash = match cache.iter().find(|(held, _)| Arc::ptr_eq(held, bytes)) {
+                Some((_, hash)) => hash.clone(),
+                None => kition_kit::session::sha256_hex(bytes),
+            };
+            kept.push((bytes.clone(), hash.clone()));
+            out.entry(kdm_model::asset::asset_ref(&hash)).or_insert(mime);
+        }
+        *cache = kept;
+        Value::Array(out.into_iter().map(|(reference, mime)| json!({ "ref": reference, "mime": mime })).collect())
+    }
+
+    /// The bytes of the asset `reference` names, when the document holds them (empty otherwise).
+    pub fn asset_bytes(&self, reference: &str) -> Vec<u8> {
+        let Some(hash) = kdm_model::asset::asset_hash_of(reference) else { return Vec::new() };
+        let session = self.session.borrow();
+        let doc = &session.doc;
+        doc.media
+            .values()
+            .chain(doc.passthrough.values())
+            .find(|bytes| !bytes.is_empty() && kition_kit::session::sha256_hex(bytes) == hash)
+            .map(|bytes| bytes.to_vec())
+            .unwrap_or_default()
+    }
+
+    /// The references of the assets the replica names whose bytes the engine was not given (a
+    /// picture a collaborator inserted, a document opened from its content): the editor reads
+    /// them from the host's store and hands them over ([`DocDocument::add_asset`]).
+    pub fn wanted_assets(&self) -> Vec<String> {
+        self.session.borrow().wanted_assets().iter().map(|hash| kdm_model::asset::asset_ref(hash)).collect()
+    }
+
+    /// Gives the engine the bytes of the asset `reference` names, read from the host's store; not
+    /// an edit. Answers whether the document now shows them (it was waiting for them). Bytes that
+    /// do not hash to the reference are refused.
+    pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, String> {
+        let hash = kdm_model::asset::asset_hash_of(reference)
+            .ok_or_else(|| format!("invalid-params: {reference:?} is not a kition-asset:<sha256> reference"))?
+            .to_owned();
+        if kition_kit::session::sha256_hex(bytes) != hash {
+            return Err(format!("invalid-params: the bytes do not hash to {hash}"));
+        }
+        let wanted = self.session.borrow().wanted_assets().contains(&hash);
+        if !wanted {
+            return Ok(false);
+        }
+        let mut blobs = MemoryBlobs::default();
+        blobs.0.insert(hash, Arc::from(bytes));
+        self.session().add_blobs(&blobs).map_err(engine_error)?;
+        Ok(true)
     }
 
     /// The replicated state, the replica made first if there is none yet.
@@ -343,38 +406,13 @@ pub fn replace_replica(file: &[u8], snapshot: &[u8]) -> Result<Vec<u8>, String> 
     kdm_model::docx_with_doc_id(file, &replica.doc_id().to_string()).map_err(engine_error)
 }
 
-/// Encodes blobs for one wasm call's worth of blob transfer
-/// ([`DocDocument::blobs`]/[`DocDocument::add_blobs`]): `(64-byte ASCII-hex hash, u64 LE
-/// length, bytes) * N`. Every hash the KDM model produces is a 64-char hex SHA-256, so the hash
-/// field needs no length prefix of its own.
-fn encode_blobs(blobs: &MemoryBlobs) -> Vec<u8> {
-    let mut out = Vec::new();
-    for (hash, data) in &blobs.0 {
-        out.extend_from_slice(hash.as_bytes());
-        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
-        out.extend_from_slice(data);
+/// A document's changes carry no blobs: an empty bundle is fine, anything else is refused.
+fn check_no_blobs(blobs: &[u8]) -> Result<(), String> {
+    if blobs.is_empty() {
+        Ok(())
+    } else {
+        Err("a document's changes carry no blobs (pictures are the host's assets); the bundle must be empty".into())
     }
-    out
-}
-
-/// Reverses [`encode_blobs`]; truncated or malformed input is an error, never a panic.
-fn decode_blobs(bytes: &[u8]) -> Result<MemoryBlobs, String> {
-    let mut map = HashMap::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let hash_end = i.checked_add(64).ok_or("blob bundle: overflow")?;
-        let hash = bytes.get(i..hash_end).ok_or("truncated blob bundle: hash")?;
-        let hash = std::str::from_utf8(hash).map_err(|_| "blob bundle: hash is not ASCII".to_owned())?.to_owned();
-        let len_end = hash_end.checked_add(8).ok_or("blob bundle: overflow")?;
-        let len_bytes: [u8; 8] =
-            bytes.get(hash_end..len_end).ok_or("truncated blob bundle: length")?.try_into().map_err(|_| "blob bundle: length".to_owned())?;
-        let len = usize::try_from(u64::from_le_bytes(len_bytes)).map_err(|_| "blob bundle: length too large".to_owned())?;
-        let data_end = len_end.checked_add(len).ok_or("blob bundle: overflow")?;
-        let data = bytes.get(len_end..data_end).ok_or("truncated blob bundle: data")?;
-        map.insert(hash, Arc::from(data));
-        i = data_end;
-    }
-    Ok(MemoryBlobs(map))
 }
 
 /// The object model (`KitObjectModel 1.0`) over the document's change exchange: `kition-doc` serves
@@ -418,7 +456,8 @@ impl kition_kit::session::model::ReplicaPort for DocDocument {
 
 /// A session with the document `snapshot` holds (and `bytes` on top, when given), saved to `name`.
 fn restore(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Session, String> {
-    let blobs = decode_blobs(blobs)?;
+    check_no_blobs(blobs)?;
+    let blobs = MemoryBlobs::default();
     let mut session = crate::files::session(kition_doc_engine::doc::Document::new());
     session.open_named_with_replica(name, bytes, snapshot, blobs).map_err(engine_error)?;
     // The new document is the active one, as after `open`, and is saved to `name`.
@@ -516,25 +555,16 @@ mod tests {
         assert!(DocDocument::open_with_replica("Shared.docx", &[], b"not a replica", &[]).is_err());
     }
 
+    /// Changes carry no blobs: the bundles are empty, and a bundle with bytes is refused.
     #[test]
-    fn blobs_round_trip_through_encode_and_decode() {
-        let mut a = MemoryBlobs::default();
-        a.0.insert("a".repeat(64), Arc::from(b"hello".as_slice()));
-        a.0.insert("b".repeat(64), Arc::from(b"".as_slice()));
-        let bytes = encode_blobs(&a);
-        let b = decode_blobs(&bytes).unwrap();
-        assert_eq!(b.0.len(), 2);
-        assert_eq!(b.0.get(&"a".repeat(64)).map(|v| v.as_ref()), Some(b"hello".as_ref()));
-        assert_eq!(b.0.get(&"b".repeat(64)).map(|v| v.as_ref()), Some(b"".as_ref()));
-    }
-
-    #[test]
-    fn decode_blobs_rejects_truncated_input_without_panicking() {
-        assert!(decode_blobs(&[1, 2, 3]).is_err());
-        assert!(decode_blobs(&"a".repeat(64).into_bytes()).is_err(), "hash with no length");
-        let mut malformed = "a".repeat(64).into_bytes();
-        malformed.extend_from_slice(&u64::MAX.to_le_bytes());
-        assert!(decode_blobs(&malformed).is_err(), "a length claiming more data than exists");
+    fn the_blob_bundles_are_empty_and_bytes_are_refused() {
+        let mut a = DocDocument::open("Document.docx", &fixture()).unwrap();
+        extra_edit(&mut a);
+        assert!(a.blobs().unwrap().is_empty());
+        assert!(a.blobs_since(&[]).unwrap().is_empty());
+        assert!(a.add_blobs(&[]).is_ok());
+        assert!(a.add_blobs(&[1, 2, 3]).is_err());
+        assert!(DocDocument::open_with_replica("Document.docx", &[], &a.export_changes(&[]).unwrap(), &[1]).is_err());
     }
 
     /// A `.docx` saved with its replica reopens as that replica: same version, same rendered

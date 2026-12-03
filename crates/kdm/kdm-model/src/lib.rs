@@ -29,8 +29,9 @@
 //!   (`{order, style}`), and the document defaults are the `styleDefaults` register, so styles
 //!   made or changed concurrently are all kept; each list (a `Num` with its abstract list) is an
 //!   entry of the `lists` map, keyed by the list's UUID, so lists made concurrently are all kept
-//!   (the rest of the numbering is the `numbering` register); media bytes and the package parts
-//!   kept verbatim (`passthrough`) are content-addressed blobs ([`BlobSink`]/[`BlobSource`]); what
+//!   (the rest of the numbering is the `numbering` register); pictures and the package parts
+//!   kept verbatim (`passthrough`) are references to the host's assets (`kition-asset:<sha256>`,
+//!   [`asset`]), their bytes kept by hash in the session only ([`BlobSink`]/[`BlobSource`]); what
 //!   serde skips (OLE objects and charts kept from a file) is added to the paragraph's JSON, so
 //!   nothing is lost on a round trip.
 //!
@@ -54,6 +55,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod asset;
 mod blob_gc;
 mod caret;
 mod charts;
@@ -84,7 +86,7 @@ pub use ids::{BlockIds, CellIds, Ids, Known, PartIds, RowIds, TableIds};
 pub use read::{read_document, read_document_known};
 pub use session::DocSession;
 pub use text::ParaText;
-pub use write::{write_changes, write_document};
+pub use write::{mime_of as media_mime, write_changes, write_document};
 
 /// Where a document read from a `.docx` keeps the document id the file carried, and reading and
 /// replacing that id in a package (D5).
@@ -128,6 +130,19 @@ pub fn doc_id_of(document: &Document) -> DocId {
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|id| DocId::parse(id).ok())
         .unwrap_or_else(DocId::new)
+}
+
+/// The bytes a document holds (its pictures and the package parts it keeps), by hash: what a
+/// file brings of the assets its replica names.
+pub fn document_blobs(document: &Document) -> kition_kit::session::MemoryBlobs {
+    let mut out = kition_kit::session::MemoryBlobs::default();
+    for (key, bytes) in document.media.iter().chain(document.passthrough.iter()) {
+        if bytes.is_empty() || key == DOC_ID_KEY {
+            continue;
+        }
+        out.0.entry(kition_kit::session::sha256_hex(bytes)).or_insert_with(|| Arc::from(bytes.as_slice()));
+    }
+    out
 }
 
 fn ext_of(name: &str) -> String {

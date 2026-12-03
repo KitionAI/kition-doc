@@ -41,7 +41,7 @@ fn new_session() -> Session {
 /// A second session holding a replica of `a`'s document.
 fn peer(a: &mut Session) -> Session {
     let mut b = Session::new(Document::new());
-    let blobs = a.blobs_since(&Version::empty()).unwrap();
+    let blobs = a.blobs().unwrap();
     b.open_snapshot(&a.snapshot().unwrap(), blobs).unwrap();
     b
 }
@@ -49,7 +49,7 @@ fn peer(a: &mut Session) -> Session {
 /// Sends `from`'s changes (and the blobs they need) that `to` lacks.
 fn send(from: &mut Session, to: &mut Session) {
     let since = to.version().unwrap();
-    let blobs = from.blobs_since(&since).unwrap();
+    let blobs = from.blobs().unwrap();
     to.add_blobs(&blobs).unwrap();
     let bytes = from.export_changes(&since).unwrap();
     to.import_changes(&bytes).unwrap();
@@ -353,7 +353,7 @@ fn an_agent_undo_under_the_persons_later_step_keeps_the_persons_edit() {
 fn a_file_newer_than_its_stored_replica_wins_on_open() {
     let mut a = new_session();
     let snapshot = a.snapshot().unwrap();
-    let blobs = a.blobs_since(&Version::empty()).unwrap();
+    let blobs = a.blobs().unwrap();
     let doc_id = a.doc_id().unwrap();
     run(&mut a, "edit.replace", json!({"text": "Alpha", "replacement": "Newer", "all": true}));
     let file = kdm_model::encode("x.docx", &a.doc).unwrap();

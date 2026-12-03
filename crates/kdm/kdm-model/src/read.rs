@@ -11,7 +11,7 @@ use kition_doc_doc::styles::{Style, StyleSheet};
 use kition_doc_doc::table::{Cell, Row};
 use kition_doc_doc::{Block, Blocks, Document, InlineObject, Numbering, Paragraph, Part, PartKind, Revision, Table};
 use kition_kit::kdm::{KdmError, ObjectId, Replica, TextRun};
-use kition_kit::session::{BlobRef, BlobSource};
+use kition_kit::session::BlobSource;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -141,13 +141,13 @@ pub(crate) fn read_with(
         passthrough: BTreeMap::new(),
     };
     if let Value::Object(map) = replica.get(&root, "passthrough")? {
-        for (key, blob) in map {
-            let bytes = r.bytes(blob, &key)?;
+        for (key, entry) in map {
+            let bytes = r.bytes(entry.get("asset").cloned().unwrap_or(Value::Null), &key)?;
             doc.passthrough.insert(key, bytes);
         }
     }
     for (key, object) in media {
-        let bytes = r.bytes(replica.get(&object, "blob")?, &key)?;
+        let bytes = r.bytes(replica.get(&object, "asset")?, &key)?;
         doc.media.insert(key.clone(), bytes);
         ids.media.insert(key, object);
     }
@@ -303,25 +303,26 @@ impl Reader<'_> {
         Ok(v)
     }
 
-    fn bytes(&mut self, blob: Value, what: &str) -> KdmResult<Arc<Vec<u8>>> {
-        if blob.is_null() {
+    /// The bytes an asset reference (`kition-asset:<sha256>`) names, from the session's store.
+    /// No reference (or not one) reads as empty bytes.
+    fn bytes(&mut self, reference: Value, what: &str) -> KdmResult<Arc<Vec<u8>>> {
+        let Some(hash) = reference.as_str().and_then(crate::asset::asset_hash_of).map(str::to_owned) else {
+            let _ = what;
             return Ok(Arc::new(Vec::new()));
-        }
-        let blob: BlobRef = serde_json::from_value(blob).map_err(kdm_err)?;
-        let data = match self.cache.get(&blob.hash).or_else(|| self.new_cache.get(&blob.hash)) {
+        };
+        let data = match self.cache.get(&hash).or_else(|| self.new_cache.get(&hash)) {
             Some(data) => data.clone(),
             None => {
-                // A blob that has not arrived yet (its changes came first) reads as empty bytes,
-                // not cached, so the view loads and is read again once it arrives.
-                let Some(bytes) = self.blobs.get(&blob.hash) else {
-                    let _ = what;
-                    self.missing.insert(blob.hash);
+                // An asset the editor has not handed over yet (it reads it from the host) reads as
+                // empty bytes, not cached, so the view loads and is read again once it arrives.
+                let Some(bytes) = self.blobs.get(&hash) else {
+                    self.missing.insert(hash);
                     return Ok(Arc::new(Vec::new()));
                 };
                 Arc::new(bytes.to_vec())
             }
         };
-        self.new_cache.insert(blob.hash, data.clone());
+        self.new_cache.insert(hash, data.clone());
         Ok(data)
     }
 

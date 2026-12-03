@@ -1,6 +1,7 @@
 //! `DocSession`: the engine bridge's replica: `Send`, record/undo/redo and the
-//! exchange with a peer, picture blobs shipped through `blobs_since` and garbage-collected once no
-//! reachable undo step needs them, and unchanged blocks keeping their `Arc` (and `rev`) across an
+//! exchange with a peer, pictures as references to the host's assets (a change carries no bytes;
+//! the bytes come from the host's store) kept in the session until no reachable undo step needs
+//! them, and unchanged blocks keeping their `Arc` (and `rev`) across an
 //! import.
 
 mod common;
@@ -11,12 +12,11 @@ use common::{PNG, assert_same, body_para, person, rich};
 use kdm_model::DocSession;
 use kition_doc_doc::props::CharProps;
 use kition_doc_doc::{Block, Document};
-use kition_kit::kdm::Version;
-use kition_kit::session::MemoryBlobs;
 
 fn send(from: &DocSession, to: &mut DocSession) {
     let since = to.version();
-    to.add_blobs(&MemoryBlobs(from.blobs_since(&since).into_iter().collect())).unwrap();
+    // The host's asset store: the bytes `from` holds.
+    to.add_blobs(from.blobs()).unwrap();
     to.import_changes(&from.export_changes(&since).unwrap()).unwrap();
 }
 
@@ -27,7 +27,7 @@ fn edited(s: &DocSession, f: impl FnOnce(&mut Document)) -> Document {
 }
 
 fn peer(a: &DocSession) -> DocSession {
-    DocSession::open_snapshot(&a.snapshot().unwrap(), MemoryBlobs(a.blobs_since(&Version::empty()).into_iter().collect())).unwrap()
+    DocSession::open_snapshot(&a.snapshot().unwrap(), a.blobs().clone()).unwrap()
 }
 
 fn type_at_start(d: &mut Document, block: usize, text: &str) {
@@ -62,18 +62,23 @@ fn record_undo_redo_and_a_peer_agree() {
 }
 
 #[test]
-fn a_new_picture_ships_its_blob_and_only_that() {
+fn a_new_picture_is_a_reference_and_its_change_carries_no_bytes() {
     let mut a = DocSession::create(&rich()).unwrap();
     let mut b = peer(&a);
     let since = b.version();
+    let bytes = vec![0x89, b'P', b'N', b'G', 9, 9, 9, 0xAB, 0xCD, 0xEF, 0x12, 0x34];
     let after = edited(&a, |d| {
-        d.add_media(vec![0x89, b'P', b'N', b'G', 9, 9, 9], "png");
+        d.add_media(bytes.clone(), "png");
     });
     a.record(&person("a"), &after).unwrap();
-    assert_eq!(a.blobs_since(&since).len(), 1, "only the new picture's bytes");
+    let changes = a.export_changes(&since).unwrap();
+    assert!(!changes.windows(bytes.len()).any(|w| w == bytes.as_slice()), "the change carries no picture bytes");
+    let hash = kition_kit::session::sha256_hex(&bytes);
+    let reference = format!("kition-asset:{hash}");
+    assert!(changes.windows(reference.len()).any(|w| w == reference.as_bytes()), "it carries the reference");
     send(&a, &mut b);
     assert_eq!(b.document().media.len(), 2);
-    assert!(a.blobs_since(&a.version()).is_empty(), "an up-to-date peer needs nothing");
+    assert!(b.assets().contains(&hash));
 }
 
 #[test]
@@ -112,7 +117,8 @@ fn a_picture_whose_blob_arrives_after_its_changes_reads_empty_then_whole() {
     assert!(b.document().media[&key].is_empty());
     assert!(!b.model().missing_blobs().is_empty());
     // The blob arrives: the view reads it.
-    assert!(b.add_blobs(&MemoryBlobs(a.blobs_since(&since).into_iter().collect())).unwrap());
+    assert_eq!(b.missing_assets(), [kition_kit::session::sha256_hex(PNG)]);
+    assert!(b.add_blobs(a.blobs()).unwrap());
     assert_eq!(b.document().media[&key].as_slice(), PNG);
     assert!(b.model().missing_blobs().is_empty());
     assert_same("whole", a.document(), b.document());

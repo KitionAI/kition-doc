@@ -68,7 +68,7 @@ pub(crate) fn kind_name(kind: PartKind) -> KdmResult<&'static str> {
 }
 
 /// The MIME type of a media key, by its extension.
-pub(crate) fn mime_of(key: &str) -> &'static str {
+pub fn mime_of(key: &str) -> &'static str {
     match key.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
@@ -148,6 +148,12 @@ impl<'w, 'tx> Writer<'w, 'tx> {
 }
 
 impl Writer<'_, '_> {
+    /// Keeps `bytes` in the session's store (the bytes the engine has, by hash) and answers the
+    /// reference the replica holds instead (`kition-asset:<sha256>`).
+    fn keep_asset(&mut self, bytes: &[u8], mime: &str) -> String {
+        crate::asset::asset_ref(&self.blobs.put(bytes, mime).hash)
+    }
+
     fn set(&mut self, object: &ObjectId, field: &str, v: Value) -> KdmResult<()> {
         if !same_json(&self.tx.get(object, field)?, &v) {
             self.tx.set(object, field, v)?;
@@ -240,8 +246,9 @@ impl Writer<'_, '_> {
             match (was, old_media.remove(key)) {
                 (Some(was), Some(object)) => {
                     if !Arc::ptr_eq(was, bytes) && was != bytes {
-                        let blob = value(&self.blobs.put(bytes, mime_of(key)))?;
-                        self.set(&object, "blob", blob)?;
+                        let asset = self.keep_asset(bytes, mime_of(key));
+                        self.set(&object, "asset", json!(asset))?;
+                        self.set(&object, "mime", json!(mime_of(key)))?;
                     }
                     media.insert(key.clone(), object);
                 }
@@ -251,8 +258,11 @@ impl Writer<'_, '_> {
                     {
                         self.tx.delete(&stale)?;
                     }
-                    let blob = value(&self.blobs.put(bytes, mime_of(key)))?;
-                    media.insert(key.clone(), self.create("Media", vec![("key", json!(key)), ("blob", blob)])?);
+                    let asset = self.keep_asset(bytes, mime_of(key));
+                    media.insert(
+                        key.clone(),
+                        self.create("Media", vec![("key", json!(key)), ("asset", json!(asset)), ("mime", json!(mime_of(key)))])?,
+                    );
                 }
             }
         }
@@ -303,9 +313,11 @@ impl Writer<'_, '_> {
                 && b.passthrough.iter().zip(&after.passthrough).all(|((k1, v1), (k2, v2))| k1 == k2 && (Arc::ptr_eq(v1, v2) || v1 == v2))
         });
         if !passthrough_same {
-            // A part the write leaves as it was keeps its blob reference: its bytes may not have
-            // arrived yet (read as empty), and writing them would replace the real part.
+            // A part the write leaves as it was keeps its asset reference: its bytes may not have
+            // arrived yet (read as empty), and writing them would replace the real part. Each part
+            // is `{asset, contentType?, rels?}`: the bytes are the host's (`crate::asset`).
             let stored = self.tx.get(&root, "passthrough")?;
+            let info = kition_doc_docx::kept_part_info(after);
             let mut map = Map::new();
             for (key, bytes) in &after.passthrough {
                 // The document id a file carried is the replica's own id, not content.
@@ -314,11 +326,26 @@ impl Writer<'_, '_> {
                 }
                 let unchanged = before.and_then(|b| b.passthrough.get(key)).is_some_and(|was| Arc::ptr_eq(was, bytes) || was == bytes);
                 let kept = stored.get(key).filter(|_| unchanged).cloned();
-                let blob = match kept {
-                    Some(blob) => blob,
-                    None => value(&self.blobs.put(bytes, "application/octet-stream"))?,
+                let entry = match kept {
+                    Some(entry) => entry,
+                    None => {
+                        let mut entry = Map::new();
+                        entry.insert("asset".into(), json!(self.keep_asset(bytes, "application/octet-stream")));
+                        if let Some(part) = info.get(key) {
+                            entry.insert("contentType".into(), json!(part.content_type));
+                            if !part.rels.is_empty() {
+                                let rels: Vec<Value> = part
+                                    .rels
+                                    .iter()
+                                    .map(|(id, kind, target, external)| json!({ "id": id, "type": kind, "target": target, "external": external }))
+                                    .collect();
+                                entry.insert("rels".into(), Value::Array(rels));
+                            }
+                        }
+                        Value::Object(entry)
+                    }
                 };
-                map.insert(key.clone(), blob);
+                map.insert(key.clone(), entry);
             }
             // No part kept (the document id alone is not one) is no map.
             let stored_none = stored.is_null() && map.is_empty();
