@@ -49,15 +49,17 @@ impl DocSession {
         Ok(fork)
     }
 
-    /// A new replica holding `document`, written in its creating transaction (not an undo step).
-    /// The view is `document` itself, with its own local ids.
+    /// A new replica holding `document`, written in its creating transaction (not an undo step),
+    /// under the document id the file carried ([`crate::doc_id_of`]) or a new one. The view is
+    /// `document` itself, with its own local ids.
     pub fn create(document: &Document) -> Result<Self> {
         let mut blobs = MemoryBlobs::default();
         let mut ids = Ids::default();
-        let (mut replica, ()) = Replica::create_with(DocModel::schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| {
-            write_document(tx, document, &mut ids, &mut blobs).map(|_| ())
-        })
-        .map_err(kit_err)?;
+        let (mut replica, ()) =
+            Replica::create_with(DocModel::schema(), crate::doc_id_of(document), ActorId::random(), &Origin::system("create"), |tx| {
+                write_document(tx, document, &mut ids, &mut blobs).map(|_| ())
+            })
+            .map_err(kit_err)?;
         replica.take_changed();
         let index = BlobIndex::build(&replica);
         let model = DocModel::from_parts(document.clone(), ids);

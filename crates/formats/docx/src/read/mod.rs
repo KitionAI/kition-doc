@@ -206,8 +206,14 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         r.doc.passthrough.insert(VBA_PROJECT_PART.into(), Arc::new(b.to_vec()));
         r.read_vba_related(&v);
     }
+    // Kition's own part: the document id the file carries (D5).
+    let own = crate::doc_id::find(&pkg, &rels);
+    if let Some((_, id)) = &own {
+        r.doc.passthrough.insert(crate::DOC_ID_KEY.into(), Arc::new(id.clone().into_bytes()));
+    }
     // Every other part the package or the document relates to, as the file had it.
-    r.keep_unknown_parts(&root_rels, &rels, &[]);
+    let skip: Vec<String> = own.into_iter().map(|(part, _)| part).collect();
+    r.keep_unknown_parts(&root_rels, &rels, &skip);
     if !r.embedded.parts.is_empty() {
         let manifest = r.embedded.to_bytes();
         r.doc.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(manifest));

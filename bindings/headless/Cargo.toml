@@ -12,13 +12,14 @@ workspace = true
 [dependencies]
 kition-doc-kit = { path = "../wasm" }
 kition-headless = { workspace = true }
+# `RpcError`, for the file identity (`DocFiles`).
+kition-kit-server = { workspace = true }
+kition-kit = { workspace = true }
 
 [dev-dependencies]
 # workspace_only.rs: the pictures it plants and reads back, and the Word package it writes.
 image = { workspace = true }
 zip = { workspace = true }
-kition-kit-server = { workspace = true }
-kition-kit = { workspace = true }
 # The agent tools (premise guard, receipts) the tests in `tests/concurrent_writes.rs` drive the kit through.
 kition-kits = { workspace = true }
 # file.identity and file.fork through the real process (tests/identity.rs).

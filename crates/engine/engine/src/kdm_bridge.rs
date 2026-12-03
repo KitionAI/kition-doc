@@ -137,6 +137,12 @@ impl Session {
         Some(self.kdm()?.doc_id().to_string())
     }
 
+    /// The document id a saved file carries (D5): the replica's, the replica made now if there is
+    /// none yet (under the id the opened file carried, if any). `None` when no replica can be made.
+    pub fn file_doc_id(&mut self) -> Option<String> {
+        self.active_kdm().ok().map(|kdm| kdm.doc_id().to_string())
+    }
+
     /// The replica, made now if there is none yet (anything not written yet is written first).
     fn active_kdm(&mut self) -> Result<&mut DocSession, CmdError> {
         self.sync_kdm();
@@ -357,7 +363,11 @@ impl Session {
 
     /// Open a checkpoint using the same format that produced the saved file.
     pub fn open_named_with_replica(&mut self, name: &str, file: &[u8], snapshot: &[u8], blobs: MemoryBlobs) -> Result<(), CmdError> {
-        let loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
+        let mut loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
+        // The id the file carries is the replica's own (D5), not content to compare.
+        if let Some(doc) = loaded.as_mut() {
+            doc.passthrough.remove(kdm_model::DOC_ID_KEY);
+        }
         let mut kdm = DocSession::open_snapshot(snapshot, blobs).map_err(kdm_error)?;
         let file_core = loaded.as_ref().map(|doc| doc.core.clone());
         if let Some(doc) = loaded {

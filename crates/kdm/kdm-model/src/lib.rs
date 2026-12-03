@@ -86,6 +86,9 @@ pub use session::DocSession;
 pub use text::ParaText;
 pub use write::{write_changes, write_document};
 
+/// Where a document read from a `.docx` keeps the document id the file carried, and reading and
+/// replacing that id in a package (D5).
+pub use kition_doc_docx::{DOC_ID_KEY, doc_id_of as docx_doc_id, with_doc_id as docx_with_doc_id};
 /// Re-exported so downstream crates (the engine command bridge) share this crate's exact pin.
 pub use kition_kit;
 
@@ -114,6 +117,18 @@ pub(crate) fn kdm_err(error: impl std::fmt::Display) -> KdmError {
 
 /// Blob bytes the view already holds, by hash, so a reload does not copy them again.
 pub(crate) type MediaCache = HashMap<String, Arc<Vec<u8>>>;
+
+/// The KDM document id a file carried (a `.docx`'s Kition part, D5:
+/// [`kition_doc_docx::DOC_ID_KEY`]), or a new one: a replica made for the document is that
+/// document.
+pub fn doc_id_of(document: &Document) -> DocId {
+    document
+        .passthrough
+        .get(kition_doc_docx::DOC_ID_KEY)
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|id| DocId::parse(id).ok())
+        .unwrap_or_else(DocId::new)
+}
 
 fn ext_of(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
@@ -276,7 +291,7 @@ impl KitModel for DocModel {
     fn import(name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica> {
         let document = decode(name, bytes)?;
         let mut ids = Ids::default();
-        let (replica, ()) = Replica::create_with(Self::schema(), DocId::new(), actor, &Origin::system("import"), |tx| {
+        let (replica, ()) = Replica::create_with(Self::schema(), doc_id_of(&document), actor, &Origin::system("import"), |tx| {
             write_document(tx, &document, &mut ids, blobs)?;
             Ok(())
         })
@@ -284,7 +299,10 @@ impl KitModel for DocModel {
         Ok(replica)
     }
 
-    fn export(&self, _replica: &Replica, name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
-        encode(name, &self.document)
+    /// The file in `name`'s format; a Word package carries the replica's document id (D5).
+    fn export(&self, replica: &Replica, name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
+        let mut document = self.document.clone();
+        document.passthrough.insert(kition_doc_docx::DOC_ID_KEY.into(), Arc::new(replica.doc_id().to_string().into_bytes()));
+        encode(name, &document)
     }
 }

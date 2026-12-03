@@ -444,6 +444,30 @@ pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         }
     }
 
+    // The Kition document id (D5): Kition's own custom XML part, under a name no kept part has.
+    if let Some(id) = doc.passthrough.get(crate::DOC_ID_KEY).and_then(|b| std::str::from_utf8(b).ok()).filter(|id| !id.is_empty()) {
+        let n =
+            (1u32..).find(|n| !wr.embeds.is_taken(&format!("customXml/item{n}.xml")) && !wr.embeds.is_taken(&format!("customXml/itemProps{n}.xml")));
+        if let Some(n) = n {
+            let mut item_rels = PartRels::default();
+            item_rels.add(crate::doc_id::CUSTOM_XML_PROPS, &format!("itemProps{n}.xml"), false);
+            let item = format!("customXml/item{n}.xml");
+            if !item_rels.is_empty() {
+                entries.push((format!("customXml/_rels/item{n}.xml.rels"), item_rels.xml()));
+            }
+            entries.push((item.clone(), crate::doc_id::item_xml(id)));
+            push_part(
+                &mut entries,
+                &mut overrides,
+                &format!("customXml/itemProps{n}.xml"),
+                crate::doc_id::props_xml(),
+                crate::doc_id::CT_ITEM_PROPS,
+                PartRels::default(),
+            );
+            rels.add(crate::doc_id::CUSTOM_XML, &crate::package::relative("word/document.xml", &item), false);
+        }
+    }
+
     // Parts of charts, diagrams and OLE objects kept from a file, as the objects written need them.
     for (name, bytes, ct, prels) in std::mem::take(&mut wr.embeds.parts) {
         push_part(&mut entries, &mut overrides, &name, bytes, &ct, prels);

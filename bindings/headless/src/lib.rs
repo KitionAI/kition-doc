@@ -2,8 +2,8 @@
 //! (`kition-doc-kit`), served headless over the Kit Protocol by `kition-headless`, as the kit's
 //! `kit.json` declares it, with the object model (`model.describe`, `model.batch`) and the replica
 //! methods (`model.open`, `model.import`, `model.export`, `model.save`) over the document's change
-//! exchange, and the identity a file carries (`file.identity`, `file.fork`): a `.docx`
-//! is written from the engine's document and embeds no replica, so it carries none.
+//! exchange, and the identity a file carries (`file.identity`, `file.fork`): a `.docx` saved by
+//! Kition carries its document id in a custom XML part of Kition's own ([`DocFiles`]).
 //!
 //! The executable's `main` serves [`backend`]; tests drive the same backend in-process.
 //!
@@ -29,5 +29,28 @@ pub fn kit() -> Result<KitInfo, String> {
 /// The backend the executable serves: from now on every document this process makes is hosted.
 pub fn backend(kit: &KitInfo) -> Headless<DocDocument> {
     kition_doc_kit::files::serve_hosted();
-    Headless::<DocDocument>::with_replica_port(kit.clone()).with_file_identity(FileIdentity::NotEmbedded)
+    Headless::<DocDocument>::with_replica_port(kit.clone()).with_file_identity(FileIdentity::Embedded(std::sync::Arc::new(DocFiles)))
+}
+
+/// Where a file of this kit keeps its document's identity (`file.identity`, `file.fork`): a
+/// `.docx` carries the document id in Kition's custom XML part (D5), and opened it is that
+/// document; one that carries none (another program's) is a new document each time it opens.
+pub struct DocFiles;
+
+fn unsupported(error: impl std::fmt::Display) -> kition_kit_server::RpcError {
+    kition_kit_server::RpcError::kit_detail(kition_kit_server::ErrorReason::UnsupportedFormat, error.to_string())
+}
+
+impl kition_headless::EmbeddedReplica for DocFiles {
+    fn schema(&self) -> std::sync::Arc<kition_kit::kdm::Schema> {
+        <kition_doc_kit::kdm_model::DocModel as kition_kit::session::KitModel>::schema()
+    }
+
+    fn replica(&self, file: &[u8]) -> Result<Option<Vec<u8>>, kition_kit_server::RpcError> {
+        kition_doc_kit::collab::embedded_replica(file).map_err(unsupported)
+    }
+
+    fn replace(&self, file: &[u8], snapshot: &[u8]) -> Result<Vec<u8>, kition_kit_server::RpcError> {
+        kition_doc_kit::collab::replace_replica(file, snapshot).map_err(unsupported)
+    }
 }

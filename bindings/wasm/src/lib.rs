@@ -14,7 +14,7 @@
 pub mod acts;
 mod bands;
 mod check;
-mod collab;
+pub mod collab;
 mod composing;
 pub mod context;
 mod context_menu;
@@ -33,6 +33,9 @@ mod stories;
 mod table_tool;
 mod text_tool;
 mod words;
+
+/// The KDM bridge this engine is built on (its model, for hosts of the headless kit).
+pub use kdm_model;
 
 use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
@@ -948,7 +951,14 @@ impl KitDocument for DocDocument {
         }
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
-        let doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
+        let mut doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
+        // A Word package carries the document's id (D5), so opened again anywhere it is the same
+        // document.
+        if kition_doc_engine::io::is_word_package(&extension(name))
+            && let Some(id) = self.session.borrow_mut().file_doc_id()
+        {
+            doc.passthrough.insert(kdm_model::DOC_ID_KEY.into(), std::sync::Arc::new(id.into_bytes()));
+        }
         kition_doc_engine::io::save_bytes(name, &doc)
     }
 

@@ -322,6 +322,27 @@ impl DocDocument {
     }
 }
 
+/// The replica a file of this kit embeds (`file.identity` and `file.fork`, Kit Process Protocol
+/// section 5.6): a `.docx` that carries a Kition document id (D5) is that document, its content
+/// the file's; `None` for a file that carries none (another program's, an empty one). The replica
+/// is the KDM content (`Replica::content_snapshot`).
+pub fn embedded_replica(file: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    if file.is_empty() || kdm_model::docx_doc_id(file).is_none() {
+        return Ok(None);
+    }
+    let document = kdm_model::decode("document.docx", file).map_err(engine_error)?;
+    let session = kdm_model::DocSession::create(&document).map_err(engine_error)?;
+    session.replica().content_snapshot().map(Some).map_err(engine_error)
+}
+
+/// `file` carrying the document `snapshot` (KDM content) is instead (`file.fork`): a `.docx`'s
+/// Kition part names the snapshot's document id, every other part as it was.
+pub fn replace_replica(file: &[u8], snapshot: &[u8]) -> Result<Vec<u8>, String> {
+    let schema = <kdm_model::DocModel as kition_kit::session::KitModel>::schema();
+    let replica = kition_kit::kdm::Replica::load(schema, snapshot, kition_kit::kdm::ActorId::random()).map_err(engine_error)?;
+    kdm_model::docx_with_doc_id(file, &replica.doc_id().to_string()).map_err(engine_error)
+}
+
 /// Encodes blobs for one wasm call's worth of blob transfer
 /// ([`DocDocument::blobs`]/[`DocDocument::add_blobs`]): `(64-byte ASCII-hex hash, u64 LE
 /// length, bytes) * N`. Every hash the KDM model produces is a 64-char hex SHA-256, so the hash

@@ -9,6 +9,7 @@
 
 mod crypt;
 mod custom;
+mod doc_id;
 mod font_table;
 mod package;
 mod read;
@@ -19,6 +20,7 @@ mod write;
 mod xml;
 
 pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt, encrypt, encrypt_with_spin_count, is_encrypted};
+pub use doc_id::{DOC_ID_KEY, doc_id_of, with_doc_id};
 pub use read::{chart_part, chart_part_items, read};
 pub use write::{write, write_as};
 

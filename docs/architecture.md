@@ -64,6 +64,14 @@ footers and the package's properties. What it does not make is kept as the file 
   `wrap` (the KDM `Block.wrap` field) and a run's `sdt` (the text field's `sdt` mark), written back
   around the same content. They are kept, not edited: there are no content control commands. A
   table of contents' control is the writer's own.
+- The document id (KDM `DocId`) is carried in a custom XML part of Kition's own,
+  `customXml/item<N>.xml` (`<kition xmlns="urn:kition:doc:1"><docId>`, with its properties part
+  and a `customXml` relationship from the document; `crates/formats/docx/src/doc_id.rs`). Opened,
+  the id goes to `Document::passthrough` (`kition-doc:docId`, never written to the replica) and the
+  replica made for the document takes it as its own; saved, the replica's id is written. The
+  headless kit answers `file.identity` and `file.fork` from it (`FileIdentity::Embedded`,
+  `bindings/headless/src/lib.rs`): a `.docx` another program wrote carries no id and is a new
+  document each time it opens.
 
 ## Where the hand's gestures live
 
