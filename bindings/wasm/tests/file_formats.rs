@@ -270,3 +270,32 @@ fn with_custom_xml(package: &[u8]) -> Vec<u8> {
     out.write_all(CUSTOM_ITEM.as_bytes()).unwrap();
     out.finish().unwrap().into_inner()
 }
+
+/// `doc.comments.host/word-export` (D2): comments are the document's threads only. A person's
+/// thread is written to a `.docx` as a Word comment under the person's name; a `.docx`'s Word
+/// comment opens as a thread of the replica (its author's name, no principal), listed with the
+/// others.
+#[test]
+fn threads_are_written_as_word_comments_and_word_comments_open_as_threads() {
+    let mut doc = DocDocument::create("Letter.docx", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "Dear Ada" })).unwrap();
+    doc.execute("select.range", json!({ "anchor": { "story": "body", "path": [0], "off": 5 }, "focus": { "story": "body", "path": [0], "off": 8 } }))
+        .unwrap();
+    doc.execute("comment.add", json!({ "body": "Full name?", "author": "person:ada", "name": "Ada Lovelace" })).unwrap();
+    let docx = doc.save(Some("Letter.docx")).unwrap();
+    let comments = part(&docx, "word/comments.xml").expect("the Word comments part");
+    assert!(comments.contains(r#"w:author="Ada Lovelace""#) && comments.contains("Full name?"), "{comments}");
+    assert!(part(&docx, "word/document.xml").unwrap().contains("w:commentRangeStart"));
+
+    let mut opened = DocDocument::open("Letter.docx", &docx).unwrap();
+    let listed = opened.execute("comment.list", json!({})).unwrap().to_string();
+    assert!(listed.contains("Full name?") && listed.contains("Ada Lovelace"), "{listed}");
+    // In the replica: a CommentThread with its Comment, named, with no principal from the file.
+    opened.execute("text.insert", json!({ "text": " " })).unwrap();
+    let schema = <kition_doc_kit::kdm_model::DocModel as kition_kit::session::KitModel>::schema();
+    let replica = kition_kit::kdm::Replica::load(schema, &opened.snapshot().unwrap(), kition_kit::kdm::ActorId::random()).unwrap();
+    let text = replica.state_json().unwrap().to_string();
+    assert!(text.contains("CommentThread"), "{text}");
+    assert!(text.contains("\"name\":\"Ada Lovelace\""), "{text}");
+    assert!(!text.contains("person:ada"), "a .docx keeps no principal: {text}");
+}

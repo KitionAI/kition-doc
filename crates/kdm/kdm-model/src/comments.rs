@@ -7,8 +7,8 @@
 //!
 //! - every comment that opens a thread (no parent, or a parent that is gone) is a `CommentThread`
 //!   object; it and its replies, in order, are the thread's `Comment` objects. A comment's
-//!   `author` is the principal id of who wrote it (a file's author name for comments read from a
-//!   file), `name` the name people see, `body` its plain text, `created` when it was made (the
+//!   `author` is the principal id of who wrote it (empty for a comment read from a file, which
+//!   names its author only by the name people see, D2), `name` the name people see, `body` its plain text, `created` when it was made (the
 //!   file's UTC date when it has one); `initials` and the `props` register keep what the file
 //!   format has besides (local date, paragraph and durable ids, a reply's own range and its
 //!   resolved flag, the parent of a reply to a reply, and the formatted text when the plain text
@@ -432,7 +432,9 @@ fn registers(
     objects: &Objects,
     root: bool,
 ) -> KdmResult<Map<String, Value>> {
-    let author = if c.author_id.is_empty() { c.author.clone() } else { c.author_id.clone() };
+    // The author is who wrote it (a principal id); a comment read from a file has only the name
+    // people see (D2), so its author is empty and the name is `name`.
+    let author = c.author_id.clone();
     let created = if c.date_utc.is_empty() { c.date.clone() } else { c.date_utc.clone() };
     let mut props = Map::new();
     if c.date != created {

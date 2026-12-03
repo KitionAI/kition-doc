@@ -92,6 +92,13 @@ footers and the package's properties. What it does not make is kept as the file 
   `bindings/headless/src/lib.rs`): a `.docx` another program wrote carries no id and is a new
   document each time it opens.
 
+### Comments
+
+Comments are the document's `CommentThread` and `Comment` objects (D2), the same on every host. A
+`.kdoc` keeps them in its content with their authors' principal ids. A `.docx`'s Word comments open
+as threads whose comments have the file's author name (`name`) and no principal (`author` empty);
+saved as a `.docx`, every thread is written as Word comments under its authors' names.
+
 ### Pictures and kept parts are the host's assets
 
 The replica never holds bytes. A picture is a `Media { key, asset, mime }` object and a package

@@ -1,0 +1,29 @@
+format: 1
+id: doc.comments.host/word-export
+feature: doc.comments.host
+intent: >-
+  Comments are the document's CommentThread/Comment objects only (D2). A person's thread (author
+  a principal id, a name) saved as .docx is a Word comment under the person's name with its range;
+  a .docx's Word comment opens as a thread of the replica, named by the file's author name with no
+  principal (author empty), and is listed with the document's threads.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/file_formats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: file_formats
+      filter: threads_are_written_as_word_comments_and_word_comments_open_as_threads
+  - cargo-test:
+      package: kdm-model
+      test: comment_ids
+      filter: comment_ids_and_people_replicate_and_save
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-03"

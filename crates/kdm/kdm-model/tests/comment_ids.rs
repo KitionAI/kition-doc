@@ -55,7 +55,9 @@ fn comment_ids_and_people_replicate_and_save() {
     assert_eq!(replica.list(thread, "comments").ok(), Some(vec![ids.comments[&1].clone(), ids.comments[&2].clone()]));
     assert_eq!(replica.get(thread, "resolved").ok(), Some(Value::Bool(true)));
     let first = &ids.comments[&1];
-    assert_eq!(replica.get(first, "author").ok(), Some(Value::from("Ann")));
+    // A file's comment has no principal (D2): the author is empty, the name the file's.
+    assert_eq!(replica.get(first, "author").ok(), Some(Value::from("")));
+    assert_eq!(replica.get(first, "name").ok(), Some(Value::from("Ann")));
     assert_eq!(replica.get(first, "created").ok(), Some(Value::from("2026-03-01T01:00:00Z")), "the file's UTC date");
     assert_eq!(replica.text(first, "body").ok().as_deref(), Some("Check this"));
     let props: Value = replica.get(first, "props").unwrap_or_else(|error| panic!("props: {error}"));
