@@ -43,6 +43,15 @@
   "creates": [
     {
       "id": "doc",
+      "extension": "docx",
+      "baseName": "Untitled doc",
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    },
+    {
+      "id": "doc",
       "extension": "kdoc",
       "baseName": "Untitled doc",
       "size": {

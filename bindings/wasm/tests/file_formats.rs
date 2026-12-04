@@ -299,3 +299,33 @@ fn threads_are_written_as_word_comments_and_word_comments_open_as_threads() {
     assert!(text.contains("\"name\":\"Ada Lovelace\""), "{text}");
     assert!(!text.contains("person:ada"), "a .docx keeps no principal: {text}");
 }
+
+/// `doc.file.docx/new-document`: New makes a `.docx` (the first of `kit.json`'s `creates`, the one
+/// a host's New uses): the new, empty document saves as a Word package carrying its document id,
+/// opens again as the same document, and an edit saved after that keeps the id.
+#[test]
+fn a_new_document_is_a_docx_that_keeps_its_document_id() {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap();
+    let new = &manifest["creates"][0];
+    assert_eq!(new["extension"], "docx", "New makes a .docx: {new}");
+    let name = format!("{}.docx", new["baseName"].as_str().unwrap());
+    let (width, height) = (new["size"]["width"].as_u64().unwrap() as u32, new["size"]["height"].as_u64().unwrap() as u32);
+
+    let mut doc = DocDocument::create(&name, width, height).unwrap();
+    let saved = doc.save(Some(&name)).unwrap();
+    assert_eq!(&saved[..2], b"PK", "a Word package");
+    assert!(part(&saved, "word/document.xml").is_some());
+    let id = kition_doc_kit::kdm_model::docx_doc_id(&saved).expect("the new file carries its document id");
+    assert_eq!(doc.doc_id().as_deref(), Some(id.as_str()));
+    // Autosaved again with no edit, it is still that document.
+    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&doc.save(Some(&name)).unwrap()).as_deref(), Some(id.as_str()));
+
+    let mut reopened = DocDocument::open(&name, &saved).unwrap();
+    reopened.execute("text.insert", json!({ "text": "First words" })).unwrap();
+    assert_eq!(reopened.doc_id().as_deref(), Some(id.as_str()), "reopened, it is the same document");
+    let again = reopened.save(Some(&name)).unwrap();
+    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&again).as_deref(), Some(id.as_str()));
+    let mut last = DocDocument::open(&name, &again).unwrap();
+    last.execute("text.insert", json!({ "text": "." })).unwrap();
+    assert_eq!(last.doc_id().as_deref(), Some(id.as_str()));
+}

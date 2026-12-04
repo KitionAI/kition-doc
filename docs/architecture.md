@@ -48,10 +48,12 @@ only depend on crates in lower layers.
 
 ## Files
 
-A document is a `.kdoc` (Kition Doc's own format; new documents are `.kdoc`) or a `.docx` (the
-exchange format, edited and saved as a `.docx`). File › Save as Kition Document writes a `.kdoc`
-beside an open `.docx`, File › Export › Word Document a `.docx` beside an open `.kdoc`
-(`web/src/App.tsx`, through the host's `exportFile`).
+A document is a `.docx` (new documents are `.docx`, `kit.json`'s first `creates` entry; edited,
+autosaved and saved as a `.docx`, carrying the document id) or a `.kdoc` (Kition Doc's own format,
+for an explicit choice and for Kition One). File › Save as Kition Document writes a `.kdoc` beside
+an open `.docx`, File › Export › Word Document a `.docx` beside an open `.kdoc`
+(`web/src/App.tsx`, through the host's `exportFile`). Opening a `.docx` asks nothing about
+converting it.
 
 ### `.kdoc`
 

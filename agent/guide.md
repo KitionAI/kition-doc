@@ -17,7 +17,7 @@ The kit's prefix is `doc`. Its tools are:
 | `doc_run` | Runs a list of command steps |
 | `doc_batch` | Runs one batch of object-model operations |
 | `doc_check` | What is wrong with the document, as diagnostics |
-| `doc_create` | Makes a new `.docx` document |
+| `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it) |
 | `doc_export` | Writes the document to a new PDF or PNG file |
 | `doc_draft_ready`, `doc_draft_reopen` | Asks the person to review your draft, or takes it back to edit |
 
