@@ -82,7 +82,7 @@ fn a_picture_is_a_reference_and_changes_carry_no_bytes() {
     assert!(a.blobs().unwrap().is_empty() && a.blobs_since(&version).unwrap().is_empty(), "the blob bundles are empty");
 
     b.import_changes(&changes).unwrap();
-    assert_eq!(b.wanted_assets(), [reference.clone()], "the peer reads the picture from the host");
+    assert_eq!(b.wanted_assets(), std::slice::from_ref(&reference), "the peer reads the picture from the host");
     assert!(b.add_asset(&reference, b"not the picture").is_err(), "bytes that do not hash to the reference are refused");
     assert!(b.add_asset(&reference, &picture).unwrap(), "the picture shows");
     assert!(b.wanted_assets().is_empty());
@@ -160,7 +160,7 @@ fn a_kdoc_round_trips_with_ids_comment_authors_and_picture_references() {
     assert!(inspect.contains("Kition document") && inspect.contains("Second paragraph"), "{inspect}");
     let threads = back.execute("comment.list", json!({})).unwrap().to_string();
     assert!(threads.contains("person:ada") && threads.contains("Check this") && threads.contains("Ada"), "{threads}");
-    assert_eq!(back.wanted_assets(), [reference.clone()]);
+    assert_eq!(back.wanted_assets(), std::slice::from_ref(&reference));
     assert!(back.add_asset(&reference, &picture).unwrap());
     assert_eq!(back.asset_bytes(&reference), picture);
     // An edit keeps the objects it did not touch.
@@ -311,7 +311,7 @@ fn a_new_document_is_a_docx_that_keeps_its_document_id() {
     let name = format!("{}.docx", new["baseName"].as_str().unwrap());
     let (width, height) = (new["size"]["width"].as_u64().unwrap() as u32, new["size"]["height"].as_u64().unwrap() as u32);
 
-    let mut doc = DocDocument::create(&name, width, height).unwrap();
+    let doc = DocDocument::create(&name, width, height).unwrap();
     let saved = doc.save(Some(&name)).unwrap();
     assert_eq!(&saved[..2], b"PK", "a Word package");
     assert!(part(&saved, "word/document.xml").is_some());

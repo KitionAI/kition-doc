@@ -173,9 +173,9 @@ fn parts_the_writer_does_not_write_are_written_back_byte_for_byte() {
 fn wrapped(doc: &Document) -> Vec<(String, usize)> {
     doc.body
         .iter()
-        .filter_map(|b| match &**b {
-            Block::Para(p) => Some((p.text.clone(), p.wrap.len())),
-            Block::Table(t) => Some(("<table>".into(), t.wrap.len())),
+        .map(|b| match &**b {
+            Block::Para(p) => (p.text.clone(), p.wrap.len()),
+            Block::Table(t) => ("<table>".into(), t.wrap.len()),
         })
         .collect()
 }

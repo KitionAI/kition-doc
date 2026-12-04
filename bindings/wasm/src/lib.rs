@@ -139,6 +139,10 @@ pub struct DocDocument {
     /// What an input method composes at the caret (`composing`): session state, never the
     /// document. The pages are drawn with it typed in.
     preedit: Option<composing::Preedit>,
+    /// Whether a composition was taken away and no text was typed since: the editor's frame ends a
+    /// composition (an empty one) before the text input types what was chosen, and that text is
+    /// still the commit, a step of its own (`composing`).
+    preedit_ended: bool,
     /// How many times the pages changed without the document changing (a composition shown,
     /// changed or taken away): part of the revision the canvas repaints on.
     drawn: u64,
@@ -249,6 +253,7 @@ impl DocDocument {
             asset_hashes: RefCell::new(Vec::new()),
             kdoc_extra: Vec::new(),
             preedit: None,
+            preedit_ended: false,
             drawn: 0,
             look: std::cell::Cell::new((false, 0)),
             listed: RefCell::new(None),

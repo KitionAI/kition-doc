@@ -130,7 +130,7 @@ pub fn doc_id_of(document: &Document) -> DocId {
         .get(kition_doc_docx::DOC_ID_KEY)
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|id| DocId::parse(id).ok())
-        .unwrap_or_else(DocId::new)
+        .unwrap_or_default()
 }
 
 /// The bytes a document holds (its pictures and the package parts it keeps), by hash: what a

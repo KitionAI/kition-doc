@@ -177,6 +177,9 @@ function commenting(host: HostConnection) {
  * 200%, 100%, 75%; − and + keep their test ids. The ribbon's zoom commands and the palette drive the
  * same view (`commands: 'frame'`); Cmd+0, Cmd+= and Cmd+- are this kit's own keys (keys.ts).
  */
+/** How long the document rests after an edit before its assets are handed over (assets.ts). */
+const ASSET_REST_MS = 250
+
 const ZOOM_CONTROL: ZoomControlOptions = { presets: [2, 1, 0.75], min: MIN_ZOOM, max: MAX_ZOOM, step: 'tens', testIds: { out: 'doc-zoom-out', in: 'doc-zoom-in' }, commands: 'frame' }
 
 export function App({ host, phrase }: { host: HostConnection; phrase: Phrases }) {
@@ -208,10 +211,22 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     [assetStore, doc],
   )
   const settleTool = session.tool
+  // The replica's version (an edit, a peer's batch): the assets are what the replica names. A click
+  // or a selection move changes the revision but not this. Without a replica the file holds its
+  // own bytes, and they are kept once the replica is made (a save that stores it, a shared edit).
+  const assetContent = doc?.info.replica?.join(',') ?? 'none'
   useEffect(() => {
+    if (!docAssets) return undefined
     // Bytes handed over change what the pages show: the editor takes the engine's new state.
-    if (docAssets) void docAssets.sync().then((took) => took && settleTool('tool', [], true))
-  }, [change.revision, docAssets, settleTool])
+    const sync = () => void docAssets.sync().then((took) => took && settleTool('tool', [], true))
+    // At once for the document as it opens; after an edit, once the typing rests.
+    if (assetContent === 'none') {
+      sync()
+      return undefined
+    }
+    const rest = window.setTimeout(sync, ASSET_REST_MS)
+    return () => window.clearTimeout(rest)
+  }, [assetContent, docAssets, settleTool])
   // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
   const revision = doc?.info.revision
   // Select All keeps the view where it is: the caret it leaves at the end of the document does not

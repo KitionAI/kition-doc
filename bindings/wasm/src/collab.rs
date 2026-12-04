@@ -449,25 +449,87 @@ impl kition_kit::session::model::ReplicaPort for DocDocument {
         self.commands()
     }
 
+    /// A headless host keeps no asset store, so its bundle carries the bytes of the assets the
+    /// changes reference ([`encode_assets`]); the engine takes them as it takes the host's.
     fn model_add_blobs(&mut self, blobs: &[u8]) -> Result<(), String> {
-        self.add_blobs(blobs)
+        let blobs = decode_assets(blobs)?;
+        if blobs.0.is_empty() {
+            return Ok(());
+        }
+        self.session().add_blobs(&blobs).map_err(engine_error)
     }
 
-    fn model_blobs_since(&mut self, since: &[u8]) -> Result<Vec<u8>, String> {
-        self.blobs_since(since)
+    /// The bytes of every asset the replica's current state references, for a headless host that
+    /// keeps no asset store: whatever `since` held, a replica opened from the changes alone (an
+    /// agent's draft) shows its pictures.
+    fn model_blobs_since(&mut self, _since: &[u8]) -> Result<Vec<u8>, String> {
+        let session = self.session();
+        let Some(kdm) = session.kdm() else { return Ok(Vec::new()) };
+        let held = kdm.blobs();
+        let mut assets = MemoryBlobs::default();
+        for hash in kdm.assets() {
+            let bytes = held.0.get(&hash).cloned().or_else(|| kdm_model::document_blobs(&session.doc).0.remove(&hash));
+            if let Some(bytes) = bytes {
+                assets.0.insert(hash, bytes);
+            }
+        }
+        Ok(encode_assets(&assets))
     }
 
     /// A document with no file yet (an agent's headless draft, a server's headless kit opening a
     /// sync room): the replica alone, failing rather than falling back to an empty document.
     fn model_open_replica(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
-        restore(name, &[], snapshot, blobs).map(Self::from_session)
+        let assets = decode_assets(blobs)?;
+        restore_with(name, &[], snapshot, assets).map(Self::from_session)
     }
+}
+
+/// Encodes asset bytes for a headless host ([`kition_kit::session::model::ReplicaPort`]):
+/// `(64-byte ASCII-hex sha256, u64 LE length, bytes) * N`, in hash order.
+fn encode_assets(assets: &MemoryBlobs) -> Vec<u8> {
+    let mut sorted: Vec<_> = assets.0.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(b.0));
+    let mut out = Vec::new();
+    for (hash, data) in sorted {
+        out.extend_from_slice(hash.as_bytes());
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        out.extend_from_slice(data);
+    }
+    out
+}
+
+/// Reverses [`encode_assets`], checking every hash against its bytes; truncated, malformed or
+/// mislabelled input is an error, never a panic.
+fn decode_assets(bytes: &[u8]) -> Result<MemoryBlobs, String> {
+    let mut assets = MemoryBlobs::default();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let hash_end = i.checked_add(64).ok_or("asset bundle: overflow")?;
+        let hash = bytes.get(i..hash_end).ok_or("truncated asset bundle: hash")?;
+        let hash = std::str::from_utf8(hash).map_err(|_| "asset bundle: hash is not ASCII".to_owned())?.to_owned();
+        let len_end = hash_end.checked_add(8).ok_or("asset bundle: overflow")?;
+        let len_bytes: [u8; 8] =
+            bytes.get(hash_end..len_end).ok_or("truncated asset bundle: length")?.try_into().map_err(|_| "asset bundle: length".to_owned())?;
+        let len = usize::try_from(u64::from_le_bytes(len_bytes)).map_err(|_| "asset bundle: length too large".to_owned())?;
+        let data_end = len_end.checked_add(len).ok_or("asset bundle: overflow")?;
+        let data = bytes.get(len_end..data_end).ok_or("truncated asset bundle: data")?;
+        if kition_kit::session::sha256_hex(data) != hash {
+            return Err(format!("asset bundle: the bytes do not hash to {hash}"));
+        }
+        assets.0.insert(hash, Arc::from(data));
+        i = data_end;
+    }
+    Ok(assets)
 }
 
 /// A session with the document `snapshot` holds (and `bytes` on top, when given), saved to `name`.
 fn restore(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Session, String> {
     check_no_blobs(blobs)?;
-    let blobs = MemoryBlobs::default();
+    restore_with(name, bytes, snapshot, MemoryBlobs::default())
+}
+
+/// [`restore`] with the asset bytes the engine is given up front.
+fn restore_with(name: &str, bytes: &[u8], snapshot: &[u8], blobs: MemoryBlobs) -> Result<Session, String> {
     let mut session = crate::files::session(kition_doc_engine::doc::Document::new());
     session.open_named_with_replica(name, bytes, snapshot, blobs).map_err(engine_error)?;
     // The new document is the active one, as after `open`, and is saved to `name`.

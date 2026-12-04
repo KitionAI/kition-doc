@@ -58,8 +58,12 @@ impl DocDocument {
     pub fn set_preedit(&mut self, text: &str, cursor: usize) -> bool {
         let text: String = text.chars().filter(|c| !c.is_control()).take(LONGEST).collect();
         let had = self.preedit.take().is_some();
-        let shown = if text.is_empty() { None } else { self.composed(text, cursor) };
+        let empty = text.is_empty();
+        let shown = if empty { None } else { self.composed(text, cursor) };
         let showing = shown.is_some();
+        // A composition taken away (cancelled, or ended before its chosen text is typed): text
+        // typed next is that commit. A new composition starts afresh.
+        self.preedit_ended = (had || self.preedit_ended) && empty;
         self.preedit = shown;
         if had || showing {
             self.drawn = self.drawn.saturating_add(1);
@@ -110,8 +114,12 @@ impl DocDocument {
     /// its own, the typing before and after it steps of their own. Answers whether
     /// there was one.
     pub(crate) fn commit_preedit(&mut self) -> bool {
+        let ended = std::mem::take(&mut self.preedit_ended);
         if self.preedit.take().is_none() {
-            return false;
+            if ended {
+                self.session().close_typing();
+            }
+            return ended;
         }
         self.drawn = self.drawn.saturating_add(1);
         self.session().close_typing();

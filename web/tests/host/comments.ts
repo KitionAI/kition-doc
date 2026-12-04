@@ -37,6 +37,8 @@ const mock: Window['mock'] = {
 }
 window.mock = mock
 let replica: StoredReplica | null = null
+/** The file's version on the mocked disk. */
+let version = 1
 
 const bytes = await (await fetch('/sample/Sample.docx')).arrayBuffer()
 frame.src = `/index.html?${Date.now()}`
@@ -54,14 +56,16 @@ mock.connection = await mountKit(frame, {
   shortcuts: [],
   ui: { hide: [], modes: { allowed: ['classic'], default: 'classic' } },
   handlers: {
-    read: () => ({ bytes: bytes.slice(0), version: '1', size: bytes.byteLength }),
-    stamp: () => ({ version: '1' }),
+    read: () => ({ bytes: bytes.slice(0), version: String(version), size: bytes.byteLength }),
+    // The file's version moves with each write (an autosave before Save included), as on disk.
+    stamp: () => ({ version: String(version) }),
     write: ({ bytes: written }) => {
       const view = new Uint8Array(written)
       let text = ''
       for (let at = 0; at < view.length; at += 0x8000) text += String.fromCharCode(...view.subarray(at, at + 0x8000))
       mock.written = btoa(text)
-      return { path: 'Sample.docx', version: '2' }
+      version += 1
+      return { path: 'Sample.docx', version: String(version) }
     },
     changed: () => {},
     replicaRead: () => replica,
