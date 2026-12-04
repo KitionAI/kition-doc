@@ -1,4 +1,4 @@
-// File › Export… in a real browser, through the development host: node tests/export.mjs [chromium|webkit]
+// File › Export › in a real browser, through the development host: node tests/export.mjs [chromium|webkit]
 // The editor frame's export dialog (KitCommon CM-F): the engine draws the file and the host writes
 // it as a new file (`host/write` mode `export`): the editor says it exported only when the host
 // answers, names the file the host wrote, and shows the host's error when it refuses. The agent's
@@ -46,11 +46,12 @@ try {
   await page.waitForTimeout(1000)
   const pages = Number((await kit.getByTestId('doc-status').textContent()).match(/of (\d+)/)?.[1] ?? 1)
 
-  // File › Export… opens the export dialog; Export with a format and a scope writes the file.
+  // File › Export › More Export Options… opens the export dialog; Export with a format and a scope writes the file.
   const dialog = kit.getByTestId('doc-export-dialog')
   const openExport = async () => {
     await kit.getByTestId('ribbon-tab-File').click()
-    await kit.getByTestId('doc-cmd-file.export').click()
+    await kit.getByTestId('doc-file-export-menu').hover()
+    await kit.getByTestId('doc-file-export-more').click()
     await dialog.waitFor({ state: 'visible' })
   }
   const exportAs = async (format, scope) => {
@@ -62,8 +63,10 @@ try {
     await kit.getByTestId('doc-export-dialog-export').click()
   }
   await kit.getByTestId('ribbon-tab-File').click()
-  step('the File tab offers one Export…, PDF and PNG in its dialog', (await kit.getByTestId('doc-cmd-file.export').count()) === 1)
-  step('no export command of one format on the File tab', (await kit.locator('[data-testid^="doc-cmd-file.export"]').count()) === 1)
+  step('the File menu offers one Export ›, PDF and PNG in its dialog', (await kit.getByTestId('doc-file-export-menu').count()) === 1)
+  step('no export command of one format in the File menu', (await kit.locator('[data-testid^="doc-cmd-file.export"]').count()) === 0)
+  // File is a menu now, not a tab: close it before the next opens it.
+  await page.keyboard.press('Escape')
 
   await exportAs('pdf', 'all')
   await until(async () => (await head('Sample.pdf')) != null || (await toasts('error')) !== '')

@@ -750,9 +750,10 @@ const list = [
     const before = await e.page.evaluate((file) => window.devHost.files.get(file)?.version, name)
     await press(e, 'ControlOrMeta+s', 400)
     assert(await e.until(async () => (await e.page.evaluate((file) => window.devHost.files.get(file)?.version, name)) !== before, 60), 'Cmd+S saves through the host')
-    // File › Export…: PDF, every page.
+    // File › Export › PDF: every page.
     await e.kit.getByTestId('ribbon-tab-File').click()
-    await e.kit.getByTestId('doc-cmd-file.export').click()
+    await e.kit.getByTestId('doc-file-export-menu').hover()
+    await e.kit.getByTestId('doc-file-export-pdf').click()
     await e.until(() => e.kit.getByTestId('doc-export-dialog').isVisible(), 30)
     await e.kit.getByTestId('doc-export-dialog-format-pdf').click()
     await e.kit.getByTestId('doc-export-dialog-scope-all').click()
