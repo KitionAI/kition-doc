@@ -327,7 +327,9 @@ pub struct Columns {
     pub space: f32,
     /// Line between columns.
     pub separator: bool,
-    /// Unequal widths (width, space after) per column; empty = equal.
+    /// Unequal widths (width, space after) per column; empty = equal. Stored as
+    /// `[{"width", "spaceAfter"}]`.
+    #[serde(with = "crate::stored::column_widths")]
     pub widths: Vec<(f32, f32)>,
 }
 

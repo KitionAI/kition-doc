@@ -156,6 +156,32 @@ pub mod level_definitions {
     }
 }
 
+/// A section's unequal columns (width, space after, points) stored as
+/// `[{"width", "spaceAfter"}]` (two lengths of different meanings); a space of 0 is left out.
+pub mod column_widths {
+    use super::*;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Column {
+        width: f32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        space_after: f32,
+    }
+
+    fn is_zero(v: &f32) -> bool {
+        *v == 0.0
+    }
+
+    pub fn serialize<S: Serializer>(value: &[(f32, f32)], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(value.iter().map(|(width, space_after)| Column { width: *width, space_after: *space_after }))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(f32, f32)>, D::Error> {
+        Ok(Vec::<Column>::deserialize(d)?.into_iter().map(|c| (c.width, c.space_after)).collect())
+    }
+}
+
 /// A connector end glued to object `id` at its connection site `site` (KitDrawing DR25), stored as
 /// `{"id", "site"}`.
 pub mod glued_opt {

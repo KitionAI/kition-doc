@@ -43,7 +43,9 @@ use crate::{KdmResult, kdm_err, root_id};
 pub(crate) const MAX_DEPTH: usize = 64;
 
 fn value(v: &impl Serialize) -> KdmResult<Value> {
-    serde_json::to_value(v).map_err(kdm_err)
+    let mut v = serde_json::to_value(v).map_err(kdm_err)?;
+    crate::text::tidy(&mut v);
+    Ok(v)
 }
 
 fn fields(pairs: Vec<(&str, Value)>) -> Map<String, Value> {

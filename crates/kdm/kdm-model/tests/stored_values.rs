@@ -289,8 +289,9 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     let section = replica.get(&kdm_model_root(), "lastSection").unwrap_or_else(|e| panic!("lastSection: {e}"));
     assert_eq!(section["grid"]["linePitch"].as_f64(), Some(15.6), "{section}");
     assert_eq!(section["grid"]["charSpace"].as_f64(), Some(-12.0 / 4096.0), "{section}");
-    let widths: Vec<Vec<f64>> = serde_json::from_value(section["columns"]["widths"].clone()).unwrap_or_else(|e| panic!("widths: {e}"));
-    assert_eq!(widths, vec![vec![200.0, 18.0], vec![250.0, 0.0]], "{section}");
+    let widths = &section["columns"]["widths"];
+    assert_eq!((widths[0]["width"].as_f64(), widths[0]["spaceAfter"].as_f64()), (Some(200.0), Some(18.0)), "{section}");
+    assert_eq!((widths[1]["width"].as_f64(), widths[1].get("spaceAfter")), (Some(250.0), None), "{section}");
     let kinds: Vec<String> = replica
         .objects_of_type("Part")
         .into_iter()

@@ -313,6 +313,7 @@ fn take_extras(object: &mut InlineObject, value: &Value, depth: usize) {
 /// A paragraph's JSON, with what serde skips (embedded objects) added. Ids are still local.
 pub(crate) fn para_value(p: &Paragraph) -> KdmResult<Value> {
     let mut v = serde_json::to_value(p).map_err(kdm_err)?;
+    crate::text::tidy(&mut v);
     if let Some(values) = v.get_mut("objects").and_then(Value::as_array_mut) {
         for (object, value) in p.objects.iter().zip(values) {
             add_extras(object, value, 0);
@@ -336,6 +337,7 @@ pub(crate) fn para_from(v: &Value) -> KdmResult<Paragraph> {
 /// still local.
 pub(crate) fn inline_value(o: &InlineObject) -> KdmResult<Value> {
     let mut v = serde_json::to_value(o).map_err(kdm_err)?;
+    crate::text::tidy(&mut v);
     add_extras(o, &mut v, 0);
     Ok(v)
 }
@@ -351,6 +353,7 @@ pub(crate) fn inline_from(v: &Value) -> KdmResult<InlineObject> {
 /// text, runs and objects the text field and its `Inline` objects hold. Ids are still local.
 pub(crate) fn para_meta(p: &Paragraph) -> KdmResult<Value> {
     let mut v = serde_json::to_value(p).map_err(kdm_err)?;
+    crate::text::tidy(&mut v);
     if let Some(map) = v.as_object_mut() {
         map.remove("text");
         map.remove("runs");

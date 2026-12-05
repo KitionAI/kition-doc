@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("page.columns", "Columns", "Layout › Page Setup", columns)
             .params(
-                r#"{"count": 1-12, "space"?: pt, "separator"?: bool, "preset"?: "left|right", "widths"?: [[width pt, space after pt], …] (unequal columns; sets the count), "apply"?: "section|document|forward"}"#,
+                r#"{"count": 1-12, "space"?: pt, "separator"?: bool, "preset"?: "left|right", "widths"?: [{"width": pt, "spaceAfter"?: pt}, …] (unequal columns; sets the count), "apply"?: "section|document|forward"}"#,
             ),
         CommandSpec::new("page.break", "Breaks", "Layout › Page Setup", breaks)
             .params(r#"{"kind": "page|column|textWrapping|nextPage|continuous|evenPage|oddPage"}"#),
@@ -281,17 +281,17 @@ fn columns(s: &mut Session, v: &Value) -> CmdResult {
     }
 }
 
-/// `[[width, space after], …]` in points: 1–12 columns, each at least 0.25", that fit the text
-/// width (`tw`).
+/// `[{"width", "spaceAfter"}, …]` in points (the form a section stores): 1–12 columns, each at
+/// least 0.25", that fit the text width (`tw`).
 fn column_widths(v: &Value, tw: f32) -> Result<Vec<(f32, f32)>, CmdError> {
-    let bad = || CmdError::Params("widths: [[width, space after], …] in points, 1–12 columns".into());
+    let bad = || CmdError::Params("widths: [{\"width\", \"spaceAfter\"}, …] in points, 1–12 columns".into());
     let a = v.as_array().filter(|a| (1..=12).contains(&a.len())).ok_or_else(bad)?;
     let mut out = Vec::with_capacity(a.len());
     for (i, c) in a.iter().enumerate() {
-        let num = |k: usize| c.get(k).and_then(Value::as_f64).map(|x| x as f32).filter(|x| x.is_finite());
-        let w = num(0).ok_or_else(bad)?;
+        let num = |k: &str| c.get(k).and_then(Value::as_f64).map(|x| x as f32).filter(|x| x.is_finite());
+        let w = num("width").ok_or_else(bad)?;
         // The last column has no space after it.
-        let sp = if i + 1 == a.len() { 0.0 } else { num(1).unwrap_or(0.0) };
+        let sp = if i + 1 == a.len() { 0.0 } else { num("spaceAfter").unwrap_or(0.0) };
         if w < 18.0 || !(0.0..=300.0).contains(&sp) {
             return Err(CmdError::Params("each column must be at least 0.25\" wide, with 0–300 pt after it".into()));
         }
@@ -352,14 +352,15 @@ mod tests {
     fn unequal_columns_with_a_line_between() {
         let mut s = doc();
         let tw = sect(&s).text_width();
-        s.run("page.columns", &json!({"widths": [[150.0, 24.0], [tw - 174.0, 0.0]], "separator": true})).unwrap();
+        s.run("page.columns", &json!({"widths": [{"width": 150.0, "spaceAfter": 24.0}, {"width": tw - 174.0}], "separator": true})).unwrap();
         let c = sect(&s).columns;
         assert_eq!((c.count, c.separator, c.widths.len()), (2, true, 2));
         assert_eq!(c.widths.first(), Some(&(150.0, 24.0)));
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(sect(&s).columns, Columns::default());
         // Too wide, too narrow, too many, or nonsense: refused.
-        for bad in [json!([[tw, 36.0], [100.0, 0.0]]), json!([[5.0, 0.0], [100.0, 0.0]]), json!(vec![[40.0, 0.0]; 13]), json!("x")] {
+        let col = |w: f32, sp: f32| json!({"width": w, "spaceAfter": sp});
+        for bad in [json!([col(tw, 36.0), col(100.0, 0.0)]), json!([col(5.0, 0.0), col(100.0, 0.0)]), json!(vec![col(40.0, 0.0); 13]), json!("x")] {
             assert!(s.run("page.columns", &json!({"widths": bad})).is_err(), "{bad}");
         }
     }

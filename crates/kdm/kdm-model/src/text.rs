@@ -121,6 +121,29 @@ impl PartialEq for ParaText {
 
 impl Eq for ParaText {}
 
+/// Puts every number of `value` that is a single-precision float widened to `f64` (the model keeps
+/// lengths, sizes and fractions as `f32`) back on its shortest decimal: `1.15f32` is stored as
+/// `1.15`, not `1.149999976158142` (spec-draft A.2: a stored number has the precision its source
+/// holds). Reading it back gives the same `f32`.
+pub(crate) fn tidy(value: &mut Value) {
+    match value {
+        Value::Number(number) if !number.is_i64() && !number.is_u64() => {
+            let Some(wide) = number.as_f64() else { return };
+            #[allow(clippy::cast_possible_truncation)]
+            let narrow = wide as f32;
+            if !narrow.is_finite() || f64::from(narrow).to_bits() != wide.to_bits() {
+                return;
+            }
+            if let Some(short) = narrow.to_string().parse::<f64>().ok().and_then(serde_json::Number::from_f64) {
+                *number = short;
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(tidy),
+        Value::Object(fields) => fields.values_mut().for_each(tidy),
+        _ => {}
+    }
+}
+
 /// `value` as the replica stores it: whole floats as integers, object keys sorted. Marks are
 /// compared with what the replica holds, so they are written in this form.
 pub(crate) fn canonical(value: Value) -> Value {
@@ -148,6 +171,7 @@ pub(crate) fn char_marks(props: &CharProps, objects: &Objects) -> KdmResult<Mark
         return Ok(out);
     }
     let mut v = serde_json::to_value(props).map_err(kdm_err)?;
+    tidy(&mut v);
     objects.translate(&mut v);
     let Value::Object(map) = canonical(v) else { return Ok(out) };
     let mut extra = Map::new();

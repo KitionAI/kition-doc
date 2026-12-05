@@ -462,7 +462,8 @@ fn registers(
         props.insert("anchor".into(), anchor);
     }
     if *blocks != blocks_of(&plain(blocks)) {
-        let v = serde_json::to_value(blocks).map_err(kdm_err)?;
+        let mut v = serde_json::to_value(blocks).map_err(kdm_err)?;
+        crate::text::tidy(&mut v);
         props.insert("blocks".into(), objects.translated(v));
     }
     let mut out = Map::new();
