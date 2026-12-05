@@ -12,8 +12,9 @@ use kition_doc_doc::para::{NoteKind, ShapeKind};
 use kition_doc_doc::props::{CharProps, NumRef, PropChange};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Comment, Document, InlineObject, ListKind, Paragraph, PartKind, Pos, Revision, RevisionKind, StoryRef, para_block};
+use kition_kit::kdm::asset::AssetRef;
 use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica, UndoScope, Version};
-use kition_kit::session::{BlobRef, BlobSink, BlobSource, KitError, KitModel, KitSession, sha256_hex};
+use kition_kit::session::{BlobSink, BlobSource, KitError, KitModel, KitSession, sha256_hex};
 
 pub type Session = KitSession<DocModel>;
 
@@ -28,10 +29,10 @@ impl BlobSource for SharedBlobs {
 }
 
 impl BlobSink for SharedBlobs {
-    fn put(&mut self, bytes: &[u8], mime: &str) -> BlobRef {
+    fn put(&mut self, bytes: &[u8], mime: &str) -> AssetRef {
         let hash = sha256_hex(bytes);
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(hash.clone()).or_insert_with(|| Arc::from(bytes));
-        BlobRef { hash, mime: mime.to_owned(), size: bytes.len() as u64 }
+        AssetRef::new(&hash, mime).with_size(bytes.len() as u64)
     }
 }
 

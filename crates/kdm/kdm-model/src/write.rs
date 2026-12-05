@@ -154,7 +154,8 @@ impl Writer<'_, '_> {
     /// Keeps `bytes` in the session's store (the bytes the engine has, by hash) and answers the
     /// reference the replica holds instead (`kition-asset:<sha256>`).
     fn keep_asset(&mut self, bytes: &[u8], mime: &str) -> AssetRef {
-        AssetRef::new(&self.blobs.put(bytes, mime).hash, mime)
+        let kept = self.blobs.put(bytes, mime);
+        AssetRef::new(kept.hash().unwrap_or_default(), mime)
     }
 
     fn set(&mut self, object: &ObjectId, field: &str, v: Value) -> KdmResult<()> {
