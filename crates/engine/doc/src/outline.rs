@@ -4,22 +4,22 @@
 use kition_office_core::kurbo::{Affine, BezPath, Vec2};
 use kition_office_core::preset::Geometry;
 
-use crate::graphic::PresetGeom;
-use crate::para::ShapeKind;
+use crate::drawing::Geom;
 
-/// The outline of a shape of `kind` (or of preset `geom`) filling the box at (`x`, `y`) sized
-/// `w` × `h`, page points. `None` for a line or a freeform without a preset of its own, which are
-/// drawn from their own geometry, and for a box that is not finite.
-pub fn shape_outline(kind: ShapeKind, geom: Option<&PresetGeom>, x: f64, y: f64, w: f64, h: f64) -> Option<BezPath> {
+/// The outline of a shape of geometry `geom` filling the box at (`x`, `y`) sized `w` × `h`, page
+/// points. `None` for custom paths, which are drawn from themselves, for the plain `line` preset
+/// (drawn from corner to corner), and for a box that is not finite.
+pub fn shape_outline(geom: &Geom, x: f64, y: f64, w: f64, h: f64) -> Option<BezPath> {
     if !(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite()) {
         return None;
     }
-    let (name, adj) = match geom.filter(|g| !g.name.is_empty()) {
-        Some(g) => (g.name.as_str(), g.adjust_values()),
-        None if matches!(kind, ShapeKind::Line | ShapeKind::Freeform) => return None,
-        None => (kind.preset_name(), Vec::new()),
+    let name = match geom {
+        Geom::Preset { preset, adjust } if preset == "line" && adjust.is_empty() => return None,
+        Geom::Preset { preset, .. } if !preset.is_empty() => preset.as_str(),
+        Geom::Preset { .. } => "rect",
+        Geom::Custom { .. } => return None,
     };
-    let g = preset_geometry(name, &adj, w, h)?;
+    let g = preset_geometry(name, &geom.adjust_values(), w, h)?;
     Some(Affine::translate(Vec2::new(x, y)) * g.outline())
 }
 
@@ -40,18 +40,16 @@ mod tests {
 
     #[test]
     fn kinds_and_presets_come_from_the_catalog() {
-        let star = shape_outline(ShapeKind::Star, None, 10.0, 20.0, 100.0, 50.0).unwrap();
+        let star = shape_outline(&Geom::preset("star5"), 10.0, 20.0, 100.0, 50.0).unwrap();
         let bb = star.bounding_box();
         assert!((bb.x0 - 10.0).abs() < 0.5 && (bb.x1 - 110.0).abs() < 0.5, "{bb:?}");
-        let heart = PresetGeom { name: "heart".into(), adj: vec![] };
-        assert!(shape_outline(ShapeKind::Rectangle, Some(&heart), 0.0, 0.0, 10.0, 10.0).is_some());
+        assert!(shape_outline(&Geom::preset("heart"), 0.0, 0.0, 10.0, 10.0).is_some());
         // A preset with a guide given and one not: the other takes its default.
-        let arrow = PresetGeom { name: "rightArrow".into(), adj: vec![("adj2".into(), 20000.0)] };
-        assert!(shape_outline(ShapeKind::Rectangle, Some(&arrow), 0.0, 0.0, 100.0, 40.0).is_some());
-        assert!(shape_outline(ShapeKind::Line, None, 0.0, 0.0, 10.0, 10.0).is_none());
-        assert!(shape_outline(ShapeKind::Ellipse, None, f64::NAN, 0.0, 10.0, 10.0).is_none());
+        let arrow = Geom::Preset { preset: "rightArrow".into(), adjust: [("adj2".to_string(), 20000.0)].into_iter().collect() };
+        assert!(shape_outline(&arrow, 0.0, 0.0, 100.0, 40.0).is_some());
+        assert!(shape_outline(&Geom::preset("line"), 0.0, 0.0, 10.0, 10.0).is_none());
+        assert!(shape_outline(&Geom::preset("ellipse"), f64::NAN, 0.0, 10.0, 10.0).is_none());
         // An unknown preset falls back to the frame.
-        let odd = PresetGeom { name: "noSuchShape".into(), adj: vec![] };
-        assert!(shape_outline(ShapeKind::Rectangle, Some(&odd), 0.0, 0.0, 10.0, 10.0).is_some());
+        assert!(shape_outline(&Geom::preset("noSuchShape"), 0.0, 0.0, 10.0, 10.0).is_some());
     }
 }

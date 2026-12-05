@@ -21,7 +21,7 @@ use kition_doc_engine::cmd::draw::DrawMode;
 use kition_doc_layout::hit::ObjectHit;
 use kition_kit::tools::{PointerAction, ToolMods, ToolOverlay, ToolPointer};
 use kition_office_core::edit::{Gesture, HandleHit, Mods, Preview, adjust_handles, box_handles, hit_adjust};
-use kition_office_core::ink::{EraserGesture, InkGesture, InkTool};
+use kition_office_core::ink::{EraserGesture, InkGesture};
 use kition_office_core::model::Geometry;
 use kition_office_core::ops::{DrawingOp, FrameChange};
 use kition_office_core::{Point, Xfrm};
@@ -200,10 +200,10 @@ impl DocDocument {
         let session = self.session.borrow();
         let (a, _) = session.sel.ordered();
         match session.doc.para_at(&a).and_then(|p| p.object_at(a.off)) {
-            Some(InlineObject::Shape { connection, geom, kind, .. }) => {
+            Some(InlineObject::Shape { connection, geometry, .. }) => {
                 connection.is_some()
-                    || *kind == kition_doc_doc::para::ShapeKind::Line
-                    || geom.as_ref().is_some_and(|g| kition_office_core::connect::CONNECTORS.contains(&g.name.as_str()))
+                    || kition_doc_doc::drawing::is_line(geometry)
+                    || geometry.preset_name().is_some_and(|name| kition_office_core::connect::CONNECTORS.contains(&name))
             }
             _ => false,
         }
@@ -251,12 +251,7 @@ impl DocDocument {
                     Some(tool) => {
                         let set = self.session.borrow().view.draw.settings(tool);
                         let color = kition_office_core::model::Color::rgb(kition_office_core::model::Rgb(set.color.0, set.color.1, set.color.2));
-                        let shared = match tool {
-                            kition_doc_doc::freeform::InkTool::Pen => InkTool::Pen,
-                            kition_doc_doc::freeform::InkTool::Pencil => InkTool::Pencil,
-                            kition_doc_doc::freeform::InkTool::Highlighter => InkTool::Highlighter,
-                        };
-                        InkDrag::Pen { gesture: InkGesture::start(shared, Some(color), f64::from(set.width), p, pressure), page, zoom: event.zoom }
+                        InkDrag::Pen { gesture: InkGesture::start(tool, Some(color), f64::from(set.width), p, pressure), page, zoom: event.zoom }
                     }
                     None => InkDrag::Eraser { gesture: EraserGesture::start(p, kition_doc_engine::cmd::ink::ERASER_RADIUS), page },
                 });

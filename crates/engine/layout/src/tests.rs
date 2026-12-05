@@ -348,24 +348,21 @@ fn many_hidden_float_anchors_lay_out_in_linear_time() {
             ..Default::default()
         };
         let shape = InlineObject::Shape {
-            vml: None,
-            kind: kition_doc_doc::para::ShapeKind::Rectangle,
+            kind: kition_doc_doc::drawing::DrawingKind::Shape,
             w: 20.0,
             h: 20.0,
-            fill: None,
-            stroke: None,
-            stroke_width: 1.0,
             float,
             story: None,
-            freeform: None,
+            geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+            fill: kition_doc_doc::drawing::Fill::None,
+            stroke: kition_doc_doc::drawing::no_line(1.0),
             effects: Default::default(),
-            geom: None,
+            ink: Vec::new(),
             uid: 0,
-            gradient: None,
+            vml: None,
             connection: None,
             warp: None,
             body: None,
-            dash: None,
         };
         let obj = kition_doc_doc::para::OBJ.to_string();
         let mut p = kition_doc_doc::Paragraph::with_text("Text ", Default::default());
@@ -1285,24 +1282,21 @@ fn text_wraps_around_square_float() {
         ..Default::default()
     };
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 144.0,
         h: 100.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float,
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let l = lay(&d);
@@ -1332,24 +1326,21 @@ fn deleted_float_leaves_no_wrap_area_without_markup() {
         ..Default::default()
     };
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 144.0,
         h: 100.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float,
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let obj = kition_doc_doc::para::OBJ.len_utf8();
@@ -1393,24 +1384,21 @@ fn hidden_float_leaves_no_wrap_area_when_hidden_text_is_not_shown() {
         ..Default::default()
     };
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 144.0,
         h: 100.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float,
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let obj = kition_doc_doc::para::OBJ.len_utf8();
@@ -1523,24 +1511,21 @@ fn line_numbers_borders_text_boxes() {
         vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text("inside the box", Default::default()))],
     );
     let tb = InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w: 144.0,
         h: 72.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float: Default::default(),
         story: Some(id),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     d.insert_object(&Pos::body(2, 5), tb, &Default::default()).unwrap();
     let l = lay(&d);
@@ -1884,24 +1869,21 @@ fn text_box_at(d: &mut Document, pos: &Pos, text: &str, w: f32, h: f32, float: k
         vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text(text, Default::default()))],
     );
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w,
         h,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.75,
         float,
         story: Some(id),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(0.75),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     d.insert_object(pos, shape, &Default::default()).unwrap();
     id
@@ -1909,7 +1891,7 @@ fn text_box_at(d: &mut Document, pos: &Pos, text: &str, w: f32, h: f32, float: k
 
 #[test]
 fn plain_word_art_keeps_its_letters_curves_and_turns_with_its_shape() {
-    use kition_doc_doc::graphic::{PathSeg, PresetGeom};
+    use kition_doc_doc::graphic::PathSeg;
     use kition_doc_doc::para::{Anchor, Float, Wrap};
     // A watermark: plain art text stretched over its turned shape. Its letters keep their curves,
     // and they turn with the shape (a quarter here) about its centre.
@@ -1917,9 +1899,9 @@ fn plain_word_art_keeps_its_letters_curves_and_turns_with_its_shape() {
     let float = Float { wrap: Wrap::BehindText, h_rel: Anchor::Margin, v_rel: Anchor::Margin, rot: 90.0, ..Default::default() };
     let id = text_box_at(&mut d, &Pos::body(0, 0), "OS", 200.0, 100.0, float);
     if let Some(Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut)
-        && let Some(InlineObject::Shape { warp, body, stroke_width, .. }) = p.objects.get_mut(0)
+        && let Some(InlineObject::Shape { warp, body, stroke, .. }) = p.objects.get_mut(0)
     {
-        *warp = Some(PresetGeom { name: "textPlain".into(), adj: Vec::new() });
+        *warp = Some(kition_doc_doc::drawing::Geom::preset("textPlain"));
         *body = Some(kition_doc_doc::graphic::TextFrame {
             anchor: kition_doc_doc::graphic::TextAnchor::Middle,
             insets: [0.0; 4],
@@ -1927,7 +1909,7 @@ fn plain_word_art_keeps_its_letters_curves_and_turns_with_its_shape() {
             no_wrap: false,
             fit_height: false,
         });
-        *stroke_width = 0.0;
+        stroke.width = Some(0.0);
     }
     assert!(d.parts.contains_key(&id));
     let l = lay(&d);
@@ -1947,7 +1929,6 @@ fn plain_word_art_keeps_its_letters_curves_and_turns_with_its_shape() {
 
 #[test]
 fn bent_word_art_keeps_its_outlined_letters_outline() {
-    use kition_doc_doc::graphic::PresetGeom;
     use kition_doc_doc::props::{Rgb, TextOutline, TextPaint};
     // Art text bent by a warp whose letters are outlined (red, 1 pt, hollow): the bent letters
     // keep their outline.
@@ -1960,7 +1941,7 @@ fn bent_word_art_keeps_its_outlined_letters_outline() {
     if let Some(Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut)
         && let Some(InlineObject::Shape { warp, .. }) = p.objects.get_mut(0)
     {
-        *warp = Some(PresetGeom { name: "textArchUp".into(), adj: Vec::new() });
+        *warp = Some(kition_doc_doc::drawing::Geom::preset("textArchUp"));
     }
     let l = lay(&d);
     let draws = flat(display::page_display(&d, &l.pages[0], &Default::default()));
@@ -2362,24 +2343,21 @@ fn presses_grab_pictures_anywhere_and_text_boxes_by_their_border() {
     let mut d = Document::from_text("Words before the objects.");
     let id = text_box(&mut d, 0, "Inside", 144.0, 72.0, Default::default());
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 60.0,
         h: 40.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float: Default::default(),
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let l = lay(&d);
@@ -2618,24 +2596,21 @@ fn box_fan_out(levels: usize, fan: usize) -> Document {
         })
         .collect();
     let shape = |story| InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w,
         h,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.0,
         float: Default::default(),
         story: Some(story),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(0.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     for (k, id) in ids.iter().enumerate() {
         let next = *ids.get(k + 1).unwrap_or(id);
@@ -2702,24 +2677,21 @@ fn a_text_box_inside_a_text_box_still_shows_its_text() {
 
 fn picture(w: f32, h: f32, float: kition_doc_doc::para::Float) -> InlineObject {
     InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w,
         h,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float,
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     }
 }
 
@@ -2937,24 +2909,21 @@ fn lines_with_tabs_never_shrink() {
 
 fn rect_shape(w: f32, h: f32, float: kition_doc_doc::para::Float) -> InlineObject {
     InlineObject::Shape {
-        vml: None,
-        kind: kition_doc_doc::para::ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w,
         h,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float,
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     }
 }
 
@@ -3297,7 +3266,7 @@ fn page_relative_header_float_wraps_where_it_is_drawn() {
 /// at the top margin and paginates exactly as without the box.
 #[test]
 fn floating_header_text_box_leaves_the_body_at_the_top_margin() {
-    use kition_doc_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    use kition_doc_doc::para::{Anchor, Float, Wrap};
     let body: Vec<String> = (1..=40).map(|i| format!("Body paragraph {i}: synthetic public test content.")).collect();
     let make = |float: Option<Float>| {
         let mut d = Document::from_text(&body.join("\n"));
@@ -3314,24 +3283,21 @@ fn floating_header_text_box_leaves_the_body_at_the_top_margin() {
             let text = kition_doc_doc::Paragraph::with_text("WATERMARK", Default::default());
             let story = d.add_part(kition_doc_doc::PartKind::TextBox, vec![kition_doc_doc::para_block(text)]);
             let tb = InlineObject::Shape {
-                vml: None,
-                kind: ShapeKind::TextBox,
+                kind: kition_doc_doc::drawing::DrawingKind::TextBox,
                 w: 405.0,
                 h: 491.4,
-                fill: None,
-                stroke: None,
-                stroke_width: 0.75,
                 float,
                 story: Some(story),
-                freeform: None,
+                geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+                fill: kition_doc_doc::drawing::Fill::None,
+                stroke: kition_doc_doc::drawing::no_line(0.75),
                 effects: Default::default(),
-                geom: None,
+                ink: Vec::new(),
                 uid: 0,
-                gradient: None,
+                vml: None,
                 connection: None,
                 warp: None,
                 body: None,
-                dash: None,
             };
             anchor.insert_object(0, tb, &Default::default()).unwrap();
         }
@@ -3671,19 +3637,8 @@ fn graphic_items_draw_inside_the_object() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
     use kition_doc_doc::props::Rgb;
     let items = vec![
-        GraphicItem::Shape {
-            rect: [10.0, 5.0, 20.0, 20.0],
-            kind: kition_doc_doc::para::ShapeKind::Rectangle,
-            fill: Some(Rgb::BLACK),
-            stroke: None,
-            stroke_width: 0.0,
-        },
-        GraphicItem::Path {
-            segs: vec![PathSeg::Move(1.0, 2.0), PathSeg::Line(30.0, 40.0), PathSeg::Close],
-            fill: None,
-            stroke: Some(Rgb::BLACK),
-            stroke_width: 0.0,
-        },
+        GraphicItem::shape([10.0, 5.0, 20.0, 20.0], "rect", Some(Rgb::BLACK), None, 0.0),
+        GraphicItem::path(vec![PathSeg::Move(1.0, 2.0), PathSeg::Line(30.0, 40.0), PathSeg::Close], None, Some(Rgb::BLACK), 0.0),
         GraphicItem::Text {
             rect: [0.0, 100.0, 216.0, 20.0],
             text: "Q1".into(),
@@ -3802,8 +3757,8 @@ fn graphic_text_in_a_degenerate_rectangle_is_not_drawn() {
 
 #[test]
 fn group_with_a_blurred_effect_prints_its_text_as_letters() {
-    use kition_doc_doc::effects::{Shadow, ShapeEffects};
-    use kition_doc_doc::para::{GroupChild, ShapeKind};
+    use kition_doc_doc::drawing::{DrawingKind, Effects, Geom, Shadow};
+    use kition_doc_doc::para::GroupChild;
     // A group holding a blurred shadow, glow or soft edge prints as one picture: its text
     // boxes' letters are ink, not text. A sharp shadow (no blur) leaves the text as text.
     let group = |d: &mut Document, words: &str, blur: f32| {
@@ -3811,27 +3766,16 @@ fn group_with_a_blurred_effect_prints_its_text_as_letters() {
             kition_doc_doc::PartKind::TextBox,
             vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text(words, Default::default()))],
         );
-        let shape = |story: Option<u32>, effects: ShapeEffects| InlineObject::Shape {
-            vml: None,
-            kind: if story.is_some() { ShapeKind::TextBox } else { ShapeKind::Rectangle },
-            w: 120.0,
-            h: 40.0,
-            fill: None,
-            stroke: None,
-            stroke_width: 0.0,
-            float: Default::default(),
-            story,
-            freeform: None,
-            effects,
-            geom: None,
-            uid: 0,
-            gradient: None,
-            connection: None,
-            warp: None,
-            body: None,
-            dash: None,
+        let shape = |story: Option<u32>, fx: Effects| {
+            let kind = if story.is_some() { DrawingKind::TextBox } else { DrawingKind::Shape };
+            let mut o = InlineObject::new_shape(kind, Geom::preset("rect"), 120.0, 40.0);
+            if let InlineObject::Shape { story: s, effects, .. } = &mut o {
+                *s = story;
+                *effects = fx;
+            }
+            o
         };
-        let shadow = ShapeEffects { shadow: Some(Shadow { blur, ..Default::default() }), ..Default::default() };
+        let shadow = Effects { shadow: Some(Shadow { blur: f64::from(blur), ..kition_doc_doc::effects::default_shadow() }), ..Default::default() };
         InlineObject::Group {
             uid: 0,
             w: 120.0,
@@ -3872,12 +3816,7 @@ fn flat(draws: Vec<display::Draw>) -> Vec<display::Draw> {
 fn inline_chart_is_a_figure_with_its_alt_text() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg};
     use kition_doc_doc::props::Rgb;
-    let items = vec![GraphicItem::Path {
-        segs: vec![PathSeg::Move(1.0, 1.0), PathSeg::Line(2.0, 2.0)],
-        fill: None,
-        stroke: Some(Rgb::BLACK),
-        stroke_width: 1.0,
-    }];
+    let items = vec![GraphicItem::path(vec![PathSeg::Move(1.0, 1.0), PathSeg::Line(2.0, 2.0)], None, Some(Rgb::BLACK), 1.0)];
     let graphic = Graphic { kind: GraphicKind::Chart, items, ..Default::default() };
     let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: "Sales by quarter".into(), float: Default::default(), graphic: Arc::new(graphic) };
     let mut d = Document::from_text("Chart");
@@ -3958,7 +3897,7 @@ fn graphic_paths_drop_segments_that_cannot_be_drawn() {
         PathSeg::Close,
         PathSeg::Line(9.0, 9.0),
     ];
-    let items = vec![GraphicItem::Path { segs, fill: None, stroke: Some(Rgb::BLACK), stroke_width: 1.0 }];
+    let items = vec![GraphicItem::path(segs, None, Some(Rgb::BLACK), 1.0)];
     let graphic = Graphic { kind: GraphicKind::Chart, items, ..Default::default() };
     let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
     let mut d = Document::from_text("Chart");
@@ -3974,13 +3913,7 @@ fn oversized_graphic_draws_shrunk_with_its_items() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind};
     use kition_doc_doc::props::Rgb;
     // A 1000 x 500 pt chart is wider than the text: layout shrinks it, and its items with it.
-    let items = vec![GraphicItem::Shape {
-        rect: [0.0, 0.0, 1000.0, 500.0],
-        kind: kition_doc_doc::para::ShapeKind::Rectangle,
-        fill: None,
-        stroke: Some(Rgb::BLACK),
-        stroke_width: 4.0,
-    }];
+    let items = vec![GraphicItem::shape([0.0, 0.0, 1000.0, 500.0], "rect", None, Some(Rgb::BLACK), 4.0)];
     let graphic = Graphic { kind: GraphicKind::Chart, items, w: 1000.0, h: 500.0, ..Default::default() };
     let obj = InlineObject::Graphic { w: 1000.0, h: 500.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
     let mut d = Document::from_text("Chart");
@@ -4272,24 +4205,21 @@ fn rotated_float_wraps_around_its_rotated_bounds() {
             ..Default::default()
         };
         let shape = InlineObject::Shape {
-            vml: None,
-            kind: kition_doc_doc::para::ShapeKind::Rectangle,
+            kind: kition_doc_doc::drawing::DrawingKind::Shape,
             w: 144.0,
             h: 40.0,
-            fill: None,
-            stroke: None,
-            stroke_width: 1.0,
             float,
             story: None,
-            freeform: None,
+            geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+            fill: kition_doc_doc::drawing::Fill::None,
+            stroke: kition_doc_doc::drawing::no_line(1.0),
             effects: Default::default(),
-            geom: None,
+            ink: Vec::new(),
             uid: 0,
-            gradient: None,
+            vml: None,
             connection: None,
             warp: None,
             body: None,
-            dash: None,
         };
         d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
         let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
@@ -4321,27 +4251,27 @@ fn rotated_float_wraps_around_its_rotated_bounds() {
 /// its page direction inside the turn; one that does turns with the shape.
 #[test]
 fn rotated_group_turns_its_members_and_their_shadows() {
-    use kition_doc_doc::effects::{Shadow, ShapeEffects};
-    use kition_doc_doc::para::{Anchor, Float, GroupChild, ShapeKind, Wrap};
+    use kition_doc_doc::drawing::{Effects, Shadow};
+    use kition_doc_doc::para::{Anchor, Float, GroupChild, Wrap};
     let member = |rot_with_shape: bool, rot: f32| InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 60.0,
         h: 40.0,
-        fill: Some(kition_doc_doc::props::Rgb(1, 2, 3)),
-        stroke: None,
-        stroke_width: 0.0,
         float: Float { rot, ..Default::default() },
         story: None,
-        freeform: None,
-        effects: ShapeEffects { shadow: Some(Shadow { angle: 0.0, rot_with_shape, ..Default::default() }), ..Default::default() },
-        geom: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::Solid(kition_doc_doc::props::Rgb(1, 2, 3).into()),
+        stroke: kition_doc_doc::drawing::no_line(0.0),
+        effects: Effects {
+            shadow: Some(Shadow { angle: 0.0, rotate_with_shape: rot_with_shape, ..kition_doc_doc::effects::default_shadow() }),
+            ..Default::default()
+        },
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let float =
         Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 100.0, y: 100.0, rot: 90.0, ..Default::default() };
@@ -4377,7 +4307,7 @@ fn rotated_group_turns_its_members_and_their_shadows() {
         .iter()
         .filter_map(|d| match d {
             crate::display::Draw::Rotated { items, .. } => items.iter().find_map(|i| match i {
-                crate::display::Draw::Shape { effects, .. } => effects.shadow.map(|s| s.angle),
+                crate::display::Draw::Shape { effects, .. } => effects.shadow.as_ref().map(|s| s.angle as f32),
                 _ => None,
             }),
             _ => None,

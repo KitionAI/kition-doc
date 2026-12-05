@@ -13,11 +13,11 @@
 pub mod bidi;
 pub mod color;
 pub mod docprops;
+pub mod drawing;
 pub mod edit;
 pub mod effects;
 pub mod encoding;
 pub mod fields;
-pub mod freeform;
 pub mod graphic;
 pub mod numbering;
 pub mod outline;

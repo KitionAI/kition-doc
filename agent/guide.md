@@ -160,7 +160,9 @@ cells' theme font; that is expected.
   failing step and send the whole run again.
 - **Colours:** give `"C00000"`, a theme slot (`"accent1"`) or the stored form
   (`{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, amounts as fractions); `doc_inspect` answers
-  the stored form. A theme colour follows the document's theme.
+  the stored form. A theme colour follows the document's theme. Shapes, text boxes and pictures
+  store the shared drawing values `drawing.describe` gives (`fill`, `stroke`, `effects`,
+  `geometry`); an effect's opacity is its colour's `alpha`.
 - **Styles or direct formatting:** for a heading, apply the style (search `heading style`) rather
   than bold and a larger size; tables of contents and navigation read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no

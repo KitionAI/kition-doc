@@ -1,12 +1,14 @@
-//! Shape effects (DrawingML `a:effectLst`, ECMA-376 Part 1 §20.1.8): an outer shadow, a glow and
-//! soft edges. Lengths are points, angles degrees, transparencies percent (0 = opaque).
+//! Shape and picture effects: the shared `stored::Effects` (DrawingML `a:effectLst`, ECMA-376
+//! Part 1 §20.1.8), an outer shadow, a glow and soft edges drawn. Lengths are points, angles
+//! degrees, and a translucent effect has its opacity in its colour's `alpha`.
 //!
 //! Renderers approximate the blurs with [`bands`]: a few copies of the shape's silhouette, grown
 //! or shrunk by steps and overlaid with partial opacity, so the screen and PDF output (which has
 //! no blur filter) match.
 
-use serde::{Deserialize, Serialize};
+pub use kition_office_core::stored::{Effects, Glow, Shadow};
 
+use crate::color::Color;
 use crate::props::Rgb;
 
 /// Largest blur radius, points.
@@ -18,59 +20,8 @@ pub const MAX_GLOW: f32 = 150.0;
 /// Largest soft-edge radius, points.
 pub const MAX_SOFT_EDGE: f32 = 100.0;
 
-/// The effects on a shape. Empty (the default) draws the shape plainly.
-#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ShapeEffects {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shadow: Option<Shadow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub glow: Option<Glow>,
-    /// Soft-edge radius, points: the shape fades out over this distance inside its outline.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub soft_edge: Option<f32>,
-}
-
-/// An outer shadow: a blurred copy of the shape's silhouette cast `distance` points away in
-/// direction `angle` (degrees clockwise from the positive x axis, y pointing down).
-///
-/// `rot_with_shape` (DrawingML `rotWithShape`, true when absent) says whether that direction is
-/// the shape's own, turning with it when it is rotated or flipped, or the page's. Word's shadow
-/// presets write `rotWithShape="0"`: the light stays put as the shape turns.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Shadow {
-    pub color: Rgb,
-    pub transparency: f32,
-    pub blur: f32,
-    pub distance: f32,
-    pub angle: f32,
-    pub rot_with_shape: bool,
-}
-
-impl Default for Shadow {
-    /// "Offset: Bottom Right".
-    fn default() -> Self {
-        Shadow { color: Rgb::BLACK, transparency: 60.0, blur: 4.0, distance: 3.0, angle: 45.0, rot_with_shape: false }
-    }
-}
-
-/// A glow: a soft band of colour `size` points wide around the shape's outline.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Glow {
-    pub color: Rgb,
-    pub size: f32,
-    pub transparency: f32,
-}
-
-impl Default for Glow {
-    fn default() -> Self {
-        Glow { color: Rgb(0x15, 0x60, 0x82), size: 5.0, transparency: 60.0 }
-    }
-}
-
-fn clamp(v: f32, lo: f32, hi: f32, dflt: f32) -> f32 {
+fn clamp(v: f64, lo: f32, hi: f32, dflt: f32) -> f32 {
+    let v = v as f32;
     if v.is_finite() { v.clamp(lo, hi) } else { dflt }
 }
 
@@ -87,88 +38,131 @@ pub const SHADOW_PRESETS: [(&str, &str); 9] = [
     ("offsetTopLeft", "Offset: Top Left"),
 ];
 
-impl Shadow {
-    /// A preset by id (see [`SHADOW_PRESETS`]).
-    pub fn preset(id: &str) -> Option<Shadow> {
-        let d = Shadow::default();
-        let angle = match id {
-            "offsetBottomRight" => 45.0,
-            "offsetBottom" => 90.0,
-            "offsetBottomLeft" => 135.0,
-            "offsetLeft" => 180.0,
-            "offsetTopLeft" => 225.0,
-            "offsetTop" => 270.0,
-            "offsetTopRight" => 315.0,
-            "offsetRight" => 0.0,
-            "offsetCenter" => return Some(Shadow { distance: 0.0, blur: 5.0, ..d }),
-            _ => return None,
-        };
-        Some(Shadow { angle, ..d })
-    }
-    /// Finite, in range.
-    pub fn sanitized(self) -> Shadow {
-        let angle = clamp(self.angle, -1e6, 1e6, 45.0).rem_euclid(360.0);
-        Shadow {
-            color: self.color,
-            transparency: clamp(self.transparency, 0.0, 100.0, 60.0),
-            blur: clamp(self.blur, 0.0, MAX_BLUR, 0.0),
-            distance: clamp(self.distance, 0.0, MAX_DISTANCE, 0.0),
-            angle: if angle.is_finite() && angle < 360.0 { angle } else { 0.0 },
-            rot_with_shape: self.rot_with_shape,
-        }
-    }
-    /// The shadow's offset from the shape, points (x right, y down).
-    pub fn offset(&self) -> (f32, f32) {
-        let s = self.sanitized();
-        let a = s.angle.to_radians();
-        (s.distance * a.cos(), s.distance * a.sin())
-    }
-    /// Opacity 0..1.
-    pub fn opacity(&self) -> f32 {
-        1.0 - self.sanitized().transparency / 100.0
+/// "Offset: Bottom Right": black at 40% opacity, blurred 4 pt, cast 3 pt down and to the right.
+/// The shadow presets keep their direction on the page as the shape turns (`rotateWithShape`
+/// false), as Office's presets write them.
+pub fn default_shadow() -> Shadow {
+    Shadow { blur: 4.0, distance: 3.0, angle: 45.0, rotate_with_shape: false, ..Shadow::new(Color::from(Rgb::BLACK).with_alpha(0.4)) }
+}
+
+/// A glow 5 pt wide in the default theme's first accent at 40% opacity.
+pub fn default_glow() -> Glow {
+    Glow { color: Color::from(Rgb(0x15, 0x60, 0x82)).with_alpha(0.4), size: 5.0 }
+}
+
+/// A shadow preset by id (see [`SHADOW_PRESETS`]).
+pub fn shadow_preset(id: &str) -> Option<Shadow> {
+    let d = default_shadow();
+    let angle = match id {
+        "offsetBottomRight" => 45.0,
+        "offsetBottom" => 90.0,
+        "offsetBottomLeft" => 135.0,
+        "offsetLeft" => 180.0,
+        "offsetTopLeft" => 225.0,
+        "offsetTop" => 270.0,
+        "offsetTopRight" => 315.0,
+        "offsetRight" => 0.0,
+        "offsetCenter" => return Some(Shadow { distance: 0.0, blur: 5.0, ..d }),
+        _ => return None,
+    };
+    Some(Shadow { angle, ..d })
+}
+
+/// A shadow with its numbers finite and in range, on the grid a file holds.
+pub fn shadow_sanitized(s: &Shadow) -> Shadow {
+    let angle = clamp(s.angle, -1e6, 1e6, 45.0).rem_euclid(360.0);
+    Shadow {
+        blur: kition_office_core::stored::quant::extent(f64::from(clamp(s.blur, 0.0, MAX_BLUR, 0.0))),
+        distance: kition_office_core::stored::quant::extent(f64::from(clamp(s.distance, 0.0, MAX_DISTANCE, 0.0))),
+        angle: kition_office_core::stored::quant::angle(f64::from(if angle.is_finite() && angle < 360.0 { angle } else { 0.0 })),
+        ..s.clone()
     }
 }
 
-impl Glow {
-    /// Finite, in range.
-    pub fn sanitized(self) -> Glow {
-        Glow { color: self.color, size: clamp(self.size, 0.0, MAX_GLOW, 0.0), transparency: clamp(self.transparency, 0.0, 100.0, 60.0) }
-    }
-    /// Opacity 0..1.
-    pub fn opacity(&self) -> f32 {
-        1.0 - self.sanitized().transparency / 100.0
+/// Effects with their numbers finite and in range; zero-size glows and soft edges dropped.
+pub fn sanitized(e: &Effects) -> Effects {
+    Effects {
+        shadow: e.shadow.as_ref().map(shadow_sanitized),
+        glow: e
+            .glow
+            .as_ref()
+            .map(|g| Glow { size: kition_office_core::stored::quant::extent(f64::from(clamp(g.size, 0.0, MAX_GLOW, 0.0))), ..g.clone() })
+            .filter(|g| g.size > 0.0),
+        soft_edge: e.soft_edge.map(|r| kition_office_core::stored::quant::extent(f64::from(clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)))).filter(|r| *r > 0.0),
+        ..e.clone()
     }
 }
 
-impl ShapeEffects {
-    pub fn is_empty(&self) -> bool {
-        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none()
+/// Whether the effects draw anything here: an outer shadow, a glow or soft edges (the other
+/// effects are kept, not drawn).
+pub fn drawn(e: &Effects) -> bool {
+    e.shadow.is_some() || e.glow.is_some() || e.soft_edge.is_some()
+}
+
+/// Whether nothing at all is set (what is left out of a stored object).
+pub fn is_none(e: &Effects) -> bool {
+    *e == Effects::default()
+}
+
+/// The shadow's offset from the shape, points (x right, y down).
+pub fn shadow_offset(s: &Shadow) -> (f32, f32) {
+    let s = shadow_sanitized(s);
+    let a = (s.angle as f32).to_radians();
+    (s.distance as f32 * a.cos(), s.distance as f32 * a.sin())
+}
+
+/// The point a shadow that names none is scaled and skewed from, as a `.docx` gives it: the side
+/// or corner it falls away from (`tl` for a shadow cast down and to the right).
+pub fn default_align(s: &Shadow) -> kition_office_core::stored::RectAlign {
+    use kition_office_core::stored::RectAlign;
+    let (dx, dy) = shadow_offset(s);
+    match (dy > 0.01, dy < -0.01, dx > 0.01, dx < -0.01) {
+        (true, _, true, _) => RectAlign::Tl,
+        (true, _, _, true) => RectAlign::Tr,
+        (true, _, _, _) => RectAlign::T,
+        (_, true, true, _) => RectAlign::Bl,
+        (_, true, _, true) => RectAlign::Br,
+        (_, true, _, _) => RectAlign::B,
+        (_, _, true, _) => RectAlign::L,
+        (_, _, _, true) => RectAlign::R,
+        _ => RectAlign::Ctr,
     }
-    /// Finite, in range; zero-size glows and soft edges dropped.
-    pub fn sanitized(self) -> ShapeEffects {
-        ShapeEffects {
-            shadow: self.shadow.map(Shadow::sanitized),
-            glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
-            soft_edge: self.soft_edge.map(|r| clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)).filter(|r| *r > 0.0),
+}
+
+/// A colour's opacity, 0..1.
+pub fn opacity(c: &Color) -> f32 {
+    let a = c.alpha.unwrap_or(1.0) as f32;
+    if a.is_finite() { a.clamp(0.0, 1.0) } else { 1.0 }
+}
+
+/// How far the effects reach beyond the shape's frame on each side (left, top, right, bottom),
+/// points: what `wp:effectExtent` records.
+pub fn extent(e: &Effects) -> [f32; 4] {
+    let e = sanitized(e);
+    let mut out = [0.0f32; 4];
+    if let Some(g) = &e.glow {
+        out = [g.size as f32; 4];
+    }
+    if let Some(s) = &e.shadow {
+        let (dx, dy) = shadow_offset(s);
+        let r = s.blur as f32 / 2.0;
+        let reach = [r - dx, r - dy, r + dx, r + dy];
+        for (o, v) in out.iter_mut().zip(reach) {
+            *o = o.max(v.max(0.0));
         }
     }
-    /// How far the effects reach beyond the shape's frame on each side (left, top, right,
-    /// bottom), points — what `wp:effectExtent` records.
-    pub fn extent(&self) -> [f32; 4] {
-        let e = self.sanitized();
-        let mut out = [0.0f32; 4];
-        if let Some(g) = e.glow {
-            out = [g.size; 4];
-        }
-        if let Some(s) = e.shadow {
-            let (dx, dy) = s.offset();
-            let r = s.blur / 2.0;
-            let reach = [r - dx, r - dy, r + dx, r + dy];
-            for (o, v) in out.iter_mut().zip(reach) {
-                *o = o.max(v.max(0.0));
-            }
-        }
-        out.map(|v| (v * 100.0).round() / 100.0)
+    out.map(|v| (v * 100.0).round() / 100.0)
+}
+
+/// The effects with every colour resolved to RGB through `palette` (its opacity kept), as they
+/// are drawn.
+pub fn resolved(e: &Effects, palette: &crate::color::Palette) -> Effects {
+    let rgb = |c: &Color| crate::drawing::resolved_color(c, palette);
+    Effects {
+        shadow: e.shadow.as_ref().map(|s| Shadow { color: rgb(&s.color), ..s.clone() }),
+        inner_shadow: e.inner_shadow.as_ref().map(|s| Shadow { color: rgb(&s.color), ..s.clone() }),
+        glow: e.glow.as_ref().map(|g| Glow { color: rgb(&g.color), ..g.clone() }),
+        ..e.clone()
     }
 }
 
@@ -176,8 +170,9 @@ impl ShapeEffects {
 /// grown outward by `grow` points (negative shrinks it), filled with opacity `alpha`; overlaid in
 /// any order, in one colour, they ramp linearly from `opacity` at `from` to nothing at `to`.
 pub fn bands(from: f32, to: f32, opacity: f32) -> Vec<(f32, f32)> {
-    let (from, to) = (clamp(from, -1000.0, 1000.0, 0.0), clamp(to, -1000.0, 1000.0, 0.0));
-    let opacity = clamp(opacity, 0.0, 1.0, 0.0);
+    let fin = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+    let (from, to) = (fin(from, -1000.0, 1000.0), fin(to, -1000.0, 1000.0));
+    let opacity = fin(opacity, 0.0, 1.0);
     if opacity <= 0.0 {
         return Vec::new();
     }
@@ -217,14 +212,14 @@ mod tests {
 
     #[test]
     fn hostile_numbers_are_clamped() {
-        let s = Shadow { color: Rgb::BLACK, transparency: f32::NAN, blur: 1e9, distance: -4.0, angle: -90.0, rot_with_shape: false }.sanitized();
-        assert_eq!((s.transparency, s.blur, s.distance, s.angle), (60.0, MAX_BLUR, 0.0, 270.0));
-        let e = ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0) }.sanitized();
-        assert_eq!(e.glow.map(|g| g.size), Some(MAX_GLOW));
+        let s = shadow_sanitized(&Shadow { blur: 1e9, distance: -4.0, angle: -90.0, ..Shadow::new(Color::from(Rgb::BLACK)) });
+        assert_eq!((s.blur, s.distance, s.angle), (f64::from(MAX_BLUR), 0.0, 270.0));
+        let e = sanitized(&Effects { glow: Some(Glow { size: 1e9, ..default_glow() }), soft_edge: Some(-1.0), ..Default::default() });
+        assert_eq!(e.glow.map(|g| g.size), Some(f64::from(MAX_GLOW)));
         assert_eq!(e.soft_edge, None);
-        let e = ShapeEffects { glow: Some(Glow { size: f32::INFINITY, ..Glow::default() }), ..Default::default() }.sanitized();
-        assert!(e.is_empty(), "a non-finite size is no glow");
-        let (dx, dy) = Shadow::preset("offsetBottomRight").unwrap().offset();
+        let e = sanitized(&Effects { glow: Some(Glow { size: f64::INFINITY, ..default_glow() }), ..Default::default() });
+        assert!(!drawn(&e), "a non-finite size is no glow");
+        let (dx, dy) = shadow_offset(&shadow_preset("offsetBottomRight").unwrap());
         assert!(dx > 2.0 && dy > 2.0);
     }
 }

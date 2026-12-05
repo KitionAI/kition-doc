@@ -22,13 +22,6 @@ pub(crate) fn fill_colour(e: &El, theme: &[Rgb]) -> Option<Rgb> {
     drawingml::fill_colour(e, &shared(theme)).map(Into::into)
 }
 
-/// A gradient fill (`a:gradFill`) as Doc keeps it (see [`drawingml::gradient`]).
-pub(crate) fn gradient(e: &El, theme: &[Rgb]) -> Option<kition_doc_doc::graphic::ShapeGradient> {
-    let g = drawingml::gradient(e, &shared(theme))?;
-    let stops = g.stops.into_iter().map(|(pos, color)| kition_doc_doc::graphic::GradientStop { pos, color: color.into() }).collect();
-    Some(kition_doc_doc::graphic::ShapeGradient { stops, angle: g.angle, path: g.path })
-}
-
 /// A colour element (or the one inside `e`) with its modifiers (see [`drawingml::color`]).
 pub(crate) fn color(e: &El, theme: &[Rgb]) -> Option<Rgb> {
     drawingml::color(e, &shared(theme)).map(Into::into)

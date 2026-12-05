@@ -279,6 +279,12 @@ fn is_zero(v: &f32) -> bool {
 fn is_zero_id(v: &u32) -> bool {
     *v == 0
 }
+fn is_no_crop(c: &crate::drawing::Crop) -> bool {
+    *c == crate::drawing::NO_CROP
+}
+fn no_fill() -> crate::drawing::Fill {
+    crate::drawing::Fill::None
+}
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -310,42 +316,6 @@ impl Float {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub enum ShapeKind {
-    #[default]
-    Rectangle,
-    RoundedRectangle,
-    Ellipse,
-    Triangle,
-    Diamond,
-    Line,
-    Arrow,
-    Star,
-    Heart,
-    /// A text box (rectangle with a text story).
-    TextBox,
-    /// A shape drawn point by point, such as ink (its geometry is the shape's `freeform`).
-    Freeform,
-}
-
-impl ShapeKind {
-    /// The DrawingML preset a kind is (`rect` for a text box and a freeform's frame).
-    pub fn preset_name(self) -> &'static str {
-        match self {
-            ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Freeform => "rect",
-            ShapeKind::RoundedRectangle => "roundRect",
-            ShapeKind::Ellipse => "ellipse",
-            ShapeKind::Triangle => "triangle",
-            ShapeKind::Diamond => "diamond",
-            ShapeKind::Line => "line",
-            ShapeKind::Arrow => "rightArrow",
-            ShapeKind::Star => "star5",
-            ShapeKind::Heart => "heart",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
 pub enum NoteKind {
     #[default]
     Footnote,
@@ -367,19 +337,21 @@ pub enum InlineObject {
         alt: String,
         #[serde(default)]
         float: Float,
-        /// Crop (left, top, right, bottom) fractions 0..1.
-        #[serde(default)]
-        crop: [f32; 4],
-        /// Colour adjustments (brightness and contrast, grey scale, opacity…).
-        #[serde(default, skip_serializing_if = "crate::graphic::ImageAdjust::is_identity")]
-        adjust: crate::graphic::ImageAdjust,
-        /// The preset outline the picture is cut to (`pic:spPr/a:prstGeom` other than a plain
-        /// rectangle, with its adjust values); `None` for a rectangle.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        geom: Option<crate::graphic::PresetGeom>,
-        /// Its outline and effects (a line around it, a shadow, glow or soft edges).
-        #[serde(default, skip_serializing_if = "crate::graphic::PictureEdge::is_empty")]
-        edge: crate::graphic::PictureEdge,
+        /// What is cut off each side (left, top, right, bottom), fractions; a negative value pads.
+        #[serde(default, skip_serializing_if = "is_no_crop")]
+        crop: crate::drawing::Crop,
+        /// Corrections and opacity (brightness and contrast, grey scale, opacity…).
+        #[serde(default, skip_serializing_if = "crate::drawing::PictureAdjust::is_identity")]
+        adjust: crate::drawing::PictureAdjust,
+        /// The outline the picture is cut to (`pic:spPr/a:prstGeom`); left out, a rectangle.
+        #[serde(default = "crate::drawing::rect", skip_serializing_if = "crate::drawing::is_rect")]
+        geometry: crate::drawing::Geom,
+        /// The line around it (`pic:spPr/a:ln`); left out, none.
+        #[serde(default, skip_serializing_if = "crate::drawing::Line::is_empty")]
+        stroke: crate::drawing::Line,
+        /// Its shadow, glow and soft edges (`pic:spPr/a:effectLst`).
+        #[serde(default, skip_serializing_if = "crate::effects::is_none")]
+        effects: crate::drawing::Effects,
         /// The OLE object (embedded or linked file) this picture shows, as read from a file:
         /// saving writes the object back, not only its picture. See [`crate::graphic::Embedded`].
         #[serde(skip)]
@@ -399,61 +371,6 @@ pub enum InlineObject {
         #[serde(default)]
         float: Float,
         graphic: std::sync::Arc<crate::graphic::Graphic>,
-    },
-    Shape {
-        /// The shape's kind, stored as `shape` (`kind` names the variant).
-        #[serde(rename = "shape")]
-        kind: ShapeKind,
-        w: f32,
-        h: f32,
-        fill: Option<crate::props::Rgb>,
-        stroke: Option<crate::props::Rgb>,
-        #[serde(default)]
-        stroke_width: f32,
-        #[serde(default)]
-        float: Float,
-        /// Text box content: `Document::parts` id.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        story: Option<u32>,
-        /// A freeform's geometry (`ShapeKind::Freeform`): its paths, or an ink stroke.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        freeform: Option<std::sync::Arc<crate::freeform::Freeform>>,
-        /// Shadow, glow and soft edges.
-        #[serde(default, skip_serializing_if = "crate::effects::ShapeEffects::is_empty")]
-        effects: crate::effects::ShapeEffects,
-        /// The DrawingML preset outline (and its adjust values) when the kind does not name it, drawn
-        /// from the preset catalog Kition's kits share (`kition-office-core`).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        geom: Option<crate::graphic::PresetGeom>,
-        /// The object's id in the document (Kit Harness Protocol `KitDrawing 1.0` DR2), kept in DOCX
-        /// as `wp:docPr/@id`; 0 until one is given (`Document::assign_object_ids`).
-        #[serde(default, skip_serializing_if = "is_zero_id")]
-        uid: u32,
-        /// The legacy VML drawing (`w:pict`) a text box was read from, with its text left out:
-        /// saving writes it back around the text box's current text while the shape is still a
-        /// text box with the fill and pen it was read with (its style rewritten when moved or
-        /// resized), so the file keeps its VML; otherwise the text box is written as DrawingML.
-        /// See [`crate::graphic::Embedded`].
-        #[serde(skip)]
-        vml: Option<std::sync::Arc<crate::graphic::Embedded>>,
-        /// A gradient fill (`a:gradFill`); `fill` is its first colour, for what draws one colour.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        gradient: Option<std::sync::Arc<crate::graphic::ShapeGradient>>,
-        /// A connector's glued ends (`wps:cNvCnPr`: `a:stCxn`, `a:endCxn`), by the shapes' ids and
-        /// their connection sites; the connector follows them.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        connection: Option<crate::graphic::Connection>,
-        /// Art text's preset text warp (`wps:bodyPr/a:prstTxWarp`, KitDrawing 1.3 DR26): its name and
-        /// adjust values; its text bends with it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        warp: Option<crate::graphic::PresetGeom>,
-        /// Its text frame (`wps:bodyPr` anchor and margins), when not the default (top, DrawingML's
-        /// margins).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        body: Option<crate::graphic::TextFrame>,
-        /// Its outline's dash (`a:ln/a:prstDash`); `None` for a solid outline.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        dash: Option<crate::graphic::LineDash>,
     },
     /// Pictures, shapes and text boxes grouped into one object (Layout › Arrange › Group): it
     /// moves, wraps and resizes as one. Its members are laid out in the group's own coordinate
@@ -547,6 +464,58 @@ pub enum InlineObject {
         #[serde(default)]
         text: String,
     },
+    /// A shape, a text box or an ink stroke (`kind`: `shape`, `textBox` or `ink`, `KitDrawing`
+    /// DR3 and section 7). Its fill, line, effects and geometry are the shared stored types, named
+    /// as `drawing.describe` names them; its size is `w` × `h` and its placement `float`.
+    #[serde(untagged, rename_all = "camelCase")]
+    Shape {
+        kind: crate::drawing::DrawingKind,
+        w: f32,
+        h: f32,
+        #[serde(default)]
+        float: Float,
+        /// Its text: `Document::parts` id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        story: Option<u32>,
+        /// Its outline: a DrawingML preset with its adjust values, or custom paths.
+        #[serde(default = "crate::drawing::rect")]
+        geometry: crate::drawing::Geom,
+        #[serde(default = "no_fill")]
+        fill: crate::drawing::Fill,
+        /// Its outline's pen.
+        #[serde(default)]
+        stroke: crate::drawing::Line,
+        /// Shadow, glow, soft edges and the other effects.
+        #[serde(default, skip_serializing_if = "crate::effects::is_none")]
+        effects: crate::drawing::Effects,
+        /// An ink object's stroke (one), its points in the shape's own points from its frame's
+        /// top-left corner.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ink: Vec<crate::drawing::InkStroke>,
+        /// The object's id in the document (Kit Harness Protocol `KitDrawing 1.0` DR2), kept in DOCX
+        /// as `wp:docPr/@id`; 0 until one is given (`Document::assign_object_ids`).
+        #[serde(default, skip_serializing_if = "is_zero_id")]
+        uid: u32,
+        /// The legacy VML drawing (`w:pict`) a text box was read from, with its text left out:
+        /// saving writes it back around the text box's current text while the shape is still a
+        /// text box with the fill and pen it was read with (its style rewritten when moved or
+        /// resized), so the file keeps its VML; otherwise the text box is written as DrawingML.
+        /// See [`crate::graphic::Embedded`].
+        #[serde(skip)]
+        vml: Option<std::sync::Arc<crate::graphic::Embedded>>,
+        /// A connector's glued ends (`wps:cNvCnPr`: `a:stCxn`, `a:endCxn`), by the shapes' ids and
+        /// their connection sites; the connector follows them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connection: Option<crate::graphic::Connection>,
+        /// Art text's preset text warp (`wps:bodyPr/a:prstTxWarp`, KitDrawing 1.3 DR26): its preset
+        /// and adjust values; its text bends with it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp: Option<crate::drawing::Geom>,
+        /// Its text frame (`wps:bodyPr` anchor and margins), when not the default (top, DrawingML's
+        /// margins).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<crate::graphic::TextFrame>,
+    },
 }
 
 /// One member of an [`InlineObject::Group`]: a picture or shape (its own `w`, `h` and story), at
@@ -619,8 +588,16 @@ impl InlineObject {
             _ => None,
         }
     }
-    /// Resize a drawing (a group's members scale with it).
+    /// Resize a drawing (a group's members scale with it; an ink stroke's points with its frame).
     pub fn set_size(&mut self, nw: f32, nh: f32) {
+        if let InlineObject::Shape { w, h, ink, .. } = self {
+            let (sx, sy) = (if *w > 0.0 { f64::from(nw / *w) } else { 1.0 }, if *h > 0.0 { f64::from(nh / *h) } else { 1.0 });
+            if (sx, sy) != (1.0, 1.0) {
+                for s in ink.iter_mut() {
+                    crate::drawing::scale_ink(s, sx, sy);
+                }
+            }
+        }
         if let InlineObject::Image { w, h, .. }
         | InlineObject::Graphic { w, h, .. }
         | InlineObject::Shape { w, h, .. }
@@ -697,11 +674,54 @@ impl InlineObject {
             _ => false,
         }
     }
-    /// The geometry of an ink stroke (a freeform shape drawn with a pen), if this is one.
-    pub fn ink(&self) -> Option<&crate::freeform::Freeform> {
+    /// The stroke of an ink object, if this is one.
+    pub fn ink(&self) -> Option<&crate::drawing::InkStroke> {
         match self {
-            InlineObject::Shape { freeform: Some(f), .. } if f.is_ink() => Some(f),
+            InlineObject::Shape { kind: crate::drawing::DrawingKind::Ink, ink, .. } => ink.first(),
             _ => None,
+        }
+    }
+    /// Whether this is a text box.
+    pub fn is_text_box(&self) -> bool {
+        matches!(self, InlineObject::Shape { kind: crate::drawing::DrawingKind::TextBox, .. })
+    }
+    /// A shape of `kind` with `geometry`, `w` × `h` points, inline, with no fill, no line and no
+    /// text.
+    pub fn new_shape(kind: crate::drawing::DrawingKind, geometry: crate::drawing::Geom, w: f32, h: f32) -> InlineObject {
+        InlineObject::Shape {
+            kind,
+            w,
+            h,
+            float: Float::default(),
+            story: None,
+            geometry,
+            fill: crate::drawing::Fill::None,
+            stroke: crate::drawing::Line::none(),
+            effects: crate::drawing::Effects::default(),
+            ink: Vec::new(),
+            uid: 0,
+            vml: None,
+            connection: None,
+            warp: None,
+            body: None,
+        }
+    }
+    /// The picture `media`, `w` × `h` points, inline, uncropped and uncorrected.
+    pub fn new_image(media: &str, w: f32, h: f32) -> InlineObject {
+        let media = media.to_string();
+        InlineObject::Image {
+            media,
+            w,
+            h,
+            alt: String::new(),
+            float: Float::default(),
+            crop: crate::drawing::NO_CROP,
+            adjust: crate::drawing::PictureAdjust::default(),
+            geometry: crate::drawing::rect(),
+            stroke: crate::drawing::Line::default(),
+            effects: crate::drawing::Effects::default(),
+            ole: None,
+            uid: 0,
         }
     }
     /// The text this object contributes to plain-text extraction.

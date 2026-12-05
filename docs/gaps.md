@@ -7,7 +7,7 @@ land work, then this list. The comparison with the target application is in
 
 ## Features not done
 
-- `doc.format.group-freeform` (P0, partial): Custom drawing paths survive import and save inside groups, and members keep their place in a group's own space. Formula coordinates and arc commands still require reference validation.
+- `doc.format.group-freeform` (P0, partial): Custom drawing paths survive import and save inside groups, and members keep their place in a group's own space. Paths are read by the shared custom geometry reader, which evaluates guide formulas and arcs; those still require reference validation.
 - `doc.layout.column-balance` (P0, partial): Columns before a continuous section break are balanced. Floating objects and footnotes inside balanced columns are not reference-checked.
 - `doc.layout.content-control-marks` (P0, partial): Content controls make room for their start and end marks on their lines. Controls around table rows and cells are not marked (nor kept); the marks' metrics are known from 10.5 to 40 pt only.
 - `doc.layout.document-grid` (P0, partial): Section line grids control paragraph spacing and survive DOCX round trips. Character grids set East Asian characters in whole cells but don't snap Latin text or compress punctuation into them; exact glyph baseline parity still needs validation against reference pages. A multiple whose text fits one row stays unrounded.

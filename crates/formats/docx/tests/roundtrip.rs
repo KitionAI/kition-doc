@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use kition_doc_doc::Color;
 use kition_doc_doc::color::{ColorKept, SchemeSlot, theme_color};
+use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, Glow, InkTool, Line, Shadow, solid_line};
 use kition_doc_doc::numbering::ListKind;
-use kition_doc_doc::para::{Anchor, Float, FloatAlign, NoteKind, ShapeKind, Wrap};
+use kition_doc_doc::para::{Anchor, Float, FloatAlign, NoteKind, Wrap};
 use kition_doc_doc::props::{
     Align, Border, BorderStyle, Borders, CharProps, HeightRule, Highlight, LineSpacing, NumRef, ParaProps, Rgb, RowProps, TabAlign, TabLeader,
     TabStop, TableLook, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
@@ -423,8 +424,9 @@ fn images_round_trip() {
     let png = tiny_png();
     let key = d.add_media(png.clone(), "png");
     let inline = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key.clone(),
         w: 72.0,
         h: 48.0,
@@ -437,21 +439,23 @@ fn images_round_trip() {
         uid: 0,
     };
     let floating = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key.clone(),
         w: 100.0,
         h: 50.0,
         alt: String::new(),
         float: Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Margin, x: 36.0, y: 12.5, dist: 9.0, ..Default::default() },
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
     };
     let aligned = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key.clone(),
         w: 20.0,
         h: 20.0,
@@ -467,7 +471,7 @@ fn images_round_trip() {
             dist_bottom: 4.0,
             ..Default::default()
         },
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
@@ -475,14 +479,15 @@ fn images_round_trip() {
     let mut floats = vec![floating.clone(), aligned];
     for wrap in [Wrap::Tight, Wrap::Through, Wrap::TopAndBottom, Wrap::BehindText, Wrap::InFrontOfText] {
         floats.push(InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media: key.clone(),
             w: 10.0,
             h: 10.0,
             alt: String::new(),
             float: Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, dist: 0.0, ..Default::default() },
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -509,8 +514,9 @@ fn wrap_polygon_bounds_round_trip() {
     let mut d = Document::new();
     let key = d.add_media(tiny_png(), "png");
     let tight = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key,
         w: 216.0,
         h: 108.0,
@@ -522,7 +528,7 @@ fn wrap_polygon_bounds_round_trip() {
             wrap_polygon: Some(kition_doc_doc::para::WrapPolygon::rect(0.0, 0.0, 0.1, 0.25)),
             ..Default::default()
         },
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
@@ -540,14 +546,15 @@ fn a_relative_width_round_trips() {
     let key = d.add_media(tiny_png(), "png");
     let rel = Some(kition_doc_doc::para::RelSize { from: Anchor::Margin, share: 0.4 });
     let picture = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key,
         w: 216.0,
         h: 108.0,
         alt: String::new(),
         float: Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, rel_width: rel, ..Default::default() },
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
@@ -564,14 +571,15 @@ fn an_object_kept_apart_round_trips() {
     let mut d = Document::new();
     let key = d.add_media(tiny_png(), "png");
     let picture = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key,
         w: 72.0,
         h: 36.0,
         alt: String::new(),
         float: Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, keep_apart: true, ..Default::default() },
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
@@ -891,24 +899,21 @@ fn toc_field_skips_nested_stories() {
     let text_box = |d: &mut Document, text: &str| {
         let story = d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(text, CharProps::default()))]);
         InlineObject::Shape {
-            vml: None,
-            kind: ShapeKind::TextBox,
+            kind: kition_doc_doc::drawing::DrawingKind::TextBox,
             w: 72.0,
             h: 36.0,
-            fill: None,
-            stroke: None,
-            stroke_width: 0.0,
             float: Float::default(),
             story: Some(story),
-            freeform: None,
+            geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+            fill: kition_doc_doc::drawing::Fill::None,
+            stroke: kition_doc_doc::drawing::no_line(0.0),
             effects: Default::default(),
-            geom: None,
+            ink: Vec::new(),
             uid: 0,
-            gradient: None,
+            vml: None,
             connection: None,
             warp: None,
             body: None,
-            dash: None,
         }
     };
     let mut head = Paragraph::with_text("Contents", CharProps::default()).styled("TOCHeading");
@@ -1039,44 +1044,38 @@ fn shapes_textboxes_equations_dropcaps_round_trip() {
     let story =
         d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text("Inside the box", CharProps { bold: Some(true), ..Default::default() }))]);
     let tb = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w: 144.0,
         h: 72.0,
-        fill: Some(Rgb(255, 255, 200)),
-        stroke: Some(Rgb(0, 0, 0)),
-        stroke_width: 1.0,
         float: Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: 10.0, y: 20.0, dist: 0.0, ..Default::default() },
         story: Some(story),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::Solid(Rgb(255, 255, 200).into()),
+        stroke: kition_doc_doc::drawing::solid_line(Rgb(0, 0, 0).into(), 1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let star = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::Star,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 20.0,
         h: 20.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.0,
         float: Float::default(),
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("star5"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(0.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let eq = InlineObject::Equation { linear: "x=(-b±√(b^2-4ac))/2a".into(), display: false, math: Default::default(), uid: 0 };
     let mut p = Paragraph::with_text("shapes ", CharProps::default());
@@ -1092,10 +1091,10 @@ fn shapes_textboxes_equations_dropcaps_round_trip() {
     let got = paras(&r);
     assert_eq!(got[0].objects.len(), 3);
     match &got[0].objects[0] {
-        InlineObject::Shape { kind, w, h, fill, stroke, stroke_width, float, story, .. } => {
+        InlineObject::Shape { kind, w, h, fill, stroke, float, story, .. } => {
             assert_eq!(
-                (*kind, *w, *h, *fill, *stroke, *stroke_width),
-                (ShapeKind::TextBox, 144.0, 72.0, Some(Rgb(255, 255, 200)), Some(Rgb(0, 0, 0)), 1.0)
+                (*kind, *w, *h, fill.clone(), stroke.clone()),
+                (DrawingKind::TextBox, 144.0, 72.0, Fill::Solid(Rgb(255, 255, 200).into()), solid_line(Rgb(0, 0, 0).into(), 1.0))
             );
             assert_eq!(float.wrap, Wrap::Square);
             assert_eq!(part_text(&r, *story), "Inside the box");
@@ -1125,69 +1124,51 @@ fn groups_round_trip() {
     let key = d.add_media(tiny_png(), "png");
     let story = d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text("In the group", CharProps::default()))]);
     let pic = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key,
         w: 60.0,
         h: 40.0,
         alt: "A picture".into(),
         float: Float::default(),
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
     };
-    let oval = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::Ellipse,
-        w: 50.0,
-        h: 30.0,
-        fill: Some(Rgb(200, 0, 0)),
-        stroke: None,
-        stroke_width: 0.0,
-        float: Float::default(),
-        story: None,
-        freeform: None,
+    let mut oval = InlineObject::new_shape(DrawingKind::Shape, Geom::preset("ellipse"), 50.0, 30.0);
+    if let InlineObject::Shape { fill, effects, .. } = &mut oval {
+        *fill = Fill::Solid(Rgb(200, 0, 0).into());
         // A member's shape effects come back too.
-        effects: kition_doc_doc::effects::ShapeEffects {
-            shadow: Some(kition_doc_doc::effects::Shadow {
-                color: Rgb(0x20, 0x30, 0x40),
-                transparency: 60.0,
+        *effects = Effects {
+            shadow: Some(Shadow {
                 blur: 4.0,
                 distance: 3.0,
                 angle: 135.0,
-                rot_with_shape: false,
+                rotate_with_shape: false,
+                ..Shadow::new(kition_doc_doc::Color::from(Rgb(0x20, 0x30, 0x40)).with_alpha(0.4))
             }),
-            glow: None,
             soft_edge: Some(2.5),
-        },
-        geom: None,
-        uid: 0,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
-    };
+            ..Default::default()
+        };
+    }
     let tb = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w: 100.0,
         h: 40.0,
-        fill: Some(Rgb(255, 255, 255)),
-        stroke: Some(Rgb(0, 0, 0)),
-        stroke_width: 0.75,
         float: Float::default(),
         story: Some(story),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::Solid(Rgb(255, 255, 255).into()),
+        stroke: kition_doc_doc::drawing::solid_line(Rgb(0, 0, 0).into(), 0.75),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let float = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 20.0, y: 10.0, dist: 9.0, ..Default::default() };
     let group = InlineObject::Group {
@@ -1227,7 +1208,7 @@ fn groups_round_trip() {
     assert_eq!(read_oval, oval);
     match &children[2].obj {
         InlineObject::Shape { kind, w, h, story, .. } => {
-            assert_eq!((*kind, *w, *h), (ShapeKind::TextBox, 100.0, 40.0));
+            assert_eq!((*kind, *w, *h), (DrawingKind::TextBox, 100.0, 40.0));
             assert_eq!(part_text(&r, *story), "In the group");
         }
         o => panic!("{o:?}"),
@@ -1319,14 +1300,15 @@ fn kitchen_sink() -> Document {
     img.insert_object(
         0,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media: key,
             w: 30.0,
             h: 20.0,
             alt: "pic".into(),
             float: Float::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -1388,14 +1370,15 @@ fn hostile_model_values_still_write() {
     p.insert_object(
         0,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media: "missing.png".into(),
             w: -5.0,
             h: f32::NAN,
             alt: String::new(),
             float: Float::default(),
-            crop: [f32::NAN; 4],
+            crop: [f64::NAN; 4],
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -1436,24 +1419,21 @@ fn self_showing_text_box_saves_bounded() {
     let mut d = Document::from_text("Body");
     let id = d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text("Box", CharProps::default()))]);
     let shape = || InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w: 40.0,
         h: 20.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.0,
         float: Float::default(),
         story: Some(id),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(0.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     for _ in 0..30 {
         d.insert_object(
@@ -1543,36 +1523,27 @@ fn list_level_overrides_round_trip() {
 /// `a:moveTo`/`a:lnTo`) in floating drawings and read back with their points, pen and opacity.
 #[test]
 fn ink_and_freeforms_round_trip_as_custom_geometry() {
-    use kition_doc_doc::freeform::{FreePath, Freeform, InkTool};
-    let shape = |fill, stroke_width, wrap, f: Freeform| InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::Freeform,
-        w: f.w,
-        h: f.h,
-        fill,
-        stroke: Some(Rgb(0xC0, 0, 0)),
-        stroke_width,
-        float: Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 30.0, y: 12.0, ..Default::default() },
-        story: None,
-        freeform: Some(Arc::new(f)),
-        effects: Default::default(),
-        geom: None,
-        uid: 0,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
+    let float = |wrap| Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 30.0, y: 12.0, ..Default::default() };
+    let ink = |tool, width, w, h, points: Vec<[f64; 3]>| {
+        let mut o = InlineObject::new_shape(DrawingKind::Ink, Geom::preset("rect"), w, h);
+        if let InlineObject::Shape { ink, stroke, float: f, .. } = &mut o {
+            let color = kition_office_core::model::Color::rgb(kition_office_core::model::Rgb(0xC0, 0, 0));
+            *ink = vec![kition_doc_doc::drawing::ink_stroke(tool, Some(color), width, points)];
+            *stroke = Line::default();
+            *f = float(if tool == InkTool::Highlighter { Wrap::BehindText } else { Wrap::InFrontOfText });
+        }
+        o
     };
-    let pen = shape(None, 2.0, Wrap::InFrontOfText, Freeform::ink(InkTool::Pen, 60.0, 20.0, vec![[1.0, 1.0], [30.0, 19.0], [59.0, 4.0]]));
-    let marker = shape(None, 12.0, Wrap::BehindText, Freeform::ink(InkTool::Highlighter, 80.0, 12.0, vec![[6.0, 6.0], [74.0, 6.0]]));
-    let triangle = Freeform {
-        w: 40.0,
-        h: 40.0,
-        paths: vec![FreePath { pts: vec![[0.0, 40.0], [20.0, 0.0], [40.0, 40.0]], closed: true, ..Default::default() }],
-        ..Default::default()
-    };
-    let tri = shape(Some(Rgb(0, 0x80, 0)), 1.0, Wrap::Square, triangle);
+    let pen = ink(InkTool::Pen, 2.0, 60.0, 20.0, vec![[1.0, 1.0, 0.5], [30.0, 19.0, 0.5], [59.0, 4.0, 0.5]]);
+    let marker = ink(InkTool::Highlighter, 12.0, 80.0, 12.0, vec![[6.0, 6.0, 0.5], [74.0, 6.0, 0.5]]);
+    let path =
+        kition_doc_doc::drawing::CustomPath { w: 40.0, h: 40.0, d: "M 0 40 L 20 0 L 40 40 Z".into(), filled: true, stroked: true, shade: None };
+    let mut tri = InlineObject::new_shape(DrawingKind::Shape, Geom::Custom { paths: vec![path], source: None }, 40.0, 40.0);
+    if let InlineObject::Shape { fill, stroke, float: f, .. } = &mut tri {
+        *fill = Fill::Solid(Rgb(0, 0x80, 0).into());
+        *stroke = solid_line(Rgb(0xC0, 0, 0).into(), 1.0);
+        *f = float(Wrap::Square);
+    }
     let mut p = Paragraph::with_text("Inked", CharProps::default());
     for o in [pen.clone(), marker, tri.clone()] {
         p.insert_object(0, o, &CharProps::default()).unwrap();
@@ -1590,8 +1561,8 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
     assert_eq!(objs.len(), 3);
     // Written in reverse (each inserted at the start): the triangle, the highlighter, the pen.
     assert_eq!(no_uid(&objs[0]), tri, "a filled closed freeform comes back as it was");
-    let InlineObject::Shape { freeform: Some(m), float, stroke_width, .. } = &objs[1] else { panic!("{:?}", objs[1]) };
-    assert_eq!((m.ink, m.alpha, float.wrap, *stroke_width), (Some(InkTool::Highlighter), 0.5, Wrap::BehindText, 12.0));
+    let (InlineObject::Shape { float, .. }, Some(m)) = (&objs[1], objs[1].ink()) else { panic!("{:?}", objs[1]) };
+    assert_eq!((m.tool, m.tool.alpha(), float.wrap, m.width), (InkTool::Highlighter, 0.5, Wrap::BehindText, 12.0));
     assert_eq!(no_uid(&objs[2]), pen, "the pen stroke comes back point for point");
 }
 
@@ -1599,31 +1570,29 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
 /// and the effect extent leaves room for them.
 #[test]
 fn shape_effects_round_trip() {
-    use kition_doc_doc::effects::{Glow, Shadow, ShapeEffects};
-    let effects = ShapeEffects {
-        shadow: Some(Shadow { color: Rgb(0x20, 0x30, 0x40), transparency: 60.0, blur: 4.0, distance: 3.0, angle: 135.0, rot_with_shape: false }),
-        glow: Some(Glow { color: Rgb(0xC0, 0x50, 0x10), size: 8.0, transparency: 40.0 }),
+    let color = |rgb: Rgb, alpha: f64| kition_doc_doc::Color::from(rgb).with_alpha(alpha);
+    let effects = Effects {
+        shadow: Some(Shadow { blur: 4.0, distance: 3.0, angle: 135.0, rotate_with_shape: false, ..Shadow::new(color(Rgb(0x20, 0x30, 0x40), 0.4)) }),
+        glow: Some(Glow { color: color(Rgb(0xC0, 0x50, 0x10), 0.6), size: 8.0 }),
         soft_edge: Some(2.5),
+        ..Default::default()
     };
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::RoundedRectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 100.0,
         h: 50.0,
-        fill: Some(Rgb(0x15, 0x60, 0x82)),
-        stroke: None,
-        stroke_width: 0.0,
         float: Float::default(),
         story: None,
-        freeform: None,
-        effects,
-        geom: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("roundRect"),
+        fill: kition_doc_doc::drawing::Fill::Solid(Rgb(0x15, 0x60, 0x82).into()),
+        stroke: kition_doc_doc::drawing::no_line(0.0),
+        effects: effects.clone(),
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let mut p = Paragraph::with_text("x", CharProps::default());
     p.insert_object(1, shape, &CharProps::default()).unwrap();
@@ -1643,7 +1612,7 @@ fn shape_effects_round_trip() {
     match paras(&r)[0].objects.first() {
         Some(InlineObject::Shape { effects: got, float, .. }) => {
             assert_eq!(*got, effects);
-            assert_eq!(float.effect_extent(), effects.extent());
+            assert_eq!(float.effect_extent(), kition_doc_doc::effects::extent(&effects));
         }
         o => panic!("{o:?}"),
     }
@@ -1680,41 +1649,30 @@ fn rotation_and_flips_round_trip() {
     let mut d = Document::new();
     let key = d.add_media(tiny_png(), "png");
     let pic = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key,
         w: 100.0,
         h: 50.0,
         alt: String::new(),
         float: Float { rot: 30.0, effect: [6.0; 4], ..Default::default() },
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
     };
-    let shape = |kind, float| InlineObject::Shape {
-        vml: None,
-        kind,
-        w: 80.0,
-        h: 40.0,
-        fill: Some(Rgb(1, 2, 3)),
-        stroke: None,
-        stroke_width: 0.0,
-        float,
-        story: None,
-        freeform: None,
-        effects: Default::default(),
-        geom: None,
-        uid: 0,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
+    let shape = |preset: &str, float| {
+        let mut o = InlineObject::new_shape(DrawingKind::Shape, Geom::preset(preset), 80.0, 40.0);
+        if let InlineObject::Shape { fill, float: f, .. } = &mut o {
+            *fill = Fill::Solid(Rgb(1, 2, 3).into());
+            *f = float;
+        }
+        o
     };
     let square = Float { wrap: Wrap::Square, ..Default::default() };
-    let tri = shape(ShapeKind::Triangle, Float { rot: 90.0, flip_h: true, ..square });
-    let flipped = shape(ShapeKind::Rectangle, Float { rot: 315.5, flip_v: true, ..square });
+    let tri = shape("triangle", Float { rot: 90.0, flip_h: true, ..square });
+    let flipped = shape("rect", Float { rot: 315.5, flip_v: true, ..square });
     let group = InlineObject::Group {
         uid: 0,
         w: 120.0,
@@ -1722,11 +1680,7 @@ fn rotation_and_flips_round_trip() {
         float: Float { rot: 45.0, ..square },
         ch_w: 120.0,
         ch_h: 60.0,
-        children: vec![kition_doc_doc::para::GroupChild {
-            x: 0.0,
-            y: 0.0,
-            obj: shape(ShapeKind::Ellipse, Float { rot: 10.0, ..Default::default() }),
-        }],
+        children: vec![kition_doc_doc::para::GroupChild { x: 0.0, y: 0.0, obj: shape("ellipse", Float { rot: 10.0, ..Default::default() }) }],
     };
     let mut p = Paragraph::with_text("turned ", CharProps::default());
     for o in [pic, tri, flipped, group] {
@@ -1759,26 +1713,25 @@ fn rotation_and_flips_round_trip() {
 /// theirs inside it; whether a member's shadow turns with it (`rotWithShape`) survives too.
 #[test]
 fn rotated_group_and_shadow_rotation_round_trip() {
-    use kition_doc_doc::effects::{Shadow, ShapeEffects};
     let member = |rot_with_shape: bool| InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::Rectangle,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 60.0,
         h: 40.0,
-        fill: Some(Rgb(1, 2, 3)),
-        stroke: None,
-        stroke_width: 0.0,
         float: Float { rot: 20.0, ..Default::default() },
         story: None,
-        freeform: None,
-        effects: ShapeEffects { shadow: Some(Shadow { rot_with_shape, ..Default::default() }), ..Default::default() },
-        geom: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::Solid(Rgb(1, 2, 3).into()),
+        stroke: kition_doc_doc::drawing::no_line(0.0),
+        effects: Effects {
+            shadow: Some(Shadow { rotate_with_shape: rot_with_shape, ..kition_doc_doc::effects::default_shadow() }),
+            ..Default::default()
+        },
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let group = InlineObject::Group {
         uid: 0,
@@ -1806,7 +1759,7 @@ fn rotated_group_and_shadow_rotation_round_trip() {
     let got: Vec<(f32, Option<bool>)> = children
         .iter()
         .map(|c| match &c.obj {
-            InlineObject::Shape { float, effects, .. } => (float.rot, effects.shadow.map(|s| s.rot_with_shape)),
+            InlineObject::Shape { float, effects, .. } => (float.rot, effects.shadow.as_ref().map(|s| s.rotate_with_shape)),
             o => panic!("{o:?}"),
         })
         .collect();
@@ -1815,36 +1768,27 @@ fn rotated_group_and_shadow_rotation_round_trip() {
 
 #[test]
 fn shape_ids_and_presets_round_trip() {
-    let shape = |uid: u32, geom: Option<kition_doc_doc::graphic::PresetGeom>| InlineObject::Shape {
-        kind: ShapeKind::Rectangle,
-        w: 100.0,
-        h: 50.0,
-        fill: Some(Rgb(200, 0, 0)),
-        stroke: None,
-        stroke_width: 0.0,
-        float: Float::default(),
-        story: None,
-        freeform: None,
-        effects: Default::default(),
-        geom,
-        uid,
-        vml: None,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
+    let shape = |uid: u32, geometry: Geom| {
+        let mut o = InlineObject::new_shape(DrawingKind::Shape, geometry, 100.0, 50.0);
+        if let InlineObject::Shape { fill, uid: u, .. } = &mut o {
+            *fill = Fill::Solid(Rgb(200, 0, 0).into());
+            *u = uid;
+        }
+        o
     };
-    let arrow = kition_doc_doc::graphic::PresetGeom { name: "leftRightArrow".into(), adj: vec![("adj1".into(), 40000.0), ("adj2".into(), 30000.0)] };
+    let arrow = Geom::Preset {
+        preset: "leftRightArrow".into(),
+        adjust: [("adj1".to_string(), 40000.0), ("adj2".to_string(), 30000.0)].into_iter().collect(),
+    };
     let mut d = doc_with(vec![Paragraph::new()]);
     let at = d.start_of(kition_doc_doc::StoryRef::Body);
-    d.insert_object(&at, shape(7, Some(arrow.clone())), &CharProps::default()).unwrap();
-    d.insert_object(&at, shape(0, None), &CharProps::default()).unwrap();
+    d.insert_object(&at, shape(7, arrow.clone()), &CharProps::default()).unwrap();
+    d.insert_object(&at, shape(0, Geom::preset("rect")), &CharProps::default()).unwrap();
     let r = rt(&d);
     let objs = &paras(&r)[0].objects;
     assert_eq!(objs.len(), 2);
-    let InlineObject::Shape { uid: a, geom: ga, .. } = &objs[0] else { panic!() };
-    let InlineObject::Shape { uid: b, geom: gb, .. } = &objs[1] else { panic!() };
-    assert_eq!((*b, gb.clone()), (7, Some(arrow)), "a shape's id and its preset come back");
-    assert!(*a != 0 && *a != 7 && ga.is_none(), "a shape without an id gets its drawing's, never another shape's");
+    let InlineObject::Shape { uid: a, geometry: ga, .. } = &objs[0] else { panic!() };
+    let InlineObject::Shape { uid: b, geometry: gb, .. } = &objs[1] else { panic!() };
+    assert_eq!((*b, gb.clone()), (7, arrow), "a shape's id and its preset come back");
+    assert!(*a != 0 && *a != 7 && kition_doc_doc::drawing::is_rect(ga), "a shape without an id gets its drawing's, never another shape's");
 }

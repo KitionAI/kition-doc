@@ -2,8 +2,9 @@
 
 use kition_doc_doc::Palette;
 use kition_doc_doc::color::Color;
+use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, InkStroke, Line};
 use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
-use kition_doc_doc::para::{InlineObject, ShapeKind};
+use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextDirection, Underline};
 use kition_doc_doc::section::SectionStart;
 use kition_doc_doc::{Block, Document, Path, StoryRef};
@@ -61,29 +62,32 @@ pub enum Draw {
     Image {
         rect: Rect,
         media: String,
-        crop: [f32; 4],
+        crop: kition_doc_doc::drawing::Crop,
         alpha: f32,
-        /// Colour adjustments of its pixels (its opacity is in `alpha`).
-        adjust: kition_doc_doc::graphic::ImageAdjust,
-        /// The preset outline it is cut to (`None`: its rectangle).
-        geom: Option<kition_doc_doc::graphic::PresetGeom>,
-        /// Its line and effects, drawn around and behind it.
-        edge: kition_doc_doc::graphic::PictureEdge,
+        /// Corrections of its pixels (its opacity is in `alpha`).
+        adjust: Box<kition_doc_doc::drawing::PictureAdjust>,
+        /// The outline it is cut to.
+        geometry: Box<Geom>,
+        /// Its line's colour and width, drawn around it.
+        line: Option<(Rgb, f32)>,
+        /// Its effects, their colours resolved, drawn behind it.
+        effects: Box<Effects>,
     },
     Shape {
         rect: Rect,
-        kind: ShapeKind,
+        /// Its outline: a preset ([`kition_doc_doc::outline`]).
+        geometry: Box<Geom>,
         fill: Option<Rgb>,
         stroke: Option<Rgb>,
         stroke_width: f32,
-        /// Shadow, glow and soft edges (drawn with [`kition_doc_doc::effects::bands`]).
-        effects: kition_doc_doc::effects::ShapeEffects,
-        /// The preset outline when the kind does not name it ([`kition_doc_doc::outline`]).
-        geom: Option<kition_doc_doc::graphic::PresetGeom>,
-        /// A gradient fill over the outline (`fill` its first colour, for what draws one).
-        gradient: Option<std::sync::Arc<kition_doc_doc::graphic::ShapeGradient>>,
+        /// Shadow, glow and soft edges, their colours resolved (drawn with
+        /// [`kition_doc_doc::effects::bands`]).
+        effects: Box<Effects>,
+        /// A gradient fill over the outline, its colours resolved (`fill` its first colour, for
+        /// what draws one).
+        gradient: Option<std::sync::Arc<kition_doc_doc::drawing::Gradient>>,
         /// The outline's dash (`None`: solid).
-        dash: Option<kition_doc_doc::graphic::LineDash>,
+        dash: Option<kition_doc_doc::drawing::Dash>,
     },
     /// An ink stroke: a line through `pts` (page points) with round ends and joins, `width`
     /// wide, in `color` at opacity `alpha`.
@@ -456,7 +460,11 @@ fn placed(doc: &Document, items: &[Placed], opts: &DisplayOptions, alpha: f32, o
             for it in items.get(i..end).unwrap_or(&[]) {
                 item(doc, it, opts, alpha, background(&fills, it), &mut flat);
             }
-            spun(*spin, *rect, warp_draws(&flat, *rect, &warp.name, &warp.adj), out);
+            let adjust: Vec<(String, f64)> = match warp {
+                Geom::Preset { adjust, .. } => adjust.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+                Geom::Custom { .. } => Vec::new(),
+            };
+            spun(*spin, *rect, warp_draws(&flat, *rect, warp.preset_name().unwrap_or(""), &adjust), out);
             i = end;
             continue;
         }
@@ -612,35 +620,13 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
     match it {
         Placed::Fill { rect, color } => out.push(Draw::Fill { rect: *rect, color: *color, alpha }),
         Placed::Rule { x0, y0, x1, y1, border } => out.push(rule(&doc.palette(), *x0, *y0, *x1, *y1, border, alpha)),
-        Placed::Image { rect, media, crop, spin, adjust, geom, edge, .. } => spun(
-            *spin,
-            *rect,
-            vec![Draw::Image {
-                rect: *rect,
-                media: media.clone(),
-                crop: *crop,
-                alpha: alpha * adjust.opacity.clamp(0.0, 1.0),
-                adjust: *adjust,
-                geom: geom.clone(),
-                edge: edge.for_picture(doc.media.get(media).map(|m| m.as_slice())),
-            }],
-            out,
-        ),
-        Placed::Shape { rect, kind, fill, stroke, stroke_width, effects, freeform, spin, geom, gradient, dash, .. } => {
+        Placed::Image { rect, media, crop, spin, adjust, geometry, stroke, effects, .. } => {
+            spun(*spin, *rect, vec![picture_draw(doc, *rect, media, crop, adjust, geometry, stroke, effects, alpha)], out)
+        }
+        Placed::Shape { rect, kind, geometry, fill, stroke, effects, ink, spin } => {
             let mut items = Vec::new();
-            shape_draws(
-                *rect,
-                *kind,
-                geom.as_ref(),
-                gradient.as_ref(),
-                *fill,
-                (*stroke, *dash),
-                *stroke_width,
-                effects_in(*effects, *spin),
-                freeform.as_deref(),
-                opts,
-                &mut items,
-            );
+            let look = Look { kind: *kind, geometry, fill, stroke, effects: &effects_in(effects, *spin), ink };
+            shape_draws(&doc.palette(), *rect, &look, opts, &mut items);
             spun(*spin, *rect, items, out)
         }
         Placed::Graphic { rect, graphic, spin, .. } => spun(*spin, *rect, graphic_draws(doc, graphic, *rect, alpha), out),
@@ -1282,32 +1268,39 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32) -> Vec<Dra
     let k = (sx + sy) / 2.0;
     let inside = |r: &[f32; 4]| Rect::new(rect.x + r[0] * sx, rect.y + r[1] * sy, r[2] * sx, r[3] * sy);
     let mut out = Vec::with_capacity(g.items.len());
+    let pal = doc.palette();
     for it in &g.items {
         match it {
-            GraphicItem::Shape { rect: r, kind, fill, stroke, stroke_width } => out.push(Draw::Shape {
+            GraphicItem::Shape { rect: r, geometry, fill, stroke } => out.push(Draw::Shape {
                 rect: inside(r),
-                kind: *kind,
-                fill: *fill,
-                stroke: *stroke,
-                stroke_width: stroke_width * k,
-                effects: Default::default(),
-                geom: None,
+                geometry: Box::new(geometry.clone()),
+                fill: kition_doc_doc::drawing::fill_rgb(fill, &pal),
+                stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
+                stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
+                effects: Box::default(),
                 gradient: None,
                 dash: None,
             }),
-            GraphicItem::Path { segs, fill, stroke, stroke_width } => {
+            GraphicItem::Path { segs, fill, stroke } => {
                 let segs = page_segs(segs, |x, y| (rect.x + x * sx, rect.y + y * sy));
-                out.push(Draw::Path { segs, fill: *fill, stroke: *stroke, stroke_width: stroke_width * k, stroke_alpha: 1.0 })
+                out.push(Draw::Path {
+                    segs,
+                    fill: kition_doc_doc::drawing::fill_rgb(fill, &pal),
+                    stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
+                    stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
+                    stroke_alpha: 1.0,
+                })
             }
             GraphicItem::Text { rect: r, .. } => out.extend(text_glyphs(doc, inside(r), it, alpha, k)),
             GraphicItem::Image { rect: r, media } => out.push(Draw::Image {
                 rect: inside(r),
                 media: media.clone(),
-                crop: [0.0; 4],
+                crop: kition_doc_doc::drawing::NO_CROP,
                 alpha,
-                adjust: Default::default(),
-                geom: None,
-                edge: Default::default(),
+                adjust: Box::default(),
+                geometry: Box::new(kition_doc_doc::drawing::rect()),
+                line: None,
+                effects: Box::default(),
             }),
         }
     }
@@ -1358,32 +1351,91 @@ fn page_segs(segs: &[PathSeg], map: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Path
     out
 }
 
-/// A path of clean segments (see [`page_segs`]) as a kurbo path, for the rasteriser and PDF.
-/// The draws of a shape at `rect`: a preset outline, or a freeform's paths (an ink stroke left out
-/// under Review › Hide Ink).
-#[allow(clippy::too_many_arguments)]
-fn shape_draws(
-    rect: Rect,
-    kind: ShapeKind,
-    geom: Option<&kition_doc_doc::graphic::PresetGeom>,
-    gradient: Option<&std::sync::Arc<kition_doc_doc::graphic::ShapeGradient>>,
-    fill: Option<Rgb>,
-    (stroke, dash): (Option<Rgb>, Option<kition_doc_doc::graphic::LineDash>),
-    stroke_width: f32,
-    effects: kition_doc_doc::effects::ShapeEffects,
-    freeform: Option<&kition_doc_doc::freeform::Freeform>,
-    opts: &DisplayOptions,
-    out: &mut Vec<Draw>,
-) {
-    let Some(f) = freeform.filter(|_| kind == ShapeKind::Freeform) else {
-        out.push(Draw::Shape { rect, kind, fill, stroke, stroke_width, effects, geom: geom.cloned(), gradient: gradient.cloned(), dash });
-        return;
-    };
-    if f.is_ink() && opts.hide_ink {
+/// What a shape is drawn from: its stored look.
+struct Look<'a> {
+    kind: DrawingKind,
+    geometry: &'a Geom,
+    fill: &'a Fill,
+    stroke: &'a Line,
+    effects: &'a Effects,
+    /// Its ink, the points in `rect`'s own coordinates from its top-left corner.
+    ink: &'a [InkStroke],
+}
+
+/// The draws of a shape at `rect`: a preset outline, custom paths, or an ink stroke (left out
+/// under Review › Hide Ink); its colours resolved through `pal`.
+fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &DisplayOptions, out: &mut Vec<Draw>) {
+    use kition_doc_doc::drawing as dr;
+    if look.kind == DrawingKind::Ink {
+        if opts.hide_ink {
+            return;
+        }
+        for s in look.ink {
+            let pts = s.points.iter().map(|p| (rect.x + p[0] as f32, rect.y + p[1] as f32)).collect();
+            let width = s.width as f32;
+            let width = if width.is_finite() { width.clamp(0.25, 200.0) } else { 0.75 };
+            out.push(Draw::Ink { pts, color: dr::ink_rgb(s), width, alpha: s.tool.alpha() as f32 });
+        }
         return;
     }
-    let width = if stroke_width.is_finite() { stroke_width.clamp(0.0, 200.0) } else { 0.75 };
-    crate::freeform_display::draw(rect, f, fill, stroke, width, out);
+    let fill = dr::fill_rgb(look.fill, pal);
+    let stroke = dr::line_rgb(look.stroke, pal);
+    let width = dr::line_width(look.stroke);
+    if let Geom::Custom { paths, .. } = look.geometry {
+        let width = if width.is_finite() { width.clamp(0.0, 200.0) } else { 0.75 };
+        for p in paths {
+            let mut segs = Vec::new();
+            path_segs(&dr::path_outline(p, rect.x, rect.y, rect.w, rect.h), &mut segs);
+            if segs.is_empty() {
+                continue;
+            }
+            let (fill, stroke) = (fill.filter(|_| p.filled), stroke.filter(|_| p.stroked));
+            if fill.is_none() && stroke.is_none() {
+                continue;
+            }
+            out.push(Draw::Path { segs, fill, stroke, stroke_width: width, stroke_alpha: dr::line_alpha(look.stroke) });
+        }
+        return;
+    }
+    out.push(Draw::Shape {
+        rect,
+        geometry: Box::new(look.geometry.clone()),
+        fill,
+        stroke,
+        stroke_width: width,
+        effects: Box::new(kition_doc_doc::effects::resolved(look.effects, pal)),
+        gradient: dr::fill_gradient(look.fill, pal).map(std::sync::Arc::new),
+        dash: dr::line_dash(look.stroke),
+    });
+}
+
+/// A picture's draw at `rect`: its opacity, its line's colour and width, and its effects (none for
+/// a picture that may have see-through pixels), colours resolved.
+#[allow(clippy::too_many_arguments)]
+fn picture_draw(
+    doc: &Document,
+    rect: Rect,
+    media: &str,
+    crop: &kition_doc_doc::drawing::Crop,
+    adjust: &kition_doc_doc::drawing::PictureAdjust,
+    geometry: &Geom,
+    stroke: &Line,
+    effects: &Effects,
+    alpha: f32,
+) -> Draw {
+    use kition_doc_doc::drawing as dr;
+    let pal = doc.palette();
+    let effects = dr::picture_effects(effects, doc.media.get(media).map(|m| m.as_slice()));
+    Draw::Image {
+        rect,
+        media: media.to_string(),
+        crop: *crop,
+        alpha: alpha * dr::picture_alpha(adjust),
+        adjust: Box::new(adjust.clone()),
+        geometry: Box::new(geometry.clone()),
+        line: dr::line_rgb(stroke, &pal).map(|c| (c, dr::line_width(stroke))),
+        effects: Box::new(kition_doc_doc::effects::resolved(&effects, &pal)),
+    }
 }
 
 pub fn seg_path(segs: &[PathSeg]) -> BezPath {
@@ -1506,36 +1558,15 @@ fn spun(spin: Spin, rect: Rect, items: Vec<Draw>, out: &mut Vec<Draw>) {
 fn object_draws(doc: &Document, o: &InlineObject, rect: Rect, outer: Spin, alpha: f32, opts: &DisplayOptions, out: &mut Vec<Draw>) {
     let own = o.frame().map(|(_, _, f)| f.spin()).unwrap_or_default();
     match o {
-        InlineObject::Image { media, crop, adjust, geom, edge, .. } => spun(
-            own,
-            rect,
-            vec![Draw::Image {
-                rect,
-                media: media.clone(),
-                crop: *crop,
-                alpha: alpha * adjust.opacity.clamp(0.0, 1.0),
-                adjust: *adjust,
-                geom: geom.clone(),
-                edge: edge.for_picture(doc.media.get(media).map(|m| m.as_slice())),
-            }],
-            out,
-        ),
-        InlineObject::Shape { kind, fill, stroke, stroke_width, effects, freeform, geom, gradient, dash, .. } => {
-            let effects = effects_in(*effects, own.within(outer));
+        InlineObject::Image { media, crop, adjust, geometry, stroke, effects, .. } => {
+            spun(own, rect, vec![picture_draw(doc, rect, media, crop, adjust, geometry, stroke, effects, alpha)], out)
+        }
+        InlineObject::Shape { kind, geometry, fill, stroke, effects, .. } => {
+            let effects = effects_in(effects, own.within(outer));
+            let ink = ink_in(o, rect);
+            let look = Look { kind: *kind, geometry, fill, stroke, effects: &effects, ink: &ink };
             let mut items = Vec::new();
-            shape_draws(
-                rect,
-                *kind,
-                geom.as_ref(),
-                gradient.as_ref(),
-                *fill,
-                (*stroke, *dash),
-                *stroke_width,
-                effects,
-                freeform.as_deref(),
-                opts,
-                &mut items,
-            );
+            shape_draws(&doc.palette(), rect, &look, opts, &mut items);
             spun(own, rect, items, out)
         }
         InlineObject::Group { .. } => {
@@ -1558,14 +1589,23 @@ fn object_draws(doc: &Document, o: &InlineObject, rect: Rect, outer: Spin, alpha
 /// A shape's `effects` as drawn turned by `spin` (all the turns it is drawn inside): glows and
 /// soft edges turn with the shape, and so does a shadow's offset when it rotates with the shape
 /// (`rotWithShape`); one that doesn't keeps its direction on the page, so its angle is turned back.
-pub(crate) fn effects_in(effects: kition_doc_doc::effects::ShapeEffects, spin: Spin) -> kition_doc_doc::effects::ShapeEffects {
-    let mut e = effects;
-    if let Some(s) = e.shadow.as_mut().filter(|s| !s.rot_with_shape && !spin.is_identity()) {
-        let a = s.angle.to_radians();
+pub(crate) fn effects_in(effects: &Effects, spin: Spin) -> Effects {
+    let mut e = effects.clone();
+    if let Some(s) = e.shadow.as_mut().filter(|s| !s.rotate_with_shape && !spin.is_identity()) {
+        let a = (s.angle as f32).to_radians();
         let (dx, dy) = spin.unapply(0.0, 0.0, a.cos(), a.sin());
-        s.angle = kition_doc_geom::normalize_degrees(dy.atan2(dx).to_degrees());
+        s.angle = f64::from(kition_doc_geom::normalize_degrees(dy.atan2(dx).to_degrees()));
     }
     e
+}
+
+/// An ink object's strokes with their points in `rect`'s coordinates from its top-left corner
+/// (its stored points are in its own `w` × `h` frame, which `rect` may scale, as a group does).
+pub fn ink_in(o: &InlineObject, rect: Rect) -> Vec<InkStroke> {
+    let InlineObject::Shape { kind: DrawingKind::Ink, ink, w, h, .. } = o else { return Vec::new() };
+    let scale = |to: f32, from: f32| if from > 0.0 && (to / from).is_finite() { f64::from(to / from) } else { 1.0 };
+    let (sx, sy) = (scale(rect.w, *w), scale(rect.h, *h));
+    ink.iter().map(|s| InkStroke { points: s.points.iter().map(|p| [p[0] * sx, p[1] * sy, p[2]]).collect(), ..s.clone() }).collect()
 }
 
 /// Where inline object `obj` is drawn, given its cluster's box (`adv` × `obj_h` standing on the

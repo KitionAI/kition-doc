@@ -113,14 +113,15 @@ fn paragraph_line_units_float_anchor_follows_the_final_paragraph_top() {
     for wrap in [Wrap::BehindText, Wrap::InFrontOfText] {
         let mut doc = document(r#"w:beforeLines="200""#, "");
         let image = InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media: "anchor-fixture".into(),
             w: 20.0,
             h: 20.0,
             alt: "Synthetic anchor".into(),
             float: Float { wrap, v_rel: Anchor::Paragraph, y: 3.0, ..Default::default() },
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,

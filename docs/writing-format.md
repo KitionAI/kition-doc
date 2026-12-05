@@ -174,7 +174,7 @@ schema says which.
 | `kind` | `numbered`, `numberedParen`, `upperLetter`, `lowerLetter`, `lowerRoman`, `outline` | `paragraph.numbering` |
 | `kind` | `legal`, `outline` | `paragraph.multilevel` |
 | `kind` | `bottom`, `top`, `left`, `right`, `none`, `all`, `outside`, `inside`, `horizontalLine` | `paragraph.borders` |
-| `kind` | `rectangle`, `roundedRectangle`, `ellipse`, `triangle`, `diamond`, `line`, `arrow`, `star`, `heart` | `shape.insert` |
+| `kind` | `rectangle`, `roundedRectangle`, `ellipse`, `triangle`, `diamond`, `line`, `arrow`, `star`, `heart`, `textBox` (or a DrawingML `preset` name) | `shape.insert`, `shape.change` |
 | `kind` | `page`, `column`, `textWrapping`, `nextPage`, `continuous`, `evenPage`, `oddPage` | `page.break` |
 | `kind` | `all`, `outside`, `inside`, `none`, `top`, `bottom`, `left`, `right` | `table.borders` |
 | `kind` | `calendar`, `tabular`, `matrix` | `table.quick` |

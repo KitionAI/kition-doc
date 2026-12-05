@@ -47,14 +47,15 @@ fn linked(text: &str, target: &str) -> Arc<Block> {
 
 fn image(media: &str, alt: &str) -> InlineObject {
     InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: media.into(),
         w: 40.0,
         h: 30.0,
         alt: alt.into(),
         float: Default::default(),
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,

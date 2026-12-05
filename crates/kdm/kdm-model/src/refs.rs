@@ -9,7 +9,7 @@
 //! - a list id at `num` of a `numbering` object (`NumRef`);
 //! - part ids at `default` / `first` / `even` of a `headers` or `footers` object (a section's
 //!   headers and footers), at `id` of a `{"kind": "noteRef"}` object and at `story` of a
-//!   `{"kind": "shape"}` object (a text box);
+//!   `{"kind": "shape"}` or `{"kind": "textBox"}` object (a text box);
 //! - a comment id at `id` of a `{"kind": "commentStart"}` or `{"kind": "commentEnd"}` object;
 //! - a media key at `media` of a `{"kind": "image"}` object (a picture, or a picture in a chart).
 //!
@@ -121,7 +121,7 @@ fn walk_at(value: &mut Value, f: &mut dyn FnMut(Ref, &Value) -> Fix, depth: usiz
                     ("id", Some("noteRef")) if scalar(child) => apply(child, f(Ref::Part, child), Value::from(0)),
                     ("id", Some("commentStart" | "commentEnd")) if scalar(child) => apply(child, f(Ref::Comment, child), Value::from(NO_COMMENT)),
                     ("media", Some("image")) if child.is_string() => apply(child, f(Ref::Media, child), Value::from("")),
-                    ("story", Some("shape")) if scalar(child) => apply(child, f(Ref::Part, child), Value::Null),
+                    ("story", Some("shape" | "textBox")) if scalar(child) => apply(child, f(Ref::Part, child), Value::Null),
                     _ => walk_at(child, f, depth + 1),
                 }
             }

@@ -424,14 +424,15 @@ fn inline_picture_in_rtl_text_sits_in_its_place() {
     let mut d = doc_of(&[(s, true)]);
     let off = at(s, 4);
     let pic = kition_doc_doc::InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: "m".into(),
         w: 30.0,
         h: 20.0,
         alt: String::new(),
         float: Default::default(),
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,

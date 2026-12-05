@@ -969,7 +969,7 @@ impl Writer<'_, '_> {
                     id
                 }
                 None => {
-                    let mut fields = vec![("value", if shape { serde_json::json!({ "kind": "shape" }) } else { value.clone() })];
+                    let mut fields = vec![("value", if shape { crate::frames::marker(&value) } else { value.clone() })];
                     if let Some(frame) = frame {
                         fields.push(("frame", frame));
                     }

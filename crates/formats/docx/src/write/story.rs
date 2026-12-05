@@ -1,8 +1,8 @@
 //! Blocks, paragraphs, runs, objects and tables → WordprocessingML.
 
-use kition_doc_doc::effects::ShapeEffects;
-use kition_doc_doc::para::{Anchor, CodeField, Float, NoteKind, ShapeKind, Wrap, WrapPolygon};
-use kition_doc_doc::props::{CharProps, PropChange, Rgb, Wrapper};
+use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, InkStroke};
+use kition_doc_doc::para::{Anchor, CodeField, Float, NoteKind, Wrap, WrapPolygon};
+use kition_doc_doc::props::{CharProps, PropChange, Wrapper};
 use kition_doc_doc::section::{LineNumberRestart, SectionProps, SectionStart};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind, Run};
@@ -532,7 +532,7 @@ impl Writer<'_> {
                 w.close("w:r");
                 self.rev_close(w, props);
             }
-            InlineObject::Shape { kind, w: sw, h: sh, float, effects, freeform, uid, .. } => {
+            InlineObject::Shape { kind, w: sw, h: sh, float, effects, ink, uid, .. } => {
                 // A VML text box read from a file, still as read: its drawing around its text; VML
                 // Art text: its drawing with its string.
                 if let Some(pict) = self.vml_textbox(o, rels, depth).or_else(|| self.vml_art_text(o, rels)) {
@@ -551,10 +551,10 @@ impl Writer<'_> {
                 // The shape's id in the document is its drawing id, so it comes back on reading.
                 let docpr = if *uid > 0 { uid.to_string() } else { self.next_docpr() };
                 // Ink is told apart by its name (and its pen), which reading looks for.
-                let name = shape_name(*kind, freeform.as_deref(), &docpr);
+                let name = shape_name(*kind, ink.first(), &docpr);
                 // The effect extent leaves room for the shadow and glow.
                 let mut float = *float;
-                for (e, fx) in float.effect.iter_mut().zip(effects.extent()) {
+                for (e, fx) in float.effect.iter_mut().zip(kition_doc_doc::effects::extent(effects)) {
                     *e = kition_doc_geom::finite(*e).max(fx);
                 }
                 let float = &float;
@@ -782,7 +782,7 @@ impl Writer<'_> {
 
     /// A picture's `pic:pic` (the image in `media/{file}`), at `off` in its group (or 0, 0).
     fn pic(&mut self, w: &mut W, o: &InlineObject, file: &str, off: (f32, f32), rels: &mut PartRels) {
-        let InlineObject::Image { media, w: iw, h: ih, alt, crop, float, adjust, geom, edge, .. } = o else { return };
+        let InlineObject::Image { media, w: iw, h: ih, alt, crop, float, adjust, geometry, stroke, effects, .. } = o else { return };
         let rid = rels.add(rt::IMAGE, &format!("media/{file}"), false);
         self.used_media.insert(media.clone());
         w.open("pic:pic", &[]);
@@ -793,36 +793,35 @@ impl Writer<'_> {
         w.close("pic:cNvPicPr");
         w.close("pic:nvPicPr");
         w.open("pic:blipFill", &[]);
-        if adjust.is_identity() {
+        if !kition_doc_doc::drawing::changes_colours(adjust) && adjust.alpha >= 1.0 {
             w.empty("a:blip", &[("r:embed", &rid)]);
         } else {
-            // Its colour adjustments, in thousandths of a percent.
-            let k = |v: f32| n((kition_doc_geom::finite(v).clamp(-1.0, 1.0) * 100_000.0).round() as i64);
+            // Its corrections, in thousandths of a percent.
+            let k = |v: f64| n(kition_doc_doc::drawing::quant::fraction_units(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }));
             w.open("a:blip", &[("r:embed", &rid)]);
-            if adjust.opacity < 1.0 {
-                w.empty("a:alphaModFix", &[("amt", &k(adjust.opacity.max(0.0)))]);
+            if adjust.alpha < 1.0 {
+                w.empty("a:alphaModFix", &[("amt", &k(adjust.alpha.max(0.0)))]);
             }
-            if let Some(t) = adjust.bilevel {
+            if let Some(t) = adjust.bi_level {
                 w.empty("a:biLevel", &[("thresh", &k(t.max(0.0)))]);
             }
-            if adjust.gray {
+            if adjust.grayscale {
                 w.empty("a:grayscl", &[]);
             }
-            if adjust.bright != 0.0 || adjust.contrast != 0.0 {
+            if adjust.brightness != 0.0 || adjust.contrast != 0.0 {
                 let mut attrs: Vec<(&str, String)> = Vec::new();
-                if adjust.bright != 0.0 {
-                    attrs.push(("bright", k(adjust.bright)));
+                if adjust.brightness != 0.0 {
+                    attrs.push(("bright", k(adjust.brightness)));
                 }
                 if adjust.contrast != 0.0 {
                     attrs.push(("contrast", k(adjust.contrast)));
                 }
-                let attrs: Vec<(&str, &str)> = attrs.iter().map(|(a, v)| (*a, v.as_str())).collect();
-                w.empty("a:lum", &attrs);
+                w.empty_owned("a:lum", &attrs);
             }
             w.close("a:blip");
         }
-        if crop.iter().any(|c| *c > 0.0) {
-            let c = |v: f32| n((kition_doc_geom::finite(v).clamp(0.0, 1.0) * 100_000.0).round() as i64);
+        if crop.iter().any(|c| *c != 0.0) {
+            let c = |v: f64| n(kition_doc_doc::drawing::quant::fraction_units(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }));
             w.empty("a:srcRect", &[("l", &c(crop[0])), ("t", &c(crop[1])), ("r", &c(crop[2])), ("b", &c(crop[3]))]);
         }
         w.open("a:stretch", &[]);
@@ -831,29 +830,17 @@ impl Writer<'_> {
         w.close("pic:blipFill");
         w.open("pic:spPr", &[("bwMode", "auto")]);
         xfrm(w, off, *iw, *ih, float.spin());
-        // The preset outline it is cut to, with its adjust values.
-        let preset = geom.as_ref().filter(|g| !g.name.is_empty() && g.name.chars().all(|c| c.is_ascii_alphanumeric()));
-        w.open("a:prstGeom", &[("prst", preset.map_or("rect", |g| g.name.as_str()))]);
-        match preset.filter(|g| !g.adj.is_empty()) {
-            Some(g) => {
-                w.open("a:avLst", &[]);
-                for (name, value) in g.adj.iter().filter(|(n, v)| n.chars().all(|c| c.is_ascii_alphanumeric()) && v.is_finite()).take(16) {
-                    w.empty("a:gd", &[("name", name.as_str()), ("fmla", &format!("val {}", value.round() as i64))]);
-                }
-                w.close("a:avLst");
-            }
-            None => w.empty("a:avLst", &[]),
-        }
-        w.close("a:prstGeom");
+        // The outline it is cut to, with its adjust values.
+        let preset = match geometry {
+            Geom::Preset { .. } => geometry.clone(),
+            Geom::Custom { .. } => kition_doc_doc::drawing::rect(),
+        };
+        super::dml::geometry(w, &preset, 0.0, 0.0);
         // Its line and effects.
-        if let Some(c) = edge.line {
-            w.open("a:ln", &[("w", &emu(kition_doc_geom::finite(edge.line_width).clamp(0.0, 100.0)))]);
-            w.open("a:solidFill", &[]);
-            w.empty("a:srgbClr", &[("val", &c.hex())]);
-            w.close("a:solidFill");
-            w.close("a:ln");
+        if matches!(stroke.fill, Some(Fill::Solid(_) | Fill::Gradient(_) | Fill::Pattern(_))) {
+            super::dml::line(w, stroke, true);
         }
-        effect_list(w, &edge.effects);
+        super::dml::effects(w, effects);
         w.close("pic:spPr");
         w.close("pic:pic");
     }
@@ -862,14 +849,13 @@ impl Writer<'_> {
     /// size and place, holding its current text, while the box is still a text box with the fill
     /// and pen the drawing gives it and no effects VML can't draw. `None`: write it as DrawingML.
     fn vml_textbox(&mut self, o: &InlineObject, rels: &mut PartRels, depth: usize) -> Option<String> {
-        let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, stroke_width, story, effects, float, freeform, vml, .. } = o else { return None };
+        let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, story, effects, float, vml, .. } = o else { return None };
         let src = vml.as_deref()?;
-        if *kind != ShapeKind::TextBox || freeform.is_some() || !effects.is_empty() {
+        if *kind != DrawingKind::TextBox || kition_doc_doc::effects::drawn(effects) {
             return None;
         }
         let shell = crate::xml::parse(src.xml.as_bytes()).ok()?;
-        let (f, s, width) = crate::read::story::vml_paint(crate::read::story::vml_shape(&shell)?);
-        if (f, s) != (*fill, *stroke) || (width - stroke_width).abs() > 0.01 {
+        if crate::read::story::vml_look(crate::read::story::vml_shape(&shell)?) != (fill.clone(), stroke.clone()) {
             return None;
         }
         const HOLE: &str = "<w:txbxContent/>";
@@ -894,9 +880,12 @@ impl Writer<'_> {
     /// box's size and place, its text path's string the story's text, while it is still the
     /// plain stretched text it was read as. `None`: write it as DrawingML.
     fn vml_art_text(&mut self, o: &InlineObject, rels: &mut PartRels) -> Option<String> {
-        let InlineObject::Shape { kind, w: sw, h: sh, story, effects, float, freeform, vml, warp, .. } = o else { return None };
+        let InlineObject::Shape { kind, w: sw, h: sh, story, effects, float, vml, warp, .. } = o else { return None };
         let src = vml.as_deref()?;
-        if *kind != ShapeKind::TextBox || freeform.is_some() || !effects.is_empty() || warp.as_ref().is_none_or(|g| g.name != "textPlain") {
+        if *kind != DrawingKind::TextBox
+            || kition_doc_doc::effects::drawn(effects)
+            || warp.as_ref().is_none_or(|g| g.preset_name() != Some("textPlain"))
+        {
             return None;
         }
         let shell = crate::xml::parse(src.xml.as_bytes()).ok()?;
@@ -914,31 +903,13 @@ impl Writer<'_> {
     /// A shape's or text box's `wps:wsp`, at `off` in its group (or 0, 0). In a group it carries
     /// its own `wps:cNvPr` with drawing id `id`.
     fn wsp(&mut self, w: &mut W, o: &InlineObject, id: Option<&str>, off: (f32, f32), rels: &mut PartRels, depth: usize) {
-        let InlineObject::Shape {
-            kind,
-            w: sw,
-            h: sh,
-            fill,
-            stroke,
-            stroke_width,
-            story,
-            effects,
-            float,
-            freeform,
-            gradient,
-            connection,
-            warp,
-            body,
-            dash,
-            ..
-        } = o
-        else {
+        let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, story, effects, float, ink, geometry, connection, warp, body, .. } = o else {
             return;
         };
-        let geom = freeform.as_deref().filter(|_| *kind == ShapeKind::Freeform);
+        let ink = ink.first().filter(|_| *kind == DrawingKind::Ink);
         w.open("wps:wsp", &[]);
         if let Some(id) = id {
-            let name = shape_name(*kind, freeform.as_deref(), id);
+            let name = shape_name(*kind, ink, id);
             w.empty("wps:cNvPr", &[("id", id), ("name", &name)]);
         }
         if let Some(c) = connection.filter(|c| c.start.is_some() || c.end.is_some()) {
@@ -950,107 +921,42 @@ impl Writer<'_> {
                 }
             }
             w.close("wps:cNvCnPr");
-        } else if *kind == ShapeKind::TextBox {
+        } else if *kind == DrawingKind::TextBox {
             w.empty("wps:cNvSpPr", &[("txBox", "1")]);
         } else {
             w.empty("wps:cNvSpPr", &[]);
         }
         w.open("wps:spPr", &[]);
         xfrm(w, off, *sw, *sh, float.spin());
-        let prst = match kind {
-            ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Freeform => "rect",
-            ShapeKind::RoundedRectangle => "roundRect",
-            ShapeKind::Ellipse => "ellipse",
-            ShapeKind::Triangle => "triangle",
-            ShapeKind::Diamond => "diamond",
-            ShapeKind::Line => "line",
-            ShapeKind::Arrow => "rightArrow",
-            ShapeKind::Star => "star5",
-            ShapeKind::Heart => "heart",
-        };
-        match geom {
-            Some(f) => cust_geom(w, f, *sw, *sh),
-            None => {
-                // A preset the kind does not name is written as itself, with its adjust values.
-                let preset = match o {
-                    InlineObject::Shape { geom: Some(g), .. } if !g.name.is_empty() => Some(g),
-                    _ => None,
-                };
-                w.open("a:prstGeom", &[("prst", preset.map_or(prst, |g| g.name.as_str()))]);
-                match preset.filter(|g| !g.adj.is_empty()) {
-                    Some(g) => {
-                        w.open("a:avLst", &[]);
-                        for (name, value) in g.adj.iter().take(16) {
-                            w.empty("a:gd", &[("name", name.as_str()), ("fmla", &format!("val {}", value.round() as i64))]);
-                        }
-                        w.close("a:avLst");
-                    }
-                    None => w.empty("a:avLst", &[]),
-                }
-                w.close("a:prstGeom");
-            }
-        }
-        let alpha = geom.map_or(1.0, |f| f.alpha);
-        let ink = geom.is_some_and(|f| f.is_ink());
-        match (fill.filter(|_| !ink), gradient.as_deref().filter(|g| g.stops.len() >= 2 && !ink)) {
-            (_, Some(g)) => {
-                w.open("a:gradFill", &[("rotWithShape", "1")]);
-                w.open("a:gsLst", &[]);
-                for st in &g.stops {
-                    w.open("a:gs", &[("pos", &((st.pos.clamp(0.0, 1.0) * 100_000.0).round() as i64).to_string())]);
-                    w.empty("a:srgbClr", &[("val", &st.color.hex())]);
-                    w.close("a:gs");
-                }
-                w.close("a:gsLst");
-                match g.path.as_deref() {
-                    Some(path) => {
-                        w.open("a:path", &[("path", path)]);
-                        w.empty("a:fillToRect", &[("l", "50000"), ("t", "50000"), ("r", "50000"), ("b", "50000")]);
-                        w.close("a:path");
-                    }
-                    None => w.empty("a:lin", &[("ang", &((g.angle.rem_euclid(360.0) * 60_000.0).round() as i64).to_string()), ("scaled", "0")]),
-                }
-                w.close("a:gradFill");
-            }
-            (Some(c), None) => {
+        match ink {
+            Some(stroke) => {
+                // Ink: its points as a path in its frame, a round pen in its colour at its tool's
+                // opacity.
+                ink_geom(w, stroke, *sw, *sh);
+                w.empty("a:noFill", &[]);
+                let width = emu(kition_doc_geom::finite(stroke.width as f32).clamp(0.0, 100.0));
+                w.open("a:ln", &[("w", width.as_str()), ("cap", "rnd")]);
                 w.open("a:solidFill", &[]);
-                w.empty("a:srgbClr", &[("val", &c.hex())]);
-                w.close("a:solidFill");
-            }
-            (None, None) => w.empty("a:noFill", &[]),
-        }
-        match stroke {
-            Some(c) => {
-                let width = emu(stroke_width.clamp(0.0, 100.0));
-                let ln: &[(&str, &str)] = if ink { &[("w", width.as_str()), ("cap", "rnd")] } else { &[("w", width.as_str())] };
-                w.open("a:ln", ln);
-                w.open("a:solidFill", &[]);
+                let color = kition_doc_doc::drawing::ink_rgb(stroke);
+                let alpha = stroke.tool.alpha();
                 if alpha < 1.0 {
-                    w.open("a:srgbClr", &[("val", &c.hex())]);
+                    w.open("a:srgbClr", &[("val", &color.hex())]);
                     w.empty("a:alpha", &[("val", &n((alpha.clamp(0.0, 1.0) * 100_000.0).round() as i64))]);
                     w.close("a:srgbClr");
                 } else {
-                    w.empty("a:srgbClr", &[("val", &c.hex())]);
+                    w.empty("a:srgbClr", &[("val", &color.hex())]);
                 }
                 w.close("a:solidFill");
-                if let Some(d) = dash {
-                    w.empty("a:prstDash", &[("val", d.name())]);
-                }
-                if ink {
-                    w.empty("a:round", &[]);
-                }
+                w.empty("a:round", &[]);
                 w.close("a:ln");
             }
             None => {
-                // No line, but the width it had (a line turned on again takes it).
-                let width = emu(kition_doc_geom::finite(*stroke_width).clamp(0.0, 100.0));
-                let ln: &[(&str, &str)] = if *stroke_width > 0.0 { &[("w", width.as_str())] } else { &[] };
-                w.open("a:ln", ln);
-                w.empty("a:noFill", &[]);
-                w.close("a:ln");
+                super::dml::geometry(w, geometry, f64::from(*sw) * 12_700.0, f64::from(*sh) * 12_700.0);
+                super::dml::fill(w, fill);
+                super::dml::line(w, stroke, true);
             }
         }
-        effect_list(w, effects);
+        super::dml::effects(w, effects);
         w.close("wps:spPr");
         // Its text, within the same bounds layout shows boxes inside boxes with.
         if let Some(id) = *story
@@ -1087,15 +993,20 @@ impl Writer<'_> {
             .unwrap_or_default();
         let frame: Vec<(&str, &str)> = frame.iter().map(|(n, v)| (*n, v.as_str())).collect();
         let fit = body.is_some_and(|f| f.fit || f.fit_height);
-        match warp.as_ref().filter(|t| !t.name.is_empty() && t.name.chars().all(|c| c.is_ascii_alphanumeric())) {
-            Some(t) => {
+        let warp = warp.as_ref().and_then(|g| match g {
+            Geom::Preset { preset, adjust } if !preset.is_empty() && preset.chars().all(|c| c.is_ascii_alphanumeric()) => Some((preset, adjust)),
+            _ => None,
+        });
+        match warp {
+            Some((preset, adjust)) => {
                 w.open("wps:bodyPr", &frame);
-                w.open("a:prstTxWarp", &[("prst", t.name.as_str())]);
-                w.open("a:avLst", &[]);
-                for (name, v) in t.adj.iter().filter(|(n, v)| n.chars().all(|c| c.is_ascii_alphanumeric()) && v.is_finite()) {
-                    w.empty("a:gd", &[("name", name.as_str()), ("fmla", format!("val {}", v.round() as i64).as_str())]);
+                w.open("a:prstTxWarp", &[("prst", preset.as_str())]);
+                if adjust.is_empty() {
+                    w.open("a:avLst", &[]);
+                    w.close("a:avLst");
+                } else {
+                    super::dml::preset_adjust(w, adjust);
                 }
-                w.close("a:avLst");
                 w.close("a:prstTxWarp");
                 if fit {
                     w.empty("a:spAutoFit", &[]);
@@ -1382,25 +1293,25 @@ fn sectpr_body(w: &mut W, s: &SectionProps) {
 }
 
 /// A shape's `cNvPr`/`docPr` name: ink is "Ink <pen> <id>", which reading looks for.
-fn shape_name(kind: ShapeKind, freeform: Option<&kition_doc_doc::freeform::Freeform>, id: &str) -> String {
-    match freeform.filter(|_| kind == ShapeKind::Freeform).and_then(|f| f.ink) {
-        Some(tool) => format!("Ink {} {id}", ink_name(tool)),
+fn shape_name(kind: DrawingKind, ink: Option<&InkStroke>, id: &str) -> String {
+    match ink.filter(|_| kind == DrawingKind::Ink) {
+        Some(stroke) => format!("Ink {} {id}", ink_name(stroke.tool)),
         None => format!("Shape {id}"),
     }
 }
 
-fn ink_name(tool: kition_doc_doc::freeform::InkTool) -> &'static str {
+fn ink_name(tool: kition_doc_doc::drawing::InkTool) -> &'static str {
     match tool {
-        kition_doc_doc::freeform::InkTool::Pen => "Pen",
-        kition_doc_doc::freeform::InkTool::Pencil => "Pencil",
-        kition_doc_doc::freeform::InkTool::Highlighter => "Highlighter",
+        kition_doc_doc::drawing::InkTool::Pen => "Pen",
+        kition_doc_doc::drawing::InkTool::Pencil => "Pencil",
+        kition_doc_doc::drawing::InkTool::Highlighter => "Highlighter",
     }
 }
 
-/// A freeform's geometry as DrawingML custom geometry (`a:custGeom`): each path in EMUs of its
-/// own coordinate space (the shape's size when it has none), from `a:moveTo` along `a:lnTo`.
-fn cust_geom(w: &mut W, f: &kition_doc_doc::freeform::Freeform, sw: f32, sh: f32) {
-    let (pw, ph) = (if f.w > 0.0 { f.w } else { sw.max(0.0) }, if f.h > 0.0 { f.h } else { sh.max(0.0) });
+/// An ink stroke's geometry as DrawingML custom geometry (`a:custGeom`): one unfilled path in EMU
+/// of the shape's frame (`sw` × `sh` points), from `a:moveTo` along `a:lnTo`; a tap is a
+/// zero-length line, so it shows as a dot.
+fn ink_geom(w: &mut W, stroke: &InkStroke, sw: f32, sh: f32) {
     w.open("a:custGeom", &[]);
     w.empty("a:avLst", &[]);
     w.empty("a:gdLst", &[]);
@@ -1408,118 +1319,21 @@ fn cust_geom(w: &mut W, f: &kition_doc_doc::freeform::Freeform, sw: f32, sh: f32
     w.empty("a:cxnLst", &[]);
     w.empty("a:rect", &[("l", "0"), ("t", "0"), ("r", "r"), ("b", "b")]);
     w.open("a:pathLst", &[]);
-    let pt = |w: &mut W, tag: &str, [x, y]: [f32; 2]| {
+    w.open("a:path", &[("w", &emu(sw.max(0.0))), ("h", &emu(sh.max(0.0))), ("fill", "none")]);
+    let pt = |w: &mut W, tag: &str, p: &[f64; 3]| {
         w.open(tag, &[]);
-        w.empty("a:pt", &[("x", &emu(x)), ("y", &emu(y))]);
+        w.empty("a:pt", &[("x", &emu(p[0] as f32)), ("y", &emu(p[1] as f32))]);
         w.close(tag);
     };
-    let mut paint = None;
-    for p in f.paths.iter().take(kition_doc_doc::freeform::MAX_PATHS) {
-        let current = (p.filled && !f.is_ink(), p.stroked);
-        if !p.joins_previous || paint != Some(current) {
-            if paint.is_some() {
-                w.close("a:path");
-            }
-            let mut attrs = vec![("w", emu(pw)), ("h", emu(ph))];
-            if !current.0 {
-                attrs.push(("fill", "none".to_string()));
-            }
-            if !current.1 {
-                attrs.push(("stroke", "0".to_string()));
-            }
-            let attrs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-            w.open("a:path", &attrs);
-            paint = Some(current);
-        }
-        let mut curves = std::collections::BTreeMap::new();
-        for curve in p.curves.iter().take(kition_doc_doc::freeform::MAX_POINTS).filter(|curve| curve.end > 0) {
-            curves.entry(curve.end).or_insert(&curve.controls);
-        }
-        for (i, xy) in p.pts.iter().take(kition_doc_doc::freeform::MAX_POINTS).enumerate() {
-            use kition_doc_doc::freeform::BezierControls;
-            match curves.get(&i).filter(|_| i > 0) {
-                Some(BezierControls::Quadratic(control)) => {
-                    w.open("a:quadBezTo", &[]);
-                    w.empty("a:pt", &[("x", &emu(control[0])), ("y", &emu(control[1]))]);
-                    w.empty("a:pt", &[("x", &emu(xy[0])), ("y", &emu(xy[1]))]);
-                    w.close("a:quadBezTo");
-                }
-                Some(BezierControls::Cubic(controls)) => {
-                    w.open("a:cubicBezTo", &[]);
-                    for [x, y] in controls.iter().chain(std::iter::once(xy)) {
-                        w.empty("a:pt", &[("x", &emu(*x)), ("y", &emu(*y))]);
-                    }
-                    w.close("a:cubicBezTo");
-                }
-                None => pt(w, if i == 0 { "a:moveTo" } else { "a:lnTo" }, *xy),
-            }
-        }
-        // A tap: a zero-length line, so it shows as a dot.
-        if let (1, Some(xy)) = (p.pts.len(), p.pts.first()) {
-            pt(w, "a:lnTo", *xy);
-        }
-        if p.closed {
-            w.empty("a:close", &[]);
-        }
+    for (i, p) in stroke.points.iter().take(kition_doc_doc::drawing::MAX_INK_POINTS).enumerate() {
+        pt(w, if i == 0 { "a:moveTo" } else { "a:lnTo" }, p);
     }
-    if paint.is_some() {
-        w.close("a:path");
+    if let (1, Some(p)) = (stroke.points.len(), stroke.points.first()) {
+        pt(w, "a:lnTo", p);
     }
+    w.close("a:path");
     w.close("a:pathLst");
     w.close("a:custGeom");
-}
-
-/// A shape's `a:effectLst` (ECMA-376 Part 1 §20.1.8.26), children in schema order.
-fn effect_list(w: &mut W, effects: &ShapeEffects) {
-    let fx = effects.sanitized();
-    if fx.is_empty() {
-        return;
-    }
-    let color = |w: &mut W, c: Rgb, transparency: f32| {
-        let alpha = n(((100.0 - transparency.clamp(0.0, 100.0)) * 1000.0).round() as i64);
-        w.open("a:srgbClr", &[("val", &c.hex())]);
-        w.empty("a:alpha", &[("val", &alpha)]);
-        w.close("a:srgbClr");
-    };
-    w.open("a:effectLst", &[]);
-    if let Some(g) = fx.glow {
-        w.open("a:glow", &[("rad", &emu(g.size))]);
-        color(w, g.color, g.transparency);
-        w.close("a:glow");
-    }
-    if let Some(s) = fx.shadow {
-        let dir = n((s.angle * 60_000.0).round() as i64);
-        // Anchor scaling at the corner the shadow falls away from (no scaling is written, so
-        // this only matters to editors that resize it).
-        let (dx, dy) = s.offset();
-        let algn = match (dy > 0.01, dy < -0.01, dx > 0.01, dx < -0.01) {
-            (true, _, true, _) => "tl",
-            (true, _, _, true) => "tr",
-            (true, _, _, _) => "t",
-            (_, true, true, _) => "bl",
-            (_, true, _, true) => "br",
-            (_, true, _, _) => "b",
-            (_, _, true, _) => "l",
-            (_, _, _, true) => "r",
-            _ => "ctr",
-        };
-        w.open(
-            "a:outerShdw",
-            &[
-                ("blurRad", &emu(s.blur)),
-                ("dist", &emu(s.distance)),
-                ("dir", &dir),
-                ("algn", algn),
-                ("rotWithShape", if s.rot_with_shape { "1" } else { "0" }),
-            ],
-        );
-        color(w, s.color, s.transparency);
-        w.close("a:outerShdw");
-    }
-    if let Some(r) = fx.soft_edge {
-        w.empty("a:softEdge", &[("rad", &emu(r))]);
-    }
-    w.close("a:effectLst");
 }
 
 fn xfrm(w: &mut W, (x, y): (f32, f32), cw: f32, ch: f32, spin: kition_doc_geom::Spin) {

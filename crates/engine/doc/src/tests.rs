@@ -84,24 +84,21 @@ fn text_box_anchor_finds_the_owning_shape() {
     let mut d = Document::from_text("Before after");
     let id = d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text("Inside", CharProps::default()))]);
     let shape = |story| InlineObject::Shape {
-        vml: None,
-        kind: para::ShapeKind::TextBox,
+        kind: crate::drawing::DrawingKind::TextBox,
         w: 144.0,
         h: 72.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.75,
         float: Default::default(),
         story,
-        freeform: None,
+        geometry: crate::drawing::Geom::preset("rect"),
+        fill: crate::drawing::Fill::None,
+        stroke: crate::drawing::no_line(0.75),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     // A plain shape before it doesn't count.
     d.insert_object(&Pos::body(0, 0), shape(None), &CharProps::default()).unwrap();
@@ -114,24 +111,21 @@ fn text_box_anchor_finds_the_owning_shape() {
 fn word_count_including_notes_counts_used_boxes_and_notes_only() {
     let mut d = Document::from_text("one two");
     let shape = |story| InlineObject::Shape {
-        vml: None,
-        kind: para::ShapeKind::TextBox,
+        kind: crate::drawing::DrawingKind::TextBox,
         w: 144.0,
         h: 72.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.75,
         float: Default::default(),
         story: Some(story),
-        freeform: None,
+        geometry: crate::drawing::Geom::preset("rect"),
+        fill: crate::drawing::Fill::None,
+        stroke: crate::drawing::no_line(0.75),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let para_of = |t: &str| vec![para_block(Paragraph::with_text(t, CharProps::default()))];
     let boxed = d.add_part(PartKind::TextBox, para_of("three four"));
@@ -162,24 +156,21 @@ fn counted_stories_survive_self_nested_boxes() {
     let mut d = Document::from_text("a");
     let id = d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text("b", CharProps::default()))]);
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: para::ShapeKind::TextBox,
+        kind: crate::drawing::DrawingKind::TextBox,
         w: 10.0,
         h: 10.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.0,
         float: Default::default(),
         story: Some(id),
-        freeform: None,
+        geometry: crate::drawing::Geom::preset("rect"),
+        fill: crate::drawing::Fill::None,
+        stroke: crate::drawing::no_line(0.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     d.insert_object(&Pos::body(0, 0), shape.clone(), &CharProps::default()).unwrap();
     d.insert_object(&Pos { story: StoryRef::Part(id), path: Path::top(0), off: 0 }, shape, &CharProps::default()).unwrap();
@@ -189,24 +180,21 @@ fn counted_stories_survive_self_nested_boxes() {
 #[test]
 fn prune_text_boxes_drops_only_unshown_ones() {
     let shape = |story| InlineObject::Shape {
-        vml: None,
-        kind: para::ShapeKind::TextBox,
+        kind: crate::drawing::DrawingKind::TextBox,
         w: 50.0,
         h: 20.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.0,
         float: Default::default(),
         story: Some(story),
-        freeform: None,
+        geometry: crate::drawing::Geom::preset("rect"),
+        fill: crate::drawing::Fill::None,
+        stroke: crate::drawing::no_line(0.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let para_of = |t: &str| vec![para_block(Paragraph::with_text(t, CharProps::default()))];
     let mut d = Document::from_text("body");
@@ -231,24 +219,21 @@ fn prune_text_boxes_drops_only_unshown_ones() {
 #[test]
 fn notes_in_text_box_follow_nested_boxes_once() {
     let shape = |story| InlineObject::Shape {
-        vml: None,
-        kind: para::ShapeKind::TextBox,
+        kind: crate::drawing::DrawingKind::TextBox,
         w: 50.0,
         h: 20.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 0.0,
         float: Default::default(),
         story: Some(story),
-        freeform: None,
+        geometry: crate::drawing::Geom::preset("rect"),
+        fill: crate::drawing::Fill::None,
+        stroke: crate::drawing::no_line(0.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     let note = |id| InlineObject::NoteRef { kind: para::NoteKind::Footnote, id, custom: String::new() };
     let mut d = Document::new();

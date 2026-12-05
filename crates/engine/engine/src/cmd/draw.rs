@@ -1,14 +1,14 @@
 //! Draw tab and Review › Ink: pens, the eraser and ink strokes.
 //!
-//! An ink stroke is a floating freeform shape ([`Freeform`] with its pen set) anchored to the
+//! An ink stroke is a floating ink object (`KitDrawing`'s [`InkStroke`]) anchored to the
 //! paragraph under where it starts, in front of the text (a highlighter's behind it). The pen
 //! commands only choose what dragging on the page does (session view state); `ink.stroke` and
 //! `ink.erase` change the document.
 
 use std::sync::Arc;
 
-use kition_doc_doc::freeform::{Freeform, InkTool, MAX_INK_PER_PAGE, MAX_POINTS};
-use kition_doc_doc::para::{Anchor, Float, InlineObject, OBJ, ShapeKind, Wrap};
+use kition_doc_doc::drawing::{DrawingKind, InkStroke, InkTool, MAX_INK_PER_PAGE, MAX_INK_POINTS};
+use kition_doc_doc::para::{Anchor, Float, InlineObject, OBJ, Wrap};
 use kition_doc_doc::props::Rgb;
 use kition_doc_doc::{CharProps, Pos, StoryRef};
 use kition_doc_layout::{DocLayout, Placed};
@@ -52,7 +52,7 @@ pub struct PenSettings {
 
 impl PenSettings {
     fn of(tool: InkTool) -> PenSettings {
-        PenSettings { color: tool.default_color(), width: tool.default_width() }
+        PenSettings { color: kition_doc_doc::drawing::ink_default_color(tool), width: tool.default_width() as f32 }
     }
 }
 
@@ -146,7 +146,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let (tool, set) = match s.view.draw.mode {
                 DrawMode::Select => ("select", None),
                 DrawMode::Eraser => ("eraser", None),
-                DrawMode::Pen(t) => (t.name(), Some(s.view.draw.settings(t))),
+                DrawMode::Pen(t) => (kition_doc_doc::drawing::ink_tool_name(t), Some(s.view.draw.settings(t))),
             };
             let set = set.unwrap_or_else(|| s.view.draw.settings(InkTool::Pen));
             Ok(json!({ "tool": tool, "color": format!("#{:02X}{:02X}{:02X}", set.color.0, set.color.1, set.color.2), "width": set.width }))
@@ -185,18 +185,23 @@ fn pen(s: &mut Session, v: &Value, tool: InkTool) -> CmdResult {
     state(s)
 }
 
-/// Ink strokes laid out on `page`: their position and geometry on the page.
-pub(super) fn ink_on(s: &Session, layout: &DocLayout, page: usize) -> Vec<(Pos, kition_doc_geom::Rect, Arc<Freeform>, f32)> {
+/// Ink strokes laid out on `page`: their position, their frame and their stroke, its points on
+/// the page.
+pub(super) fn ink_on(s: &Session, layout: &DocLayout, page: usize) -> Vec<(Pos, kition_doc_geom::Rect, InkStroke)> {
     let Some(pg) = layout.pages.get(page) else { return Vec::new() };
     pg.items
         .iter()
         .filter_map(|it| match it {
             Placed::Object { rect, story, path, off, .. } => {
                 let pos = Pos { story: *story, path: path.clone(), off: *off };
-                match s.doc.para_at(&pos).and_then(|p| p.object_at(*off)) {
-                    Some(InlineObject::Shape { freeform: Some(f), stroke_width, .. }) if f.is_ink() => Some((pos, *rect, f.clone(), *stroke_width)),
-                    _ => None,
+                let o = s.doc.para_at(&pos).and_then(|p| p.object_at(*off))?;
+                o.ink()?;
+                let mut stroke = kition_doc_layout::display::ink_in(o, *rect).into_iter().next()?;
+                for p in &mut stroke.points {
+                    p[0] += f64::from(rect.x);
+                    p[1] += f64::from(rect.y);
                 }
+                Some((pos, *rect, stroke))
             }
             _ => None,
         })
@@ -209,9 +214,10 @@ pub fn ink_at(s: &mut Session, page: usize, x: f32, y: f32) -> Option<Pos> {
         return None;
     }
     let layout = s.layout();
-    ink_on(s, &layout, page).into_iter().rev().find_map(|(pos, r, f, sw)| {
-        let reach = (if sw.is_finite() { sw.clamp(0.0, MAX_WIDTH) } else { 1.0 }) / 2.0 + ERASE_SLOP;
-        f.distance(r.x, r.y, r.w, r.h, x, y).filter(|d| *d <= reach).map(|_| pos)
+    let at = kition_office_core::kurbo::Point::new(f64::from(x), f64::from(y));
+    ink_on(s, &layout, page).into_iter().rev().find_map(|(pos, _, mut stroke)| {
+        stroke.width = if stroke.width.is_finite() { stroke.width.clamp(0.0, f64::from(MAX_WIDTH)) } else { 1.0 };
+        stroke.touches(at, f64::from(ERASE_SLOP)).then_some(pos)
     })
 }
 
@@ -241,7 +247,7 @@ fn erase(s: &mut Session, v: &Value) -> CmdResult {
 fn stroke(s: &mut Session, v: &Value) -> CmdResult {
     let (page, layout) = page_param(s, v)?;
     let tool = match p::str(v, "tool") {
-        Some(t) => InkTool::parse(t).ok_or_else(|| CmdError::Params("`tool` is pen, pencil or highlighter".into()))?,
+        Some(t) => kition_doc_doc::drawing::ink_tool(t).ok_or_else(|| CmdError::Params("`tool` is pen, pencil or highlighter".into()))?,
         None => s.view.draw.mode.pen().unwrap_or(InkTool::Pen),
     };
     let set = s.view.draw.settings(tool);
@@ -258,7 +264,7 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
         .and_then(Value::as_array)
         .ok_or_else(|| CmdError::Params("`points` ([[x, y], …]) is required".into()))?
         .iter()
-        .take(MAX_POINTS)
+        .take(MAX_INK_POINTS)
         .filter_map(|pt| {
             let a = pt.as_array()?;
             let (x, y) = (a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32);
@@ -277,28 +283,15 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
     }
     let (fx, fy) = (x0 - pad, y0 - pad);
     let (fw, fh) = ((x1 - x0 + width).max(1.0), (y1 - y0 + width).max(1.0));
-    let local: Vec<[f32; 2]> = pts.iter().map(|[x, y]| [x - fx, y - fy]).collect();
+    let local: Vec<[f64; 3]> = pts.iter().map(|[x, y]| [f64::from(x - fx), f64::from(y - fy), 0.5]).collect();
     let wrap = if tool == InkTool::Highlighter { Wrap::BehindText } else { Wrap::InFrontOfText };
-    let obj = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::Freeform,
-        w: fw,
-        h: fh,
-        fill: None,
-        stroke: Some(color),
-        stroke_width: width,
-        float: Float { wrap, ..Default::default() },
-        story: None,
-        freeform: Some(Arc::new(Freeform::ink(tool, fw, fh, local))),
-        effects: Default::default(),
-        geom: None,
-        uid: 0,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
-    };
+    let color = kition_office_core::model::Color::rgb(color.into());
+    let mut obj = InlineObject::new_shape(DrawingKind::Ink, kition_doc_doc::drawing::rect(), fw, fh);
+    if let InlineObject::Shape { ink, stroke, float, .. } = &mut obj {
+        *ink = vec![kition_doc_doc::drawing::ink_stroke(tool, Some(color), f64::from(width), local)];
+        *stroke = kition_doc_doc::drawing::Line::default();
+        *float = Float { wrap, ..Default::default() };
+    }
     let at = place(s, &layout, obj, page, (fx, fy), first[1])?;
     Ok(json!({"pos": pos_json(&at), "page": page, "rect": [fx, fy, fw, fh]}))
 }
@@ -341,7 +334,7 @@ fn place(s: &mut Session, layout: &DocLayout, obj: InlineObject, page: usize, (x
 #[cfg(test)]
 mod tests {
     use kition_doc_doc::StoryRef;
-    use kition_doc_doc::freeform::InkTool;
+    use kition_doc_doc::drawing::InkTool;
     use kition_doc_doc::para::{InlineObject, Wrap};
     use serde_json::json;
 
@@ -367,10 +360,11 @@ mod tests {
         let [x, y] = [r["rect"][0].as_f64().unwrap() as f32, r["rect"][1].as_f64().unwrap() as f32];
         assert_eq!((x, y), (99.0, 89.0), "the points' bounds, grown by half the width");
         let objs = ink(&s);
-        let [InlineObject::Shape { stroke, stroke_width, float, freeform: Some(f), .. }] = objs.as_slice() else { panic!("one stroke: {objs:?}") };
-        assert_eq!((*stroke, *stroke_width, float.wrap), (Some(kition_doc_doc::Rgb(0xC0, 0, 0)), 2.0, Wrap::InFrontOfText));
-        assert_eq!(f.ink, Some(InkTool::Pen));
-        assert_eq!(f.paths[0].pts, vec![[1.0, 1.0], [51.0, 31.0], [101.0, 6.0]], "NaN dropped, shape-local");
+        let [o @ InlineObject::Shape { float, .. }] = objs.as_slice() else { panic!("one stroke: {objs:?}") };
+        let f = o.ink().unwrap();
+        assert_eq!((kition_doc_doc::drawing::ink_rgb(f), f.width, float.wrap), (kition_doc_doc::Rgb(0xC0, 0, 0), 2.0, Wrap::InFrontOfText));
+        assert_eq!(f.tool, InkTool::Pen);
+        assert_eq!(f.points, vec![[1.0, 1.0, 0.5], [51.0, 31.0, 0.5], [101.0, 6.0, 0.5]], "NaN dropped, shape-local");
         // Laid out where it was drawn.
         let at = kition_doc_doc::Pos { story: StoryRef::Body, path: kition_doc_doc::Path::top(0), off: 0 };
         let hit = s.layout().object(&at, 0).unwrap();
@@ -382,9 +376,13 @@ mod tests {
         s.run("ink.highlighter", &json!({"color": "00FF00"})).unwrap();
         s.run("ink.stroke", &json!({"page": 0, "points": [[80, 80]]})).unwrap();
         let objs = ink(&s);
-        let [InlineObject::Shape { float, freeform: Some(f), stroke, .. }] = objs.as_slice() else { panic!() };
-        assert_eq!((float.wrap, f.ink, *stroke), (Wrap::BehindText, Some(InkTool::Highlighter), Some(kition_doc_doc::Rgb(0, 0xFF, 0))));
-        assert!(f.alpha < 1.0);
+        let [o @ InlineObject::Shape { float, .. }] = objs.as_slice() else { panic!() };
+        let f = o.ink().unwrap();
+        assert_eq!(
+            (float.wrap, f.tool, kition_doc_doc::drawing::ink_rgb(f)),
+            (Wrap::BehindText, InkTool::Highlighter, kition_doc_doc::Rgb(0, 0xFF, 0))
+        );
+        assert!(f.tool.alpha() < 1.0);
         // Hostile input is refused, not drawn.
         assert!(s.run("ink.stroke", &json!({"page": 99, "points": [[1, 1]]})).is_err());
         assert!(s.run("ink.stroke", &json!({"page": 0, "points": [["x", 1], [1]]})).is_err());

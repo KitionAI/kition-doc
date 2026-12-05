@@ -52,8 +52,9 @@ fn sample() -> Document {
     ip.insert_object(
         n,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media: key,
             w: 80.0,
             h: 40.0,
@@ -192,14 +193,15 @@ fn hostile_documents_export() {
     p.insert_object(
         4,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media: "bad.png".into(),
             w: f32::INFINITY,
             h: -3.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [f32::NAN; 4],
+            crop: [f64::NAN; 4],
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -210,14 +212,15 @@ fn hostile_documents_export() {
     p.insert_object(
         0,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media: "missing".into(),
             w: 10.0,
             h: 10.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -409,20 +412,10 @@ fn text_mapping_handles_ligatures_and_extras() {
 #[test]
 fn shapes_have_paths() {
     let r = Rect::new(0.0, 0.0, 10.0, 10.0);
-    for k in [
-        ShapeKind::Rectangle,
-        ShapeKind::RoundedRectangle,
-        ShapeKind::Ellipse,
-        ShapeKind::Star,
-        ShapeKind::Heart,
-        ShapeKind::Arrow,
-        ShapeKind::Line,
-        ShapeKind::Diamond,
-        ShapeKind::Triangle,
-    ] {
-        assert!(shape_path(k, None, &r).is_some(), "{k:?}");
+    for k in ["rect", "roundRect", "ellipse", "star5", "heart", "rightArrow", "line", "diamond", "triangle"] {
+        assert!(shape_path(&Geom::preset(k), &r).is_some(), "{k:?}");
     }
-    assert!(shape_path(ShapeKind::Ellipse, None, &Rect::new(0.0, 0.0, f32::NAN, 1.0)).is_none());
+    assert!(shape_path(&Geom::preset("ellipse"), &Rect::new(0.0, 0.0, f32::NAN, 1.0)).is_none());
     assert_eq!(parse_iso("2024-02-03T04:05:06Z"), Some((2024, 2, 3, 4, 5, 6)));
     assert_eq!(parse_iso("garbage"), None);
     assert_eq!(civil(0), (1970, 1, 1, 0, 0, 0));
@@ -661,7 +654,7 @@ fn inline_chart_is_a_figure_with_its_text_inside_it() {
 fn chart_without_alt_text_is_a_figure_called_chart() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg};
     let segs = vec![PathSeg::Move(1.0, 1.0), PathSeg::Line(50.0, 50.0)];
-    let items = vec![GraphicItem::Path { segs, fill: None, stroke: Some(kition_doc_doc::props::Rgb::BLACK), stroke_width: 1.0 }];
+    let items = vec![GraphicItem::path(segs, None, Some(kition_doc_doc::props::Rgb::BLACK), 1.0)];
     let graphic = Graphic { kind: GraphicKind::Chart, items, ..Default::default() };
     let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
     let mut d = Document::from_text("Chart");
@@ -699,14 +692,15 @@ fn metafile_pictures_are_drawn_as_vector_paths() {
     p.insert_object(
         n,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 70.0,
             h: 70.0,
             alt: "red".into(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -756,14 +750,15 @@ fn metafile_strokes_use_round_caps_and_joins() {
     p.insert_object(
         n,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 70.0,
             h: 70.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -799,14 +794,15 @@ fn metafile_fill_items_carry_no_stroke_state() {
     p.insert_object(
         n,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 70.0,
             h: 70.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -835,14 +831,15 @@ fn cosmetic_metafile_pens_are_thin_but_visible() {
     p.insert_object(
         n,
         InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 70.0,
             h: 70.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -858,38 +855,23 @@ fn cosmetic_metafile_pens_are_thin_but_visible() {
 
 #[test]
 fn a_gradient_fill_is_a_shading() {
-    use kition_doc_doc::graphic::{GradientStop, ShapeGradient};
-    use kition_doc_doc::para::{InlineObject, ShapeKind};
-    let shaded = |gradient: Option<ShapeGradient>| {
+    use kition_doc_doc::drawing::{DrawingKind, Fill, GradientPath, GradientStop};
+    let shaded = |gradient: Option<Gradient>| {
         let mut d = Document::from_text("");
-        let shape = InlineObject::Shape {
-            vml: None,
-            kind: ShapeKind::Rectangle,
-            w: 200.0,
-            h: 100.0,
-            fill: Some(kition_doc_doc::Rgb(0, 0, 255)),
-            stroke: None,
-            stroke_width: 0.0,
-            float: Default::default(),
-            story: None,
-            freeform: None,
-            effects: Default::default(),
-            geom: None,
-            uid: 0,
-            gradient: gradient.map(std::sync::Arc::new),
-            connection: None,
-            warp: None,
-            body: None,
-            dash: None,
-        };
+        let mut shape = InlineObject::new_shape(DrawingKind::Shape, Geom::preset("rect"), 200.0, 100.0);
+        if let InlineObject::Shape { fill, .. } = &mut shape {
+            *fill = gradient.map_or(Fill::Solid(kition_doc_doc::Rgb(0, 0, 255).into()), Fill::Gradient);
+        }
         let at = kition_doc_doc::Pos { story: kition_doc_doc::StoryRef::Body, path: kition_doc_doc::Path::top(0), off: 0 };
         d.insert_object(&at, shape, &Default::default()).unwrap();
         let pdf = export(&d, &PdfOptions { compress: false, ..Default::default() }).unwrap();
         String::from_utf8_lossy(&pdf).contains("/ShadingType")
     };
-    let stops =
-        vec![GradientStop { pos: 0.0, color: kition_doc_doc::Rgb(0, 0, 255) }, GradientStop { pos: 1.0, color: kition_doc_doc::Rgb(255, 0, 0) }];
+    let stops = vec![
+        GradientStop { pos: 0.0, color: kition_doc_doc::Rgb(0, 0, 255).into() },
+        GradientStop { pos: 1.0, color: kition_doc_doc::Rgb(255, 0, 0).into() },
+    ];
     assert!(!shaded(None), "a solid fill has no shading");
-    assert!(shaded(Some(ShapeGradient { stops: stops.clone(), angle: 90.0, path: None })));
-    assert!(shaded(Some(ShapeGradient { stops, angle: 0.0, path: Some("circle".into()) })));
+    assert!(shaded(Some(Gradient::linear(stops.clone(), 90.0))));
+    assert!(shaded(Some(Gradient::along(stops, GradientPath::Circle))));
 }

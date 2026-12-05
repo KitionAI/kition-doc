@@ -3,7 +3,6 @@
 //! [`GraphicItem`]s. This side finds the diagram's parts in the package and maps the items.
 
 use kition_doc_doc::graphic::{GraphicItem, PathSeg, TextAlign};
-use kition_doc_doc::para::ShapeKind;
 use kition_doc_doc::props::Rgb;
 use kition_office_core::smartart::{self, Item, Seg};
 
@@ -26,29 +25,26 @@ pub(crate) fn diagram_items(
     smartart::items(drawing, data, &theme, w, h, image).into_iter().map(item).collect()
 }
 
-/// Doc's [`ShapeKind`] for one of [`smartart::SIMPLE_PRESETS`].
-fn kind_of(prst: &str) -> ShapeKind {
+/// The preset Doc draws for one of [`smartart::SIMPLE_PRESETS`] (a rectangle for another).
+fn kind_of(prst: &str) -> &'static str {
     match prst {
-        "roundRect" => ShapeKind::RoundedRectangle,
-        "ellipse" => ShapeKind::Ellipse,
-        "triangle" => ShapeKind::Triangle,
-        "diamond" => ShapeKind::Diamond,
-        "rightArrow" => ShapeKind::Arrow,
-        "star5" => ShapeKind::Star,
-        "heart" => ShapeKind::Heart,
-        _ => ShapeKind::Rectangle,
+        "roundRect" => "roundRect",
+        "ellipse" => "ellipse",
+        "triangle" => "triangle",
+        "diamond" => "diamond",
+        "rightArrow" => "rightArrow",
+        "star5" => "star5",
+        "heart" => "heart",
+        _ => "rect",
     }
 }
 
 fn item(i: Item) -> GraphicItem {
     let rgb = |c: Option<kition_office_core::model::Rgb>| c.map(Rgb::from);
     match i {
-        Item::Preset { rect, prst, fill, stroke, stroke_width } => {
-            GraphicItem::Shape { rect, kind: kind_of(&prst), fill: rgb(fill), stroke: rgb(stroke), stroke_width }
-        }
-        Item::Path { segs, fill, stroke, stroke_width } => GraphicItem::Path {
-            segs: segs
-                .into_iter()
+        Item::Preset { rect, prst, fill, stroke, stroke_width } => GraphicItem::shape(rect, kind_of(&prst), rgb(fill), rgb(stroke), stroke_width),
+        Item::Path { segs, fill, stroke, stroke_width } => GraphicItem::path(
+            segs.into_iter()
                 .map(|s| match s {
                     Seg::Move(x, y) => PathSeg::Move(x, y),
                     Seg::Line(x, y) => PathSeg::Line(x, y),
@@ -56,10 +52,10 @@ fn item(i: Item) -> GraphicItem {
                     Seg::Close => PathSeg::Close,
                 })
                 .collect(),
-            fill: rgb(fill),
-            stroke: rgb(stroke),
+            rgb(fill),
+            rgb(stroke),
             stroke_width,
-        },
+        ),
         Item::Text { rect, text, size, color, bold, align, font, prompt } => GraphicItem::Text {
             rect,
             text,
@@ -131,7 +127,10 @@ mod tests {
         let x = r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln></dsp:spPr><dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="2000"/><a:t>Foo</a:t></a:r></a:p></dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>"#;
         let root = crate::xml::parse(x.as_bytes()).unwrap();
         let out = diagram_items(&root, None, &THEME_COLORS, 100.0, 50.0, &mut |_| None);
-        assert!(matches!(&out[0], GraphicItem::Shape { kind: ShapeKind::RoundedRectangle, fill: Some(Rgb(0x15, 0x60, 0x82)), .. }), "{out:?}");
+        assert!(
+            matches!(&out[0], GraphicItem::Shape { geometry, fill: kition_doc_doc::drawing::Fill::Solid(c), .. } if geometry.preset_name() == Some("roundRect") && kition_doc_doc::drawing::rgb_of(c) == Rgb(0x15, 0x60, 0x82)),
+            "{out:?}"
+        );
         assert!(matches!(&out[1], GraphicItem::Text { text, size, .. } if text == "Foo" && *size == 20.0), "{out:?}");
     }
 }

@@ -26,8 +26,9 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
+use kition_doc_doc::drawing::{Effects, Geom, Gradient, PictureAdjust, rgb_of};
 use kition_doc_doc::graphic::GraphicKind;
-use kition_doc_doc::para::{InlineObject, ShapeKind};
+use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Document, Path as DocPath, Rgb, StoryRef};
 use kition_doc_fonts::FaceRef;
 use kition_doc_geom::Rect;
@@ -290,14 +291,17 @@ fn norm(v: f32) -> NormalizedF32 {
 
 /// A shape's gradient over its box, as the rasteriser paints it: linear along its angle across
 /// the box, or radial from the centre to the corners.
-fn gradient_paint(g: &kition_doc_doc::graphic::ShapeGradient, r: &Rect) -> krilla::paint::Paint {
+fn gradient_paint(g: &Gradient, r: &Rect) -> krilla::paint::Paint {
     use krilla::paint::{LinearGradient, RadialGradient, SpreadMethod, Stop};
     let stops: Vec<Stop> = g
         .stops
         .iter()
         .map(|st| Stop {
-            offset: norm(st.pos.clamp(0.0, 1.0)),
-            color: rgb::Color::new(st.color.0, st.color.1, st.color.2).into(),
+            offset: norm((st.pos as f32).clamp(0.0, 1.0)),
+            color: {
+                let c = rgb_of(&st.color);
+                rgb::Color::new(c.0, c.1, c.2).into()
+            },
             opacity: norm(1.0),
         })
         .collect();
@@ -318,7 +322,7 @@ fn gradient_paint(g: &kition_doc_doc::graphic::ShapeGradient, r: &Rect) -> krill
         }
         .into();
     }
-    let a = g.angle.to_radians();
+    let a = (g.angle as f32).to_radians();
     let (dx, dy) = (a.cos(), a.sin());
     let reach = [(r.x, r.y), (r.x + r.w, r.y), (r.x, r.y + r.h), (r.x + r.w, r.y + r.h)]
         .iter()
@@ -361,42 +365,34 @@ fn grown(r: &Rect, g: f32, dx: f32, dy: f32) -> Rect {
 
 /// A shape's shadow and glow, behind it: bands of its silhouette (the same approximation of a
 /// blur as the raster renderer, see [`kition_doc_doc::effects::bands`]).
-fn shape_effects(
-    s: &mut Surface,
-    kind: ShapeKind,
-    geom: Option<&kition_doc_doc::graphic::PresetGeom>,
-    rect: &Rect,
-    fx: &kition_doc_doc::effects::ShapeEffects,
-    filled: bool,
-    stroked: bool,
-    sw: f32,
-) {
+fn shape_effects(s: &mut Surface, geometry: &Geom, rect: &Rect, fx: &Effects, filled: bool, stroked: bool, sw: f32) {
     let sw = if sw.is_finite() { sw.clamp(0.25, 200.0) } else { 0.75 };
     let silhouette = |s: &mut Surface, c: Rgb, a: f32, g: f32, dx: f32, dy: f32| {
         if filled {
             let grow = g + if stroked { sw / 2.0 } else { 0.0 };
-            if let Some(p) = shape_path(kind, geom, &grown(rect, grow, dx, dy)) {
+            if let Some(p) = shape_path(geometry, &grown(rect, grow, dx, dy)) {
                 s.set_stroke(None);
                 s.set_fill(Some(fill(c, a)));
                 s.draw_path(&p);
             }
         } else if sw + 2.0 * g > 0.05
-            && let Some(p) = shape_path(kind, geom, &grown(rect, 0.0, dx, dy))
+            && let Some(p) = shape_path(geometry, &grown(rect, 0.0, dx, dy))
         {
             s.set_fill(None);
             s.set_stroke(Some(Stroke { paint: rgb::Color::new(c.0, c.1, c.2).into(), width: sw + 2.0 * g, opacity: norm(a), ..Default::default() }));
             s.draw_path(&p);
         }
     };
-    if let Some(sh) = fx.shadow {
-        let (dx, dy) = sh.offset();
-        for (g, a) in kition_doc_doc::effects::bands(-sh.blur / 2.0, sh.blur / 2.0, sh.opacity()) {
-            silhouette(s, sh.color, a, g, dx, dy);
+    if let Some(sh) = &fx.shadow {
+        let (dx, dy) = kition_doc_doc::effects::shadow_offset(sh);
+        let blur = sh.blur as f32;
+        for (g, a) in kition_doc_doc::effects::bands(-blur / 2.0, blur / 2.0, kition_doc_doc::effects::opacity(&sh.color)) {
+            silhouette(s, rgb_of(&sh.color), a, g, dx, dy);
         }
     }
-    if let Some(gl) = fx.glow {
-        for (g, a) in kition_doc_doc::effects::bands(0.0, gl.size, gl.opacity()) {
-            silhouette(s, gl.color, a, g, 0.0, 0.0);
+    if let Some(gl) = &fx.glow {
+        for (g, a) in kition_doc_doc::effects::bands(0.0, gl.size as f32, kition_doc_doc::effects::opacity(&gl.color)) {
+            silhouette(s, rgb_of(&gl.color), a, g, 0.0, 0.0);
         }
     }
     s.set_fill(None);
@@ -404,94 +400,25 @@ fn shape_effects(
 }
 
 /// Outline of a shape in a rectangle (same geometry as the raster renderer: the shared preset
-/// catalog, but for a line and a freeform's frame).
-fn shape_path(kind: ShapeKind, geom: Option<&kition_doc_doc::graphic::PresetGeom>, r: &Rect) -> Option<Path> {
+/// catalog, but for a plain line, corner to corner, and custom paths' frame).
+fn shape_path(geometry: &Geom, r: &Rect) -> Option<Path> {
     if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) || r.w <= 0.0 || r.h <= 0.0 {
         return None;
     }
-    if let Some(bp) = kition_doc_doc::outline::shape_outline(kind, geom, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)) {
+    if let Some(bp) = kition_doc_doc::outline::shape_outline(geometry, f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)) {
         return bez_to_pdf(&bp);
     }
     let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
-    let (cx, cy) = (x0 + r.w / 2.0, y0 + r.h / 2.0);
     let mut pb = PathBuilder::new();
-    let poly = |pb: &mut PathBuilder, pts: &[(f32, f32)]| {
-        for (i, (x, y)) in pts.iter().enumerate() {
-            if i == 0 {
-                pb.move_to(*x, *y);
-            } else {
-                pb.line_to(*x, *y);
-            }
-        }
+    if geometry.preset_name() == Some("line") {
+        pb.move_to(x0, y1);
+        pb.line_to(x1, y0);
+    } else {
+        pb.move_to(x0, y0);
+        pb.line_to(x1, y0);
+        pb.line_to(x1, y1);
+        pb.line_to(x0, y1);
         pb.close();
-    };
-    const K: f32 = 0.552_284_8;
-    let ellipse = |pb: &mut PathBuilder, cx: f32, cy: f32, rx: f32, ry: f32| {
-        pb.move_to(cx + rx, cy);
-        pb.cubic_to(cx + rx, cy + ry * K, cx + rx * K, cy + ry, cx, cy + ry);
-        pb.cubic_to(cx - rx * K, cy + ry, cx - rx, cy + ry * K, cx - rx, cy);
-        pb.cubic_to(cx - rx, cy - ry * K, cx - rx * K, cy - ry, cx, cy - ry);
-        pb.cubic_to(cx + rx * K, cy - ry, cx + rx, cy - ry * K, cx + rx, cy);
-        pb.close();
-    };
-    match kind {
-        // A freeform is drawn from its own paths; without them, its frame.
-        ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Freeform => poly(&mut pb, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]),
-        ShapeKind::RoundedRectangle => {
-            let rad = r.w.min(r.h) * 0.16;
-            let k = rad * (1.0 - K);
-            pb.move_to(x0 + rad, y0);
-            pb.line_to(x1 - rad, y0);
-            pb.cubic_to(x1 - k, y0, x1, y0 + k, x1, y0 + rad);
-            pb.line_to(x1, y1 - rad);
-            pb.cubic_to(x1, y1 - k, x1 - k, y1, x1 - rad, y1);
-            pb.line_to(x0 + rad, y1);
-            pb.cubic_to(x0 + k, y1, x0, y1 - k, x0, y1 - rad);
-            pb.line_to(x0, y0 + rad);
-            pb.cubic_to(x0, y0 + k, x0 + k, y0, x0 + rad, y0);
-            pb.close();
-        }
-        ShapeKind::Ellipse => ellipse(&mut pb, cx, cy, r.w / 2.0, r.h / 2.0),
-        ShapeKind::Triangle => poly(&mut pb, &[(cx, y0), (x1, y1), (x0, y1)]),
-        ShapeKind::Diamond => poly(&mut pb, &[(cx, y0), (x1, cy), (cx, y1), (x0, cy)]),
-        ShapeKind::Line => {
-            pb.move_to(x0, y1);
-            pb.line_to(x1, y0);
-        }
-        ShapeKind::Arrow => {
-            let h = r.h;
-            poly(
-                &mut pb,
-                &[
-                    (x0, cy - h * 0.2),
-                    (x1 - h * 0.5, cy - h * 0.2),
-                    (x1 - h * 0.5, y0),
-                    (x1, cy),
-                    (x1 - h * 0.5, y1),
-                    (x1 - h * 0.5, cy + h * 0.2),
-                    (x0, cy + h * 0.2),
-                ],
-            )
-        }
-        ShapeKind::Star => {
-            let pts: Vec<(f32, f32)> = (0..10)
-                .map(|i| {
-                    let a = std::f32::consts::PI * i as f32 / 5.0 - std::f32::consts::FRAC_PI_2;
-                    let rad = if i % 2 == 0 { 1.0 } else { 0.4 };
-                    (cx + a.cos() * r.w / 2.0 * rad, cy + a.sin() * r.h / 2.0 * rad)
-                })
-                .collect();
-            poly(&mut pb, &pts);
-        }
-        ShapeKind::Heart => {
-            let (w, h) = (r.w, r.h);
-            pb.move_to(cx, y0 + h * 0.3);
-            pb.cubic_to(cx, y0, x0, y0, x0, y0 + h * 0.3);
-            pb.cubic_to(x0, y0 + h * 0.6, cx - w * 0.1, y0 + h * 0.75, cx, y1);
-            pb.cubic_to(cx + w * 0.1, y0 + h * 0.75, x1, y0 + h * 0.6, x1, y0 + h * 0.3);
-            pb.cubic_to(x1, y0, cx, y0, cx, y0 + h * 0.3);
-            pb.close();
-        }
     }
     pb.finish()
 }
@@ -587,8 +514,8 @@ impl Exporter<'_> {
     }
 
     /// Picture `key` with its colour adjustments applied (cached apart from the picture as it is).
-    fn adjusted_image(&mut self, key: &str, adjust: &kition_doc_doc::graphic::ImageAdjust) -> Option<Image> {
-        if !adjust.changes_colours() {
+    fn adjusted_image(&mut self, key: &str, adjust: &PictureAdjust) -> Option<Image> {
+        if !kition_doc_doc::drawing::changes_colours(adjust) {
             return self.image(key);
         }
         let cache_key = format!("{key}#{adjust:?}");
@@ -602,7 +529,7 @@ impl Exporter<'_> {
                 return None;
             }
             let mut rgba = dec.to_rgba8();
-            adjust.apply(&mut rgba);
+            kition_doc_doc::drawing::apply_adjust(adjust, &mut rgba);
             Some(Image::from_rgba8(rgba.into_raw(), w, h))
         });
         self.images.insert(cache_key, img.clone());
@@ -827,20 +754,21 @@ impl Exporter<'_> {
                 }
             }
             Draw::Line { x0, y0, x1, y1, width, color, stroke, alpha } => self.line(s, (*x0, *y0, *x1, *y1), *width, *color, *stroke, *alpha),
-            Draw::Image { rect, media, crop, alpha, adjust, geom, edge } => {
+            Draw::Image { rect, media, crop, alpha, adjust, geometry, line, effects } => {
                 // Its shadow and glow behind it (from its silhouette), the picture, then its line.
-                let fx = edge.effects.sanitized();
-                if !fx.is_empty() {
-                    shape_effects(s, ShapeKind::Rectangle, geom.as_ref(), rect, &fx, true, edge.line.is_some(), edge.line_width);
+                let fx = kition_doc_doc::effects::sanitized(effects);
+                let line_width = line.map_or(0.0, |l| l.1);
+                if kition_doc_doc::effects::drawn(&fx) {
+                    shape_effects(s, geometry, rect, &fx, true, line.is_some(), line_width);
                 }
-                self.picture(s, rect, media, crop, *alpha, adjust, geom.as_ref());
-                if let Some(c) = edge.line
-                    && let Some(p) = shape_path(ShapeKind::Rectangle, geom.as_ref(), rect)
+                self.picture(s, rect, media, crop, *alpha, adjust, geometry);
+                if let Some((c, _)) = line
+                    && let Some(p) = shape_path(geometry, rect)
                 {
                     s.set_fill(None);
                     s.set_stroke(Some(Stroke {
                         paint: rgb::Color::new(c.0, c.1, c.2).into(),
-                        width: if edge.line_width.is_finite() { edge.line_width.clamp(0.25, 200.0) } else { 0.75 },
+                        width: if line_width.is_finite() { line_width.clamp(0.25, 200.0) } else { 0.75 },
                         opacity: norm(*alpha),
                         ..Default::default()
                     }));
@@ -896,20 +824,19 @@ impl Exporter<'_> {
                 s.draw_path(&p);
                 s.set_stroke(None);
             }
-            Draw::Shape { rect, kind, fill: f, stroke, stroke_width, effects, geom, gradient, dash } => {
-                let geom = geom.as_ref();
-                let Some(p) = shape_path(*kind, geom, rect) else { return };
-                let can_fill = *kind != ShapeKind::Line;
-                let fx = effects.sanitized();
-                if !fx.is_empty() && (f.is_some() && can_fill || stroke.is_some()) {
-                    shape_effects(s, *kind, geom, rect, &fx, f.is_some() && can_fill, stroke.is_some(), *stroke_width);
+            Draw::Shape { rect, geometry, fill: f, stroke, stroke_width, effects, gradient, dash } => {
+                let Some(p) = shape_path(geometry, rect) else { return };
+                let can_fill = !kition_doc_doc::drawing::is_line(geometry);
+                let fx = kition_doc_doc::effects::sanitized(effects);
+                if kition_doc_doc::effects::drawn(&fx) && (f.is_some() && can_fill || stroke.is_some()) {
+                    shape_effects(s, geometry, rect, &fx, f.is_some() && can_fill, stroke.is_some(), *stroke_width);
                 }
                 // Soft edges: the fill fades out toward the outline (which fades with it).
                 if let (Some(rad), Some(c), true) = (fx.soft_edge, f, can_fill) {
-                    let rad = rad.min(rect.w.min(rect.h) / 2.0).max(0.0);
+                    let rad = (rad as f32).min(rect.w.min(rect.h) / 2.0).max(0.0);
                     s.set_stroke(None);
                     for (g, a) in kition_doc_doc::effects::bands(-rad, 0.0, 1.0) {
-                        if let Some(p) = shape_path(*kind, geom, &grown(rect, g, 0.0, 0.0)) {
+                        if let Some(p) = shape_path(geometry, &grown(rect, g, 0.0, 0.0)) {
                             s.set_fill(Some(fill(*c, a)));
                             s.draw_path(&p);
                         }
@@ -927,7 +854,7 @@ impl Exporter<'_> {
                     paint: rgb::Color::new(c.0, c.1, c.2).into(),
                     width,
                     // A dashed outline: its preset's dashes and gaps, in multiples of its width.
-                    dash: dash.map(|d| StrokeDash { array: d.pattern().iter().map(|v| v * width).collect(), offset: 0.0 }),
+                    dash: dash.as_ref().map(|d| StrokeDash { array: d.pattern().iter().map(|v| *v as f32 * width).collect(), offset: 0.0 }),
                     line_cap: if dash.is_some() { LineCap::Butt } else { LineCap::default() },
                     ..Default::default()
                 }));
@@ -1045,17 +972,15 @@ impl Exporter<'_> {
         s: &mut Surface,
         rect: &Rect,
         media: &str,
-        crop: &[f32; 4],
+        crop: &kition_doc_doc::drawing::Crop,
         alpha: f32,
-        adjust: &kition_doc_doc::graphic::ImageAdjust,
-        geom: Option<&kition_doc_doc::graphic::PresetGeom>,
+        adjust: &PictureAdjust,
+        geometry: &Geom,
     ) {
         // Cut to its outline, if it has one.
-        let clip = match geom {
-            Some(g) => shape_path(ShapeKind::Rectangle, Some(g), rect),
-            None => rect_path(rect),
-        };
+        let clip = if kition_doc_doc::drawing::is_rect(geometry) { rect_path(rect) } else { shape_path(geometry, rect) };
         let Some(clip) = clip else { return };
+        let crop = &crop.map(|v| v as f32);
         if let Some(v) = self.vector(media) {
             vector_picture(s, &v, rect, crop, &clip, alpha);
             return;

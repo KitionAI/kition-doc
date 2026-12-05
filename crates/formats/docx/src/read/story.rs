@@ -6,9 +6,9 @@ use std::sync::Arc;
 /// ever given it (`Document::add_part` counts up from 1).
 const MISSING_NOTE: u32 = u32::MAX;
 
-use kition_doc_doc::effects::{Glow, Shadow, ShapeEffects};
+use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
-use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, ShapeKind, Wrap, WrapPolygon};
+use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
 use kition_doc_doc::table::{Cell, MAX_COLS, MAX_ROWS, Row, Table};
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, para_block};
@@ -950,8 +950,8 @@ impl Reader<'_> {
             let wsp = gd.find("wps:wsp")?;
             let mut obj = self.read_wsp(sc, wsp, rels, w, h, float);
             // Only the outer drawing carries the name identifying Kition Doc ink.
-            if let InlineObject::Shape { freeform: Some(f), .. } = &mut obj {
-                Arc::make_mut(f).ink = c.child("wp:docPr").and_then(|p| p.attr("name")).and_then(super::freeform::ink_tool);
+            if let Some(tool) = c.child("wp:docPr").and_then(|p| p.attr("name")).and_then(ink_tool) {
+                self.make_ink(&mut obj, tool);
             }
             obj
         };
@@ -1024,32 +1024,26 @@ impl Reader<'_> {
                 rel.target.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or("image").to_owned()
             }
         };
-        let mut crop = [0.0f32; 4];
+        let mut crop = kition_doc_doc::drawing::NO_CROP;
         if let Some(sr) = pic.find("a:srcRect") {
-            for (i, n) in ["l", "t", "r", "b"].iter().enumerate() {
-                if let Some(v) = sr.attr(n).and_then(int)
-                    && let Some(slot) = crop.get_mut(i)
-                {
-                    *slot = (v.clamp(0, 100_000) as f32 / 100_000.0).clamp(0.0, 1.0);
+            for (slot, n) in crop.iter_mut().zip(["l", "t", "r", "b"]) {
+                if let Some(v) = sr.attr(n).and_then(int) {
+                    *slot = kition_doc_doc::drawing::quant::fraction((v as f64 / 100_000.0).clamp(-1.0, 1.0));
                 }
             }
         }
-        // The preset outline it is cut to, unless a plain rectangle.
-        let geom = pic.find("pic:spPr").and_then(|s| s.child("a:prstGeom")).and_then(|g| {
-            let name = g.attr("prst").filter(|n| !n.is_empty() && n.len() <= 64 && n.chars().all(|c| c.is_ascii_alphanumeric()))?;
-            let adj = preset_adjust(g);
-            (name != "rect" || !adj.is_empty()).then(|| kition_doc_doc::graphic::PresetGeom { name: name.to_string(), adj })
-        });
-        // Its line (none without a fill; 0.75 pt when the width isn't given) and effects.
+        // The outline it is cut to (a rectangle when it names none).
         let sppr = pic.find("pic:spPr");
-        let ln = sppr.and_then(|s| s.child("a:ln"));
-        let edge = kition_doc_doc::graphic::PictureEdge {
-            line: ln.and_then(|l| super::drawing_color::fill_colour(l, &self.doc.theme_colors())),
-            line_width: ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.75).clamp(0.0, 100.0),
-            effects: sppr.and_then(|s| s.child("a:effectLst")).map(effect_list).unwrap_or_default(),
-        };
-        let edge = if edge.line.is_none() { kition_doc_doc::graphic::PictureEdge { line_width: 0.0, ..edge } } else { edge };
-        Some(InlineObject::Image { edge, geom, media, w, h, alt, float, crop, ole: None, adjust: image_adjust(blip), uid: 0 })
+        let geometry = sppr.and_then(|s| s.child("a:prstGeom")).and_then(super::dml::preset).unwrap_or_else(kition_doc_doc::drawing::rect);
+        // Its line (none without a paint; 0.75 pt when the width isn't given) and effects.
+        let stroke = sppr.and_then(|s| s.child("a:ln")).map(super::dml::line).filter(painted).map_or_else(Line::default, |mut l| {
+            l.width = Some(l.width.unwrap_or(0.75).clamp(0.0, 100.0));
+            l
+        });
+        let effects =
+            sppr.and_then(|s| s.child("a:effectLst")).map(|l| kition_doc_doc::effects::sanitized(&super::dml::effects(l))).unwrap_or_default();
+        let adjust = super::dml::picture_adjust(blip);
+        Some(InlineObject::Image { stroke, effects, geometry, media, w, h, alt, float, crop, ole: None, adjust, uid: 0 })
     }
 
     /// A `wpg:wgp` group (`w` × `h`): its pictures, shapes and text boxes, nested groups
@@ -1163,66 +1157,61 @@ impl Reader<'_> {
     fn read_wsp(&mut self, sc: &mut StoryCtx, wsp: &El, rels: &Rels, w: f32, h: f32, mut float: Float) -> InlineObject {
         let sppr = wsp.child("wps:spPr");
         float.set_spin(xfrm_spin(sppr));
-        let prst = sppr.and_then(|s| s.child("a:prstGeom")).and_then(|g| g.attr("prst")).unwrap_or("rect");
         let txbx = wsp.child("wps:txbx").and_then(|t| t.child("w:txbxContent"));
-        let mut kind = match prst {
-            "roundRect" => ShapeKind::RoundedRectangle,
-            "ellipse" => ShapeKind::Ellipse,
-            "triangle" | "rtTriangle" => ShapeKind::Triangle,
-            "diamond" => ShapeKind::Diamond,
-            "line" | "straightConnector1" => ShapeKind::Line,
-            "rightArrow" | "leftArrow" | "upArrow" | "downArrow" => ShapeKind::Arrow,
-            "star5" | "star4" | "star6" => ShapeKind::Star,
-            "heart" => ShapeKind::Heart,
-            _ => ShapeKind::Rectangle,
-        };
-        // A preset the kind does not name keeps its own outline and adjust values.
-        let canonical = matches!(
-            (kind, prst),
-            (ShapeKind::Rectangle, "rect")
-                | (ShapeKind::RoundedRectangle, "roundRect")
-                | (ShapeKind::Ellipse, "ellipse")
-                | (ShapeKind::Triangle, "triangle")
-                | (ShapeKind::Diamond, "diamond")
-                | (ShapeKind::Line, "line")
-                | (ShapeKind::Arrow, "rightArrow")
-                | (ShapeKind::Star, "star5")
-                | (ShapeKind::Heart, "heart")
+        // Its outline: custom paths (the shared reader evaluates their guides and arcs), else its
+        // preset, else a rectangle.
+        let emu = |pt: f32| f64::from(pt) * 12_700.0;
+        let custom = sppr.and_then(|s| s.child("a:custGeom")).map(|cg| kition_office_core::custgeom::read_geom(cg, emu(w), emu(h), || cg.to_xml()));
+        let custom = custom.filter(|g| matches!(g, Geom::Custom { paths, .. } if !paths.is_empty()));
+        let preset = sppr.and_then(|s| s.child("a:prstGeom")).and_then(super::dml::preset);
+        // A text box: so marked, or a rectangle (or a preset Kition Doc has no gallery word for)
+        // holding text.
+        let gallery = matches!(
+            preset.as_ref().and_then(Geom::preset_name),
+            Some(
+                "roundRect"
+                    | "ellipse"
+                    | "triangle"
+                    | "rtTriangle"
+                    | "diamond"
+                    | "line"
+                    | "straightConnector1"
+                    | "rightArrow"
+                    | "leftArrow"
+                    | "upArrow"
+                    | "downArrow"
+                    | "star5"
+                    | "star4"
+                    | "star6"
+                    | "heart"
+            )
         );
-        let adj = sppr.and_then(|s| s.child("a:prstGeom")).map(preset_adjust).unwrap_or_default();
-        let geom = (!canonical || !adj.is_empty()).then(|| kition_doc_doc::graphic::PresetGeom { name: prst.to_string(), adj });
         let is_tb = wsp.child("wps:cNvSpPr").and_then(|c| c.attr("txBox")).is_some_and(|v| v == "1" || v == "true");
-        if is_tb || (txbx.is_some() && kind == ShapeKind::Rectangle) {
-            kind = ShapeKind::TextBox;
-        }
-        let theme = &self.doc.theme_colors();
+        let kind = if custom.is_none() && (is_tb || (txbx.is_some() && !gallery)) { DrawingKind::TextBox } else { DrawingKind::Shape };
+        let geometry = custom.or(preset).unwrap_or_else(kition_doc_doc::drawing::rect);
         // What the shape does not say itself comes from its style's theme references (`wps:style`):
         // a shape Word inserts gives its fill, outline and text colour only there.
         let style = wsp.child("wps:style");
         let style_ref = |name: &str| style.and_then(|s| s.child(name)).filter(|r| r.attr("idx").and_then(int).unwrap_or(0) > 0);
-        let fills = |e: &El| {
-            e.els().any(|c| matches!(c.name.as_str(), "a:noFill" | "a:solidFill" | "a:gradFill" | "a:pattFill" | "a:blipFill" | "a:grpFill"))
+        let fill = match sppr.and_then(|s| s.els().find(|f| super::dml::is_fill(f))) {
+            Some(f) => super::dml::fill(f).unwrap_or(Fill::None),
+            None => style_ref("a:fillRef").and_then(super::dml::color).map_or(Fill::None, Fill::Solid),
         };
-        let gradient = sppr.and_then(|s| s.child("a:gradFill")).and_then(|g| super::drawing_color::gradient(g, theme)).map(Arc::new);
-        // A gradient's first colour stands in where one colour is drawn.
-        let fill = match sppr.filter(|s| fills(s)) {
-            Some(s) => super::drawing_color::fill_colour(s, theme),
-            None => style_ref("a:fillRef").and_then(|r| super::drawing_color::color(r, theme)),
-        };
-        let ln = sppr.and_then(|s| s.child("a:ln"));
         let line_ref = style_ref("a:lnRef");
-        let stroke = match ln.filter(|l| fills(l)) {
-            Some(l) => super::drawing_color::fill_colour(l, theme),
-            None => line_ref.and_then(|r| super::drawing_color::color(r, theme)),
-        };
         // The theme's line widths (Office's: 0.5, 1 and 1.5 points) for a referenced outline.
-        let ref_width = line_ref.and_then(|r| r.attr("idx").and_then(int)).map_or(0.0, |idx| match idx {
+        let ref_width = line_ref.and_then(|r| r.attr("idx").and_then(int)).map(|idx| match idx {
             1 => 0.5,
             2 => 1.0,
             _ => 1.5,
         });
-        let stroke_width = ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(ref_width).clamp(0.0, 100.0);
-        let effects = sppr.and_then(|s| s.child("a:effectLst")).map(effect_list).unwrap_or_default();
+        let mut stroke = sppr.and_then(|s| s.child("a:ln")).map(super::dml::line).unwrap_or_default();
+        if stroke.fill.is_none() {
+            stroke.fill = Some(line_ref.and_then(super::dml::color).map_or(Fill::None, Fill::Solid));
+        }
+        stroke.width = stroke.width.or(ref_width).map(|w| w.clamp(0.0, 100.0));
+        let effects =
+            sppr.and_then(|s| s.child("a:effectLst")).map(|l| kition_doc_doc::effects::sanitized(&super::dml::effects(l))).unwrap_or_default();
+        let theme = &self.doc.theme_colors();
         let text_color = style.and_then(|s| s.child("a:fontRef")).and_then(|r| super::drawing_color::color(r, theme));
         let story = match txbx {
             Some(t) if sc.story_depth < MAX_STORY_DEPTH => Some(self.read_textbox_colored(sc, t, rels, text_color)),
@@ -1239,52 +1228,37 @@ impl Reader<'_> {
             .filter(|c| c.start.is_some() || c.end.is_some());
         let warp = wsp.child("wps:bodyPr").and_then(|b| b.child("a:prstTxWarp")).and_then(|t| {
             let name = t.attr("prst").filter(|p| *p != "textNoShape" && *p != "textPlain")?;
-            let adj = t
-                .child("a:avLst")
-                .map(|av| {
-                    av.els()
-                        .filter(|gd| gd.name == "a:gd")
-                        .filter_map(|gd| {
-                            Some((
-                                gd.attr("name")?.to_string(),
-                                gd.attr("fmla")?.strip_prefix("val ")?.trim().parse::<f64>().ok().filter(|v| v.is_finite())?,
-                            ))
-                        })
-                        .take(8)
-                        .collect()
-                })
-                .unwrap_or_default();
-            Some(kition_doc_doc::graphic::PresetGeom { name: name.to_string(), adj })
+            let mut adjust = super::dml::adjust_list(t.child("a:avLst"));
+            while adjust.len() > 8 {
+                adjust.pop_last();
+            }
+            Some(Geom::Preset { preset: name.to_string(), adjust })
         });
         let body = wsp.child("wps:bodyPr").and_then(text_frame);
-        // Shapes in groups use this same reader; parsing geometry only in the
-        // outer drawing reader would replace their custom outlines with rectangles.
-        let freeform = sppr.and_then(|s| {
-            let mut f = super::freeform::cust_geom(s, w, h)?;
-            f.alpha = super::freeform::line_alpha(s.child("a:ln"));
-            kind = ShapeKind::Freeform;
-            Some(Arc::new(f))
-        });
-        InlineObject::Shape {
-            vml: None,
-            kind,
-            w,
-            h,
-            fill,
-            stroke,
-            stroke_width,
-            float,
-            story,
-            freeform,
-            effects,
-            geom,
-            uid: 0,
-            gradient,
-            connection,
-            warp,
-            body,
-            dash: ln.and_then(|l| l.child("a:prstDash")).and_then(|d| d.attr("val")).and_then(kition_doc_doc::graphic::LineDash::parse),
-        }
+        InlineObject::Shape { kind, w, h, float, story, geometry, fill, stroke, effects, ink: Vec::new(), uid: 0, vml: None, connection, warp, body }
+    }
+
+    /// A shape read from a drawing Kition Doc named as ink of `tool` (`Ink Pen 3`) made an ink
+    /// stroke: the points of its custom path in the shape's own points, its line's colour and width
+    /// the stroke's. A shape without custom paths stays as it is.
+    fn make_ink(&self, obj: &mut InlineObject, tool: kition_doc_doc::drawing::InkTool) {
+        let InlineObject::Shape { kind, w, h, geometry, fill, stroke, ink, .. } = obj else { return };
+        let Geom::Custom { paths, .. } = &*geometry else { return };
+        let Some(path) = paths.first() else { return };
+        let (sx, sy) = (if path.w > 0.0 { f64::from(*w) / path.w } else { 1.0 }, if path.h > 0.0 { f64::from(*h) / path.h } else { 1.0 });
+        let points: Vec<[f64; 3]> = kition_office_core::custgeom::parse_path(&path.d)
+            .into_iter()
+            .filter(|(c, v)| matches!(c, 'M' | 'L') && v.len() == 2)
+            .map(|(_, v)| [v[0] * sx, v[1] * sy, 0.5])
+            .collect();
+        let palette = self.doc.palette();
+        let color = kition_doc_doc::drawing::line_rgb(stroke, &palette).map(|c| kition_office_core::model::Color::rgb(c.into()));
+        let width = f64::from(kition_doc_doc::drawing::line_width(stroke));
+        *ink = vec![kition_doc_doc::drawing::ink_stroke(tool, color, width, points)];
+        *kind = DrawingKind::Ink;
+        *geometry = kition_doc_doc::drawing::rect();
+        *fill = Fill::None;
+        *stroke = Line::default();
     }
 
     fn read_textbox(&mut self, sc: &StoryCtx, content: &El, rels: &Rels) -> u32 {
@@ -1370,45 +1344,22 @@ impl Reader<'_> {
                 .or_else(|| find_outside_text(shape, "v:imagedata", 0).and_then(|img| img.attr("o:title")))
                 .unwrap_or("")
                 .to_string();
-            return Some(InlineObject::Image {
-                edge: Default::default(),
-                geom: None,
-                media,
-                w,
-                h,
-                alt,
-                float,
-                crop: [0.0; 4],
-                ole: None,
-                adjust: Default::default(),
-                uid: 0,
-            });
+            let mut img = InlineObject::new_image(&media, w, h);
+            if let InlineObject::Image { alt: a, float: f, .. } = &mut img {
+                (*a, *f) = (alt, float);
+            }
+            return Some(img);
         }
         if let Some(t) = shape.find("w:txbxContent")
             && sc.story_depth < MAX_STORY_DEPTH
         {
             let story = Some(self.read_textbox(sc, t, rels));
-            let (fill, stroke, stroke_width) = vml_paint(shape);
-            return Some(InlineObject::Shape {
-                vml: None,
-                kind: ShapeKind::TextBox,
-                w,
-                h,
-                fill,
-                stroke,
-                stroke_width,
-                float,
-                story,
-                freeform: None,
-                effects: Default::default(),
-                geom: None,
-                uid: 0,
-                gradient: None,
-                connection: None,
-                warp: None,
-                body: None,
-                dash: None,
-            });
+            let (fill, stroke) = vml_look(shape);
+            let mut o = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), w, h);
+            if let InlineObject::Shape { fill: f, stroke: s, float: fl, story: st, .. } = &mut o {
+                (*f, *s, *fl, *st) = (fill, stroke, float, story);
+            }
+            return Some(o);
         }
         self.read_vml_art_text(shape, w, h, float)
     }
@@ -1445,32 +1396,19 @@ impl Reader<'_> {
             ..Default::default()
         };
         let story = self.doc.add_part(PartKind::TextBox, vec![para_block(p)]);
-        Some(InlineObject::Shape {
-            vml: None,
-            kind: ShapeKind::TextBox,
-            w,
-            h,
-            fill: None,
-            stroke: None,
-            stroke_width: 0.0,
-            float,
-            story: Some(story),
-            freeform: None,
-            effects: Default::default(),
-            geom: None,
-            uid: 0,
-            gradient: None,
-            connection: None,
-            warp: Some(kition_doc_doc::graphic::PresetGeom { name: "textPlain".to_string(), adj: Vec::new() }),
-            body: Some(kition_doc_doc::graphic::TextFrame {
+        let mut o = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), w, h);
+        if let InlineObject::Shape { float: f, story: st, warp, body, .. } = &mut o {
+            (*f, *st) = (float, Some(story));
+            *warp = Some(Geom::preset("textPlain"));
+            *body = Some(kition_doc_doc::graphic::TextFrame {
                 anchor: kition_doc_doc::graphic::TextAnchor::Middle,
                 insets: [0.0; 4],
                 fit: false,
                 no_wrap: false,
                 fit_height: false,
-            }),
-            dash: None,
-        })
+            });
+        }
+        Some(o)
     }
 
     /// An OLE object (`w:object`, ECMA-376 §17.3.3.19): shown as its picture (VML, or a DrawingML
@@ -1688,39 +1626,19 @@ fn empty_first(e: &mut El, name: &str, depth: usize) -> bool {
     false
 }
 
-/// The adjust values of a preset outline (`a:prstGeom/a:avLst`, `a:gd` with `val N`), at most 16.
-fn preset_adjust(g: &El) -> Vec<(String, f64)> {
-    g.child("a:avLst")
-        .map(|av| {
-            av.els()
-                .filter(|gd| gd.name == "a:gd")
-                .filter_map(|gd| {
-                    Some((gd.attr("name")?.to_string(), gd.attr("fmla")?.strip_prefix("val ")?.trim().parse::<f64>().ok().filter(|v| v.is_finite())?))
-                })
-                .take(16)
-                .collect()
-        })
-        .unwrap_or_default()
+/// Whether a line has a paint to see (a colour, a gradient, a pattern).
+fn painted(l: &Line) -> bool {
+    matches!(l.fill, Some(Fill::Solid(_) | Fill::Gradient(_) | Fill::Pattern(_)))
 }
 
-/// A picture's colour adjustments from its `a:blip` effects (`a:lum`, `a:grayscl`, `a:biLevel`,
-/// `a:alphaModFix`; amounts in thousandths of a percent).
-fn image_adjust(blip: &El) -> kition_doc_doc::graphic::ImageAdjust {
-    let share = |e: &El, a: &str, def: f32| e.attr(a).and_then(int).map_or(def, |v| (v as f32 / 100_000.0).clamp(-1.0, 1.0));
-    let mut adjust = kition_doc_doc::graphic::ImageAdjust::default();
-    for e in blip.els() {
-        match e.name.as_str() {
-            "a:lum" => {
-                adjust.bright = share(e, "bright", 0.0);
-                adjust.contrast = share(e, "contrast", 0.0);
-            }
-            "a:grayscl" => adjust.gray = true,
-            "a:biLevel" => adjust.bilevel = Some(share(e, "thresh", 0.5).max(0.0)),
-            "a:alphaModFix" => adjust.opacity = share(e, "amt", 1.0).max(0.0),
-            _ => {}
-        }
+/// The pen of an ink stroke written by Kition Doc, from its drawing's name (`Ink Pen 3`,
+/// `Ink Highlighter 4`).
+fn ink_tool(name: &str) -> Option<kition_doc_doc::drawing::InkTool> {
+    let mut words = name.split_whitespace();
+    if words.next() != Some("Ink") {
+        return None;
     }
-    adjust
+    words.next().and_then(kition_doc_doc::drawing::ink_tool)
 }
 
 /// A VML boolean that is off (`f`, `false`, `0`).
@@ -1768,6 +1686,17 @@ pub(crate) fn vml_paint(shape: &El) -> (Option<Rgb>, Option<Rgb>, f32) {
         None => 0.0,
     };
     (fill, stroke, stroke_width)
+}
+
+/// A VML shape's fill and pen ([`vml_paint`]) as the shared fill and line.
+pub(crate) fn vml_look(shape: &El) -> (Fill, Line) {
+    let (fill, stroke, width) = vml_paint(shape);
+    let fill = fill.map_or(Fill::None, |c| Fill::Solid(c.into()));
+    let line = match stroke {
+        Some(c) => kition_doc_doc::drawing::solid_line(c.into(), width),
+        None => Line::none(),
+    };
+    (fill, line)
 }
 
 /// The shape a VML drawing (`w:pict`, `w:object`) draws: its first VML element but a shape type.
@@ -1872,49 +1801,6 @@ fn vml_spin(style: &str) -> kition_doc_geom::Spin {
 /// What a graphic's items cost to keep and draw: one per item, plus one per path segment.
 fn graphic_work(items: &[GraphicItem]) -> usize {
     items.iter().map(|it| if let GraphicItem::Path { segs, .. } = it { segs.len() + 1 } else { 1 }).sum()
-}
-
-/// A shape's `a:effectLst` (ECMA-376 Part 1 §20.1.8.26): its outer shadow, glow and soft edges.
-/// Other effects are dropped.
-fn effect_list(l: &El) -> ShapeEffects {
-    let pt = |e: &El, n: &str| e.attr(n).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.0);
-    let shadow = l.child("a:outerShdw").map(|e| {
-        let (color, transparency) = effect_color(e);
-        // `dir`: 60000ths of a degree, clockwise.
-        let angle = e.attr("dir").and_then(int).map(|v| (v.rem_euclid(21_600_000) as f32) / 60_000.0).unwrap_or(0.0);
-        // `rotWithShape` is true unless it says otherwise (ECMA-376 §20.1.8.49).
-        let rot_with_shape = e.attr("rotWithShape").is_none_or(|v| !matches!(v, "0" | "false" | "off"));
-        Shadow { color: color.unwrap_or(Rgb::BLACK), transparency, blur: pt(e, "blurRad"), distance: pt(e, "dist"), angle, rot_with_shape }
-    });
-    let glow = l.child("a:glow").map(|e| {
-        let (color, transparency) = effect_color(e);
-        Glow { color: color.unwrap_or(Glow::default().color), size: pt(e, "rad"), transparency }
-    });
-    let soft_edge = l.child("a:softEdge").map(|e| pt(e, "rad"));
-    ShapeEffects { shadow, glow, soft_edge }.sanitized()
-}
-
-/// The colour inside an effect (`a:srgbClr`, `a:prstClr`, `a:sysClr`; theme colours aren't
-/// resolved here) and its transparency, percent (from `a:alpha`, opaque when absent).
-fn effect_color(e: &El) -> (Option<Rgb>, f32) {
-    let Some(c) = e.els().find(|c| matches!(c.name.as_str(), "a:srgbClr" | "a:prstClr" | "a:sysClr" | "a:schemeClr" | "a:scrgbClr" | "a:hslClr"))
-    else {
-        return (None, 0.0);
-    };
-    let rgb = match c.name.as_str() {
-        "a:srgbClr" => c.attr("val").and_then(Rgb::parse),
-        "a:sysClr" => c.attr("lastClr").and_then(Rgb::parse),
-        "a:prstClr" => match c.attr("val").unwrap_or("") {
-            "black" => Some(Rgb::BLACK),
-            "white" => Some(Rgb::WHITE),
-            "gray" | "grey" => Some(Rgb(0x80, 0x80, 0x80)),
-            _ => None,
-        },
-        _ => None,
-    };
-    // `a:alpha`: opacity in 1000ths of a percent.
-    let opacity = c.child("a:alpha").and_then(|a| a.attr("val")).and_then(int).map(|v| v.clamp(0, 100_000) as f32 / 1000.0).unwrap_or(100.0);
-    (rgb, 100.0 - opacity)
 }
 
 /// A DrawingML `a:xfrm` (ECMA-376 §20.1.7.5/6) in points: offset, extent and, for a group, its

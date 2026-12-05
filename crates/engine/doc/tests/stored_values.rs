@@ -6,9 +6,10 @@
 
 use std::fmt::Debug;
 
+use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, solid_line};
 use kition_doc_doc::graphic::{Connection, GraphicItem, PathSeg, TextAlign, TextAnchor, TextFrame};
 use kition_doc_doc::numbering::{AbstractNum, Level, Num};
-use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, InlineObject, NoteKind, ShapeKind, WrapPolygon};
+use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, InlineObject, NoteKind, WrapPolygon};
 use kition_doc_doc::props::{Border, BorderStyle, Borders, CellProps, HeightRule, LineSpacing, RowProps, TableFloat, TableProps};
 use kition_doc_doc::section::{DocumentGrid, HeaderSet, SectionProps};
 use kition_doc_doc::styles::{Style, StyleKind, TableStyleParts};
@@ -117,30 +118,18 @@ fn a_section_leaves_out_what_is_unset() {
 
 #[test]
 fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_case() {
-    let shape = InlineObject::Shape {
-        kind: ShapeKind::TextBox,
-        w: 100.0,
-        h: 50.0,
-        fill: Some(Rgb(255, 255, 0)),
-        stroke: Some(Rgb(0, 0, 0)),
-        stroke_width: 1.0,
-        float: Float::default(),
-        story: Some(3),
-        freeform: None,
-        effects: Default::default(),
-        geom: None,
-        uid: 0,
-        vml: None,
-        gradient: None,
-        connection: Some(Connection { start: Some((5, 2)), end: None }),
-        warp: None,
-        body: Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, fit: false, no_wrap: true, fit_height: true }),
-        dash: None,
-    };
+    let mut shape = InlineObject::new_shape(DrawingKind::TextBox, Geom::preset("rect"), 100.0, 50.0);
+    if let InlineObject::Shape { fill, stroke, story, connection, body, .. } = &mut shape {
+        *fill = Fill::Solid(Rgb(255, 255, 0).into());
+        *stroke = solid_line(Rgb(0, 0, 0).into(), 1.0);
+        *story = Some(3);
+        *connection = Some(Connection { start: Some((5, 2)), end: None });
+        *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, fit: false, no_wrap: true, fit_height: true });
+    }
     stored(
         &shape,
         &format!(
-            r#"{{"kind":"shape","shape":"textBox","w":100.0,"h":50.0,"fill":[255,255,0],"stroke":[0,0,0],"stroke_width":1.0,"float":{FLOAT},"story":3,"connection":{{"start":{{"id":5,"site":2}}}},"body":{{"anchor":"middle","insets":[7.2,3.6,7.2,3.6],"noWrap":true,"fitHeight":true}}}}"#
+            r##"{{"kind":"textBox","w":100.0,"h":50.0,"float":{FLOAT},"story":3,"geometry":{{"preset":"rect","adjust":{{}}}},"fill":{{"color":{{"rgb":"#FFFF00"}}}},"stroke":{{"color":{{"rgb":"#000000"}},"width":1.0}},"connection":{{"start":{{"id":5,"site":2}}}},"body":{{"anchor":"middle","insets":[7.2,3.6,7.2,3.6],"noWrap":true,"fitHeight":true}}}}"##
         ),
     );
     stored(&Connection { start: None, end: Some((7, 0)) }, r#"{"end":{"id":7,"site":0}}"#);
@@ -179,18 +168,17 @@ fn a_wrap_polygon_is_its_points() {
 
 #[test]
 fn graphic_items_and_path_segments_name_their_kind() {
-    let shape =
-        GraphicItem::Shape { rect: [0.0, 0.0, 10.0, 5.0], kind: ShapeKind::Ellipse, fill: Some(Rgb(1, 2, 3)), stroke: None, stroke_width: 0.75 };
-    stored(&shape, r#"{"kind":"shape","rect":[0.0,0.0,10.0,5.0],"shape":"ellipse","fill":[1,2,3],"strokeWidth":0.75}"#);
-    let path = GraphicItem::Path {
-        segs: vec![PathSeg::Move(0.0, 0.0), PathSeg::Line(10.0, 0.0), PathSeg::Cubic(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), PathSeg::Close],
-        fill: None,
-        stroke: Some(Rgb(0, 0, 0)),
-        stroke_width: 1.0,
-    };
+    let shape = GraphicItem::shape([0.0, 0.0, 10.0, 5.0], "ellipse", Some(Rgb(1, 2, 3)), None, 0.75);
+    stored(&shape, r##"{"kind":"shape","rect":[0.0,0.0,10.0,5.0],"geometry":{"preset":"ellipse","adjust":{}},"fill":{"color":{"rgb":"#010203"}}}"##);
+    let path = GraphicItem::path(
+        vec![PathSeg::Move(0.0, 0.0), PathSeg::Line(10.0, 0.0), PathSeg::Cubic(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), PathSeg::Close],
+        None,
+        Some(Rgb(0, 0, 0)),
+        1.0,
+    );
     stored(
         &path,
-        r#"{"kind":"path","segs":[{"kind":"move","x":0.0,"y":0.0},{"kind":"line","x":10.0,"y":0.0},{"kind":"cubic","x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0,"x":5.0,"y":6.0},{"kind":"close"}],"stroke":[0,0,0],"strokeWidth":1.0}"#,
+        r##"{"kind":"path","segs":[{"kind":"move","x":0.0,"y":0.0},{"kind":"line","x":10.0,"y":0.0},{"kind":"cubic","x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0,"x":5.0,"y":6.0},{"kind":"close"}],"stroke":{"color":{"rgb":"#000000"},"width":1.0}}"##,
     );
     let text = GraphicItem::Text {
         rect: [0.0, 0.0, 50.0, 12.0],

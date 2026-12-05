@@ -3,7 +3,8 @@
 use std::io::Write;
 
 use kition_doc_doc::Color;
-use kition_doc_doc::para::{Anchor, FloatAlign, NoteKind, ShapeKind, Wrap};
+use kition_doc_doc::drawing::{DrawingKind, Fill, Line, solid_line};
+use kition_doc_doc::para::{Anchor, FloatAlign, NoteKind, Wrap};
 use kition_doc_doc::props::{Align, Border, BorderStyle, ControlMarks, Rgb, VMerge};
 use kition_doc_doc::{Block, Document, InlineObject, Paragraph};
 
@@ -202,7 +203,7 @@ fn alternate_content_choice_and_fallback() {
     let p = paras(&d);
     match &p[0].objects[0] {
         InlineObject::Shape { kind, w, h, float, story, .. } => {
-            assert_eq!((*kind, *w, *h), (ShapeKind::TextBox, 72.0, 36.0));
+            assert_eq!((*kind, *w, *h), (DrawingKind::TextBox, 72.0, 36.0));
             assert_eq!(float.wrap, Wrap::Square);
             assert_eq!(float.x, 10.0);
             assert_eq!(float.dist, 1.0);
@@ -767,7 +768,7 @@ fn absolute_vml_text_box_in_header_floats() {
             .filter_map(|o| if let InlineObject::Shape { kind, w, h, float, story, .. } = o { Some((*kind, *w, *h, *float, *story)) } else { None })
             .collect();
         let [(k0, w0, h0, f0, s0), (_, w1, h1, f1, _), (_, _, _, f2, _), (_, _, _, f3, _)] = shapes.as_slice() else { panic!("{shapes:?}") };
-        assert_eq!(*k0, ShapeKind::TextBox);
+        assert_eq!(*k0, DrawingKind::TextBox);
         assert!((w0 - 405.0).abs() < 0.01 && (h0 - 491.4).abs() < 0.01, "{w0} x {h0}");
         assert_eq!((f0.wrap, f0.h_rel, f0.v_rel, f0.h_align, f0.v_align), (Wrap::BehindText, Anchor::Page, Anchor::Page, None, None));
         assert!(f0.x.abs() < 0.01 && (f0.y - 80.0).abs() < 0.01, "offset {} {}", f0.x, f0.y);
@@ -1120,14 +1121,14 @@ fn word_group_with_nested_group() {
     let InlineObject::Group { w, h, float, ch_w, ch_h, children, .. } = &p[0].objects[0] else { panic!("{:?}", p[0].objects) };
     assert_eq!((*w, *h, *ch_w, *ch_h), (200.0, 100.0, 200.0, 100.0));
     assert_eq!(float.wrap, Wrap::Square);
-    let got: Vec<(f32, f32, ShapeKind, f32, f32)> = children
+    let got: Vec<(f32, f32, Option<&str>, f32, f32)> = children
         .iter()
         .map(|c| match &c.obj {
-            InlineObject::Shape { kind, w, h, .. } => (c.x, c.y, *kind, *w, *h),
+            InlineObject::Shape { geometry, w, h, .. } => (c.x, c.y, geometry.preset_name(), *w, *h),
             o => panic!("{o:?}"),
         })
         .collect();
-    assert_eq!(got, [(0.0, 0.0, ShapeKind::Rectangle, 100.0, 50.0), (110.0, 60.0, ShapeKind::Ellipse, 20.0, 10.0)]);
+    assert_eq!(got, [(0.0, 0.0, Some("rect"), 100.0, 50.0), (110.0, 60.0, Some("ellipse"), 20.0, 10.0)]);
 }
 
 /// The first object of the first paragraph, made mutable.
@@ -1445,9 +1446,9 @@ fn a_vml_picture_is_written_back_as_vml() {
             .objects
             .iter()
             .map(|o| match o.clone() {
-                InlineObject::Image { ole, media, w, h, alt, float, crop, adjust, geom, edge, .. } => {
+                InlineObject::Image { ole, media, w, h, alt, float, crop, adjust, geometry, stroke, effects, .. } => {
                     assert!(ole.is_some(), "still kept");
-                    InlineObject::Image { ole: None, media, w, h, alt, float, crop, adjust, geom, edge, uid: 0 }
+                    InlineObject::Image { ole: None, media, w, h, alt, float, crop, adjust, geometry, stroke, effects, uid: 0 }
                 }
                 o => o,
             })
@@ -1496,18 +1497,14 @@ fn a_vml_text_box_with_an_empty_picture_is_read() {
         .objects
         .iter()
         .filter_map(|o| {
-            if let InlineObject::Shape { kind, fill, stroke, stroke_width, story, .. } = o {
-                Some((*kind, *fill, *stroke, *stroke_width, *story))
-            } else {
-                None
-            }
+            if let InlineObject::Shape { kind, fill, stroke, story, .. } = o { Some((*kind, fill.clone(), stroke.clone(), *story)) } else { None }
         })
         .collect();
-    let [(k1, f1, s1, w1, Some(t1)), (_, f2, s2, w2, _)] = shapes.as_slice() else { panic!("{:?}", paras(&d)[0].objects) };
-    assert_eq!(*k1, ShapeKind::TextBox);
+    let [(k1, f1, s1, Some(t1)), (_, f2, s2, _)] = shapes.as_slice() else { panic!("{:?}", paras(&d)[0].objects) };
+    assert_eq!(*k1, DrawingKind::TextBox);
     // Turned off: no fill or pen whatever the colours say.
-    assert_eq!((*f1, *s1, *w1), (None, None, 0.0));
-    assert_eq!((*f2, *s2, *w2), (Some(Rgb(255, 255, 0)), Some(Rgb(0, 0, 255)), 2.0));
+    assert_eq!((f1.clone(), s1.clone()), (Fill::None, Line::none()));
+    assert_eq!((f2.clone(), s2.clone()), (Fill::Solid(Rgb(255, 255, 0).into()), solid_line(Rgb(0, 0, 255).into(), 2.0)));
     // A box ending with a table ends with a paragraph, as saving gives it one.
     let story = &d.parts.get(t1).unwrap().blocks;
     assert!(matches!((story.first().map(|b| &**b), story.last().map(|b| &**b)), (Some(Block::Table(_)), Some(Block::Para(_)))), "{story:?}");
@@ -1532,7 +1529,7 @@ fn a_text_box_holding_a_picture_stays_a_text_box() {
         ("word/media/pic.png", png),
     ]);
     let d = kition_doc_docx::read(&bytes).unwrap();
-    let Some(InlineObject::Shape { kind: ShapeKind::TextBox, story: Some(id), .. }) = paras(&d)[0].objects.first() else {
+    let Some(InlineObject::Shape { kind: DrawingKind::TextBox, story: Some(id), .. }) = paras(&d)[0].objects.first() else {
         panic!("{:?}", paras(&d)[0].objects)
     };
     let inner = d.parts.get(id).unwrap().blocks[0].as_para().unwrap();
@@ -1673,7 +1670,7 @@ fn first_text_box(d: &Document) -> (u32, Option<std::sync::Arc<kition_doc_doc::g
         .iter()
         .flat_map(|p| &p.objects)
         .find_map(|o| match o {
-            InlineObject::Shape { kind: ShapeKind::TextBox, story: Some(id), vml, .. } => Some((*id, vml.clone())),
+            InlineObject::Shape { kind: DrawingKind::TextBox, story: Some(id), vml, .. } => Some((*id, vml.clone())),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no text box"))
@@ -1689,8 +1686,8 @@ fn a_vml_word_art_watermark_is_read_as_fitted_text_and_written_back() {
     assert!(vml.is_some(), "the drawing is kept");
     let shape = paras(&d)[0].objects.iter().find(|o| matches!(o, InlineObject::Shape { .. })).unwrap();
     let InlineObject::Shape { w, h, warp, float, fill, stroke, .. } = shape else { unreachable!() };
-    assert_eq!((*w, *h, *fill, *stroke), (400.0, 200.0, None, None));
-    assert_eq!(warp.as_ref().map(|g| g.name.as_str()), Some("textPlain"));
+    assert_eq!((*w, *h, fill.clone(), stroke.clone()), (400.0, 200.0, Fill::None, Line::none()));
+    assert_eq!(warp.as_ref().and_then(|g| g.preset_name()), Some("textPlain"));
     assert_eq!(float.wrap, Wrap::BehindText);
     assert!((float.rot - 315.0).abs() < 0.01, "{}", float.rot);
     let blocks = &d.parts.get(&story).unwrap().blocks;
@@ -1727,7 +1724,9 @@ fn a_vml_text_box_takes_its_line_from_its_stroke_element() {
         )
     };
     let line = |body: String| match &paras(&read_body(&body))[0].objects[0] {
-        InlineObject::Shape { stroke, stroke_width, .. } => (*stroke, *stroke_width),
+        InlineObject::Shape { stroke, .. } => {
+            (kition_doc_doc::drawing::line_rgb(stroke, &kition_doc_doc::Palette::default()), kition_doc_doc::drawing::line_width(stroke))
+        }
         other => panic!("{other:?}"),
     };
     assert_eq!(line(shape(r#"stroked="t""#, r##"<v:stroke weight="1pt" color="#1F4E79" joinstyle="miter"/>"##)), (Some(Rgb(0x1F, 0x4E, 0x79)), 1.0));
@@ -1792,7 +1791,7 @@ fn a_vml_text_box_is_written_back_as_vml_around_its_text() {
         if let Block::Para(p) = std::sync::Arc::make_mut(b) {
             for o in p.objects.iter_mut() {
                 if let InlineObject::Shape { fill, .. } = o {
-                    *fill = Some(Rgb(1, 2, 3));
+                    *fill = Fill::Solid(Rgb(1, 2, 3).into());
                 }
             }
         }
@@ -1873,11 +1872,14 @@ fn a_shape_takes_what_it_does_not_say_from_its_style() {
     let body = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="Rectangle 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:style><a:lnRef idx="2"><a:schemeClr val="accent1"><a:shade val="15000"/></a:schemeClr></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></wps:style><wps:txbx><w:txbxContent><w:p><w:r><w:t>Hi</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let d = read_body(body);
     let p = paras(&d);
-    let InlineObject::Shape { fill, stroke, stroke_width, story, .. } = &p[0].objects[0] else { panic!("{:?}", p[0].objects) };
+    let InlineObject::Shape { fill, stroke, story, .. } = &p[0].objects[0] else { panic!("{:?}", p[0].objects) };
     let accent1 = kition_doc_doc::THEME_COLORS[4];
-    assert_eq!(*fill, Some(accent1));
-    assert!(stroke.is_some_and(|c| c != accent1), "the outline is accent1 shaded: {stroke:?}");
-    assert_eq!(*stroke_width, 1.0);
+    // The style's colours are kept as the theme colours they are, resolved where drawn.
+    let pal = d.palette();
+    assert_eq!(kition_doc_doc::drawing::fill_rgb(fill, &pal), Some(accent1));
+    let line = kition_doc_doc::drawing::line_rgb(stroke, &pal);
+    assert!(line.is_some_and(|c| c != accent1), "the outline is accent1 shaded: {stroke:?}");
+    assert_eq!(stroke.width, Some(1.0));
     let part = &d.parts[&story.unwrap()];
     let text = part.blocks[0].as_para().unwrap();
     assert_eq!(text.runs[0].props.color, Some(kition_doc_doc::THEME_COLORS[1].into()));
@@ -1891,7 +1893,13 @@ fn a_shape_takes_what_it_does_not_say_from_its_style() {
     let d = read_body(&own);
     let p = paras(&d);
     let InlineObject::Shape { fill, stroke, story, .. } = &p[0].objects[0] else { panic!() };
-    assert_eq!((*fill, *stroke), (Some(kition_doc_doc::THEME_COLORS[5]), None));
+    // The shape's own fill (a theme colour, kept as it is) and no outline win over its style (the
+    // style's line width stays, for a line turned on again).
+    assert_eq!(
+        (fill.clone(), stroke.clone()),
+        (Fill::Solid(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent2)), kition_doc_doc::drawing::no_line(1.0))
+    );
+    assert_eq!(kition_doc_doc::drawing::fill_rgb(fill, &d.palette()), Some(kition_doc_doc::THEME_COLORS[5]));
     let text = d.parts[&story.unwrap()].blocks[0].as_para().unwrap().runs[0].props.color.clone();
     assert_eq!(text, Some(kition_doc_doc::props::Rgb::parse("FF0000").unwrap().into()));
 }
@@ -2032,7 +2040,7 @@ fn a_blurred_text_effect_is_read_for_drawing() {
 
 #[test]
 fn a_picture_cut_to_a_preset_outline_keeps_it() {
-    use kition_doc_doc::graphic::PresetGeom;
+    use kition_doc_doc::drawing::Geom;
     // `pic:spPr/a:prstGeom`: an ellipse, and a rounded rectangle with its corner size; a plain
     // rectangle is no outline. Written back on save.
     let png: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
@@ -2055,14 +2063,14 @@ fn a_picture_cut_to_a_preset_outline_keeps_it() {
         ("word/_rels/document.xml.rels", r.as_bytes()),
         ("word/media/pic.png", png),
     ]);
-    let geoms = |d: &Document| -> Vec<Option<PresetGeom>> {
-        paras(d)[0].objects.iter().filter_map(|o| if let InlineObject::Image { geom, .. } = o { Some(geom.clone()) } else { None }).collect()
+    let geoms = |d: &Document| -> Vec<Geom> {
+        paras(d)[0].objects.iter().filter_map(|o| if let InlineObject::Image { geometry, .. } = o { Some(geometry.clone()) } else { None }).collect()
     };
     let d = kition_doc_docx::read(&bytes).unwrap();
     let want = vec![
-        Some(PresetGeom { name: "ellipse".into(), adj: Vec::new() }),
-        Some(PresetGeom { name: "roundRect".into(), adj: vec![("adj".into(), 30000.0)] }),
-        None,
+        Geom::preset("ellipse"),
+        Geom::Preset { preset: "roundRect".into(), adjust: [("adj".to_string(), 30000.0)].into_iter().collect() },
+        Geom::preset("rect"),
     ];
     assert_eq!(geoms(&d), want);
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
@@ -2071,8 +2079,7 @@ fn a_picture_cut_to_a_preset_outline_keeps_it() {
 
 #[test]
 fn a_picture_keeps_its_line_and_effects() {
-    use kition_doc_doc::effects::{Glow, Shadow, ShapeEffects};
-    use kition_doc_doc::graphic::PictureEdge;
+    use kition_doc_doc::drawing::{Effects, Glow, Shadow};
     // `pic:spPr` `a:ln` (a 2 pt red line) and `a:effectLst` (a blurred shadow and a glow): read,
     // and written back on save. A line with no fill is no line.
     let png: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
@@ -2092,26 +2099,31 @@ fn a_picture_keeps_its_line_and_effects() {
         ("word/_rels/document.xml.rels", r.as_bytes()),
         ("word/media/pic.png", png),
     ]);
-    let edges = |d: &Document| -> Vec<PictureEdge> {
-        paras(d)[0].objects.iter().filter_map(|o| if let InlineObject::Image { edge, .. } = o { Some(*edge) } else { None }).collect()
+    let edges = |d: &Document| -> Vec<(Line, Effects)> {
+        paras(d)[0]
+            .objects
+            .iter()
+            .filter_map(|o| if let InlineObject::Image { stroke, effects, .. } = o { Some((stroke.clone(), effects.clone())) } else { None })
+            .collect()
     };
     let d = kition_doc_docx::read(&bytes).unwrap();
     let got = edges(&d);
     assert_eq!(got.len(), 2);
-    assert_eq!((got[0].line, got[0].line_width), (Some(Rgb(255, 0, 0)), 2.0));
-    let fx: ShapeEffects = got[0].effects;
-    let shadow: Shadow = fx.shadow.expect("a shadow");
+    let pal = d.palette();
+    assert_eq!((kition_doc_doc::drawing::line_rgb(&got[0].0, &pal), kition_doc_doc::drawing::line_width(&got[0].0)), (Some(Rgb(255, 0, 0)), 2.0));
+    let fx: &Effects = &got[0].1;
+    let shadow: &Shadow = fx.shadow.as_ref().expect("a shadow");
     assert!((shadow.blur - 4.0).abs() < 0.01 && (shadow.distance - 3.0).abs() < 0.01 && (shadow.angle - 45.0).abs() < 0.01, "{shadow:?}");
-    let glow: Glow = fx.glow.expect("a glow");
-    assert!(glow.color == Rgb(0, 255, 0) && (glow.size - 5.0).abs() < 0.01, "{glow:?}");
-    assert!(got[1].is_empty(), "{:?}", got[1]);
+    let glow: &Glow = fx.glow.as_ref().expect("a glow");
+    assert!(kition_doc_doc::drawing::rgb_of(&glow.color) == Rgb(0, 255, 0) && (glow.size - 5.0).abs() < 0.01, "{glow:?}");
+    assert!(got[1].0.is_empty() && kition_doc_doc::effects::is_none(&got[1].1), "{:?}", got[1]);
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(edges(&back), got);
 }
 
 #[test]
 fn picture_colour_adjustments_are_read_and_saved() {
-    use kition_doc_doc::graphic::ImageAdjust;
+    use kition_doc_doc::drawing::PictureAdjust as ImageAdjust;
     // `a:blip` effects: washout (brightness +70 %, contrast -70 %), grey scale, black and white,
     // and opacity; drawn by the renderers, written back on save.
     let png: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
@@ -2136,14 +2148,14 @@ fn picture_colour_adjustments_are_read_and_saved() {
         ("word/media/pic.png", png),
     ]);
     let adjusts = |d: &Document| -> Vec<ImageAdjust> {
-        paras(d)[0].objects.iter().filter_map(|o| if let InlineObject::Image { adjust, .. } = o { Some(*adjust) } else { None }).collect()
+        paras(d)[0].objects.iter().filter_map(|o| if let InlineObject::Image { adjust, .. } = o { Some(adjust.clone()) } else { None }).collect()
     };
     let d = kition_doc_docx::read(&bytes).unwrap();
     let want = vec![
-        ImageAdjust { bright: 0.7, contrast: -0.7, ..Default::default() },
-        ImageAdjust { gray: true, ..Default::default() },
-        ImageAdjust { bilevel: Some(0.5), ..Default::default() },
-        ImageAdjust { opacity: 0.4, ..Default::default() },
+        ImageAdjust { brightness: 0.7, contrast: -0.7, ..Default::default() },
+        ImageAdjust { grayscale: true, ..Default::default() },
+        ImageAdjust { bi_level: Some(0.5), ..Default::default() },
+        ImageAdjust { alpha: 0.4, ..Default::default() },
     ];
     assert_eq!(adjusts(&d), want);
     let saved = kition_doc_docx::write(&d).unwrap();

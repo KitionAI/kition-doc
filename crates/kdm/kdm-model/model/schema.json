@@ -154,8 +154,21 @@
       "fields": {
         "uid": { "kind": "integer", "optional": true, "readOnly": true },
         "value": { "kind": "json", "optional": true },
-        "frame": { "kind": "json", "optional": true },
-        "look": { "kind": "map" },
+        "frame": {
+          "kind": "json",
+          "optional": true,
+          "members": { "w": { "unit": "pt" }, "h": { "unit": "pt" }, "rot": { "unit": "deg", "optional": true } }
+        },
+        "look": {
+          "kind": "map",
+          "entries": {
+            "geometry": { "type": "office.Geom" },
+            "fill": { "type": "office.Fill" },
+            "stroke": { "type": "office.Line" },
+            "effects": { "type": "office.Effects", "optional": true },
+            "warp": { "type": "office.Geom", "optional": true }
+          }
+        },
         "chart": { "kind": "ref", "of": "Chart", "optional": true, "owns": true }
       }
     },

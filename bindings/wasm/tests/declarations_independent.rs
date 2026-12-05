@@ -1892,7 +1892,7 @@ fn prepare_variant(bytes: &[u8], variant: &str) -> DocDocument {
 }
 
 fn drawing_fixture(bytes: &[u8], line: &str) -> DocDocument {
-    use kition_doc_doc::para::{Float, FloatAlign, GroupChild, InlineObject, ShapeKind, Wrap};
+    use kition_doc_doc::para::{Float, FloatAlign, GroupChild, InlineObject, Wrap};
     use kition_doc_doc::{CharProps, Paragraph, Pos, StoryRef, para_block};
     let mut prepared = DocDocument::open("Report.docx", bytes).unwrap();
     select(&mut prepared, at(&[9], 0), at(&[9], 0));
@@ -1912,8 +1912,8 @@ fn drawing_fixture(bytes: &[u8], line: &str) -> DocDocument {
         object
     };
     let mut connector = shape(7);
-    if let InlineObject::Shape { kind, connection, .. } = &mut connector {
-        *kind = ShapeKind::Line;
+    if let InlineObject::Shape { geometry, connection, .. } = &mut connector {
+        *geometry = kition_doc_doc::drawing::Geom::preset("line");
         *connection = Some(kition_doc_doc::graphic::Connection { start: Some((5, 0)), end: Some((6, 2)) });
     }
     let group = InlineObject::Group {

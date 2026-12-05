@@ -14,7 +14,6 @@ pub mod display;
 mod eq_field;
 pub mod fields;
 mod fit_text;
-mod freeform_display;
 pub mod hit;
 mod inline_groups;
 pub mod kinsoku;
@@ -97,34 +96,30 @@ pub enum Placed {
     Image {
         rect: Rect,
         media: String,
-        crop: [f32; 4],
-        /// Its colour adjustments.
-        adjust: kition_doc_doc::graphic::ImageAdjust,
-        /// The preset outline it is cut to (`None`: its rectangle).
-        geom: Option<kition_doc_doc::graphic::PresetGeom>,
+        crop: kition_doc_doc::drawing::Crop,
+        /// Its corrections and opacity.
+        adjust: kition_doc_doc::drawing::PictureAdjust,
+        /// The outline it is cut to.
+        geometry: kition_doc_doc::drawing::Geom,
         /// Its line and effects.
-        edge: kition_doc_doc::graphic::PictureEdge,
+        stroke: kition_doc_doc::drawing::Line,
+        effects: kition_doc_doc::drawing::Effects,
         story: StoryRef,
         path: Path,
         off: usize,
         spin: Spin,
     },
+    /// A shape, text box or ink stroke in `rect`, turned about the rect's centre by `spin`: its
+    /// stored geometry, fill, line, effects and ink, resolved where they are drawn.
     Shape {
         rect: Rect,
-        kind: kition_doc_doc::para::ShapeKind,
-        fill: Option<Rgb>,
-        stroke: Option<Rgb>,
-        stroke_width: f32,
-        /// A freeform's paths (ink strokes among them).
-        freeform: Option<Arc<kition_doc_doc::freeform::Freeform>>,
-        effects: kition_doc_doc::effects::ShapeEffects,
+        kind: kition_doc_doc::drawing::DrawingKind,
+        geometry: kition_doc_doc::drawing::Geom,
+        fill: kition_doc_doc::drawing::Fill,
+        stroke: kition_doc_doc::drawing::Line,
+        effects: kition_doc_doc::drawing::Effects,
+        ink: Vec<kition_doc_doc::drawing::InkStroke>,
         spin: Spin,
-        /// The preset outline when the kind does not name it.
-        geom: Option<kition_doc_doc::graphic::PresetGeom>,
-        /// A gradient fill (`fill` its first colour).
-        gradient: Option<Arc<kition_doc_doc::graphic::ShapeGradient>>,
-        /// Its outline's dash (`None`: solid).
-        dash: Option<kition_doc_doc::graphic::LineDash>,
     },
     /// A floating chart or diagram, drawn from its items inside `rect`. The object is the U+FFFC at
     /// byte `off` of paragraph `path` (its alt text).
@@ -165,7 +160,7 @@ pub enum Placed {
     /// by `spin` about `rect`'s centre. Hit testing and the caret use the items as laid out.
     Warp {
         rect: Rect,
-        warp: kition_doc_doc::graphic::PresetGeom,
+        warp: kition_doc_doc::drawing::Geom,
         items: usize,
         spin: kition_doc_geom::Spin,
     },
@@ -2318,33 +2313,29 @@ fn float_items(o: &InlineObject, rect: Rect, outer: (Spin, Point), story: StoryR
     let rect = carried(rect, ospin, oc);
     let spin = own.within(ospin);
     match o {
-        InlineObject::Image { media, crop, adjust, geom, edge, .. } => vec![Placed::Image {
+        InlineObject::Image { media, crop, adjust, geometry, stroke, effects, .. } => vec![Placed::Image {
             rect,
             media: media.clone(),
             crop: *crop,
-            adjust: *adjust,
-            geom: geom.clone(),
-            edge: *edge,
+            adjust: adjust.clone(),
+            geometry: geometry.clone(),
+            stroke: stroke.clone(),
+            effects: effects.clone(),
             story,
             path: Path(path.to_vec()),
             off,
             spin,
         }],
-        InlineObject::Shape { kind, fill, stroke, stroke_width, effects, freeform, geom, gradient, dash, .. } => {
-            vec![Placed::Shape {
-                rect,
-                kind: *kind,
-                fill: *fill,
-                stroke: *stroke,
-                stroke_width: *stroke_width,
-                effects: *effects,
-                freeform: freeform.clone(),
-                spin,
-                geom: geom.clone(),
-                gradient: gradient.clone(),
-                dash: *dash,
-            }]
-        }
+        InlineObject::Shape { kind, geometry, fill, stroke, effects, .. } => vec![Placed::Shape {
+            rect,
+            kind: *kind,
+            geometry: geometry.clone(),
+            fill: fill.clone(),
+            stroke: stroke.clone(),
+            effects: effects.clone(),
+            ink: crate::display::ink_in(o, rect),
+            spin,
+        }],
         InlineObject::Graphic { graphic, .. } => {
             vec![Placed::Graphic { rect, graphic: graphic.clone(), story, path: Path(path.to_vec()), off, spin }]
         }
@@ -2608,7 +2599,7 @@ fn place_objects(
                     TextAnchor::Bottom => spare,
                 };
                 let warp = match obj {
-                    InlineObject::Shape { warp: Some(w), .. } if kition_office_core::warp::is_warp(&w.name) => {
+                    InlineObject::Shape { warp: Some(w), .. } if w.preset_name().is_some_and(kition_office_core::warp::is_warp) => {
                         Some(Placed::Warp { rect: margins, warp: w.clone(), items: fitted.len(), spin: float.spin() })
                     }
                     _ => None,
@@ -2656,7 +2647,9 @@ fn place_objects(
 fn flattened(o: &InlineObject) -> bool {
     let InlineObject::Group { children, .. } = o else { return false };
     children.iter().any(|c| match &c.obj {
-        InlineObject::Shape { effects, .. } => effects.shadow.is_some_and(|s| s.blur > 0.0) || effects.glow.is_some() || effects.soft_edge.is_some(),
+        InlineObject::Shape { effects, .. } => {
+            effects.shadow.as_ref().is_some_and(|s| s.blur > 0.0) || effects.glow.is_some() || effects.soft_edge.is_some()
+        }
         group => flattened(group),
     })
 }

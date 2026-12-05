@@ -1,38 +1,20 @@
 use std::io::{Read, Write};
-use std::sync::Arc;
 
-use kition_doc_doc::freeform::{FreePath, Freeform};
-use kition_doc_doc::para::{Float, GroupChild, ShapeKind};
+use kition_doc_doc::drawing::{CustomPath, DrawingKind, Fill, Geom, solid_line};
+use kition_doc_doc::para::GroupChild;
 use kition_doc_doc::props::{CharProps, Rgb};
 use kition_doc_doc::{Document, InlineObject, Paragraph, para_block};
 
 fn shape(closed: bool) -> InlineObject {
-    InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::Freeform,
-        w: 40.0,
-        h: 30.0,
-        fill: closed.then_some(Rgb(50, 90, 130)),
-        stroke: Some(Rgb(10, 20, 30)),
-        stroke_width: 1.5,
-        float: Float::default(),
-        story: None,
-        freeform: Some(Arc::new(Freeform {
-            w: 40.0,
-            h: 30.0,
-            paths: vec![FreePath { pts: vec![[0.0, 30.0], [20.0, 0.0], [40.0, 30.0]], closed, ..Default::default() }],
-            alpha: 0.5,
-            ink: None,
-        })),
-        effects: Default::default(),
-        geom: None,
-        uid: 0,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
+    let d = if closed { "M 0 30 L 20 0 L 40 30 Z" } else { "M 0 30 L 20 0 L 40 30" };
+    let path = CustomPath { w: 40.0, h: 30.0, d: d.into(), filled: true, stroked: true, shade: None };
+    let mut o = InlineObject::new_shape(DrawingKind::Shape, Geom::Custom { paths: vec![path], source: None }, 40.0, 30.0);
+    if let InlineObject::Shape { fill, stroke, .. } = &mut o {
+        *fill = if closed { Fill::Solid(Rgb(50, 90, 130).into()) } else { Fill::None };
+        // The outline at half opacity.
+        *stroke = solid_line(kition_doc_doc::Color::from(Rgb(10, 20, 30)).with_alpha(0.5), 1.5);
     }
+    o
 }
 
 fn grouped(obj: InlineObject) -> InlineObject {
@@ -41,7 +23,7 @@ fn grouped(obj: InlineObject) -> InlineObject {
         h: 120.0,
         ch_w: 200.0,
         ch_h: 100.0,
-        float: Float::default(),
+        float: Default::default(),
         uid: 0,
         children: vec![GroupChild { x: 15.0, y: 25.0, obj }],
     }
@@ -82,24 +64,30 @@ fn nested_fixture() -> Vec<u8> {
 }
 
 fn assert_geometry(obj: &InlineObject, closed: bool, expected_w: f32, expected_h: f32) {
-    let InlineObject::Shape { kind, w, h, freeform: Some(geometry), .. } = obj else {
+    let InlineObject::Shape { w, h, geometry: Geom::Custom { paths, .. }, stroke, .. } = obj else {
         panic!("custom geometry missing: {obj:?}");
     };
-    assert_eq!(*kind, ShapeKind::Freeform);
-    for value in [*w, geometry.w] {
-        assert!((value - expected_w).abs() < 0.0001);
-    }
-    for value in [*h, geometry.h] {
-        assert!((value - expected_h).abs() < 0.0001);
-    }
-    assert_eq!(geometry.paths.len(), 1);
-    assert_eq!(geometry.paths[0].closed, closed);
-    assert_eq!(geometry.paths[0].pts.len(), 3);
-    for (actual, expected) in geometry.paths[0].pts.iter().zip([[0.0, expected_h], [expected_w / 2.0, 0.0], [expected_w, expected_h]]) {
+    assert!((*w - expected_w).abs() < 0.0001);
+    assert!((*h - expected_h).abs() < 0.0001);
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0].d.trim_end().ends_with('Z'), closed);
+    // The path's points, its own space stretched over the shape's frame.
+    let outline = kition_doc_doc::drawing::path_outline(&paths[0], 0.0, 0.0, *w, *h);
+    let points: Vec<[f64; 2]> = outline
+        .elements()
+        .iter()
+        .filter_map(|e| match e {
+            kition_office_core::kurbo::PathEl::MoveTo(p) | kition_office_core::kurbo::PathEl::LineTo(p) => Some([p.x, p.y]),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(points.len(), 3);
+    let (ew, eh) = (f64::from(expected_w), f64::from(expected_h));
+    for (actual, expected) in points.iter().zip([[0.0, eh], [ew / 2.0, 0.0], [ew, eh]]) {
         assert!((actual[0] - expected[0]).abs() < 0.0001);
         assert!((actual[1] - expected[1]).abs() < 0.0001);
     }
-    assert_eq!(geometry.alpha, 0.5);
+    assert_eq!(kition_doc_doc::drawing::line_alpha(stroke), 0.5);
 }
 
 #[test]

@@ -66,13 +66,15 @@ fn custom_path_paints_do_not_merge_independent_path_fills() {
 
 #[test]
 fn custom_path_paints_keep_transparent_strokes_after_saving() {
+    use kition_doc_engine::doc::drawing::{Fill, Geom};
     use kition_doc_engine::doc::{InlineObject, Path, StoryRef};
-    use std::sync::Arc;
 
     let mut session = fixture(&format!(r#"<a:path w="40" h="40" fill="none">{TRIANGLE}<a:close/></a:path>"#));
     let paragraph = session.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
-    let InlineObject::Shape { freeform: Some(geometry), .. } = &mut paragraph.objects[0] else { panic!("freeform missing") };
-    Arc::make_mut(geometry).alpha = 0.5;
+    let InlineObject::Shape { geometry: Geom::Custom { .. }, stroke, .. } = &mut paragraph.objects[0] else { panic!("freeform missing") };
+    // The outline's opacity is its colour's alpha.
+    let Some(Fill::Solid(c)) = &mut stroke.fill else { panic!("a solid outline") };
+    *c = c.clone().with_alpha(0.5);
     for _ in 0..3 {
         let layout = session.export_layout();
         let image = kition_doc_render::render_page(&session.doc, &layout.pages[0], 1.0, &Default::default());

@@ -6375,7 +6375,7 @@
   }
  },
  "shape.change": {
-  "description": "Changes the selected shape to another preset kind, keeping its size and text."
+  "description": "Changes the selected shape's outline to another preset (a gallery word such as ellipse, or a DrawingML preset name), keeping its size and text."
  },
  "shape.effects": {
   "description": "Sets shadow, glow, soft edge and reflection effects on the selected shape.",
@@ -6394,7 +6394,7 @@
      },
      {
       "additionalProperties": true,
-      "description": "{color? (\"RRGGBB\"), size? (pt), transparency? (%)}",
+      "description": "{color? (RRGGBB, a theme slot or the stored colour, its alpha the opacity), size? (pt), transparency? (%)}",
       "type": "object"
      },
      {
@@ -6414,7 +6414,7 @@
      },
      {
       "additionalProperties": true,
-      "description": "{preset?, color? (\"RRGGBB\"), transparency? (%), blur? (pt), distance? (pt), angle? (deg)}",
+      "description": "{preset?, color? (RRGGBB, a theme slot or the stored colour, its alpha the opacity), transparency? (%), blur? (pt), distance? (pt), angle? (deg)}",
       "type": "object"
      },
      {
@@ -6436,13 +6436,18 @@
   }
  },
  "shape.fill": {
-  "description": "Sets the selected shape's fill colour as RRGGBB, or removes the fill with null.",
+  "description": "Sets the selected shape's fill colour (RRGGBB, a theme slot or the stored colour), or removes the fill with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB",
+      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
       "type": "string"
+     },
+     {
+      "description": "the stored colour: {\"rgb\": \"#RRGGBB\", \"alpha\"?: 0..1} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "type": "object",
+      "additionalProperties": true
      },
      {
       "type": "null"
@@ -6455,13 +6460,18 @@
   "description": "Inserts a floating shape (rectangle, ellipse, triangle, arrow, star…) at the caret with a size, fill and text."
  },
  "shape.outline": {
-  "description": "Sets the selected shape's outline colour and width, or removes it with null.",
+  "description": "Sets the selected shape's outline colour (RRGGBB, a theme slot or the stored colour), width and dash, or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB",
+      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
       "type": "string"
+     },
+     {
+      "description": "the stored colour: {\"rgb\": \"#RRGGBB\", \"alpha\"?: 0..1} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "type": "object",
+      "additionalProperties": true
      },
      {
       "type": "null"

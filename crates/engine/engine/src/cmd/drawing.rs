@@ -9,8 +9,9 @@
 //! codec; `drawing.chart` patches the part, so what the description leaves out stays, keeps it on
 //! the chart (`Graphic::chart`, saved in place of the part read), and draws it again.
 
+use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::graphic::{Graphic, GraphicKind, TextAnchor, TextFrame};
-use kition_doc_doc::para::{Float, InlineObject, ShapeKind, Wrap};
+use kition_doc_doc::para::{Float, InlineObject, Wrap};
 use kition_doc_doc::{Block, CharProps, Paragraph, PartKind, Pos, Rgb, StoryRef, para_block};
 use kition_office_core::Xfrm;
 use kition_office_core::chart::{ChartSpec, codec};
@@ -87,12 +88,11 @@ fn fail(cmd: &str, e: DrawingError) -> CmdError {
     }
 }
 
-/// Objects `KitDrawing` describes: shapes and text boxes, not freeforms (ink and drawn paths), and
-/// charts (1.1).
+/// Objects `KitDrawing` describes: shapes and text boxes, ink (1.2), not shapes of custom paths
+/// (freeforms), and charts (1.1).
 fn is_drawing(o: &InlineObject) -> bool {
     match o {
-        // A freeform drawn with a pen is ink (1.2); other freeforms are not described.
-        InlineObject::Shape { kind, freeform, .. } => *kind != ShapeKind::Freeform || freeform.as_ref().is_some_and(|f| f.is_ink()),
+        InlineObject::Shape { kind, geometry, .. } => *kind == DrawingKind::Ink || !matches!(geometry, Geom::Custom { .. }),
         InlineObject::Graphic { graphic, .. } => graphic.kind == GraphicKind::Chart,
         InlineObject::Group { .. } => true,
         _ => false,
@@ -380,28 +380,28 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
             ..Default::default()
         };
     }
-    if let InlineObject::Shape { w, h, float, freeform: Some(f), stroke_width, uid, .. } = o
-        && f.is_ink()
-    {
+    if let InlineObject::Shape { kind: DrawingKind::Ink, w, h, float, ink, uid, .. } = o {
         let (frame, placement) = frame_of(s, pos, *w, *h, float);
-        let stroke = super::ink::stroke_of(o, f, frame.x as f32, frame.y as f32, *w, *h, *stroke_width);
-        return DrawingObject { id: uid.to_string(), kind: dm::ObjectKind::Ink, frame, placement, ink: Some(vec![stroke]), ..Default::default() };
+        // The stored points are the frame's own; described, the page's.
+        let ink = ink
+            .iter()
+            .map(|st| kition_office_core::ink::InkStroke {
+                points: st.points.iter().map(|p| [p[0] + frame.x, p[1] + frame.y, p[2]]).collect(),
+                ..st.clone()
+            })
+            .collect();
+        return DrawingObject { id: uid.to_string(), kind: dm::ObjectKind::Ink, frame, placement, ink: Some(ink), ..Default::default() };
     }
-    let InlineObject::Shape {
-        kind, w, h, fill, stroke, stroke_width, float, story, geom, uid, gradient, effects, connection, warp, body, dash, ..
-    } = o
-    else {
+    let InlineObject::Shape { kind, w, h, float, story, geometry, fill, stroke, effects, uid, connection, warp, body, .. } = o else {
         return DrawingObject::default();
     };
     let (frame, placement) = frame_of(s, pos, *w, *h, float);
-    let rgb = |c: &Rgb| dm::Color::rgb(dm::Rgb(c.0, c.1, c.2));
-    let geometry = match geom.as_ref().filter(|g| !g.name.is_empty()) {
-        Some(g) => dm::Geometry::Preset { preset: g.name.clone(), adjust: g.adj.iter().cloned().collect() },
-        None => dm::Geometry::preset(kind.preset_name()),
-    };
     let frame_body = body.unwrap_or_default();
     let text = story.map(|id| dm::TextBody {
-        warp: warp.as_ref().map(|w| dm::Warp { preset: w.name.clone(), adjust: w.adj.iter().cloned().collect() }),
+        warp: match warp {
+            Some(Geom::Preset { preset, adjust }) => Some(dm::Warp { preset: preset.clone(), adjust: adjust.clone() }),
+            _ => None,
+        },
         anchor: match frame_body.anchor {
             TextAnchor::Top => dm::TextAnchor::Top,
             TextAnchor::Middle => dm::TextAnchor::Middle,
@@ -411,31 +411,21 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
         insets: frame_body.insets.map(|v| (f64::from(v) * 100.0).round() / 100.0),
         ..story_text(s, id)
     });
+    // The stored values described by the shared conversions: what the description cannot say
+    // (an automatic colour, a picture fill's picture) is left out.
     DrawingObject {
         id: uid.to_string(),
-        kind: if *kind == ShapeKind::TextBox { dm::ObjectKind::TextBox } else { dm::ObjectKind::Shape },
+        kind: if *kind == DrawingKind::TextBox { dm::ObjectKind::TextBox } else { dm::ObjectKind::Shape },
         frame,
         placement,
-        geometry,
-        fill: Some(match gradient.as_deref().filter(|g| g.stops.len() >= 2) {
-            Some(g) => dm::Fill::Gradient(dm::Gradient {
-                stops: g.stops.iter().map(|st| dm::GradientStop { pos: f64::from(st.pos), color: rgb(&st.color) }).collect(),
-                angle: f64::from(g.angle),
-                path: g.path.clone(),
-            }),
-            None => fill.as_ref().map_or(dm::Fill::None, |c| dm::Fill::Solid(rgb(c))),
-        }),
-        stroke: Some(match stroke {
-            None => dm::Stroke { none: true, ..Default::default() },
-            Some(c) => {
-                dm::Stroke { none: false, color: Some(rgb(c)), width: Some(f64::from(*stroke_width)), dash: dash.map(|d| d.name().to_string()) }
-            }
-        }),
+        geometry: dm::Geometry::from(geometry),
+        fill: dm::Fill::try_from(fill).ok(),
+        stroke: dm::Stroke::try_from(stroke).ok(),
         text,
         chart: None,
         ink: None,
         members: None,
-        effects: effects_of(effects),
+        effects: dm::Effects::try_from(effects).ok().filter(|e| !e.is_empty()),
         connection: connection.map(|c| kition_office_core::connect::Connection {
             start: c.start.map(|(id, site)| kition_office_core::connect::End { id: id.to_string(), site: site as usize }),
             end: c.end.map(|(id, site)| kition_office_core::connect::End { id: id.to_string(), site: site as usize }),
@@ -513,25 +503,6 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
     })?;
     on_top(s, &r)?;
     Ok(json!({ "id": uid.to_string() }))
-}
-
-/// A shape's shadow and glow (DR24): its colours with their opacity.
-fn effects_of(e: &kition_doc_doc::effects::ShapeEffects) -> Option<dm::Effects> {
-    // The opacity to a thousandth (the model keeps a percentage).
-    let tinted = |c: &Rgb, transparency: f32| dm::Color {
-        alpha: Some(((100.0 - f64::from(transparency.clamp(0.0, 100.0))) * 10.0).round() / 1000.0),
-        ..dm::Color::rgb(dm::Rgb(c.0, c.1, c.2))
-    };
-    let out = dm::Effects {
-        shadow: e.shadow.map(|s| dm::Shadow {
-            color: tinted(&s.color, s.transparency),
-            blur: f64::from(s.blur),
-            distance: f64::from(s.distance),
-            angle: f64::from(s.angle),
-        }),
-        glow: e.glow.map(|g| dm::Glow { color: tinted(&g.color, g.transparency), size: f64::from(g.size) }),
-    };
-    (!out.is_empty()).then_some(out)
 }
 
 /// A text box's story as the shared description's text (DR8): its paragraphs' alignment and
@@ -849,56 +820,30 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             }
         }
     }
-    // Check every value before changing anything.
-    // A gradient: its stops' colours, its first colour the solid stand-in.
-    let mut gradient: Option<Option<std::sync::Arc<kition_doc_doc::graphic::ShapeGradient>>> = None;
+    // Check every value before changing anything: the description converted to the stored values
+    // by the shared conversions.
+    let unsupported = |property: &str, e: kition_office_core::stored::ConvertError| fail(cmd, DrawingError::unsupported(property, &e.0));
     let fill = match (&after.fill, after.fill != before.fill) {
         (_, false) => None,
-        (Some(dm::Fill::Solid(c)), true) => {
-            gradient = Some(None);
-            Some(Some(rgb_of(c, "fill").map_err(|e| fail(cmd, e))?))
-        }
-        (Some(dm::Fill::Gradient(g)), true) => {
-            let stops = g
-                .stops
-                .iter()
-                .map(|st| Ok(kition_doc_doc::graphic::GradientStop { pos: st.pos as f32, color: rgb_of(&st.color, "fill.gradient")? }))
-                .collect::<Result<Vec<_>, DrawingError>>()
-                .map_err(|e| fail(cmd, e))?;
-            let first = stops.first().map(|s| s.color);
-            gradient = Some(Some(std::sync::Arc::new(kition_doc_doc::graphic::ShapeGradient { stops, angle: g.angle as f32, path: g.path.clone() })));
-            Some(first)
-        }
-        (Some(dm::Fill::None) | None, true) => {
-            gradient = Some(None);
-            Some(None)
-        }
-        (Some(dm::Fill::Other(kind)), true) => return Err(fail(cmd, DrawingError::unsupported("fill", format!("a {kind} fill")))),
+        (Some(f), true) => Some(Fill::try_from(f).map_err(|e| unsupported("fill", e))?),
+        (None, true) => Some(Fill::None),
     };
+    // The outline: its paint, width and dash; the pen's other members (ends, caps) stay.
     let stroke = match (&after.stroke, after.stroke != before.stroke) {
         (Some(st), true) => {
-            let dash = match st.dash.as_deref() {
-                None | Some("solid") => None,
-                Some(d) => Some(
-                    kition_doc_doc::graphic::LineDash::parse(d)
-                        .ok_or_else(|| fail(cmd, DrawingError::unsupported("stroke.dash", format!("dash `{d}` is not drawn"))))?,
-                ),
-            };
-            let color = if st.none {
-                None
-            } else {
-                st.color.as_ref().map(|c| rgb_of(c, "stroke.color")).transpose().map_err(|e| fail(cmd, e))?.or(Some(Rgb::BLACK))
-            };
-            Some((color, st.width.map(|w| w as f32), dash))
+            let line = Line::try_from(st).map_err(|e| unsupported("stroke.dash", e))?;
+            let paint = if st.none { Fill::None } else { line.fill.unwrap_or_else(|| Fill::Solid(Rgb::BLACK.into())) };
+            let dash = line.dash.filter(|d| !matches!(d, kition_doc_doc::drawing::Dash::Preset(kition_doc_doc::drawing::DashPreset::Solid)));
+            Some((paint, line.width.map(|w| kition_doc_doc::drawing::quant::extent(w.clamp(0.0, 72.0))), dash))
         }
         _ => None,
     };
     let geom = match (&after.geometry, after.geometry != before.geometry) {
-        (dm::Geometry::Preset { preset, adjust }, true) => {
+        (dm::Geometry::Preset { preset, .. }, true) => {
             if kition_office_core::preset::info(preset).is_none() {
                 return Err(fail(cmd, DrawingError::unsupported("geometry.preset", format!("preset `{preset}` is not drawn"))));
             }
-            Some((preset.clone(), adjust.iter().map(|(k, v)| (k.clone(), *v)).collect::<Vec<_>>()))
+            Some(Geom::from(&after.geometry))
         }
         (dm::Geometry::Custom { .. }, true) => {
             return Err(fail(cmd, DrawingError::unsupported("geometry.paths", "custom geometry is drawn with the Draw tab")));
@@ -915,8 +860,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         _ => None,
     };
     let warp_of = |t: &Option<dm::TextBody>| t.as_ref().and_then(|t| t.warp.clone());
-    let warp = (warp_of(&after.text) != warp_of(&before.text))
-        .then(|| warp_of(&after.text).map(|w| kition_doc_doc::graphic::PresetGeom { name: w.preset, adj: w.adjust.into_iter().collect() }));
+    let warp =
+        (warp_of(&after.text) != warp_of(&before.text)).then(|| warp_of(&after.text).map(|w| Geom::Preset { preset: w.preset, adjust: w.adjust }));
     let frame_of_text = |t: &Option<dm::TextBody>| t.as_ref().map(|t| (t.anchor, t.insets));
     let text_frame = (frame_of_text(&after.text) != frame_of_text(&before.text)).then(|| {
         after.text.as_ref().and_then(|t| {
@@ -934,35 +879,16 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             (frame != TextFrame::default()).then_some(frame)
         })
     });
-    // Shadow and glow: their colours in RGB with an opacity.
+    // Shadow and glow, converted; a shadow keeps the members the description does not hold.
     let effects = if after.effects != before.effects {
-        let transparency = |c: &dm::Color| (100.0 - c.alpha.unwrap_or(1.0).clamp(0.0, 1.0) * 100.0) as f32;
         let e = after.effects.clone().unwrap_or_default();
         let shadow = e
             .shadow
-            .map(|s| {
-                Ok::<_, DrawingError>(kition_doc_doc::effects::Shadow {
-                    color: rgb_of(&dm::Color { alpha: None, ..s.color.clone() }, "effects.shadow.color")?,
-                    transparency: transparency(&s.color),
-                    blur: s.blur as f32,
-                    distance: s.distance as f32,
-                    angle: s.angle as f32,
-                    rot_with_shape: false,
-                })
-            })
+            .as_ref()
+            .map(|sh| kition_doc_doc::effects::Shadow::try_from(sh).map(|x| kition_doc_doc::effects::Shadow { rotate_with_shape: false, ..x }))
             .transpose()
-            .map_err(|e| fail(cmd, e))?;
-        let glow = e
-            .glow
-            .map(|g| {
-                Ok::<_, DrawingError>(kition_doc_doc::effects::Glow {
-                    color: rgb_of(&dm::Color { alpha: None, ..g.color.clone() }, "effects.glow.color")?,
-                    size: g.size as f32,
-                    transparency: transparency(&g.color),
-                })
-            })
-            .transpose()
-            .map_err(|e| fail(cmd, e))?;
+            .map_err(|e| unsupported("effects.shadow.color", e))?;
+        let glow = e.glow.as_ref().map(kition_doc_doc::effects::Glow::try_from).transpose().map_err(|e| unsupported("effects.glow.color", e))?;
         Some((shadow, glow))
     } else {
         None
@@ -995,7 +921,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             shape => {
                 // A shape's first text looks as in a newly inserted shape: centred, in white (its
                 // style's font colour, lt1); a text box's is plain.
-                if matches!(shape, Some(InlineObject::Shape { kind, .. }) if *kind != ShapeKind::TextBox) {
+                if matches!(shape, Some(InlineObject::Shape { kind, .. }) if *kind != DrawingKind::TextBox) {
                     first_text = true;
                     let white = kition_doc_doc::Color::from(theme_slot(s, 1));
                     for block in &mut text {
@@ -1020,22 +946,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         }
     }
     edit(s, &pos, |o| {
-        if let InlineObject::Shape {
-            kind,
-            fill: f,
-            stroke: st,
-            stroke_width,
-            geom: g,
-            float,
-            gradient: gr,
-            effects: fx,
-            warp: wp,
-            connection: cn,
-            body: bd,
-            dash: dsh,
-            ..
-        } = o
-        {
+        if let InlineObject::Shape { kind, fill: f, stroke: st, geometry: g, float, effects: fx, warp: wp, connection: cn, body: bd, .. } = o {
             if let Some(next) = text_frame {
                 // A box that fits its text, or doesn't wrap it, keeps doing so with its new anchor
                 // and margins.
@@ -1048,7 +959,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             if first_text && bd.is_none() {
                 *bd = Some(TextFrame { anchor: TextAnchor::Middle, ..TextFrame::default() });
             }
-            if let Some(c) = fill {
+            if let Some(c) = fill.clone() {
                 *f = c;
             }
             if let Some(next) = warp.clone() {
@@ -1057,41 +968,28 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             if let Some(next) = connection {
                 *cn = next;
             }
-            if let Some((shadow, glow)) = effects {
-                fx.shadow = shadow;
-                fx.glow = glow;
-            }
-            if let Some(next) = gradient.clone() {
-                *gr = next;
-            }
-            if let Some((c, w, d)) = stroke {
-                *st = c;
-                *dsh = d;
-                if let Some(w) = w {
-                    *stroke_width = w.clamp(0.0, 72.0);
-                }
-            }
-            if let Some((name, adj)) = &geom {
-                let canonical = [
-                    ShapeKind::Rectangle,
-                    ShapeKind::RoundedRectangle,
-                    ShapeKind::Ellipse,
-                    ShapeKind::Triangle,
-                    ShapeKind::Diamond,
-                    ShapeKind::Arrow,
-                    ShapeKind::Star,
-                    ShapeKind::Heart,
-                ]
-                .into_iter()
-                .find(|k| k.preset_name() == name && adj.is_empty());
-                match canonical {
-                    // A text box keeps being one whatever its outline.
-                    Some(k) if *kind != ShapeKind::TextBox => {
-                        *kind = k;
-                        *g = None;
+            if let Some((shadow, glow)) = effects.clone() {
+                // A shadow that only changed what the description holds keeps the rest of its own.
+                fx.shadow = match (shadow, fx.shadow.take()) {
+                    (Some(new), Some(old)) => {
+                        Some(kition_doc_doc::effects::Shadow { color: new.color, blur: new.blur, distance: new.distance, angle: new.angle, ..old })
                     }
-                    _ => *g = Some(kition_doc_doc::graphic::PresetGeom { name: name.clone(), adj: adj.clone() }),
+                    (new, _) => new,
+                };
+                fx.glow = glow;
+                *fx = kition_doc_doc::effects::sanitized(fx);
+            }
+            if let Some((paint, w, d)) = stroke.clone() {
+                st.fill = Some(paint);
+                st.dash = d;
+                if let Some(w) = w {
+                    st.width = Some(w);
                 }
+            }
+            if let Some(next) = &geom
+                && *kind != DrawingKind::Ink
+            {
+                *g = next.clone();
             }
             if spun {
                 float.set_spin(kition_doc_geom::Spin::new(after.frame.rot as f32, after.frame.flip_h, after.frame.flip_v));
@@ -1316,8 +1214,14 @@ mod tests {
         s.run("drawing.format", &json!({ "ids": [id], "fill": radial })).unwrap();
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(obj(&mut s, &id).fill.as_ref(), Some(&expected));
-        // A theme colour Word shapes do not keep is refused; a solid fill replaces the gradient.
-        assert!(s.run("drawing.format", &json!({ "ids": [id], "fill": { "gradient": { "stops": [{ "pos": 0, "color": { "theme": "accent1" } }, { "pos": 1, "color": "#000000" }] } } })).is_err());
+        // A theme colour is kept as the theme colour (the stored colour is the shared one); undo
+        // puts the gradient back. A solid fill replaces the gradient.
+        s.run("drawing.format", &json!({ "ids": [id], "fill": { "gradient": { "stops": [{ "pos": 0, "color": { "theme": "accent1" } }, { "pos": 1, "color": "#000000" }] } } }))
+            .unwrap();
+        assert!(
+            matches!(obj(&mut s, &id).fill, Some(dm::Fill::Gradient(g)) if g.stops[0].color.base == dm::ColorBase::Theme { theme: "accent1".into() })
+        );
+        s.run("edit.undo", &json!({})).unwrap();
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         assert_eq!(obj(&mut back, &id).fill, Some(expected));
@@ -1349,7 +1253,10 @@ mod tests {
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         assert_eq!(obj(&mut back, &id).effects, Some(e));
-        assert!(s.run("drawing.format", &json!({ "ids": [id], "effects": { "glow": { "color": { "theme": "accent1" } } } })).is_err());
+        // A glow in a theme colour is kept as the theme colour.
+        s.run("drawing.format", &json!({ "ids": [id], "effects": { "glow": { "color": { "theme": "accent1" }, "size": 4 } } })).unwrap();
+        let glow = obj(&mut s, &id).effects.and_then(|e| e.glow).unwrap();
+        assert_eq!(glow.color.base, dm::ColorBase::Theme { theme: "accent1".into() });
     }
 
     #[test]
@@ -1819,7 +1726,12 @@ mod tests {
         let texts = |items: &[GraphicItem]| {
             items.iter().filter_map(|i| if let GraphicItem::Text { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>()
         };
-        let lines = |items: &[GraphicItem]| items.iter().filter(|i| matches!(i, GraphicItem::Path { fill: None, stroke: Some(_), .. })).count();
+        let lines = |items: &[GraphicItem]| {
+            items
+                .iter()
+                .filter(|i| matches!(i, GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::None, stroke, .. } if stroke.fill.is_some()))
+                .count()
+        };
         let before = items(&s);
         s.run("drawing.chart", &json!({ "id": id, "seriesFormat": [{ "index": 1, "kind": "line", "secondary": true }] })).unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
@@ -1856,7 +1768,7 @@ mod tests {
                 .find_map(|(_, o)| if let InlineObject::Graphic { graphic, .. } = o { Some(graphic.items.clone()) } else { None })
                 .unwrap()
                 .iter()
-                .filter(|i| matches!(i, GraphicItem::Path { fill: None, stroke: Some(_), .. }))
+                .filter(|i| matches!(i, GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::None, stroke, .. } if stroke.fill.is_some()))
                 .count()
         };
         let before = strokes(&s);
@@ -1914,8 +1826,9 @@ mod tests {
         let o = obj(&mut s, &tb);
         assert_eq!((o.kind, o.placement.kind), (dm::ObjectKind::TextBox, dm::PlacementKind::Inline));
         assert_eq!(o.text.unwrap().text(), "Inside");
-        let e = s.run("drawing.format", &json!({ "ids": [tb], "fill": { "color": "accent1" } })).unwrap_err();
-        assert!(e.to_string().contains("unsupported (fill)"), "{e}");
+        // A theme colour is kept as the theme colour (a shape's fill is the shared colour).
+        s.run("drawing.format", &json!({ "ids": [tb], "fill": { "color": "accent1" } })).unwrap();
+        assert!(matches!(obj(&mut s, &tb).fill, Some(dm::Fill::Solid(c)) if c.base == dm::ColorBase::Theme { theme: "accent1".into() }));
         let before = s.doc.clone();
         let e = s.run("drawing.transform", &json!({ "ids": [tb, "999"], "dx": 1 })).unwrap_err();
         assert!(e.to_string().contains("not-found"), "{e}");

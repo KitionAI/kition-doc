@@ -32,14 +32,15 @@ fn document() -> Document {
         }],
     };
     let image = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media,
         w: 40.0,
         h: 30.0,
         alt: String::new(),
         float: Default::default(),
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: Some(Arc::new(ole)),
         adjust: Default::default(),
         uid: 0,
@@ -86,24 +87,21 @@ fn a_kept_vml_text_box_drawing_replicates() {
     doc.body = vec![para("Box")];
     let story = doc.add_part(kition_doc_doc::PartKind::TextBox, vec![para("In the box")]);
     let shape = InlineObject::Shape {
-        kind: kition_doc_doc::para::ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w: 100.0,
         h: 40.0,
-        fill: Some(kition_doc_doc::props::Rgb(255, 255, 0)),
-        stroke: Some(kition_doc_doc::props::Rgb(0, 0, 255)),
-        stroke_width: 2.0,
         float: Default::default(),
         story: Some(story),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::Solid(kition_doc_doc::props::Rgb(255, 255, 0).into()),
+        stroke: kition_doc_doc::drawing::solid_line(kition_doc_doc::props::Rgb(0, 0, 255).into(), 2.0),
         effects: Default::default(),
-        vml: Some(Arc::new(Embedded { xml: BOX.into(), refs: Vec::new() })),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: Some(Arc::new(Embedded { xml: BOX.into(), refs: Vec::new() })),
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     append_object(&mut doc, StoryRef::Body, 0, shape);
     let blobs = SharedBlobs::default();

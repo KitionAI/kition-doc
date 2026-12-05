@@ -4,8 +4,7 @@
 //! caret's); each command is one undo step.
 
 use kition_doc_doc::Pos;
-use kition_doc_doc::freeform::InkTool as DocTool;
-use kition_doc_doc::para::{InlineObject, OBJ};
+use kition_doc_doc::para::OBJ;
 use kition_office_core::ink::{self, InkStroke, InkTool};
 use kition_office_core::model as dm;
 use serde_json::{Value, json};
@@ -29,22 +28,6 @@ fn fail(cmd: &str, e: kition_office_core::ops::DrawingError) -> CmdError {
     let property = e.property.as_deref().map(|p| format!(" ({p})")).unwrap_or_default();
     let text = format!("{cmd}: {}{property}: {}", e.code, e.message);
     if e.code == "invalid" { CmdError::Params(text) } else { CmdError::Failed(text) }
-}
-
-fn doc_tool(t: InkTool) -> DocTool {
-    match t {
-        InkTool::Pen => DocTool::Pen,
-        InkTool::Pencil => DocTool::Pencil,
-        InkTool::Highlighter => DocTool::Highlighter,
-    }
-}
-
-fn shared_tool(t: DocTool) -> InkTool {
-    match t {
-        DocTool::Pen => InkTool::Pen,
-        DocTool::Pencil => InkTool::Pencil,
-        DocTool::Highlighter => InkTool::Highlighter,
-    }
 }
 
 /// Whether the command runs for anyone but a person (an agent, a script).
@@ -76,14 +59,9 @@ fn ink_ids(s: &Session) -> Vec<u32> {
 
 /// The pen a stroke without its own members takes: the Draw tab's current one.
 fn current_pen(s: &Session) -> InkStroke {
-    let tool = s.view.draw.mode.pen().unwrap_or(DocTool::Pen);
+    let tool = s.view.draw.mode.pen().unwrap_or(InkTool::Pen);
     let set = s.view.draw.settings(tool);
-    InkStroke {
-        tool: shared_tool(tool),
-        color: Some(dm::Color::rgb(dm::Rgb(set.color.0, set.color.1, set.color.2))),
-        width: f64::from(set.width),
-        points: Vec::new(),
-    }
+    InkStroke { tool, color: Some(dm::Color::rgb(dm::Rgb(set.color.0, set.color.1, set.color.2))), width: f64::from(set.width), points: Vec::new() }
 }
 
 fn add(s: &mut Session, v: &Value) -> CmdResult {
@@ -101,10 +79,10 @@ fn add(s: &mut Session, v: &Value) -> CmdResult {
     for st in &strokes {
         let color = match &st.color {
             Some(c) => super::drawing::rgb_of(c, "color").map_err(|e| fail("drawing.ink", e))?,
-            None => doc_tool(st.tool).default_color(),
+            None => kition_doc_doc::drawing::ink_default_color(st.tool),
         };
         let points: Vec<Value> = st.points.iter().map(|p| json!([p[0], p[1]])).collect();
-        calls.push(json!({ "page": page, "tool": format!("{:?}", doc_tool(st.tool)).to_ascii_lowercase(), "color": format!("{:02X}{:02X}{:02X}", color.0, color.1, color.2), "width": st.width, "points": points }));
+        calls.push(json!({ "page": page, "tool": kition_doc_doc::drawing::ink_tool_name(st.tool), "color": format!("{:02X}{:02X}{:02X}", color.0, color.1, color.2), "width": st.width, "points": points }));
     }
     let before = ink_ids(s);
     for call in calls {
@@ -120,27 +98,11 @@ pub fn strokes_on(s: &mut Session, page: usize) -> Vec<(u32, InkStroke)> {
     let layout = s.layout();
     super::draw::ink_on(s, &layout, page)
         .into_iter()
-        .filter_map(|(pos, rect, f, width)| {
+        .filter_map(|(pos, _, stroke)| {
             let o = s.doc.para_at(&pos)?.object_at(pos.off)?;
-            let uid = o.object_uid()?;
-            Some((uid, stroke_of(o, &f, rect.x, rect.y, rect.w, rect.h, width)))
+            Some((o.object_uid()?, stroke))
         })
         .collect()
-}
-
-/// An ink freeform at (`x`, `y`) sized `w` × `h` on its page, as a shared stroke.
-pub fn stroke_of(o: &InlineObject, f: &kition_doc_doc::freeform::Freeform, x: f32, y: f32, w: f32, h: f32, width: f32) -> InkStroke {
-    let color = match o {
-        InlineObject::Shape { stroke: Some(c), .. } => Some(dm::Color::rgb(dm::Rgb(c.0, c.1, c.2))),
-        _ => None,
-    };
-    let points = f.placed(x, y, w, h).into_iter().next().map(|(pts, _)| pts).unwrap_or_default();
-    InkStroke {
-        tool: f.ink.map_or(InkTool::Pen, shared_tool),
-        color,
-        width: f64::from(width),
-        points: points.into_iter().map(|[px, py]| [f64::from(px), f64::from(py), 0.5]).collect(),
-    }
 }
 
 /// The ink strokes `drawing.erase` with `v` takes, by id, without taking them (what an eraser

@@ -1,5 +1,6 @@
 //! [`Document`] → DOCX.
 
+mod dml;
 mod embed;
 mod math;
 mod props;

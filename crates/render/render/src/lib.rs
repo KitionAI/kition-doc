@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kition_doc_doc::Document;
-use kition_doc_doc::para::ShapeKind;
+use kition_doc_doc::drawing::{Effects, Geom, Gradient, PictureAdjust, rgb_of};
 use kition_doc_doc::props::Rgb;
 use kition_doc_fonts::FontDb;
 use kition_doc_layout::Page;
@@ -101,15 +101,18 @@ impl Rendered {
 
 /// A shape's gradient over its box `r`: linear along its angle (from the box's first corner it
 /// meets to the last, as DrawingML's unscaled gradients run), or from the centre to the corners.
-fn gradient_paint(g: &kition_doc_doc::graphic::ShapeGradient, r: kurbo::Rect, opts: &RenderOptions) -> peniko::Gradient {
-    let stops: Vec<peniko::ColorStop> =
-        g.stops.iter().map(|s| peniko::ColorStop { offset: s.pos.clamp(0.0, 1.0), color: color(opts.ink(s.color), 1.0).into() }).collect();
+fn gradient_paint(g: &Gradient, r: kurbo::Rect, opts: &RenderOptions) -> peniko::Gradient {
+    let stops: Vec<peniko::ColorStop> = g
+        .stops
+        .iter()
+        .map(|s| peniko::ColorStop { offset: (s.pos as f32).clamp(0.0, 1.0), color: color(opts.ink(rgb_of(&s.color)), 1.0).into() })
+        .collect();
     let c = r.center();
     if g.path.is_some() {
         let radius = (r.width().hypot(r.height()) / 2.0).max(1e-6);
         return peniko::Gradient::new_radial(c, radius as f32).with_stops(stops.as_slice());
     }
-    let a = f64::from(g.angle).to_radians();
+    let a = g.angle.to_radians();
     let d = kurbo::Vec2::new(a.cos(), a.sin());
     let reach = [r.origin(), kurbo::Point::new(r.x1, r.y0), kurbo::Point::new(r.x0, r.y1), kurbo::Point::new(r.x1, r.y1)]
         .iter()
@@ -330,8 +333,8 @@ fn device_pixel(view: Affine) -> f64 {
 
 /// The pixmap of picture `key` with its colour adjustments applied (cached apart from the
 /// picture as it is).
-fn adjusted_pixmap_for(doc: &Document, key: &str, adjust: &kition_doc_doc::graphic::ImageAdjust) -> Option<Arc<Pixmap>> {
-    if !adjust.changes_colours() {
+fn adjusted_pixmap_for(doc: &Document, key: &str, adjust: &PictureAdjust) -> Option<Arc<Pixmap>> {
+    if !kition_doc_doc::drawing::changes_colours(adjust) {
         return pixmap_for(doc, key);
     }
     let bytes = doc.media.get(key)?;
@@ -341,7 +344,7 @@ fn adjusted_pixmap_for(doc: &Document, key: &str, adjust: &kition_doc_doc::graph
     }
     let pm = image::load_from_memory(bytes).ok().and_then(|img| {
         let mut img = img.to_rgba8();
-        adjust.apply(&mut img);
+        kition_doc_doc::drawing::apply_adjust(adjust, &mut img);
         let (w, h) = img.dimensions();
         premul_pixmap(w, h, img.as_raw()).map(Arc::new)
     });
@@ -643,24 +646,25 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 gx += face.advance(gid) * k;
             }
         }
-        Draw::Image { rect, media, crop, alpha, adjust, geom, edge } => {
+        Draw::Image { rect, media, crop, alpha, adjust, geometry, line, effects } => {
             let r = kurbo::Rect::new(rect.x as f64, rect.y as f64, rect.right() as f64, rect.bottom() as f64);
-            let fx = edge.effects.sanitized();
-            let reach = f64::from(fx.shadow.map_or(0.0, |s| s.blur + s.distance) + fx.glow.map_or(0.0, |g| g.size) + edge.line_width);
+            let fx = kition_doc_doc::effects::sanitized(effects);
+            let line_width = line.map_or(0.0, |l| l.1);
+            let reach = fx.shadow.as_ref().map_or(0.0, |s| s.blur + s.distance) + fx.glow.as_ref().map_or(0.0, |g| g.size) + f64::from(line_width);
             if !r.inflate(reach, reach).overlaps(*visible) {
                 return;
             }
             // Its shadow and glow behind it (from its silhouette), the picture, then its line.
             ctx.set_transform(view);
-            if !fx.is_empty() {
-                shape_effects(ctx, ShapeKind::Rectangle, geom.as_ref(), r, &fx, true, edge.line.is_some(), edge.line_width, opts);
+            if kition_doc_doc::effects::drawn(&fx) {
+                shape_effects(ctx, geometry, r, &fx, true, line.is_some(), line_width, opts);
             }
-            picture(ctx, doc, r, media, crop, *alpha, adjust, geom.as_ref(), view, opts);
-            if let Some(c) = edge.line {
+            picture(ctx, doc, r, media, crop, *alpha, adjust, geometry, view, opts);
+            if let Some((c, w)) = line {
                 ctx.set_transform(view);
-                ctx.set_paint(color(opts.ink(c), *alpha));
-                ctx.set_stroke(kurbo::Stroke::new(edge.line_width.max(0.25) as f64));
-                ctx.stroke_path(&shape_path(ShapeKind::Rectangle, geom.as_ref(), r));
+                ctx.set_paint(color(opts.ink(*c), *alpha));
+                ctx.set_stroke(kurbo::Stroke::new(w.max(0.25) as f64));
+                ctx.stroke_path(&shape_path(geometry, r));
             }
         }
         Draw::Path { segs, fill, stroke, stroke_width, stroke_alpha } => {
@@ -692,24 +696,23 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             ctx.set_stroke(kurbo::Stroke::new(w as f64).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round));
             ctx.stroke_path(&path);
         }
-        Draw::Shape { rect, kind, fill, stroke, stroke_width, effects, geom, gradient, dash } => {
+        Draw::Shape { rect, geometry, fill, stroke, stroke_width, effects, gradient, dash } => {
             let r = kurbo::Rect::new(rect.x as f64, rect.y as f64, rect.right() as f64, rect.bottom() as f64);
-            let geom = geom.as_ref();
-            let path = shape_path(*kind, geom, r);
+            let path = shape_path(geometry, r);
             ctx.set_transform(view);
-            let fx = effects.sanitized();
-            let can_fill = *kind != ShapeKind::Line && fill.is_some();
-            if !fx.is_empty() && (can_fill || stroke.is_some()) {
-                shape_effects(ctx, *kind, geom, r, &fx, can_fill, stroke.is_some(), *stroke_width, opts);
+            let fx = kition_doc_doc::effects::sanitized(effects);
+            let can_fill = !kition_doc_doc::drawing::is_line(geometry) && fill.is_some();
+            if kition_doc_doc::effects::drawn(&fx) && (can_fill || stroke.is_some()) {
+                shape_effects(ctx, geometry, r, &fx, can_fill, stroke.is_some(), *stroke_width, opts);
             }
             // Soft edges: the fill fades out toward the outline (which fades with it).
             if let (Some(rad), Some(f), true) = (fx.soft_edge, fill, can_fill) {
-                let rad = rad.min(rect.w.min(rect.h) / 2.0).max(0.0);
+                let rad = (rad as f32).min(rect.w.min(rect.h) / 2.0).max(0.0);
                 for (g, a) in kition_doc_doc::effects::bands(-rad, 0.0, 1.0) {
                     let rr = r.inflate(g as f64, g as f64);
                     if rr.width() > 0.0 && rr.height() > 0.0 {
                         ctx.set_paint(color(opts.ink(*f), a));
-                        ctx.fill_path(&shape_path(*kind, geom, rr));
+                        ctx.fill_path(&shape_path(geometry, rr));
                     }
                 }
                 return;
@@ -719,19 +722,19 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                     ctx.set_paint(gradient_paint(g, r, opts));
                     ctx.fill_path(&path);
                 }
-                (None, Some(f)) => {
+                (None, Some(f)) if can_fill => {
                     ctx.set_paint(color(opts.ink(*f), 1.0));
                     ctx.fill_path(&path);
                 }
-                (None, None) => {}
+                _ => {}
             }
             if let Some(s) = stroke {
                 ctx.set_paint(color(opts.ink(*s), 1.0));
                 let w = stroke_width.max(0.25) as f64;
                 let mut st = kurbo::Stroke::new(w);
-                // A dashed outline: its preset's dashes and gaps, in multiples of its width.
+                // A dashed outline: its dashes and gaps, in multiples of its width.
                 if let Some(d) = dash {
-                    st = st.with_caps(kurbo::Cap::Butt).with_dashes(0.0, d.pattern().iter().map(|v| f64::from(*v) * w));
+                    st = st.with_caps(kurbo::Cap::Butt).with_dashes(0.0, d.pattern().iter().map(|v| v * w));
                 }
                 ctx.set_stroke(st);
                 ctx.stroke_path(&path);
@@ -774,15 +777,15 @@ fn picture(
     doc: &Document,
     r: kurbo::Rect,
     media: &str,
-    crop: &[f32; 4],
+    crop: &kition_doc_doc::drawing::Crop,
     alpha: f32,
-    adjust: &kition_doc_doc::graphic::ImageAdjust,
-    geom: Option<&kition_doc_doc::graphic::PresetGeom>,
+    adjust: &PictureAdjust,
+    geometry: &Geom,
     view: Affine,
     opts: &RenderOptions,
 ) {
     if let Some(v) = vector_for(doc, media) {
-        draw_vector(ctx, &v, &r, crop, alpha, view);
+        draw_vector(ctx, &v, &r, &crop.map(|v| v as f32), alpha, view);
         return;
     }
     let Some(pm) = adjusted_pixmap_for(doc, media, adjust) else {
@@ -792,7 +795,7 @@ fn picture(
         return;
     };
     let (pw, ph) = (pm.width().max(1) as f64, pm.height().max(1) as f64);
-    let [cl, ct, cr, cb] = crop.map(|v| if v.is_finite() { v.clamp(0.0, 0.95) as f64 } else { 0.0 });
+    let [cl, ct, cr, cb] = crop.map(|v| if v.is_finite() { v.clamp(0.0, 0.95) } else { 0.0 });
     let vis_w = (1.0 - cl - cr).max(0.05);
     let vis_h = (1.0 - ct - cb).max(0.05);
     let sx = r.width() / (pw * vis_w);
@@ -810,9 +813,10 @@ fn picture(
     });
     ctx.set_paint_transform(Affine::translate((r.x0 - cl * pw * sx, r.y0 - ct * ph * sy)) * Affine::scale_non_uniform(sx, sy));
     // Cut to its outline, if it has one.
-    match geom {
-        Some(g) => ctx.fill_path(&shape_path(ShapeKind::Rectangle, Some(g), r)),
-        None => ctx.fill_rect(&r),
+    if kition_doc_doc::drawing::is_rect(geometry) {
+        ctx.fill_rect(&r);
+    } else {
+        ctx.fill_path(&shape_path(geometry, r));
     }
     ctx.reset_paint_transform();
     if faded {
@@ -825,10 +829,9 @@ fn picture(
 #[allow(clippy::too_many_arguments)]
 fn shape_effects(
     ctx: &mut RenderContext,
-    kind: ShapeKind,
-    geom: Option<&kition_doc_doc::graphic::PresetGeom>,
+    geometry: &Geom,
     r: kurbo::Rect,
-    fx: &kition_doc_doc::effects::ShapeEffects,
+    fx: &Effects,
     filled: bool,
     stroked: bool,
     stroke_width: f32,
@@ -842,23 +845,24 @@ fn shape_effects(
             let grow = g + if stroked { sw / 2.0 } else { 0.0 };
             let rr = r.inflate(grow, grow) + d;
             if rr.width() > 0.0 && rr.height() > 0.0 {
-                ctx.fill_path(&shape_path(kind, geom, rr));
+                ctx.fill_path(&shape_path(geometry, rr));
             }
         } else if sw + 2.0 * g > 0.05 {
             ctx.set_stroke(kurbo::Stroke::new(sw + 2.0 * g));
-            ctx.stroke_path(&shape_path(kind, geom, r + d));
+            ctx.stroke_path(&shape_path(geometry, r + d));
         }
     };
-    if let Some(sh) = fx.shadow {
-        let (dx, dy) = sh.offset();
-        for (g, a) in kition_doc_doc::effects::bands(-sh.blur / 2.0, sh.blur / 2.0, sh.opacity()) {
-            ctx.set_paint(color(opts.ink(sh.color), a));
+    if let Some(sh) = &fx.shadow {
+        let (dx, dy) = kition_doc_doc::effects::shadow_offset(sh);
+        let blur = sh.blur as f32;
+        for (g, a) in kition_doc_doc::effects::bands(-blur / 2.0, blur / 2.0, kition_doc_doc::effects::opacity(&sh.color)) {
+            ctx.set_paint(color(opts.ink(rgb_of(&sh.color)), a));
             silhouette(ctx, g, kurbo::Vec2::new(dx as f64, dy as f64));
         }
     }
-    if let Some(gl) = fx.glow {
-        for (g, a) in kition_doc_doc::effects::bands(0.0, gl.size, gl.opacity()) {
-            ctx.set_paint(color(opts.ink(gl.color), a));
+    if let Some(gl) = &fx.glow {
+        for (g, a) in kition_doc_doc::effects::bands(0.0, gl.size as f32, kition_doc_doc::effects::opacity(&gl.color)) {
+            ctx.set_paint(color(opts.ink(rgb_of(&gl.color)), a));
             silhouette(ctx, g, kurbo::Vec2::ZERO);
         }
     }
@@ -887,70 +891,19 @@ fn ink_path(pts: &[(f32, f32)]) -> Option<BezPath> {
 }
 
 /// Outline of a shape in a rectangle: from the preset catalog Kition's kits share
-/// ([`kition_doc_doc::outline`]), but for a line and a freeform's frame.
-pub fn shape_path(kind: ShapeKind, geom: Option<&kition_doc_doc::graphic::PresetGeom>, r: kurbo::Rect) -> BezPath {
-    if let Some(p) = kition_doc_doc::outline::shape_outline(kind, geom, r.x0, r.y0, r.width(), r.height()) {
+/// ([`kition_doc_doc::outline`]), but for a plain line (corner to corner) and custom paths (their
+/// frame: they are drawn from themselves).
+pub fn shape_path(geometry: &Geom, r: kurbo::Rect) -> BezPath {
+    if let Some(p) = kition_doc_doc::outline::shape_outline(geometry, r.x0, r.y0, r.width(), r.height()) {
         return p;
     }
-    let (cx, cy) = (r.center().x, r.center().y);
-    let poly = |pts: &[(f64, f64)]| {
+    if geometry.preset_name() == Some("line") {
         let mut p = BezPath::new();
-        for (i, (x, y)) in pts.iter().enumerate() {
-            if i == 0 {
-                p.move_to((*x, *y));
-            } else {
-                p.line_to((*x, *y));
-            }
-        }
-        p.close_path();
-        p
-    };
-    match kind {
-        // A freeform is drawn from its own paths; without them, its frame.
-        ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Freeform => r.to_path(0.1),
-        ShapeKind::RoundedRectangle => kurbo::RoundedRect::from_rect(r, r.width().min(r.height()) * 0.16).to_path(0.1),
-        ShapeKind::Ellipse => kurbo::Ellipse::from_rect(r).to_path(0.1),
-        ShapeKind::Triangle => poly(&[(cx, r.y0), (r.x1, r.y1), (r.x0, r.y1)]),
-        ShapeKind::Diamond => poly(&[(cx, r.y0), (r.x1, cy), (cx, r.y1), (r.x0, cy)]),
-        ShapeKind::Line => {
-            let mut p = BezPath::new();
-            p.move_to((r.x0, r.y1));
-            p.line_to((r.x1, r.y0));
-            p
-        }
-        ShapeKind::Arrow => {
-            let h = r.height();
-            poly(&[
-                (r.x0, cy - h * 0.2),
-                (r.x1 - h * 0.5, cy - h * 0.2),
-                (r.x1 - h * 0.5, r.y0),
-                (r.x1, cy),
-                (r.x1 - h * 0.5, r.y1),
-                (r.x1 - h * 0.5, cy + h * 0.2),
-                (r.x0, cy + h * 0.2),
-            ])
-        }
-        ShapeKind::Star => {
-            let mut pts = Vec::new();
-            for i in 0..10 {
-                let a = std::f64::consts::PI * (i as f64) / 5.0 - std::f64::consts::FRAC_PI_2;
-                let rad = if i % 2 == 0 { 1.0 } else { 0.4 };
-                pts.push((cx + a.cos() * r.width() / 2.0 * rad, cy + a.sin() * r.height() / 2.0 * rad));
-            }
-            poly(&pts)
-        }
-        ShapeKind::Heart => {
-            let (w, h) = (r.width(), r.height());
-            let mut p = BezPath::new();
-            p.move_to((cx, r.y0 + h * 0.3));
-            p.curve_to((cx, r.y0), (r.x0, r.y0), (r.x0, r.y0 + h * 0.3));
-            p.curve_to((r.x0, r.y0 + h * 0.6), (cx - w * 0.1, r.y0 + h * 0.75), (cx, r.y1));
-            p.curve_to((cx + w * 0.1, r.y0 + h * 0.75), (r.x1, r.y0 + h * 0.6), (r.x1, r.y0 + h * 0.3));
-            p.curve_to((r.x1, r.y0), (cx, r.y0), (cx, r.y0 + h * 0.3));
-            p.close_path();
-            p
-        }
+        p.move_to((r.x0, r.y1));
+        p.line_to((r.x1, r.y0));
+        return p;
     }
+    r.to_path(0.1)
 }
 
 /// Render the page area (`x`, `y`, `w`×`h` points) at `scale` px/pt — for previews and thumbnails.
@@ -1006,36 +959,21 @@ mod tests {
     /// cast to, and none on the other; a glow surrounds it.
     #[test]
     fn shape_shadow_is_cast_offset_from_the_shape() {
-        use kition_doc_doc::effects::{Glow, Shadow, ShapeEffects};
+        use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Glow, Shadow};
         use kition_doc_doc::para::InlineObject;
-        let draw = |effects: ShapeEffects| {
+        let draw = |fx: Effects| {
             let mut d = Document::from_text("");
-            let shape = InlineObject::Shape {
-                vml: None,
-                kind: ShapeKind::Rectangle,
-                w: 100.0,
-                h: 60.0,
-                fill: Some(Rgb(0, 0, 255)),
-                stroke: None,
-                stroke_width: 0.0,
-                float: Default::default(),
-                story: None,
-                freeform: None,
-                effects,
-                geom: None,
-                uid: 0,
-                gradient: None,
-                connection: None,
-                warp: None,
-                body: None,
-                dash: None,
-            };
+            let mut shape = InlineObject::new_shape(DrawingKind::Shape, Geom::preset("rect"), 100.0, 60.0);
+            if let InlineObject::Shape { fill, effects, .. } = &mut shape {
+                *fill = Fill::Solid(Rgb(0, 0, 255).into());
+                *effects = fx;
+            }
             let at = kition_doc_doc::Pos { story: kition_doc_doc::StoryRef::Body, path: kition_doc_doc::Path::top(0), off: 0 };
             d.insert_object(&at, shape, &Default::default()).unwrap();
             let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
             render_page(&d, &l.pages[0], 1.0, &RenderOptions::default())
         };
-        let plain = draw(ShapeEffects::default());
+        let plain = draw(Effects::default());
         let blue = |img: &Rendered| {
             let px: Vec<(u32, u32)> = (0..612)
                 .flat_map(|x| (0..400).map(move |y| (x, y)))
@@ -1056,50 +994,40 @@ mod tests {
         let right = |img: &Rendered| grey(img, x1 + 2..x1 + 6, y0 + 10..y1);
         let left = |img: &Rendered| grey(img, x0.saturating_sub(6)..x0.saturating_sub(2), y0 + 10..y1);
         assert_eq!((right(&plain), left(&plain)), (0, 0));
-        let shadow = Shadow { color: Rgb::BLACK, transparency: 30.0, blur: 2.0, distance: 8.0, angle: 0.0, rot_with_shape: false };
-        let img = draw(ShapeEffects { shadow: Some(shadow), ..Default::default() });
+        let shadow = Shadow {
+            blur: 2.0,
+            distance: 8.0,
+            angle: 0.0,
+            rotate_with_shape: false,
+            ..Shadow::new(kition_doc_doc::Color::from(Rgb::BLACK).with_alpha(0.7))
+        };
+        let img = draw(Effects { shadow: Some(shadow), ..Default::default() });
         assert_eq!(blue(&img), (x0, y0, x1, y1), "the shape itself is unchanged");
         assert!(right(&img) > 100, "shadow to the right: {}", right(&img));
         assert_eq!(left(&img), 0, "nothing on the left");
-        let img = draw(ShapeEffects { glow: Some(Glow { color: Rgb(255, 0, 0), size: 6.0, transparency: 0.0 }), ..Default::default() });
+        let img = draw(Effects { glow: Some(Glow { color: Rgb(255, 0, 0).into(), size: 6.0 }), ..Default::default() });
         let reddish = |x: u32, y: u32| matches!(img.pixel(x, y), [r, g, _, _] if r > 200 && g < 200);
         assert!(reddish(x1 + 2, (y0 + y1) / 2) && reddish(x0 - 2, (y0 + y1) / 2), "glow on both sides");
     }
 
     #[test]
     fn a_gradient_fill_runs_from_its_first_colour_to_its_last() {
-        use kition_doc_doc::graphic::{GradientStop, ShapeGradient};
+        use kition_doc_doc::drawing::{DrawingKind, Fill, GradientPath, GradientStop};
         use kition_doc_doc::para::InlineObject;
-        let draw = |gradient: ShapeGradient| {
+        let draw = |gradient: Gradient| {
             let mut d = Document::from_text("");
-            let shape = InlineObject::Shape {
-                vml: None,
-                kind: ShapeKind::Rectangle,
-                w: 200.0,
-                h: 100.0,
-                fill: gradient.stops.first().map(|s| s.color),
-                stroke: None,
-                stroke_width: 0.0,
-                float: Default::default(),
-                story: None,
-                freeform: None,
-                effects: Default::default(),
-                geom: None,
-                uid: 0,
-                gradient: Some(std::sync::Arc::new(gradient)),
-                connection: None,
-                warp: None,
-                body: None,
-                dash: None,
-            };
+            let mut shape = InlineObject::new_shape(DrawingKind::Shape, Geom::preset("rect"), 200.0, 100.0);
+            if let InlineObject::Shape { fill, .. } = &mut shape {
+                *fill = Fill::Gradient(gradient);
+            }
             let at = kition_doc_doc::Pos { story: kition_doc_doc::StoryRef::Body, path: kition_doc_doc::Path::top(0), off: 0 };
             d.insert_object(&at, shape, &Default::default()).unwrap();
             let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
             render_page(&d, &l.pages[0], 1.0, &RenderOptions::default())
         };
-        let stops = vec![GradientStop { pos: 0.0, color: Rgb(0, 0, 255) }, GradientStop { pos: 1.0, color: Rgb(255, 0, 0) }];
+        let stops = vec![GradientStop { pos: 0.0, color: Rgb(0, 0, 255).into() }, GradientStop { pos: 1.0, color: Rgb(255, 0, 0).into() }];
         // Down (90°): blue at the top, red at the bottom, a mix between.
-        let img = draw(ShapeGradient { stops: stops.clone(), angle: 90.0, path: None });
+        let img = draw(Gradient::linear(stops.clone(), 90.0));
         let shape: Vec<(u32, u32)> =
             (0..612).flat_map(|x| (0..400).map(move |y| (x, y))).filter(|(x, y)| img.pixel(*x, *y) != [255, 255, 255, 255]).collect();
         let (x0, y0) = (shape.iter().map(|p| p.0).min().unwrap(), shape.iter().map(|p| p.1).min().unwrap());
@@ -1112,7 +1040,7 @@ mod tests {
         assert!(br > 200 && bb < 50, "bottom {:?}", img.pixel(cx, y1 - 2));
         assert!((80..180).contains(&mr) && (80..180).contains(&mb), "middle {:?}", img.pixel(cx, (y0 + y1) / 2));
         // From the centre: blue in the middle, toward red at the corners.
-        let img = draw(ShapeGradient { stops, angle: 0.0, path: Some("circle".into()) });
+        let img = draw(Gradient::along(stops, GradientPath::Circle));
         let [cr, _, cb, _] = img.pixel(cx, (y0 + y1) / 2);
         let [kr, _, _, _] = img.pixel(x0 + 1, y0 + 1);
         assert!(cb > 200 && cr < 50 && kr > cr + 100, "centre {:?}, corner {:?}", img.pixel(cx, (y0 + y1) / 2), img.pixel(x0 + 1, y0 + 1));
@@ -1171,14 +1099,15 @@ mod tests {
         let media = d.add_media(png, "png");
         let mut hp = kition_doc_doc::Paragraph::new();
         let obj = kition_doc_doc::para::InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 40.0,
             h: 40.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -1195,7 +1124,7 @@ mod tests {
     #[test]
     fn pictures_draw_with_their_colour_adjustments() {
         // A red picture in grey scale is drawn grey; washed out, light; at 40 % opacity, pale.
-        let red = |adjust: kition_doc_doc::graphic::ImageAdjust| {
+        let red = |adjust: PictureAdjust| {
             let mut d = Document::from_text("");
             let mut png = Vec::new();
             image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 0, 0, 255]))
@@ -1203,14 +1132,15 @@ mod tests {
                 .unwrap();
             let media = d.add_media(png, "png");
             let obj = kition_doc_doc::para::InlineObject::Image {
-                edge: Default::default(),
-                geom: None,
+                stroke: Default::default(),
+                effects: Default::default(),
+                geometry: kition_doc_doc::drawing::rect(),
                 media,
                 w: 72.0,
                 h: 72.0,
                 alt: String::new(),
                 float: Default::default(),
-                crop: [0.0; 4],
+                crop: kition_doc_doc::drawing::NO_CROP,
                 ole: None,
                 adjust,
                 uid: 0,
@@ -1221,40 +1151,30 @@ mod tests {
             let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
             render_page(&d, &l.pages[0], 1.0, &RenderOptions::default()).pixel(108, 100)
         };
-        use kition_doc_doc::graphic::ImageAdjust;
-        let plain = red(ImageAdjust::default());
+        let plain = red(PictureAdjust::default());
         assert!(plain[0] > 180 && plain[1] < 30, "{plain:?}");
-        let gray = red(ImageAdjust { gray: true, ..Default::default() });
+        let gray = red(PictureAdjust { grayscale: true, ..Default::default() });
         assert!(gray[0] == gray[1] && gray[1] == gray[2] && gray[0] < 100, "{gray:?}");
-        let washed = red(ImageAdjust { bright: 0.7, contrast: -0.7, ..Default::default() });
+        let washed = red(PictureAdjust { brightness: 0.7, contrast: -0.7, ..Default::default() });
         assert!(washed[1] > 180 && washed[0] > washed[1], "{washed:?}");
-        let pale = red(ImageAdjust { opacity: 0.4, ..Default::default() });
+        let pale = red(PictureAdjust { alpha: 0.4, ..Default::default() });
         assert!(pale[1] > 130 && pale[0] > 220, "{pale:?}");
     }
 
     #[test]
     fn pictures_are_cut_to_their_outline() {
         // A red picture cut to an ellipse leaves its frame's corners white; uncut, they are red.
-        let red = |geom: Option<kition_doc_doc::graphic::PresetGeom>| {
+        let red = |geometry: Geom| {
             let mut d = Document::from_text("");
             let mut png = Vec::new();
             image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 0, 0, 255]))
                 .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
                 .unwrap();
             let media = d.add_media(png, "png");
-            let obj = kition_doc_doc::para::InlineObject::Image {
-                edge: Default::default(),
-                geom,
-                media,
-                w: 72.0,
-                h: 72.0,
-                alt: String::new(),
-                float: Default::default(),
-                crop: [0.0; 4],
-                ole: None,
-                adjust: Default::default(),
-                uid: 0,
-            };
+            let mut obj = kition_doc_doc::para::InlineObject::new_image(&media, 72.0, 72.0);
+            if let kition_doc_doc::para::InlineObject::Image { geometry: g, .. } = &mut obj {
+                *g = geometry;
+            }
             if let Some(kition_doc_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
                 p.insert_object(0, obj, &Default::default()).unwrap();
             }
@@ -1267,9 +1187,9 @@ mod tests {
             let (cx, cy) = ((r.x + r.w / 2.0) as u32, (r.y + r.h / 2.0) as u32);
             (img.pixel(r.x as u32 + 3, r.y as u32 + 3), img.pixel(cx, cy))
         };
-        let (corner, centre) = red(None);
+        let (corner, centre) = red(Geom::preset("rect"));
         assert!(corner[0] > 180 && corner[1] < 30 && centre[1] < 30, "{corner:?} {centre:?}");
-        let (corner, centre) = red(Some(kition_doc_doc::graphic::PresetGeom { name: "ellipse".into(), adj: Vec::new() }));
+        let (corner, centre) = red(Geom::preset("ellipse"));
         assert!(corner[1] > 240, "the corner is cut away: {corner:?}");
         assert!(centre[0] > 180 && centre[1] < 30, "{centre:?}");
     }
@@ -1282,32 +1202,17 @@ mod tests {
         let mut png = Vec::new();
         image::RgbImage::from_pixel(8, 8, image::Rgb([0, 0, 200])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
         let media = d.add_media(png, "png");
-        let shadow = kition_doc_doc::effects::Shadow {
-            color: Rgb::BLACK,
-            transparency: 0.0,
-            blur: 0.0,
-            distance: 6.0 * std::f32::consts::SQRT_2,
+        let shadow = kition_doc_doc::drawing::Shadow {
+            distance: f64::from(6.0 * std::f32::consts::SQRT_2),
             angle: 45.0,
-            rot_with_shape: false,
+            rotate_with_shape: false,
+            ..kition_doc_doc::drawing::Shadow::new(Rgb::BLACK.into())
         };
-        let edge = kition_doc_doc::graphic::PictureEdge {
-            line: Some(Rgb(255, 0, 0)),
-            line_width: 4.0,
-            effects: kition_doc_doc::effects::ShapeEffects { shadow: Some(shadow), ..Default::default() },
-        };
-        let obj = kition_doc_doc::para::InlineObject::Image {
-            edge,
-            geom: None,
-            media,
-            w: 72.0,
-            h: 72.0,
-            alt: String::new(),
-            float: Default::default(),
-            crop: [0.0; 4],
-            ole: None,
-            adjust: Default::default(),
-            uid: 0,
-        };
+        let mut obj = kition_doc_doc::para::InlineObject::new_image(&media, 72.0, 72.0);
+        if let kition_doc_doc::para::InlineObject::Image { stroke, effects, .. } = &mut obj {
+            *stroke = kition_doc_doc::drawing::solid_line(Rgb(255, 0, 0).into(), 4.0);
+            effects.shadow = Some(shadow);
+        }
         if let Some(kition_doc_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
             p.insert_object(0, obj, &Default::default()).unwrap();
         }
@@ -1336,32 +1241,17 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let media = d.add_media(png, "png");
-        let shadow = kition_doc_doc::effects::Shadow {
-            color: Rgb::BLACK,
-            transparency: 0.0,
-            blur: 0.0,
-            distance: 6.0 * std::f32::consts::SQRT_2,
+        let shadow = kition_doc_doc::drawing::Shadow {
+            distance: f64::from(6.0 * std::f32::consts::SQRT_2),
             angle: 45.0,
-            rot_with_shape: false,
+            rotate_with_shape: false,
+            ..kition_doc_doc::drawing::Shadow::new(Rgb::BLACK.into())
         };
-        let edge = kition_doc_doc::graphic::PictureEdge {
-            line: None,
-            line_width: 0.0,
-            effects: kition_doc_doc::effects::ShapeEffects { shadow: Some(shadow), ..Default::default() },
-        };
-        let obj = kition_doc_doc::para::InlineObject::Image {
-            edge,
-            geom: None,
-            media,
-            w: 72.0,
-            h: 72.0,
-            alt: String::new(),
-            float: Default::default(),
-            crop: [0.0; 4],
-            ole: None,
-            adjust: Default::default(),
-            uid: 0,
-        };
+        let mut obj = kition_doc_doc::para::InlineObject::new_image(&media, 72.0, 72.0);
+        if let kition_doc_doc::para::InlineObject::Image { stroke, effects, .. } = &mut obj {
+            *stroke = kition_doc_doc::drawing::Line::default();
+            effects.shadow = Some(shadow);
+        }
         if let Some(kition_doc_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
             p.insert_object(0, obj, &Default::default()).unwrap();
         }
@@ -1428,14 +1318,15 @@ mod tests {
         let media = d.add_media(red_right_half_emf(), "emf");
         let mut p = kition_doc_doc::Paragraph::new();
         let obj = kition_doc_doc::para::InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 70.0,
             h: 70.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -1468,14 +1359,15 @@ mod tests {
         let media = d.add_media(emf, "emf");
         let mut p = kition_doc_doc::Paragraph::new();
         let obj = kition_doc_doc::para::InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 70.0,
             h: 70.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -1506,14 +1398,15 @@ mod tests {
         let media = d.add_media(red_right_half_emf()[..88].to_vec(), "emf");
         let mut p = kition_doc_doc::Paragraph::new();
         let obj = kition_doc_doc::para::InlineObject::Image {
-            edge: Default::default(),
-            geom: None,
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
             media,
             w: 70.0,
             h: 70.0,
             alt: String::new(),
             float: Default::default(),
-            crop: [0.0; 4],
+            crop: kition_doc_doc::drawing::NO_CROP,
             ole: None,
             adjust: Default::default(),
             uid: 0,
@@ -1536,8 +1429,8 @@ mod tests {
     #[test]
     fn shapes_have_paths() {
         let r = kurbo::Rect::new(0.0, 0.0, 10.0, 10.0);
-        for k in [ShapeKind::Rectangle, ShapeKind::Ellipse, ShapeKind::Star, ShapeKind::Heart, ShapeKind::Arrow, ShapeKind::Line] {
-            assert!(!shape_path(k, None, r).elements().is_empty());
+        for k in ["rect", "ellipse", "star5", "heart", "rightArrow", "line"] {
+            assert!(!shape_path(&Geom::preset(k), r).elements().is_empty());
         }
     }
 }

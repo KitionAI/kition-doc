@@ -3218,7 +3218,7 @@ async fn shape_frames_do_not_hold_appearance() {
                     let p = f.disk().execute("file.paragraph", json!({ "path": [block] })).unwrap()["paragraph"].clone();
                     let object = p["objects"].as_array().unwrap().iter().find(|o| o["uid"] == uid).unwrap();
                     assert_eq!(object.pointer(path).unwrap_or(&Value::Null), &value, "{command}: {object}");
-                    assert_eq!(object["fill"], json!([18, 52, 86]));
+                    assert_eq!(object["fill"], json!({ "color": { "rgb": "#123456" } }));
                     assert_eq!(f.texts(), TEXTS);
                 }
                 f.close().await;
@@ -3804,9 +3804,9 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                     let target = p["objects"].as_array().unwrap().iter().find(|o| o["uid"] == picture).unwrap();
                     match command {
                         "image.altText" => assert_eq!(target["alt"], "Agent description"),
-                        "image.crop" => assert_eq!(target["crop"][0], json!(0.1_f32)),
+                        "image.crop" => assert_eq!(target["crop"][0], json!(0.1)),
                         "image.size" => assert_eq!(target["w"].as_f64(), Some(100.0)),
-                        _ => assert_eq!(target["crop"], json!([0.0, 0.0, 0.0, 0.0])),
+                        _ => assert_eq!(target["crop"], Value::Null, "no crop is left out"),
                     }
                     let p = saved.execute("file.paragraph", json!({ "path": [3] })).unwrap()["paragraph"].clone();
                     let blue = p["objects"].as_array().unwrap().iter().find(|o| o["kind"] == "image").unwrap();

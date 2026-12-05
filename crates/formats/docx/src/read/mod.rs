@@ -2,9 +2,9 @@
 
 mod chart;
 mod diagram;
+mod dml;
 mod drawing_color;
 pub(crate) mod embed;
-mod freeform;
 mod math;
 mod props;
 pub(crate) mod story;

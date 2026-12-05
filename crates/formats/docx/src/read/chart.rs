@@ -7,7 +7,6 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use kition_doc_doc::graphic::{GraphicItem, PathSeg, TextAlign};
-use kition_doc_doc::para::ShapeKind;
 use kition_doc_doc::props::Rgb;
 
 use super::drawing_color::{fill_colour, slot};
@@ -595,7 +594,7 @@ fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h: f3
     let stroke = ln.and_then(|l| fill_colour(l, theme));
     let stroke_width = ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.75).clamp(0.0, 20.0);
     if fill.is_some() || stroke.is_some() {
-        out.push(GraphicItem::Shape { rect: [0.0, 0.0, w, h], kind: ShapeKind::Rectangle, fill, stroke, stroke_width });
+        out.push(GraphicItem::shape([0.0, 0.0, w, h], "rect", fill, stroke, stroke_width));
     }
 }
 
@@ -1054,18 +1053,18 @@ fn text_at(out: &mut Vec<GraphicItem>, cx: f32, y: f32, s: &str, size: f32) {
 
 fn fill(out: &mut Vec<GraphicItem>, segs: Vec<PathSeg>, color: Rgb) {
     if !segs.is_empty() {
-        out.push(GraphicItem::Path { segs, fill: Some(color), stroke: None, stroke_width: 0.0 });
+        out.push(GraphicItem::path(segs, Some(color), None, 0.0));
     }
 }
 
 fn stroke(out: &mut Vec<GraphicItem>, segs: Vec<PathSeg>, color: Rgb, width: f32) {
     if !segs.is_empty() {
-        out.push(GraphicItem::Path { segs, fill: None, stroke: Some(color), stroke_width: width });
+        out.push(GraphicItem::path(segs, None, Some(color), width));
     }
 }
 
 fn swatch(out: &mut Vec<GraphicItem>, x: f32, y: f32, color: Rgb) {
-    out.push(GraphicItem::Shape { rect: [x, y, SWATCH, SWATCH], kind: ShapeKind::Rectangle, fill: Some(color), stroke: None, stroke_width: 0.0 });
+    out.push(GraphicItem::shape([x, y, SWATCH, SWATCH], "rect", Some(color), None, 0.0));
 }
 
 fn seg(x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<PathSeg> {
@@ -1694,9 +1693,9 @@ fn marker(out: &mut Vec<GraphicItem>, x: f32, y: f32, symbol: &str, j: usize, co
     let symbol = if symbol == "auto" { ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dash"][j % 8] } else { symbol };
     let rect = [x - SIZE / 2.0, y - SIZE / 2.0, SIZE, SIZE];
     let kind = match symbol {
-        "square" => ShapeKind::Rectangle,
-        "diamond" => ShapeKind::Diamond,
-        "triangle" => ShapeKind::Triangle,
+        "square" => "rect",
+        "diamond" => "diamond",
+        "triangle" => "triangle",
         "dash" | "dot" | "x" | "plus" | "star" => {
             let h = SIZE / 2.0;
             let segs = match symbol {
@@ -1715,22 +1714,16 @@ fn marker(out: &mut Vec<GraphicItem>, x: f32, y: f32, symbol: &str, j: usize, co
                     v
                 }
                 _ => {
-                    out.push(GraphicItem::Shape {
-                        rect: [x - 1.0, y - 1.0, 2.0, 2.0],
-                        kind: ShapeKind::Ellipse,
-                        fill: Some(colour),
-                        stroke: None,
-                        stroke_width: 0.0,
-                    });
+                    out.push(GraphicItem::shape([x - 1.0, y - 1.0, 2.0, 2.0], "ellipse", Some(colour), None, 0.0));
                     return;
                 }
             };
             stroke(out, segs, colour, 1.0);
             return;
         }
-        _ => ShapeKind::Ellipse,
+        _ => "ellipse",
     };
-    out.push(GraphicItem::Shape { rect, kind, fill: Some(colour), stroke: None, stroke_width: 0.0 });
+    out.push(GraphicItem::shape(rect, kind, Some(colour), None, 0.0));
 }
 
 /// A point's value label at `pos` (`t`, `b`, `l`, `r`, `ctr`) around (`x`, `y`).
@@ -1828,7 +1821,7 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
         }
         for (x, y) in pts.iter().flatten() {
             let rect = [x - MARKER / 2.0, y - MARKER / 2.0, MARKER, MARKER];
-            out.push(GraphicItem::Shape { rect, kind: ShapeKind::Ellipse, fill: Some(c.series_colour(j)), stroke: None, stroke_width: 0.0 });
+            out.push(GraphicItem::shape(rect, "ellipse", Some(c.series_colour(j)), None, 0.0));
         }
     }
 }
@@ -1941,7 +1934,7 @@ mod tests {
         items
             .iter()
             .filter_map(|it| match it {
-                GraphicItem::Path { segs, fill: Some(c), .. } => {
+                GraphicItem::Path { segs, fill: kition_doc_doc::drawing::Fill::Solid(c), .. } => {
                     let ys: Vec<f32> = segs
                         .iter()
                         .filter_map(|s| match s {
@@ -1951,7 +1944,7 @@ mod tests {
                         .collect();
                     let lo = ys.iter().copied().fold(f32::INFINITY, f32::min);
                     let hi = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-                    Some((*c, lo, hi))
+                    Some((kition_doc_doc::drawing::rgb_of(c), lo, hi))
                 }
                 _ => None,
             })
@@ -1996,7 +1989,7 @@ mod tests {
             ser(0, "S", None, &["A", "B"], &["1", "3"])
         );
         let items = chart_items(&space(&plot), &theme(), 200.0, 150.0);
-        assert_eq!(items.iter().filter(|it| matches!(it, GraphicItem::Path { fill: Some(_), .. })).count(), 2);
+        assert_eq!(items.iter().filter(|it| matches!(it, GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::Solid(_), .. })).count(), 2);
     }
 
     #[test]
@@ -2059,7 +2052,10 @@ mod tests {
             .collect();
         let plot = format!(r#"<c:lineChart><c:grouping val="standard"/>{sers}<c:axId val="1"/></c:lineChart>"#);
         let items = chart_items(&space(&plot), &theme(), 300.0, 200.0);
-        let strokes = items.iter().filter(|it| matches!(it, GraphicItem::Path { fill: None, stroke: Some(_), .. })).count();
+        let strokes = items
+            .iter()
+            .filter(|it| matches!(it, GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::None, stroke, .. } if stroke.fill.is_some()))
+            .count();
         assert_eq!(strokes, MAX_CELLS / 10_000);
     }
 
@@ -2123,7 +2119,7 @@ mod tests {
         // Where the last point of the line drawn in `colour` is.
         let end_y = |items: &[GraphicItem], colour: Rgb| {
             items.iter().find_map(|it| match it {
-                GraphicItem::Path { segs, stroke: Some(c), .. } if *c == colour => match segs.last() {
+                GraphicItem::Path { segs, stroke, .. } if matches!(&stroke.fill, Some(kition_doc_doc::drawing::Fill::Solid(c)) if kition_doc_doc::drawing::rgb_of(c) == colour) => match segs.last() {
                     Some(PathSeg::Line(_, y)) => Some(*y),
                     _ => None,
                 },
@@ -2302,7 +2298,7 @@ mod tests {
         // A named marker takes its shape.
         let mut sq = ChartSpec::sample(ChartKind::LineMarkers);
         sq.series[0].marker = Some("square".into());
-        assert!(drawn(&sq).iter().any(|i| matches!(i, GraphicItem::Shape { kind: ShapeKind::Rectangle, .. })));
+        assert!(drawn(&sq).iter().any(|i| matches!(i, GraphicItem::Shape { geometry, .. } if geometry.preset_name() == Some("rect"))));
         // A smooth series is a curve.
         let mut smooth = ChartSpec::sample(ChartKind::Line);
         smooth.series[0].smooth = true;

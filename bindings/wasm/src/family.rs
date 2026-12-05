@@ -2221,12 +2221,12 @@ impl DocDocument {
         for (page_index, page) in layout.pages.iter().enumerate() {
             for item in &page.items {
                 if let kition_doc_engine::layout::Placed::Object { story, path, off, rect, .. } = item
-                    && let Some(kition_doc_engine::doc::InlineObject::Shape { freeform: Some(f), stroke, stroke_width, uid, .. }) =
+                    && let Some(o @ kition_doc_engine::doc::InlineObject::Shape { uid, w, h, .. }) =
                         doc.para(*story, path).and_then(|p| p.object_at(*off))
-                    && f.is_ink()
+                    && let Some(stroke) = o.ink()
                 {
                     let key = (*story, path.clone());
-                    ink_geometry.entry(key.clone()).or_default().push(serde_json::json!([uid, off, page_index, rect, f, stroke, stroke_width]));
+                    ink_geometry.entry(key.clone()).or_default().push(serde_json::json!([uid, off, page_index, rect, w, h, stroke]));
                     let count = ink_counts.entry(key).or_default().entry(page_index).or_default();
                     *count = count.saturating_add(1);
                 }

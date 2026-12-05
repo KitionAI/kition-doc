@@ -386,14 +386,15 @@ impl Builder<'_> {
                     let key = self.doc.add_media(img.data.to_vec(), &img.ext);
                     let (w, h) = (finite_or(img.w, 72.0).clamp(1.0, 1584.0), finite_or(img.h, 72.0).clamp(1.0, 1584.0));
                     let obj = InlineObject::Image {
-                        edge: Default::default(),
-                        geom: None,
+                        stroke: Default::default(),
+                        effects: Default::default(),
+                        geometry: kition_doc_doc::drawing::rect(),
                         media: key,
                         w,
                         h,
                         alt: img.alt.clone(),
                         float: Default::default(),
-                        crop: [0.0; 4],
+                        crop: kition_doc_doc::drawing::NO_CROP,
                         ole: None,
                         adjust: Default::default(),
                         uid: 0,

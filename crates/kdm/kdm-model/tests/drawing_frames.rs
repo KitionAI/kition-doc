@@ -7,30 +7,28 @@
 mod common;
 
 use common::{Session, SharedBlobs, append_object, assert_same, assert_unchanged_writes_nothing, body_para, first, merge_draft, para};
-use kition_doc_doc::para::{Float, InlineObject, ShapeKind, Wrap};
+use kition_doc_doc::drawing::{Fill, Geom};
+use kition_doc_doc::para::{Float, InlineObject, Wrap};
 use kition_doc_doc::props::Rgb;
 use kition_doc_doc::{Document, StoryRef};
 
 fn shape(uid: u32) -> InlineObject {
     InlineObject::Shape {
-        kind: ShapeKind::Ellipse,
+        kind: kition_doc_doc::drawing::DrawingKind::Shape,
         w: 100.0,
         h: 50.0,
-        fill: Some(Rgb(200, 0, 0)),
-        stroke: None,
-        stroke_width: 0.0,
         float: Float { wrap: Wrap::Square, x: 10.0, y: 20.0, ..Float::default() },
         story: None,
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("ellipse"),
+        fill: kition_doc_doc::drawing::Fill::Solid(Rgb(200, 0, 0).into()),
+        stroke: kition_doc_doc::drawing::no_line(0.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid,
         vml: None,
-        gradient: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     }
 }
 
@@ -70,9 +68,9 @@ fn a_move_and_a_format_of_one_shape_both_stay() {
         &mut a,
         &blobs,
         |d| {
-            if let Some(InlineObject::Shape { fill, kind, .. }) = body_para(d, 0).objects.get_mut(0) {
-                *fill = Some(Rgb(0, 200, 0));
-                *kind = ShapeKind::Star;
+            if let Some(InlineObject::Shape { fill, geometry, .. }) = body_para(d, 0).objects.get_mut(0) {
+                *fill = Fill::Solid(Rgb(0, 200, 0).into());
+                *geometry = Geom::preset("star5");
             }
             if let Some(InlineObject::Shape { float, .. }) = body_para(d, 0).objects.get_mut(1) {
                 float.y = 99.0;
@@ -86,9 +84,9 @@ fn a_move_and_a_format_of_one_shape_both_stay() {
         },
     );
     let s = shapes(&a);
-    let InlineObject::Shape { float, w, fill, kind, .. } = &s[0] else { panic!() };
+    let InlineObject::Shape { float, w, fill, geometry, .. } = &s[0] else { panic!() };
     assert_eq!((float.x, *w), (150.0, 140.0), "the person's move and resize stay");
-    assert_eq!((*fill, *kind), (Some(Rgb(0, 200, 0)), ShapeKind::Star), "the draft's format stays");
+    assert_eq!((fill.clone(), geometry.clone()), (Fill::Solid(Rgb(0, 200, 0).into()), Geom::preset("star5")), "the draft's format stays");
     let InlineObject::Shape { float, .. } = &s[1] else { panic!() };
     assert_eq!(float.y, 99.0, "the draft's move of the other shape stays");
     assert_unchanged_writes_nothing(&mut a, &blobs);
@@ -98,7 +96,7 @@ fn a_move_and_a_format_of_one_shape_both_stay() {
 fn an_art_text_warp_a_move_and_a_fill_of_one_shape_all_stay() {
     let blobs = SharedBlobs::default();
     let mut a = first(&doc(), &blobs);
-    let arch = kition_doc_doc::graphic::PresetGeom { name: "textArchUp".into(), adj: vec![("adj".into(), 10_800_000.0)] };
+    let arch = Geom::Preset { preset: "textArchUp".into(), adjust: [("adj".to_string(), 10_800_000.0)].into_iter().collect() };
     let warp_to = arch.clone();
     merge_draft(
         &mut a,
@@ -111,13 +109,17 @@ fn an_art_text_warp_a_move_and_a_fill_of_one_shape_all_stay() {
         |d| {
             if let Some(InlineObject::Shape { float, fill, .. }) = body_para(d, 0).objects.get_mut(0) {
                 float.x = 222.0;
-                *fill = Some(Rgb(1, 2, 3));
+                *fill = Fill::Solid(Rgb(1, 2, 3).into());
             }
         },
     );
     let InlineObject::Shape { warp, float, fill, .. } = &shapes(&a)[0] else { panic!() };
     // Each member of a shape is its own entry: the draft's warp and the person's fill both stay.
-    assert_eq!((warp.clone(), float.x, *fill), (Some(arch), 222.0, Some(Rgb(1, 2, 3))), "the warp, the move and the fill all stay");
+    assert_eq!(
+        (warp.clone(), float.x, fill.clone()),
+        (Some(arch), 222.0, Fill::Solid(Rgb(1, 2, 3).into())),
+        "the warp, the move and the fill all stay"
+    );
     assert_unchanged_writes_nothing(&mut a, &blobs);
     // Taking the warp off deletes its entry (a map holds no `null`), and writes nothing more.
     let before = a.model().document.clone();

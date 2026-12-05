@@ -367,7 +367,9 @@ fn a_shape_without_a_line_keeps_the_line_width() {
     let body = r#"<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="Box 1"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln w="6350"><a:noFill/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let width = |d: &Document| {
         d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.iter()).find_map(|o| match o {
-            InlineObject::Shape { stroke, stroke_width, .. } => Some((*stroke, *stroke_width)),
+            InlineObject::Shape { stroke, .. } => {
+                Some((kition_doc_doc::drawing::line_rgb(stroke, &kition_doc_doc::Palette::default()), kition_doc_doc::drawing::line_width(stroke)))
+            }
             _ => None,
         })
     };

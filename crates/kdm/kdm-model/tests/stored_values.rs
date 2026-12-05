@@ -1,35 +1,28 @@
 //! The whole `content.json` of a document using every feature follows the value rules (Kition
 //! platform rule M28, plan `2026-12-05-office-shared-types` step 4): every member name is lower
-//! camel case and no value holds `null`, apart from the members listed in [`NOT_YET`], which the
-//! next step replaces with the shared `kition-office-core` types (this list shrinks with it).
+//! camel case and no value holds `null`. Drawing objects store the shared `kition-office-core`
+//! types, written here by hand as the replica holds them.
 
 mod common;
 
 use std::sync::Arc;
 
 use common::{SharedBlobs, append_object, body_para, new_replica, para, rich};
-use kition_doc_doc::effects::{Shadow, ShapeEffects};
+use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, Gradient, GradientStop, InkTool, Line, solid_line};
 use kition_doc_doc::graphic::{Connection, Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign, TextAnchor, TextFrame};
 use kition_doc_doc::numbering::Level;
-use kition_doc_doc::para::{Anchor, CodeField, Float, GroupChild, NoteKind, RelSize, ShapeKind, Wrap, WrapPolygon};
+use kition_doc_doc::para::{Anchor, CodeField, Float, GroupChild, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{Border, Borders, EastAsianLayout, FitText, Highlight, LineSpacing, TabAlign, TabLeader, TabStop, TableFloat, Underline};
 use kition_doc_doc::section::{Columns, DocumentGrid, LineNumbering};
 use kition_doc_doc::{Block, CharProps, Document, InlineObject, PartKind, Rgb, Run, StoryRef, Watermark};
 use serde_json::Value;
 
-/// What the next step (the shared `kition-office-core` types) replaces, so restyling it now is
-/// wasted work: `(what, member)`, a snake_case `key` or a member that may hold `null`.
-const NOT_YET: &[(&str, &str)] = &[
-    // A shape's outline width (`InlineObject::Shape`'s `stroke_width`).
-    ("key", "stroke_width"),
-    // A shape's fill and outline colours, `null` while it has none (a group's members keep them in
-    // the group's `value`).
-    ("null", "fill"),
-    ("null", "stroke"),
-];
+/// Members kept as they are for now, `(what, member)`: none.
+const NOT_YET: &[(&str, &str)] = &[];
 
-/// Members whose whole value the next step replaces (the equation structure and options, types of
-/// `kition-office-core` that this kit does not define).
+/// Members whose whole value is left out of the scan: an equation's structure (`office.Math`), a
+/// shared type whose nodes are tagged by `t` and whose members are its own (KitDrawing section 10
+/// names this departure), scanned by `kition-office-core`'s own tests.
 const NOT_YET_VALUES: &[&str] = &["math"];
 
 /// Maps whose keys are data (style ids, list UUIDs, package part names, custom property names,
@@ -37,27 +30,14 @@ const NOT_YET_VALUES: &[&str] = &["math"];
 const DATA_KEYS: &[&str] =
     &["Document.styles", "Document.lists", "Document.passthrough", "Document.properties.custom", "Document.settings.fontCharsets"];
 
-fn shape(kind: ShapeKind, uid: u32) -> InlineObject {
-    InlineObject::Shape {
-        kind,
-        w: 80.0,
-        h: 40.0,
-        fill: Some(Rgb(0xFF, 0xFF, 0)),
-        stroke: Some(Rgb(0, 0, 0)),
-        stroke_width: 1.0,
-        float: Float::default(),
-        story: None,
-        freeform: None,
-        effects: ShapeEffects::default(),
-        geom: None,
-        uid,
-        vml: None,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
+fn shape(kind: DrawingKind, preset: &str, uid: u32) -> InlineObject {
+    let mut o = InlineObject::new_shape(kind, Geom::preset(preset), 80.0, 40.0);
+    if let InlineObject::Shape { fill, stroke, uid: u, .. } = &mut o {
+        *fill = Fill::Solid(Rgb(0xFF, 0xFF, 0).into());
+        *stroke = solid_line(Rgb(0, 0, 0).into(), 1.0);
+        *u = uid;
     }
+    o
 }
 
 /// [`rich`] and every other feature whose value is stored.
@@ -116,7 +96,7 @@ fn everything() -> Document {
     // Drawings: a floating shape with a wrap polygon, a text frame and a shadow; a connector; a
     // group; a diagram.
     let story = d.add_part(PartKind::TextBox, vec![para("Boxed")]);
-    let mut boxed = shape(ShapeKind::TextBox, 11);
+    let mut boxed = shape(DrawingKind::TextBox, "rect", 11);
     if let InlineObject::Shape { float, story: s, body, effects, .. } = &mut boxed {
         *float = Float {
             wrap: Wrap::Tight,
@@ -129,18 +109,18 @@ fn everything() -> Document {
         };
         *s = Some(story);
         *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, fit: false, no_wrap: true, fit_height: true });
-        effects.shadow = Some(Shadow::default());
+        effects.shadow = Some(kition_doc_doc::effects::default_shadow());
     }
     append_object(&mut d, StoryRef::Body, 1, boxed);
-    append_object(&mut d, StoryRef::Body, 1, shape(ShapeKind::Ellipse, 12));
-    let mut connector = shape(ShapeKind::Line, 13);
+    append_object(&mut d, StoryRef::Body, 1, shape(DrawingKind::Shape, "ellipse", 12));
+    let mut connector = shape(DrawingKind::Shape, "line", 13);
     if let InlineObject::Shape { connection, .. } = &mut connector {
         *connection = Some(Connection { start: Some((11, 1)), end: Some((12, 3)) });
     }
     append_object(&mut d, StoryRef::Body, 1, connector);
-    let mut member = shape(ShapeKind::Rectangle, 0);
+    let mut member = shape(DrawingKind::Shape, "rect", 0);
     if let InlineObject::Shape { fill, stroke, .. } = &mut member {
-        (*fill, *stroke) = (None, None);
+        (*fill, *stroke) = (Fill::None, Line::none());
     }
     let group = InlineObject::Group {
         w: 160.0,
@@ -148,7 +128,7 @@ fn everything() -> Document {
         float: Float::default(),
         ch_w: 320.0,
         ch_h: 160.0,
-        children: vec![GroupChild { x: 0.0, y: 0.0, obj: member }, GroupChild { x: 160.0, y: 0.0, obj: shape(ShapeKind::Star, 0) }],
+        children: vec![GroupChild { x: 0.0, y: 0.0, obj: member }, GroupChild { x: 160.0, y: 0.0, obj: shape(DrawingKind::Shape, "star5", 0) }],
         uid: 14,
     };
     append_object(&mut d, StoryRef::Body, 2, group);
@@ -156,19 +136,13 @@ fn everything() -> Document {
     let diagram = Graphic {
         kind: GraphicKind::Diagram,
         items: vec![
-            GraphicItem::Shape {
-                rect: [0.0, 0.0, 40.0, 20.0],
-                kind: ShapeKind::RoundedRectangle,
-                fill: Some(Rgb(0x44, 0x72, 0xC4)),
-                stroke: None,
-                stroke_width: 0.0,
-            },
-            GraphicItem::Path {
-                segs: vec![PathSeg::Move(0.0, 0.0), PathSeg::Line(10.0, 0.0), PathSeg::Cubic(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), PathSeg::Close],
-                fill: None,
-                stroke: Some(Rgb(0, 0, 0)),
-                stroke_width: 1.0,
-            },
+            GraphicItem::shape([0.0, 0.0, 40.0, 20.0], "roundRect", Some(Rgb(0x44, 0x72, 0xC4)), None, 0.0),
+            GraphicItem::path(
+                vec![PathSeg::Move(0.0, 0.0), PathSeg::Line(10.0, 0.0), PathSeg::Cubic(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), PathSeg::Close],
+                None,
+                Some(Rgb(0, 0, 0)),
+                1.0,
+            ),
             GraphicItem::Text {
                 rect: [0.0, 0.0, 40.0, 20.0],
                 text: "Step".into(),
@@ -192,6 +166,11 @@ fn everything() -> Document {
         InlineObject::Graphic { w: 100.0, h: 60.0, alt: "diagram".into(), float: Float::default(), graphic: Arc::new(diagram) },
     );
 
+    // The drawing objects whose stored JSON is written out by hand below.
+    for o in drawings(&mut d) {
+        append_object(&mut d, StoryRef::Body, 2, o);
+    }
+
     // Fields, an equation, bookmarks, an endnote and markup kept as it was.
     let field = InlineObject::Field {
         instr: "PAGE".into(),
@@ -208,6 +187,46 @@ fn everything() -> Document {
     append_object(&mut d, StoryRef::Body, 6, InlineObject::NoteRef { kind: NoteKind::Endnote, id: note, custom: String::new() });
     append_object(&mut d, StoryRef::Body, 6, InlineObject::Opaque { format: "docx".into(), xml: "<w:sym/>".into(), text: String::new() });
     d
+}
+
+/// A shape with a gradient and a shadow (21), a turned text box (22), a cropped picture with an
+/// outline (23) and an ink stroke (24).
+fn drawings(d: &mut Document) -> Vec<InlineObject> {
+    let mut gradient = shape(DrawingKind::Shape, "ellipse", 21);
+    if let InlineObject::Shape { w, h, fill, stroke, effects, .. } = &mut gradient {
+        (*w, *h) = (120.0, 60.0);
+        let stops = vec![
+            GradientStop { pos: 0.0, color: Rgb(0xFF, 0xFF, 0xFF).into() },
+            GradientStop { pos: 1.0, color: kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1) },
+        ];
+        *fill = Fill::Gradient(Gradient::linear(stops, 90.0));
+        *stroke = solid_line(Rgb(0x1F, 0x4E, 0x79).into(), 1.5);
+        *effects = Effects { shadow: Some(kition_doc_doc::effects::default_shadow()), ..Default::default() };
+    }
+    let story = d.add_part(PartKind::TextBox, vec![para("Turned")]);
+    let mut text_box = shape(DrawingKind::TextBox, "rect", 22);
+    if let InlineObject::Shape { fill, stroke, float, story: s, .. } = &mut text_box {
+        *fill = Fill::Solid(Rgb(0xFF, 0xFF, 0xFF).into());
+        *stroke = solid_line(Rgb(0, 0, 0).into(), 0.75);
+        *float = Float { rot: 30.0, flip_h: true, ..Float::default() };
+        *s = Some(story);
+    }
+    let media = d.add_media(common::PNG.to_vec(), "png");
+    let mut picture = InlineObject::new_image(&media, 60.0, 40.0);
+    if let InlineObject::Image { crop, stroke, alt, uid, .. } = &mut picture {
+        *crop = [0.1, 0.0, 0.25, 0.05];
+        *stroke = solid_line(Rgb(0xFF, 0, 0).into(), 2.0);
+        *alt = "chart".into();
+        *uid = 23;
+    }
+    let mut ink = InlineObject::new_shape(DrawingKind::Ink, Geom::preset("rect"), 50.0, 10.0);
+    if let InlineObject::Shape { ink: strokes, stroke, uid, .. } = &mut ink {
+        let color = kition_office_core::model::Color::rgb(kition_office_core::model::Rgb(0xFF, 0xFF, 0));
+        *strokes = vec![kition_doc_doc::drawing::ink_stroke(InkTool::Highlighter, Some(color), 12.0, vec![[1.0, 5.0, 0.5], [49.0, 5.0, 0.5]])];
+        *stroke = Line::default();
+        *uid = 24;
+    }
+    vec![gradient, text_box, picture, ink]
 }
 
 fn camel(key: &str) -> bool {
@@ -302,4 +321,107 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
 
 fn kdm_model_root() -> kition_kit::kdm::ObjectId {
     kition_kit::kdm::ObjectId::from_string("document")
+}
+
+/// `value` with every whole number written as an integer, as the content encoding writes it, so
+/// a value is compared with the JSON written by hand whatever form its numbers took.
+fn whole(value: Value) -> Value {
+    match value {
+        Value::Number(n) if n.as_f64().is_some_and(|f| f.fract() == 0.0 && f.abs() < 1e15) && !n.is_i64() && !n.is_u64() => {
+            Value::from(n.as_f64().unwrap_or(0.0) as i64)
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(whole).collect()),
+        Value::Object(map) => Value::Object(map.into_iter().map(|(k, v)| (k, whole(v))).collect()),
+        other => other,
+    }
+}
+
+fn parsed(json: &str) -> Value {
+    whole(serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}")))
+}
+
+const FLOAT: &str = r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0,"y":0,"dist":0,"distTop":0,"distBottom":0,"effect":[0,0,0,0]}"#;
+
+/// The stored registers of drawing object `uid`: its `value`, `frame` and `look` entries.
+fn registers(replica: &kition_kit::kdm::Replica, uid: u64) -> (Value, Value, Value) {
+    let object = replica
+        .objects_of_type("Inline")
+        .into_iter()
+        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_u64()) == Some(uid))
+        .unwrap_or_else(|| panic!("no drawing object {uid}"));
+    let value = replica.get(&object, "value").unwrap_or(Value::Null);
+    let frame = replica.get(&object, "frame").unwrap_or(Value::Null);
+    let look: serde_json::Map<String, Value> = replica.map_entries(&object, "look").unwrap_or_default().into_iter().collect();
+    (whole(value), whole(frame), whole(Value::Object(look)))
+}
+
+/// A shape, a text box, a picture and an ink stroke as the replica holds them: the shared types'
+/// JSON (KitDrawing section 10), the frame's size and turn in the shared frame's members.
+#[test]
+fn drawing_objects_store_the_shared_types() {
+    let doc = everything();
+    let blobs = SharedBlobs::default();
+    let (replica, _) = new_replica(&doc, &blobs);
+
+    // A shape with a gradient and a shadow: its kind in `value`, its frame, its look.
+    let (value, frame, look) = registers(&replica, 21);
+    assert_eq!(value, parsed(r#"{"kind":"shape"}"#));
+    assert_eq!(frame, parsed(&format!(r#"{{"w":120,"h":60,"float":{FLOAT}}}"#)));
+    assert_eq!(
+        look,
+        parsed(
+            r##"{
+                "geometry": {"preset":"ellipse","adjust":{}},
+                "fill": {"gradient":{"stops":[{"pos":0,"color":{"rgb":"#FFFFFF"}},{"pos":1,"color":{"theme":"accent1"}}],"angle":90}},
+                "stroke": {"color":{"rgb":"#1F4E79"},"width":1.5},
+                "effects": {"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":4,"distance":3,"angle":45,"rotateWithShape":false}},
+                "uid": 21
+            }"##
+        )
+    );
+
+    // A text box, turned and flipped: the turn is the frame's (`rot`, `flipH`), not the float's.
+    let (value, frame, mut look) = registers(&replica, 22);
+    assert_eq!(value, parsed(r#"{"kind":"textBox"}"#));
+    assert_eq!(frame, parsed(&format!(r#"{{"w":80,"h":40,"rot":30,"flipH":true,"float":{FLOAT}}}"#)));
+    assert!(look.as_object_mut().and_then(|m| m.remove("story")).is_some_and(|s| s.is_string()), "the story is an object id: {look}");
+    assert_eq!(
+        look,
+        parsed(
+            r##"{
+                "geometry": {"preset":"rect","adjust":{}},
+                "fill": {"color":{"rgb":"#FFFFFF"}},
+                "stroke": {"color":{"rgb":"#000000"},"width":0.75},
+                "uid": 22
+            }"##
+        )
+    );
+
+    // A cropped picture with an outline: one `value`, its crop fractions and its line.
+    let (mut value, frame, _) = registers(&replica, 23);
+    assert!(value.as_object_mut().and_then(|m| m.remove("media")).is_some_and(|m| m.is_string()), "{value}");
+    assert_eq!(frame, Value::Null);
+    assert_eq!(
+        value,
+        parsed(&format!(
+            r##"{{"kind":"image","w":60,"h":40,"alt":"chart","float":{FLOAT},"crop":[0.1,0,0.25,0.05],"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":23}}"##
+        ))
+    );
+
+    // An ink stroke: KitDrawing's ink, its points in the frame's own points.
+    let (value, frame, look) = registers(&replica, 24);
+    assert_eq!(value, parsed(r#"{"kind":"ink"}"#));
+    assert_eq!(frame, parsed(&format!(r#"{{"w":50,"h":10,"float":{FLOAT}}}"#)));
+    assert_eq!(
+        look,
+        parsed(
+            r##"{
+                "geometry": {"preset":"rect","adjust":{}},
+                "fill": {"none":true},
+                "stroke": {},
+                "ink": [{"tool":"highlighter","color":{"rgb":"#FFFF00"},"width":12,"points":[[1,5,0.5],[49,5,0.5]]}],
+                "uid": 24
+            }"##
+        )
+    );
 }

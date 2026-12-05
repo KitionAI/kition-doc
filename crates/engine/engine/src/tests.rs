@@ -2528,18 +2528,19 @@ fn password_protected_documents_round_trip() {
 /// an omitted key is kept, hostile numbers are clamped and each change is one undo step.
 #[test]
 fn shape_effects_apply_and_undo() {
-    use kition_doc_doc::effects::{MAX_BLUR, MAX_DISTANCE, Shadow};
+    use kition_doc_doc::effects::{MAX_BLUR, MAX_DISTANCE, shadow_preset};
     let mut s = s();
     run(&mut s, "shape.insert", json!({"kind": "ellipse"}));
     let effects = |s: &Session| match cmd::objects::selected(s) {
-        Some((_, kition_doc_doc::InlineObject::Shape { effects, float, .. })) => (effects, float.effect),
+        Some((_, kition_doc_doc::InlineObject::Shape { effects, float, .. })) => (effects.clone(), float.effect),
         o => panic!("{o:?}"),
     };
-    assert!(effects(&s).0.is_empty());
+    assert!(kition_doc_doc::effects::is_none(&effects(&s).0));
     run(&mut s, "shape.effects", json!({"shadow": "offsetBottomRight", "glow": {"color": "FF0000", "size": 8}, "softEdge": 5}));
     let (e, extent) = effects(&s);
-    assert_eq!(e.shadow, Shadow::preset("offsetBottomRight"));
-    assert_eq!(e.glow.map(|g| (g.color, g.size)), Some((kition_doc_doc::props::Rgb(255, 0, 0), 8.0)));
+    assert_eq!(e.shadow, shadow_preset("offsetBottomRight"));
+    // The glow's colour with the default glow's opacity (40%).
+    assert_eq!(e.glow.map(|g| (g.color, g.size)), Some((kition_doc_doc::Color::from(kition_doc_doc::props::Rgb(255, 0, 0)).with_alpha(0.4), 8.0)));
     assert_eq!(e.soft_edge, Some(5.0));
     assert!(extent.iter().all(|v| *v >= 8.0), "room for the glow: {extent:?}");
     // Clearing the glow leaves the shadow and soft edges.
@@ -2552,10 +2553,10 @@ fn shape_effects_apply_and_undo() {
     run(&mut s, "shape.effects", json!({"shadow": {"blur": 1e30, "distance": -5, "angle": 1e20, "transparency": 400}, "softEdge": -3}));
     let (e, _) = effects(&s);
     let sh = e.shadow.unwrap();
-    assert!(sh.blur == MAX_BLUR && sh.distance == 0.0 && (0.0..360.0).contains(&sh.angle) && sh.transparency == 100.0, "{sh:?}");
+    assert!(sh.blur == f64::from(MAX_BLUR) && sh.distance == 0.0 && (0.0..360.0).contains(&sh.angle) && sh.color.alpha == Some(0.0), "{sh:?}");
     assert!(e.soft_edge.is_none());
     run(&mut s, "shape.effects", json!({"shadow": {"distance": 1e9}}));
-    assert_eq!(effects(&s).0.shadow.map(|s| s.distance), Some(MAX_DISTANCE));
+    assert_eq!(effects(&s).0.shadow.map(|s| s.distance), Some(f64::from(MAX_DISTANCE)));
     assert!(s.run("shape.effects", &json!({"shadow": "perspective"})).is_err());
     // Off a shape it's disabled.
     run(&mut s, "select.collapse", json!({"end": true}));

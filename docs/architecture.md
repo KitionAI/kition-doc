@@ -87,7 +87,29 @@ byte comes back. What the `.docx` cached beside a theme colour that the colour d
 (`w:val="2F5496"` beside accent 1 shaded, or `auto`) is a `colorKept` / `shadingKept` member (a
 border's `colorKept`, a table style's `fillsKept`): `{"val", "resolved"}`, written only when it
 differs, used by the `.docx` writer only while the colour still resolves to `resolved`, never read
-by an editor or agent. A highlight stays the word processor's palette word. A picture and a kept package part are asset
+by an editor or agent. A highlight stays the word processor's palette word.
+
+A drawing object stores kition-office-core's shared drawing types, named as `drawing.describe`
+names them (`KitDrawing` section 10), so what `drawing.describe` answers is a subset of what is
+stored, member for member (`crates/engine/doc/src/drawing.rs`). A shape's `kind` is `shape`,
+`textBox` or `ink`; its outline is its `geometry` (`stored::Geom`: a DrawingML preset with its
+`adjust` values by guide name, or custom paths, `{w, h, d, filled, stroked}`, with the file's
+`a:custGeom` kept in `source` while the paths are what it evaluates to); `fill` is
+`stored::Fill` (none, a colour, a gradient, a pattern), `stroke` `stored::Line` (width in points,
+dash, caps, joins, ends) and `effects` `stored::Effects` (a translucent shadow or glow has its
+opacity in its colour's `alpha`). An ink object's `ink` is `KitDrawing`'s stroke
+(`ink::InkStroke`: tool, colour, width, points), its points in the frame's own points from its
+top-left corner (scaled when the frame is resized). A picture stores `crop` (`[l, t, r, b]`
+fractions), `adjust` (`stored::PictureAdjust`), the `geometry` it is cut to, and its `stroke`
+and `effects`; a chart's or diagram's items have the shared fill and line. In the replica a
+shape's, text box's or ink stroke's `value` register holds only its `kind`, its `frame` register
+its size and turn in the shared frame's members (`w`, `h`, `rot`, `flipH`, `flipV`) beside the
+kit's own placement `float` (wrap, anchors, offsets, distances), and each other member is an
+entry of its `look` map. Shared numbers lie on the grid an Office file holds (`stored::quant`:
+whole EMU, 1/60,000 degree, 1/100,000); the `.docx` reader and writer convert DrawingML's units
+at that boundary, and custom geometry is read with the shared `custgeom` reader (guides and arcs
+evaluated). A theme colour in a fill or line is kept as the theme colour and resolved where it is
+drawn. A picture and a kept package part are asset
 references (`{"asset": "kition-asset:<sha256>", "mime"}`, kept relationships
 `{"id", "relType", "target"}`). Lengths are points,
 angles degrees clockwise, ratios fractions (a character `scale` of `0.9`, a table's or cell's

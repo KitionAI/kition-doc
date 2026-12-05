@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use kdm_model::{DocModel, Ids, normalize, write_changes, write_document};
 use kition_doc_doc::graphic::{Embedded, EmbeddedRef};
-use kition_doc_doc::para::{NoteKind, ShapeKind};
+use kition_doc_doc::para::NoteKind;
 use kition_doc_doc::props::{CharProps, NumRef, PropChange};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Comment, Document, InlineObject, ListKind, Paragraph, PartKind, Pos, Revision, RevisionKind, StoryRef, para_block};
@@ -125,14 +125,15 @@ pub fn rich() -> Document {
         refs: vec![EmbeddedRef { id: "rId9".into(), kind: "oleObject".into(), target: "word/embeddings/x.bin".into(), external: false }],
     };
     let image = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media,
         w: 40.0,
         h: 30.0,
         alt: "picture".into(),
         float: Default::default(),
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: Some(Arc::new(ole)),
         adjust: Default::default(),
         uid: 0,
@@ -142,24 +143,21 @@ pub fn rich() -> Document {
 
     let story = d.add_part(PartKind::TextBox, vec![para("In the box")]);
     let shape = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::TextBox,
+        kind: kition_doc_doc::drawing::DrawingKind::TextBox,
         w: 100.0,
         h: 50.0,
-        fill: None,
-        stroke: None,
-        stroke_width: 1.0,
         float: Default::default(),
         story: Some(story),
-        freeform: None,
+        geometry: kition_doc_doc::drawing::Geom::preset("rect"),
+        fill: kition_doc_doc::drawing::Fill::None,
+        stroke: kition_doc_doc::drawing::no_line(1.0),
         effects: Default::default(),
-        geom: None,
+        ink: Vec::new(),
         uid: 0,
-        gradient: None,
+        vml: None,
         connection: None,
         warp: None,
         body: None,
-        dash: None,
     };
     append_object(&mut d, StoryRef::Body, 5, shape);
     d

@@ -12,7 +12,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("graphic.rs", include_str!("../../../engine/doc/src/graphic.rs")),
     ("table.rs", include_str!("../../../engine/doc/src/table.rs")),
     ("styles.rs", include_str!("../../../engine/doc/src/styles.rs")),
-    ("freeform.rs", include_str!("../../../engine/doc/src/freeform.rs")),
+    ("drawing.rs", include_str!("../../../engine/doc/src/drawing.rs")),
     ("effects.rs", include_str!("../../../engine/doc/src/effects.rs")),
 ];
 

@@ -654,26 +654,12 @@ mod tests {
     }
 
     fn box_shape(story: Option<u32>) -> InlineObject {
-        InlineObject::Shape {
-            vml: None,
-            kind: crate::para::ShapeKind::TextBox,
-            w: 144.0,
-            h: 72.0,
-            fill: None,
-            stroke: None,
-            stroke_width: 0.75,
-            float: Default::default(),
-            story,
-            freeform: None,
-            effects: Default::default(),
-            geom: None,
-            uid: 0,
-            gradient: None,
-            connection: None,
-            warp: None,
-            body: None,
-            dash: None,
+        let mut o = InlineObject::new_shape(crate::drawing::DrawingKind::TextBox, crate::drawing::rect(), 144.0, 72.0);
+        if let InlineObject::Shape { story: s, stroke, .. } = &mut o {
+            *s = story;
+            *stroke = crate::drawing::no_line(0.75);
         }
+        o
     }
 
     /// Story ids of the boxes in a body paragraph, in order.

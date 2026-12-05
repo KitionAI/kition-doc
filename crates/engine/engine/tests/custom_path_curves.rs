@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
 
+use kition_doc_engine::doc::drawing::{CustomPath, Geom, paths_distance};
 use kition_doc_engine::doc::graphic::PathSeg;
 use kition_doc_engine::{Session, doc::InlineObject, io};
 use kition_doc_layout::display::{self, Draw};
@@ -68,32 +69,27 @@ fn custom_curves_keep_quadratic_geometry_and_source_commands() {
 #[test]
 fn custom_curves_hit_testing_measures_the_curve_instead_of_its_chords() {
     let session = fixture(CUBIC);
-    let InlineObject::Shape { freeform: Some(geometry), .. } = &session.doc.body[0].as_para().unwrap().objects[0] else { panic!("freeform missing") };
+    let InlineObject::Shape { geometry: Geom::Custom { paths: geometry, .. }, .. } = &session.doc.body[0].as_para().unwrap().objects[0] else {
+        panic!("freeform missing")
+    };
     // The cubic at t=0.3: x=40*(3*t*t-2*t*t*t), y=40*((1-t)^3+t^3).
-    let distance = geometry.distance(0.0, 0.0, 40.0, 40.0, 8.64, 14.8).unwrap();
+    let distance = paths_distance(geometry, 0.0, 0.0, 40.0, 40.0, 8.64, 14.8).unwrap();
     assert!(distance < 0.0001, "curve point is {distance} away");
-    assert!(geometry.distance(10.0, 20.0, 80.0, 20.0, 27.28, 27.4).unwrap() < 0.0001);
+    assert!(paths_distance(geometry, 10.0, 20.0, 80.0, 20.0, 27.28, 27.4).unwrap() < 0.0001);
 }
 
 #[test]
 fn custom_curves_sanitize_invalid_anchors_and_handle_indices_without_losing_valid_curves() {
-    use kition_doc_engine::doc::freeform::{Bezier, BezierControls, FreePath, Freeform};
-    let handles = BezierControls::Cubic([[0.0, 0.0], [40.0, 0.0]]);
-    let geometry = Freeform {
+    // The stored path data (`stored::CustomPath`): an anchor that is not a number, a curve
+    // whose handle is not finite and a curve short of its points, around the valid cubic.
+    let geometry = [CustomPath {
         w: 40.0,
         h: 40.0,
-        paths: vec![FreePath {
-            pts: vec![[f32::NAN, 0.0], [0.0, 40.0], [40.0, 40.0]],
-            curves: vec![
-                Bezier { end: usize::MAX, controls: handles.clone() },
-                Bezier { end: 2, controls: BezierControls::Quadratic([f32::INFINITY, 0.0]) },
-                Bezier { end: 2, controls: handles },
-            ],
-            ..Default::default()
-        }],
-        ..Default::default()
-    }
-    .sanitized();
-    assert!(geometry.distance(0.0, 0.0, 40.0, 40.0, 8.64, 14.8).unwrap() < 0.0001);
-    assert_eq!(geometry.distance(0.0, 0.0, 40.0, 40.0, f32::NAN, 14.8), None);
+        d: "M NaN 0 M 0 40 C 0 0 40 0 40 40 Q inf 0 40 40 C 0 0 40".into(),
+        filled: true,
+        stroked: true,
+        shade: None,
+    }];
+    assert!(paths_distance(&geometry, 0.0, 0.0, 40.0, 40.0, 8.64, 14.8).unwrap() < 0.0001);
+    assert_eq!(paths_distance(&geometry, 0.0, 0.0, 40.0, 40.0, f32::NAN, 14.8), None);
 }

@@ -408,14 +408,15 @@ fn walk(ctx: &WalkCtx, cp_start: u32, cp_end: u32, pics: &mut media::Pictures) -
                     Some((key, w, h)) => {
                         pb.push('\u{FFFC}', CharProps::default());
                         pb.objects.push(InlineObject::Image {
-                            edge: Default::default(),
-                            geom: None,
+                            stroke: Default::default(),
+                            effects: Default::default(),
+                            geometry: kition_doc_doc::drawing::rect(),
                             media: key,
                             w,
                             h,
                             alt: String::new(),
                             float: Default::default(),
-                            crop: [0.0; 4],
+                            crop: kition_doc_doc::drawing::NO_CROP,
                             ole: None,
                             adjust: Default::default(),
                             uid: 0,

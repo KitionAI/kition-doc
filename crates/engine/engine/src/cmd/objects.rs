@@ -67,7 +67,8 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("image.size", "Size", "Picture Format › Size", size).params(r#"{"width"?: pt, "height"?: pt, "lockAspect"?: bool, "scale"?: percent}"#).when(has_movable),
         CommandSpec::new("image.crop", "Crop", "Picture Format › Size", |s, v| {
-            let c = [p::f32(v, "left"), p::f32(v, "top"), p::f32(v, "right"), p::f32(v, "bottom")].map(|x| x.unwrap_or(0.0).clamp(0.0, 0.45));
+            let c = [p::f32(v, "left"), p::f32(v, "top"), p::f32(v, "right"), p::f32(v, "bottom")]
+                .map(|x| kition_doc_doc::drawing::quant::fraction(f64::from(x.unwrap_or(0.0).clamp(0.0, 0.45))));
             with_obj(s, |o| {
                 if let InlineObject::Image { crop, .. } = o {
                     *crop = c;
@@ -306,56 +307,72 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"index"?: n}"#)
         .pure(),
         CommandSpec::new("shape.fill", "Shape Fill", "Shape Format › Shape Styles", |s, v| {
-            let c = p::str(v, "color").and_then(Rgb::parse);
+            let c = shape_color(v, "shape.fill")?;
             with_obj(s, |o| {
                 if let InlineObject::Shape { fill, .. } = o {
-                    *fill = c;
+                    *fill = c.clone().map_or(kition_doc_doc::drawing::Fill::None, kition_doc_doc::drawing::Fill::Solid);
                 }
             })
         })
-        .params(r#"{"color": "RRGGBB" | null}"#)
+        .params(r#"{"color": color | null}  (a color is RRGGBB, #RRGGBB, a theme slot such as accent1, or {"rgb"|"theme", "alpha"?, "mods"?}; null is no fill)"#)
         .when(has_shape),
         CommandSpec::new("shape.outline", "Shape Outline", "Shape Format › Shape Styles", |s, v| {
-            let c = p::str(v, "color").and_then(Rgb::parse);
+            use kition_doc_doc::drawing::{Dash, DashPreset, Fill};
+            let c = shape_color(v, "shape.outline")?;
             let w = p::f32(v, "width");
             // Shape Outline › Dashes: a DrawingML preset dash, or solid.
             let dash = match p::str(v, "dash") {
                 None => None,
                 Some("solid") => Some(None),
-                Some(d) => Some(Some(
-                    kition_doc_doc::graphic::LineDash::parse(d).ok_or_else(|| CmdError::Params(format!("shape.outline: unknown dash `{d}`")))?,
-                )),
+                Some(d) => Some(Some(Dash::Preset(
+                    DashPreset::parse(d).ok_or_else(|| CmdError::Params(format!("shape.outline: unknown dash `{d}`")))?,
+                ))),
             };
             with_obj(s, |o| {
-                if let InlineObject::Shape { stroke, stroke_width, dash: line_dash, .. } = o {
-                    *stroke = c;
-                    if let Some(w) = w {
-                        *stroke_width = w.clamp(0.0, 72.0);
+                // Ink's pen is its stroke's: its colour and width.
+                if let InlineObject::Shape { kind: kition_doc_doc::drawing::DrawingKind::Ink, ink, .. } = o {
+                    for st in ink.iter_mut() {
+                        if let Some(color) = c.as_ref().and_then(|c| kition_office_core::model::Color::try_from(c).ok()) {
+                            st.color = Some(color);
+                        }
+                        if let Some(w) = w {
+                            st.width = kition_doc_doc::drawing::quant::extent(f64::from(w.clamp(0.25, 72.0)));
+                        }
                     }
-                    if let Some(d) = dash {
-                        *line_dash = d;
+                    return;
+                }
+                if let InlineObject::Shape { stroke, .. } = o {
+                    stroke.fill = Some(c.clone().map_or(Fill::None, Fill::Solid));
+                    if let Some(w) = w {
+                        stroke.width = Some(kition_doc_doc::drawing::quant::extent(f64::from(w.clamp(0.0, 72.0))));
+                    }
+                    if let Some(d) = dash.clone() {
+                        stroke.dash = d;
                     }
                 }
             })
         })
         .params(
-            r#"{"color": "RRGGBB" | null, "width"?: pt, "dash"?: "solid"|"dot"|"dash"|"lgDash"|"dashDot"|"lgDashDot"|"lgDashDotDot"|"sysDash"|"sysDot"|"sysDashDot"|"sysDashDotDot"}"#,
+            r#"{"color": color | null, "width"?: pt, "dash"?: "solid"|"dot"|"dash"|"lgDash"|"dashDot"|"lgDashDot"|"lgDashDotDot"|"sysDash"|"sysDot"|"sysDashDot"|"sysDashDotDot"}  (a color is RRGGBB, #RRGGBB, a theme slot or the shared colour object; null is no outline)"#,
         )
         .when(has_shape),
         CommandSpec::new("shape.effects", "Shape Effects", "Shape Format › Shape Styles", shape_effects)
             .params(
-                r#"{"shadow"?: preset|{"preset"?, "color"?: "RRGGBB", "transparency"?: %, "blur"?: pt, "distance"?: pt, "angle"?: deg}|null, "glow"?: pt|{"color"?: "RRGGBB", "size"?: pt, "transparency"?: %}|null, "softEdge"?: pt|null}  (shadow presets: offsetBottomRight, offsetBottom, offsetBottomLeft, offsetRight, offsetCenter, offsetLeft, offsetTopRight, offsetTop, offsetTopLeft; an omitted key is left as it is; applies to every shape in the selection)"#,
+                r#"{"shadow"?: preset|{"preset"?, "color"?: color, "transparency"?: %, "blur"?: pt, "distance"?: pt, "angle"?: deg}|null, "glow"?: pt|{"color"?: color, "size"?: pt, "transparency"?: %}|null, "softEdge"?: pt|null}  (a color's opacity is its alpha; transparency, a percentage, sets it)  (shadow presets: offsetBottomRight, offsetBottom, offsetBottomLeft, offsetRight, offsetCenter, offsetLeft, offsetTopRight, offsetTop, offsetTopLeft; an omitted key is left as it is; applies to every shape in the selection)"#,
             )
             .when(has_shape),
         CommandSpec::new("shape.change", "Change Shape", "Shape Format › Insert Shapes", |s, v| {
-            let kind: kition_doc_doc::para::ShapeKind = serde_json::from_value(v.get("kind").cloned().unwrap_or(json!("rectangle"))).map_err(|e| CmdError::Params(e.to_string()))?;
+            let preset = super::insert::preset_param(v, "shape.change")?;
             with_obj(s, |o| {
-                if let InlineObject::Shape { kind: k, .. } = o {
-                    *k = kind;
+                // A text box keeps being one whatever its outline; ink has none.
+                if let InlineObject::Shape { kind, geometry, .. } = o
+                    && *kind != kition_doc_doc::drawing::DrawingKind::Ink
+                {
+                    *geometry = kition_doc_doc::drawing::Geom::preset(&preset);
                 }
             })
         })
-        .params(r#"{"kind": string}"#)
+        .params(r#"{"kind"?: "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart", "preset"?: DrawingML preset name}"#)
         .when(has_shape),
     ]
 }
@@ -409,28 +426,59 @@ pub fn selected_all(s: &Session, max: usize) -> Vec<(Pos, InlineObject)> {
 /// Most shapes one `shape.effects` changes.
 const MAX_EFFECT_SHAPES: usize = 10_000;
 
+/// A shape colour a command gives (`color`): the shared colour's JSON or text (`RRGGBB`, a theme
+/// slot), `None` for `null` or left out.
+fn shape_color(v: &Value, cmd: &str) -> Result<Option<kition_doc_doc::Color>, CmdError> {
+    match v.get("color").filter(|c| !c.is_null()) {
+        None => Ok(None),
+        Some(c) => kition_doc_doc::color::color_param(c).map(Some).map_err(|e| CmdError::Params(format!("{cmd}: {e}"))),
+    }
+}
+
 /// `shape.effects`: set or clear the shadow, glow and soft edges of the selected shapes.
 fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
-    use kition_doc_doc::effects::{Glow, Shadow, ShapeEffects};
-    let color = |o: &Value| p::str(o, "color").and_then(Rgb::parse);
+    use kition_doc_doc::drawing::{Effects, Glow, Shadow, quant};
+    use kition_doc_doc::effects::{default_glow, default_shadow, sanitized, shadow_preset};
+    // An effect's colour: its own (the shared colour, its opacity its `alpha`), with a
+    // `transparency` percentage setting the opacity.
+    let color = |o: &Value, dflt: &kition_doc_doc::Color| -> Result<kition_doc_doc::Color, CmdError> {
+        // A colour without an opacity of its own takes the effect's.
+        let c = match o.get("color").filter(|c| !c.is_null()) {
+            Some(c) => {
+                let mut c = kition_doc_doc::color::color_param(c).map_err(|e| CmdError::Params(format!("shape.effects: {e}")))?;
+                if c.alpha.is_none() {
+                    c.alpha = dflt.alpha;
+                }
+                c
+            }
+            None => dflt.clone(),
+        };
+        Ok(match p::f32(o, "transparency") {
+            Some(t) => c.with_alpha(1.0 - f64::from(if t.is_finite() { t.clamp(0.0, 100.0) } else { 0.0 }) / 100.0),
+            None => c,
+        })
+    };
+    let num = |o: &Value, key: &str, dflt: f64| p::f32(o, key).map_or(dflt, f64::from);
     // Each change is `None` (leave as it is) or `Some(new value)`.
     let shadow: Option<Option<Shadow>> = match v.get("shadow") {
         None => None,
         Some(Value::Null) => Some(None),
-        Some(Value::Bool(b)) => Some(b.then(Shadow::default)),
+        Some(Value::Bool(b)) => Some(b.then(default_shadow)),
         Some(Value::String(id)) if id == "none" => Some(None),
-        Some(Value::String(id)) => Some(Some(Shadow::preset(id).ok_or_else(|| CmdError::Params(format!("unknown shadow preset `{id}`")))?)),
+        Some(Value::String(id)) => Some(Some(shadow_preset(id).ok_or_else(|| CmdError::Params(format!("unknown shadow preset `{id}`")))?)),
         Some(o @ Value::Object(_)) => {
-            let mut sh = match p::str(o, "preset") {
-                Some(id) => Shadow::preset(id).ok_or_else(|| CmdError::Params(format!("unknown shadow preset `{id}`")))?,
-                None => Shadow::default(),
+            let sh = match p::str(o, "preset") {
+                Some(id) => shadow_preset(id).ok_or_else(|| CmdError::Params(format!("unknown shadow preset `{id}`")))?,
+                None => default_shadow(),
             };
-            sh.color = color(o).unwrap_or(sh.color);
-            sh.transparency = p::f32(o, "transparency").unwrap_or(sh.transparency);
-            sh.blur = p::f32(o, "blur").unwrap_or(sh.blur);
-            sh.distance = p::f32(o, "distance").unwrap_or(sh.distance);
-            sh.angle = p::f32(o, "angle").unwrap_or(sh.angle);
-            Some(Some(sh.sanitized()))
+            let sh = Shadow {
+                color: color(o, &sh.color)?,
+                blur: quant::extent(num(o, "blur", sh.blur)),
+                distance: quant::extent(num(o, "distance", sh.distance)),
+                angle: quant::angle(num(o, "angle", sh.angle)),
+                ..sh
+            };
+            Some(Some(kition_doc_doc::effects::shadow_sanitized(&sh)))
         }
         Some(_) => return Err(CmdError::Params("`shadow`: a preset name, an object or null".into())),
     };
@@ -438,24 +486,17 @@ fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
         None => None,
         Some(Value::Null) => Some(None),
         Some(Value::String(id)) if id == "none" => Some(None),
-        Some(n @ Value::Number(_)) => Some(Some(Glow { size: n.as_f64().unwrap_or(0.0) as f32, ..Glow::default() }.sanitized())),
+        Some(n @ Value::Number(_)) => Some(Some(Glow { size: quant::extent(n.as_f64().unwrap_or(0.0)), ..default_glow() })),
         Some(o @ Value::Object(_)) => {
-            let d = Glow::default();
-            Some(Some(
-                Glow {
-                    color: color(o).unwrap_or(d.color),
-                    size: p::f32(o, "size").unwrap_or(d.size),
-                    transparency: p::f32(o, "transparency").unwrap_or(d.transparency),
-                }
-                .sanitized(),
-            ))
+            let d = default_glow();
+            Some(Some(Glow { color: color(o, &d.color)?, size: quant::extent(num(o, "size", d.size)) }))
         }
         Some(_) => return Err(CmdError::Params("`glow`: a size in points, an object or null".into())),
     };
-    let soft: Option<Option<f32>> = match v.get("softEdge") {
+    let soft: Option<Option<f64>> = match v.get("softEdge") {
         None => None,
         Some(Value::Null) => Some(None),
-        Some(n @ Value::Number(_)) => Some(n.as_f64().map(|x| x as f32)),
+        Some(n @ Value::Number(_)) => Some(n.as_f64().map(quant::extent)),
         Some(_) => return Err(CmdError::Params("`softEdge`: a radius in points or null".into())),
     };
     // The shapes in the selection and those added to it (Shift+click).
@@ -469,23 +510,23 @@ fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
     if targets.is_empty() {
         return Err(CmdError::Disabled("no shape selected".into()));
     }
-    let mut last = ShapeEffects::default();
+    let mut last = Effects::default();
     for pos in &targets {
         let o = edit_obj(s, pos, |o| {
             if let InlineObject::Shape { effects, float, .. } = o {
-                let mut e = *effects;
-                if let Some(x) = shadow {
-                    e.shadow = x;
+                let mut e = effects.clone();
+                if let Some(x) = &shadow {
+                    e.shadow.clone_from(x);
                 }
-                if let Some(x) = glow {
-                    e.glow = x;
+                if let Some(x) = &glow {
+                    e.glow.clone_from(x);
                 }
                 if let Some(x) = soft {
                     e.soft_edge = x;
                 }
-                *effects = e.sanitized();
+                *effects = sanitized(&e);
                 // Room around the shape for its shadow and glow, its effect extent (`wp:effectExtent`).
-                float.effect = effects.extent();
+                float.effect = kition_doc_doc::effects::extent(effects);
             }
         })?;
         if let InlineObject::Shape { effects, .. } = o {
@@ -752,7 +793,7 @@ fn reset(s: &mut Session, _: &Value) -> CmdResult {
     with_obj(s, |o| {
         if let InlineObject::Image { media, crop, .. } = o {
             *media = orig.clone();
-            *crop = [0.0; 4];
+            *crop = kition_doc_doc::drawing::NO_CROP;
         }
     })
 }

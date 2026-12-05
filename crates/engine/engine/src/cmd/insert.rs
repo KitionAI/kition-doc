@@ -1,6 +1,7 @@
 //! Insert tab: pages, tables, pictures, shapes, links, bookmarks, headers/footers, text, symbols.
 
-use kition_doc_doc::para::{Float, InlineObject, ShapeKind, Wrap};
+use kition_doc_doc::drawing::{DrawingKind, Fill, Geom};
+use kition_doc_doc::para::{Float, InlineObject, Wrap};
 use kition_doc_doc::props::{Align, CharProps, Rgb, TabAlign, TabStop};
 use kition_doc_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("table.insert", "Table", "Insert › Tables", table).params(r#"{"rows": n, "cols": n, "style"?: string}"#),
         CommandSpec::new("image.insert", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "alt"?: string}"#),
         CommandSpec::new("shape.insert", "Shapes", "Insert › Illustrations", shape)
-            .params(r#"{"kind": "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart", "width"?: pt, "height"?: pt, "fill"?: "RRGGBB", "stroke"?: "RRGGBB"}"#),
+            .params(r#"{"kind"?: "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|textBox", "preset"?: DrawingML preset name, "width"?: pt, "height"?: pt, "fill"?: color, "stroke"?: color}"#),
         CommandSpec::new("textBox.insert", "Text Box", "Insert › Text", text_box)
             .params(r#"{"text"?: string, "width"?: pt, "height"?: pt}"#)
             .when(|s| {
@@ -235,14 +236,15 @@ fn picture(s: &mut Session, v: &Value) -> CmdResult {
     let props = s.typing_props();
     let at = delete_selection(s)?;
     let obj = InlineObject::Image {
-        edge: Default::default(),
-        geom: None,
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
         media: key.clone(),
         w,
         h,
         alt: p::str(v, "alt").unwrap_or("").to_string(),
         float: Float::default(),
-        crop: [0.0; 4],
+        crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
         adjust: Default::default(),
         uid: 0,
@@ -252,39 +254,45 @@ fn picture(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"media": key, "width": w, "height": h}))
 }
 
+/// The preset `shape.insert` and `shape.change` take: `preset` (a DrawingML preset the catalog
+/// draws) or the gallery's `kind` word (`rectangle`, `ellipse`…), a rectangle when neither.
+pub(super) fn preset_param(v: &Value, cmd: &str) -> Result<String, CmdError> {
+    if let Some(name) = p::str(v, "preset") {
+        return match kition_office_core::preset::info(name) {
+            Some(_) => Ok(name.to_string()),
+            None => Err(CmdError::Params(format!("{cmd}: `{name}` is not a preset shape"))),
+        };
+    }
+    let word = p::str(v, "kind").unwrap_or("rectangle");
+    kition_doc_doc::drawing::gallery_preset(word).map(str::to_string).ok_or_else(|| {
+        CmdError::Params(format!(
+            "{cmd}: unknown shape `{word}` (rectangle, roundedRectangle, ellipse, triangle, diamond, line, arrow, star, heart, or a `preset`)"
+        ))
+    })
+}
+
 fn shape(s: &mut Session, v: &Value) -> CmdResult {
-    let kind: ShapeKind =
-        serde_json::from_value(v.get("kind").cloned().unwrap_or(json!("rectangle"))).map_err(|e| CmdError::Params(e.to_string()))?;
+    // A text box (the gallery's Text Box shape): a rectangle made to hold text.
+    let kind = if p::str(v, "kind") == Some("textBox") { DrawingKind::TextBox } else { DrawingKind::Shape };
+    let preset = if kind == DrawingKind::TextBox { "rect".to_string() } else { preset_param(v, "shape.insert")? };
+    let line = preset == "line";
     let w = p::f32(v, "width").unwrap_or(108.0).clamp(4.0, 2000.0);
-    let h = p::f32(v, "height").unwrap_or(if kind == ShapeKind::Line { 1.0 } else { 72.0 }).clamp(1.0, 2000.0);
-    let fill = match p::str(v, "fill") {
-        Some(c) => Rgb::parse(c),
-        None if kind == ShapeKind::Line => None,
-        None => Some(Rgb(0x15, 0x60, 0x82)),
+    let h = p::f32(v, "height").unwrap_or(if line { 1.0 } else { 72.0 }).clamp(1.0, 2000.0);
+    let paint = |key: &str| v.get(key).filter(|c| !c.is_null()).map(kition_doc_doc::color::color_param).transpose().map_err(CmdError::Params);
+    let fill = match paint("fill")? {
+        Some(c) => Fill::Solid(c),
+        None if line => Fill::None,
+        None => Fill::Solid(Rgb(0x15, 0x60, 0x82).into()),
     };
-    let stroke = p::str(v, "stroke").and_then(Rgb::parse).or(Some(Rgb(0x0E, 0x40, 0x5A)));
+    let stroke = paint("stroke")?.unwrap_or_else(|| Rgb(0x0E, 0x40, 0x5A).into());
     let props = s.typing_props();
     let at = delete_selection(s)?;
-    let obj = InlineObject::Shape {
-        vml: None,
-        kind,
-        w,
-        h,
-        fill,
-        stroke,
-        stroke_width: 1.0,
-        float: Float { wrap: Wrap::Inline, ..Default::default() },
-        story: None,
-        freeform: None,
-        effects: Default::default(),
-        geom: None,
-        uid: 0,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
-    };
+    let mut obj = InlineObject::new_shape(kind, Geom::preset(&preset), w, h);
+    if let InlineObject::Shape { fill: f, stroke: st, float, .. } = &mut obj {
+        *f = fill;
+        *st = kition_doc_doc::drawing::solid_line(stroke, 1.0);
+        *float = Float { wrap: Wrap::Inline, ..Default::default() };
+    }
     let end = s.doc.insert_object(&at, obj, &props)?;
     s.sel = Selection { anchor: at, focus: end };
     sel_result(s)
@@ -297,26 +305,12 @@ fn text_box(s: &mut Session, v: &Value) -> CmdResult {
     let id = s.doc.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(&text, CharProps::default()))]);
     let props = s.typing_props();
     let at = delete_selection(s)?;
-    let obj = InlineObject::Shape {
-        vml: None,
-        kind: ShapeKind::TextBox,
-        w,
-        h,
-        fill: Some(Rgb::WHITE),
-        stroke: Some(Rgb::BLACK),
-        stroke_width: 0.75,
-        float: Float::default(),
-        story: Some(id),
-        freeform: None,
-        effects: Default::default(),
-        geom: None,
-        uid: 0,
-        gradient: None,
-        connection: None,
-        warp: None,
-        body: None,
-        dash: None,
-    };
+    let mut obj = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), w, h);
+    if let InlineObject::Shape { fill, stroke, story, .. } = &mut obj {
+        *fill = Fill::Solid(Rgb::WHITE.into());
+        *stroke = kition_doc_doc::drawing::solid_line(Rgb::BLACK.into(), 0.75);
+        *story = Some(id);
+    }
     s.doc.insert_object(&at, obj, &props)?;
     // Type straight into the new box.
     s.sel = Selection::caret(s.doc.end_of(StoryRef::Part(id)));
