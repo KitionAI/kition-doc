@@ -72,7 +72,12 @@ The values inside the content (the `json` registers, map entries and run marks) 
 value rules: member names in lower camel case, words as lower camel case strings, a value of
 several shapes as an object whose `kind` names the shape (`{"kind": "image", …}`,
 `{"kind": "exactly", "value": 14}`), no `null` (an unset member is left out), pairs of different
-meanings as objects (`{"level", "start"}`, a connector end `{"id", "site"}`). Lengths are points,
+meanings as objects (`{"level", "start"}`, a connector end `{"id", "site"}`, a column
+`{"width", "spaceAfter"}`). A number the model keeps in single precision is stored at that
+precision (`1.15`). The theme is kition-office-core's shared `stored::Theme` in the root register
+`theme` (with the colour map in `colorMap`); a picture and a kept package part are asset
+references (`{"asset": "kition-asset:<sha256>", "mime"}`, kept relationships
+`{"id", "relType", "target"}`). Lengths are points,
 angles degrees clockwise, ratios fractions (a character `scale` of `0.9`, a table's or cell's
 `widthShare` of `0.5`). Two numbers keep the word processor's own unit: paragraph spacing given
 in lines (`spaceBeforeLines`, `spaceAfterLines`: `1.5` is one and a half lines of the paragraph's
