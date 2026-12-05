@@ -39,13 +39,13 @@ async fn an_unrelated_paragraph_changed_applies_and_others_names_only_it() {
     let basis = f.basis().await;
     f.colleague(&type_at(3, 0, "New "));
     let receipt = f.run(Some(basis), json!([by_index(1, 0, 4), bold()])).await.unwrap();
-    // The other program's save stamps the root (`core.modified`, `core.revision`); of the
+    // The other program's save stamps the root (`properties.modified`, `properties.revision`); of the
     // paragraphs, only the one it edited is named.
     let changed = receipt["others"]["changed"].as_array().unwrap();
     let blocks: Vec<&Value> = changed.iter().filter(|c| c["type"] == "Block").map(|c| &c["id"]).collect();
     assert_eq!(blocks, vec![&ids[3].0], "{receipt}");
     for root in changed.iter().filter(|c| c["id"] == "document") {
-        assert!(root["fields"].as_array().unwrap().iter().all(|f| f.as_str().unwrap().starts_with("core.")), "{receipt}");
+        assert!(root["fields"].as_array().unwrap().iter().all(|f| f.as_str().unwrap().starts_with("properties.")), "{receipt}");
     }
     assert!(bold_in(&f, 1));
     assert_eq!(f.texts()[3], "New Delta seven eight");

@@ -48,7 +48,6 @@ const HANDLED: &[&str] = &[
     "lib.rs: nested: usize",
     "lib.rs: total: usize",
     "lib.rs: off: usize",
-    "lib.rs: revision: u32",
     "lib.rs: compat_mode: u32",
     "para.rs: len: usize",
     // `CodeField::start`: a byte offset into the enclosing field's code, not an object id.
