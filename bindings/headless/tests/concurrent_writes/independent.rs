@@ -2487,7 +2487,7 @@ pub(super) fn with_picture() -> (Vec<u8>, Value) {
     let paragraph = reread.execute("file.paragraph", json!({ "path": [4] })).unwrap();
     let picture = paragraph
         .to_string()
-        .split("\"type\":\"image\"")
+        .split("\"kind\":\"image\"")
         .nth(1)
         .and_then(|rest| rest.split("\"uid\":").nth(1))
         .and_then(|rest| rest.split([',', '}']).next().and_then(|n| n.trim().parse::<u64>().ok()));
@@ -3809,7 +3809,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                         _ => assert_eq!(target["crop"], json!([0.0, 0.0, 0.0, 0.0])),
                     }
                     let p = saved.execute("file.paragraph", json!({ "path": [3] })).unwrap()["paragraph"].clone();
-                    let blue = p["objects"].as_array().unwrap().iter().find(|o| o["type"] == "image").unwrap();
+                    let blue = p["objects"].as_array().unwrap().iter().find(|o| o["kind"] == "image").unwrap();
                     // JSON omits embedded media; verify the bitmap in the saved package.
                     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(f.root.join(FILE)).unwrap())).unwrap();
                     let mut item = archive.by_name(&format!("word/media/{}", blue["media"].as_str().unwrap())).unwrap();

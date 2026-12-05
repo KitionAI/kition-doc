@@ -84,7 +84,7 @@ fn renumber_parts(value: &mut Value) {
     fn refs(v: &mut Value, key: &str, f: &mut dyn FnMut(&mut Value)) {
         match v {
             Value::Object(map) => {
-                let note = map.get("type").and_then(Value::as_str) == Some("noteRef");
+                let note = map.get("kind").and_then(Value::as_str) == Some("noteRef");
                 let set = matches!(key, "headers" | "footers");
                 for (k, item) in map.iter_mut() {
                     let reference = (note && k == "id") || k == "story" || (set && matches!(k.as_str(), "default" | "first" | "even"));
