@@ -1631,12 +1631,13 @@ fn word_count_with_an_object_selected_counts_the_document() {
 fn custom_properties_set_read_remove_and_undo() {
     let mut s = s();
     let r = run(&mut s, "file.properties", json!({"custom": {"ZOTERO_PREF_1": "<data/>", "Status": "draft"}}));
-    let custom = r["custom"].as_array().cloned().unwrap_or_default();
-    assert!(custom.iter().any(|p| p["name"] == "Status" && p["value"] == "draft" && p["kind"] == "lpwstr"));
+    // The custom properties as stored (KitCommon CM-P1): name to value.
+    let custom = r["custom"].as_object().cloned().unwrap_or_default();
+    assert_eq!(custom.get("Status"), Some(&json!("draft")));
     assert_eq!(custom.len(), 2);
     assert_eq!(s.doc.custom_prop("zotero_pref_1"), Some("<data/>"));
     let r = run(&mut s, "file.properties", json!({"custom": {"status": null}}));
-    assert_eq!(r["custom"].as_array().map(|a| a.len()), Some(1));
+    assert_eq!(r["custom"].as_object().map(|a| a.len()), Some(1));
     assert!(s.run("file.properties", &json!({"custom": "x"})).is_err());
     assert!(s.run("file.properties", &json!({"custom": {"": "x"}})).is_err());
     assert!(s.run("file.properties", &json!({"custom": {"n": 3}})).is_err());
