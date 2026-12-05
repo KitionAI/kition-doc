@@ -3417,7 +3417,12 @@
        "type": "boolean"
       },
       "color": {
-       "type": "string"
+       "description": "the text colour as stored (the shared colour)",
+       "type": "json"
+      },
+      "colorShown": {
+       "description": "the text colour as drawn: RRGGBB through the theme, or auto",
+       "type": "json"
       },
       "font": {
        "type": "string"
@@ -3830,6 +3835,7 @@
       "type": "string"
      },
      {
+      "additionalProperties": true,
       "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
       "type": "object"
      },
@@ -4865,6 +4871,7 @@
       "type": "string"
      },
      {
+      "additionalProperties": true,
       "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
       "type": "object"
      },
@@ -5315,6 +5322,7 @@
       "type": "string"
      },
      {
+      "additionalProperties": true,
       "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
       "type": "object"
      },
@@ -8190,6 +8198,7 @@
       "type": "string"
      },
      {
+      "additionalProperties": true,
       "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
       "type": "object"
      },

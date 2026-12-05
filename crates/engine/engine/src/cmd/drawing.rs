@@ -1387,8 +1387,10 @@ mod tests {
             (again.paragraphs[0].align, again.paragraphs[0].runs[1].bold, again.paragraphs[1].runs[0].italic),
             (Some(dm::Align::Center), Some(true), Some(true))
         );
-        // A theme colour is not a Word run's.
-        assert!(s.run("drawing.text", &json!({ "id": id, "paragraphs": [{ "runs": [{ "text": "a", "color": { "theme": "accent1" } }] }] })).is_err());
+        // A run takes a theme colour too: it is stored as the shared colour.
+        s.run("drawing.text", &json!({ "id": id, "paragraphs": [{ "runs": [{ "text": "a", "color": { "theme": "accent1" } }] }] })).unwrap();
+        let run = &obj(&mut s, &id).text.unwrap().paragraphs[0].runs[0];
+        assert_eq!(run.color.as_ref().map(|c| c.base.clone()), Some(dm::ColorBase::Theme { theme: "accent1".into() }));
     }
 
     #[test]
