@@ -17,6 +17,7 @@ kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3
 kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
+kition-container = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 # A host of kit processes (`HeadlessKit`), for the `file.identity` tests.
 kition-kit-host = { git = "https://github.com/KitionAI/kition-sdk", rev = "108e3509e1566a0ea48cb5518701f72d399af4bc" }
 # internal
@@ -25,7 +26,6 @@ kition-doc-doc = { path = "crates/engine/doc" }
 kition-doc-fonts = { path = "crates/support/fonts" }
 kition-doc-layout = { path = "crates/engine/layout" }
 kition-doc-docx = { path = "crates/formats/docx" }
-kition-doc-kdoc = { path = "crates/formats/kdoc" }
 kition-doc-docbin = { path = "crates/formats/docbin" }
 kition-doc-formats = { path = "crates/formats/formats" }
 kition-doc-render = { path = "crates/render/render" }

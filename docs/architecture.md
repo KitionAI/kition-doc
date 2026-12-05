@@ -19,7 +19,6 @@ only depend on crates in lower layers.
 | L2 | `docx` | OOXML WordprocessingML reader and writer (Transitional and Strict namespaces, `.docx/.docm/.dotx/.dotm`), OMML, custom properties, VBA parts preserved |
 | L2 | `docbin` | Word 97-2003 `.doc` reader ([MS-DOC]: FIB, piece table, FKPs, SPRMs, stylesheet, lists, tables, notes, pictures) over a CFB container |
 | L2 | `formats` | TXT, Markdown, HTML, RTF, ODT and LaTeX import/export through a shared intermediate model |
-| L0 | `kdoc` | The `.kdoc` container (ZIP of `mimetype`, `meta.json`, `content.json`): bytes only |
 | L3 | `render` | vello_cpu rasteriser: pages and thumbnails from the display list; PNG/JPEG |
 | L3 | `pdf` | krilla PDF export: font subsets, selectable text, links, outline, tagging |
 | L3 | `kdm-model` | Kition's `kit.doc` KDM bridge (Apache-2.0): the `Document` as a replica (`model/schema.json`), a whole write, a diff write of what a command changed, the read back, and the repair after a merge |
@@ -57,7 +56,7 @@ converting it.
 
 ### `.kdoc`
 
-A ZIP (`crates/formats/kdoc`, MIME `application/vnd.kition.doc+zip`): a stored `mimetype` entry
+A ZIP (kition-sdk's `kition-container`, the format `KDOC` in `crates/kdm/kdm-model/src/kdoc.rs`, MIME `application/vnd.kition.doc+zip`): a stored `mimetype` entry
 first, then `meta.json` (`format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`) and
 `content.json`, the replica's KDM content (state only, no history; the same state is the same
 bytes). Pictures and kept package parts are `kition-asset:` references, never bytes, and comments

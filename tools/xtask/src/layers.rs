@@ -35,8 +35,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("docx", Class::Layer(2)),
     ("docbin", Class::Layer(2)),
     ("formats", Class::Layer(2)),
-    // The `.kdoc` container: bytes only (its content is the KDM's).
-    ("kdoc", Class::Layer(0)),
     ("render", Class::Layer(3)),
     ("pdf", Class::Layer(3)),
     // The `kit.doc` KDM bridge (Kition's own): over `doc` and the format crates, below `engine`.

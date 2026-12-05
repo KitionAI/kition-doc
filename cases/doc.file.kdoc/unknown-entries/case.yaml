@@ -5,12 +5,13 @@ intent: An entry of a .kdoc this build does not know is written back byte for by
 layer: gate
 source:
   kind: synthetic
-  from: crates/formats/kdoc/src/tests.rs
+  from: crates/kdm/kdm-model/tests/kdoc_format.rs
   license: owned
 input: []
 steps:
   - cargo-test:
-      package: kition-doc-kdoc
+      package: kdm-model
+      test: kdoc_format
       filter: unknown_entries_are_written_back_byte_for_byte
   - cargo-test:
       package: kition-doc-kit

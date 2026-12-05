@@ -194,9 +194,9 @@ fn a_damaged_or_foreign_kdoc_is_refused() {
     let refused = DocDocument::open("Notes.kdoc", b"plain text").err().unwrap();
     assert!(refused.contains("not-a-doc"), "{refused}");
     // meta.json naming another document than the content.
-    let mut container = kition_doc_kdoc::read(&file).unwrap();
+    let mut container = kdm_model::kdoc::KDOC.read(&file).unwrap();
     container.meta.doc_id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".into();
-    let refused = DocDocument::open("Notes.kdoc", &kition_doc_kdoc::write(&container).unwrap()).err().unwrap();
+    let refused = DocDocument::open("Notes.kdoc", &kdm_model::kdoc::KDOC.write(&container).unwrap()).err().unwrap();
     assert!(refused.contains("damaged"), "{refused}");
 }
 
@@ -204,9 +204,9 @@ fn a_damaged_or_foreign_kdoc_is_refused() {
 #[test]
 fn a_kdoc_keeps_entries_it_does_not_know() {
     let (doc, _) = kdoc_document();
-    let mut container = kition_doc_kdoc::read(&doc.save(Some("Notes.kdoc")).unwrap()).unwrap();
+    let mut container = kdm_model::kdoc::KDOC.read(&doc.save(Some("Notes.kdoc")).unwrap()).unwrap();
     container.extra.push(("later/notes.bin".into(), vec![9, 8, 7, 0, 255]));
-    let file = kition_doc_kdoc::write(&container).unwrap();
+    let file = kdm_model::kdoc::KDOC.write(&container).unwrap();
     let mut back = DocDocument::open("Notes.kdoc", &file).unwrap();
     back.execute("text.insert", json!({ "text": "x" })).unwrap();
     let saved = back.save(Some("Notes.kdoc")).unwrap();

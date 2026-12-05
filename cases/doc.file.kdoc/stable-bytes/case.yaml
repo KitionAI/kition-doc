@@ -14,7 +14,8 @@ steps:
       test: file_formats
       filter: an_unchanged_kdoc_saves_the_same_bytes
   - cargo-test:
-      package: kition-doc-kdoc
+      package: kdm-model
+      test: kdoc_format
       filter: round_trips_every_part_with_mimetype_first_and_stored
 expected:
   - actual: out:cargo-test

@@ -14,11 +14,12 @@ workspace = true
 kition-kit = { workspace = true, features = ["session"] }
 kition-doc-doc = { workspace = true }
 kition-doc-docx = { workspace = true }
-kition-doc-kdoc = { workspace = true }
+kition-container = { workspace = true }
 kition-doc-docbin = { workspace = true }
 kition-doc-formats = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+zip = { workspace = true }
 kition-office-core = { workspace = true }

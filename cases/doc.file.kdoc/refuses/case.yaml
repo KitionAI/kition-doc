@@ -9,12 +9,13 @@ intent: >-
 layer: gate
 source:
   kind: synthetic
-  from: crates/formats/kdoc/src/tests.rs
+  from: crates/kdm/kdm-model/tests/kdoc_format.rs
   license: owned
 input: []
 steps:
   - cargo-test:
-      package: kition-doc-kdoc
+      package: kdm-model
+      test: kdoc_format
       filter: refuses
   - cargo-test:
       package: kition-doc-kit
