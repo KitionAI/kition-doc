@@ -362,12 +362,6 @@ pub struct Settings {
     pub page_color: Option<Rgb>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Watermark>,
-    /// Theme fonts (major = headings, minor = body).
-    pub major_font: String,
-    pub minor_font: String,
-    /// Theme colours: dk1 lt1 dk2 lt2 accent1..6 hlink folHlink.
-    pub theme_colors: Vec<Rgb>,
-    pub theme_name: String,
     pub footnote_format: section::NumFormat,
     pub endnote_format: section::NumFormat,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -451,6 +445,41 @@ impl Default for Watermark {
     }
 }
 
+pub use kition_office_core::stored::{ColorMap, SchemeSlot, Theme};
+
+/// Kition Doc's theme for new documents: "Classic", [`THEME_COLORS`], the built-in heading and
+/// body fonts.
+pub fn default_theme() -> Theme {
+    let mut theme = Theme { name: "Classic".into(), ..Default::default() };
+    for (slot, c) in SchemeSlot::SCHEME.iter().zip(THEME_COLORS) {
+        theme.colors.set(*slot, c.into());
+    }
+    theme.fonts.major.latin = styles::HEADING_FONT.into();
+    theme.fonts.minor.latin = styles::BODY_FONT.into();
+    theme
+}
+
+impl Document {
+    /// The theme's twelve colours, in scheme order (dk1 lt1 dk2 lt2 accent1..6 hlink folHlink).
+    pub fn theme_colors(&self) -> Vec<Rgb> {
+        SchemeSlot::SCHEME.iter().map(|slot| self.theme.colors.get(*slot).map_or(Rgb::BLACK, Rgb::from)).collect()
+    }
+    /// Sets the theme colour at `index` in scheme order.
+    pub fn set_theme_color(&mut self, index: usize, c: Rgb) {
+        if let Some(slot) = SchemeSlot::SCHEME.get(index) {
+            self.theme.colors.set(*slot, c.into());
+        }
+    }
+    /// The theme's heading (major) Latin font.
+    pub fn major_font(&self) -> &str {
+        &self.theme.fonts.major.latin
+    }
+    /// The theme's body (minor) Latin font.
+    pub fn minor_font(&self) -> &str {
+        &self.theme.fonts.minor.latin
+    }
+}
+
 /// Our default theme colours.
 pub const THEME_COLORS: [Rgb; 12] = {
     // The default Office theme the kits share (`kition_office_core::drawingml::THEME`).
@@ -474,10 +503,6 @@ impl Default for Settings {
             auto_hyphenation: false,
             page_color: None,
             watermark: None,
-            major_font: styles::HEADING_FONT.into(),
-            minor_font: styles::BODY_FONT.into(),
-            theme_colors: THEME_COLORS.to_vec(),
-            theme_name: "Classic".into(),
             footnote_format: section::NumFormat::Decimal,
             endnote_format: section::NumFormat::LowerRoman,
             protection: None,
@@ -511,6 +536,11 @@ pub struct Document {
     pub sources: Vec<Source>,
     /// Custom document properties, in file order.
     pub custom_props: Vec<CustomProp>,
+    /// The document's theme (`word/theme/theme1.xml`): its colours, fonts and format scheme, the
+    /// shared Office type (`kition_office_core::stored::Theme`).
+    pub theme: Theme,
+    /// Which scheme colour each mapped slot stands for (`w:clrSchemeMapping`).
+    pub color_map: ColorMap,
     /// Embedded media (images) by key.
     #[serde(skip)]
     pub media: BTreeMap<String, Arc<Vec<u8>>>,
@@ -540,6 +570,8 @@ impl Document {
             core: CoreProps::default(),
             sources: Vec::new(),
             custom_props: Vec::new(),
+            theme: default_theme(),
+            color_map: ColorMap::default(),
             media: BTreeMap::new(),
             passthrough: BTreeMap::new(),
         }

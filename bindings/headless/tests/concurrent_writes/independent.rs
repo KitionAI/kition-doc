@@ -206,11 +206,11 @@ async fn design_commands_hold_their_design_inputs() {
                         assert!(data["customProps"].as_array().unwrap().iter().any(|p| p["name"] == "Peer" && p["value"] == "kept"));
                     }
                     match command {
-                        "theme.effects" => assert_eq!(data["settings"]["themeName"], "Classic (Subtle)"),
+                        "theme.effects" => assert_eq!(data["theme"]["name"], "Classic (Subtle)"),
                         "theme.paragraphSpacing" => assert_eq!(data["styles"]["defaultPara"]["spaceAfter"], 8.0),
-                        "theme.set" => assert_eq!(data["settings"]["themeName"], "Studio"),
-                        "theme.fonts" => assert_eq!(data["settings"]["majorFont"], "Georgia"),
-                        "theme.colors" => assert_eq!(data["settings"]["themeColors"][4], json!([34, 34, 34])),
+                        "theme.set" => assert_eq!(data["theme"]["name"], "Studio"),
+                        "theme.fonts" => assert_eq!(data["theme"]["fonts"]["major"]["latin"], "Georgia"),
+                        "theme.colors" => assert_eq!(data["theme"]["colors"]["accent1"], "#222222"),
                         _ => {
                             let heading = data["styles"]["styles"].as_array().unwrap().iter().find(|s| s["id"] == "Heading1").unwrap();
                             assert!(heading["para"]["borders"]["bottom"].is_object(), "{heading}");

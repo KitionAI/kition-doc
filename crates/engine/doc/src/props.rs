@@ -112,7 +112,7 @@ impl ThemeSlot {
     pub fn ooxml(self) -> &'static str {
         Self::ALL.iter().find(|(t, _)| *t == self).map_or("text1", |(_, n)| n)
     }
-    /// Index into `Settings::theme_colors` (dk1 lt1 dk2 lt2 accent1..6 hlink folHlink), with
+    /// Index into `Document::theme_colors` (dk1 lt1 dk2 lt2 accent1..6 hlink folHlink), with
     /// Word's default colour mapping (text 1 is dark 1, background 1 is light 1).
     pub fn index(self) -> usize {
         match self {
@@ -149,7 +149,7 @@ pub enum TextPaint {
 }
 
 impl TextPaint {
-    /// The colour against the theme `colors` (`Settings::theme_colors`).
+    /// The colour against the theme `colors` (`Document::theme_colors`).
     pub fn resolve(self, colors: &[Rgb]) -> Rgb {
         match self {
             TextPaint::Rgb(c) => c,
@@ -184,7 +184,7 @@ impl ThemeColor {
         value == Some(self.rgb)
     }
 
-    /// The colour against the theme `colors` (`Settings::theme_colors`): the slot's colour with
+    /// The colour against the theme `colors` (`Document::theme_colors`): the slot's colour with
     /// its luminance scaled by the shade and lifted by the tint.
     pub fn resolve(&self, colors: &[Rgb]) -> Option<Rgb> {
         let base = *colors.get(self.slot.index())?;

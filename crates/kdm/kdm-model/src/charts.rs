@@ -94,7 +94,7 @@ pub(crate) fn join(replica: &Replica, inline: &ObjectId, mut value: Value) -> Va
 /// Draws every edited chart of `doc` again from its part and description (the replica stores no
 /// drawing for them).
 pub(crate) fn redraw(doc: &mut Document) {
-    let theme = doc.settings.theme_colors.clone();
+    let theme = doc.theme_colors();
     let mut todo = Vec::new();
     for (pos, o) in doc.shapes() {
         if let InlineObject::Graphic { w, h, graphic, .. } = o

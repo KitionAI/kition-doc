@@ -377,8 +377,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .key("F8")
         .pure(),
         CommandSpec::new("theme.effects", "Effects", "Design › Document Formatting", |s, v| {
-            s.doc.settings.theme_name =
-                format!("{} ({})", s.doc.settings.theme_name.split(" (").next().unwrap_or("Classic"), p::str(v, "name").unwrap_or("Subtle"));
+            s.doc.theme.name = format!("{} ({})", s.doc.theme.name.split(" (").next().unwrap_or("Classic"), p::str(v, "name").unwrap_or("Subtle"));
             sel_result(s)
         }),
         CommandSpec::new("view.immersive", "Focused Reading", "View › Immersive", |s, _| {

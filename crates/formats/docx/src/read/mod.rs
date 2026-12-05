@@ -120,8 +120,8 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         embedded: EmbeddedManifest::default(),
         next_wrapper: 0,
     };
-    r.pc.major_font = r.doc.settings.major_font.clone();
-    r.pc.minor_font = r.doc.settings.minor_font.clone();
+    r.pc.major_font = r.doc.major_font().to_owned();
+    r.pc.minor_font = r.doc.minor_font().to_owned();
     let part = |t: &str| rels.by_type(t).filter(|x| !x.external).map(|x| x.target.clone());
 
     // Secondary parts are optional: a broken one is skipped (logged), not fatal.
@@ -253,38 +253,38 @@ fn plain_stacking(doc: &mut Document) {
     }
 }
 
-/// What a theme part (`a:theme`) says the document's theme is: its name, colour scheme and major
-/// and minor Latin fonts, set on `s` (what it doesn't say stays as it was).
-pub(crate) fn apply_theme(t: &El, s: &mut kition_doc_doc::Settings) {
+/// What a theme part (`a:theme`) says the document's theme is: its name, colour scheme (a system
+/// colour as the value it had, kept as a system colour too) and major and minor Latin fonts, set
+/// on `theme` (what it doesn't say stays as it was).
+pub(crate) fn apply_theme(t: &El, theme: &mut kition_doc_doc::Theme) {
+    use kition_office_core::stored::{SchemeSlot, SystemColor};
     if let Some(n) = t.attr("name").filter(|n| !n.is_empty()) {
-        s.theme_name = n.to_string();
+        theme.name = n.to_string();
     }
     let Some(el) = t.child("a:themeElements") else { return };
     if let Some(cs) = el.child("a:clrScheme") {
-        let names = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
-        let mut colors = s.theme_colors.clone();
-        colors.resize(12, Rgb::BLACK);
-        for (i, n) in names.iter().enumerate() {
-            let Some(c) = cs.child(&format!("a:{n}")) else { continue };
-            let rgb = c
-                .child("a:srgbClr")
-                .and_then(|x| x.attr("val"))
-                .and_then(Rgb::parse)
-                .or_else(|| c.child("a:sysClr").and_then(|x| x.attr("lastClr")).and_then(Rgb::parse));
-            if let (Some(rgb), Some(slot)) = (rgb, colors.get_mut(i)) {
-                *slot = rgb;
+        for slot in SchemeSlot::SCHEME {
+            let Some(c) = cs.child(&format!("a:{}", slot.name())) else { continue };
+            if let Some(rgb) = c.child("a:srgbClr").and_then(|x| x.attr("val")).and_then(Rgb::parse) {
+                theme.colors.set(slot, rgb.into());
+                theme.system_colors.retain(|s| s.slot != slot);
+            } else if let Some(sys) = c.child("a:sysClr")
+                && let Some(last) = sys.attr("lastClr").and_then(Rgb::parse)
+            {
+                theme.colors.set(slot, last.into());
+                theme.system_colors.retain(|s| s.slot != slot);
+                theme.system_colors.push(SystemColor { slot, name: sys.attr("val").unwrap_or("windowText").to_string(), last: last.into() });
             }
         }
-        s.theme_colors = colors;
     }
     if let Some(fs) = el.child("a:fontScheme") {
         let face =
             |n: &str| fs.child(n).and_then(|f| f.child("a:latin")).and_then(|l| l.attr("typeface")).filter(|t| !t.is_empty()).map(str::to_string);
         if let Some(f) = face("a:majorFont") {
-            s.major_font = f;
+            theme.fonts.major.latin = f;
         }
         if let Some(f) = face("a:minorFont") {
-            s.minor_font = f;
+            theme.fonts.minor.latin = f;
         }
     }
 }
@@ -491,16 +491,16 @@ impl Reader<'_> {
 
     fn read_theme(&mut self, path: &str) {
         let Ok(Some(t)) = self.xml(path) else { return };
-        apply_theme(&t, &mut self.doc.settings);
-        self.pc.major_font = self.doc.settings.major_font.clone();
-        self.pc.minor_font = self.doc.settings.minor_font.clone();
+        apply_theme(&t, &mut self.doc.theme);
+        self.pc.major_font = self.doc.major_font().to_owned();
+        self.pc.minor_font = self.doc.minor_font().to_owned();
         self.pc.theme_fonts = crate::theme_fonts::read(&t, self.doc.settings.theme_font_lang.as_ref());
         // The part itself, to write back while the theme is unchanged (not when it relates to
         // other parts, which would not travel with it, nor when it is the one written from the
         // settings anyway).
         if t.name == "a:theme"
             && self.pkg.rels(path).list.is_empty()
-            && let Some(b) = self.pkg.get(path).filter(|b| !b.is_empty() && **b != crate::write::generated_theme(&self.doc.settings))
+            && let Some(b) = self.pkg.get(path).filter(|b| !b.is_empty() && **b != crate::write::generated_theme(&self.doc.theme))
         {
             self.doc.passthrough.insert(THEME_PART.into(), Arc::new(b.to_vec()));
         }

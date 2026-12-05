@@ -1126,35 +1126,36 @@ fn theme_xml(doc: &Document) -> Vec<u8> {
         && let Ok(t) = crate::xml::parse(kept)
         && t.name == "a:theme"
     {
-        let mut read = doc.settings.clone();
+        let mut read = doc.theme.clone();
         crate::read::apply_theme(&t, &mut read);
-        let s = &doc.settings;
-        if (&read.theme_name, &read.theme_colors, &read.major_font, &read.minor_font)
-            == (&s.theme_name, &s.theme_colors, &s.major_font, &s.minor_font)
-        {
+        if read == doc.theme {
             return kept.to_vec();
         }
     }
-    generated_theme(&doc.settings)
+    generated_theme(&doc.theme)
 }
 
-/// The theme part written from the document's settings (name, colours, Latin fonts).
-pub(crate) fn generated_theme(s: &kition_doc_doc::Settings) -> Vec<u8> {
-    let names = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
+/// The theme part written from the document's theme (name, colours, Latin fonts).
+pub(crate) fn generated_theme(theme: &kition_doc_doc::Theme) -> Vec<u8> {
+    use kition_office_core::stored::SchemeSlot;
     let mut w = W::new();
-    let name = if s.theme_name.is_empty() { "Classic" } else { s.theme_name.as_str() };
+    let name = if theme.name.is_empty() { "Classic" } else { theme.name.as_str() };
     w.open("a:theme", &[("xmlns:a", "http://schemas.openxmlformats.org/drawingml/2006/main"), ("name", name)]);
     w.open("a:themeElements", &[]);
     w.open("a:clrScheme", &[("name", name)]);
-    for (i, n) in names.iter().enumerate() {
-        let c = s.theme_colors.get(i).or_else(|| kition_doc_doc::THEME_COLORS.get(i)).copied().unwrap_or_default();
+    for slot in SchemeSlot::SCHEME {
+        let n = slot.name();
+        let c = theme.colors.get(slot).map_or(kition_doc_doc::Rgb::BLACK, kition_doc_doc::Rgb::from);
         w.open(&format!("a:{n}"), &[]);
-        w.empty("a:srgbClr", &[("val", &c.hex())]);
+        match theme.system_color(slot) {
+            Some(sys) => w.empty("a:sysClr", &[("val", &sys.name), ("lastClr", &c.hex())]),
+            None => w.empty("a:srgbClr", &[("val", &c.hex())]),
+        }
         w.close(&format!("a:{n}"));
     }
     w.close("a:clrScheme");
     w.open("a:fontScheme", &[("name", name)]);
-    for (tag, face) in [("a:majorFont", &s.major_font), ("a:minorFont", &s.minor_font)] {
+    for (tag, face) in [("a:majorFont", &theme.fonts.major.latin), ("a:minorFont", &theme.fonts.minor.latin)] {
         w.open(tag, &[]);
         w.empty("a:latin", &[("typeface", face)]);
         w.empty("a:ea", &[("typeface", "")]);

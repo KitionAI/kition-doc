@@ -311,8 +311,8 @@ fn styles_numbering_settings_notes_comments_from_parts() {
     let g = d.styles.get("Grid").unwrap().table.as_ref().unwrap();
     assert_eq!(g.header_fill, Some(kition_doc_doc::Rgb(0x44, 0x72, 0xC4)));
     assert_eq!(g.header_chr.bold, Some(true));
-    assert_eq!(d.settings.theme_colors[4], kition_doc_doc::Rgb(0x44, 0x72, 0xC4));
-    assert_eq!(d.settings.major_font, "Major Face");
+    assert_eq!(d.theme_colors()[4], kition_doc_doc::Rgb(0x44, 0x72, 0xC4));
+    assert_eq!(d.major_font(), "Major Face");
     // Numbering.
     let lv = d.numbering.level(2, 0).unwrap();
     assert_eq!((lv.start, lv.text.as_str(), lv.indent, lv.hanging, lv.align), (3, "%1)", 36.0, 18.0, Align::Right));
@@ -1364,23 +1364,21 @@ const THEME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"
 fn the_theme_part_is_kept_while_the_theme_is_unchanged() {
     let bytes = docx("<w:p><w:r><w:t>x</w:t></w:r></w:p>", &[("rId9", "theme", "theme/theme1.xml")], &[("word/theme/theme1.xml", THEME_XML)]);
     let d = kition_doc_docx::read(&bytes).unwrap();
-    assert_eq!(
-        (d.settings.theme_name.as_str(), d.settings.major_font.as_str(), d.settings.minor_font.as_str()),
-        ("Test Theme", "Test Heading", "Test Body")
-    );
+    assert_eq!((d.theme.name.as_str(), d.major_font(), d.minor_font()), ("Test Theme", "Test Heading", "Test Body"));
     let written = kition_doc_docx::write(&d).unwrap();
     assert_eq!(package_part(&written, "word/theme/theme1.xml").as_deref(), Some(THEME_XML));
     let again = kition_doc_docx::read(&written).unwrap();
     assert_eq!(again.settings, d.settings);
+    assert_eq!(again.theme, d.theme);
     assert_eq!(package_part(&kition_doc_docx::write(&again).unwrap(), "word/theme/theme1.xml").as_deref(), Some(THEME_XML));
 
     // A theme changed in Kition Doc is written from the document's settings.
     let mut changed = d.clone();
-    changed.settings.minor_font = "Other Body".into();
+    changed.theme.fonts.minor.latin = "Other Body".into();
     let theme = package_part(&kition_doc_docx::write(&changed).unwrap(), "word/theme/theme1.xml").unwrap();
     assert!(theme.contains(r#"<a:latin typeface="Other Body"/>"#) && !theme.contains("Test Song"), "{theme}");
     let mut recolored = d.clone();
-    recolored.settings.theme_colors[4] = Rgb(1, 2, 3);
+    recolored.set_theme_color(4, Rgb(1, 2, 3));
     let theme = package_part(&kition_doc_docx::write(&recolored).unwrap(), "word/theme/theme1.xml").unwrap();
     assert!(theme.contains(r#"<a:accent1><a:srgbClr val="010203"/></a:accent1>"#), "{theme}");
 

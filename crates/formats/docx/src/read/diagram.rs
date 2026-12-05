@@ -113,7 +113,7 @@ impl Reader<'_> {
         let Some(root) = self.graphic_part(path) else { return Vec::new() };
         let model = data.and_then(|d| self.graphic_part(d));
         let drels = self.pkg.rels(path);
-        let theme = self.doc.settings.theme_colors.clone();
+        let theme = self.doc.theme_colors();
         let mut image = |id: &str| self.media_for(&drels, id);
         diagram_items(&root, model.as_deref(), &theme, w, h, &mut image)
     }

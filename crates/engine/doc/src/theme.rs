@@ -29,11 +29,11 @@ struct Theme<'a> {
 
 impl Document {
     /// Re-resolve every theme reference that still holds against the current theme
-    /// (`settings.theme_colors`, `major_font`, `minor_font`): call after changing them. Returns
-    /// whether anything changed.
+    /// (`theme`'s colours and fonts): call after changing them. Returns whether anything changed.
     pub fn retheme(&mut self) -> bool {
-        let settings = &self.settings;
-        let theme = Theme { colors: &settings.theme_colors, major: &settings.major_font, minor: &settings.minor_font };
+        let colors = self.theme_colors();
+        let (major, minor) = (self.major_font().to_owned(), self.minor_font().to_owned());
+        let theme = Theme { colors: &colors, major: &major, minor: &minor };
         let mut changed = false;
         if let Ok(mut v) = serde_json::to_value(&self.styles)
             && walk(&mut v, &theme, 0)

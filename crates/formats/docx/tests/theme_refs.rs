@@ -154,13 +154,12 @@ fn a_theme_change_re_resolves_the_references_that_hold() {
     // A run whose colour was edited keeps it through the theme change.
     let Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("para") };
     p.runs[0].props.color = Some(TextColor::Rgb(Rgb(0x11, 0x22, 0x33)));
-    d.settings.theme_colors[4] = Rgb(0x80, 0x00, 0x00); // accent1
-    d.settings.theme_colors[7] = Rgb(0x00, 0x80, 0x00); // accent4
-    d.settings.major_font = "Georgia".into();
+    d.set_theme_color(4, Rgb(0x80, 0x00, 0x00)); // accent1
+    d.set_theme_color(7, Rgb(0x00, 0x80, 0x00)); // accent4
+    d.theme.fonts.major.latin = "Georgia".into();
     assert!(d.retheme());
     let h1 = d.styles.get("Heading1").unwrap();
-    let dark_red =
-        ThemeColor { slot: ThemeSlot::Accent1, tint: None, shade: Some(0xBF), rgb: Rgb(0, 0, 0) }.resolve(&d.settings.theme_colors).unwrap();
+    let dark_red = ThemeColor { slot: ThemeSlot::Accent1, tint: None, shade: Some(0xBF), rgb: Rgb(0, 0, 0) }.resolve(&d.theme_colors()).unwrap();
     assert_eq!(dark_red, Rgb(0x60, 0x00, 0x00));
     assert_eq!(h1.chr.color, Some(TextColor::Rgb(dark_red)));
     assert_eq!(h1.chr.color_theme.unwrap().rgb, dark_red);

@@ -115,10 +115,11 @@ fn on_selected_objects(command: &str) -> Option<&'static [&'static str]> {
 /// styles' defaults; the themes, style sets and effects re-resolve the whole document.
 fn design_reads(command: &str) -> Option<&'static [&'static str]> {
     match command {
-        "theme.effects" | "page.color" | "page.watermark" => Some(&["settings"]),
+        "page.color" | "page.watermark" => Some(&["settings"]),
+        "theme.effects" => Some(&["theme"]),
         "theme.paragraphSpacing" => Some(&["styles"]),
         "page.borders" => Some(&["lastSection"]),
-        "theme.styleSet" | "theme.set" | "theme.colors" | "theme.fonts" => Some(&["settings", "styles", "lastSection"]),
+        "theme.styleSet" | "theme.set" | "theme.colors" | "theme.fonts" => Some(&["settings", "styles", "lastSection", "theme"]),
         _ => None,
     }
 }

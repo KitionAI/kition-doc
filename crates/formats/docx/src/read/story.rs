@@ -1003,7 +1003,7 @@ impl Reader<'_> {
     fn graphic_items(&mut self, kind: GraphicKind, path: &str, data: Option<&str>, w: f32, h: f32) -> Vec<GraphicItem> {
         match kind {
             GraphicKind::Chart => match self.graphic_part(path) {
-                Some(space) => super::chart::chart_items(&space, &self.doc.settings.theme_colors, w, h),
+                Some(space) => super::chart::chart_items(&space, &self.doc.theme_colors(), w, h),
                 None => Vec::new(),
             },
             GraphicKind::Diagram => self.diagram_drawing(path, data, w, h),
@@ -1044,7 +1044,7 @@ impl Reader<'_> {
         let sppr = pic.find("pic:spPr");
         let ln = sppr.and_then(|s| s.child("a:ln"));
         let edge = kition_doc_doc::graphic::PictureEdge {
-            line: ln.and_then(|l| super::drawing_color::fill_colour(l, &self.doc.settings.theme_colors)),
+            line: ln.and_then(|l| super::drawing_color::fill_colour(l, &self.doc.theme_colors())),
             line_width: ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.75).clamp(0.0, 100.0),
             effects: sppr.and_then(|s| s.child("a:effectLst")).map(effect_list).unwrap_or_default(),
         };
@@ -1195,7 +1195,7 @@ impl Reader<'_> {
         if is_tb || (txbx.is_some() && kind == ShapeKind::Rectangle) {
             kind = ShapeKind::TextBox;
         }
-        let theme = &self.doc.settings.theme_colors;
+        let theme = &self.doc.theme_colors();
         // What the shape does not say itself comes from its style's theme references (`wps:style`):
         // a shape Word inserts gives its fill, outline and text colour only there.
         let style = wsp.child("wps:style");

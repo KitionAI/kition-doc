@@ -1233,10 +1233,10 @@ fn settings_core_theme_round_trip() {
     d.settings.mirror_margins = true;
     d.settings.auto_hyphenation = true;
     d.settings.page_color = Some(Rgb(250, 240, 230));
-    d.settings.major_font = "Cambria".into();
-    d.settings.minor_font = "Calibri".into();
-    d.settings.theme_colors[4] = Rgb(1, 2, 3);
-    d.settings.theme_name = "Mine".into();
+    d.theme.fonts.major.latin = "Cambria".into();
+    d.theme.fonts.minor.latin = "Calibri".into();
+    d.set_theme_color(4, Rgb(1, 2, 3));
+    d.theme.name = "Mine".into();
     d.settings.protection = Some("readOnly".into());
     d.settings.grid_h = 5.5;
     d.settings.grid_v = 18.0;
@@ -1258,6 +1258,7 @@ fn settings_core_theme_round_trip() {
     d.core.revision = 7;
     let r = rt(&d);
     assert_eq!(r.settings, d.settings);
+    assert_eq!(r.theme, d.theme);
     assert_eq!(r.core, d.core);
     // Watermarks aren't stored in DOCX by this crate (yet).
     let mut w = d.clone();

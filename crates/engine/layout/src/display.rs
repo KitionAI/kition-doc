@@ -929,7 +929,7 @@ fn lines(
                     // Outlined letters (a visible `w14:textOutline`) are drawn as outlines:
                     // filled and stroked, not text.
                     Some(o) => {
-                        let theme = &doc.settings.theme_colors;
+                        let theme = &doc.theme_colors();
                         let fill = match o.fill {
                             None => Some(color),
                             Some(paint) => paint.map(|p| p.resolve(theme)),
@@ -1409,7 +1409,7 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
     if !rect.iter().chain([&size]).all(|v| v.is_finite()) {
         return Vec::new();
     }
-    let family = font.as_deref().filter(|f| !f.is_empty()).unwrap_or(&doc.settings.minor_font);
+    let family = font.as_deref().filter(|f| !f.is_empty()).unwrap_or(doc.minor_font());
     let size = size.clamp(1.0, 400.0);
     let resolved = kition_doc_fonts::word::resolve_with_charset(family, doc.settings.font_charset(family), *bold, false);
     let primary = resolved.face;

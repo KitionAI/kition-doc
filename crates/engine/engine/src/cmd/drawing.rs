@@ -145,7 +145,7 @@ fn chart_changed(s: &Session, g: &Graphic, spec: &ChartSpec, w: f32, h: f32) -> 
 /// Chart `g` drawn again from its part at `w` × `h`.
 fn chart_drawn(s: &Session, mut g: Graphic, w: f32, h: f32) -> Graphic {
     if let Some(part) = kition_doc_docx::chart_part(&s.doc, &g) {
-        g.items = kition_doc_docx::chart_part_items(&part, &s.doc.settings.theme_colors, w, h);
+        g.items = kition_doc_docx::chart_part_items(&part, &s.doc.theme_colors(), w, h);
         (g.w, g.h) = (w, h);
     }
     g
@@ -579,7 +579,7 @@ fn story_text(s: &Session, id: u32) -> dm::TextBody {
 
 /// The document's theme colour `i` (0 dk1, 1 lt1, …), or the default theme's.
 fn theme_slot(s: &Session, i: usize) -> Rgb {
-    s.doc.settings.theme_colors.get(i).or_else(|| kition_doc_doc::THEME_COLORS.get(i)).copied().unwrap_or(Rgb::BLACK)
+    s.doc.theme_colors().get(i).or_else(|| kition_doc_doc::THEME_COLORS.get(i)).copied().unwrap_or(Rgb::BLACK)
 }
 
 /// The shared description's text as a text box's story: a paragraph per paragraph, a run per run.

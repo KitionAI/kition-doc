@@ -96,8 +96,8 @@ fn font_is_themed(c: &CharProps) -> bool {
 }
 
 fn set_fonts(s: &mut Session, heading: &str, body: &str) {
-    s.doc.settings.major_font = heading.into();
-    s.doc.settings.minor_font = body.into();
+    s.doc.theme.fonts.major.latin = heading.into();
+    s.doc.theme.fonts.minor.latin = body.into();
     // Theme font references follow the theme first; the rest is mapped by name below.
     s.doc.retheme();
     if !font_is_themed(&s.doc.styles.default_chr) {
@@ -118,9 +118,7 @@ fn set_fonts(s: &mut Session, heading: &str, body: &str) {
 }
 
 fn set_accent(s: &mut Session, accent: Rgb) {
-    if let Some(c) = s.doc.settings.theme_colors.get_mut(4) {
-        *c = accent;
-    }
+    s.doc.set_theme_color(4, accent);
     // Theme colour references follow the theme; a colour that has one that holds is left alone.
     s.doc.retheme();
     for st in &mut s.doc.styles.styles {
@@ -147,14 +145,10 @@ fn set_accent(s: &mut Session, accent: Rgb) {
 fn theme(s: &mut Session, v: &Value) -> CmdResult {
     let name = p::req_str(v, "name")?;
     let t = THEMES.iter().find(|t| t.0.eq_ignore_ascii_case(name)).ok_or_else(|| CmdError::Params(format!("unknown theme `{name}`")))?;
-    s.doc.settings.theme_name = t.0.into();
-    let mut colors = s.doc.settings.theme_colors.clone();
+    s.doc.theme.name = t.0.into();
     for (i, c) in t.3.iter().enumerate() {
-        if let Some(x) = colors.get_mut(4 + i) {
-            *x = *c;
-        }
+        s.doc.set_theme_color(4 + i, *c);
     }
-    s.doc.settings.theme_colors = colors;
     set_fonts(s, t.1, t.2);
     set_accent(s, t.3[0]);
     sel_result(s)
@@ -162,7 +156,7 @@ fn theme(s: &mut Session, v: &Value) -> CmdResult {
 
 fn style_set(s: &mut Session, v: &Value) -> CmdResult {
     let name = p::req_str(v, "name")?;
-    let accent = s.doc.settings.theme_colors.get(4).copied().unwrap_or(styles::HEADING_BLUE);
+    let accent = s.doc.theme_colors().get(4).copied().unwrap_or(styles::HEADING_BLUE);
     let mut fresh = kition_doc_doc::StyleSheet::builtin();
     let line = Border { style: BorderStyle::Single, width: 0.75, color: Some(accent), space: 1.0, theme: None };
     for st in &mut fresh.styles {
@@ -193,7 +187,7 @@ fn style_set(s: &mut Session, v: &Value) -> CmdResult {
     fresh.styles.extend(customs);
     fresh.default_chr.font = s.doc.styles.default_chr.font.clone();
     s.doc.styles = fresh;
-    let (h, b) = (s.doc.settings.major_font.clone(), s.doc.settings.minor_font.clone());
+    let (h, b) = (s.doc.major_font().to_owned(), s.doc.minor_font().to_owned());
     set_fonts(s, &h, &b);
     set_accent(s, accent);
     sel_result(s)

@@ -37,6 +37,8 @@
         "core": { "kind": "json", "optional": true },
         "sources": { "kind": "json", "optional": true },
         "customProps": { "kind": "json", "optional": true },
+        "theme": { "kind": "json", "optional": true },
+        "colorMap": { "kind": "json", "optional": true },
         "lastSection": { "kind": "json", "optional": true },
         "styleDefaults": { "kind": "json", "optional": true },
         "styles": { "kind": "map" },

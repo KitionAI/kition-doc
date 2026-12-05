@@ -2782,8 +2782,8 @@ fn design_theme_re_resolves_theme_references_and_keeps_them() {
     // A style coloured by accent 2 darkened, in the theme's heading font, as read from a file;
     // another whose colour was edited after reading.
     let old = ThemeColor { slot: ThemeSlot::Accent2, tint: None, shade: Some(0xBF), rgb: Rgb(0, 0, 0) };
-    let shaded = ThemeColor { rgb: old.resolve(&doc.settings.theme_colors).unwrap(), ..old };
-    let major = doc.settings.major_font.clone();
+    let shaded = ThemeColor { rgb: old.resolve(&doc.theme_colors()).unwrap(), ..old };
+    let major = doc.major_font().to_owned();
     let quote = doc.styles.styles.iter_mut().find(|st| st.id == "Quote").unwrap();
     quote.chr.color = Some(TextColor::Rgb(shaded.rgb));
     quote.chr.color_theme = Some(shaded);
@@ -2795,8 +2795,8 @@ fn design_theme_re_resolves_theme_references_and_keeps_them() {
     title.chr.color_theme = Some(shaded);
     let mut s = Session::new(doc);
     run(&mut s, "theme.set", json!({"name": "Studio"}));
-    let accent2 = s.doc.settings.theme_colors[5];
-    let expect = ThemeColor { rgb: accent2, ..old }.resolve(&s.doc.settings.theme_colors).unwrap();
+    let accent2 = s.doc.theme_colors()[5];
+    let expect = ThemeColor { rgb: accent2, ..old }.resolve(&s.doc.theme_colors()).unwrap();
     let quote = s.doc.styles.get("Quote").unwrap();
     assert_eq!(quote.chr.color, Some(TextColor::Rgb(expect)));
     assert_eq!(quote.chr.color_theme.map(|t| t.rgb), Some(expect), "the reference still holds");

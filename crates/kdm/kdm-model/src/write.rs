@@ -305,6 +305,8 @@ impl Writer<'_, '_> {
         self.root_field("core", before.map(|b| &b.core), &after.core, false)?;
         self.root_field("sources", before.map(|b| &b.sources), &after.sources, false)?;
         self.root_field("customProps", before.map(|b| &b.custom_props), &after.custom_props, false)?;
+        self.root_field("theme", before.map(|b| &b.theme), &after.theme, false)?;
+        self.root_field("colorMap", before.map(|b| &b.color_map), &after.color_map, false)?;
         self.root_field("lastSection", before.map(|b| &b.last_section), &after.last_section, true)?;
         if self.remap || before.is_none_or(|b| b.styles != after.styles) {
             self.write_styles(&after.styles)?;

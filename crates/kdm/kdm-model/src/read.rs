@@ -137,6 +137,11 @@ pub(crate) fn read_with(
         core: from(replica.get(&root, "core")?)?,
         sources: from(replica.get(&root, "sources")?)?,
         custom_props: from(replica.get(&root, "customProps")?)?,
+        theme: match replica.get(&root, "theme")? {
+            Value::Null => kition_doc_doc::default_theme(),
+            v => from(v)?,
+        },
+        color_map: from(replica.get(&root, "colorMap")?)?,
         media: BTreeMap::new(),
         passthrough: BTreeMap::new(),
     };
