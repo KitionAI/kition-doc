@@ -1246,20 +1246,20 @@ fn settings_core_theme_round_trip() {
         wrap_indent: 36.0,
         wrap_right: false,
     });
-    d.core.title = "Title & <stuff>".into();
-    d.core.subject = "Subj".into();
-    d.core.creator = "Me".into();
-    d.core.keywords = "a, b".into();
-    d.core.description = "Desc".into();
-    d.core.category = "Cat".into();
-    d.core.last_modified_by = "You".into();
-    d.core.created = "2026-01-01T00:00:00Z".into();
-    d.core.modified = "2026-02-01T00:00:00Z".into();
-    d.core.revision = 7;
+    d.properties.title = "Title & <stuff>".into();
+    d.properties.subject = "Subj".into();
+    d.properties.author = "Me".into();
+    d.properties.keywords = "a, b".into();
+    d.properties.description = "Desc".into();
+    d.properties.category = "Cat".into();
+    d.properties.last_modified_by = "You".into();
+    d.properties.created = "2026-01-01T00:00:00Z".into();
+    d.properties.modified = "2026-02-01T00:00:00Z".into();
+    d.properties.revision = 7;
     let r = rt(&d);
     assert_eq!(r.settings, d.settings);
     assert_eq!(r.theme, d.theme);
-    assert_eq!(r.core, d.core);
+    assert_eq!(r.properties, d.properties);
     // Watermarks aren't stored in DOCX by this crate (yet).
     let mut w = d.clone();
     w.settings.watermark = Some(Watermark::default());

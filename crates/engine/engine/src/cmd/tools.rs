@@ -176,10 +176,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("autoText.insert", "AutoText", "Insert › Text › Quick Parts", quick_parts).params(r#"{"save"?: name, "insert"?: name}"#),
         CommandSpec::new("field.insertDocProperty", "Document Property", "Insert › Text › Quick Parts", |s, v| {
             let name = p::str(v, "name").unwrap_or("Title").to_string();
-            let c = &s.doc.core;
+            let c = &s.doc.properties;
             let val = match name.to_lowercase().as_str() {
                 "title" => c.title.clone(),
-                "author" | "creator" => c.creator.clone(),
+                "author" | "creator" => c.author.clone(),
                 "subject" => c.subject.clone(),
                 "keywords" => c.keywords.clone(),
                 "comments" | "description" => c.description.clone(),
@@ -782,7 +782,7 @@ fn accessibility(s: &mut Session, _: &Value) -> CmdResult {
             issues.push(json!({"kind": "warning", "issue": "Table has no header row", "where": [i], "fix": "table.repeatHeader on the first row"}));
         }
     }
-    if s.doc.core.title.is_empty() {
+    if s.doc.properties.title.is_empty() {
         issues.push(json!({"kind": "tip", "issue": "Document has no title", "fix": "file.properties {set: {title}}"}));
     }
     Ok(json!({"issues": issues, "ok": issues.is_empty()}))
@@ -799,7 +799,7 @@ fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
     let report = json!({
         "comments": s.doc.comments.len(),
         "revisions": s.doc.para_paths(StoryRef::Body).iter().filter(|p| s.doc.para(StoryRef::Body, p).is_some_and(|x| x.runs.iter().any(|r| r.props.ins.is_some() || r.props.del.is_some()))).count(),
-        "properties": !s.doc.core.creator.is_empty() || !s.doc.core.last_modified_by.is_empty(),
+        "properties": !s.doc.properties.author.is_empty() || !s.doc.properties.last_modified_by.is_empty(),
         "hiddenText": has_hidden,
         "headers": s.doc.parts.values().filter(|p| matches!(p.kind, kition_doc_doc::PartKind::Header | kition_doc_doc::PartKind::Footer)).count(),
     });
@@ -812,9 +812,9 @@ fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
                 s.run("change.acceptAll", &json!({}))?;
             }
             "properties" => {
-                let title = s.doc.core.title.clone();
-                s.doc.core = Default::default();
-                s.doc.core.title = title;
+                let title = s.doc.properties.title.clone();
+                s.doc.properties = Default::default();
+                s.doc.properties.title = title;
             }
             "hidden" => {
                 for path in s.doc.para_paths(StoryRef::Body) {

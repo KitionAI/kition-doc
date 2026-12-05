@@ -43,10 +43,22 @@ use crate::DocDocument;
 /// The object model's root, as change sets name it.
 const ROOT: &str = "document";
 
-/// The root's fields that are the document's content: all but the save stamp's `core` (any
+/// The root's fields that are the document's content: all but the save stamp in `properties` (any
 /// save of another program changes it) and what the kit keeps of the file unread (`passthrough`).
-const ROOT_CONTENT: [&str; 12] =
-    ["settings", "styleDefaults", "styles", "numbering", "lists", "body", "parts", "revisions", "media", "lastSection", "sources", "customProps"];
+const ROOT_CONTENT: [&str; 12] = [
+    "settings",
+    "styleDefaults",
+    "styles",
+    "numbering",
+    "lists",
+    "body",
+    "parts",
+    "revisions",
+    "media",
+    "lastSection",
+    "sources",
+    "properties.custom",
+];
 
 /// Above this many paragraphs a command reading the whole document holds the root only (its
 /// lists), not each paragraph.
@@ -231,7 +243,7 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         "page.hyphenation" => &["settings.autoHyphenation"],
         "page.differentOddEven" => &["settings.evenOddHeaders"],
         "comment.add" | "comment.delete" | "comment.reply" | "comment.move" => &["parts"],
-        "file.properties" => &["customProps"],
+        "file.properties" => &["properties.custom"],
         // A chart keeps its parts as read; Set Text replaces the body.
         "drawing.chart" => &["passthrough"],
         "file.setText" => &["body"],
@@ -358,22 +370,22 @@ fn root_reads(command: &str) -> &'static [&'static str] {
 fn core_reads(command: &str, params: &Value) -> Vec<&'static str> {
     let member = |name: &str| -> Option<&'static str> {
         Some(match name.to_lowercase().as_str() {
-            "title" => "core.title",
-            "author" | "creator" => "core.creator",
-            "subject" => "core.subject",
-            "keywords" => "core.keywords",
-            "comments" | "description" => "core.description",
-            "category" => "core.category",
+            "title" => "properties.title",
+            "author" | "creator" => "properties.author",
+            "subject" => "properties.subject",
+            "keywords" => "properties.keywords",
+            "comments" | "description" => "properties.description",
+            "category" => "properties.category",
             _ => return None,
         })
     };
     match command {
         "field.insertDocProperty" => member(params.get("name").and_then(Value::as_str).unwrap_or("Title")).into_iter().collect(),
-        "page.insertCover" => vec!["core.title", "core.subject", "core.creator"],
-        "header.insert" => vec!["core.title"],
-        "field.insert" | "field.updateAll" | "text.updateFields" => vec!["core.title", "core.creator"],
-        "file.removeHiddenContent" => vec!["core.creator", "core.lastModifiedBy"],
-        "file.save" | "file.saveAs" => vec!["core.revision"],
+        "page.insertCover" => vec!["properties.title", "properties.subject", "properties.author"],
+        "header.insert" => vec!["properties.title"],
+        "field.insert" | "field.updateAll" | "text.updateFields" => vec!["properties.title", "properties.author"],
+        "file.removeHiddenContent" => vec!["properties.author", "properties.lastModifiedBy"],
+        "file.save" | "file.saveAs" => vec!["properties.revision"],
         "file.properties" => params.get("set").and_then(Value::as_object).into_iter().flatten().filter_map(|(key, _)| member(key)).collect(),
         _ => Vec::new(),
     }
@@ -1460,7 +1472,7 @@ impl DocDocument {
         let others: Vec<&str> = fields
             .iter()
             .copied()
-            .filter(|f| *f != "styles" && !(command == "file.properties" && *f == "customProps" && params.get("custom").is_none()))
+            .filter(|f| *f != "styles" && !(command == "file.properties" && *f == "properties.custom" && params.get("custom").is_none()))
             .collect();
         if !others.is_empty() {
             under.premises.push(Premise::on(ROOT).fields(others).positions(Vec::<String>::new()));

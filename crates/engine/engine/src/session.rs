@@ -652,10 +652,10 @@ impl Session {
     /// (the web build's download).
     pub fn stamp_save(&mut self) {
         let stamped = self.stamp_of(&self.doc);
-        if stamped.core != self.doc.core {
+        if stamped.properties != self.doc.properties {
             // A change the replica bridge must see (the dirty flag is the caller's).
             self.rev = self.rev.wrapping_add(1);
-            self.doc.core = stamped.core;
+            self.doc.properties = stamped.properties;
         }
         self.saved = Some(self.doc.clone());
     }
@@ -680,12 +680,12 @@ impl Session {
     fn stamp_of(&self, doc: &Document) -> Document {
         let mut doc = doc.clone();
         if let Some(saved) = &self.saved {
-            copy_stamp(&saved.core, &mut doc.core);
+            copy_stamp(&saved.properties, &mut doc.properties);
             if doc == *saved {
                 return doc;
             }
         }
-        stamp_core(&mut doc.core, &self.author);
+        stamp_core(&mut doc.properties, &self.author);
         doc
     }
     /// Close an open typing group (caret moved, other command).
@@ -839,7 +839,7 @@ impl Session {
     /// The document as it is, as the last save when it carries a save stamp (a file saved
     /// before): saving it again with nothing new writes the stamp it has.
     pub(crate) fn stamped_baseline(&self) -> Option<Document> {
-        (!self.doc.core.modified.is_empty()).then(|| self.doc.clone())
+        (!self.doc.properties.modified.is_empty()).then(|| self.doc.clone())
     }
 
     /// A snapshot to put back with [`Session::restore`], for a caller that runs a command and
@@ -1040,8 +1040,8 @@ impl Session {
             }
             if self.stamp_edits && self.rev != rev {
                 let stamped = self.stamp_of(&self.doc);
-                if stamped.core != self.doc.core {
-                    self.doc.core = stamped.core;
+                if stamped.properties != self.doc.properties {
+                    self.doc.properties = stamped.properties;
                     self.rev = self.rev.wrapping_add(1);
                 }
             }
@@ -1257,7 +1257,7 @@ impl Session {
 }
 
 /// The save stamp's fields of `from` into `to`.
-pub(crate) fn copy_stamp(from: &kition_doc_doc::CoreProps, to: &mut kition_doc_doc::CoreProps) {
+pub(crate) fn copy_stamp(from: &kition_doc_doc::DocProps, to: &mut kition_doc_doc::DocProps) {
     to.modified.clone_from(&from.modified);
     to.created.clone_from(&from.created);
     to.last_modified_by.clone_from(&from.last_modified_by);
@@ -1265,7 +1265,7 @@ pub(crate) fn copy_stamp(from: &kition_doc_doc::CoreProps, to: &mut kition_doc_d
 }
 
 /// Word's save stamp: modified time, last modified by, revision; created when there is none.
-pub(crate) fn stamp_core(core: &mut kition_doc_doc::CoreProps, author: &str) {
+pub(crate) fn stamp_core(core: &mut kition_doc_doc::DocProps, author: &str) {
     core.modified = crate::cmd::now_iso();
     if core.created.is_empty() {
         core.created = core.modified.clone();

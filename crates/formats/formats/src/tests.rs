@@ -19,8 +19,8 @@ fn png() -> Vec<u8> {
 /// Headings, formatted runs, a link, nested lists, a table, a quote, code and a picture.
 fn sample() -> Document {
     let mut d = Document::new();
-    d.core.title = "Sample Title".into();
-    d.core.creator = "Ada Writer".into();
+    d.properties.title = "Sample Title".into();
+    d.properties.author = "Ada Writer".into();
     let mut blocks = Vec::new();
     blocks.push(para_block(Paragraph::with_text("Main Heading", CharProps::default()).styled("Heading1")));
     let mut p = Paragraph::with_text("Plain ", CharProps::default());
@@ -218,7 +218,7 @@ fn html_round_trip() {
     assert!(html.contains("data:image/png;base64,"));
     let back = import("html", html.as_bytes()).unwrap().unwrap();
     assert_eq!(back.media.len(), 1, "picture survives");
-    assert_eq!(back.core.title, "Sample Title");
+    assert_eq!(back.properties.title, "Sample Title");
 }
 
 #[test]
@@ -226,8 +226,8 @@ fn rtf_round_trip() {
     check_round_trip("rtf", true);
     let back = import("rtf", &export("rtf", &sample()).unwrap().unwrap()).unwrap().unwrap();
     assert_eq!(back.media.len(), 1, "picture survives");
-    assert_eq!(back.core.title, "Sample Title");
-    assert_eq!(back.core.creator, "Ada Writer");
+    assert_eq!(back.properties.title, "Sample Title");
+    assert_eq!(back.properties.author, "Ada Writer");
 }
 
 #[test]
@@ -238,8 +238,8 @@ fn odt_round_trip() {
     assert_eq!(bytes.get(30..38), Some(&b"mimetype"[..]), "mimetype is the first entry");
     let back = import("odt", &bytes).unwrap().unwrap();
     assert_eq!(back.media.len(), 1, "picture survives");
-    assert_eq!(back.core.title, "Sample Title");
-    assert_eq!(back.core.creator, "Ada Writer");
+    assert_eq!(back.properties.title, "Sample Title");
+    assert_eq!(back.properties.author, "Ada Writer");
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn latex_round_trip() {
     assert!(tex.trim_end().ends_with("\\end{document}"));
     // Exported LaTeX parses back to the same metadata.
     let back = import("tex", tex.as_bytes()).unwrap().unwrap();
-    assert_eq!(back.core.title, "", "pdftitle isn't \\title");
+    assert_eq!(back.properties.title, "", "pdftitle isn't \\title");
     for ext in ["tex", "latex", "ltx", ".TEX"] {
         assert!(import(ext, b"x").is_some() && export(ext, &Document::new()).is_some(), "{ext}");
     }

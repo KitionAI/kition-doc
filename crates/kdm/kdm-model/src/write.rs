@@ -302,9 +302,9 @@ impl Writer<'_, '_> {
 
         // The document's own registers.
         self.root_field("settings", before.map(|b| &b.settings), &after.settings, false)?;
-        self.root_field("core", before.map(|b| &b.core), &after.core, false)?;
+        self.root_field("properties", before.map(|b| &b.properties), &after.properties, false)?;
         self.root_field("sources", before.map(|b| &b.sources), &after.sources, false)?;
-        self.root_field("customProps", before.map(|b| &b.custom_props), &after.custom_props, false)?;
+        self.root_field("customPropsKept", before.map(|b| &b.custom_props_kept), &after.custom_props_kept, false)?;
         self.root_field("theme", before.map(|b| &b.theme), &after.theme, false)?;
         self.root_field("colorMap", before.map(|b| &b.color_map), &after.color_map, false)?;
         self.root_field("lastSection", before.map(|b| &b.last_section), &after.last_section, true)?;

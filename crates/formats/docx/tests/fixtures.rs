@@ -352,8 +352,8 @@ fn styles_numbering_settings_notes_comments_from_parts() {
     assert!(!s.title_page);
     let hid = s.headers.default.unwrap();
     assert_eq!(d.parts.get(&hid).unwrap().blocks[0].as_para().unwrap().text, "H");
-    assert_eq!(d.core.title, "Doc Title");
-    assert_eq!(d.core.revision, 3);
+    assert_eq!(d.properties.title, "Doc Title");
+    assert_eq!(d.properties.revision, 3);
 }
 
 /// A table style's own pPr/rPr, its `wholeTable` region (which covers every cell) and its table

@@ -387,10 +387,10 @@ impl Session {
             }
         }
         let mut kdm = DocSession::open_snapshot(snapshot, blobs).map_err(kdm_error)?;
-        let file_core = loaded.as_ref().map(|doc| doc.core.clone());
+        let file_core = loaded.as_ref().map(|doc| doc.properties.clone());
         if let Some(doc) = loaded {
             let mut unstamped = doc.clone();
-            crate::session::copy_stamp(&kdm.document().core, &mut unstamped.core);
+            crate::session::copy_stamp(&kdm.document().properties, &mut unstamped.properties);
             if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
                 kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
             }
@@ -399,7 +399,7 @@ impl Session {
         // The file's save stamp is the last save's: saving with nothing new writes it again.
         if let Some(core) = file_core.filter(|core| !core.modified.is_empty()) {
             let mut saved = self.doc.clone();
-            crate::session::copy_stamp(&core, &mut saved.core);
+            crate::session::copy_stamp(&core, &mut saved.properties);
             self.saved = Some(saved);
         }
         Ok(())
@@ -776,7 +776,7 @@ fn same_file_projection(name: &str, replica: &Document, file_doc: &Document, fil
     // Compare only what the file can represent. For example, TXT drops marks and DOCX
     // rounds geometry to integer units and assigns package-local list numbers.
     let mut stamped = replica.clone();
-    crate::session::copy_stamp(&file_doc.core, &mut stamped.core);
+    crate::session::copy_stamp(&file_doc.properties, &mut stamped.properties);
     let Ok(bytes) = crate::io::save_bytes(name, &stamped) else { return Ok(false) };
     if bytes == file {
         return Ok(true);

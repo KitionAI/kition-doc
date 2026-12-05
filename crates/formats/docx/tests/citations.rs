@@ -115,13 +115,16 @@ fn check_zotero(d: &Document) {
     let p0 = d.para(StoryRef::Body, &Path::top(0)).unwrap();
     assert!(p0.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if instr == "PAGE")));
 
-    let names: Vec<&str> = d.custom_props.iter().map(|p| p.name.as_str()).collect();
+    let props = d.custom_props();
+    let names: Vec<&str> = props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["ZOTERO_PREF_1", "ZOTERO_PREF_2", "Pages", "Tags"]);
     assert_eq!(d.custom_prop("ZOTERO_PREF_1"), Some(r#"<data data-version="3"><session id="abc"/>"#));
     assert_eq!(d.custom_prop("zotero_pref_2"), Some(r#"<style id="http://www.zotero.org/styles/apa"/></data>"#));
-    assert_eq!((d.custom_props[2].kind.as_str(), d.custom_props[2].value.as_str()), ("i4", "12"));
-    assert_eq!(d.custom_props[3].kind, "raw");
-    assert!(d.custom_props[3].value.contains("b &amp; c"));
+    assert_eq!((props[2].kind.as_str(), props[2].value.as_str()), ("i4", "12"));
+    assert_eq!(props[3].kind, "raw");
+    assert!(props[3].value.contains("b &amp; c"));
+    // What people and agents read: the values, a number as a number.
+    assert_eq!(d.properties.custom.get("Pages"), Some(&kition_doc_doc::PropValue::Number(12.0)));
 }
 
 fn count(xml: &str, kind: &str) -> usize {
@@ -150,9 +153,9 @@ fn zotero_fields_and_prefs_round_trip() {
     assert_eq!(count(&xml, "end"), 3);
     let d2 = read(&out).unwrap();
     check_zotero(&d2);
-    assert_eq!(d.custom_props, d2.custom_props);
+    assert_eq!(d.custom_props(), d2.custom_props());
     // And a second generation is stable.
-    assert_eq!(read(&write(&d2).unwrap()).unwrap().custom_props, d.custom_props);
+    assert_eq!(read(&write(&d2).unwrap()).unwrap().custom_props(), d.custom_props());
 }
 
 #[test]

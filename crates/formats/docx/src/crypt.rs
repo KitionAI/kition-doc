@@ -630,7 +630,7 @@ mod tests {
 
     fn zip_package() -> Vec<u8> {
         let mut doc = kition_doc_doc::Document::from_text("Top secret plans\nSecond paragraph");
-        doc.core.title = "Secret".into();
+        doc.properties.title = "Secret".into();
         crate::write(&doc).unwrap()
     }
 
@@ -646,7 +646,7 @@ mod tests {
         assert_eq!(decrypt(&enc, Some("pässwörd 🔑")).unwrap(), pkg);
         let doc = crate::read_with_password(&enc, Some("pässwörd 🔑")).unwrap();
         assert!(doc.plain_text(kition_doc_doc::StoryRef::Body).contains("Top secret plans"));
-        assert_eq!(doc.core.title, "Secret");
+        assert_eq!(doc.properties.title, "Secret");
         // Without a password, or with the wrong one, it says so instead of opening blank.
         assert_eq!(crate::read(&enc), Err(DocxError::PasswordRequired));
         assert_eq!(crate::read_with_password(&enc, None), Err(DocxError::PasswordRequired));

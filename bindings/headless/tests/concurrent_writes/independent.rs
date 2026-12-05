@@ -202,8 +202,8 @@ async fn design_commands_hold_their_design_inputs() {
                         assert_eq!(f.texts(), [vec!["Peer paragraph".to_owned()], TEXTS.iter().map(|s| s.to_string()).collect()].concat());
                     } else {
                         assert_eq!(f.texts(), TEXTS);
-                        assert_eq!(data["core"]["title"], "Peer title");
-                        assert!(data["customProps"].as_array().unwrap().iter().any(|p| p["name"] == "Peer" && p["value"] == "kept"));
+                        assert_eq!(data["properties"]["title"], "Peer title");
+                        assert_eq!(data["properties"]["custom"]["Peer"], "kept");
                     }
                     match command {
                         "theme.effects" => assert_eq!(data["theme"]["name"], "Classic (Subtle)"),
@@ -2921,7 +2921,7 @@ async fn short_reference_commands_do_not_scan_the_document() {
                     assert_eq!(f.texts(), texts, "{command}");
                     let mut saved = f.disk();
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
-                    assert!(data["customProps"].as_array().unwrap().iter().any(|p| p["name"] == "Peer" && p["value"] == "kept"));
+                    assert_eq!(data["properties"]["custom"]["Peer"], "kept");
                     match command {
                         "toc.addText" => {
                             assert_eq!(saved.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["props"]["outlineLevel"], 0)
@@ -3278,9 +3278,9 @@ async fn document_operations_do_not_hold_unrelated_metadata() {
                 } else {
                     let saved = f.disk();
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
-                    assert!(data["customProps"].as_array().unwrap().iter().any(|p| p["name"] == "Peer" && p["value"] == "kept"));
+                    assert_eq!(data["properties"]["custom"]["Peer"], "kept");
                     if command == "file.properties" {
-                        assert_eq!(data["core"]["title"], "Agent title");
+                        assert_eq!(data["properties"]["title"], "Agent title");
                         assert_eq!(f.texts(), TEXTS);
                     } else if command.starts_with("change.") {
                         assert!(data["revisions"].as_array().unwrap().is_empty());
@@ -3349,7 +3349,7 @@ async fn replacement_paragraph_breaks_hold_the_split_style() {
                 let mut saved = f.disk();
                 assert_eq!(saved.execute("file.paragraph", json!({ "path": [2] })).unwrap()["paragraph"]["props"]["style"], "Normal");
                 let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
-                assert!(data["customProps"].as_array().unwrap().iter().any(|p| p["name"] == "Peer" && p["value"] == "kept"));
+                assert_eq!(data["properties"]["custom"]["Peer"], "kept");
             }
             f.close().await;
         }

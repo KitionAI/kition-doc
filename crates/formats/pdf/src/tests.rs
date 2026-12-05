@@ -16,11 +16,11 @@ fn png() -> Vec<u8> {
 /// Headings, a bold run, a hyperlink, an internal link, a list, a table and a picture.
 fn sample() -> Document {
     let mut d = Document::new();
-    d.core.title = "PDF Sample".into();
-    d.core.creator = "Ada Writer".into();
-    d.core.subject = "Testing".into();
-    d.core.keywords = "pdf, export".into();
-    d.core.created = "2024-05-06T07:08:09Z".into();
+    d.properties.title = "PDF Sample".into();
+    d.properties.author = "Ada Writer".into();
+    d.properties.subject = "Testing".into();
+    d.properties.keywords = "pdf, export".into();
+    d.properties.created = "2024-05-06T07:08:09Z".into();
     let mut b = Vec::new();
     let mut h1 = Paragraph::with_text("Introduction", CharProps::default()).styled("Heading1");
     let n = h1.len();

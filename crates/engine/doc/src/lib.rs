@@ -11,6 +11,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod bidi;
+pub mod docprops;
 pub mod edit;
 pub mod effects;
 pub mod encoding;
@@ -300,8 +301,10 @@ pub struct Source {
     pub url: String,
 }
 
-/// A custom document property (File › Info › Properties › Custom). Citation managers keep
-/// their per-document preferences here (Zotero: `ZOTERO_PREF_1`, `ZOTERO_PREF_2`…).
+/// A custom document property as a `.docx` types it (`docProps/custom.xml`), kept to write the
+/// file back unchanged ([`docprops`]); what people and agents read is `Document::properties`'
+/// `custom`. Citation managers keep their per-document preferences here (Zotero:
+/// `ZOTERO_PREF_1`, `ZOTERO_PREF_2`…).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CustomProp {
@@ -310,22 +313,6 @@ pub struct CustomProp {
     /// the property's XML content kept verbatim (vectors, blobs).
     pub kind: String,
     pub value: String,
-}
-
-/// Document properties (File › Info).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-pub struct CoreProps {
-    pub title: String,
-    pub subject: String,
-    pub creator: String,
-    pub keywords: String,
-    pub description: String,
-    pub category: String,
-    pub last_modified_by: String,
-    pub created: String,
-    pub modified: String,
-    pub revision: u32,
 }
 
 /// `SOURCE_DATE_EPOCH` (seconds since 1970, the reproducible-builds convention), when it is set
@@ -445,7 +432,7 @@ impl Default for Watermark {
     }
 }
 
-pub use kition_office_core::stored::{ColorMap, SchemeSlot, Theme};
+pub use kition_office_core::stored::{ColorMap, DocProps, PropValue, SchemeSlot, Theme};
 
 /// Kition Doc's theme for new documents: "Classic", [`THEME_COLORS`], the built-in heading and
 /// body fonts.
@@ -531,11 +518,15 @@ pub struct Document {
     pub comments: BTreeMap<u32, Comment>,
     pub revisions: Vec<Revision>,
     pub settings: Settings,
-    pub core: CoreProps,
+    /// The document's properties (title, author, dates, custom properties): the shared
+    /// `kition_office_core::stored::DocProps` (KitCommon CM-P1).
+    pub properties: DocProps,
     /// Bibliography sources (References › Manage Sources).
     pub sources: Vec<Source>,
-    /// Custom document properties, in file order.
-    pub custom_props: Vec<CustomProp>,
+    /// The custom properties as the `.docx` typed them, in file order, kept while
+    /// `properties.custom` would not write them back the same ([`docprops`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_props_kept: Vec<CustomProp>,
     /// The document's theme (`word/theme/theme1.xml`): its colours, fonts and format scheme, the
     /// shared Office type (`kition_office_core::stored::Theme`).
     pub theme: Theme,
@@ -567,9 +558,9 @@ impl Document {
             comments: BTreeMap::new(),
             revisions: Vec::new(),
             settings: Settings::default(),
-            core: CoreProps::default(),
+            properties: DocProps::default(),
             sources: Vec::new(),
-            custom_props: Vec::new(),
+            custom_props_kept: Vec::new(),
             theme: default_theme(),
             color_map: ColorMap::default(),
             media: BTreeMap::new(),
@@ -967,29 +958,6 @@ impl Document {
         }
         self.media.insert(key.clone(), Arc::new(bytes));
         key
-    }
-
-    /// The value of a custom property (names compare case-insensitively).
-    pub fn custom_prop(&self, name: &str) -> Option<&str> {
-        self.custom_props.iter().find(|p| p.name.eq_ignore_ascii_case(name)).map(|p| p.value.as_str())
-    }
-
-    /// Set a custom text property, replacing one of the same name in place.
-    pub fn set_custom_prop(&mut self, name: &str, value: &str) {
-        match self.custom_props.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)) {
-            Some(p) => {
-                p.kind = "lpwstr".into();
-                p.value = value.to_string();
-            }
-            None => self.custom_props.push(CustomProp { name: name.to_string(), kind: "lpwstr".into(), value: value.to_string() }),
-        }
-    }
-
-    /// Remove a custom property. Returns whether it existed.
-    pub fn remove_custom_prop(&mut self, name: &str) -> bool {
-        let n = self.custom_props.len();
-        self.custom_props.retain(|p| !p.name.eq_ignore_ascii_case(name));
-        self.custom_props.len() != n
     }
 
     /// Bookmark names in the body, in order.

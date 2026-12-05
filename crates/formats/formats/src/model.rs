@@ -564,12 +564,12 @@ pub fn to_doc(flow: &Flow) -> Document {
     let body = Builder { doc: &mut doc }.blocks(&flow.blocks, 0);
     doc.body = body;
     let m = &flow.meta;
-    doc.core.title = m.title.clone();
-    doc.core.creator = m.author.clone();
-    doc.core.subject = m.subject.clone();
-    doc.core.keywords = m.keywords.clone();
-    doc.core.description = m.description.clone();
-    doc.core.created = m.created.clone();
+    doc.properties.title = m.title.clone();
+    doc.properties.author = m.author.clone();
+    doc.properties.subject = m.subject.clone();
+    doc.properties.keywords = m.keywords.clone();
+    doc.properties.description = m.description.clone();
+    doc.properties.created = m.created.clone();
     doc.ensure_nonempty();
     doc
 }
@@ -812,12 +812,12 @@ fn flow_table(doc: &Document, t: &Table, depth: usize) -> FTable {
 
 /// The document body as a flow.
 pub fn from_doc(doc: &Document) -> Flow {
-    let c = &doc.core;
+    let c = &doc.properties;
     Flow {
         blocks: flow_blocks(doc, &doc.body, 0),
         meta: Meta {
             title: c.title.clone(),
-            author: c.creator.clone(),
+            author: c.author.clone(),
             subject: c.subject.clone(),
             keywords: c.keywords.clone(),
             description: c.description.clone(),

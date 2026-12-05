@@ -326,10 +326,10 @@ fn custom_props_set_get_remove() {
     d.set_custom_prop("ZOTERO_PREF_1", "<data/>");
     d.set_custom_prop("Other", "x");
     d.set_custom_prop("zotero_pref_1", "<data2/>");
-    assert_eq!(d.custom_props.len(), 2);
-    assert_eq!(d.custom_props[0].name, "ZOTERO_PREF_1");
+    assert_eq!(d.custom_props().len(), 2);
+    assert!(d.properties.custom.contains_key("ZOTERO_PREF_1"), "the first spelling is kept");
     assert_eq!(d.custom_prop("Zotero_Pref_1"), Some("<data2/>"));
     assert!(d.remove_custom_prop("other"));
     assert!(!d.remove_custom_prop("other"));
-    assert_eq!(d.custom_props.len(), 1);
+    assert_eq!(d.custom_props().len(), 1);
 }

@@ -439,11 +439,11 @@ fn render_file(s: &mut Session, v: &Value) -> CmdResult {
 /// the core property each is.
 const METADATA: [&str; 6] = ["title", "subject", "author", "keywords", "comments", "category"];
 
-fn metadata_field<'a>(core: &'a mut kition_doc_doc::CoreProps, name: &str) -> Option<&'a mut String> {
+fn metadata_field<'a>(core: &'a mut kition_doc_doc::DocProps, name: &str) -> Option<&'a mut String> {
     Some(match name {
         "title" => &mut core.title,
         "subject" => &mut core.subject,
-        "author" => &mut core.creator,
+        "author" => &mut core.author,
         "keywords" => &mut core.keywords,
         "comments" => &mut core.description,
         "category" => &mut core.category,
@@ -459,7 +459,7 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
         let Some(set) = set.as_object() else { return Err(CmdError::Params("`set` is an object of metadata names and strings".into())) };
         for (name, value) in set {
             let Some(value) = value.as_str() else { return Err(CmdError::Params(format!("`set.{name}` must be a string"))) };
-            let Some(field) = metadata_field(&mut s.doc.core, name) else {
+            let Some(field) = metadata_field(&mut s.doc.properties, name) else {
                 return Err(CmdError::Params(format!("`set.{name}`: the metadata are {}", METADATA.join(", "))));
             };
             *field = value.to_string();
@@ -483,19 +483,19 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     let mut metadata = serde_json::Map::new();
-    let mut core = s.doc.core.clone();
+    let mut core = s.doc.properties.clone();
     for name in METADATA {
         if let Some(value) = metadata_field(&mut core, name) {
             metadata.insert(name.to_owned(), json!(value));
         }
     }
-    let custom = serde_json::to_value(&s.doc.custom_props).unwrap_or(Value::Null);
+    let custom = serde_json::to_value(&s.doc.properties.custom).unwrap_or(Value::Null);
     // A change is written blind: it answers what it wrote, not the file's facts.
     if v.get("set").is_some_and(|set| !set.is_null()) || v.get("custom").is_some() {
         return Ok(json!({ "metadata": metadata, "custom": custom }));
     }
     let l = s.layout();
-    let core = &s.doc.core;
+    let core = &s.doc.properties;
     let mut facts = vec![
         json!({"label": "Pages", "value": l.pages.len()}),
         json!({"label": "Words", "value": s.doc.word_count()}),
@@ -586,7 +586,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
         "sections": s.doc.sections().iter().map(|(end, sp)| json!({"endBlock": end, "props": sp})).collect::<Vec<_>>(),
         "comments": s.doc.comments.len(),
         "trackChanges": s.doc.settings.track_changes,
-        "properties": s.doc.core,
+        "properties": s.doc.properties,
         "canUndo": s.can_undo(),
         "canRedo": s.can_redo(),
     }))

@@ -34,9 +34,10 @@ const NOT_YET: &[(&str, &str)] = &[
 /// `kition-office-core` that this kit does not define).
 const NOT_YET_VALUES: &[&str] = &["math"];
 
-/// Maps whose keys are data (style ids, list UUIDs, package part names, font names), not member
-/// names.
-const DATA_KEYS: &[&str] = &["Document.styles", "Document.lists", "Document.passthrough", "Document.settings.fontCharsets"];
+/// Maps whose keys are data (style ids, list UUIDs, package part names, custom property names,
+/// font names), not member names.
+const DATA_KEYS: &[&str] =
+    &["Document.styles", "Document.lists", "Document.passthrough", "Document.properties.custom", "Document.settings.fontCharsets"];
 
 fn shape(kind: ShapeKind, uid: u32) -> InlineObject {
     InlineObject::Shape {

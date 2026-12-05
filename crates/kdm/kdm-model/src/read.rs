@@ -134,9 +134,9 @@ pub(crate) fn read_with(
         comments: BTreeMap::new(),
         revisions: Vec::new(),
         settings: from(replica.get(&root, "settings")?)?,
-        core: from(replica.get(&root, "core")?)?,
+        properties: from(replica.get(&root, "properties")?)?,
         sources: from(replica.get(&root, "sources")?)?,
-        custom_props: from(replica.get(&root, "customProps")?)?,
+        custom_props_kept: from(replica.get(&root, "customPropsKept")?)?,
         theme: match replica.get(&root, "theme")? {
             Value::Null => kition_doc_doc::default_theme(),
             v => from(v)?,

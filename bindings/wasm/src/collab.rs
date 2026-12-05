@@ -669,7 +669,7 @@ mod tests {
     fn a_save_stamps_the_file_and_leaves_the_replica_alone() {
         let mut a = DocDocument::open("Document.docx", &fixture()).unwrap();
         extra_edit(&mut a);
-        let revision = a.session().doc.core.revision;
+        let revision = a.session().doc.properties.revision;
         let before = a.version().unwrap();
         let bytes = a.save(None).unwrap();
         let (snapshot, blobs) = (a.snapshot().unwrap(), a.blobs().unwrap());
@@ -678,8 +678,8 @@ mod tests {
         assert_eq!(a.version().unwrap(), before, "saving is not an edit of the replica");
 
         let plain = DocDocument::open("Document.docx", &bytes).unwrap();
-        assert_eq!(plain.session().doc.core.revision, revision.saturating_add(1), "the file carries its save's stamp");
-        assert!(!plain.session().doc.core.modified.is_empty());
+        assert_eq!(plain.session().doc.properties.revision, revision.saturating_add(1), "the file carries its save's stamp");
+        assert!(!plain.session().doc.properties.modified.is_empty());
         let mut b = DocDocument::open_with_replica("Document.docx", &bytes, &snapshot, &blobs).unwrap();
         assert_eq!(b.version().unwrap(), before, "the file reopens as its stored replica, stamp and all");
         assert!(!b.dirty());
@@ -704,12 +704,12 @@ mod tests {
         assert_eq!(b.save(None).unwrap(), bytes, "the file opened with its replica saves as it was");
         assert_eq!(b.version().unwrap(), version);
 
-        let revision = DocDocument::open("Document.docx", &bytes).unwrap().session().doc.core.revision;
+        let revision = DocDocument::open("Document.docx", &bytes).unwrap().session().doc.properties.revision;
         extra_edit(&mut b);
         let edited = b.save(None).unwrap();
         assert_ne!(edited, bytes);
         let stamped = DocDocument::open("Document.docx", &edited).unwrap();
-        assert_eq!(stamped.session().doc.core.revision, revision.saturating_add(1), "an edit stamps the next save");
+        assert_eq!(stamped.session().doc.properties.revision, revision.saturating_add(1), "an edit stamps the next save");
         assert_eq!(b.save(None).unwrap(), edited);
     }
 

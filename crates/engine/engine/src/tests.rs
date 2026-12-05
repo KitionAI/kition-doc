@@ -2831,10 +2831,10 @@ fn saving_with_nothing_new_writes_the_same_bytes() {
     let (input, again) = (dir.join("input.docx"), dir.join("again.docx"));
     // A file saved before, long ago.
     let mut doc = crate::sample::letter();
-    doc.core.modified = "2020-01-02T03:04:05Z".into();
-    doc.core.created = "2020-01-01T00:00:00Z".into();
-    doc.core.last_modified_by = "Ada".into();
-    doc.core.revision = 4;
+    doc.properties.modified = "2020-01-02T03:04:05Z".into();
+    doc.properties.created = "2020-01-01T00:00:00Z".into();
+    doc.properties.last_modified_by = "Ada".into();
+    doc.properties.revision = 4;
     crate::io::save_path_with(&input, &doc, None).unwrap();
     let original = std::fs::read(&input).unwrap();
 
@@ -2854,7 +2854,7 @@ fn saving_with_nothing_new_writes_the_same_bytes() {
     run(&mut a, "file.save", json!({}));
     let edited = std::fs::read(&again).unwrap();
     assert_ne!(edited, original);
-    let core = crate::io::open_path(&again).unwrap().core;
+    let core = crate::io::open_path(&again).unwrap().properties;
     assert_ne!(core.modified, "2020-01-02T03:04:05Z", "an edit's save has a new modified time");
     assert_eq!((core.created.as_str(), core.last_modified_by.as_str(), core.revision), ("2020-01-01T00:00:00Z", "Kition Doc User", 5));
     run(&mut a, "file.save", json!({}));
@@ -2871,7 +2871,7 @@ fn saving_with_nothing_new_writes_the_same_bytes() {
     let mut c = s();
     run(&mut c, "file.saveAs", json!({"path": fresh.to_string_lossy()}));
     let first = std::fs::read(&fresh).unwrap();
-    assert!(!crate::io::open_path(&fresh).unwrap().core.modified.is_empty());
+    assert!(!crate::io::open_path(&fresh).unwrap().properties.modified.is_empty());
     run(&mut c, "file.save", json!({}));
     assert_eq!(std::fs::read(&fresh).unwrap(), first);
 }

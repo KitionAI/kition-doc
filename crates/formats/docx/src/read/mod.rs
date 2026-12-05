@@ -187,7 +187,7 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     if let Some(c) = root_rels.by_type(rt::CUSTOM)
         && let Ok(Some(x)) = r.xml(&c.target)
     {
-        r.doc.custom_props = crate::custom::read(&x);
+        r.doc.set_custom_props(crate::custom::read(&x));
     }
     // The font table, verbatim, when it embeds no fonts (embedded font parts are not carried, and
     // a table naming them would point at nothing).
@@ -1047,13 +1047,13 @@ impl Reader<'_> {
 
     fn read_core(&mut self, path: &str) {
         let Ok(Some(root)) = self.xml(path) else { return };
-        let c = &mut self.doc.core;
+        let c = &mut self.doc.properties;
         for k in root.els() {
             let t = k.text().trim().to_string();
             match k.name.as_str() {
                 "dc:title" => c.title = t,
                 "dc:subject" => c.subject = t,
-                "dc:creator" => c.creator = t,
+                "dc:creator" => c.author = t,
                 "cp:keywords" => c.keywords = t,
                 "dc:description" => c.description = t,
                 "cp:lastModifiedBy" => c.last_modified_by = t,

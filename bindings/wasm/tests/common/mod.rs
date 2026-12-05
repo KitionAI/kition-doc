@@ -414,7 +414,7 @@ impl KitAdapter for DocKit {
             // A save stamps the file (modified time, revision): not part of the document. Fresh
             // comment paragraph ids follow the engine's local comment numbering, which differs
             // between replicas of one document.
-            document.core = Default::default();
+            document.properties = Default::default();
             for comment in document.comments.values_mut() {
                 comment.para_id.clear();
             }

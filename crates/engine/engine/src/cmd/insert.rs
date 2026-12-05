@@ -404,7 +404,11 @@ fn header_footer(s: &mut Session, v: &Value, header: bool) -> CmdResult {
                 para.insert_text(0, "[Type here]\t[Type here]\t[Type here]", &CharProps::default())?;
             }
             "title" => {
-                para.insert_text(0, if s.doc.core.title.is_empty() { "[Document title]" } else { &s.doc.core.title }, &CharProps::default())?;
+                para.insert_text(
+                    0,
+                    if s.doc.properties.title.is_empty() { "[Document title]" } else { &s.doc.properties.title },
+                    &CharProps::default(),
+                )?;
                 para.props.align = Some(Align::Center);
             }
             "pageNumber" => {
@@ -618,9 +622,9 @@ fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     let or = |key: &str, own: &str, prompt: &str| {
         p::str(v, key).map(str::to_owned).unwrap_or_else(|| if own.is_empty() { prompt.to_owned() } else { own.to_owned() })
     };
-    let title = or("title", &s.doc.core.title, "Document Title");
-    let subtitle = or("subtitle", &s.doc.core.subject, "Document subtitle");
-    let author = or("author", &s.doc.core.creator, &s.author);
+    let title = or("title", &s.doc.properties.title, "Document Title");
+    let subtitle = or("subtitle", &s.doc.properties.subject, "Document subtitle");
+    let author = or("author", &s.doc.properties.author, &s.author);
     let date = p::str(v, "date").filter(|d| !d.is_empty());
     let (page_h, top, bottom) = s.doc.sections().first().map(|(_, sp)| (sp.page_h, sp.margin_top, sp.margin_bottom)).unwrap_or((792.0, 72.0, 72.0));
     // The room between the margins; the title starts a fifth of the way down and the author's

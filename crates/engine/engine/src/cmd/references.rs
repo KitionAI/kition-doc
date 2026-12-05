@@ -365,8 +365,8 @@ pub fn update_fields(s: &mut Session) -> Result<(), CmdError> {
                         updates.push((k, r));
                     }
                 }
-                "TITLE" => updates.push((k, s.doc.core.title.clone())),
-                "AUTHOR" => updates.push((k, s.doc.core.creator.clone())),
+                "TITLE" => updates.push((k, s.doc.properties.title.clone())),
+                "AUTHOR" => updates.push((k, s.doc.properties.author.clone())),
                 "NUMWORDS" => updates.push((k, s.doc.word_count().to_string())),
                 _ => {}
             }

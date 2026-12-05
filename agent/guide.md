@@ -223,8 +223,8 @@ else (`others` says what). What a write rests on:
   operations hold private layout facts; ink holds page counts or stroke geometry even when
   the current eraser hit set is empty. Mail merge consumes the `mergeSource` external input.
 
-A write by commands stamps the document as a save does (`core.modified`,
-`core.lastModifiedBy`, `core.revision`), and its receipt names that change of `document`; a
+A write by commands stamps the document as a save does (`properties.modified`,
+`properties.lastModifiedBy`, `properties.revision`), and its receipt names that change of `document`; a
 `doc_batch` is not stamped.
 
 What each family of commands rests on besides what its step names (a family is the commands

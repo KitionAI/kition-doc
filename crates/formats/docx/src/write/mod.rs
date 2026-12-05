@@ -526,9 +526,10 @@ pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     overrides.push(("/docProps/core.xml".into(), "application/vnd.openxmlformats-package.core-properties+xml".into()));
     entries.push(("docProps/app.xml".into(), app_xml(doc)));
     overrides.push(("/docProps/app.xml".into(), "application/vnd.openxmlformats-officedocument.extended-properties+xml".into()));
-    if !doc.custom_props.is_empty() {
+    let custom = doc.custom_props();
+    if !custom.is_empty() {
         root.add(rt::CUSTOM, "docProps/custom.xml", false);
-        entries.push(("docProps/custom.xml".into(), crate::custom::write(&doc.custom_props)));
+        entries.push(("docProps/custom.xml".into(), crate::custom::write(&custom)));
         overrides.push(("/docProps/custom.xml".into(), "application/vnd.openxmlformats-officedocument.custom-properties+xml".into()));
     }
     entries.insert(0, ("_rels/.rels".into(), root.xml()));
@@ -1196,7 +1197,7 @@ pub(crate) fn generated_theme(theme: &kition_doc_doc::Theme) -> Vec<u8> {
 }
 
 fn core_xml(doc: &Document) -> Vec<u8> {
-    let c = &doc.core;
+    let c = &doc.properties;
     let mut w = W::new();
     w.open(
         "cp:coreProperties",
@@ -1211,7 +1212,7 @@ fn core_xml(doc: &Document) -> Vec<u8> {
     for (tag, v) in [
         ("dc:title", &c.title),
         ("dc:subject", &c.subject),
-        ("dc:creator", &c.creator),
+        ("dc:creator", &c.author),
         ("cp:keywords", &c.keywords),
         ("dc:description", &c.description),
         ("cp:lastModifiedBy", &c.last_modified_by),

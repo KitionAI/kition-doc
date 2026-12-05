@@ -264,7 +264,8 @@ async fn an_eraser_path_holds_the_strokes_it_could_take() {
 #[tokio::test]
 async fn an_agents_write_carries_the_save_stamp_in_its_receipt() {
     let f = Fixture::new(Guard::Premise);
-    let was = f.call("query", json!({ "objects": ["document"], "fields": ["core"] })).await.unwrap()["objects"][0]["fields"]["core"].clone();
+    let was =
+        f.call("query", json!({ "objects": ["document"], "fields": ["properties"] })).await.unwrap()["objects"][0]["fields"]["properties"].clone();
     // The stamp's time is in whole seconds: the write comes in a later second than the fixture's
     // save, as a person's edit does, so its modified time is a new one.
     std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -272,9 +273,11 @@ async fn an_agents_write_carries_the_save_stamp_in_its_receipt() {
     let receipt = f.run(Some(f.basis().await), steps).await.unwrap();
     let root = receipt["changes"]["changed"].as_array().unwrap().iter().find(|c| c["id"] == "document").cloned().unwrap_or_default();
     let fields: Vec<&str> = root["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    assert!(fields.contains(&"core.revision") && fields.contains(&"core.modified"), "{receipt}");
+    assert!(fields.contains(&"properties.revision") && fields.contains(&"properties.modified"), "{receipt}");
     let reread = Fixture::with(Guard::Premise, &std::fs::read(f.root.join(FILE)).unwrap());
-    let core = reread.call("query", json!({ "objects": ["document"], "fields": ["core"] })).await.unwrap()["objects"][0]["fields"]["core"].clone();
+    let core =
+        reread.call("query", json!({ "objects": ["document"], "fields": ["properties"] })).await.unwrap()["objects"][0]["fields"]["properties"]
+            .clone();
     reread.close().await;
     assert_eq!(core["revision"].as_u64(), was["revision"].as_u64().map(|r| r + 1), "{core} {was}");
     assert!(!core["lastModifiedBy"].as_str().unwrap_or_default().is_empty(), "{core}");

@@ -47,7 +47,7 @@ fn outcome(doc: &mut DocDocument, command: &str, params: &Value) -> (String, Str
     fn undated(value: &mut Value) {
         match value {
             Value::Object(map) => {
-                map.retain(|key, _| !matches!(key.as_str(), "core" | "date" | "dateUtc" | "created" | "modified"));
+                map.retain(|key, _| !matches!(key.as_str(), "properties" | "date" | "dateUtc" | "created" | "modified"));
                 map.values_mut().for_each(undated);
             }
             Value::Array(items) => items.iter_mut().for_each(undated),

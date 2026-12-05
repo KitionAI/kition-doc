@@ -23,7 +23,7 @@ fn saved_new_document() -> Vec<u8> {
 
 fn core_xml(bytes: &[u8]) -> String {
     let doc = io::open_bytes("report.docx", bytes).unwrap();
-    format!("{} {}", doc.core.created, doc.core.modified)
+    format!("{} {}", doc.properties.created, doc.properties.modified)
 }
 
 #[test]

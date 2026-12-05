@@ -1764,8 +1764,8 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
             section_pages: 1,
             section: 1,
             notes: Arc::new(notes),
-            title: doc.core.title.as_str().into(),
-            author: doc.core.creator.as_str().into(),
+            title: doc.properties.title.as_str().into(),
+            author: doc.properties.author.as_str().into(),
             ..Default::default()
         },
         notes_hash,
