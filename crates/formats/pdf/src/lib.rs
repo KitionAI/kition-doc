@@ -653,7 +653,7 @@ impl Exporter<'_> {
     }
 
     fn page(&mut self, s: &mut Surface, page: &Page, w: f32, h: f32) {
-        if let Some(c) = self.doc.settings.page_color
+        if let Some(c) = self.doc.palette().opt(self.doc.settings.page_color.as_ref())
             && let Some(p) = rect_path(&Rect::new(0.0, 0.0, w, h))
         {
             self.tagged(s, Role::Artifact(ArtifactType::Other), None, |_, s| {
@@ -1390,7 +1390,8 @@ impl Exporter<'_> {
             .collect();
         s.push_transform(&Transform::from_row(c, sn, -sn, c, c * dx - sn * dy + cx, sn * dx + c * dy + cy));
         s.set_stroke(None);
-        s.set_fill(Some(fill(wm.color, if wm.semitransparent { 0.5 } else { 1.0 })));
+        let ink = self.doc.palette().or(&wm.color, kition_doc_doc::Rgb(0xC0, 0xC0, 0xC0));
+        s.set_fill(Some(fill(ink, if wm.semitransparent { 0.5 } else { 1.0 })));
         match font {
             Some(font) => {
                 s.draw_glyphs(Point::from_xy(0.0, 0.0), &glyphs, font, &text, size, false);

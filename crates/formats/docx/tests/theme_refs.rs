@@ -1,10 +1,13 @@
-//! Theme colour and font references and paragraph ids (written for these tests from the spec):
-//! kept from the file, written back while they hold, re-resolved by a theme change.
+//! Theme colours, theme font references and paragraph ids (written for these tests from the
+//! spec): a theme colour is stored as the shared colour (its slot, its shade and tint as `lumMod`
+//! and `lumOff`), the file's cached value kept beside it only where the colour does not give it
+//! back; written back while they hold, followed by a theme change.
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
 
-use kition_doc_doc::props::{CharProps, Rgb, TextColor, ThemeColor, ThemeSlot};
+use kition_doc_doc::color::{ColorKept, SchemeSlot, theme_color};
+use kition_doc_doc::props::{CharProps, Rgb};
 use kition_doc_doc::{Block, Document, Paragraph, para_block};
 
 const W_NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14""#;
@@ -75,9 +78,12 @@ fn para_ids(xml: &str, tag: &str) -> Vec<String> {
 #[test]
 fn theme_references_are_read_next_to_their_colours_and_fonts() {
     let d = kition_doc_docx::read(&package()).unwrap();
+    let kept = |val: &str, r: u8, g: u8, b: u8| Some(ColorKept { val: val.into(), resolved: kition_office_core::model::Rgb(r, g, b) });
     let h1 = d.styles.get("Heading1").unwrap();
-    assert_eq!(h1.chr.color, Some(TextColor::Rgb(Rgb(0x2F, 0x54, 0x96))));
-    assert_eq!(h1.chr.color_theme, Some(ThemeColor { slot: ThemeSlot::Accent1, tint: None, shade: Some(0xBF), rgb: Rgb(0x2F, 0x54, 0x96) }));
+    // Accent 1 darker (shade BF); the package has no theme part, so the colour resolves through
+    // the theme of a new document and the file's 2F5496 is kept beside it.
+    assert_eq!(h1.chr.color, Some(theme_color(SchemeSlot::Accent1, None, Some(0xBF))));
+    assert_eq!(h1.chr.color_kept, kept("2F5496", 0x10, 0x48, 0x61));
     let fonts = h1.chr.font_theme.as_deref().unwrap();
     assert_eq!(
         (fonts.ascii.as_deref(), fonts.east_asia.as_deref(), fonts.cs.as_deref()),
@@ -85,18 +91,22 @@ fn theme_references_are_read_next_to_their_colours_and_fonts() {
     );
     assert_eq!(fonts.font, h1.chr.font);
     let grid = d.styles.get("GridAccent1").unwrap().table.as_ref().unwrap();
-    assert_eq!(grid.borders.unwrap().top.unwrap().theme.map(|t| (t.slot, t.tint)), Some((ThemeSlot::Accent1, Some(0x99))));
-    assert_eq!(grid.fill_themes.get("headerFill").map(|t| t.slot), Some(ThemeSlot::Accent1));
-    assert_eq!(grid.fill_themes.get("bandFill").map(|t| t.tint), Some(Some(0x33)));
-    assert_eq!(grid.header_chr.color_theme.map(|t| t.slot), Some(ThemeSlot::Background1));
+    assert_eq!(grid.borders.clone().unwrap().top.unwrap().color, Some(theme_color(SchemeSlot::Accent1, Some(0x99), None)));
+    assert_eq!(grid.header_fill, Some(theme_color(SchemeSlot::Accent1, None, None)));
+    assert_eq!(grid.band_fill, Some(theme_color(SchemeSlot::Accent1, Some(0x33), None)));
+    assert!(grid.fills_kept.contains_key("headerFill") && grid.fills_kept.contains_key("bandFill"), "{:?}", grid.fills_kept);
+    // White is what background 1 gives back: nothing kept.
+    assert_eq!(grid.header_chr.color, Some(theme_color(SchemeSlot::Bg1, None, None)));
+    assert_eq!(grid.header_chr.color_kept, None);
     let p = paras(&d);
     assert_eq!(p[0].props.para_id, Some(0x1A2B_3C4D));
-    assert_eq!(p[0].props.shading_theme.map(|t| (t.slot, t.shade)), Some((ThemeSlot::Background1, Some(0xF2))));
-    assert_eq!(p[0].props.borders.unwrap().bottom.unwrap().theme.map(|t| t.slot), Some(ThemeSlot::Accent2));
-    assert_eq!(p[0].runs[0].props.color_theme.map(|t| t.slot), Some(ThemeSlot::Accent2));
+    assert_eq!(p[0].props.shading, Some(theme_color(SchemeSlot::Bg1, None, Some(0xF2))));
+    assert_eq!(p[0].props.shading_kept, None, "F2F2F2 is what the shade gives back");
+    assert_eq!(p[0].props.borders.clone().unwrap().bottom.unwrap().color, Some(theme_color(SchemeSlot::Accent2, None, None)));
+    assert_eq!(p[0].runs[0].props.color, Some(theme_color(SchemeSlot::Accent2, None, Some(0xBF))));
     let Block::Table(t) = &*d.body[2] else { panic!("table") };
     assert_eq!(t.rows[0].props.para_id, Some(0x3C4D_5E6F));
-    assert_eq!(t.rows[0].cells[0].props.shading_theme.map(|t| t.slot), Some(ThemeSlot::Accent4));
+    assert_eq!(t.rows[0].cells[0].props.shading, Some(theme_color(SchemeSlot::Accent4, None, None)));
 }
 
 #[test]
@@ -139,7 +149,7 @@ fn theme_references_and_paragraph_ids_are_written_back() {
 fn an_edited_colour_or_font_drops_its_reference() {
     let mut d = kition_doc_docx::read(&package()).unwrap();
     let Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("para") };
-    p.runs[0].props.color = Some(TextColor::Rgb(Rgb(0x11, 0x22, 0x33)));
+    p.runs[0].props.color = Some(Rgb(0x11, 0x22, 0x33).into());
     let Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[1]) else { panic!("para") };
     p.runs[0].props.font = Some("Courier New".into());
     let body = part(&kition_doc_docx::write(&d).unwrap(), "word/document.xml");
@@ -153,27 +163,29 @@ fn a_theme_change_re_resolves_the_references_that_hold() {
     let mut d = kition_doc_docx::read(&package()).unwrap();
     // A run whose colour was edited keeps it through the theme change.
     let Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) else { panic!("para") };
-    p.runs[0].props.color = Some(TextColor::Rgb(Rgb(0x11, 0x22, 0x33)));
+    p.runs[0].props.color = Some(Rgb(0x11, 0x22, 0x33).into());
     d.set_theme_color(4, Rgb(0x80, 0x00, 0x00)); // accent1
     d.set_theme_color(7, Rgb(0x00, 0x80, 0x00)); // accent4
     d.theme.fonts.major.latin = "Georgia".into();
+    // The fonts follow the theme by `retheme`; the colours resolve through it where they are used.
     assert!(d.retheme());
+    let pal = d.palette();
     let h1 = d.styles.get("Heading1").unwrap();
-    let dark_red = ThemeColor { slot: ThemeSlot::Accent1, tint: None, shade: Some(0xBF), rgb: Rgb(0, 0, 0) }.resolve(&d.theme_colors()).unwrap();
+    let dark_red = pal.resolve(h1.chr.color.as_ref().unwrap()).unwrap();
     assert_eq!(dark_red, Rgb(0x60, 0x00, 0x00));
-    assert_eq!(h1.chr.color, Some(TextColor::Rgb(dark_red)));
-    assert_eq!(h1.chr.color_theme.unwrap().rgb, dark_red);
+    assert_eq!(h1.chr.color, Some(theme_color(SchemeSlot::Accent1, None, Some(0xBF))), "the stored colour is still the theme's");
     assert_eq!(h1.chr.font.as_deref(), Some("Georgia"));
     let grid = d.styles.get("GridAccent1").unwrap().table.as_ref().unwrap();
-    assert_eq!(grid.header_fill, Some(Rgb(0x80, 0x00, 0x00)));
+    assert_eq!(pal.opt(grid.header_fill.as_ref()), Some(Rgb(0x80, 0x00, 0x00)));
     // Accent 1 lightened by tint 99: luminance 0.25 → 0.25 × 0.6 + 0.4.
-    assert_eq!(grid.borders.unwrap().top.unwrap().color, Some(Rgb(0xFF, 0x1A, 0x1A)));
+    assert_eq!(pal.opt(grid.borders.clone().unwrap().top.unwrap().color.as_ref()), Some(Rgb(0xFF, 0x1A, 0x1A)));
     let p = paras(&d);
-    assert_eq!(p[0].runs[0].props.color, Some(TextColor::Rgb(Rgb(0x11, 0x22, 0x33))), "an edited colour is not the theme's");
+    assert_eq!(p[0].runs[0].props.color, Some(Rgb(0x11, 0x22, 0x33).into()), "an edited colour is not the theme's");
     assert_eq!(p[1].runs[0].props.font.as_deref(), Some("Georgia"));
     let Block::Table(t) = &*d.body[2] else { panic!("table") };
-    assert_eq!(t.rows[0].cells[0].props.shading, Some(Rgb(0x00, 0x80, 0x00)));
-    // Written with the references and their new colours.
+    assert_eq!(pal.opt(t.rows[0].cells[0].props.shading.as_ref()), Some(Rgb(0x00, 0x80, 0x00)));
+    // Written with the references and their new colours (the values the file had cached no
+    // longer hold).
     let out = kition_doc_docx::write(&d).unwrap();
     let styles = part(&out, "word/styles.xml");
     assert!(styles.contains(r#"w:val="600000" w:themeColor="accent1" w:themeShade="BF""#), "{styles}");

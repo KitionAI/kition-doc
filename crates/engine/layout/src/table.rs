@@ -273,7 +273,7 @@ fn region_borders(p: &TableStyleParts, (ri, nrows): (usize, usize), (first_g, la
         b.map(|b| Borders {
             top: b.top,
             bottom: b.bottom,
-            left: if first_g { b.left } else { b.inside_v },
+            left: if first_g { b.left } else { b.inside_v.clone() },
             right: if last_g { b.right } else { b.inside_v },
             between: None,
             inside_v: None,
@@ -281,7 +281,7 @@ fn region_borders(p: &TableStyleParts, (ri, nrows): (usize, usize), (first_g, la
     };
     let col = |b: Option<Borders>| {
         b.map(|b| Borders {
-            top: if ri == 0 { b.top } else { b.between },
+            top: if ri == 0 { b.top } else { b.between.clone() },
             bottom: if ri + 1 >= nrows { b.bottom } else { b.between },
             left: b.left,
             right: b.right,
@@ -291,12 +291,12 @@ fn region_borders(p: &TableStyleParts, (ri, nrows): (usize, usize), (first_g, la
     };
     let mut out = Borders::default();
     for (on, b) in [
-        (col_band, col(p.col_band_borders)),
-        (band, row(p.band_borders)),
-        (first_col, col(p.first_col_borders)),
-        (last_col, col(p.last_col_borders)),
-        (header, row(p.header_borders)),
-        (total, row(p.total_borders)),
+        (col_band, col(p.col_band_borders.clone())),
+        (band, row(p.band_borders.clone())),
+        (first_col, col(p.first_col_borders.clone())),
+        (last_col, col(p.last_col_borders.clone())),
+        (header, row(p.header_borders.clone())),
+        (total, row(p.total_borders.clone())),
     ] {
         if on && let Some(b) = b {
             out.overlay(&b);
@@ -384,10 +384,11 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     // The first cell's text lines up with the margin (plus the table's indent) in every
     // compatibility mode, the border a cell margin outside it.
     // The style's borders, overlaid by the table's own side by side.
-    let mut tborders = parts.and_then(|p| p.borders).unwrap_or_default();
-    if let Some(own) = t.props.borders {
-        tborders.overlay(&own);
+    let mut tborders = parts.and_then(|p| p.borders.clone()).unwrap_or_default();
+    if let Some(own) = &t.props.borders {
+        tborders.overlay(own);
     }
+    let pal = ctx.doc.palette();
     let x = match t.props.align {
         Some(Align::Center) => (avail - total) / 2.0,
         Some(Align::Right) => avail - total,
@@ -428,33 +429,34 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             let x1 = colx.get((g + span).min(ncols)).copied().unwrap_or(acc);
             let margins = cell.props.margins.unwrap_or(margins_def);
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
-            let mut fill = cell.props.shading;
+            let mut fill = cell.props.shading.as_ref();
             let region = region_of(t, style.as_ref(), ri, g, span, ncols);
             let (_, _, first_col, last_col, _, col_band) = region;
             // Conditional formatting, later regions winning (ECMA-376 §17.7.6): whole table,
             // column bands, row bands, first/last column, header/total row.
             if let Some(p) = parts {
                 let row_fill = if is_header {
-                    p.header_fill
+                    p.header_fill.as_ref()
                 } else if is_total {
-                    p.total_fill
+                    p.total_fill.as_ref()
                 } else {
                     None
                 };
                 let col_fill = if first_col {
-                    p.first_col_fill
+                    p.first_col_fill.as_ref()
                 } else if last_col {
-                    p.last_col_fill
+                    p.last_col_fill.as_ref()
                 } else {
                     None
                 };
                 fill = fill
                     .or(row_fill)
                     .or(col_fill)
-                    .or(if band { p.band_fill } else { None })
-                    .or(if col_band { p.col_band_fill } else { None })
-                    .or(p.fill);
+                    .or(if band { p.band_fill.as_ref() } else { None })
+                    .or(if col_band { p.col_band_fill.as_ref() } else { None })
+                    .or(p.fill.as_ref());
             }
+            let fill = pal.opt(fill);
             if let Some(st) = &style
                 && !cell_text.iter().any(|(r, _)| *r == region)
             {
@@ -465,33 +467,34 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             cpath.push(ri as u32);
             cpath.push(ci as u32);
             // Effective borders: cell > table (outer vs inside).
-            let tb = tborders;
-            let edge =
-                |own: Option<Border>, outer: bool, outer_b: Option<Border>, inner_b: Option<Border>| own.or(if outer { outer_b } else { inner_b });
-            let cb = cell.props.borders.unwrap_or_default();
+            let tb = &tborders;
+            let edge = |own: Option<Border>, outer: bool, outer_b: &Option<Border>, inner_b: &Option<Border>| {
+                own.or_else(|| if outer { outer_b.clone() } else { inner_b.clone() })
+            };
+            let cb = cell.props.borders.clone().unwrap_or_default();
             let (first_g, last_g) = (g == 0, g + span >= ncols);
             let rb = parts
                 .map(|p| region_borders(p, (ri, nrows), (first_g, last_g), [is_header, is_total, first_col, last_col, band, col_band]))
                 .unwrap_or_default();
             let mut borders = Borders {
-                top: edge(cb.top.or(rb.top), ri == 0, tb.top, tb.between),
-                bottom: edge(cb.bottom.or(rb.bottom), ri + 1 == nrows, tb.bottom, tb.between),
-                left: edge(cb.left.or(if first_g { rb.left } else { rb.inside_v }), first_g, tb.left, tb.inside_v),
-                right: edge(cb.right.or(if last_g { rb.right } else { rb.inside_v }), last_g, tb.right, tb.inside_v),
+                top: edge(cb.top.or_else(|| rb.top.clone()), ri == 0, &tb.top, &tb.between),
+                bottom: edge(cb.bottom.or_else(|| rb.bottom.clone()), ri + 1 == nrows, &tb.bottom, &tb.between),
+                left: edge(cb.left.or_else(|| if first_g { rb.left.clone() } else { rb.inside_v.clone() }), first_g, &tb.left, &tb.inside_v),
+                right: edge(cb.right.or_else(|| if last_g { rb.right.clone() } else { rb.inside_v.clone() }), last_g, &tb.right, &tb.inside_v),
                 between: None,
                 inside_v: None,
             };
             if is_total
-                && parts.is_none_or(|p| p.total_borders.is_none_or(|b| b.top.is_none()))
-                && let Some(b) = parts.and_then(|p| p.total_border_top)
+                && parts.is_none_or(|p| p.total_borders.as_ref().is_none_or(|b| b.top.is_none()))
+                && let Some(b) = parts.and_then(|p| p.total_border_top.clone())
             {
                 borders.top = Some(b);
             }
             // The cell's text keeps clear of its top border (and the last row's of its bottom
             // border): the border sits on top of the cell margin, a double or triple line taking
             // its whole extent (a double-bordered table ends 1.5 pt lower).
-            let band = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| crate::border_extent(&b).clamp(0.0, 12.0));
-            let (band_t, band_b) = (band(borders.top), if ri + 1 == nrows { band(borders.bottom) } else { 0.0 });
+            let band = |b: Option<&Border>| b.filter(|b| b.is_visible()).map_or(0.0, |b| crate::border_extent(b).clamp(0.0, 12.0));
+            let (band_t, band_b) = (band(borders.top.as_ref()), if ri + 1 == nrows { band(borders.bottom.as_ref()) } else { 0.0 });
             let insets = margins[0] + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;
             let mut turned = None;
@@ -652,20 +655,20 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 it.translate(0.0, dy);
                 items.push(it);
             }
-            let b = c.borders;
+            let b = &c.borders;
             let (x0, x1, y0, y1) = (c.x, c.x + c.w, 0.0, rh);
             let top_vis = c.vmerge != VMerge::Continue;
-            if top_vis && let Some(e) = b.top.filter(Border::is_visible) {
+            if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
                 items.push(Placed::Rule { x0, y0, x1, y1: y0, border: e });
             }
             let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
-            if last_of_merge && let Some(e) = b.bottom.filter(Border::is_visible) {
+            if last_of_merge && let Some(e) = b.bottom.clone().filter(Border::is_visible) {
                 items.push(Placed::Rule { x0, y0: y1, x1, y1, border: e });
             }
-            if let Some(e) = b.left.filter(Border::is_visible) {
+            if let Some(e) = b.left.clone().filter(Border::is_visible) {
                 items.push(Placed::Rule { x0, y0, x1: x0, y1, border: e });
             }
-            if let Some(e) = b.right.filter(Border::is_visible) {
+            if let Some(e) = b.right.clone().filter(Border::is_visible) {
                 items.push(Placed::Rule { x0: x1, y0, x1, y1, border: e });
             }
             items.push(Placed::Cell { rect: Rect::new(c.x, 0.0, c.w, rh), table: kition_doc_doc::Path(path.to_vec()), row: ri, cell: ci, story });
@@ -676,7 +679,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     // the last; the cells' borders then stand apart instead of sharing a line (two
     // rows with 15.6 pt spacing are 95 pt taller).
     if let Some(half) = t.props.cell_spacing.filter(|s| s.is_finite() && *s > 0.0) {
-        let border = t.props.borders.and_then(|b| b.between.or(b.top)).filter(Border::is_visible).map_or(0.0, |b| b.width);
+        let border = t.props.borders.as_ref().and_then(|b| b.between.as_ref().or(b.top.as_ref())).filter(|b| b.is_visible()).map_or(0.0, |b| b.width);
         let gap = (half * 2.0 + border).min(3168.0);
         let last = out.len().saturating_sub(1);
         for (ri, row) in out.iter_mut().enumerate() {
@@ -844,22 +847,22 @@ pub fn split_row(row: &RowLayout, cut: f32) -> Option<(RowLayout, RowLayout)> {
                     // Horizontal: the top edge stays, the bottom edge moves; both fragments close.
                     if *y0 <= 0.01 {
                         a.push(it.clone());
-                        b.push(Placed::Rule { x0: *x0, y0: 0.0, x1: *x1, y1: 0.0, border: *border });
+                        b.push(Placed::Rule { x0: *x0, y0: 0.0, x1: *x1, y1: 0.0, border: border.clone() });
                     } else if *y0 >= row.height - 0.01 {
-                        a.push(Placed::Rule { x0: *x0, y0: cut, x1: *x1, y1: cut, border: *border });
-                        b.push(Placed::Rule { x0: *x0, y0: y0 - shift, x1: *x1, y1: y1 - shift, border: *border });
+                        a.push(Placed::Rule { x0: *x0, y0: cut, x1: *x1, y1: cut, border: border.clone() });
+                        b.push(Placed::Rule { x0: *x0, y0: y0 - shift, x1: *x1, y1: y1 - shift, border: border.clone() });
                     } else if *y0 <= cut {
                         a.push(it.clone());
                     } else {
-                        b.push(Placed::Rule { x0: *x0, y0: y0 - shift, x1: *x1, y1: y1 - shift, border: *border });
+                        b.push(Placed::Rule { x0: *x0, y0: y0 - shift, x1: *x1, y1: y1 - shift, border: border.clone() });
                     }
                 } else {
                     let (t, bt) = (y0.min(*y1), y0.max(*y1));
                     if t < cut {
-                        a.push(Placed::Rule { x0: *x0, y0: t, x1: *x1, y1: bt.min(cut), border: *border });
+                        a.push(Placed::Rule { x0: *x0, y0: t, x1: *x1, y1: bt.min(cut), border: border.clone() });
                     }
                     if bt > cut {
-                        b.push(Placed::Rule { x0: *x0, y0: (t - shift).max(0.0), x1: *x1, y1: bt - shift, border: *border });
+                        b.push(Placed::Rule { x0: *x0, y0: (t - shift).max(0.0), x1: *x1, y1: bt - shift, border: border.clone() });
                     }
                 }
             }

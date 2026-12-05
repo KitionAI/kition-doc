@@ -5,7 +5,7 @@
 
 use kition_doc_doc::StoryRef;
 use kition_doc_doc::numbering::{AbstractNum, Level, LevelSuffix, ListKind, Num, levels_for};
-use kition_doc_doc::props::{Align, NumRef, Rgb, TextColor};
+use kition_doc_doc::props::{Align, NumRef};
 use kition_doc_doc::section::NumFormat;
 use serde_json::{Value, json};
 
@@ -18,7 +18,7 @@ pub const LEVELS: usize = 9;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("list.define", "Define New Multilevel List", "Home › Paragraph › Multilevel List", define).params(
-            r#"{"levels": [{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|bullet|none|chineseCounting|chineseCountingThousand|chineseLegalSimplified|decimalEnclosedCircle|decimalEnclosedCircleChinese|ideographDigital" (other formats are refused), "text"?: "%1.%2." (%n = level n's number; the bullet character for bullet), "start"?: n, "restartAfter"?: 0-8 (0 = never; omit = the level above), "style"?: paragraph style linked to the level | null, "align"?: "left|center|right", "alignedAt"?: pt, "indentAt"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null, "font"?: string | null, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | null, "legal"?: bool}, …] (index = level, up to 9; fields left out keep the base list's), "num"?: list id to change in place (default: a new list), "apply"?: bool (default true: number the selected paragraphs), "name"?: string}"#,
+            r##"{"levels": [{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|bullet|none|chineseCounting|chineseCountingThousand|chineseLegalSimplified|decimalEnclosedCircle|decimalEnclosedCircleChinese|ideographDigital" (other formats are refused), "text"?: "%1.%2." (%n = level n's number; the bullet character for bullet), "start"?: n, "restartAfter"?: 0-8 (0 = never; omit = the level above), "style"?: paragraph style linked to the level | null, "align"?: "left|center|right", "alignedAt"?: pt, "indentAt"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null, "font"?: string | null, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null, "legal"?: bool}, …] (index = level, up to 9; fields left out keep the base list's), "num"?: list id to change in place (default: a new list), "apply"?: bool (default true: number the selected paragraphs), "name"?: string}"##,
         ),
         CommandSpec::new("list.get", "List Definition", "Home › Paragraph › Multilevel List", get)
             .params(r#"{"num"?: list id (default: the caret's list)} → {"num", "levels": [as list.define]}"#)
@@ -28,10 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// A level as `list.define` takes it.
 pub fn level_json(l: &Level) -> Value {
-    let color = match l.chr.color {
-        Some(TextColor::Rgb(c)) => json!(c.hex()),
-        _ => Value::Null,
-    };
+    let color = l.chr.color.as_ref().filter(|c| !c.is_auto()).map_or(Value::Null, kition_doc_doc::color::color_json);
     json!({
         "format": l.format.ooxml(),
         "text": l.text,
@@ -130,8 +127,12 @@ pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> 
     }
     match v.get("color") {
         Some(Value::Null) => l.chr.color = None,
-        Some(Value::String(s)) => l.chr.color = Rgb::parse(s).map(TextColor::Rgb).or(l.chr.color),
-        _ => {}
+        Some(_) => {
+            if let Some(c) = p::color(v, "color")? {
+                l.chr.color = Some(c);
+            }
+        }
+        None => {}
     }
     if let Some(b) = p::bool(v, "legal") {
         l.legal = b;

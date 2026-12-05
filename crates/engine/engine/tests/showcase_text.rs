@@ -67,7 +67,7 @@ fn table_borders_apply_to_the_selected_cells() {
     run(&mut s, "text.insert", json!({"text": "Total"}));
     run(&mut s, "table.selectCell", json!({}));
     run(&mut s, "table.borders", json!({"kind": "right", "width": 2}));
-    assert_eq!(table(&s).rows[1].cells[0].props.borders.and_then(|b| b.right).map(|b| b.width), Some(2.0));
+    assert_eq!(table(&s).rows[1].cells[0].props.borders.clone().and_then(|b| b.right).map(|b| b.width), Some(2.0));
     // The header row's bottom edge.
     run(&mut s, "select.collapse", json!({}));
     run(&mut s, "caret.docStart", json!({}));
@@ -75,18 +75,18 @@ fn table_borders_apply_to_the_selected_cells() {
     run(&mut s, "table.borders", json!({"kind": "bottom", "width": 1, "color": "0D5C63"}));
     let t = table(&s);
     for c in &t.rows[0].cells {
-        let b = c.props.borders.and_then(|b| b.bottom).expect("a bottom border on the header row");
+        let b = c.props.borders.clone().and_then(|b| b.bottom).expect("a bottom border on the header row");
         assert_eq!((b.style, b.width), (BorderStyle::Single, 1.0));
     }
-    assert!(t.props.borders.and_then(|b| b.bottom).is_none_or(|b| b.style == BorderStyle::None), "the table's bottom edge is not set");
-    assert_eq!(t.rows[1].cells[0].props.borders.and_then(|b| b.right).map(|b| b.width), Some(2.0), "other cells keep their borders");
-    assert!(t.rows[2].cells.iter().all(|c| c.props.borders.and_then(|b| b.bottom).is_none()));
+    assert!(t.props.borders.clone().and_then(|b| b.bottom).is_none_or(|b| b.style == BorderStyle::None), "the table's bottom edge is not set");
+    assert_eq!(t.rows[1].cells[0].props.borders.clone().and_then(|b| b.right).map(|b| b.width), Some(2.0), "other cells keep their borders");
+    assert!(t.rows[2].cells.iter().all(|c| c.props.borders.clone().and_then(|b| b.bottom).is_none()));
     // With the whole table selected, the table's own bottom edge.
     run(&mut s, "table.selectTable", json!({}));
     run(&mut s, "table.borders", json!({"kind": "bottom", "width": 1.5}));
     let t = table(&s);
-    assert_eq!(t.props.borders.and_then(|b| b.bottom).map(|b| b.width), Some(1.5));
-    assert_eq!(t.rows[1].cells[0].props.borders.and_then(|b| b.right).map(|b| b.width), Some(2.0), "a bottom border keeps the right ones");
+    assert_eq!(t.props.borders.clone().and_then(|b| b.bottom).map(|b| b.width), Some(1.5));
+    assert_eq!(t.rows[1].cells[0].props.borders.clone().and_then(|b| b.right).map(|b| b.width), Some(2.0), "a bottom border keeps the right ones");
 }
 
 /// Row height with the whole table (or several rows) selected sets every selected row.

@@ -16,11 +16,11 @@ fn document(lines: usize) -> Document {
 }
 
 fn rule(width: f32, space: f32) -> Option<Border> {
-    Some(Border { style: BorderStyle::Single, width, color: None, space, theme: None })
+    Some(Border { style: BorderStyle::Single, width, color: None, space, color_kept: None })
 }
 
 fn border(doc: &mut Document, index: usize, borders: &Borders) {
-    doc.para_mut(StoryRef::Body, &Path::top(index)).unwrap().props.borders = Some(*borders);
+    doc.para_mut(StoryRef::Body, &Path::top(index)).unwrap().props.borders = Some(borders.clone());
 }
 
 /// Each paragraph's top on the first page.
@@ -73,7 +73,7 @@ fn composite_border_styles_take_more_room_than_their_width() {
         (BorderStyle::DoubleWave, 6.06),
     ] {
         let mut doc = document(2);
-        let top = Some(Border { style, width: 1.5, color: None, space: 1.0, theme: None });
+        let top = Some(Border { style, width: 1.5, color: None, space: 1.0, color_kept: None });
         border(&mut doc, 1, &Borders { top, ..Default::default() });
         let moved = tops(&doc)[1] - plain[1];
         assert!((moved - 1.0 - extent).abs() < 0.01, "{style:?}: {moved}");

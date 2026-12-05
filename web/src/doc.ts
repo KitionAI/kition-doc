@@ -107,6 +107,14 @@ export function describe(info: KitEngineInfo): DocInfo {
   }
 }
 
+/** A colour as a document stores it (the shared Office colour, `KitDrawing` DR7). */
+export type StoredColor =
+  | { rgb: string; alpha?: number; mods?: (string | number)[][] }
+  | { theme: string; alpha?: number; mods?: (string | number)[][] }
+  | { preset: string; alpha?: number; mods?: (string | number)[][] }
+  | { system: string; last: string; alpha?: number; mods?: (string | number)[][] }
+  | { auto: true }
+
 /** `format.state`: the formatting at the selection. */
 export type FormatState = {
   font?: string
@@ -125,7 +133,12 @@ export type FormatState = {
   superscript?: boolean
   border?: boolean
   styleName?: string
-  color?: string
+  /** The text colour as stored: the shared Office colour (`{"rgb":"#C00000"}`,
+   * `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`); `null` when the selection
+   * mixes colours. */
+  color?: StoredColor | null
+  /** The text colour as shown: `RRGGBB` resolved through the document's theme, or `auto`. */
+  colorShown?: string | null
   /** The caret's paragraph's alignment (`left`, `center`, `right`, `justify`, `distribute`). */
   align?: string | null
 }

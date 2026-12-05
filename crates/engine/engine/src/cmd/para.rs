@@ -1,7 +1,7 @@
 //! Paragraph formatting, lists and styles (Home › Paragraph, Home › Styles).
 
 use kition_doc_doc::numbering::ListKind;
-use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabLeader, TabStop};
+use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, LineSpacing, NumRef, ParaProps, TabAlign, TabLeader, TabStop};
 use kition_doc_doc::styles::{Style, StyleKind};
 use kition_doc_doc::{Block, Pos};
 use serde_json::{Value, json};
@@ -109,10 +109,13 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"level": 0-8}"#),
         CommandSpec::new("paragraph.restartNumbering", "Restart at 1", "Home › Paragraph › Numbering", restart_numbering),
         CommandSpec::new("paragraph.shading", "Shading", "Home › Paragraph", |s, v| {
-            let c = p::str(v, "color").and_then(Rgb::parse);
-            fmt(s, &|p| p.shading = c)
+            let c = p::fill(v, "color")?;
+            fmt(s, &|p| {
+                p.shading.clone_from(&c);
+                p.shading_kept = None;
+            })
         })
-        .params(r#"{"color": "RRGGBB" | null}"#),
+        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("paragraph.borders", "Borders", "Home › Paragraph", borders).params(
             r#"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null}: exactly these sides (others off), instead of `kind`"#,
         ),
@@ -136,7 +139,8 @@ pub fn specs() -> Vec<CommandSpec> {
             fmt(s, &|p| p.outline_level = l)
         }),
         CommandSpec::new("paragraph.set", "Set Paragraph Formatting", "Home › Paragraph › Paragraph", |s, v| {
-            let props: ParaProps = serde_json::from_value(v.get("props").cloned().unwrap_or(Value::Null)).map_err(|e| CmdError::Params(e.to_string()))?;
+            let props: ParaProps = serde_json::from_value(p::colors_as_stored(v.get("props").cloned().unwrap_or(Value::Null))?)
+                .map_err(|e| CmdError::Params(e.to_string()))?;
             fmt(s, &|p| p.overlay(&props))
         })
         .params(r#"{"props": ParaProps}"#),
@@ -558,18 +562,18 @@ fn tabs(s: &mut Session, v: &Value) -> CmdResult {
 /// A `sides` object: exactly the sides it names, each `{"style", "width", "color"}`.
 pub fn border_sides(v: &Value, space_tb: f32, space_lr: f32) -> Result<Borders, CmdError> {
     let obj = v.as_object().ok_or_else(|| CmdError::Params("`sides` is an object".into()))?;
-    let side = |k: &str, space: f32| -> Option<Border> {
-        let x = obj.get(k).filter(|x| x.is_object())?;
+    let side = |k: &str, space: f32| -> Result<Option<Border>, CmdError> {
+        let Some(x) = obj.get(k).filter(|x| x.is_object()) else { return Ok(None) };
         let style = p::str(x, "style").map(BorderStyle::from_ooxml).unwrap_or(BorderStyle::Single);
         let width = p::f32(x, "width").unwrap_or(0.5).clamp(0.25, 6.0);
-        Some(Border { style, width, color: p::str(x, "color").and_then(Rgb::parse), space, theme: None })
+        Ok(Some(Border { style, width, color: p::fill(x, "color")?, space, color_kept: None }))
     };
     Ok(Borders {
-        top: side("top", space_tb),
-        left: side("left", space_lr),
-        bottom: side("bottom", space_tb),
-        right: side("right", space_lr),
-        between: side("between", space_tb),
+        top: side("top", space_tb)?,
+        left: side("left", space_lr)?,
+        bottom: side("bottom", space_tb)?,
+        right: side("right", space_lr)?,
+        between: side("between", space_tb)?,
         inside_v: None,
     })
 }
@@ -578,33 +582,35 @@ fn borders(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(sides) = v.get("sides") {
         let b = border_sides(sides, 1.0, 4.0)?;
         // An explicit empty set keeps a style's borders off.
-        return fmt(s, &|p| p.borders = Some(b));
+        return fmt(s, &|p| p.borders = Some(b.clone()));
     }
     let kind = p::str(v, "kind").unwrap_or("bottom");
     let width = p::f32(v, "width").unwrap_or(0.5).clamp(0.25, 6.0);
-    let color = p::str(v, "color").and_then(Rgb::parse);
+    let color = p::fill(v, "color")?;
     let style = p::str(v, "style").map(BorderStyle::from_ooxml).unwrap_or(BorderStyle::Single);
-    let b = Border { style, width, color, space: if kind == "left" || kind == "right" { 4.0 } else { 1.0 }, theme: None };
+    let b = Border { style, width, color, space: if kind == "left" || kind == "right" { 4.0 } else { 1.0 }, color_kept: None };
     if kind == "horizontalLine" {
         // A paragraph with a bottom border: a horizontal line.
-        return fmt(s, &|p| p.borders = Some(Borders { bottom: Some(Border { width: 1.5, ..b }), ..Default::default() }));
+        return fmt(s, &|p| p.borders = Some(Borders { bottom: Some(Border { width: 1.5, ..b.clone() }), ..Default::default() }));
     }
     fmt(s, &|p| {
-        let mut cur = p.borders.unwrap_or_default();
+        let mut cur = p.borders.clone().unwrap_or_default();
+        let b = b.clone();
+        let shown = |x: &Option<Border>| x.as_ref().is_some_and(Border::is_visible);
         match kind {
             "none" => cur = Borders::default(),
             "all" => cur = Borders::all(b),
             "outside" => {
-                cur.top = Some(b);
-                cur.bottom = Some(b);
-                cur.left = Some(b);
+                cur.top = Some(b.clone());
+                cur.bottom = Some(b.clone());
+                cur.left = Some(b.clone());
                 cur.right = Some(b);
             }
             "inside" => cur.between = Some(b),
-            "top" => cur.top = if cur.top.is_some_and(|x| x.is_visible()) { None } else { Some(b) },
-            "bottom" => cur.bottom = if cur.bottom.is_some_and(|x| x.is_visible()) { None } else { Some(b) },
-            "left" => cur.left = if cur.left.is_some_and(|x| x.is_visible()) { None } else { Some(b) },
-            "right" => cur.right = if cur.right.is_some_and(|x| x.is_visible()) { None } else { Some(b) },
+            "top" => cur.top = if shown(&cur.top) { None } else { Some(b) },
+            "bottom" => cur.bottom = if shown(&cur.bottom) { None } else { Some(b) },
+            "left" => cur.left = if shown(&cur.left) { None } else { Some(b) },
+            "right" => cur.right = if shown(&cur.right) { None } else { Some(b) },
             _ => {}
         }
         p.borders = if cur.any_visible() { Some(cur) } else { Some(Borders::default()) };
@@ -684,10 +690,20 @@ fn create_style(s: &mut Session, v: &Value) -> CmdResult {
 
 fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     let id = style_id(s, p::req_str(v, "style")?)?;
-    let chr: Option<kition_doc_doc::CharProps> =
-        v.get("chr").map(|c| serde_json::from_value(c.clone())).transpose().map_err(|e| CmdError::Params(e.to_string()))?;
-    let para: Option<ParaProps> =
-        v.get("para").map(|c| serde_json::from_value(c.clone())).transpose().map_err(|e| CmdError::Params(e.to_string()))?;
+    let chr: Option<kition_doc_doc::CharProps> = v
+        .get("chr")
+        .map(|c| p::colors_as_stored(c.clone()))
+        .transpose()?
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| CmdError::Params(e.to_string()))?;
+    let para: Option<ParaProps> = v
+        .get("para")
+        .map(|c| p::colors_as_stored(c.clone()))
+        .transpose()?
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| CmdError::Params(e.to_string()))?;
     let next = p::str(v, "next").map(str::to_string);
     let name = p::str(v, "name").map(str::to_string);
     let st = s.doc.styles.get_mut(&id).ok_or_else(|| CmdError::Params("no such style".into()))?;
@@ -865,8 +881,8 @@ fn own_format(st: &Style) -> Value {
             f.insert(k.into(), json!(b));
         }
     }
-    if let Some(kition_doc_doc::TextColor::Rgb(rgb)) = c.color {
-        f.insert("color".into(), json!(rgb.hex()));
+    if let Some(c) = c.color.as_ref().filter(|c| !c.is_auto()) {
+        f.insert("color".into(), kition_doc_doc::color::color_json(c));
     }
     let pp = &st.para;
     if let Some(a) = pp.align {

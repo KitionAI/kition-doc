@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::color::{Color, ColorKept};
+
 /// An sRGB colour. It is written as `[r, g, b]` and read from that or from `"RRGGBB"` /
 /// `"#RRGGBB"`, the form commands document and `format.state` answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Default)]
@@ -65,73 +67,6 @@ impl Rgb {
     }
 }
 
-/// A colour of the document's theme (`w:themeColor`, `w:themeFill` values: ECMA-376 §17.18.97).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ThemeSlot {
-    Dark1,
-    Light1,
-    Dark2,
-    Light2,
-    Accent1,
-    Accent2,
-    Accent3,
-    Accent4,
-    Accent5,
-    Accent6,
-    Hyperlink,
-    FollowedHyperlink,
-    Background1,
-    Text1,
-    Background2,
-    Text2,
-}
-
-impl ThemeSlot {
-    const ALL: [(ThemeSlot, &'static str); 16] = [
-        (ThemeSlot::Dark1, "dark1"),
-        (ThemeSlot::Light1, "light1"),
-        (ThemeSlot::Dark2, "dark2"),
-        (ThemeSlot::Light2, "light2"),
-        (ThemeSlot::Accent1, "accent1"),
-        (ThemeSlot::Accent2, "accent2"),
-        (ThemeSlot::Accent3, "accent3"),
-        (ThemeSlot::Accent4, "accent4"),
-        (ThemeSlot::Accent5, "accent5"),
-        (ThemeSlot::Accent6, "accent6"),
-        (ThemeSlot::Hyperlink, "hyperlink"),
-        (ThemeSlot::FollowedHyperlink, "followedHyperlink"),
-        (ThemeSlot::Background1, "background1"),
-        (ThemeSlot::Text1, "text1"),
-        (ThemeSlot::Background2, "background2"),
-        (ThemeSlot::Text2, "text2"),
-    ];
-    pub fn from_ooxml(s: &str) -> Option<ThemeSlot> {
-        Self::ALL.iter().find(|(_, n)| *n == s).map(|(t, _)| *t)
-    }
-    pub fn ooxml(self) -> &'static str {
-        Self::ALL.iter().find(|(t, _)| *t == self).map_or("text1", |(_, n)| n)
-    }
-    /// Index into `Document::theme_colors` (dk1 lt1 dk2 lt2 accent1..6 hlink folHlink), with
-    /// Word's default colour mapping (text 1 is dark 1, background 1 is light 1).
-    pub fn index(self) -> usize {
-        match self {
-            ThemeSlot::Dark1 | ThemeSlot::Text1 => 0,
-            ThemeSlot::Light1 | ThemeSlot::Background1 => 1,
-            ThemeSlot::Dark2 | ThemeSlot::Text2 => 2,
-            ThemeSlot::Light2 | ThemeSlot::Background2 => 3,
-            ThemeSlot::Accent1 => 4,
-            ThemeSlot::Accent2 => 5,
-            ThemeSlot::Accent3 => 6,
-            ThemeSlot::Accent4 => 7,
-            ThemeSlot::Accent5 => 8,
-            ThemeSlot::Accent6 => 9,
-            ThemeSlot::Hyperlink => 10,
-            ThemeSlot::FollowedHyperlink => 11,
-        }
-    }
-}
-
 /// Letters drawn outlined (`w14:textOutline`): the outline's colour and width (points), and the
 /// fill inside it (`w14:textFill`; `None`: the text's own colour, `Some(None)`: none).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,132 +76,28 @@ pub struct TextOutline {
     pub fill: Option<Option<TextPaint>>,
 }
 
-/// A text effect colour: a colour, or a theme slot resolved against the document's theme.
+/// A text effect colour: a colour, or a theme slot resolved against the document's theme. Read
+/// from the kept `w14` text effects for drawing; not stored.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TextPaint {
     Rgb(Rgb),
-    Theme(ThemeSlot),
+    Theme(crate::color::SchemeSlot),
 }
 
 impl TextPaint {
-    /// The colour against the theme `colors` (`Document::theme_colors`).
-    pub fn resolve(self, colors: &[Rgb]) -> Rgb {
+    /// The colour against the document's theme colours.
+    pub fn resolve(self, palette: &crate::color::Palette) -> Rgb {
         match self {
             TextPaint::Rgb(c) => c,
-            TextPaint::Theme(slot) => colors.get(slot.index()).copied().unwrap_or(Rgb::BLACK),
+            TextPaint::Theme(slot) => palette.slot(slot),
         }
     }
-}
-
-/// A colour given by the document's theme (`w:themeColor` with `w:themeTint` / `w:themeShade`,
-/// or `w:themeFill` with its tint and shade), next to the colour value it stands for.
-///
-/// The reference holds while that colour still equals [`ThemeColor::rgb`]: a colour changed in
-/// editing leaves a stale reference that is neither written nor re-resolved. A theme change
-/// re-resolves the colours whose reference holds ([`crate::Document::retheme`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThemeColor {
-    pub slot: ThemeSlot,
-    /// Lighten towards white (`themeTint`, 0–255: 255 keeps the colour).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tint: Option<u8>,
-    /// Darken towards black (`themeShade`, 0–255: 255 keeps the colour).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shade: Option<u8>,
-    /// The colour the reference stood for when read or last re-resolved.
-    pub rgb: Rgb,
-}
-
-impl ThemeColor {
-    /// Whether the reference still describes `value`.
-    pub fn holds(&self, value: Option<Rgb>) -> bool {
-        value == Some(self.rgb)
-    }
-
-    /// The colour against the theme `colors` (`Document::theme_colors`): the slot's colour with
-    /// its luminance scaled by the shade and lifted by the tint.
-    pub fn resolve(&self, colors: &[Rgb]) -> Option<Rgb> {
-        let base = *colors.get(self.slot.index())?;
-        if self.tint.is_none() && self.shade.is_none() {
-            return Some(base);
-        }
-        let (h, s, mut l) = rgb_to_hsl(base);
-        if let Some(shade) = self.shade {
-            l *= f32::from(shade) / 255.0;
-        }
-        if let Some(tint) = self.tint {
-            let t = f32::from(tint) / 255.0;
-            l = l * t + (1.0 - t);
-        }
-        Some(hsl_to_rgb(h, s, l.clamp(0.0, 1.0)))
-    }
-
-    /// Re-resolve `value` against `colors` when the reference holds; whether it changed.
-    pub fn retheme(&mut self, value: &mut Rgb, colors: &[Rgb]) -> bool {
-        if *value != self.rgb {
-            return false;
-        }
-        let Some(new) = self.resolve(colors) else { return false };
-        self.rgb = new;
-        if *value == new {
-            return false;
-        }
-        *value = new;
-        true
-    }
-}
-
-fn rgb_to_hsl(c: Rgb) -> (f32, f32, f32) {
-    let (r, g, b) = (f32::from(c.0) / 255.0, f32::from(c.1) / 255.0, f32::from(c.2) / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (max + min) / 2.0;
-    if max == min {
-        return (0.0, 0.0, l);
-    }
-    let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
-    let h = if max == r {
-        (g - b) / d + if g < b { 6.0 } else { 0.0 }
-    } else if max == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    (h / 6.0, s, l)
-}
-
-fn hsl_to_rgb(h: f32, s: f32, l: f32) -> Rgb {
-    let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    if s == 0.0 {
-        return Rgb(to(l), to(l), to(l));
-    }
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
-    let p = 2.0 * l - q;
-    let hue = |mut t: f32| {
-        if t < 0.0 {
-            t += 1.0;
-        }
-        if t > 1.0 {
-            t -= 1.0;
-        }
-        if t < 1.0 / 6.0 {
-            p + (q - p) * 6.0 * t
-        } else if t < 0.5 {
-            q
-        } else if t < 2.0 / 3.0 {
-            p + (q - p) * (2.0 / 3.0 - t) * 6.0
-        } else {
-            p
-        }
-    };
-    Rgb(to(hue(h + 1.0 / 3.0)), to(hue(h)), to(hue(h - 1.0 / 3.0)))
 }
 
 /// Theme fonts a run or style names (`w:rFonts` `w:asciiTheme`, `w:hAnsiTheme`,
 /// `w:eastAsiaTheme`, `w:cstheme`: `majorHAnsi`, `minorEastAsia`…), next to the fonts they stood
-/// for when read. As with [`ThemeColor`], a slot's reference holds while its font is still that
-/// one; a theme font change re-resolves the Latin fonts whose reference holds.
+/// for when read. A slot's reference holds while its font is still that one; a theme font change
+/// re-resolves the Latin fonts whose reference holds.
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ThemeFonts {
@@ -300,45 +131,6 @@ impl ThemeFonts {
     pub fn latin(slot: &str, major: &str, minor: &str) -> Option<String> {
         let f = if slot.starts_with("major") { major } else { minor };
         (!f.is_empty()).then(|| f.to_string())
-    }
-}
-
-/// A text colour: automatic (black on light backgrounds, white on dark) or a fixed colour.
-/// Written as `"Auto"` or `{"Rgb": [r, g, b]}`; read from those or from `"auto"` and `"RRGGBB"`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Default)]
-pub enum TextColor {
-    #[default]
-    Auto,
-    Rgb(Rgb),
-}
-
-impl<'de> Deserialize<'de> for TextColor {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
-            type Value = TextColor;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a text colour as \"RRGGBB\" or \"auto\"")
-            }
-            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<TextColor, E> {
-                if v.eq_ignore_ascii_case("auto") {
-                    return Ok(TextColor::Auto);
-                }
-                Rgb::parse(v).map(TextColor::Rgb).ok_or_else(|| E::custom(format!("`{v}` is not a colour: give \"RRGGBB\" or \"auto\"")))
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<TextColor, A::Error> {
-                let key: String = map.next_key()?.ok_or_else(|| serde::de::Error::custom("an empty colour"))?;
-                match key.as_str() {
-                    "Rgb" => Ok(TextColor::Rgb(map.next_value()?)),
-                    "Auto" => {
-                        map.next_value::<serde::de::IgnoredAny>()?;
-                        Ok(TextColor::Auto)
-                    }
-                    other => Err(serde::de::Error::custom(format!("`{other}` is not a colour: give \"RRGGBB\" or \"auto\""))),
-                }
-            }
-        }
-        d.deserialize_any(V)
     }
 }
 
@@ -655,18 +447,19 @@ pub struct CharProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub underline: Option<Underline>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub underline_color: Option<Rgb>,
+    pub underline_color: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strike: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub double_strike: Option<bool>,
+    /// The text colour; `{"auto":true}` where the document says automatic.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub color: Option<TextColor>,
+    pub color: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<Highlight>,
     /// Character shading (background fill).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading: Option<Rgb>,
+    pub shading: Option<Color>,
     /// Character border (`w:bdr`); `style: None` = explicitly no border.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub border: Option<Border>,
@@ -754,12 +547,12 @@ pub struct CharProps {
     /// one. Derived from [`CharProps::text_effects`], which is what is saved.
     #[serde(skip)]
     pub text_blur: Option<bool>,
-    /// The theme colour `color` is (`w:color` `w:themeColor`…). Kept while it holds.
+    /// The `.docx` value beside `color` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub color_theme: Option<ThemeColor>,
-    /// The theme colour `shading` is (`w:shd` `w:themeFill`…).
+    pub color_kept: Option<ColorKept>,
+    /// The `.docx` value beside `shading` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading_theme: Option<ThemeColor>,
+    pub shading_kept: Option<ColorKept>,
     /// The theme fonts `w:rFonts` names.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_theme: Option<Box<ThemeFonts>>,
@@ -829,7 +622,14 @@ impl CharProps {
     pub fn overlay(&mut self, patch: &CharProps) {
         overlay_fields!(self, patch; style, font, size, bold, italic, underline, underline_color, strike, double_strike, color, highlight,
             shading, border, vert_align, caps, small_caps, hidden, spacing, scale, fit_text, position, kern, outline, shadow, emboss, engrave, lang, no_proof, rtl,
-            cs, font_cs, font_ea, font_hint, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea, text_effects, text_outline, text_blur, color_theme, shading_theme, font_theme, link, ins, del, fmt_change);
+            cs, font_cs, font_ea, font_hint, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea, text_effects, text_outline, text_blur, font_theme, link, ins, del, fmt_change);
+        // A kept file value travels with its colour: a patch that sets the colour sets it too.
+        if patch.color.is_some() {
+            self.color_kept = patch.color_kept.clone();
+        }
+        if patch.shading.is_some() {
+            self.shading_kept = patch.shading_kept.clone();
+        }
         if let Some(layout) = patch.east_asian_layout {
             self.east_asian_layout.get_or_insert_with(Default::default).overlay(layout);
         }
@@ -1011,24 +811,29 @@ impl BorderStyle {
 }
 
 /// One border line.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Border {
     pub style: BorderStyle,
     /// Line width, points.
     pub width: f32,
+    /// The line's colour; left out: automatic.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub color: Option<Rgb>,
+    pub color: Option<Color>,
     /// Distance from the text, points.
     pub space: f32,
-    /// The theme colour `color` is (`w:themeColor`, `w:themeTint`, `w:themeShade`).
+    /// The `.docx` value beside `color` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub theme: Option<ThemeColor>,
+    pub color_kept: Option<ColorKept>,
 }
 
 impl Border {
     pub fn single(width: f32) -> Border {
-        Border { style: BorderStyle::Single, width, color: None, space: 0.0, theme: None }
+        Border { style: BorderStyle::Single, width, color: None, space: 0.0, color_kept: None }
+    }
+    /// The border with `color`.
+    pub fn colored(self, color: impl Into<Color>) -> Border {
+        Border { color: Some(color.into()), color_kept: None, ..self }
     }
     pub fn is_visible(&self) -> bool {
         self.style != BorderStyle::None && self.width > 0.0
@@ -1036,7 +841,7 @@ impl Border {
 }
 
 /// Borders on the four sides (plus inner borders for tables and runs of bordered paragraphs).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Borders {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1057,33 +862,40 @@ pub struct Borders {
 
 impl Borders {
     pub fn all(b: Border) -> Borders {
-        Borders { top: Some(b), left: Some(b), bottom: Some(b), right: Some(b), between: Some(b), inside_v: Some(b) }
+        Borders {
+            top: Some(b.clone()),
+            left: Some(b.clone()),
+            bottom: Some(b.clone()),
+            right: Some(b.clone()),
+            between: Some(b.clone()),
+            inside_v: Some(b),
+        }
     }
     pub fn box_(b: Border) -> Borders {
-        Borders { top: Some(b), left: Some(b), bottom: Some(b), right: Some(b), between: None, inside_v: None }
+        Borders { top: Some(b.clone()), left: Some(b.clone()), bottom: Some(b.clone()), right: Some(b), between: None, inside_v: None }
     }
     pub fn any_visible(&self) -> bool {
-        [self.top, self.left, self.bottom, self.right, self.between, self.inside_v].iter().flatten().any(Border::is_visible)
+        [&self.top, &self.left, &self.bottom, &self.right, &self.between, &self.inside_v].into_iter().flatten().any(Border::is_visible)
     }
     /// Apply every `Some` side of `patch` on top of `self`.
     pub fn overlay(&mut self, patch: &Borders) {
         if patch.top.is_some() {
-            self.top = patch.top;
+            self.top.clone_from(&patch.top);
         }
         if patch.left.is_some() {
-            self.left = patch.left;
+            self.left.clone_from(&patch.left);
         }
         if patch.bottom.is_some() {
-            self.bottom = patch.bottom;
+            self.bottom.clone_from(&patch.bottom);
         }
         if patch.right.is_some() {
-            self.right = patch.right;
+            self.right.clone_from(&patch.right);
         }
         if patch.between.is_some() {
-            self.between = patch.between;
+            self.between.clone_from(&patch.between);
         }
         if patch.inside_v.is_some() {
-            self.inside_v = patch.inside_v;
+            self.inside_v.clone_from(&patch.inside_v);
         }
     }
 }
@@ -1150,7 +962,7 @@ pub struct ParaProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tabs: Option<Vec<TabStop>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading: Option<Rgb>,
+    pub shading: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1197,9 +1009,9 @@ pub struct ParaProps {
     /// `baseline`, `bottom` or `auto`). Kept for round trip.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_alignment: Option<String>,
-    /// The theme colour `shading` is (`w:shd` `w:themeFill`…).
+    /// The `.docx` value beside `shading` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading_theme: Option<ThemeColor>,
+    pub shading_kept: Option<ColorKept>,
     /// The paragraph's id (`w14:paraId`, below 0x80000000), not formatting: kept from the file,
     /// written while unique in the package (a copy made by splitting or pasting gets a fresh one).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1221,7 +1033,10 @@ impl ParaProps {
             space_before_lines, space_after_lines, space_before_auto, space_after_auto, line_spacing,
             contextual_spacing, keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, tabs, shading, borders,
             suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
-            adjust_right_ind, snap_to_grid, text_alignment, shading_theme);
+            adjust_right_ind, snap_to_grid, text_alignment);
+        if patch.shading.is_some() {
+            self.shading_kept = patch.shading_kept.clone();
+        }
     }
     pub fn overlaid(mut self, patch: &ParaProps) -> ParaProps {
         self.overlay(patch);
@@ -1324,13 +1139,13 @@ pub struct TableProps {
     /// column, banded columns.
     pub look: TableLook,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading: Option<Rgb>,
+    pub shading: Option<Color>,
     /// Alternative text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caption: Option<String>,
-    /// The theme colour `shading` is (`w:shd` `w:themeFill`…).
+    /// The `.docx` value beside `shading` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading_theme: Option<ThemeColor>,
+    pub shading_kept: Option<ColorKept>,
     /// Floating placement (`w:tblpPr`); `None` for a table in the text flow.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub float: Option<TableFloat>,
@@ -1443,7 +1258,7 @@ pub struct CellProps {
     pub span: u32,
     pub vmerge: VMerge,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading: Option<Rgb>,
+    pub shading: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
     pub valign: VAlign,
@@ -1457,9 +1272,9 @@ pub struct CellProps {
     /// Which way the cell's text runs.
     pub text_direction: TextDirection,
     pub no_wrap: bool,
-    /// The theme colour `shading` is (`w:shd` `w:themeFill`…).
+    /// The `.docx` value beside `shading` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading_theme: Option<ThemeColor>,
+    pub shading_kept: Option<ColorKept>,
     /// Tracked formatting change (`w:tcPrChange`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<CellProps>>>,
@@ -1491,13 +1306,13 @@ mod tests {
     fn borders_overlay_per_side() {
         let thin = Border::single(0.5);
         let thick = Border::single(2.0);
-        let nil = Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, theme: None };
-        let mut b = Borders::all(thin);
-        b.overlay(&Borders { top: Some(thick), ..Default::default() });
+        let nil = Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, color_kept: None };
+        let mut b = Borders::all(thin.clone());
+        b.overlay(&Borders { top: Some(thick.clone()), ..Default::default() });
         assert_eq!(b.top, Some(thick));
-        assert_eq!(b.bottom, Some(thin));
-        b.overlay(&Borders::box_(nil));
-        assert_eq!(b.left, Some(nil)); // explicit nil overrides that side
+        assert_eq!(b.bottom, Some(thin.clone()));
+        b.overlay(&Borders::box_(nil.clone()));
+        assert_eq!(b.left, Some(nil.clone())); // explicit nil overrides that side
         assert_eq!(b.between, Some(thin)); // untouched sides survive
         b.overlay(&Borders::default());
         assert_eq!(b.left, Some(nil)); // empty patch changes nothing
@@ -1547,11 +1362,12 @@ mod tests {
         assert_eq!(rgb(serde_json::json!([1, 2, 3])), Some(Rgb(1, 2, 3)));
         assert_eq!(rgb(serde_json::json!([1, 2])), None);
         assert_eq!(rgb(serde_json::json!("red")), None);
-        let text = |v: serde_json::Value| serde_json::from_value::<TextColor>(v).ok();
-        assert_eq!(text(serde_json::json!("auto")), Some(TextColor::Auto));
-        assert_eq!(text(serde_json::json!("C00000")), Some(TextColor::Rgb(Rgb(0xC0, 0, 0))));
-        for c in [TextColor::Auto, TextColor::Rgb(Rgb(9, 8, 7))] {
-            assert_eq!(text(serde_json::to_value(c).unwrap()), Some(c), "what is written reads back");
+        // A stored colour is the shared colour: an automatic one, an RGB one, a theme one.
+        let color = |v: serde_json::Value| serde_json::from_value::<Color>(v).ok();
+        assert_eq!(color(serde_json::json!({"auto": true})), Some(Color::auto()));
+        assert_eq!(color(serde_json::json!({"rgb": "#C00000"})), Some(Color::from(Rgb(0xC0, 0, 0))));
+        for c in [Color::auto(), Color::from(Rgb(9, 8, 7)), crate::color::theme_color(crate::color::SchemeSlot::Accent1, Some(0x99), None)] {
+            assert_eq!(color(serde_json::to_value(&c).unwrap()), Some(c), "what is written reads back");
         }
     }
 }

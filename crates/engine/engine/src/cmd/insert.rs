@@ -1,7 +1,7 @@
 //! Insert tab: pages, tables, pictures, shapes, links, bookmarks, headers/footers, text, symbols.
 
 use kition_doc_doc::para::{Float, InlineObject, ShapeKind, Wrap};
-use kition_doc_doc::props::{Align, CharProps, Rgb, TabAlign, TabStop, TextColor};
+use kition_doc_doc::props::{Align, CharProps, Rgb, TabAlign, TabStop};
 use kition_doc_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
@@ -639,22 +639,22 @@ fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     // 44 pt on a Letter or A4 page, smaller on small pages.
     let title_size = (room / 14.0).clamp(24.0, 44.0).round();
     let mut t = spaced(
-        Paragraph::with_text(&title, CharProps { size: Some(title_size), color: Some(TextColor::Rgb(accent)), ..Default::default() }).styled("Title"),
+        Paragraph::with_text(&title, CharProps { size: Some(title_size), color: Some(accent.into()), ..Default::default() }).styled("Title"),
         (room * 0.2).round(),
     );
     t.props.borders = Some(kition_doc_doc::props::Borders {
         bottom: Some(kition_doc_doc::props::Border {
             style: kition_doc_doc::props::BorderStyle::Single,
             width: 2.0,
-            color: Some(accent),
+            color: Some(accent.into()),
             space: 6.0,
-            theme: None,
+            color_kept: None,
         }),
         ..Default::default()
     });
     let mut blocks = vec![t, Paragraph::with_text(&subtitle, CharProps::default()).styled("Subtitle")];
     blocks.push(spaced(
-        Paragraph::with_text(&author, CharProps { bold: Some(true), color: Some(TextColor::Rgb(accent)), ..Default::default() }),
+        Paragraph::with_text(&author, CharProps { bold: Some(true), color: Some(accent.into()), ..Default::default() }),
         (room * 0.4).round(),
     ));
     if let Some(date) = date {

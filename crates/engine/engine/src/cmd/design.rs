@@ -1,6 +1,7 @@
 //! Design tab: themes, style sets, colours, fonts, paragraph spacing, watermark, page colour, borders.
 
-use kition_doc_doc::props::{Border, BorderStyle, Borders, CharProps, LineSpacing, Rgb, TextColor};
+use kition_doc_doc::color::{Color, ColorBase};
+use kition_doc_doc::props::{Border, BorderStyle, Borders, CharProps, LineSpacing, Rgb};
 use kition_doc_doc::{Watermark, styles};
 use serde_json::{Value, json};
 
@@ -68,12 +69,12 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("theme.paragraphSpacing", "Paragraph Spacing", "Design › Document Formatting", para_spacing)
             .params(r#"{"value": "default|none|compact|tight|open|relaxed|double"}"#),
         CommandSpec::new("page.watermark", "Watermark", "Design › Page Background", watermark)
-            .params(r#"{"text"?: string, "remove"?: bool, "diagonal"?: bool, "color"?: "RRGGBB"}"#),
+            .params(r##"{"text"?: string, "remove"?: bool, "diagonal"?: bool, "color"?: "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"}}"##),
         CommandSpec::new("page.color", "Page Color", "Design › Page Background", |s, v| {
-            s.doc.settings.page_color = p::str(v, "color").and_then(Rgb::parse);
+            s.doc.settings.page_color = p::fill(v, "color")?;
             sel_result(s)
         })
-        .params(r#"{"color": "RRGGBB" | null}"#),
+        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("page.borders", "Page Borders", "Design › Page Background", page_borders).params(
             r#"{"kind"?: "box|none", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document"}"#,
         ),
@@ -119,22 +120,23 @@ fn set_fonts(s: &mut Session, heading: &str, body: &str) {
 
 fn set_accent(s: &mut Session, accent: Rgb) {
     s.doc.set_theme_color(4, accent);
-    // Theme colour references follow the theme; a colour that has one that holds is left alone.
-    s.doc.retheme();
     for st in &mut s.doc.styles.styles {
         if st.id.starts_with("Heading") && st.id.len() == 8 && st.id.as_bytes().get(7).is_some_and(|d| *d <= b'5')
             || st.id == "IntenseQuote"
             || st.id == "IntenseEmphasis"
             || st.id == "IntenseReference"
         {
-            let themed = st.chr.color_theme.is_some_and(|t| st.chr.color == Some(TextColor::Rgb(t.rgb)));
-            if !themed {
-                st.chr.color = Some(TextColor::Rgb(accent));
+            // A theme colour follows the theme by itself.
+            let themed = |c: &Option<Color>| c.as_ref().is_some_and(|c| matches!(c.base, ColorBase::Theme(_)));
+            if !themed(&st.chr.color) {
+                st.chr.color = Some(accent.into());
+                st.chr.color_kept = None;
             }
             if let Some(b) = st.para.borders.as_mut() {
                 for e in [&mut b.top, &mut b.bottom].into_iter().flatten() {
-                    if !e.theme.is_some_and(|t| t.holds(e.color)) {
-                        e.color = Some(accent);
+                    if !themed(&e.color) {
+                        e.color = Some(accent.into());
+                        e.color_kept = None;
                     }
                 }
             }
@@ -158,25 +160,27 @@ fn style_set(s: &mut Session, v: &Value) -> CmdResult {
     let name = p::req_str(v, "name")?;
     let accent = s.doc.theme_colors().get(4).copied().unwrap_or(styles::HEADING_BLUE);
     let mut fresh = kition_doc_doc::StyleSheet::builtin();
-    let line = Border { style: BorderStyle::Single, width: 0.75, color: Some(accent), space: 1.0, theme: None };
+    let line = Border { style: BorderStyle::Single, width: 0.75, color: Some(accent.into()), space: 1.0, color_kept: None };
     for st in &mut fresh.styles {
         let heading = st.id.starts_with("Heading") || st.id == "Title";
         match name {
             "basic" if heading => {
-                st.chr.color = Some(TextColor::Rgb(Rgb(0x26, 0x26, 0x26)));
+                st.chr.color = Some(Rgb(0x26, 0x26, 0x26).into());
                 st.chr.bold = Some(true);
             }
-            "lines" if st.id == "Heading1" || st.id == "Title" => st.para.borders = Some(Borders { bottom: Some(line), ..Default::default() }),
+            "lines" if st.id == "Heading1" || st.id == "Title" => {
+                st.para.borders = Some(Borders { bottom: Some(line.clone()), ..Default::default() })
+            }
             "shaded" if st.id == "Heading1" => {
-                st.para.shading = Some(accent);
-                st.chr.color = Some(TextColor::Rgb(Rgb::WHITE));
+                st.para.shading = Some(accent.into());
+                st.chr.color = Some(Rgb::WHITE.into());
             }
             "casual" if heading => st.chr.italic = Some(true),
             "centered" if heading => st.para.align = Some(kition_doc_doc::Align::Center),
             "minimalist" if heading => {
                 st.chr.caps = Some(true);
                 st.chr.spacing = Some(1.0);
-                st.chr.color = Some(TextColor::Rgb(Rgb(0x40, 0x40, 0x40)));
+                st.chr.color = Some(Rgb(0x40, 0x40, 0x40).into());
             }
             "title" if st.id == "Title" => st.chr.size = Some(36.0),
             _ => {}
@@ -221,7 +225,7 @@ fn watermark(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(d) = p::bool(v, "diagonal") {
         wm.diagonal = d;
     }
-    if let Some(c) = p::str(v, "color").and_then(Rgb::parse) {
+    if let Some(c) = p::fill(v, "color")? {
         wm.color = c;
     }
     s.doc.settings.watermark = Some(Watermark { ..wm });
@@ -235,9 +239,9 @@ fn page_borders(s: &mut Session, v: &Value) -> CmdResult {
         None => {
             let kind = p::str(v, "kind").unwrap_or("box");
             let width = p::f32(v, "width").unwrap_or(1.0).clamp(0.25, 6.0);
-            let color = p::str(v, "color").and_then(Rgb::parse);
+            let color = p::fill(v, "color")?;
             let style = p::str(v, "style").map(BorderStyle::from_ooxml).unwrap_or(BorderStyle::Single);
-            (kind != "none").then(|| Borders::box_(Border { style, width, color, space: 24.0, theme: None }))
+            (kind != "none").then(|| Borders::box_(Border { style, width, color, space: 24.0, color_kept: None }))
         }
     };
     let blocks: Vec<usize> = match p::str(v, "applyTo") {
@@ -246,7 +250,7 @@ fn page_borders(s: &mut Session, v: &Value) -> CmdResult {
         Some(x) => return Err(CmdError::Params(format!("unknown `applyTo` `{x}`"))),
     };
     for block in blocks {
-        s.doc.section_mut(block).page_borders = borders;
+        s.doc.section_mut(block).page_borders.clone_from(&borders);
     }
     sel_result(s)
 }

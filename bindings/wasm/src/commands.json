@@ -3709,7 +3709,7 @@
   "description": "Clears all formatting from the selection: its character formatting goes and its paragraphs become Normal (format.resetChar keeps the paragraph style)."
  },
  "format.color": {
-  "description": "Sets the text colour of the selection as RRGGBB hex, or auto."
+  "description": "Sets the text colour of the selection: RRGGBB hex, auto, a theme slot (accent1), or the stored colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\", \"mods\": [[\"lumMod\", 0.75]]}, {\"auto\": true})."
  },
  "format.decreaseFontSize": {
   "description": "Steps the selection's font size down to the previous size in the size list."
@@ -3815,19 +3815,23 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "character properties as format.state answers them (font, size, bold, italic, color…); colours are \"RRGGBB\" (color also \"auto\")",
+    "description": "character properties as format.state answers them (font, size, bold, italic, color…); colours are \"RRGGBB\", a theme slot (\"accent1\") or the stored colour ({\"rgb\": \"#C00000\"}; color also \"auto\")",
     "type": "object"
    }
   }
  },
  "format.shading": {
-  "description": "Sets the background shading of the selected characters as RRGGBB, or removes it with null.",
+  "description": "Sets the background shading of the selected characters (RRGGBB, a theme slot or the stored colour), or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB",
+      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
       "type": "string"
+     },
+     {
+      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "type": "object"
      },
      {
       "type": "null"
@@ -3857,7 +3861,12 @@
      "type": "boolean"
     },
     "color": {
-     "type": "string"
+     "description": "the text colour as stored (the shared colour), null when the selection mixes colours",
+     "type": "json"
+    },
+    "colorShown": {
+     "description": "the text colour as drawn: RRGGBB through the theme, or auto",
+     "type": "json"
     },
     "eastAsian": {
      "type": "boolean"
@@ -4847,13 +4856,17 @@
   "description": "Inserts a page, column or text-wrapping break, or a section break (next page, continuous, even or odd page), at the caret."
  },
  "page.color": {
-  "description": "Sets the page background colour as RRGGBB, or removes it with null.",
+  "description": "Sets the page background colour (RRGGBB, a theme slot or the stored colour), or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB",
+      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
       "type": "string"
+     },
+     {
+      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "type": "object"
      },
      {
       "type": "null"
@@ -5284,7 +5297,7 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\"",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\", a theme slot or the stored colour ({\"rgb\": \"#C00000\"})",
     "type": "object"
    }
   }
@@ -5293,13 +5306,17 @@
   "description": "Sets the number of the list item at the caret, renumbering the items after it."
  },
  "paragraph.shading": {
-  "description": "Sets the background shading of the selected paragraphs as RRGGBB, or removes it with null.",
+  "description": "Sets the background shading of the selected paragraphs (RRGGBB, a theme slot or the stored colour), or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB",
+      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
       "type": "string"
+     },
+     {
+      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "type": "object"
      },
      {
       "type": "null"
@@ -6892,12 +6909,12 @@
   "params": {
    "chr": {
     "additionalProperties": true,
-    "description": "character properties as format.state answers them (font, size, bold, italic, color…); colours are \"RRGGBB\" (color also \"auto\")",
+    "description": "character properties as format.state answers them (font, size, bold, italic, color…); colours are \"RRGGBB\", a theme slot (\"accent1\") or the stored colour ({\"rgb\": \"#C00000\"}; color also \"auto\")",
     "type": "object"
    },
    "para": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\"",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\", a theme slot or the stored colour ({\"rgb\": \"#C00000\"})",
     "type": "object"
    }
   }
@@ -7419,7 +7436,7 @@
    },
    "para": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\"; a paragraph style that sets a property itself (Normal included) wins over the table style's",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\", a theme slot or the stored colour ({\"rgb\": \"#C00000\"}); a paragraph style that sets a property itself (Normal included) wins over the table style's",
     "type": "object"
    },
    "wholeTable": {
@@ -8164,13 +8181,17 @@
   }
  },
  "table.shading": {
-  "description": "Sets the shading of the selected table cells as RRGGBB, or removes it.",
+  "description": "Sets the shading of the selected table cells (RRGGBB, a theme slot or the stored colour), or removes it.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB",
+      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
       "type": "string"
+     },
+     {
+      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "type": "object"
      },
      {
       "type": "null"

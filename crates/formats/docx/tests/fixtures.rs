@@ -2,8 +2,9 @@
 
 use std::io::Write;
 
+use kition_doc_doc::Color;
 use kition_doc_doc::para::{Anchor, FloatAlign, NoteKind, ShapeKind, Wrap};
-use kition_doc_doc::props::{Align, Border, BorderStyle, ControlMarks, Rgb, TextColor, VMerge};
+use kition_doc_doc::props::{Align, Border, BorderStyle, ControlMarks, Rgb, VMerge};
 use kition_doc_doc::{Block, Document, InlineObject, Paragraph};
 
 const W_NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office""#;
@@ -124,7 +125,7 @@ fn hyperlink_runs_and_wrappers() {
     let sym_off = p[0].text.find('\u{F04A}').unwrap();
     assert_eq!(p[0].props_of_char(sym_off).font.as_deref(), Some("Wingdings"));
     let t = p[0].props_of_char(p[0].text.len() - 1);
-    assert_eq!((t.bold, t.italic, t.caps, t.strike, t.color), (Some(false), Some(false), Some(false), Some(true), Some(TextColor::Auto)));
+    assert_eq!((t.bold, t.italic, t.caps, t.strike, t.color.clone()), (Some(false), Some(false), Some(false), Some(true), Some(Color::auto())));
     assert_eq!(p[1].text, "in block sdt");
 }
 
@@ -309,7 +310,7 @@ fn styles_numbering_settings_notes_comments_from_parts() {
     assert_eq!(d.styles.default_chr.font.as_deref(), Some("Minor Face"));
     assert_eq!(d.styles.default_chr.size, Some(11.0));
     let g = d.styles.get("Grid").unwrap().table.as_ref().unwrap();
-    assert_eq!(g.header_fill, Some(kition_doc_doc::Rgb(0x44, 0x72, 0xC4)));
+    assert_eq!(d.palette().opt(g.header_fill.as_ref()), Some(kition_doc_doc::Rgb(0x44, 0x72, 0xC4)));
     assert_eq!(g.header_chr.bold, Some(true));
     assert_eq!(d.theme_colors()[4], kition_doc_doc::Rgb(0x44, 0x72, 0xC4));
     assert_eq!(d.major_font(), "Major Face");
@@ -370,18 +371,18 @@ fn table_style_whole_table_shading_and_margins() {
     let d = kition_doc_docx::read(&bytes).unwrap();
     let base = d.styles.get("Base").unwrap();
     let parts = base.table.as_ref().unwrap();
-    assert_eq!(parts.fill, Some(kition_doc_doc::Rgb(0xEE, 0xEE, 0xEE)));
+    assert_eq!(d.palette().opt(parts.fill.as_ref()), Some(kition_doc_doc::Rgb(0xEE, 0xEE, 0xEE)));
     assert_eq!(parts.cell_margins, Some([1.0, 14.4, 0.0, 14.4]));
     let whole = d.styles.get("Whole").unwrap();
     assert_eq!(whole.para.align, Some(Align::Center));
     assert_eq!(whole.chr.bold, Some(true));
-    assert_eq!(whole.chr.color, Some(TextColor::Rgb(kition_doc_doc::Rgb(0x1F, 0x4E, 0x79))));
-    assert_eq!(whole.table.as_ref().unwrap().fill, Some(kition_doc_doc::Rgb(0xDD, 0xEB, 0xF7)));
+    assert_eq!(d.palette().opt(whole.chr.color.as_ref()), Some(kition_doc_doc::Rgb(0x1F, 0x4E, 0x79)));
+    assert_eq!(d.palette().opt(whole.table.as_ref().unwrap().fill.as_ref()), Some(kition_doc_doc::Rgb(0xDD, 0xEB, 0xF7)));
     assert_eq!(whole.table.as_ref().unwrap().cell_margins, None);
     let merged = d.styles.table_style("Whole").unwrap();
     assert_eq!(merged.para.space_after, Some(0.0), "from Base");
     assert_eq!(merged.para.align, Some(Align::Center));
-    assert_eq!(merged.parts.fill, Some(kition_doc_doc::Rgb(0xDD, 0xEB, 0xF7)));
+    assert_eq!(d.palette().opt(merged.parts.fill.as_ref()), Some(kition_doc_doc::Rgb(0xDD, 0xEB, 0xF7)));
     assert_eq!(merged.parts.cell_margins, Some([1.0, 14.4, 0.0, 14.4]), "from Base");
 }
 
@@ -674,10 +675,10 @@ fn char_border_reads_and_nil_resolves_off() {
     let p = paras(&d)[0];
     assert_eq!(
         p.props_of_char(0).border,
-        Some(Border { style: BorderStyle::Single, width: 1.0, color: Some(Rgb(0xFF, 0, 0)), space: 1.0, theme: None })
+        Some(Border { style: BorderStyle::Single, width: 1.0, color: Some(Rgb(0xFF, 0, 0).into()), space: 1.0, color_kept: None })
     );
     let nil = p.props_of_char(1);
-    assert_eq!(nil.border.map(|b| b.style), Some(BorderStyle::None));
+    assert_eq!(nil.border.clone().map(|b| b.style), Some(BorderStyle::None));
     assert_eq!(d.styles.resolve_char(None, nil).border, None);
 }
 
@@ -1212,7 +1213,7 @@ fn formatting_revisions_round_trip() {
     let Some(Block::Table(t)) = d.body.get(2).map(|b| &**b) else { panic!("table") };
     assert_eq!(t.props.fmt_change.as_deref().map(|c| c.old.align), Some(None));
     assert_eq!(t.rows[0].props.fmt_change.as_deref().map(|c| c.old.cant_split), Some(false));
-    assert_eq!(t.rows[0].cells[0].props.fmt_change.as_deref().map(|c| c.old.shading), Some(None));
+    assert_eq!(t.rows[0].cells[0].props.fmt_change.as_deref().map(|c| c.old.shading.clone()), Some(None));
     let sc = d.last_section.fmt_change.as_deref().expect("sectPrChange");
     assert_eq!((d.last_section.landscape, sc.old.landscape), (true, false));
     assert_eq!(rev(sc.rev).map(|r| r.1), Some("Carol"));
@@ -1697,7 +1698,7 @@ fn a_vml_word_art_watermark_is_read_as_fitted_text_and_written_back() {
     assert_eq!(text.text, "SAMPLE");
     let props = &text.runs[0].props;
     // #C0C0C0 at half opacity over the white page.
-    assert_eq!(props.color, Some(TextColor::Rgb(Rgb(224, 224, 224))));
+    assert_eq!(props.color, Some(Rgb(224, 224, 224).into()));
     assert_eq!((props.font.as_deref(), props.bold), (Some("SimSun"), Some(true)));
 
     // Saved: the same VML, its string the story's text; no DrawingML.
@@ -1879,7 +1880,7 @@ fn a_shape_takes_what_it_does_not_say_from_its_style() {
     assert_eq!(*stroke_width, 1.0);
     let part = &d.parts[&story.unwrap()];
     let text = part.blocks[0].as_para().unwrap();
-    assert_eq!(text.runs[0].props.color, Some(kition_doc_doc::props::TextColor::Rgb(kition_doc_doc::THEME_COLORS[1])));
+    assert_eq!(text.runs[0].props.color, Some(kition_doc_doc::THEME_COLORS[1].into()));
 
     let own = body
         .replace(
@@ -1891,8 +1892,8 @@ fn a_shape_takes_what_it_does_not_say_from_its_style() {
     let p = paras(&d);
     let InlineObject::Shape { fill, stroke, story, .. } = &p[0].objects[0] else { panic!() };
     assert_eq!((*fill, *stroke), (Some(kition_doc_doc::THEME_COLORS[5]), None));
-    let text = d.parts[&story.unwrap()].blocks[0].as_para().unwrap().runs[0].props.color;
-    assert_eq!(text, Some(kition_doc_doc::props::TextColor::Rgb(kition_doc_doc::props::Rgb::parse("FF0000").unwrap())));
+    let text = d.parts[&story.unwrap()].blocks[0].as_para().unwrap().runs[0].props.color.clone();
+    assert_eq!(text, Some(kition_doc_doc::props::Rgb::parse("FF0000").unwrap().into()));
 }
 
 /// A shape's text frame (`wps:bodyPr` anchor and margins) is read, drawn and written back.
@@ -1968,7 +1969,8 @@ fn a_text_box_that_does_not_wrap_keeps_saying_so() {
 
 #[test]
 fn a_visible_text_outline_is_read_for_drawing() {
-    use kition_doc_doc::props::{TextOutline, TextPaint, ThemeSlot};
+    use kition_doc_doc::color::SchemeSlot;
+    use kition_doc_doc::props::{TextOutline, TextPaint};
     // `w14:textOutline` with a visible colour and its `w14:textFill`: drawn outlined; a fully
     // transparent outline is no outline.
     let run = |outline: &str, fill: &str| {
@@ -1988,7 +1990,7 @@ fn a_visible_text_outline_is_read_for_drawing() {
     let hollow = r#"<w14:textFill><w14:noFill/></w14:textFill>"#;
     assert_eq!(
         outline_of(&read_body(&run(accent, hollow))),
-        Some(TextOutline { stroke: TextPaint::Theme(ThemeSlot::Accent1), width: 1.0, fill: Some(None) })
+        Some(TextOutline { stroke: TextPaint::Theme(SchemeSlot::Accent1), width: 1.0, fill: Some(None) })
     );
     assert_eq!(outline_of(&read_body(&run(accent, ""))).map(|o| o.fill), Some(None));
     let clear = r#"<w14:solidFill><w14:schemeClr w14:val="accent1"><w14:alpha w14:val="0"/></w14:schemeClr></w14:solidFill>"#;

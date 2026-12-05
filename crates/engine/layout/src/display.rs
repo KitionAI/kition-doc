@@ -1,8 +1,10 @@
 //! Page → draw items, shared by the raster renderer, the PDF exporter and thumbnails.
 
+use kition_doc_doc::Palette;
+use kition_doc_doc::color::Color;
 use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
 use kition_doc_doc::para::{InlineObject, ShapeKind};
-use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextColor, TextDirection, Underline};
+use kition_doc_doc::props::{Border, BorderStyle, Rgb, TabLeader, TextDirection, Underline};
 use kition_doc_doc::section::SectionStart;
 use kition_doc_doc::{Block, Document, Path, StoryRef};
 use kition_doc_fonts::{BezPath, FaceRef};
@@ -402,14 +404,14 @@ fn border_stroke(s: BorderStyle) -> Stroke {
 }
 
 /// A border line from `(x0, y0)` to `(x1, y1)` (paragraph rules and character borders).
-fn rule(x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f32) -> Draw {
+fn rule(pal: &Palette, x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f32) -> Draw {
     Draw::Line {
         x0,
         y0,
         x1,
         y1,
         width: if b.style == BorderStyle::Thick { b.width.max(1.5) } else { b.width.max(0.25) },
-        color: b.color.unwrap_or(Rgb::BLACK),
+        color: pal.opt(b.color.as_ref()).unwrap_or(Rgb::BLACK),
         stroke: border_stroke(b.style),
         alpha,
     }
@@ -417,12 +419,12 @@ fn rule(x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f32) -> Draw {
 
 /// Closed box around one line segment of a character-border group, widened by `space`.
 // Note: border drawn outside text advance, reserve width in line breaking if overlap shows.
-fn char_box(b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, alpha: f32, out: &mut Vec<Draw>) {
+fn char_box(pal: &Palette, b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, alpha: f32, out: &mut Vec<Draw>) {
     let (l, r) = (x0 - b.space, x1 + b.space);
-    out.push(rule(l, top, r, top, b, alpha));
-    out.push(rule(l, bottom, r, bottom, b, alpha));
-    out.push(rule(l, top, l, bottom, b, alpha));
-    out.push(rule(r, top, r, bottom, b, alpha));
+    out.push(rule(pal, l, top, r, top, b, alpha));
+    out.push(rule(pal, l, bottom, r, bottom, b, alpha));
+    out.push(rule(pal, l, top, l, bottom, b, alpha));
+    out.push(rule(pal, r, top, r, bottom, b, alpha));
 }
 
 /// The draws of placed items in order, art text bent by its warp.
@@ -609,7 +611,7 @@ fn path_segs(path: &BezPath, segs: &mut Vec<PathSeg>) {
 fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, background: Option<Rgb>, out: &mut Vec<Draw>) {
     match it {
         Placed::Fill { rect, color } => out.push(Draw::Fill { rect: *rect, color: *color, alpha }),
-        Placed::Rule { x0, y0, x1, y1, border } => out.push(rule(*x0, *y0, *x1, *y1, border, alpha)),
+        Placed::Rule { x0, y0, x1, y1, border } => out.push(rule(&doc.palette(), *x0, *y0, *x1, *y1, border, alpha)),
         Placed::Image { rect, media, crop, spin, adjust, geom, edge, .. } => spun(
             *spin,
             *rect,
@@ -677,6 +679,7 @@ fn lines(
     out: &mut Vec<Draw>,
 ) {
     let Some(first) = pl.lines.get(l0) else { return };
+    let pal = doc.palette();
     let para = doc.para(story, path);
     for li in l0..l1 {
         let Some(line) = pl.lines.get(li) else { continue };
@@ -725,12 +728,12 @@ fn lines(
             let band_top = band.map_or(top, |rect| top + rect.y - line.top);
             let band_bottom = band.map_or(bottom, |rect| band_top + rect.h);
             let band_height = band.map_or(line.height, |rect| rect.h);
-            if let Some(h) = st.rc.highlight.or(st.rc.shading) {
+            if let Some(h) = st.rc.highlight.or_else(|| pal.opt(st.rc.shading.as_ref())) {
                 out.push(Draw::Fill { rect: Rect::new(x + cx, band_top, (nx - cx).max(0.0), band_height), color: h, alpha });
             }
-            let b = st.rc.border;
+            let b = st.rc.border.clone();
             if let Some((ob, x0, x1, y0, y1)) = open.as_mut()
-                && Some(*ob) == b
+                && Some(&*ob) == b.as_ref()
                 && (*y0 - band_top).abs() < 0.01
                 && (*y1 - band_bottom).abs() < 0.01
             {
@@ -740,12 +743,12 @@ fn lines(
                 continue;
             }
             if let Some((ob, x0, x1, y0, y1)) = open.take() {
-                char_box(&ob, x0, x1, y0, y1, alpha, out);
+                char_box(&pal, &ob, x0, x1, y0, y1, alpha, out);
             }
             open = b.map(|b| (b, x + cx, x + nx, band_top, band_bottom));
         }
         if let Some((ob, x0, x1, y0, y1)) = open {
-            char_box(&ob, x0, x1, y0, y1, alpha, out);
+            char_box(&pal, &ob, x0, x1, y0, y1, alpha, out);
         }
         // Label.
         if li == 0
@@ -758,7 +761,7 @@ fn lines(
                 size: st.size,
                 horizontal_scale: st.width_scale,
                 glyphs: lab.glyphs.iter().map(|g| (g.gid, gx + g.dx, base - st.shift - st.row_shift - g.dy)).collect(),
-                color: text_color(&st.rc.color, st.rc.shading.or(st.rc.highlight).or(background)),
+                color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
                 alpha,
                 synth_bold: st.synth_bold,
                 synth_italic: st.synth_italic,
@@ -777,7 +780,7 @@ fn lines(
                 size: st.size,
                 horizontal_scale: st.width_scale,
                 glyphs: vec![(gid, hx, base - st.shift - st.row_shift)],
-                color: text_color(&st.rc.color, st.rc.shading.or(st.rc.highlight).or(background)),
+                color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
                 alpha,
                 synth_bold: st.synth_bold,
                 synth_italic: st.synth_italic,
@@ -872,7 +875,7 @@ fn lines(
             let color = match (ins, del) {
                 (Some(r), _) => m.insert_color.unwrap_or_else(|| author(r)),
                 (None, Some(r)) => m.delete_color.unwrap_or_else(|| author(r)),
-                _ => text_color(&rc.color, rc.shading.or(rc.highlight).or(background)),
+                _ => text_color(&pal, &rc.color, pal.opt(rc.shading.as_ref()).or(rc.highlight).or(background)),
             };
             let ins_mark = ins.map(|_| m.insert_mark);
             let del_mark = del.map(|_| m.delete_mark);
@@ -929,17 +932,16 @@ fn lines(
                     // Outlined letters (a visible `w14:textOutline`) are drawn as outlines:
                     // filled and stroked, not text.
                     Some(o) => {
-                        let theme = &doc.theme_colors();
                         let fill = match o.fill {
                             None => Some(color),
-                            Some(paint) => paint.map(|p| p.resolve(theme)),
+                            Some(paint) => paint.map(|p| p.resolve(&pal)),
                         };
                         if let Some((_, paths)) = glyph_outlines(&run) {
                             let mut segs = Vec::new();
                             for p in paths {
                                 path_segs(&p, &mut segs);
                             }
-                            out.push(Draw::Path { segs, fill, stroke: Some(o.stroke.resolve(theme)), stroke_width: o.width, stroke_alpha: alpha });
+                            out.push(Draw::Path { segs, fill, stroke: Some(o.stroke.resolve(&pal)), stroke_width: o.width, stroke_alpha: alpha });
                         }
                     }
                     // Letters with a blurred shadow, glow or reflection are ink, printed as a
@@ -970,7 +972,7 @@ fn lines(
             for (x0, x1) in spans.into_iter().map(|(a, b)| (x + a, x + b)).filter(|(a, b)| b > a) {
                 if underline != Underline::None {
                     let uy = base - st.shift - st.row_shift + st.size * 0.12;
-                    let ucolor = rc.underline_color.unwrap_or(color);
+                    let ucolor = pal.opt(rc.underline_color.as_ref()).unwrap_or(color);
                     if underline == Underline::Words {
                         for kk in run_start..end_k {
                             let Some(c) = pl.clusters.get(kk) else { continue };
@@ -1053,7 +1055,7 @@ fn lines(
                         x1: last.1 + x1 * k,
                         y1: (top + bottom) / 2.0,
                         width: (bottom - top).max(0.25),
-                        color: text_color(&st.rc.color, None),
+                        color: text_color(&pal, &st.rc.color, None),
                         stroke: Stroke::Solid,
                         alpha,
                     }
@@ -1066,7 +1068,7 @@ fn lines(
                 size: st.size,
                 horizontal_scale: st.width_scale,
                 glyphs,
-                color: text_color(&st.rc.color, st.rc.shading.or(st.rc.highlight).or(background)),
+                color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
                 alpha,
                 synth_bold: false,
                 synth_italic: false,
@@ -1483,18 +1485,10 @@ fn author_index(doc: &Document, author: &str) -> u32 {
     seen.iter().position(|a| *a == author).unwrap_or(0) as u32
 }
 
-/// Automatic colour is black, or white on a dark background.
-pub fn text_color(c: &TextColor, background: Option<Rgb>) -> Rgb {
-    match c {
-        TextColor::Rgb(r) => *r,
-        TextColor::Auto => {
-            if background.is_some_and(|b| b.luma() < 100.0) {
-                Rgb::WHITE
-            } else {
-                Rgb::BLACK
-            }
-        }
-    }
+/// A text colour resolved through the document's theme; the automatic colour is black, or white
+/// on a dark background.
+pub fn text_color(pal: &Palette, c: &Color, background: Option<Rgb>) -> Rgb {
+    pal.text(c, background)
 }
 
 /// `items` turned by `spin` about the centre of `rect` (as they are, unturned).

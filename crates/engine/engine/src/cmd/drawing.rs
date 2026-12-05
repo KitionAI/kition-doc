@@ -559,10 +559,8 @@ fn story_text(s: &Session, id: u32) -> dm::TextBody {
                 bold: pr.bold,
                 italic: pr.italic,
                 underline: pr.underline.map(|u| u != kition_doc_doc::props::Underline::None),
-                color: match pr.color {
-                    Some(kition_doc_doc::props::TextColor::Rgb(c)) => Some(dm::Color::rgb(dm::Rgb(c.0, c.1, c.2))),
-                    _ => None,
-                },
+                // The shared conversion; an automatic colour has no described value.
+                color: pr.color.as_ref().and_then(|c| dm::Color::try_from(c).ok()),
             });
         }
         let align = p.props.align.and_then(|a| match a {
@@ -598,7 +596,12 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
                 bold: r.bold,
                 italic: r.italic,
                 underline: r.underline.map(|u| if u { kition_doc_doc::props::Underline::Single } else { kition_doc_doc::props::Underline::None }),
-                color: r.color.as_ref().map(|c| rgb_of(c, "text.color").map(kition_doc_doc::props::TextColor::Rgb)).transpose()?,
+                color: r
+                    .color
+                    .as_ref()
+                    .map(kition_doc_doc::Color::try_from)
+                    .transpose()
+                    .map_err(|e| DrawingError::unsupported("text.color", &e.0))?,
                 ..CharProps::default()
             };
             if para.runs.is_empty() {
@@ -994,12 +997,12 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 // style's font colour, lt1); a text box's is plain.
                 if matches!(shape, Some(InlineObject::Shape { kind, .. }) if *kind != ShapeKind::TextBox) {
                     first_text = true;
-                    let white = kition_doc_doc::props::TextColor::Rgb(theme_slot(s, 1));
+                    let white = kition_doc_doc::Color::from(theme_slot(s, 1));
                     for block in &mut text {
                         let Block::Para(p) = std::sync::Arc::make_mut(block) else { continue };
                         p.props.align.get_or_insert(kition_doc_doc::props::Align::Center);
                         for props in p.runs.iter_mut().map(|r| &mut r.props).chain(std::iter::once(&mut p.mark)) {
-                            props.color.get_or_insert(white);
+                            props.color.get_or_insert_with(|| white.clone());
                         }
                     }
                 }

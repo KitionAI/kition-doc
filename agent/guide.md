@@ -158,6 +158,9 @@ cells' theme font; that is expected.
 - **A failed step:** `doc_run` stops at the first failing step (`error.index`) and undoes the
   steps before it, so the document is as it was before the call and nothing is saved. Fix the
   failing step and send the whole run again.
+- **Colours:** give `"C00000"`, a theme slot (`"accent1"`) or the stored form
+  (`{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, amounts as fractions); `doc_inspect` answers
+  the stored form. A theme colour follows the document's theme.
 - **Styles or direct formatting:** for a heading, apply the style (search `heading style`) rather
   than bold and a larger size; tables of contents and navigation read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no

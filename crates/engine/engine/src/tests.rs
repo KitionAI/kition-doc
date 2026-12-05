@@ -353,7 +353,7 @@ fn bold_toggles_selection_and_caret_word() {
 #[test]
 fn border_toggles_and_saves() {
     use kition_doc_doc::props::Border;
-    let border = |s: &Session| s.doc.para_at(&Pos::body(0, 0)).unwrap().props_of_char(5).border;
+    let border = |s: &Session| s.doc.para_at(&Pos::body(0, 0)).unwrap().props_of_char(5).border.clone();
     // Saved .docx carries the border iff it is on (read back: the reader maps only `w:bdr` to `border`).
     let docx_has_bdr = |s: &Session| {
         let back = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
@@ -894,13 +894,13 @@ fn table_border_presets_mask_the_sides_they_clear() {
     run(&mut s, "table.borders", json!({"kind": "outside"}));
     let (vx, hy) = rule_pos(&mut s);
     assert_eq!((vx.len(), hy.len()), (2, 2), "outside keeps only the frame: {vx:?} {hy:?}");
-    let b = s.doc.body.iter().find_map(|x| x.as_table()).unwrap().props.borders.unwrap();
+    let b = s.doc.body.iter().find_map(|x| x.as_table()).unwrap().props.borders.clone().unwrap();
     assert!(b.between.is_some_and(|x| x.style == BorderStyle::None));
     assert!(b.inside_v.is_some_and(|x| x.style == BorderStyle::None));
     run(&mut s, "table.borders", json!({"kind": "inside"}));
     let (vx, hy) = rule_pos(&mut s);
     assert_eq!((vx.len(), hy.len()), (1, 1), "inside keeps only the inner rules: {vx:?} {hy:?}");
-    let b = s.doc.body.iter().find_map(|x| x.as_table()).unwrap().props.borders.unwrap();
+    let b = s.doc.body.iter().find_map(|x| x.as_table()).unwrap().props.borders.clone().unwrap();
     for side in [b.top, b.bottom, b.left, b.right] {
         assert!(side.is_some_and(|x| x.style == BorderStyle::None));
     }
@@ -2200,7 +2200,7 @@ fn advanced_find_lists_and_highlights_matches() {
 /// text, banded rows), can be modified, and saves as a table style the table refers to.
 #[test]
 fn custom_table_style_applies_modifies_and_saves() {
-    use kition_doc_doc::{Rgb, StyleKind, TextColor};
+    use kition_doc_doc::{Color, Rgb, StyleKind};
     let mut s = s();
     run(&mut s, "table.insert", json!({"rows": 3, "cols": 2}));
     run(&mut s, "text.insert", json!({"text": "Head"}));
@@ -2239,7 +2239,7 @@ fn custom_table_style_applies_modifies_and_saves() {
     assert_eq!(fills(&mut s, Rgb(0xEE, 0xEE, 0xEE)), 2, "first band");
     let rc = head(&mut s);
     assert!(rc.bold && rc.size == 10.0, "{rc:?}");
-    assert_eq!(rc.color, TextColor::Rgb(Rgb::WHITE));
+    assert_eq!(rc.color, Color::from(Rgb::WHITE));
 
     // Modify the current table's style: the table follows.
     run(&mut s, "table.setStyle", json!({"headerRow": {"fill": "C00000", "bold": false}, "bandSize": 2}));
@@ -2252,9 +2252,12 @@ fn custom_table_style_applies_modifies_and_saves() {
     let st = back.styles.get(&id).unwrap();
     assert_eq!((st.kind, st.name.as_str(), st.based_on.as_deref()), (StyleKind::Table, "Thesis Table", Some("TableGrid")));
     let parts = st.table.as_ref().unwrap();
-    assert_eq!((parts.header_fill, parts.band_fill, parts.band_size), (Some(Rgb(0xC0, 0, 0)), Some(Rgb(0xEE, 0xEE, 0xEE)), Some(2)));
+    assert_eq!(
+        (parts.header_fill.clone(), parts.band_fill.clone(), parts.band_size),
+        (Some(Rgb(0xC0, 0, 0).into()), Some(Rgb(0xEE, 0xEE, 0xEE).into()), Some(2))
+    );
     assert_eq!((parts.header_chr.bold, parts.band_chr.italic), (Some(false), Some(true)));
-    assert!(parts.header_borders.is_some_and(|b| b.any_visible()));
+    assert!(parts.header_borders.as_ref().is_some_and(|b| b.any_visible()));
     let t = back.body.iter().find_map(|b| b.as_table()).unwrap();
     assert_eq!(t.props.style.as_deref(), Some(id.as_str()), "w:tblStyle");
 }
@@ -2456,20 +2459,20 @@ fn border_sides_apply_exactly() {
     run(&mut s, "text.insert", json!({"text": "Boxed"}));
     let side = json!({"style": "double", "width": 1.5, "color": "C00000"});
     run(&mut s, "paragraph.borders", json!({"sides": {"top": side, "bottom": side, "left": side, "right": side}}));
-    let b = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.borders).unwrap();
+    let b = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.borders.clone()).unwrap();
     for x in [b.top, b.bottom, b.left, b.right] {
         let x = x.unwrap();
-        assert_eq!((x.style, x.width, x.color), (BorderStyle::Double, 1.5, Some(kition_doc_doc::props::Rgb(0xC0, 0, 0))));
+        assert_eq!((x.style, x.width, x.color), (BorderStyle::Double, 1.5, Some(kition_doc_doc::props::Rgb(0xC0, 0, 0).into())));
     }
     assert!(b.between.is_none());
     run(&mut s, "paragraph.borders", json!({"sides": {}}));
-    assert!(!s.doc.para_at(&s.sel.focus).and_then(|p| p.props.borders).unwrap().any_visible());
+    assert!(!s.doc.para_at(&s.sel.focus).and_then(|p| p.props.borders.clone()).unwrap().any_visible());
     run(&mut s, "page.borders", json!({"sides": {"top": {"style": "dashed", "width": 3.0}}, "applyTo": "document"}));
-    let pb = s.doc.last_section.page_borders.unwrap();
+    let pb = s.doc.last_section.page_borders.clone().unwrap();
     assert_eq!(pb.top.map(|t| (t.style, t.width)), Some((BorderStyle::Dashed, 3.0)));
     assert!(pb.left.is_none());
     run(&mut s, "page.borders", json!({"kind": "box", "style": "thick"}));
-    assert_eq!(s.doc.last_section.page_borders.unwrap().left.map(|t| t.style), Some(BorderStyle::Thick));
+    assert_eq!(s.doc.last_section.page_borders.clone().unwrap().left.map(|t| t.style), Some(BorderStyle::Thick));
     run(&mut s, "page.borders", json!({"sides": {}}));
     assert!(s.doc.last_section.page_borders.is_none());
 }
@@ -2640,7 +2643,7 @@ fn deleting_a_table_style_from_manage_styles_uses_table_style_deletion() {
     let r = run(&mut s, "style.delete", json!({"style": "Base"}));
     assert_eq!((r["deleted"][0].as_str(), r["restyled"].as_u64()), (Some("Base"), Some(1)));
     assert_eq!(s.doc.table(StoryRef::Body, &tp).unwrap().props.style.as_deref(), Some("TableGrid"));
-    assert_eq!(s.doc.styles.table_style("Child").unwrap().parts.header_fill, Some(Rgb(0xC0, 0, 0)), "the child keeps its look");
+    assert_eq!(s.doc.styles.table_style("Child").unwrap().parts.header_fill, Some(Rgb(0xC0, 0, 0).into()), "the child keeps its look");
     for st in s.doc.styles.styles.iter_mut() {
         st.builtin = false;
     }
@@ -2706,7 +2709,13 @@ fn custom_table_style_column_and_total_regions() {
     let p = back.styles.get(&id).unwrap().table.clone().unwrap();
     assert_eq!(
         (p.first_col_fill, p.first_col_chr.bold, p.last_col_fill, p.total_fill, p.col_band_fill),
-        (Some(Rgb(0x11, 0x22, 0x33)), Some(true), Some(Rgb(0x44, 0x55, 0x66)), Some(Rgb(0x77, 0x88, 0x99)), Some(Rgb(0xAB, 0xCD, 0xEF)))
+        (
+            Some(Rgb(0x11, 0x22, 0x33).into()),
+            Some(true),
+            Some(Rgb(0x44, 0x55, 0x66).into()),
+            Some(Rgb(0x77, 0x88, 0x99).into()),
+            Some(Rgb(0xAB, 0xCD, 0xEF).into())
+        )
     );
     assert!(p.total_borders.is_some_and(|b| b.any_visible()));
 }
@@ -2731,7 +2740,7 @@ fn delete_table_style_falls_back_and_undoes() {
     assert!(s.doc.styles.get("Base").is_none());
     assert_eq!(style(&s).as_deref(), Some("TableGrid"), "tables fall back to Table Grid");
     let child = s.doc.styles.table_style("Child").unwrap();
-    assert_eq!((child.parts.header_fill, child.chr.bold), (Some(Rgb(0xC0, 0, 0)), Some(true)), "the child keeps its look");
+    assert_eq!((child.parts.header_fill, child.chr.bold), (Some(Rgb(0xC0, 0, 0).into()), Some(true)), "the child keeps its look");
     assert_eq!(s.doc.styles.get("Child").unwrap().based_on.as_deref(), Some("TableGrid"));
 
     run(&mut s, "edit.undo", json!({}));
@@ -2777,32 +2786,34 @@ fn deleting_the_last_cell_column_never_leaves_a_table_without_rows() {
 
 #[test]
 fn design_theme_re_resolves_theme_references_and_keeps_them() {
-    use kition_doc_doc::props::{Rgb, TextColor, ThemeColor, ThemeFonts, ThemeSlot};
+    use kition_doc_doc::color::{SchemeSlot, theme_color};
+    use kition_doc_doc::props::{Rgb, ThemeFonts};
     let mut doc = kition_doc_doc::Document::new();
     // A style coloured by accent 2 darkened, in the theme's heading font, as read from a file;
     // another whose colour was edited after reading.
-    let old = ThemeColor { slot: ThemeSlot::Accent2, tint: None, shade: Some(0xBF), rgb: Rgb(0, 0, 0) };
-    let shaded = ThemeColor { rgb: old.resolve(&doc.theme_colors()).unwrap(), ..old };
+    let shaded = theme_color(SchemeSlot::Accent2, None, Some(0xBF));
     let major = doc.major_font().to_owned();
     let quote = doc.styles.styles.iter_mut().find(|st| st.id == "Quote").unwrap();
-    quote.chr.color = Some(TextColor::Rgb(shaded.rgb));
-    quote.chr.color_theme = Some(shaded);
+    quote.chr.color = Some(shaded.clone());
     quote.chr.font = Some(major.clone());
     quote.chr.font_theme =
         Some(Box::new(ThemeFonts { ascii: Some("majorHAnsi".into()), h_ansi: Some("majorHAnsi".into()), font: Some(major), ..Default::default() }));
     let title = doc.styles.styles.iter_mut().find(|st| st.id == "Subtitle").unwrap();
-    title.chr.color = Some(TextColor::Rgb(Rgb(1, 2, 3)));
-    title.chr.color_theme = Some(shaded);
+    title.chr.color = Some(Rgb(1, 2, 3).into());
+    let before = doc.palette().resolve(&shaded);
     let mut s = Session::new(doc);
     run(&mut s, "theme.set", json!({"name": "Studio"}));
-    let accent2 = s.doc.theme_colors()[5];
-    let expect = ThemeColor { rgb: accent2, ..old }.resolve(&s.doc.theme_colors()).unwrap();
     let quote = s.doc.styles.get("Quote").unwrap();
-    assert_eq!(quote.chr.color, Some(TextColor::Rgb(expect)));
-    assert_eq!(quote.chr.color_theme.map(|t| t.rgb), Some(expect), "the reference still holds");
+    // The stored colour is still the theme colour; it now resolves through the new accent 2.
+    assert_eq!(quote.chr.color, Some(shaded.clone()), "the theme colour holds");
+    let accent2 = s.doc.theme_colors()[5];
+    let darker =
+        kition_doc_doc::Palette::default().resolve(&kition_doc_doc::Color::from(accent2).with(kition_doc_doc::color::ColorMod::LumMod(74_902)));
+    assert_eq!(s.doc.palette().resolve(&shaded), darker);
+    assert_ne!(s.doc.palette().resolve(&shaded), before);
     assert_eq!(quote.chr.font.as_deref(), Some("Georgia"));
     assert_eq!(quote.chr.font_theme.as_ref().and_then(|t| t.font.as_deref()), Some("Georgia"));
-    assert_eq!(s.doc.styles.get("Subtitle").unwrap().chr.color, Some(TextColor::Rgb(Rgb(1, 2, 3))), "an edited colour stays");
+    assert_eq!(s.doc.styles.get("Subtitle").unwrap().chr.color, Some(Rgb(1, 2, 3).into()), "an edited colour stays");
 }
 
 #[test]

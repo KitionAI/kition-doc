@@ -1,7 +1,8 @@
 //! Equation layout for Doc: kition-office-core's shared layout
 //! ([`kition_office_core::math::layout`]) set in Doc's fonts.
 
-use kition_doc_doc::props::{Rgb, TextColor};
+use kition_doc_doc::Palette;
+use kition_doc_doc::props::Rgb;
 use kition_doc_doc::resolve::ResolvedChar;
 use kition_doc_fonts::math::glyph_bounds;
 use kition_doc_fonts::{FaceRef, FontDb};
@@ -68,10 +69,21 @@ impl MathFonts for DocFonts {
 
 /// Lay out an equation set at the size and colour of `rc` (see [`layout::layout_equation`]).
 pub fn layout_equation(math: &Math, linear: &str, rc: &ResolvedChar, display: bool, avail: f32, props: &MathProps, counter: &mut u32) -> MathLayout {
-    let color = match rc.color {
-        TextColor::Rgb(c) => c,
-        TextColor::Auto => Rgb::BLACK,
-    };
+    layout_equation_in(&Palette::default(), math, linear, rc, display, avail, props, counter)
+}
+
+/// [`layout_equation`] in a document whose theme colours are `palette`.
+pub fn layout_equation_in(
+    palette: &Palette,
+    math: &Math,
+    linear: &str,
+    rc: &ResolvedChar,
+    display: bool,
+    avail: f32,
+    props: &MathProps,
+    counter: &mut u32,
+) -> MathLayout {
+    let color = palette.or(&rc.color, Rgb::BLACK);
     let text = Base { size: rc.draw_size(), color: kition_office_core::model::Rgb(color.0, color.1, color.2), font: rc.font.clone() };
     layout::layout_equation(&DocFonts, math, linear, &text, display, avail, props, counter)
 }

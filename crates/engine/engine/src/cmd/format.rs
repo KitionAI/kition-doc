@@ -1,7 +1,8 @@
 //! Character formatting (Home › Font).
 
 use kition_doc_doc::Pos;
-use kition_doc_doc::props::{Border, CharProps, Highlight, Rgb, TextColor, Underline, VertAlign};
+use kition_doc_doc::color::color_json;
+use kition_doc_doc::props::{Border, CharProps, Highlight, Underline, VertAlign};
 use kition_doc_doc::resolve::ResolvedChar;
 use serde_json::{Value, json};
 
@@ -103,15 +104,20 @@ pub fn specs() -> Vec<CommandSpec> {
             .key("Mod+[ / Mod+Shift+, / Mod+Shift+<"),
         CommandSpec::new("format.increaseFontSizeByOne", "Grow Font 1 Point", "Home › Font", |s, _| nudge_size(s, 1.0)),
         CommandSpec::new("format.decreaseFontSizeByOne", "Shrink Font 1 Point", "Home › Font", |s, _| nudge_size(s, -1.0)),
-        CommandSpec::new("format.color", "Font Color", "Home › Font", color).params(r#"{"color": "RRGGBB" | "auto"}"#),
+        CommandSpec::new("format.color", "Font Color", "Home › Font", color).params(
+            r##"{"color": "RRGGBB" | "auto" | "accent1" | {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods": [["lumMod", 0.75]]} | {"auto": true}}"##,
+        ),
         CommandSpec::new("format.highlight", "Text Highlight Color", "Home › Font", highlight).params(
             r#"{"color": "yellow|brightGreen|turquoise|pink|blue|red|darkBlue|teal|green|violet|darkRed|darkYellow|gray50|gray25|black|none"}"#,
         ),
         CommandSpec::new("format.shading", "Character Shading", "Home › Font", |s, v| {
-            let c = p::str(v, "color").and_then(Rgb::parse);
-            apply(s, &|x| x.shading = c)
+            let c = p::fill(v, "color")?;
+            apply(s, &|x| {
+                x.shading.clone_from(&c);
+                x.shading_kept = None;
+            })
         })
-        .params(r#"{"color": "RRGGBB" | null}"#),
+        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("format.changeCase", "Change Case", "Home › Font", change_case)
             .key("Shift+F3")
             .params(r#"{"mode"?: "sentence|lower|upper|title|toggle"}"#),
@@ -335,13 +341,15 @@ fn nudge_size(s: &mut Session, d: f32) -> CmdResult {
 }
 
 fn color(s: &mut Session, v: &Value) -> CmdResult {
-    let c = p::req_str(v, "color")?;
-    let tc = if c.eq_ignore_ascii_case("auto") || c.eq_ignore_ascii_case("automatic") {
-        TextColor::Auto
+    let c = if p::str(v, "color").is_some_and(|c| c.eq_ignore_ascii_case("automatic")) {
+        kition_doc_doc::Color::auto()
     } else {
-        TextColor::Rgb(Rgb::parse(c).ok_or_else(|| CmdError::Params("color must be RRGGBB or auto".into()))?)
+        p::color(v, "color")?.ok_or_else(|| CmdError::Params("`color` (RRGGBB, auto, a theme slot or a colour object) is required".into()))?
     };
-    apply(s, &|x| x.color = Some(tc))
+    apply(s, &|x| {
+        x.color = Some(c.clone());
+        x.color_kept = None;
+    })
 }
 
 fn highlight(s: &mut Session, v: &Value) -> CmdResult {
@@ -495,7 +503,8 @@ fn char_style(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn set(s: &mut Session, v: &Value) -> CmdResult {
-    let props: CharProps = serde_json::from_value(v.get("props").cloned().unwrap_or(Value::Null)).map_err(|e| CmdError::Params(e.to_string()))?;
+    let props: CharProps =
+        serde_json::from_value(p::colors_as_stored(v.get("props").cloned().unwrap_or(Value::Null))?).map_err(|e| CmdError::Params(e.to_string()))?;
     apply(s, &|c| c.overlay(&props))
 }
 
@@ -503,6 +512,7 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
 pub fn state(s: &Session) -> Value {
     let all = resolved(s);
     let first = all.first().cloned();
+    let pal = s.doc.palette();
     let same = |f: &dyn Fn(&ResolvedChar) -> Value| -> Value {
         let Some(r) = &first else { return Value::Null };
         let v0 = f(r);
@@ -529,7 +539,9 @@ pub fn state(s: &Session) -> Value {
         "border": all.iter().all(|r| r.border.is_some()),
         "subscript": all.iter().all(|r| r.vert_align == VertAlign::Subscript),
         "superscript": all.iter().all(|r| r.vert_align == VertAlign::Superscript),
-        "color": same(&|r| json!(match r.color { TextColor::Auto => "auto".to_string(), TextColor::Rgb(c) => c.hex() })),
+        // The colour as stored (the shared colour), and as shown: `RRGGBB` through the theme, or `auto`.
+        "color": same(&|r| color_json(&r.color)),
+        "colorShown": same(&|r| json!(pal.resolve(&r.color).map_or_else(|| "auto".to_string(), |c| c.hex()))),
         "highlight": same(&|r| json!(r.highlight.map(|c| c.hex()))),
         "style": style,
         "styleName": style_name,

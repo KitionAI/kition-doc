@@ -225,18 +225,18 @@ fn dashes() {
 fn border_line_autoformat() {
     let s = typed("Above\n---\nBelow");
     assert_eq!(s.doc.plain_text(StoryRef::Body), "Above\nBelow");
-    let b = s.doc.para_at(&Pos::body(0, 0)).and_then(|p| p.props.borders).and_then(|b| b.bottom).unwrap();
+    let b = s.doc.para_at(&Pos::body(0, 0)).and_then(|p| p.props.borders.clone()).and_then(|b| b.bottom).unwrap();
     assert_eq!(b.style, BorderStyle::Single);
     assert!(s.doc.para_at(&Pos::body(1, 0)).unwrap().props.borders.is_none());
     for (keys, style) in [("===", BorderStyle::Double), ("***", BorderStyle::Dotted), ("___", BorderStyle::Thick)] {
         let s = typed(&format!("x\n{keys}\n"));
-        let b = s.doc.para_at(&Pos::body(0, 0)).and_then(|p| p.props.borders).and_then(|b| b.bottom);
+        let b = s.doc.para_at(&Pos::body(0, 0)).and_then(|p| p.props.borders.clone()).and_then(|b| b.bottom);
         assert_eq!(b.map(|b| b.style), Some(style), "{keys}");
     }
     // At the top of the document the line goes under that paragraph and typing continues below.
     let s = typed("---\nText");
     assert_eq!(s.doc.plain_text(StoryRef::Body), "\nText");
-    assert!(s.doc.para_at(&Pos::body(0, 0)).and_then(|p| p.props.borders).is_some());
+    assert!(s.doc.para_at(&Pos::body(0, 0)).and_then(|p| p.props.borders.clone()).is_some());
     assert!(s.doc.para_at(&Pos::body(1, 0)).unwrap().props.borders.is_none());
 }
 

@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use kition_doc_doc::props::{Border, BorderStyle, Borders, CharProps, ParaProps, Rgb, TextColor};
+use kition_doc_doc::Color;
+use kition_doc_doc::props::{Border, BorderStyle, Borders, CharProps, ParaProps};
 use kition_doc_doc::styles::{Style, StyleKind, TableStyleParts, TableStyleProps};
 use kition_doc_doc::{Block, Table};
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ macro_rules! style_params {
             "{",
             $head,
             r#", "basedOn"?: string, "wholeTable"?: Region, "headerRow"?: Region, "lastRow"?: Region (total row), "firstColumn"?: Region, "lastColumn"?: Region, "bandedRows"?: Region, "bandedColumns"?: Region, "bandSize"?: n (rows per band), "para"?: ParaProps, "apply"?: bool}"#,
-            r#" where Region = {"borders"?: bool | null (true: single lines, false: none, null: inherit), "borderColor"?: "RRGGBB", "borderWidth"?: pt, "fill"?: "RRGGBB" | null, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | null, "size"?: pt, "font"?: string}"#
+            r##" where Region = {"borders"?: bool | null (true: single lines, false: none, null: inherit), "borderColor"?: Color, "borderWidth"?: pt, "fill"?: Color | null, "bold"?: bool, "italic"?: bool, "color"?: Color | null, "size"?: pt, "font"?: string}, Color = "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods"?: [["lumMod", 0.75]]}"##
         )
     };
 }
@@ -276,11 +277,24 @@ fn edit(st: &mut Style, v: &Value) -> Result<(), CmdError> {
     if let Some(r) = v.get("bandedColumns") {
         region(r, &mut parts.col_band_fill, &mut parts.col_band_chr, &mut parts.col_band_borders)?;
     }
+    // A fill set here drops what the file kept beside the one it replaces.
+    for (region, fill) in [
+        ("headerRow", "headerFill"),
+        ("bandedRows", "bandFill"),
+        ("lastRow", "totalFill"),
+        ("firstColumn", "firstColFill"),
+        ("lastColumn", "lastColFill"),
+        ("bandedColumns", "colBandFill"),
+    ] {
+        if v.get(region).is_some_and(|r| r.get("fill").is_some()) {
+            parts.fills_kept.remove(fill);
+        }
+    }
     if let Some(n) = v.get("bandSize") {
         parts.band_size = n.as_u64().map(|n| n.clamp(1, 1000) as u32);
     }
     if let Some(pp) = v.get("para") {
-        let pp: ParaProps = serde_json::from_value(pp.clone()).map_err(|e| CmdError::Params(format!("para: {e}")))?;
+        let pp: ParaProps = serde_json::from_value(p::colors_as_stored(pp.clone())?).map_err(|e| CmdError::Params(format!("para: {e}")))?;
         st.para.overlay(&pp);
         st.para.style = None;
         st.para.numbering = None;
@@ -290,22 +304,17 @@ fn edit(st: &mut Style, v: &Value) -> Result<(), CmdError> {
 }
 
 /// One region's shortcuts: borders, fill and character formatting.
-fn region(r: &Value, fill: &mut Option<Rgb>, chr: &mut CharProps, borders: &mut Option<Borders>) -> Result<(), CmdError> {
+fn region(r: &Value, fill: &mut Option<Color>, chr: &mut CharProps, borders: &mut Option<Borders>) -> Result<(), CmdError> {
     if !r.is_object() {
         return Err(CmdError::Params("a region is an object".into()));
     }
-    let color = |k: &str| -> Result<Option<Rgb>, CmdError> {
-        match r.get(k) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(h)) => Rgb::parse(h).map(Some).ok_or_else(|| CmdError::Params(format!("`{k}`: bad colour `{h}`"))),
-            Some(_) => Err(CmdError::Params(format!("`{k}` is \"RRGGBB\" or null"))),
-        }
-    };
+    let color = |k: &str| -> Result<Option<Color>, CmdError> { Ok(p::color(r, k)?.filter(|c| !c.is_auto())) };
     if r.get("fill").is_some() {
         *fill = color("fill")?;
     }
     if r.get("color").is_some() {
-        chr.color = color("color")?.map(TextColor::Rgb);
+        chr.color = p::color(r, "color")?;
+        chr.color_kept = None;
     }
     if let Some(b) = p::bool(r, "bold") {
         chr.bold = Some(b);
@@ -325,10 +334,10 @@ fn region(r: &Value, fill: &mut Option<Rgb>, chr: &mut CharProps, borders: &mut 
     match r.get("borders") {
         Some(Value::Bool(true)) => {
             let width = p::f32(r, "borderWidth").unwrap_or(0.5).clamp(0.25, 6.0);
-            *borders = Some(Borders::all(Border { style: BorderStyle::Single, width, color: color("borderColor")?, space: 0.0, theme: None }));
+            *borders = Some(Borders::all(Border { style: BorderStyle::Single, width, color: color("borderColor")?, space: 0.0, color_kept: None }));
         }
         Some(Value::Bool(false)) => {
-            *borders = Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, theme: None }))
+            *borders = Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, color_kept: None }))
         }
         Some(Value::Null) => *borders = None,
         Some(_) => return Err(CmdError::Params("`borders` is true, false or null".into())),

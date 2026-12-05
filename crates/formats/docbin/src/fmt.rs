@@ -1,7 +1,8 @@
 //! Sprms → model properties, and style-chain resolution.
 
+use kition_doc_doc::Color;
 use kition_doc_doc::Rgb;
-use kition_doc_doc::props::{Align, CharProps, Highlight, LineSpacing, ParaProps, TextColor, Underline, VertAlign};
+use kition_doc_doc::props::{Align, CharProps, Highlight, LineSpacing, ParaProps, Underline, VertAlign};
 use kition_doc_doc::styles::{Style, StyleKind, StyleSheet};
 
 use crate::sprm::{self, Prl, Toggle};
@@ -142,7 +143,7 @@ pub(crate) fn apply_char(p: &mut CharProps, prl: &Prl, base: &CharProps, fonts: 
         }
         C_ICO => {
             if let Some(rgb) = ICO.get(prl.operand.first().copied().unwrap_or(0) as usize) {
-                p.color = Some(if rgb == &Rgb::BLACK && prl.operand.first() == Some(&0) { TextColor::Auto } else { TextColor::Rgb(*rgb) });
+                p.color = Some(if rgb == &Rgb::BLACK && prl.operand.first() == Some(&0) { Color::auto() } else { (*rgb).into() });
             }
         }
         C_CR => {
@@ -150,7 +151,7 @@ pub(crate) fn apply_char(p: &mut CharProps, prl: &Prl, base: &CharProps, fonts: 
             if let [r, g, b, ..] = prl.operand
                 && let (r, g, b) = (*r, *g, *b)
             {
-                p.color = Some(TextColor::Rgb(Rgb(r, g, b)));
+                p.color = Some(Rgb(r, g, b).into());
             }
         }
         C_HPS => {

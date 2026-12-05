@@ -3,14 +3,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::props::{
-    Align, Border, Borders, CharProps, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline, VertAlign,
-};
+use crate::color::Color;
+use crate::props::{Align, Border, Borders, CharProps, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, Underline, VertAlign};
 use crate::styles::{StyleKind, StyleSheet};
 
 mod font_slots;
 
-/// Concrete character formatting.
+/// Concrete character formatting. Colours are the stored colours; whoever draws resolves them
+/// through the document's theme (`Document::palette`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedChar {
@@ -23,12 +23,13 @@ pub struct ResolvedChar {
     pub bold: bool,
     pub italic: bool,
     pub underline: Underline,
-    pub underline_color: Option<Rgb>,
+    pub underline_color: Option<Color>,
     pub strike: bool,
     pub double_strike: bool,
-    pub color: TextColor,
+    /// The text colour (`{"auto":true}` when none is set).
+    pub color: Color,
     pub highlight: Option<Rgb>,
-    pub shading: Option<Rgb>,
+    pub shading: Option<Color>,
     /// Visible character border only (`nil`/`none` resolve to `None`).
     pub border: Option<Border>,
     pub vert_align: VertAlign,
@@ -82,13 +83,13 @@ impl ResolvedChar {
             bold: c.bold.unwrap_or(false),
             italic: c.italic.unwrap_or(false),
             underline: c.underline.unwrap_or_default(),
-            underline_color: c.underline_color,
+            underline_color: c.underline_color.clone(),
             strike: c.strike.unwrap_or(false),
             double_strike: c.double_strike.unwrap_or(false),
-            color: c.color.unwrap_or_default(),
+            color: c.color.clone().unwrap_or_else(Color::auto),
             highlight: c.highlight.and_then(Highlight::rgb),
-            shading: c.shading,
-            border: c.border.filter(Border::is_visible),
+            shading: c.shading.clone(),
+            border: c.border.clone().filter(Border::is_visible),
             vert_align: c.vert_align.unwrap_or_default(),
             caps: c.caps.unwrap_or(false),
             small_caps: c.small_caps.unwrap_or(false),
@@ -174,7 +175,7 @@ pub struct ResolvedPara {
     pub outline_level: Option<u8>,
     pub numbering: Option<NumRef>,
     pub tabs: Vec<TabStop>,
-    pub shading: Option<Rgb>,
+    pub shading: Option<Color>,
     pub borders: Option<Borders>,
     pub bidi: bool,
     pub drop_cap: u8,
@@ -234,8 +235,8 @@ impl ResolvedPara {
             outline_level: p.outline_level.filter(|l| *l < 9),
             numbering: p.numbering.filter(|n| n.num != 0),
             tabs,
-            shading: p.shading,
-            borders: p.borders.filter(Borders::any_visible),
+            shading: p.shading.clone(),
+            borders: p.borders.clone().filter(Borders::any_visible),
             bidi: p.bidi.unwrap_or(false),
             drop_cap: p.drop_cap.unwrap_or(0).min(10),
             drop_cap_space: p.drop_cap_space.filter(|s| s.is_finite()).map(|s| s.clamp(0.0, 1584.0)),
@@ -382,12 +383,12 @@ mod tests {
             id: "Spaced".into(),
             based_on: Some("Normal".into()),
             para: ParaProps { space_after: Some(12.0), ..Default::default() },
-            chr: CharProps { color: Some(TextColor::Rgb(Rgb(0, 0, 0xFF))), ..Default::default() },
+            chr: CharProps { color: Some(Rgb(0, 0, 0xFF).into()), ..Default::default() },
             ..Default::default()
         });
         let table_p = ParaProps { space_after: Some(0.0), line_spacing: Some(LineSpacing::Multiple(1.0)), ..Default::default() };
-        let red = TextColor::Rgb(Rgb(0xC0, 0, 0));
-        let table_c = CharProps { bold: Some(true), color: Some(red), size: Some(9.0), ..Default::default() };
+        let red = Color::from(Rgb(0xC0, 0, 0));
+        let table_c = CharProps { bold: Some(true), color: Some(red.clone()), size: Some(9.0), ..Default::default() };
         // Document defaults alone (outside a table).
         let out = s.resolve_para(&ParaProps::default());
         assert_eq!((out.space_after, out.line_spacing), (8.0, LineSpacing::Multiple(1.15)));
@@ -403,7 +404,7 @@ mod tests {
         assert_eq!((p.space_after, p.line_spacing), (12.0, LineSpacing::Multiple(1.0)));
         let c = s.resolve_char_in(Some("Spaced"), Some(&table_c), &CharProps::default());
         assert!(c.bold);
-        assert_eq!((c.color, c.size), (TextColor::Rgb(Rgb(0, 0, 0xFF)), 9.0));
+        assert_eq!((c.color, c.size), (Color::from(Rgb(0, 0, 0xFF)), 9.0));
         // A character style and direct formatting beat both.
         let c =
             s.resolve_char_in(Some("Spaced"), Some(&table_c), &CharProps { style: Some("Emphasis".into()), bold: Some(false), ..Default::default() });

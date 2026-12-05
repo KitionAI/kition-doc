@@ -808,7 +808,7 @@ fn table_own_border_overrides_only_that_side() {
 fn table_nil_border_hides_style_side() {
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(1, 1, 468.0); // 1×1: no inside edges
-    t.props.borders = Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, theme: None }));
+    t.props.borders = Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, color_kept: None }));
     d.insert_block(StoryRef::Body, &Path::top(1), kition_doc_doc::Block::Table(t)).unwrap();
     assert!(rules_on_page0(&lay(&d)).is_empty());
 }
@@ -1087,7 +1087,7 @@ fn runs_differing_only_in_link_or_decoration_keep_their_own_style() {
     for (a, b, c) in [(0, 3, red), (4, 8, blue)] {
         d.format_range(&Pos::body(0, a), &Pos::body(0, b), &|p| {
             p.underline = Some(kition_doc_doc::props::Underline::Single);
-            p.underline_color = Some(c);
+            p.underline_color = Some(c.into());
         })
         .unwrap();
     }
@@ -1850,7 +1850,7 @@ fn derived_table_style_merges_its_base() {
         name: "Red Grid".into(),
         kind: kition_doc_doc::StyleKind::Table,
         based_on: Some("TableGrid".into()),
-        chr: CharProps { bold: Some(true), color: Some(kition_doc_doc::TextColor::Rgb(red)), ..Default::default() },
+        chr: CharProps { bold: Some(true), color: Some(red.into()), ..Default::default() },
         table: Some(TableStyleParts { header_chr: CharProps { italic: Some(true), ..Default::default() }, ..Default::default() }),
         ..Default::default()
     });
@@ -1860,7 +1860,7 @@ fn derived_table_style_merges_its_base() {
     let body = cell_para(&l, 1, 1);
     let rc = &body.styles[0].rc;
     assert!(rc.bold && !rc.italic, "{rc:?}");
-    assert_eq!(rc.color, kition_doc_doc::TextColor::Rgb(red));
+    assert_eq!(rc.color, kition_doc_doc::Color::from(red));
     assert_eq!(body.rp.space_after, 0.0, "Table Grid's paragraph formatting");
     let head = &cell_para(&l, 0, 0).styles[0].rc;
     assert!(head.bold && head.italic, "{head:?}");
@@ -2860,9 +2860,10 @@ fn line_tops(l: &DocLayout) -> Vec<f32> {
 fn at_least_rows_add_cell_margins_and_border_bands() {
     use kition_doc_doc::props::{Border, BorderStyle, Borders, HeightRule};
     let mut d = Document::from_text("");
-    let line = Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0, theme: None });
+    let line = Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0, color_kept: None });
     let mut t = Table::new(2, 1, 200.0);
-    t.props.borders = Some(Borders { top: line, left: line, bottom: line, right: line, between: line, inside_v: line });
+    t.props.borders =
+        Some(Borders { top: line.clone(), left: line.clone(), bottom: line.clone(), right: line.clone(), between: line.clone(), inside_v: line });
     t.props.cell_margins = Some([5.0, 5.4, 5.0, 5.4]);
     for (r, text) in t.rows.iter_mut().zip(["one", "two"]) {
         r.props.height = Some(30.0);
@@ -3406,9 +3407,10 @@ fn a_tables_first_cell_text_lines_up_with_the_margin_in_every_mode() {
     let cell_text_x = |mode: u32| {
         let mut d = Document::from_text("");
         d.settings.compat_mode = mode;
-        let line = Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0, theme: None });
+        let line = Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0, color_kept: None });
         let mut t = Table::new(1, 1, 200.0);
-        t.props.borders = Some(Borders { top: line, left: line, bottom: line, right: line, between: line, inside_v: line });
+        t.props.borders =
+            Some(Borders { top: line.clone(), left: line.clone(), bottom: line.clone(), right: line.clone(), between: line.clone(), inside_v: line });
         t.rows[0].cells[0].blocks = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text("cell", Default::default()))];
         d.body = vec![std::sync::Arc::new(kition_doc_doc::Block::Table(t))];
         let l = lay(&d);
@@ -3563,7 +3565,7 @@ fn a_character_border_stands_above_and_below_its_text() {
         (para.lines[0].height, para.lines[0].baseline - para.lines[0].top)
     };
     let rule = |width: f32, space: f32| {
-        Some(kition_doc_doc::props::Border { style: kition_doc_doc::props::BorderStyle::Single, width, color: None, space, theme: None })
+        Some(kition_doc_doc::props::Border { style: kition_doc_doc::props::BorderStyle::Single, width, color: None, space, color_kept: None })
     };
     let plain = line(None);
     let bordered = line(rule(1.5, 0.0));
@@ -4088,9 +4090,9 @@ fn a_tables_double_border_takes_its_whole_extent() {
     // above the first row and below the last, so the text after the table stands 2 pt lower than
     // after a single border.
     let after = |style: BorderStyle| {
-        let line = Some(Border { style, width: 0.5, color: None, space: 0.0, theme: None });
+        let line = Some(Border { style, width: 0.5, color: None, space: 0.0, color_kept: None });
         let mut t = Table::new(2, 1, 200.0);
-        t.props.borders = Some(Borders { top: line, left: line, bottom: line, right: line, ..Default::default() });
+        t.props.borders = Some(Borders { top: line.clone(), left: line.clone(), bottom: line.clone(), right: line, ..Default::default() });
         let mut d = Document::from_text("After");
         d.insert_block(StoryRef::Body, &Path::top(0), kition_doc_doc::Block::Table(t)).unwrap();
         para_at(&lay(&d), &[1])[0].1

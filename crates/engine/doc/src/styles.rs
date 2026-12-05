@@ -3,7 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::props::{Align, Border, BorderStyle, Borders, CharProps, LineSpacing, ParaProps, Rgb, TabAlign, TabLeader, TabStop, TextColor, Underline};
+use crate::color::{Color, ColorKept};
+use crate::props::{Align, Border, BorderStyle, Borders, CharProps, LineSpacing, ParaProps, Rgb, TabAlign, TabLeader, TabStop, Underline};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -54,19 +55,19 @@ pub struct TableStyleParts {
     pub borders: Option<Borders>,
     /// Shading of every cell (`w:tblPr/w:shd`, or the `wholeTable` region's cell shading).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub fill: Option<Rgb>,
+    pub fill: Option<Color>,
     /// Cell margins, points: [top, left, bottom, right] (`w:tblCellMar`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_margins: Option<[f32; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub header_fill: Option<Rgb>,
+    pub header_fill: Option<Color>,
     pub header_chr: CharProps,
     /// Cell borders of the header row (`firstRow` region's `w:tcBorders`): `between` is the
     /// border between header rows, `inside_v` between its cells.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header_borders: Option<Borders>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub band_fill: Option<Rgb>,
+    pub band_fill: Option<Color>,
     /// Character formatting of the odd row bands (`band1Horz` region).
     pub band_chr: CharProps,
     /// Cell borders of the odd row bands (`band1Horz` region's `w:tcBorders`).
@@ -81,70 +82,100 @@ pub struct TableStyleParts {
     pub total_border_top: Option<Border>,
     /// Shading and cell borders of the first column (`firstCol` region).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_col_fill: Option<Rgb>,
+    pub first_col_fill: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_col_borders: Option<Borders>,
     /// The last column (`lastCol` region).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_col_fill: Option<Rgb>,
+    pub last_col_fill: Option<Color>,
     pub last_col_chr: CharProps,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_col_borders: Option<Borders>,
     /// Shading and cell borders of the total (last) row (`lastRow` region); a top edge left
     /// unset falls back to `total_border_top`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub total_fill: Option<Rgb>,
+    pub total_fill: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_borders: Option<Borders>,
     /// The odd column bands (`band1Vert` region).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub col_band_fill: Option<Rgb>,
+    pub col_band_fill: Option<Color>,
     pub col_band_chr: CharProps,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub col_band_borders: Option<Borders>,
-    /// The theme colours of the fills above, by field name (`fill`, `headerFill`…).
+    /// The `.docx` values beside the fills above that the colours do not give back
+    /// ([`ColorKept`]), by field name (`fill`, `headerFill`…).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub fill_themes: std::collections::BTreeMap<String, crate::props::ThemeColor>,
+    pub fills_kept: std::collections::BTreeMap<String, ColorKept>,
 }
 
 impl TableStyleParts {
     /// Apply `patch` (a style further down a based-on chain) over these parts: what it sets wins,
     /// the rest is inherited; borders merge edge by edge.
     pub fn overlay(&mut self, patch: &TableStyleParts) {
-        let merge = |b: Option<Borders>, p: Option<Borders>| match (b, p) {
-            (Some(mut b), Some(p)) => {
-                b.overlay(&p);
+        let merge = |b: &Option<Borders>, p: &Option<Borders>| match (b, p) {
+            (Some(b), Some(p)) => {
+                let mut b = b.clone();
+                b.overlay(p);
                 Some(b)
             }
-            (b, p) => p.or(b),
+            (b, p) => p.clone().or_else(|| b.clone()),
         };
-        self.borders = merge(self.borders, patch.borders);
-        self.header_borders = merge(self.header_borders, patch.header_borders);
-        self.band_borders = merge(self.band_borders, patch.band_borders);
+        self.borders = merge(&self.borders, &patch.borders);
+        self.header_borders = merge(&self.header_borders, &patch.header_borders);
+        self.band_borders = merge(&self.band_borders, &patch.band_borders);
         self.band_size = patch.band_size.or(self.band_size);
         self.band_chr.overlay(&patch.band_chr);
-        self.fill = patch.fill.or(self.fill);
+        if patch.fill.is_some() {
+            self.fill.clone_from(&patch.fill);
+            kept(&mut self.fills_kept, &patch.fills_kept, "fill");
+        }
         self.cell_margins = patch.cell_margins.or(self.cell_margins);
-        self.header_fill = patch.header_fill.or(self.header_fill);
+        if patch.header_fill.is_some() {
+            self.header_fill.clone_from(&patch.header_fill);
+            kept(&mut self.fills_kept, &patch.fills_kept, "headerFill");
+        }
         self.header_chr.overlay(&patch.header_chr);
-        self.band_fill = patch.band_fill.or(self.band_fill);
+        if patch.band_fill.is_some() {
+            self.band_fill.clone_from(&patch.band_fill);
+            kept(&mut self.fills_kept, &patch.fills_kept, "bandFill");
+        }
         self.first_col_chr.overlay(&patch.first_col_chr);
         self.total_chr.overlay(&patch.total_chr);
-        self.total_border_top = patch.total_border_top.or(self.total_border_top);
-        self.first_col_fill = patch.first_col_fill.or(self.first_col_fill);
-        self.first_col_borders = merge(self.first_col_borders, patch.first_col_borders);
-        self.last_col_fill = patch.last_col_fill.or(self.last_col_fill);
-        self.last_col_chr.overlay(&patch.last_col_chr);
-        self.last_col_borders = merge(self.last_col_borders, patch.last_col_borders);
-        self.total_fill = patch.total_fill.or(self.total_fill);
-        self.total_borders = merge(self.total_borders, patch.total_borders);
-        self.col_band_fill = patch.col_band_fill.or(self.col_band_fill);
-        self.col_band_chr.overlay(&patch.col_band_chr);
-        self.col_band_borders = merge(self.col_band_borders, patch.col_band_borders);
-        for (k, v) in &patch.fill_themes {
-            self.fill_themes.insert(k.clone(), *v);
+        if patch.total_border_top.is_some() {
+            self.total_border_top.clone_from(&patch.total_border_top);
         }
+        if patch.first_col_fill.is_some() {
+            self.first_col_fill.clone_from(&patch.first_col_fill);
+            kept(&mut self.fills_kept, &patch.fills_kept, "firstColFill");
+        }
+        self.first_col_borders = merge(&self.first_col_borders, &patch.first_col_borders);
+        if patch.last_col_fill.is_some() {
+            self.last_col_fill.clone_from(&patch.last_col_fill);
+            kept(&mut self.fills_kept, &patch.fills_kept, "lastColFill");
+        }
+        self.last_col_chr.overlay(&patch.last_col_chr);
+        self.last_col_borders = merge(&self.last_col_borders, &patch.last_col_borders);
+        if patch.total_fill.is_some() {
+            self.total_fill.clone_from(&patch.total_fill);
+            kept(&mut self.fills_kept, &patch.fills_kept, "totalFill");
+        }
+        self.total_borders = merge(&self.total_borders, &patch.total_borders);
+        if patch.col_band_fill.is_some() {
+            self.col_band_fill.clone_from(&patch.col_band_fill);
+            kept(&mut self.fills_kept, &patch.fills_kept, "colBandFill");
+        }
+        self.col_band_chr.overlay(&patch.col_band_chr);
+        self.col_band_borders = merge(&self.col_band_borders, &patch.col_band_borders);
     }
+}
+
+/// A fill's kept file value travels with the fill: the patch's, or none.
+fn kept(own: &mut std::collections::BTreeMap<String, ColorKept>, patch: &std::collections::BTreeMap<String, ColorKept>, field: &str) {
+    match patch.get(field) {
+        Some(k) => own.insert(field.to_string(), k.clone()),
+        None => own.remove(field),
+    };
 }
 
 /// A table style with its based-on chain merged: what it gives the text in the table's cells
@@ -183,8 +214,8 @@ fn chr() -> CharProps {
 fn para() -> ParaProps {
     ParaProps::default()
 }
-fn color(c: Rgb) -> Option<TextColor> {
-    Some(TextColor::Rgb(c))
+fn color(c: Rgb) -> Option<Color> {
+    Some(c.into())
 }
 
 impl StyleSheet {
@@ -305,7 +336,7 @@ impl StyleSheet {
             quick: true,
             ..p_style()
         });
-        let blue_line = Border { style: BorderStyle::Single, width: 0.5, color: Some(HEADING_BLUE), space: 10.0, theme: None };
+        let blue_line = Border { style: BorderStyle::Single, width: 0.5, color: Some(HEADING_BLUE.into()), space: 10.0, color_kept: None };
         add(Style {
             id: "IntenseQuote".into(),
             name: "Intense Quote".into(),
@@ -317,7 +348,7 @@ impl StyleSheet {
                 space_after: Some(18.0),
                 indent_left: Some(43.2),
                 indent_right: Some(43.2),
-                borders: Some(Borders { top: Some(blue_line), bottom: Some(blue_line), ..Default::default() }),
+                borders: Some(Borders { top: Some(blue_line.clone()), bottom: Some(blue_line), ..Default::default() }),
                 ..para()
             },
             chr: CharProps { italic: Some(true), color: color(HEADING_BLUE), ..chr() },
@@ -532,7 +563,7 @@ fn p_style() -> Style {
 
 /// A few table styles of our own (grid, plain, light/medium accents).
 fn table_styles() -> Vec<Style> {
-    let thin = |c: Rgb| Border { style: BorderStyle::Single, width: 0.5, color: Some(c), space: 0.0, theme: None };
+    let thin = |c: Rgb| Border { style: BorderStyle::Single, width: 0.5, color: Some(c.into()), space: 0.0, color_kept: None };
     let mk = |id: &str, name: &str, parts: TableStyleParts| Style {
         id: id.into(),
         name: name.into(),
@@ -558,7 +589,7 @@ fn table_styles() -> Vec<Style> {
             TableStyleParts {
                 borders: Some(Borders::all(thin(Rgb(0xBF, 0xBF, 0xBF)))),
                 header_chr: CharProps { bold: Some(true), ..CharProps::default() },
-                band_fill: Some(Rgb(0xF2, 0xF2, 0xF2)),
+                band_fill: Some(Rgb(0xF2, 0xF2, 0xF2).into()),
                 first_col_chr: CharProps { bold: Some(true), ..CharProps::default() },
                 ..Default::default()
             },
@@ -580,9 +611,9 @@ fn table_styles() -> Vec<Style> {
             &format!("Grid Table 4 – {name}"),
             TableStyleParts {
                 borders: Some(Borders::all(thin(light))),
-                header_fill: Some(dark),
-                header_chr: CharProps { bold: Some(true), color: Some(TextColor::Rgb(Rgb::WHITE)), ..CharProps::default() },
-                band_fill: Some(light),
+                header_fill: Some(dark.into()),
+                header_chr: CharProps { bold: Some(true), color: Some(Rgb::WHITE.into()), ..CharProps::default() },
+                band_fill: Some(light.into()),
                 first_col_chr: CharProps { bold: Some(true), ..CharProps::default() },
                 ..Default::default()
             },
@@ -592,8 +623,8 @@ fn table_styles() -> Vec<Style> {
             &format!("List Table 3 – {name}"),
             TableStyleParts {
                 borders: Some(Borders::box_(thin(dark))),
-                header_fill: Some(dark),
-                header_chr: CharProps { bold: Some(true), color: Some(TextColor::Rgb(Rgb::WHITE)), ..CharProps::default() },
+                header_fill: Some(dark.into()),
+                header_chr: CharProps { bold: Some(true), color: Some(Rgb::WHITE.into()), ..CharProps::default() },
                 total_border_top: Some(thin(dark)),
                 ..Default::default()
             },
@@ -641,8 +672,8 @@ mod tests {
             based_on: Some("TableGrid".into()),
             chr: CharProps { bold: Some(true), color: color(red), ..chr() },
             table: Some(TableStyleParts {
-                borders: Some(Borders { top: Some(thick), ..Default::default() }),
-                header_fill: Some(red),
+                borders: Some(Borders { top: Some(thick.clone()), ..Default::default() }),
+                header_fill: Some(red.into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -653,7 +684,7 @@ mod tests {
         let b = t.parts.borders.unwrap();
         assert_eq!(b.top, Some(thick));
         assert_eq!(b.left, Some(Border::single(0.5)), "Table Grid's other edges");
-        assert_eq!(t.parts.header_fill, Some(red));
+        assert_eq!(t.parts.header_fill, Some(red.into()));
         // Not a table style, unknown, or a based-on loop: no panic.
         assert!(s.table_style("Normal").is_none());
         assert!(s.table_style("Nope").is_none());

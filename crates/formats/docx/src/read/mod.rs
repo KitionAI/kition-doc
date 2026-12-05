@@ -139,6 +139,9 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     if let Some(p) = part(rt::THEME) {
         r.read_theme(&p);
     }
+    // The theme colours the document's colours resolve against, to keep what a file cached
+    // beside a theme colour only where the colour does not give it back.
+    r.pc.palette = r.doc.palette();
     if let Some(p) = part(rt::STYLES) {
         lenient("styles", r.read_styles(&p));
     } else {
@@ -168,7 +171,7 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     }
 
     if let Some(bg) = root.child("w:background").and_then(|b| b.attr("w:color")).and_then(Rgb::parse) {
-        r.doc.settings.page_color = Some(bg);
+        r.doc.settings.page_color = Some(bg.into());
     }
     if let Some(body) = root.child("w:body") {
         let mut sc = StoryCtx::default();
@@ -633,7 +636,7 @@ impl Reader<'_> {
                     }
                 }
             }
-            let ours = crate::write::style_markup(&st);
+            let ours = crate::write::style_markup(&st, self.doc.palette());
             // Only what says more than the writer would (a file Kition Doc wrote keeps nothing).
             let same = crate::xml::parse(format!("<x {}>{ours}</x>", crate::xml::declarations()).as_bytes())
                 .ok()
@@ -661,18 +664,20 @@ impl Reader<'_> {
         let mut t = TableStyleParts::default();
         if let Some(tp) = s.child("w:tblPr") {
             if let Some(b) = tp.child("w:tblBorders") {
-                t.borders = Some(props::borders(b));
+                t.borders = Some(self.pc.borders(b));
             }
-            t.fill = tp.child("w:shd").and_then(props::shd_fill);
-            if let Some(tc) = tp.child("w:shd").and_then(props::shd_theme) {
-                t.fill_themes.insert("fill".into(), tc);
+            if let Some(shd) = tp.child("w:shd") {
+                let (fill, kept) = self.pc.shading(shd);
+                t.fill = fill;
+                if let Some(k) = kept {
+                    t.fills_kept.insert("fill".into(), k);
+                }
             }
             t.cell_margins = tp.child("w:tblCellMar").map(props::margins);
             t.band_size = tp.child_val("w:tblStyleRowBandSize").and_then(u32_of).filter(|n| *n > 0).map(|n| n.min(1000));
         }
         for c in s.children("w:tblStylePr").take(64) {
-            let fill = c.child("w:tcPr").and_then(|p| p.child("w:shd")).and_then(props::shd_fill);
-            let fill_theme = c.child("w:tcPr").and_then(|p| p.child("w:shd")).and_then(props::shd_theme);
+            let (fill, fill_kept) = c.child("w:tcPr").and_then(|p| p.child("w:shd")).map_or((None, None), |shd| self.pc.shading(shd));
             let field = match c.attr("w:type") {
                 Some("wholeTable") if fill.is_some() => Some("fill"),
                 Some("firstRow") => Some("headerFill"),
@@ -684,12 +689,12 @@ impl Reader<'_> {
                 _ => None,
             };
             if let Some(field) = field {
-                match fill_theme {
-                    Some(tc) => t.fill_themes.insert(field.into(), tc),
-                    None => t.fill_themes.remove(field),
+                match fill_kept {
+                    Some(k) => t.fills_kept.insert(field.into(), k),
+                    None => t.fills_kept.remove(field),
                 };
             }
-            let cell_borders = c.child("w:tcPr").and_then(|p| p.child("w:tcBorders")).map(props::borders);
+            let cell_borders = c.child("w:tcPr").and_then(|p| p.child("w:tcBorders")).map(|b| self.pc.borders(b));
             let chr = c.child("w:rPr").map(|r| self.pc.rpr(r)).unwrap_or_default();
             match c.attr("w:type") {
                 Some("wholeTable") => {
@@ -701,7 +706,7 @@ impl Reader<'_> {
                         t.fill = fill;
                     }
                     if let Some(b) = c.child("w:tblPr").and_then(|p| p.child("w:tblBorders")) {
-                        t.borders = Some(props::borders(b));
+                        t.borders = Some(self.pc.borders(b));
                     }
                 }
                 Some("firstRow") => {
@@ -729,7 +734,7 @@ impl Reader<'_> {
                     t.total_fill = fill;
                     // The top rule is kept on its own (as built-in styles have it); the other edges
                     // are the region's borders.
-                    t.total_border_top = cell_borders.and_then(|b| b.top);
+                    t.total_border_top = cell_borders.clone().and_then(|b| b.top);
                     t.total_borders = cell_borders.map(|b| kition_doc_doc::props::Borders { top: None, ..b }).filter(|b| *b != Default::default());
                 }
                 Some("band1Vert") => {

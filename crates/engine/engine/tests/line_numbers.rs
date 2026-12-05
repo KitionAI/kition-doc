@@ -1,7 +1,7 @@
 use std::io::Write;
 
 use kition_doc_engine::{
-    doc::{Document, StoryRef, TextColor},
+    doc::{Color, Document, StoryRef},
     io,
     layout::{self, Placed, display::Draw},
 };
@@ -43,7 +43,7 @@ fn line_numbers_use_text_formatting_and_skip_the_section_break_mark() {
     for para in &numbers {
         let style = &para.styles[para.clusters[0].style as usize];
         assert!((style.size - 10.5).abs() < 0.001, "{}", style.size);
-        assert_eq!(style.rc.color, TextColor::Auto);
+        assert_eq!(style.rc.color, Color::auto());
     }
 }
 

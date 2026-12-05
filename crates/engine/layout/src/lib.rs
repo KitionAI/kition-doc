@@ -706,7 +706,7 @@ fn layout_box(
                     pl = ctx.para_labelled(p, width, table, &rel, label);
                 }
                 let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0));
-                push_para(&mut items, story, &path, &pl, 0, pl.lines.len(), 0.0, y + lead, width, room);
+                push_para(&mut items, story, &path, &pl, 0, pl.lines.len(), 0.0, y + lead, width, room, &ctx.doc.palette());
                 // Pictures, shapes and text boxes: drawn, their areas and text boxes' text.
                 if !p.objects.is_empty() {
                     let at = ObjFrame { page: frame, col: (0.0, width), para_y: (top, y), table_chr: table.map(|t| &t.chr), shifts: &[] };
@@ -912,14 +912,14 @@ fn border_room(
         Some(Block::Para(other)) => doc.styles.resolve_para_in(&other.props, table.map(|t| &t.para)).borders.as_ref() == Some(borders),
         _ => false,
     };
-    let band = |border: Option<Border>| border.filter(Border::is_visible).map_or(0.0, |b| (b.space + border_extent(&b)).clamp(0.0, 1000.0));
+    let band = |border: Option<&Border>| border.filter(|b| b.is_visible()).map_or(0.0, |b| (b.space + border_extent(b)).clamp(0.0, 1000.0));
     let (joined_above, joined_below) = (same(neighbors.0), same(neighbors.1));
     let top = if joined_above {
-        borders.between.filter(Border::is_visible).map_or(0.0, |b| (b.space * 2.0 + border_extent(&b)).clamp(0.0, 1000.0))
+        borders.between.as_ref().filter(|b| b.is_visible()).map_or(0.0, |b| (b.space * 2.0 + border_extent(b)).clamp(0.0, 1000.0))
     } else {
-        band(borders.top)
+        band(borders.top.as_ref())
     };
-    let bottom = if joined_below { 0.0 } else { band(borders.bottom) };
+    let bottom = if joined_below { 0.0 } else { band(borders.bottom.as_ref()) };
     BorderRoom { top, bottom, joined_above, joined_below }
 }
 
@@ -951,6 +951,7 @@ fn push_para(
     y: f32,
     width: f32,
     room: BorderRoom,
+    pal: &kition_doc_doc::Palette,
 ) {
     let (Some(first), Some(last)) = (pl.lines.get(l0), l1.checked_sub(1).and_then(|k| pl.lines.get(k))) else {
         return;
@@ -961,33 +962,33 @@ fn push_para(
     let (li, ri) = if pl.rp.bidi { (pl.rp.indent_right, start) } else { (start, pl.rp.indent_right) };
     let left = x + li;
     let right = x + width - ri;
-    if let Some(c) = pl.rp.shading {
-        let pad = pl.rp.borders.as_ref().map(|b| b.left.map(|l| l.space).unwrap_or(4.0)).unwrap_or(0.0);
+    if let Some(c) = pal.opt(pl.rp.shading.as_ref()) {
+        let pad = pl.rp.borders.as_ref().map(|b| b.left.as_ref().map(|l| l.space).unwrap_or(4.0)).unwrap_or(0.0);
         items.push(Placed::Fill { rect: Rect::new(left - pad, y, right - left + pad * 2.0, h), color: c });
     }
     items.push(Placed::Lines { story, path: Path(path.to_vec()), para: pl.clone(), l0, l1, x, y, turn: TextDirection::Horizontal });
     if let Some(b) = &pl.rp.borders {
-        let sp = |o: &Option<Border>| o.map(|b| b.space).unwrap_or(0.0);
+        let sp = |o: &Option<Border>| o.as_ref().map(|b| b.space).unwrap_or(0.0);
         let (lx, rx) = (left - sp(&b.left), right + sp(&b.right));
         let (ty, by) = (y - sp(&b.top), y + h + sp(&b.bottom));
         // In a row of paragraphs with the same borders, the top border goes above the first and
         // the between border above the others; the bottom border below the last.
-        let above = if room.joined_above { b.between } else { b.top };
+        let above = if room.joined_above { b.between.clone() } else { b.top.clone() };
         let ty = if room.joined_above { y - sp(&b.between) } else { ty };
         if let Some(t) = above.filter(|_| l0 == 0)
             && t.is_visible()
         {
             items.push(Placed::Rule { x0: lx, y0: ty, x1: rx, y1: ty, border: t });
         }
-        if let Some(t) = b.bottom.filter(|_| l1 >= pl.lines.len() && !room.joined_below)
+        if let Some(t) = b.bottom.clone().filter(|_| l1 >= pl.lines.len() && !room.joined_below)
             && t.is_visible()
         {
             items.push(Placed::Rule { x0: lx, y0: by, x1: rx, y1: by, border: t });
         }
-        if let Some(t) = b.left.filter(Border::is_visible) {
+        if let Some(t) = b.left.clone().filter(Border::is_visible) {
             items.push(Placed::Rule { x0: lx, y0: ty, x1: lx, y1: by, border: t });
         }
-        if let Some(t) = b.right.filter(Border::is_visible) {
+        if let Some(t) = b.right.clone().filter(Border::is_visible) {
             items.push(Placed::Rule { x0: rx, y0: ty, x1: rx, y1: by, border: t });
         }
     }
@@ -1237,7 +1238,7 @@ impl NoteBox {
                     tail.push(Placed::Fill { rect: Rect::new(rect.x, cut, rect.w, rect.y + rect.h - cut), color });
                 }
                 Placed::Rule { x0, y0, x1, y1, border } => {
-                    head.push(Placed::Rule { x0, y0: y0.min(cut), x1, y1: y1.min(cut), border });
+                    head.push(Placed::Rule { x0, y0: y0.min(cut), x1, y1: y1.min(cut), border: border.clone() });
                     tail.push(Placed::Rule { x0, y0: y0.max(cut), x1, y1: y1.max(cut), border });
                 }
                 // Not split (cuts avoid them): stays above.
@@ -1373,12 +1374,12 @@ impl PageBuilder<'_> {
             // Page borders, measured from the page edge, so they surround the
             // header, footer and line numbers.
             if let Some(b) = &s.page_borders {
-                let sp = |e: &Option<Border>| e.map(|x| x.space).unwrap_or(24.0);
+                let sp = |e: &Option<Border>| e.as_ref().map(|x| x.space).unwrap_or(24.0);
                 let (x0, x1, y0, y1) = (sp(&b.left), s.page_w - sp(&b.right), sp(&b.top), s.page_h - sp(&b.bottom));
                 for (e, a, bb) in
-                    [(b.top, (x0, y0), (x1, y0)), (b.bottom, (x0, y1), (x1, y1)), (b.left, (x0, y0), (x0, y1)), (b.right, (x1, y0), (x1, y1))]
+                    [(&b.top, (x0, y0), (x1, y0)), (&b.bottom, (x0, y1), (x1, y1)), (&b.left, (x0, y0), (x0, y1)), (&b.right, (x1, y0), (x1, y1))]
                 {
-                    if let Some(e) = e.filter(Border::is_visible) {
+                    if let Some(e) = e.clone().filter(Border::is_visible) {
                         decor.push(Placed::Rule { x0: a.0, y0: a.1, x1: bb.0, y1: bb.1, border: e });
                     }
                 }
@@ -1946,7 +1947,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
                 y0: ry,
                 x1: x + 144.0,
                 y1: ry,
-                border: Border { style: kition_doc_doc::props::BorderStyle::Single, width: 0.5, color: None, space: 0.0, theme: None },
+                border: Border { style: kition_doc_doc::props::BorderStyle::Single, width: 0.5, color: None, space: 0.0, color_kept: None },
             });
         }
         pb.y += 8.0;
@@ -2963,7 +2964,7 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
             pb.bottom = pb.body_floor().max(placed_bottom).min(pb.orig_bottom);
         }
         let mut items = Vec::new();
-        push_para(&mut items, StoryRef::Body, &[block as u32], &pl, l0, l1, x, y, laid_width, room);
+        push_para(&mut items, StoryRef::Body, &[block as u32], &pl, l0, l1, x, y, laid_width, room, &ctx.doc.palette());
         // Pictures, shapes and text boxes in these lines (web view: floats placed by this piece).
         let shifts: Vec<(usize, Point)> = pb.pin_shift.iter().filter(|((b, _), _)| *b == block).map(|((_, oi), d)| (*oi, *d)).collect();
         let at = ObjFrame {

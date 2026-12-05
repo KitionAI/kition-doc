@@ -77,7 +77,7 @@ fn sample() -> Document {
     )));
     d.body = b;
     d.settings.watermark = Some(Watermark::default());
-    d.settings.page_color = Some(Rgb(0xFF, 0xFE, 0xF0));
+    d.settings.page_color = Some(Rgb(0xFF, 0xFE, 0xF0).into());
     d
 }
 

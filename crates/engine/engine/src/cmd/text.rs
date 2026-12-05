@@ -179,7 +179,7 @@ pub fn auto_border(s: &Session, at: &Pos, text: &str, typed: bool) -> Option<Bor
         '#' => (BorderStyle::Triple, 0.75),
         _ => return None,
     };
-    Some(Border { style, width, color: None, space: 1.0, theme: None })
+    Some(Border { style, width, color: None, space: 1.0, color_kept: None })
 }
 
 fn border_line_autoformat(s: &mut Session, at: &Pos) -> Result<bool, CmdError> {
@@ -187,8 +187,8 @@ fn border_line_autoformat(s: &mut Session, at: &Pos) -> Result<bool, CmdError> {
     let text = para.text.as_str();
     let Some(line) = auto_border(s, at, text, s.typed_just_before()) else { return Ok(false) };
     let set_bottom = |p: &mut kition_doc_doc::Paragraph| {
-        let mut b = p.props.borders.unwrap_or_default();
-        b.bottom = Some(line);
+        let mut b = p.props.borders.clone().unwrap_or_default();
+        b.bottom = Some(line.clone());
         p.props.borders = Some(b);
         p.touch();
     };

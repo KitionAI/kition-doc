@@ -74,7 +74,20 @@ several shapes as an object whose `kind` names the shape (`{"kind": "image", …
 meanings as objects (`{"level", "start"}`, a connector end `{"id", "site"}`, a column
 `{"width", "spaceAfter"}`). A number the model keeps in single precision is stored at that
 precision (`1.15`). The theme is kition-office-core's shared `stored::Theme` in the root register
-`theme` (with the colour map in `colorMap`); a picture and a kept package part are asset
+`theme` (with the colour map in `colorMap`). Every colour a person can set (a run's `color`,
+`underlineColor` and `shading`, a border's `color`, paragraph, table, cell and table-style
+shading, the page colour, the watermark) is the shared `stored::Color`: `{"rgb": "#C00000"}`,
+`{"theme": "accent1", "mods": [["lumMod", 0.74902]]}`, `{"auto": true}` where the document says
+automatic; an unset colour is left out. The model keeps no resolved value beside it: layout, the
+renderer and PDF export resolve a colour through `theme` and `colorMap` where they need pixels
+(`Document::palette`, `crates/engine/doc/src/color.rs`), so changing the theme rewrites nothing.
+A `.docx` theme tint or shade (a byte `b`) scales the HSL luminance (ECMA-376 §17.3.2.6), which is
+`["lumMod", b/255]` for a shade and `["lumMod", b/255], ["lumOff", 1 - b/255]` for a tint; every
+byte comes back. What the `.docx` cached beside a theme colour that the colour does not give back
+(`w:val="2F5496"` beside accent 1 shaded, or `auto`) is a `colorKept` / `shadingKept` member (a
+border's `colorKept`, a table style's `fillsKept`): `{"val", "resolved"}`, written only when it
+differs, used by the `.docx` writer only while the colour still resolves to `resolved`, never read
+by an editor or agent. A highlight stays the word processor's palette word. A picture and a kept package part are asset
 references (`{"asset": "kition-asset:<sha256>", "mime"}`, kept relationships
 `{"id", "relType", "target"}`). Lengths are points,
 angles degrees clockwise, ratios fractions (a character `scale` of `0.9`, a table's or cell's

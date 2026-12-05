@@ -151,7 +151,7 @@ fn styles_are_written_back_as_the_file_had_them_until_edited() {
     // An edited style is written from the model; the others stay as they were.
     let mut edited = doc.clone();
     let grid = edited.styles.styles.iter_mut().find(|s| s.id == "GridTable4").unwrap();
-    grid.table.as_mut().unwrap().header_fill = Some(kition_doc_doc::props::Rgb(0x12, 0x34, 0x56));
+    grid.table.as_mut().unwrap().header_fill = Some(kition_doc_doc::props::Rgb(0x12, 0x34, 0x56).into());
     let xml = part(&kition_doc_docx::write(&edited).unwrap(), "word/styles.xml").unwrap();
     assert!(xml.contains(r#"w:fill="123456""#) && !xml.contains("band2Horz"), "{xml}");
     assert!(xml.contains(r#"w:beforeLines="50""#), "{xml}");

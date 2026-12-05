@@ -457,8 +457,9 @@ impl<'a> Builder<'a> {
         let key = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (face.id(), small, &rc.font, rc.size.to_bits(), rc.bold, rc.italic, rc.color, rc.highlight, rc.shading).hash(&mut h);
-            (rc.underline_color, rc.strike, rc.double_strike, &rc.link, rc.ins, rc.del, rc.hidden).hash(&mut h);
+            // (The colours are left to the comparison: a stored colour is not hashable.)
+            (face.id(), small, &rc.font, rc.size.to_bits(), rc.bold, rc.italic, rc.highlight).hash(&mut h);
+            (rc.strike, rc.double_strike, &rc.link, rc.ins, rc.del, rc.hidden).hash(&mut h);
             h.finish()
         };
         let bucket = self.style_index.entry(key).or_default();
@@ -810,10 +811,7 @@ impl EqShaper<'_, '_> {
                 x += c.adv;
             }
             let end = group.last().map_or(head.start, |c| c.end);
-            let color = match st.rc.color {
-                kition_doc_doc::props::TextColor::Rgb(c) => c,
-                kition_doc_doc::props::TextColor::Auto => kition_doc_doc::props::Rgb::BLACK,
-            };
+            let color = b.env.doc.palette().or(&st.rc.color, kition_doc_doc::props::Rgb::BLACK);
             out.a = out.a.max(st.ascent + st.shift.max(0.0));
             out.d = out.d.max(st.descent - st.shift.min(0.0));
             if !placed.is_empty() {
@@ -881,10 +879,7 @@ impl crate::eq_field::EqText for EqShaper<'_, '_> {
     fn metrics(&mut self, at: usize) -> (f32, kition_doc_doc::props::Rgb) {
         let run = self.run_of(at);
         let rc = self.rc_of(run);
-        let color = match rc.color {
-            kition_doc_doc::props::TextColor::Rgb(c) => c,
-            kition_doc_doc::props::TextColor::Auto => kition_doc_doc::props::Rgb::BLACK,
-        };
+        let color = self.b.env.doc.palette().or(&rc.color, kition_doc_doc::props::Rgb::BLACK);
         (rc.draw_size(), color)
     }
 }
@@ -1121,7 +1116,8 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                         }
                         Some(InlineObject::Equation { linear, display, math, .. }) => {
                             let avail = (env.width - rp.indent_left.max(0.0) - rp.indent_right.max(0.0)).max(12.0);
-                            let ml = crate::math::layout_equation(math, linear, &rc, *display, avail, &math_props, &mut eq_counter);
+                            let ml =
+                                crate::math::layout_equation_in(&doc.palette(), math, linear, &rc, *display, avail, &math_props, &mut eq_counter);
                             let st = b.styles.get(si as usize);
                             // The line is at least as tall as the text around it.
                             let (a, d) = st.map(|s| (s.ascent, s.descent)).unwrap_or((0.0, 0.0));
@@ -1889,7 +1885,7 @@ fn break_lines(
                 } else {
                     texted |= c.kind == ClKind::Text;
                     // A character border's line stands above and below the text.
-                    let border = st.rc.border.filter(|b| b.is_visible()).map_or(0.0, |b| b.width.clamp(0.0, 100.0));
+                    let border = st.rc.border.as_ref().filter(|b| b.is_visible()).map_or(0.0, |b| b.width.clamp(0.0, 100.0));
                     (st.ascent + st.shift.max(0.0) + border, st.descent + (-st.shift).max(0.0) + border)
                 };
                 asc = asc.max(a);

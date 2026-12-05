@@ -14,14 +14,12 @@ use kition_doc_doc::numbering::Level;
 use kition_doc_doc::para::{Anchor, CodeField, Float, GroupChild, NoteKind, RelSize, ShapeKind, Wrap, WrapPolygon};
 use kition_doc_doc::props::{Border, Borders, EastAsianLayout, FitText, Highlight, LineSpacing, TabAlign, TabLeader, TabStop, TableFloat, Underline};
 use kition_doc_doc::section::{Columns, DocumentGrid, LineNumbering};
-use kition_doc_doc::{Block, CharProps, Document, InlineObject, PartKind, Rgb, Run, StoryRef, TextColor, Watermark};
+use kition_doc_doc::{Block, CharProps, Document, InlineObject, PartKind, Rgb, Run, StoryRef, Watermark};
 use serde_json::Value;
 
 /// What the next step (the shared `kition-office-core` types) replaces, so restyling it now is
 /// wasted work: `(what, member)`, a snake_case `key` or a member that may hold `null`.
 const NOT_YET: &[(&str, &str)] = &[
-    // A text colour (`TextColor`) is `"Auto"` or `{"Rgb": [r, g, b]}`.
-    ("key", "Rgb"),
     // A shape's outline width (`InlineObject::Shape`'s `stroke_width`).
     ("key", "stroke_width"),
     // A shape's fill and outline colours, `null` while it has none (a group's members keep them in
@@ -73,7 +71,7 @@ fn everything() -> Document {
         p.props.line_spacing = Some(LineSpacing::Exactly(14.0));
         p.props.borders = Some(Borders { top: Some(Border::single(0.5)), inside_v: Some(Border::single(0.25)), ..Default::default() });
         p.props.tabs = Some(vec![TabStop { pos: 72.0, align: TabAlign::Decimal, leader: TabLeader::Dot }]);
-        p.props.shading = Some(Rgb(1, 2, 3));
+        p.props.shading = Some(Rgb(1, 2, 3).into());
         p.format(0, 4, &|c| {
             c.scale = Some(80.0);
             c.fit_text = Some(FitText { width: 40.0, id: Some(1) });
@@ -81,7 +79,7 @@ fn everything() -> Document {
             c.border = Some(Border::single(1.0));
             c.underline = Some(Underline::Double);
             c.highlight = Some(Highlight::Yellow);
-            c.color = Some(TextColor::Rgb(Rgb(9, 9, 9)));
+            c.color = Some(kition_doc_doc::color::theme_color(kition_doc_doc::color::SchemeSlot::Accent1, Some(0x99), None));
             c.lang = Some("en-US".into());
         })
         .unwrap_or_else(|e| panic!("{e}"));
@@ -97,7 +95,7 @@ fn everything() -> Document {
         row.props.header = true;
         let cell = &mut row.cells[0].props;
         cell.width_pct = Some(30.0);
-        cell.shading = Some(Rgb(0xEE, 0xEE, 0xEE));
+        cell.shading = Some(Rgb(0xEE, 0xEE, 0xEE).into());
         cell.margins = Some([1.0, 2.0, 1.0, 2.0]);
         cell.borders = Some(Borders { bottom: Some(Border::single(2.0)), ..Default::default() });
     }
@@ -108,7 +106,7 @@ fn everything() -> Document {
     d.last_section.columns = Columns { count: 2, space: 18.0, separator: true, widths: vec![(200.0, 18.0), (250.0, 0.0)] };
     d.last_section.page_num_start = Some(3);
     d.settings.watermark = Some(Watermark::default());
-    d.settings.page_color = Some(Rgb(0xFA, 0xFA, 0xF0));
+    d.settings.page_color = Some(Rgb(0xFA, 0xFA, 0xF0).into());
     d.settings.protection = Some("readOnly".into());
     if let Some(num) = d.numbering.nums.last_mut() {
         num.start_overrides.push((0, 5));

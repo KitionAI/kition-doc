@@ -579,7 +579,10 @@ fn character_formatting_applied() {
     // runs: plain(0..6) bold(6..11) bold+red(11..16)
     assert!(p.runs.get(1).is_some_and(|r| r.props.bold == Some(true)), "run 1 bold: {:?}", p.runs);
     assert!(p.runs.get(2).is_some_and(|r| r.props.bold == Some(true)), "run 2 bold+red: {:?}", p.runs);
-    assert!(p.runs.get(2).is_some_and(|r| matches!(r.props.color, Some(kition_doc_doc::props::TextColor::Rgb(_)))), "run 2 red");
+    assert!(
+        p.runs.get(2).is_some_and(|r| r.props.color.as_ref().is_some_and(|c| matches!(c.base, kition_doc_doc::color::ColorBase::Rgb(_)))),
+        "run 2 red"
+    );
     assert!(p.runs.first().is_some_and(|r| r.props.bold.is_none()));
 }
 
@@ -1019,11 +1022,11 @@ fn table_merges_borders_shading() {
     let r0 = tbl.rows[0].cells[0].blocks.iter().filter_map(|b| b.as_para()).map(|p| p.text.clone()).collect::<String>();
     assert_eq!(r0, "ab");
     // Row 2: shading, vertical-merge restart, exact height 20pt.
-    assert_eq!(tbl.rows[1].cells[0].props.shading, Some(kition_doc_doc::Rgb(255, 255, 0)));
+    assert_eq!(tbl.rows[1].cells[0].props.shading, Some(kition_doc_doc::Rgb(255, 255, 0).into()));
     assert_eq!(tbl.rows[1].cells[0].props.vmerge, kition_doc_doc::props::VMerge::Restart);
     assert_eq!(tbl.rows[1].props.height, Some(20.0));
     // Table borders from the first row that carries them: single 0.5pt black.
-    let b = tbl.props.borders.expect("borders");
+    let b = tbl.props.borders.clone().expect("borders");
     let top = b.top.expect("top border");
     assert_eq!(top.style, kition_doc_doc::props::BorderStyle::Single);
     assert_eq!(top.width, 0.5);

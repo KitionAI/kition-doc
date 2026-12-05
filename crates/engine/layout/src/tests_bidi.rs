@@ -397,7 +397,7 @@ fn character_border_boxes_a_whole_rtl_word() {
     let s = "کتاب خوب";
     let mut d = doc_of(&[(s, true)]);
     let b = kition_doc_doc::props::Border { space: 0.0, ..kition_doc_doc::props::Border::single(0.5) };
-    d.format_range(&Pos::body(0, 0), &Pos::body(0, at(s, 4)), &|c| c.border = Some(b)).unwrap();
+    d.format_range(&Pos::body(0, 0), &Pos::body(0, at(s, 4)), &|c| c.border = Some(b.clone())).unwrap();
     let l = lay(&d);
     let (pl, x) = first_line(&l, 0);
     let line = &pl.lines[0];

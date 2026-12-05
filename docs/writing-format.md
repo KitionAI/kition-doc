@@ -200,6 +200,24 @@ schema says which.
 | `type` | `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, `radar` | `chart.insert` |
 | `valign` | `top`, `center`, `bottom` | `table.properties` |
 
+**Colours.** A colour parameter (`format.color`, `format.shading`, `paragraph.shading`,
+`table.shading`, `page.color`, border and table-style colours, `color` and `shading` in
+`format.set`, `paragraph.set` and `style.set`) takes the colour a document stores, the shared
+Office colour, or a short text form of it:
+
+| Given | Stored |
+| --- | --- |
+| `"C00000"`, `"#C00000"` | `{"rgb": "#C00000"}` |
+| `"auto"` (text colour only) | `{"auto": true}` |
+| `"accent1"`, `"tx1"` (or `"text1"`) | `{"theme": "accent1"}`, `{"theme": "tx1"}` |
+| `{"theme": "accent1", "mods": [["lumMod", 0.75]]}` | the same |
+
+A theme colour follows the document's theme: `theme.set` and `theme.colors` change what it shows
+without changing it. The amounts of `mods` are fractions (`0.75` is 75%); `["lumMod", 0.6],
+["lumOff", 0.4]` is the word processor's "lighter 40%". `inspect`, `file.paragraph` and
+`format.state` (`color`) answer the stored form; `format.state` also answers `colorShown`, the
+`RRGGBB` it is drawn with. A highlight is one of the highlighter's words (`format.highlight`).
+
 ## Examples
 
 ### Example 1: bold a word and add a sentence

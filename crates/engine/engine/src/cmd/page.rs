@@ -228,7 +228,7 @@ fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<Section
     }
     let mut merged = serde_json::to_value(current).map_err(|e| CmdError::Failed(e.to_string()))?;
     merge(&mut merged, fields, "section")?;
-    serde_json::from_value(merged).map_err(|e| CmdError::Params(e.to_string()))
+    serde_json::from_value(crate::p::colors_as_stored(merged)?).map_err(|e| CmdError::Params(e.to_string()))
 }
 
 fn columns(s: &mut Session, v: &Value) -> CmdResult {

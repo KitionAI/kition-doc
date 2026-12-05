@@ -121,6 +121,11 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
 
 /// Write a package of the given flavour (`.docx`, `.docm`, `.dotx`, `.dotm`).
 pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
+    props::with_palette(doc.palette(), || write_package(doc, flavor))
+}
+
+/// [`write_as`], with the document's theme colours in place for its colours.
+fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     // A range field must be whole in the file: drop markers that lost their partner in editing.
     let balanced;
     let doc = if doc.has_unbalanced_field_ranges() {
@@ -194,8 +199,8 @@ pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let ns = xml::body_ns();
     let ns_refs: Vec<(&str, &str)> = ns.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.open("w:document", &ns_refs);
-    if let Some(c) = doc.settings.page_color {
-        w.empty("w:background", &[("w:color", &c.hex())]);
+    if let Some(c) = &doc.settings.page_color {
+        w.empty("w:background", &[("w:color", &props::color_val(c))]);
     }
     w.open("w:body", &[]);
     wr.blocks(&mut w, &doc.body, &mut rels, true, 0);
@@ -837,7 +842,7 @@ fn styles_xml(doc: &Document) -> Vec<u8> {
         })
         .collect();
     for st in &s.styles {
-        let ours = style_markup(st);
+        let ours = style_markup(st, doc.palette());
         match kept.get(&st.id) {
             Some((d, e)) if *d == crate::package::digest(&ours) && e.attr("w:type").unwrap_or("paragraph") == style_type(st.kind) => {
                 w.raw(&e.to_xml())
@@ -850,10 +855,12 @@ fn styles_xml(doc: &Document) -> Vec<u8> {
 }
 
 /// What the writer writes for style `st` (a `w:style` element).
-pub(crate) fn style_markup(st: &Style) -> String {
-    let mut w = W::default();
-    style_xml(&mut w, st);
-    w.s
+pub(crate) fn style_markup(st: &Style, palette: kition_doc_doc::Palette) -> String {
+    props::with_palette(palette, || {
+        let mut w = W::default();
+        style_xml(&mut w, st);
+        w.s
+    })
 }
 
 fn style_type(kind: StyleKind) -> &'static str {
@@ -931,9 +938,9 @@ fn style_xml(w: &mut W, st: &Style) {
         let cond = |w: &mut W,
                     ty: &str,
                     chr: &kition_doc_doc::CharProps,
-                    fill: Option<kition_doc_doc::Rgb>,
+                    fill: Option<&kition_doc_doc::Color>,
                     fill_field: &str,
-                    borders: Option<kition_doc_doc::props::Borders>| {
+                    borders: Option<&kition_doc_doc::props::Borders>| {
             if !props::has_rpr(chr) && fill.is_none() && borders.is_none() {
                 return;
             }
@@ -945,31 +952,31 @@ fn style_xml(w: &mut W, st: &Style) {
             }
             if fill.is_some() || borders.is_some() {
                 w.open("w:tcPr", &[]);
-                if let Some(bs) = &borders {
+                if let Some(bs) = borders {
                     props::borders(w, "w:tcBorders", bs, Some("w:insideH"), &[]);
                 }
                 if let Some(f) = fill {
-                    props::shd(w, f, t.fill_themes.get(fill_field));
+                    props::shd(w, f, t.fills_kept.get(fill_field));
                 }
                 w.close("w:tcPr");
             }
             w.close("w:tblStylePr");
         };
-        cond(w, "wholeTable", &kition_doc_doc::CharProps::default(), t.fill, "fill", None);
-        cond(w, "firstRow", &t.header_chr, t.header_fill, "headerFill", t.header_borders);
+        cond(w, "wholeTable", &kition_doc_doc::CharProps::default(), t.fill.as_ref(), "fill", None);
+        cond(w, "firstRow", &t.header_chr, t.header_fill.as_ref(), "headerFill", t.header_borders.as_ref());
         // The total row's borders, its top edge falling back to the built-in top rule.
-        let total_borders = match (t.total_borders, t.total_border_top) {
+        let total_borders = match (t.total_borders.clone(), t.total_border_top.clone()) {
             (Some(mut b), top) => {
                 b.top = b.top.or(top);
                 Some(b)
             }
             (None, top) => top.map(|b| kition_doc_doc::props::Borders { top: Some(b), ..Default::default() }),
         };
-        cond(w, "lastRow", &t.total_chr, t.total_fill, "totalFill", total_borders);
-        cond(w, "firstCol", &t.first_col_chr, t.first_col_fill, "firstColFill", t.first_col_borders);
-        cond(w, "lastCol", &t.last_col_chr, t.last_col_fill, "lastColFill", t.last_col_borders);
-        cond(w, "band1Vert", &t.col_band_chr, t.col_band_fill, "colBandFill", t.col_band_borders);
-        cond(w, "band1Horz", &t.band_chr, t.band_fill, "bandFill", t.band_borders);
+        cond(w, "lastRow", &t.total_chr, t.total_fill.as_ref(), "totalFill", total_borders.as_ref());
+        cond(w, "firstCol", &t.first_col_chr, t.first_col_fill.as_ref(), "firstColFill", t.first_col_borders.as_ref());
+        cond(w, "lastCol", &t.last_col_chr, t.last_col_fill.as_ref(), "lastColFill", t.last_col_borders.as_ref());
+        cond(w, "band1Vert", &t.col_band_chr, t.col_band_fill.as_ref(), "colBandFill", t.col_band_borders.as_ref());
+        cond(w, "band1Horz", &t.band_chr, t.band_fill.as_ref(), "bandFill", t.band_borders.as_ref());
     }
     w.close("w:style");
 }

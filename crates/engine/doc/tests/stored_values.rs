@@ -37,11 +37,14 @@ const FLOAT: &str =
 #[test]
 fn borders_leave_out_unset_sides_and_colours() {
     let borders = Borders {
-        top: Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0, theme: None }),
-        inside_v: Some(Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(255, 0, 0)), space: 1.0, theme: None }),
+        top: Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0, color_kept: None }),
+        inside_v: Some(Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(255, 0, 0).into()), space: 1.0, color_kept: None }),
         ..Default::default()
     };
-    stored(&borders, r#"{"top":{"style":"single","width":0.5,"space":0.0},"insideV":{"style":"double","width":1.5,"color":[255,0,0],"space":1.0}}"#);
+    stored(
+        &borders,
+        r##"{"top":{"style":"single","width":0.5,"space":0.0},"insideV":{"style":"double","width":1.5,"color":{"rgb":"#FF0000"},"space":1.0}}"##,
+    );
     stored(&Borders::default(), "{}");
 }
 
@@ -219,22 +222,61 @@ fn styles_leave_out_what_is_unset() {
         &style,
         r#"{"id":"Quote","name":"Quote","kind":"paragraph","basedOn":"Normal","para":{},"chr":{},"quick":false,"hidden":false,"builtin":false}"#,
     );
-    let parts = TableStyleParts { header_fill: Some(Rgb(0, 0, 255)), band_size: Some(2), ..Default::default() };
+    let parts = TableStyleParts { header_fill: Some(Rgb(0, 0, 255).into()), band_size: Some(2), ..Default::default() };
     stored(
         &parts,
-        r#"{"headerFill":[0,0,255],"headerChr":{},"bandChr":{},"bandSize":2,"firstColChr":{},"totalChr":{},"lastColChr":{},"colBandChr":{}}"#,
+        r##"{"headerFill":{"rgb":"#0000FF"},"headerChr":{},"bandChr":{},"bandSize":2,"firstColChr":{},"totalChr":{},"lastColChr":{},"colBandChr":{}}"##,
     );
 }
 
 #[test]
 fn settings_and_comments_leave_out_what_is_unset() {
-    let settings = Settings { page_color: Some(Rgb(1, 2, 3)), ..Default::default() };
+    let settings = Settings { page_color: Some(Rgb(1, 2, 3).into()), ..Default::default() };
     let json = serde_json::to_value(&settings).unwrap();
-    assert_eq!(json["pageColor"], json!([1, 2, 3]));
+    assert_eq!(json["pageColor"], json!({"rgb": "#010203"}));
     for unset in ["watermark", "protection", "math", "charSpacing", "themeFontLang", "fontCharsets"] {
         assert!(json.get(unset).is_none(), "{unset}: {json}");
     }
     assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), settings);
     let comment = Comment { author: "Ann".into(), date: "2026-12-05T09:30:00Z".into(), part: 4, ..Default::default() };
     stored(&comment, r#"{"author":"Ann","initials":"","date":"2026-12-05T09:30:00Z","resolved":false,"part":4}"#);
+}
+
+/// A run coloured with a theme colour (accent 1 darker by the `.docx` shade BF), with the value
+/// the file cached beside it that the theme does not give back.
+#[test]
+fn a_run_with_a_theme_colour_is_the_shared_colour() {
+    use kition_doc_doc::color::{ColorKept, SchemeSlot, theme_color};
+    let run = CharProps {
+        bold: Some(true),
+        color: Some(theme_color(SchemeSlot::Accent1, None, Some(0xBF))),
+        color_kept: Some(ColorKept { val: "2F5496".into(), resolved: kition_office_core::model::Rgb(0x10, 0x48, 0x61) }),
+        underline_color: Some(kition_doc_doc::Color::auto()),
+        ..Default::default()
+    };
+    stored(
+        &run,
+        r##"{"bold":true,"underlineColor":{"auto":true},"color":{"theme":"accent1","mods":[["lumMod",0.74902]]},"colorKept":{"val":"2F5496","resolved":"#104861"}}"##,
+    );
+    let tinted = CharProps { color: Some(theme_color(SchemeSlot::Tx2, Some(0x99), None)), ..Default::default() };
+    stored(&tinted, r#"{"color":{"theme":"tx2","mods":[["lumMod",0.6],["lumOff",0.4]]}}"#);
+}
+
+/// A table cell with a border and theme shading.
+#[test]
+fn a_bordered_shaded_cell_stores_shared_colours() {
+    use kition_doc_doc::color::{SchemeSlot, theme_color};
+    let cell = CellProps {
+        span: 1,
+        shading: Some(theme_color(SchemeSlot::Accent4, Some(0x33), None)),
+        borders: Some(Borders {
+            bottom: Some(Border { style: BorderStyle::Single, width: 1.0, color: Some(Rgb(0xC0, 0, 0).into()), space: 0.0, color_kept: None }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    stored(
+        &cell,
+        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[["lumMod",0.2],["lumOff",0.8]]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"valign":"top","textDirection":"horizontal","noWrap":false}"##,
+    );
 }

@@ -431,12 +431,13 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     let (w16, h16) = (w.clamp(1, MAX_SIDE) as u16, h.clamp(1, MAX_SIDE) as u16);
     let mut ctx = RenderContext::new_with(w16, h16, vello_cpu::RenderSettings { num_threads: default_threads(), ..Default::default() });
     ctx.set_transform(Affine::IDENTITY);
-    ctx.set_paint(color(opts.ink(doc.settings.page_color.unwrap_or(opts.paper)), 1.0));
+    let pal = doc.palette();
+    ctx.set_paint(color(opts.ink(pal.opt(doc.settings.page_color.as_ref()).unwrap_or(opts.paper)), 1.0));
     ctx.fill_rect(&kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64));
     let items = page_display(doc, page, &opts.display);
     let visible = view.inverse().transform_rect_bbox(kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64)).inflate(40.0, 40.0);
     if let Some(wm) = &doc.settings.watermark {
-        draw_watermark(&mut ctx, view, page, wm, opts, doc.settings.font_charset(&wm.font));
+        draw_watermark(&mut ctx, view, page, wm, pal.or(&wm.color, kition_doc_doc::Rgb(0xC0, 0xC0, 0xC0)), opts, doc.settings.font_charset(&wm.font));
     }
     for it in &items {
         draw(&mut ctx, doc, it, view, &visible, opts);
@@ -450,7 +451,16 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     Rendered { width: w16 as u32, height: h16 as u32, pixels }
 }
 
-fn draw_watermark(ctx: &mut RenderContext, view: Affine, page: &Page, wm: &kition_doc_doc::Watermark, opts: &RenderOptions, charset: Option<u8>) {
+#[allow(clippy::too_many_arguments)]
+fn draw_watermark(
+    ctx: &mut RenderContext,
+    view: Affine,
+    page: &Page,
+    wm: &kition_doc_doc::Watermark,
+    ink: kition_doc_doc::Rgb,
+    opts: &RenderOptions,
+    charset: Option<u8>,
+) {
     let r = kition_doc_fonts::word::resolve_with_charset(&wm.font, charset, false, false);
     let face = r.face;
     let glyphs = kition_doc_fonts::shape(&face, &wm.text, &[], |c| c);
@@ -466,7 +476,7 @@ fn draw_watermark(ctx: &mut RenderContext, view: Affine, page: &Page, wm: &kitio
     let base = Affine::translate((page.w as f64 / 2.0, page.h.min(2000.0) as f64 / 2.0))
         * Affine::rotate(angle)
         * Affine::translate((-raw_w * size / 2.0, size * 0.35));
-    ctx.set_paint(color(opts.ink(wm.color), if wm.semitransparent { 0.35 } else { 0.8 }));
+    ctx.set_paint(color(opts.ink(ink), if wm.semitransparent { 0.35 } else { 0.8 }));
     let db = FontDb::global();
     let mut x = 0.0;
     for g in &glyphs {

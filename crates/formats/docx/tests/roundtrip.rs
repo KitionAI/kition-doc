@@ -2,12 +2,21 @@
 
 use std::sync::Arc;
 
+use kition_doc_doc::Color;
+use kition_doc_doc::color::{ColorKept, SchemeSlot, theme_color};
 use kition_doc_doc::numbering::ListKind;
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, NoteKind, ShapeKind, Wrap};
 use kition_doc_doc::props::{
     Align, Border, BorderStyle, Borders, CharProps, HeightRule, Highlight, LineSpacing, NumRef, ParaProps, Rgb, RowProps, TabAlign, TabLeader,
-    TabStop, TableLook, TextColor, TextDirection, ThemeColor, ThemeFonts, ThemeSlot, Underline, VAlign, VMerge, VertAlign,
+    TabStop, TableLook, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
 };
+
+/// What the file cached beside a theme colour, kept as it was read: `val`, and the colour the
+/// theme colour resolved to (`#RRGGBB`).
+fn kept(val: &str, resolved: u32) -> Option<ColorKept> {
+    let [_, r, g, b] = resolved.to_be_bytes();
+    Some(ColorKept { val: val.into(), resolved: kition_office_core::model::Rgb(r, g, b) })
+}
 use kition_doc_doc::section::{Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
 use kition_doc_doc::styles::{Style, StyleKind};
 use kition_doc_doc::table::{Cell, Table};
@@ -69,13 +78,14 @@ fn every_char_prop_round_trips() {
         bold: Some(true),
         italic: Some(false),
         underline: Some(Underline::DotDash),
-        underline_color: Some(Rgb(1, 2, 3)),
+        underline_color: Some(Rgb(1, 2, 3).into()),
         strike: Some(true),
         double_strike: Some(false),
-        color: Some(TextColor::Rgb(Rgb(0xAA, 0x10, 0x20))),
+        // A theme colour (accent 2, tint 99) with the value the file cached beside it.
+        color: Some(theme_color(SchemeSlot::Accent2, Some(0x99), None)),
         highlight: Some(Highlight::Turquoise),
-        shading: Some(Rgb(0xEE, 0xEE, 0x00)),
-        border: Some(Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(0xC0, 0, 0)), space: 2.0, theme: None }),
+        shading: Some(theme_color(SchemeSlot::Bg1, None, Some(0xD9))),
+        border: Some(Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(0xC0, 0, 0).into()), space: 2.0, color_kept: None }),
         vert_align: Some(VertAlign::Superscript),
         caps: Some(true),
         small_caps: Some(false),
@@ -102,8 +112,8 @@ fn every_char_prop_round_trips() {
         italic_cs: Some(true),
         lang_bidi: Some("fa-IR".into()),
         lang_ea: Some("zh-CN".into()),
-        color_theme: Some(ThemeColor { slot: ThemeSlot::Accent2, tint: Some(0x99), shade: None, rgb: Rgb(0xAA, 0x10, 0x20) }),
-        shading_theme: Some(ThemeColor { slot: ThemeSlot::Background1, tint: None, shade: Some(0xD9), rgb: Rgb(0xEE, 0xEE, 0x00) }),
+        color_kept: kept("AA1020", 0xF2AA84),
+        shading_kept: kept("EEEE00", 0xD9D9D9),
         font_theme: Some(Box::new(ThemeFonts {
             ascii: Some("minorHAnsi".into()),
             h_ansi: Some("minorHAnsi".into()),
@@ -116,7 +126,7 @@ fn every_char_prop_round_trips() {
         text_effects: Some(r#"<w14:textOutline w14:w="9525" w14:cap="flat" w14:cmpd="sng" w14:algn="ctr"><w14:solidFill><w14:schemeClr w14:val="accent1"/></w14:solidFill><w14:prstDash w14:val="solid"/><w14:round/></w14:textOutline><w14:ligatures w14:val="standard"/>"#.into()),
         // The visible outline among them, read for drawing.
         text_outline: Some(kition_doc_doc::props::TextOutline {
-            stroke: kition_doc_doc::props::TextPaint::Theme(kition_doc_doc::props::ThemeSlot::Accent1),
+            stroke: kition_doc_doc::props::TextPaint::Theme(SchemeSlot::Accent1),
             width: 0.75,
             fill: None,
         }),
@@ -131,7 +141,7 @@ fn every_char_prop_round_trips() {
         sdt: Vec::new(),
     };
     let auto =
-        CharProps { color: Some(TextColor::Auto), highlight: Some(Highlight::None), vert_align: Some(VertAlign::Subscript), ..Default::default() };
+        CharProps { color: Some(Color::auto()), highlight: Some(Highlight::None), vert_align: Some(VertAlign::Subscript), ..Default::default() };
     let d = doc_with(vec![para_runs(&[("plain ", CharProps::default()), ("everything", all.clone()), (" auto", auto.clone())])]);
     let r = rt(&d);
     let p = paras(&r)[0];
@@ -144,8 +154,13 @@ fn every_char_prop_round_trips() {
 
 #[test]
 fn every_para_prop_round_trips() {
-    let theme = Some(ThemeColor { slot: ThemeSlot::Text2, tint: None, shade: Some(0xBF), rgb: Rgb(9, 8, 7) });
-    let b = Border { style: BorderStyle::Double, width: 0.75, color: Some(Rgb(9, 8, 7)), space: 4.0, theme };
+    let b = Border {
+        style: BorderStyle::Double,
+        width: 0.75,
+        color: Some(theme_color(SchemeSlot::Tx2, None, Some(0xBF))),
+        space: 4.0,
+        color_kept: kept("090807", 0x0A1E31),
+    };
     let pp = ParaProps {
         style: Some("Heading1".into()),
         align: Some(Align::Justify),
@@ -173,8 +188,15 @@ fn every_para_prop_round_trips() {
             TabStop { pos: 216.0, align: TabAlign::Clear, leader: TabLeader::None },
             TabStop { pos: 250.0, align: TabAlign::Bar, leader: TabLeader::MiddleDot },
         ]),
-        shading: Some(Rgb(0xDD, 0xEE, 0xFF)),
-        borders: Some(Borders { top: Some(b), left: Some(Border::single(0.5)), bottom: Some(b), right: None, between: Some(b), inside_v: None }),
+        shading: Some(theme_color(SchemeSlot::Accent6, Some(0x33), None)),
+        borders: Some(Borders {
+            top: Some(b.clone()),
+            left: Some(Border::single(0.5)),
+            bottom: Some(b.clone()),
+            right: None,
+            between: Some(b),
+            inside_v: None,
+        }),
         suppress_hyphens: Some(true),
         suppress_line_numbers: Some(true),
         bidi: Some(false),
@@ -190,7 +212,7 @@ fn every_para_prop_round_trips() {
         adjust_right_ind: Some(false),
         snap_to_grid: Some(false),
         text_alignment: Some("center".into()),
-        shading_theme: Some(ThemeColor { slot: ThemeSlot::Accent6, tint: Some(0x33), shade: None, rgb: Rgb(0xDD, 0xEE, 0xFF) }),
+        shading_kept: kept("DDEEFF", 0xD9F2D0),
         para_id: None,
         num_change: None,
         fmt_change: None,
@@ -232,7 +254,7 @@ fn styles_and_lists_round_trip() {
         next: Some("Normal".into()),
         linked: Some("MyStyleChar".into()),
         para: ParaProps { space_after: Some(3.0), align: Some(Align::Center), ..Default::default() },
-        chr: CharProps { italic: Some(true), color: Some(TextColor::Rgb(Rgb(1, 2, 3))), ..Default::default() },
+        chr: CharProps { italic: Some(true), color: Some(Rgb(1, 2, 3).into()), ..Default::default() },
         priority: Some(5),
         quick: true,
         hidden: false,
@@ -283,7 +305,7 @@ fn tables_with_merges_round_trip() {
     t.props.cell_margins = Some([1.0, 5.4, 1.0, 5.4]);
     t.props.fixed = true;
     t.props.look = TableLook { header_row: true, total_row: true, banded_rows: false, first_column: false, last_column: true, banded_columns: true };
-    t.props.shading = Some(Rgb(1, 1, 1));
+    t.props.shading = Some(Rgb(1, 1, 1).into());
     t.props.caption = Some("Sales".into());
     t.rows[0].props = RowProps {
         height: Some(20.0),
@@ -299,7 +321,7 @@ fn tables_with_merges_round_trip() {
     t.merge(1, 2, 2, 2); // vertical
     {
         let c = &mut t.rows[1].cells[0];
-        c.props.shading = Some(Rgb(0xFF, 0, 0));
+        c.props.shading = Some(Rgb(0xFF, 0, 0).into());
         c.props.valign = VAlign::Bottom;
         c.props.text_direction = TextDirection::Up;
         c.props.no_wrap = true;
@@ -307,7 +329,7 @@ fn tables_with_merges_round_trip() {
         c.props.width = None;
         c.props.width_pct = Some(40.0);
         c.props.borders =
-            Some(Borders::box_(Border { style: BorderStyle::Dashed, width: 1.0, color: Some(Rgb(0, 0, 255)), space: 0.0, theme: None }));
+            Some(Borders::box_(Border { style: BorderStyle::Dashed, width: 1.0, color: Some(Rgb(0, 0, 255).into()), space: 0.0, color_kept: None }));
         c.blocks = vec![para_block(Paragraph::with_text("red", CharProps::default()))];
     }
     // Nested table in a cell (followed by the required paragraph).
@@ -632,14 +654,14 @@ fn table_style_formatting_round_trips() {
     let mut d = doc_with(vec![Paragraph::with_text("x", CharProps::default())]);
     let parts = TableStyleParts {
         borders: Some(Borders { top: Some(Border::single(1.0)), ..Default::default() }),
-        fill: Some(Rgb(0xDD, 0xEB, 0xF7)),
+        fill: Some(Rgb(0xDD, 0xEB, 0xF7).into()),
         cell_margins: Some([1.0, 14.4, 0.0, 14.4]),
         header_chr: CharProps { italic: Some(true), ..Default::default() },
-        header_fill: Some(Rgb(0xFF, 0xFF, 0)),
+        header_fill: Some(Rgb(0xFF, 0xFF, 0).into()),
         header_borders: Some(Borders::all(Border::single(1.5))),
-        band_fill: Some(Rgb(0xF2, 0xF2, 0xF2)),
-        band_chr: CharProps { bold: Some(true), color: Some(TextColor::Rgb(Rgb(0, 0x70, 0xC0))), ..Default::default() },
-        band_borders: Some(Borders::box_(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, theme: None })),
+        band_fill: Some(Rgb(0xF2, 0xF2, 0xF2).into()),
+        band_chr: CharProps { bold: Some(true), color: Some(Rgb(0, 0x70, 0xC0).into()), ..Default::default() },
+        band_borders: Some(Borders::box_(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, color_kept: None })),
         band_size: Some(3),
         ..Default::default()
     };
@@ -649,7 +671,7 @@ fn table_style_formatting_round_trips() {
         kind: StyleKind::Table,
         based_on: Some("TableGrid".into()),
         para: ParaProps { align: Some(Align::Center), space_after: Some(0.0), ..Default::default() },
-        chr: CharProps { bold: Some(true), color: Some(TextColor::Rgb(Rgb(0xC0, 0, 0))), ..Default::default() },
+        chr: CharProps { bold: Some(true), color: Some(Rgb(0xC0, 0, 0).into()), ..Default::default() },
         table: Some(parts.clone()),
         ..Default::default()
     });
@@ -658,7 +680,7 @@ fn table_style_formatting_round_trips() {
     assert_eq!(got.based_on.as_deref(), Some("TableGrid"));
     assert_eq!(got.para.align, Some(Align::Center));
     assert_eq!(got.para.space_after, Some(0.0));
-    assert_eq!((got.chr.bold, got.chr.color), (Some(true), Some(TextColor::Rgb(Rgb(0xC0, 0, 0)))));
+    assert_eq!((got.chr.bold, got.chr.color.clone()), (Some(true), Some(Rgb(0xC0, 0, 0).into())));
     assert_eq!(got.table.as_ref(), Some(&parts));
 }
 
@@ -1232,7 +1254,7 @@ fn settings_core_theme_round_trip() {
     d.settings.even_odd_headers = true;
     d.settings.mirror_margins = true;
     d.settings.auto_hyphenation = true;
-    d.settings.page_color = Some(Rgb(250, 240, 230));
+    d.settings.page_color = Some(Rgb(250, 240, 230).into());
     d.theme.fonts.major.latin = "Cambria".into();
     d.theme.fonts.minor.latin = "Calibri".into();
     d.set_theme_color(4, Rgb(1, 2, 3));
@@ -1451,8 +1473,12 @@ fn self_showing_text_box_saves_bounded() {
 
 #[test]
 fn char_border_written_between_u_and_shd() {
-    let c =
-        CharProps { border: Some(Border::single(0.5)), underline: Some(Underline::Single), shading: Some(Rgb(0xFF, 0xFF, 0)), ..Default::default() };
+    let c = CharProps {
+        border: Some(Border::single(0.5)),
+        underline: Some(Underline::Single),
+        shading: Some(Rgb(0xFF, 0xFF, 0).into()),
+        ..Default::default()
+    };
     let bytes = kition_doc_docx::write(&doc_with(vec![para_runs(&[("x", c)])])).unwrap();
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut xml = String::new();

@@ -222,7 +222,7 @@ pub(crate) fn assemble(paras: Vec<ParaOut>) -> Blocks {
                 c.props.width = Some(*w);
             }
             if let Some((_, s)) = info.shading.iter().find(|(k, _)| *k == i) {
-                c.props.shading = Some(*s);
+                c.props.shading = Some((*s).into());
             }
             if let Some((_, v)) = info.valign.iter().find(|(k, _)| *k == i) {
                 c.props.valign = *v;
@@ -305,7 +305,7 @@ pub(crate) fn assemble(paras: Vec<ParaOut>) -> Blocks {
             grid = info.grid.clone();
         }
         if info.borders.is_some() && props.borders.is_none() {
-            props.borders = info.borders;
+            props.borders = info.borders.clone();
         }
         if props.align.is_none() {
             props.align = info.align;
@@ -373,7 +373,13 @@ fn brc80(b: &[u8]) -> Option<Border> {
     if *ty == 0 && *w == 0 {
         return None;
     }
-    Some(Border { style, width: (*w as f32 / 8.0).clamp(0.25, 12.0), color: fmt::ico(*ico), space: (flags & 0x1F) as f32, theme: None })
+    Some(Border {
+        style,
+        width: (*w as f32 / 8.0).clamp(0.25, 12.0),
+        color: fmt::ico(*ico).map(Into::into),
+        space: (flags & 0x1F) as f32,
+        color_kept: None,
+    })
 }
 
 /// Background colour from a 10-byte `Shd`: cvFore, cvBack (COLORREFs), ipat. Solid patterns

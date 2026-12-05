@@ -274,7 +274,7 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             ("paragraph.pageBreakBefore", json!({ "value": true }), json!({ "pageBreakBefore": false }), "/props/pageBreakBefore", json!(true), true),
             ("paragraph.widowControl", json!({ "value": false }), json!({ "widowControl": true }), "/props/widowControl", json!(false), true),
             ("paragraph.outlineLevel", json!({ "level": 1 }), json!({ "outlineLevel": 2 }), "/props/outlineLevel", json!(1), true),
-            ("paragraph.shading", json!({ "color": null }), json!({ "shading": [12, 34, 56] }), "/props/shading", Value::Null, true),
+            ("paragraph.shading", json!({ "color": null }), json!({ "shading": { "rgb": "#0C2238" } }), "/props/shading", Value::Null, true),
             (
                 "paragraph.borders",
                 json!({ "kind": "outside" }),
@@ -3042,8 +3042,8 @@ async fn absolute_character_operations_hold_assigned_fields() {
             ("format.underline", json!({ "style": "wave" }), json!({ "underline": "double" }), "/runs/0/props/underline", json!("wave")),
             ("format.doubleUnderline", json!({}), json!({ "underline": "single" }), "/runs/0/props/underline", json!("double")),
             ("format.wordUnderline", json!({}), json!({ "underline": "single" }), "/runs/0/props/underline", json!("words")),
-            ("format.color", json!({ "color": "auto" }), json!({ "color": "123456" }), "/runs/0/props/color", json!("Auto")),
-            ("format.shading", json!({ "color": null }), json!({ "shading": [12, 34, 56] }), "/runs/0/props/shading", Value::Null),
+            ("format.color", json!({ "color": "auto" }), json!({ "color": "123456" }), "/runs/0/props/color", json!({ "auto": true })),
+            ("format.shading", json!({ "color": null }), json!({ "shading": { "rgb": "#0C2238" } }), "/runs/0/props/shading", Value::Null),
             ("format.resetChar", json!({}), json!({ "bold": true }), "/runs/0/props/bold", Value::Null),
             ("format.clear", json!({}), json!({}), "/props/indentLeft", Value::Null),
             ("format.charStyle", json!({ "style": "Strong" }), json!({ "style": "Emphasis" }), "/runs/0/props/style", json!("Strong")),
@@ -3885,7 +3885,7 @@ async fn table_style_definitions_do_not_hold_the_caret_table() {
                     let mut saved = f.disk();
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
                     let style = data["styles"]["styles"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap();
-                    assert_eq!(style["table"]["fill"], json!([18, 52, 86]));
+                    assert_eq!(style["table"]["fill"], json!({ "rgb": "#123456" }));
                     let t = &data["body"][table as usize];
                     assert_eq!(t["props"]["style"], "TableGrid");
                     let p = saved.execute("file.paragraph", json!({ "path": [table, 0, 0, 0] })).unwrap();

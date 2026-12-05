@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
+use kition_doc_doc::color::{Color, ColorKept, Palette, SchemeSlot, slot_from_ooxml, theme_color};
 use kition_doc_doc::props::{
     Align, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, LineSpacing, NumRef, ParaProps, Rgb, RowProps, TabAlign,
-    TabLeader, TabStop, TableFloat, TableLook, TableProps, TextColor, TextDirection, ThemeColor, ThemeFonts, ThemeSlot, Underline, VAlign, VMerge,
-    VertAlign,
+    TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
 };
 use kition_doc_doc::section::{Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
 
@@ -20,6 +20,9 @@ pub struct PropCtx {
     pub theme_fonts: HashMap<String, String>,
     /// Style id renames (e.g. a localized default paragraph style id → `Normal`).
     pub alias: HashMap<String, String>,
+    /// The document's theme colours, to tell whether a theme colour's cached value is the one the
+    /// colour gives back ([`ColorKept`]).
+    pub palette: Palette,
 }
 
 impl PropCtx {
@@ -107,18 +110,7 @@ impl PropCtx {
                 "w:noProof" => c.no_proof = Some(on_off(k)),
                 "w:vanish" => c.hidden = Some(on_off(k)),
                 "w:rtl" => c.rtl = Some(on_off(k)),
-                "w:color" => {
-                    c.color = match k.attr("w:val") {
-                        Some(v) if v.eq_ignore_ascii_case("auto") => Some(TextColor::Auto),
-                        Some(v) => Rgb::parse(v).map(TextColor::Rgb),
-                        None => None,
-                    };
-                    let rgb = match c.color {
-                        Some(TextColor::Rgb(rgb)) => Some(rgb),
-                        _ => None,
-                    };
-                    c.color_theme = theme_ref(k, "w:themeColor", "w:themeTint", "w:themeShade", rgb);
-                }
+                "w:color" => (c.color, c.color_kept) = self.color(k, "w:val", THEME_COLOR, true),
                 "w:spacing" => c.spacing = tw(k, "w:val").map(|v| v.clamp(-1584.0, 1584.0)),
                 "w:w" => c.scale = k.attr("w:val").and_then(|v| measure(v.trim_end_matches('%'), 1.0)).map(|v| v.clamp(1.0, 600.0)),
                 "w:fitText" => {
@@ -147,13 +139,10 @@ impl PropCtx {
                     } else {
                         c.underline = Some(Underline::Single);
                     }
-                    c.underline_color = k.attr("w:color").and_then(Rgb::parse);
+                    c.underline_color = k.attr("w:color").and_then(Rgb::parse).map(Color::from);
                 }
-                "w:bdr" => c.border = Some(border(k)),
-                "w:shd" => {
-                    c.shading = shd_fill(k);
-                    c.shading_theme = shd_theme(k);
-                }
+                "w:bdr" => c.border = Some(self.border(k)),
+                "w:shd" => (c.shading, c.shading_kept) = self.shading(k),
                 "w:vertAlign" => {
                     c.vert_align = k.attr("w:val").map(|v| match v {
                         "superscript" => VertAlign::Superscript,
@@ -233,10 +222,9 @@ impl PropCtx {
                         p.numbering = Some(NumRef { num, level });
                     }
                 }
-                "w:pBdr" => p.borders = Some(borders(k)),
+                "w:pBdr" => p.borders = Some(self.borders(k)),
                 "w:shd" => {
-                    p.shading = shd_fill(k);
-                    p.shading_theme = shd_theme(k);
+                    (p.shading, p.shading_kept) = self.shading(k);
                 }
                 "w:tabs" => {
                     let tabs: Vec<TabStop> = k.children("w:tab").take(64).filter_map(tab_stop).collect();
@@ -330,15 +318,6 @@ pub fn shd_fill(e: &El) -> Option<Rgb> {
     None
 }
 
-pub fn border(e: &El) -> Border {
-    let style = BorderStyle::from_ooxml(e.attr("w:val").unwrap_or("single"));
-    let width = e.attr("w:sz").and_then(|v| measure(v, 8.0)).unwrap_or(0.5).clamp(0.0, 12.0);
-    let color = e.attr("w:color").and_then(Rgb::parse);
-    let space = e.attr("w:space").and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, 31.0);
-    let theme = theme_ref(e, "w:themeColor", "w:themeTint", "w:themeShade", color);
-    Border { style, width, color, space, theme }
-}
-
 /// The visible text outline of run properties `rpr` (`w14:textOutline` that is drawn: a colour
 /// that isn't fully transparent and a width), with its fill (`w14:textFill`). `None` without one.
 fn text_outline(rpr: &El) -> Option<kition_doc_doc::props::TextOutline> {
@@ -358,7 +337,7 @@ fn text_outline(rpr: &El) -> Option<kition_doc_doc::props::TextOutline> {
         }
         match color.name.as_str() {
             "w14:srgbClr" => color.attr("w14:val").and_then(Rgb::parse).map(TextPaint::Rgb),
-            "w14:schemeClr" => scheme_slot(color.attr("w14:val")?).map(TextPaint::Theme),
+            "w14:schemeClr" => SchemeSlot::parse(color.attr("w14:val")?).filter(|s| *s != SchemeSlot::PhClr).map(TextPaint::Theme),
             _ => None,
         }
     };
@@ -380,57 +359,64 @@ fn text_blur(rpr: &El) -> bool {
         || rpr.child("w14:reflection").is_some()
 }
 
-/// The theme slot a DrawingML scheme colour names (`tx1`, `bg1`, `accent1`…).
-fn scheme_slot(name: &str) -> Option<ThemeSlot> {
-    Some(match name {
-        "tx1" => ThemeSlot::Text1,
-        "bg1" => ThemeSlot::Background1,
-        "tx2" => ThemeSlot::Text2,
-        "bg2" => ThemeSlot::Background2,
-        "dk1" => ThemeSlot::Dark1,
-        "lt1" => ThemeSlot::Light1,
-        "dk2" => ThemeSlot::Dark2,
-        "lt2" => ThemeSlot::Light2,
-        "accent1" => ThemeSlot::Accent1,
-        "accent2" => ThemeSlot::Accent2,
-        "accent3" => ThemeSlot::Accent3,
-        "accent4" => ThemeSlot::Accent4,
-        "accent5" => ThemeSlot::Accent5,
-        "accent6" => ThemeSlot::Accent6,
-        "hlink" => ThemeSlot::Hyperlink,
-        "folHlink" => ThemeSlot::FollowedHyperlink,
-        _ => return None,
-    })
-}
+/// Attribute names of a theme colour: the colour, its tint, its shade.
+const THEME_COLOR: [&str; 3] = ["w:themeColor", "w:themeTint", "w:themeShade"];
+/// Attribute names of a shading's theme fill.
+const THEME_FILL: [&str; 3] = ["w:themeFill", "w:themeFillTint", "w:themeFillShade"];
 
-/// A theme colour reference on `e` (`attr` with its tint and shade attributes) standing for
-/// `rgb`, the colour the element gives explicitly. Without one there is nothing it stands for.
-pub fn theme_ref(e: &El, attr: &str, tint: &str, shade: &str, rgb: Option<Rgb>) -> Option<ThemeColor> {
-    let slot = ThemeSlot::from_ooxml(e.attr(attr)?)?;
-    let byte = |a: &str| e.attr(a).filter(|v| v.len() <= 2).and_then(|v| u8::from_str_radix(v, 16).ok());
-    Some(ThemeColor { slot, tint: byte(tint), shade: byte(shade), rgb: rgb? })
-}
-
-/// The theme colour of a `w:shd` fill (`w:themeFill`, `w:themeFillTint`, `w:themeFillShade`).
-pub fn shd_theme(e: &El) -> Option<ThemeColor> {
-    theme_ref(e, "w:themeFill", "w:themeFillTint", "w:themeFillShade", e.attr("w:fill").and_then(Rgb::parse))
-}
-
-/// `w:pBdr`, `w:tblBorders`, `w:tcBorders`, `w:pgBorders`.
-pub fn borders(e: &El) -> Borders {
-    let mut b = Borders::default();
-    for k in e.els() {
-        match k.local() {
-            "top" => b.top = Some(border(k)),
-            "left" | "start" => b.left = Some(border(k)),
-            "bottom" => b.bottom = Some(border(k)),
-            "right" | "end" => b.right = Some(border(k)),
-            "between" | "insideH" => b.between = Some(border(k)),
-            "insideV" => b.inside_v = Some(border(k)),
-            _ => {}
+impl PropCtx {
+    /// The colour of `e`'s value attribute `val` (`RRGGBB`, `auto`) and theme attributes `names`
+    /// (colour, tint, shade), with what the file wrote that the colour does not give back. A theme
+    /// colour needs a value beside it; `auto` alone is the automatic colour when `auto_color`,
+    /// else none.
+    pub fn color(&self, e: &El, val: &str, names: [&str; 3], auto_color: bool) -> (Option<Color>, Option<ColorKept>) {
+        let Some(v) = e.attr(val) else { return (None, None) };
+        let byte = |a: &str| e.attr(a).filter(|v| v.len() <= 2).and_then(|v| u8::from_str_radix(v, 16).ok());
+        let plain = || -> (Option<Color>, Option<ColorKept>) {
+            if v.eq_ignore_ascii_case("auto") { (auto_color.then(Color::auto), None) } else { (Rgb::parse(v).map(Color::from), None) }
+        };
+        let Some(slot) = e.attr(names[0]).and_then(slot_from_ooxml) else { return plain() };
+        if !v.eq_ignore_ascii_case("auto") && Rgb::parse(v).is_none() {
+            return plain();
         }
+        let color = theme_color(slot, byte(names[1]), byte(names[2]));
+        let kept = ColorKept::of(v, &color, &self.palette);
+        (Some(color), kept)
     }
-    b
+
+    /// A `w:shd` fill (`w:fill`, or a solid pattern's `w:color`), with its theme fill
+    /// (`w:themeFill`, `w:themeFillTint`, `w:themeFillShade`) when `w:fill` gives a colour.
+    pub fn shading(&self, e: &El) -> (Option<Color>, Option<ColorKept>) {
+        if e.attr("w:fill").and_then(Rgb::parse).is_some() {
+            return self.color(e, "w:fill", THEME_FILL, false);
+        }
+        (shd_fill(e).map(Color::from), None)
+    }
+
+    pub fn border(&self, e: &El) -> Border {
+        let style = BorderStyle::from_ooxml(e.attr("w:val").unwrap_or("single"));
+        let width = e.attr("w:sz").and_then(|v| measure(v, 8.0)).unwrap_or(0.5).clamp(0.0, 12.0);
+        let space = e.attr("w:space").and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, 31.0);
+        let (color, color_kept) = self.color(e, "w:color", THEME_COLOR, false);
+        Border { style, width, color, space, color_kept }
+    }
+
+    /// `w:pBdr`, `w:tblBorders`, `w:tcBorders`, `w:pgBorders`.
+    pub fn borders(&self, e: &El) -> Borders {
+        let mut b = Borders::default();
+        for k in e.els() {
+            match k.local() {
+                "top" => b.top = Some(self.border(k)),
+                "left" | "start" => b.left = Some(self.border(k)),
+                "bottom" => b.bottom = Some(self.border(k)),
+                "right" | "end" => b.right = Some(self.border(k)),
+                "between" | "insideH" => b.between = Some(self.border(k)),
+                "insideV" => b.inside_v = Some(self.border(k)),
+                _ => {}
+            }
+        }
+        b
+    }
 }
 
 /// Margins element (`w:tblCellMar`, `w:tcMar`) → [top, left, bottom, right].
@@ -463,10 +449,9 @@ impl PropCtx {
                 "w:tblCellSpacing" if k.attr("w:type").is_none_or(|t| t == "dxa") => {
                     t.cell_spacing = tw(k, "w:w").filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(1584.0));
                 }
-                "w:tblBorders" => t.borders = Some(borders(k)),
+                "w:tblBorders" => t.borders = Some(self.borders(k)),
                 "w:shd" => {
-                    t.shading = shd_fill(k);
-                    t.shading_theme = shd_theme(k);
+                    (t.shading, t.shading_kept) = self.shading(k);
                 }
                 "w:tblLayout" => t.fixed = k.attr("w:type") == Some("fixed"),
                 "w:tblCellMar" => t.cell_margins = Some(margins(k)),
@@ -541,7 +526,7 @@ pub fn trpr(e: &El) -> RowProps {
 }
 
 /// `w:tcPr`; returns the props and whether the cell is a legacy `hMerge` continuation.
-pub fn tcpr(e: &El) -> (CellProps, bool) {
+pub fn tcpr(ctx: &PropCtx, e: &El) -> (CellProps, bool) {
     let mut c = CellProps { span: 1, ..Default::default() };
     let mut hcont = false;
     for k in e.els() {
@@ -559,10 +544,9 @@ pub fn tcpr(e: &El) -> (CellProps, bool) {
             "w:gridSpan" => c.span = k.attr("w:val").and_then(u32_of).unwrap_or(1).clamp(1, 63),
             "w:hMerge" => hcont = k.attr("w:val") != Some("restart"),
             "w:vMerge" => c.vmerge = if k.attr("w:val") == Some("restart") { VMerge::Restart } else { VMerge::Continue },
-            "w:tcBorders" => c.borders = Some(borders(k)),
+            "w:tcBorders" => c.borders = Some(ctx.borders(k)),
             "w:shd" => {
-                c.shading = shd_fill(k);
-                c.shading_theme = shd_theme(k);
+                (c.shading, c.shading_kept) = ctx.shading(k);
             }
             "w:noWrap" => c.no_wrap = on_off(k),
             "w:tcMar" => c.margins = Some(margins(k)),
@@ -589,7 +573,7 @@ pub struct HfRef {
 }
 
 /// `w:sectPr` (header/footer references are returned for the caller to resolve).
-pub fn sectpr(e: &El) -> (SectionProps, Vec<HfRef>) {
+pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
     let mut s = SectionProps::default();
     // A section without page margins (an empty `w:sectPr`) gets 1.25 inches left and right,
     // 1 inch top and bottom.
@@ -698,7 +682,7 @@ pub fn sectpr(e: &El) -> (SectionProps, Vec<HfRef>) {
                     _ => VAlign::Top,
                 }
             }
-            "w:pgBorders" => s.page_borders = Some(borders(k)),
+            "w:pgBorders" => s.page_borders = Some(ctx.borders(k)),
             _ => {}
         }
     }

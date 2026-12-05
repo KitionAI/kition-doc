@@ -9,7 +9,7 @@ const MISSING_NOTE: u32 = u32::MAX;
 use kition_doc_doc::effects::{Glow, Shadow, ShapeEffects};
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, ShapeKind, Wrap, WrapPolygon};
-use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, TextColor, Wrapper};
+use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
 use kition_doc_doc::table::{Cell, MAX_COLS, MAX_ROWS, Row, Table};
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, para_block};
 
@@ -400,10 +400,10 @@ impl Reader<'_> {
     }
 
     pub fn read_section(&mut self, s: &El, rels: &Rels) -> kition_doc_doc::SectionProps {
-        let (mut sp, refs) = sectpr(s);
+        let (mut sp, refs) = sectpr(&self.pc, s);
         // §17.13.5.32: the section's properties before a tracked change (no header references).
         if let Some(ch) = s.child("w:sectPrChange") {
-            let old = ch.child("w:sectPr").map(|o| sectpr(o).0).unwrap_or_default();
+            let old = ch.child("w:sectPr").map(|o| sectpr(&self.pc, o).0).unwrap_or_default();
             sp.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
         }
         for r in refs {
@@ -1319,7 +1319,7 @@ impl Reader<'_> {
                 }
                 for props in p.runs.iter_mut().map(|r| &mut r.props).chain(std::iter::once(&mut p.mark)) {
                     if props.color.is_none() && props.style.is_none() {
-                        props.color = Some(TextColor::Rgb(c));
+                        props.color = Some(c.into());
                     }
                 }
             }
@@ -1433,8 +1433,7 @@ impl Reader<'_> {
         let italic = vml_style(style, "font-style").map(|v| v.eq_ignore_ascii_case("italic"));
         // The text is stretched to the shape, so its size only has to keep it on one line.
         let size = (w / string.chars().count().max(1) as f32 * 0.8).clamp(1.0, 12.0);
-        let props =
-            CharProps { font: font.clone(), font_ea: font, size: Some(size), bold, italic, color: Some(TextColor::Rgb(color)), ..Default::default() };
+        let props = CharProps { font: font.clone(), font_ea: font, size: Some(size), bold, italic, color: Some(color.into()), ..Default::default() };
         let mut p = Paragraph::with_text(string, props.clone());
         p.mark = props;
         p.props = kition_doc_doc::props::ParaProps {
@@ -1522,10 +1521,12 @@ impl Reader<'_> {
             let mut tcs = Vec::new();
             collect(tr, "w:tc", &mut tcs, 0);
             for tc in tcs.into_iter().take(MAX_COLS) {
-                let (mut props, hcont) =
-                    tc.child("w:tcPr").map(tcpr).unwrap_or_else(|| (kition_doc_doc::props::CellProps { span: 1, ..Default::default() }, false));
+                let (mut props, hcont) = tc
+                    .child("w:tcPr")
+                    .map(|p| tcpr(&self.pc, p))
+                    .unwrap_or_else(|| (kition_doc_doc::props::CellProps { span: 1, ..Default::default() }, false));
                 if let Some(ch) = tc.child("w:tcPr").and_then(|p| p.child("w:tcPrChange")) {
-                    let old = ch.child("w:tcPr").map(|o| tcpr(o).0).unwrap_or_default();
+                    let old = ch.child("w:tcPr").map(|o| tcpr(&self.pc, o).0).unwrap_or_default();
                     props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
                 }
                 if hcont && let Some(prev) = row.cells.last_mut() {

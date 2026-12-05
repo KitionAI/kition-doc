@@ -1,7 +1,7 @@
 //! Built-in sample documents and templates (original text, generated in code).
 
 use kition_doc_doc::para::InlineObject;
-use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, CharProps, NumRef, Rgb, TabAlign, TabLeader, TabStop, TextColor};
+use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, CharProps, NumRef, Rgb, TabAlign, TabLeader, TabStop};
 use kition_doc_doc::{Block, Document, ListKind, Paragraph, PartKind, Table, para_block};
 
 fn para(text: &str) -> Paragraph {
@@ -101,7 +101,7 @@ pub fn sample_document() -> Document {
     }
     b.push(Block::Para(styled("Membership", "Heading1")));
     let mut m = para("Membership is ");
-    add(&mut m, "pay what you can", CharProps { bold: Some(true), color: Some(TextColor::Rgb(Rgb(0x15, 0x60, 0x82))), ..Default::default() });
+    add(&mut m, "pay what you can", CharProps { bold: Some(true), color: Some(Rgb(0x15, 0x60, 0x82).into()), ..Default::default() });
     add(
         &mut m,
         ", reviewed every season. New members shadow a regular for their first two visits, and everyone takes one cleaning shift a month. If you have never made anything before, you are exactly who we hoped would show up.",
@@ -129,7 +129,7 @@ pub fn sample_document() -> Document {
     d.last_section.footers.default = Some(fid);
     let mut hd = styled("The Open Studio Handbook\t\tSpring edition", "Header");
     hd.props.borders = Some(Borders {
-        bottom: Some(Border { style: BorderStyle::Single, width: 0.5, color: Some(Rgb(0xBF, 0xBF, 0xBF)), space: 4.0, theme: None }),
+        bottom: Some(Border { style: BorderStyle::Single, width: 0.5, color: Some(Rgb(0xBF, 0xBF, 0xBF).into()), space: 4.0, color_kept: None }),
         ..Default::default()
     });
     let hid = d.add_part(PartKind::Header, vec![para_block(hd)]);

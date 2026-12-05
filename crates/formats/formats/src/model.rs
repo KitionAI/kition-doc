@@ -6,9 +6,7 @@ use std::sync::Arc;
 
 use kition_doc_doc::numbering::{AbstractNum, Level, ListKind, Num, levels_for};
 use kition_doc_doc::para::{InlineObject, OBJ, PAGE_BREAK, Run};
-use kition_doc_doc::props::{
-    Border, BorderStyle, Borders, CellProps, CharProps, NumRef, ParaProps, RowProps, TextColor, Underline, VMerge, VertAlign,
-};
+use kition_doc_doc::props::{Border, BorderStyle, Borders, CellProps, CharProps, NumRef, ParaProps, RowProps, Underline, VMerge, VertAlign};
 use kition_doc_doc::section::NumFormat;
 use kition_doc_doc::styles::{Style, StyleKind};
 use kition_doc_doc::{Align, Block, Blocks, Document, Paragraph, Rgb, Table, para_block};
@@ -296,10 +294,10 @@ pub fn char_props(f: &Fmt) -> CharProps {
             None
         },
         link: f.link.clone().filter(|l| !l.is_empty()),
-        color: f.color.map(TextColor::Rgb),
+        color: f.color.map(Into::into),
         size: f.size.filter(|s| s.is_finite() && *s >= 1.0 && *s <= 1638.0),
         font: if f.code { Some(MONO_FONT.to_string()) } else { f.font.clone().filter(|s| !s.is_empty()) },
-        shading: f.background,
+        shading: f.background.map(Into::into),
         ..Default::default()
     }
 }
@@ -319,7 +317,7 @@ fn code_style() -> Style {
 
 fn rule_borders() -> Borders {
     Borders {
-        bottom: Some(Border { style: BorderStyle::Single, width: 0.75, color: Some(Rgb(0xA0, 0xA0, 0xA0)), space: 1.0, theme: None }),
+        bottom: Some(Border { style: BorderStyle::Single, width: 0.75, color: Some(Rgb(0xA0, 0xA0, 0xA0).into()), space: 1.0, color_kept: None }),
         ..Default::default()
     }
 }
@@ -536,7 +534,7 @@ impl Builder<'_> {
                     VMerge::None
                 };
                 row.cells.push(kition_doc_doc::Cell {
-                    props: CellProps { width: Some(w), span: span as u32, vmerge, shading: c.shading, ..Default::default() },
+                    props: CellProps { width: Some(w), span: span as u32, vmerge, shading: c.shading.map(Into::into), ..Default::default() },
                     blocks,
                 });
             }
@@ -618,6 +616,7 @@ fn effective(doc: &Document, cp: &CharProps) -> CharProps {
 
 fn fmt_of(doc: &Document, cp: &CharProps, in_code: bool) -> Fmt {
     let e = effective(doc, cp);
+    let pal = doc.palette();
     let code = !in_code && e.font.as_deref().is_some_and(is_mono);
     Fmt {
         bold: e.bold.unwrap_or(false),
@@ -628,13 +627,10 @@ fn fmt_of(doc: &Document, cp: &CharProps, in_code: bool) -> Fmt {
         sup: e.vert_align == Some(VertAlign::Superscript),
         sub: e.vert_align == Some(VertAlign::Subscript),
         link: e.link.clone(),
-        color: match e.color {
-            Some(TextColor::Rgb(c)) => Some(c),
-            _ => None,
-        },
+        color: e.color.as_ref().and_then(|c| pal.resolve(c)),
         size: e.size,
         font: if code || in_code { None } else { e.font.clone() },
-        background: e.highlight.and_then(|h| h.rgb()).or(e.shading),
+        background: e.highlight.and_then(|h| h.rgb()).or_else(|| pal.opt(e.shading.as_ref())),
     }
 }
 
@@ -802,7 +798,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize) -> FTable {
                 rowspan,
                 covered: c.props.vmerge == VMerge::Continue,
                 header,
-                shading: c.props.shading,
+                shading: doc.palette().opt(c.props.shading.as_ref()),
             });
         }
         rows.push(cells);

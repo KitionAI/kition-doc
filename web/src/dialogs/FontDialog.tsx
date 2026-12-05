@@ -41,7 +41,7 @@ export function FontDialog() {
         font: format?.font ?? '',
         style: styleOf(format ?? {}),
         size: format?.size != null ? String(format.size) : '',
-        color: format?.color ?? '',
+        color: format?.colorShown ?? '',
         underline: format?.underline ? 'single' : 'none',
         strike: format?.strike === true,
         superscript: format?.superscript === true,

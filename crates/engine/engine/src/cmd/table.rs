@@ -1,6 +1,6 @@
 //! Table Design and Table Layout tabs.
 
-use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, Rgb, TextDirection, VAlign};
+use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, TextDirection, VAlign};
 use kition_doc_doc::{Block, Paragraph, Path, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
@@ -64,10 +64,13 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"headerRow"?: bool, "totalRow"?: bool, "bandedRows"?: bool, "firstColumn"?: bool, "lastColumn"?: bool, "bandedColumns"?: bool}"#,
         )),
         t(CommandSpec::new("table.shading", "Shading", "Table Design › Table Styles", |s, v| {
-            let c = p::str(v, "color").and_then(Rgb::parse);
-            with_cells(s, |cl| cl.props.shading = c)
+            let c = p::fill(v, "color")?;
+            with_cells(s, |cl| {
+                cl.props.shading.clone_from(&c);
+                cl.props.shading_kept = None;
+            })
         })
-        .params(r#"{"color": "RRGGBB" | null}"#)),
+        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##)),
         t(CommandSpec::new("table.borders", "Borders", "Table Design › Borders", borders)
             .params(r#"{"kind": "all|outside|inside|none|top|bottom|left|right", "width"?: pt, "color"?: "RRGGBB"} (the selected cells' edges; the table's with the whole table selected or a caret in it)"#)),
         t(CommandSpec::new("table.cellAlign", "Alignment", "Table Layout › Alignment", |s, v| {
@@ -648,9 +651,9 @@ fn borders(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params(format!("unknown border kind `{kind}`")));
     }
     let w = p::f32(v, "width").unwrap_or(0.5).clamp(0.25, 6.0);
-    let color = p::str(v, "color").and_then(Rgb::parse);
-    let b = Border { style: BorderStyle::Single, width: w, color, space: 0.0, theme: None };
-    let none = Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, theme: None };
+    let color = p::fill(v, "color")?;
+    let b = Border { style: BorderStyle::Single, width: w, color, space: 0.0, color_kept: None };
+    let none = Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0, color_kept: None };
     let (tp, _, _) = cell(s)?;
     let cells = selected_cells(s);
     let (rows, widest) =
@@ -660,24 +663,25 @@ fn borders(s: &mut Session, v: &Value) -> CmdResult {
     let whole = s.sel.is_collapsed() || (r0 == 0 && r1 + 1 >= rows && c0 == 0 && c1 + 1 >= widest);
     if whole {
         return with_table(s, |t| {
-            let mut cur = t.props.borders.unwrap_or_default();
+            let mut cur = t.props.borders.clone().unwrap_or_default();
+            let (b, none) = (Some(b.clone()), Some(none.clone()));
             match kind {
-                "all" => cur = Borders::all(b),
-                "none" => cur = Borders::all(none),
+                "all" => cur = b.map(Borders::all).unwrap_or_default(),
+                "none" => cur = none.map(Borders::all).unwrap_or_default(),
                 "outside" => {
-                    (cur.top, cur.bottom, cur.left, cur.right) = (Some(b), Some(b), Some(b), Some(b));
+                    (cur.top, cur.bottom, cur.left, cur.right) = (b.clone(), b.clone(), b.clone(), b);
                     // The cleared inside sides must not fall back to the table style (Word writes nil).
-                    (cur.between, cur.inside_v) = (Some(none), Some(none));
+                    (cur.between, cur.inside_v) = (none.clone(), none);
                 }
                 "inside" => {
-                    (cur.between, cur.inside_v) = (Some(b), Some(b));
+                    (cur.between, cur.inside_v) = (b.clone(), b);
                     // The cleared outer sides must not fall back to the table style (Word writes nil).
-                    (cur.top, cur.bottom, cur.left, cur.right) = (Some(none), Some(none), Some(none), Some(none));
+                    (cur.top, cur.bottom, cur.left, cur.right) = (none.clone(), none.clone(), none.clone(), none);
                 }
-                "top" => cur.top = Some(b),
-                "bottom" => cur.bottom = Some(b),
-                "left" => cur.left = Some(b),
-                _ => cur.right = Some(b),
+                "top" => cur.top = b,
+                "bottom" => cur.bottom = b,
+                "left" => cur.left = b,
+                _ => cur.right = b,
             }
             t.props.borders = Some(cur);
             let last_row = t.rows.len().saturating_sub(1);
@@ -701,11 +705,12 @@ fn borders(s: &mut Session, v: &Value) -> CmdResult {
         let mut set = |r: usize, c: usize, side: usize| {
             if let Some(cl) = t.rows.get_mut(r).and_then(|row| row.cells.get_mut(c)) {
                 let own = cl.props.borders.get_or_insert_with(Borders::default);
+                let line = Some(line.clone());
                 match side {
-                    0 => own.top = Some(line),
-                    1 => own.left = Some(line),
-                    2 => own.bottom = Some(line),
-                    _ => own.right = Some(line),
+                    0 => own.top = line,
+                    1 => own.left = line,
+                    2 => own.bottom = line,
+                    _ => own.right = line,
                 }
             }
         };

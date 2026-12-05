@@ -11,6 +11,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod bidi;
+pub mod color;
 pub mod docprops;
 pub mod edit;
 pub mod effects;
@@ -35,10 +36,11 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+pub use color::{Color, ColorKept, Palette};
 pub use fields::FieldRange;
 pub use numbering::{ListKind, Numbering};
 pub use para::{InlineObject, Paragraph, Run, field_code_runs};
-pub use props::{Align, CharProps, ParaProps, Rgb, TextColor, Wrapper};
+pub use props::{Align, CharProps, ParaProps, Rgb, Wrapper};
 pub use section::SectionProps;
 pub use styles::{Style, StyleKind, StyleSheet};
 pub use table::{Cell, Row, Table};
@@ -346,7 +348,7 @@ pub struct Settings {
     pub mirror_margins: bool,
     pub auto_hyphenation: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub page_color: Option<Rgb>,
+    pub page_color: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Watermark>,
     pub footnote_format: section::NumFormat,
@@ -421,14 +423,14 @@ pub const DEFAULT_GRID: f32 = 9.0;
 pub struct Watermark {
     pub text: String,
     pub font: String,
-    pub color: Rgb,
+    pub color: Color,
     pub diagonal: bool,
     pub semitransparent: bool,
 }
 
 impl Default for Watermark {
     fn default() -> Self {
-        Watermark { text: "DRAFT".into(), font: styles::BODY_FONT.into(), color: Rgb(0xC0, 0xC0, 0xC0), diagonal: true, semitransparent: true }
+        Watermark { text: "DRAFT".into(), font: styles::BODY_FONT.into(), color: Rgb(0xC0, 0xC0, 0xC0).into(), diagonal: true, semitransparent: true }
     }
 }
 
@@ -450,6 +452,10 @@ impl Document {
     /// The theme's twelve colours, in scheme order (dk1 lt1 dk2 lt2 accent1..6 hlink folHlink).
     pub fn theme_colors(&self) -> Vec<Rgb> {
         SchemeSlot::SCHEME.iter().map(|slot| self.theme.colors.get(*slot).map_or(Rgb::BLACK, Rgb::from)).collect()
+    }
+    /// The theme colours this document's colours resolve against (its theme and colour map).
+    pub fn palette(&self) -> Palette {
+        Palette::new(&self.theme, &self.color_map)
     }
     /// Sets the theme colour at `index` in scheme order.
     pub fn set_theme_color(&mut self, index: usize, c: Rgb) {
