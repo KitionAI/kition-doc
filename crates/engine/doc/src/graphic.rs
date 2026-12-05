@@ -86,24 +86,31 @@ impl GraphicKind {
     }
 }
 
+/// One item of a graphic, stored with a `kind` member naming the variant.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GraphicItem {
     /// A preset shape filling `rect` ([x, y, w, h]).
     Shape {
         rect: [f32; 4],
+        /// The preset, stored as `shape` (`kind` names the variant).
+        #[serde(rename = "shape")]
         kind: ShapeKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         fill: Option<Rgb>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         stroke: Option<Rgb>,
-        #[serde(default)]
+        #[serde(rename = "strokeWidth", default)]
         stroke_width: f32,
     },
     /// A path: polygons, pie slices, line series.
     Path {
         segs: Vec<PathSeg>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         fill: Option<Rgb>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         stroke: Option<Rgb>,
-        #[serde(default)]
+        #[serde(rename = "strokeWidth", default)]
         stroke_width: f32,
     },
     /// One line of text in `rect`, aligned horizontally by `align`, centred vertically.
@@ -116,7 +123,7 @@ pub enum GraphicItem {
         bold: bool,
         #[serde(default)]
         align: TextAlign,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         font: Option<String>,
         /// A placeholder's prompt (an empty smart graphic node's "[Text]"): drawn as outlines, not as
         /// document text, so it is never selected, searched or exported as text.
@@ -136,13 +143,48 @@ pub enum TextAlign {
     Right,
 }
 
+/// One segment of a path, in points. Stored with a `kind` member: `{"kind": "move", "x", "y"}`,
+/// `line` the same, `{"kind": "cubic", "x1", "y1", "x2", "y2", "x", "y"}` (two control points,
+/// then the end), `{"kind": "close"}`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(from = "PathSegForm", into = "PathSegForm")]
 pub enum PathSeg {
     Move(f32, f32),
     Line(f32, f32),
     Cubic(f32, f32, f32, f32, f32, f32),
     Close,
+}
+
+/// [`PathSeg`]'s stored form.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum PathSegForm {
+    Move { x: f32, y: f32 },
+    Line { x: f32, y: f32 },
+    Cubic { x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32 },
+    Close,
+}
+
+impl From<PathSegForm> for PathSeg {
+    fn from(f: PathSegForm) -> PathSeg {
+        match f {
+            PathSegForm::Move { x, y } => PathSeg::Move(x, y),
+            PathSegForm::Line { x, y } => PathSeg::Line(x, y),
+            PathSegForm::Cubic { x1, y1, x2, y2, x, y } => PathSeg::Cubic(x1, y1, x2, y2, x, y),
+            PathSegForm::Close => PathSeg::Close,
+        }
+    }
+}
+
+impl From<PathSeg> for PathSegForm {
+    fn from(s: PathSeg) -> PathSegForm {
+        match s {
+            PathSeg::Move(x, y) => PathSegForm::Move { x, y },
+            PathSeg::Line(x, y) => PathSegForm::Line { x, y },
+            PathSeg::Cubic(x1, y1, x2, y2, x, y) => PathSegForm::Cubic { x1, y1, x2, y2, x, y },
+            PathSeg::Close => PathSegForm::Close,
+        }
+    }
 }
 
 /// Where a shape's text sits up and down within it (`wps:bodyPr@anchor`).
@@ -158,7 +200,7 @@ pub enum TextAnchor {
 /// A shape's text frame (`wps:bodyPr`): where its text sits up and down, and its margins (left,
 /// top, right, bottom, points).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct TextFrame {
     pub anchor: TextAnchor,
     pub insets: [f32; 4],
@@ -330,13 +372,14 @@ impl ShapeGradient {
     }
 }
 
-/// A connector's glued ends, each the shape's id (`uid`) and its connection site.
+/// A connector's glued ends, each the shape's id (`uid`) and its connection site, stored as
+/// `{"id", "site"}` (KitDrawing DR25).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Connection {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::stored::glued_opt", skip_serializing_if = "Option::is_none")]
     pub start: Option<(u32, u32)>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(with = "crate::stored::glued_opt", skip_serializing_if = "Option::is_none")]
     pub end: Option<(u32, u32)>,
 }
 

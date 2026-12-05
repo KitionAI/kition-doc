@@ -8,10 +8,10 @@
 //!   `numChange` object (tracked formatting and numbering changes);
 //! - a list id at `num` of a `numbering` object (`NumRef`);
 //! - part ids at `default` / `first` / `even` of a `headers` or `footers` object (a section's
-//!   headers and footers), at `id` of a `{"type": "noteRef"}` object and at `story` of a
-//!   `{"type": "shape"}` object (a text box);
-//! - a comment id at `id` of a `{"type": "commentStart"}` or `{"type": "commentEnd"}` object;
-//! - a media key at `media` of a `{"type": "image"}` object (a picture, or a picture in a chart).
+//!   headers and footers), at `id` of a `{"kind": "noteRef"}` object and at `story` of a
+//!   `{"kind": "shape"}` object (a text box);
+//! - a comment id at `id` of a `{"kind": "commentStart"}` or `{"kind": "commentEnd"}` object;
+//! - a media key at `media` of a `{"kind": "image"}` object (a picture, or a picture in a chart).
 //!
 //! Comments (`part`, `parent`) and lists (`Num::id`) are translated explicitly by their writers and
 //! readers.
@@ -77,7 +77,7 @@ fn walk_at(value: &mut Value, f: &mut dyn FnMut(Ref, &Value) -> Fix, depth: usiz
             }
         }
         Value::Object(map) => {
-            let ty = map.get("type").and_then(Value::as_str).map(str::to_owned);
+            let ty = map.get("kind").and_then(Value::as_str).map(str::to_owned);
             for (key, child) in map.iter_mut() {
                 match (key.as_str(), ty.as_deref()) {
                     ("ins" | "del", _) if scalar(child) => apply(child, f(Ref::Revision, child), Value::Null),

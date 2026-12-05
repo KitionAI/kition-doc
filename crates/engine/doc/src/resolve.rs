@@ -36,6 +36,8 @@ pub struct ResolvedChar {
     pub small_caps: bool,
     pub hidden: bool,
     pub spacing: f32,
+    /// Percent; reported as a fraction, as stored.
+    #[serde(with = "crate::stored::fraction")]
     pub scale: f32,
     pub fit_text: Option<crate::props::FitText>,
     pub east_asian_layout: Option<crate::props::EastAsianLayout>,
@@ -155,7 +157,10 @@ pub struct ResolvedPara {
     pub indent_first: f32,
     pub space_before: f32,
     pub space_after: f32,
+    /// Hundredths of a line; reported as lines, as stored.
+    #[serde(default, with = "crate::stored::lines_opt", skip_serializing_if = "Option::is_none")]
     pub space_before_lines: Option<u32>,
+    #[serde(default, with = "crate::stored::lines_opt", skip_serializing_if = "Option::is_none")]
     pub space_after_lines: Option<u32>,
     pub space_before_auto: bool,
     pub space_after_auto: bool,

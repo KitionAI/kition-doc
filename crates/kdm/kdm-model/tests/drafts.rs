@@ -101,7 +101,7 @@ fn a_note_reference_to_a_part_the_draft_deleted_goes() {
         a.replica()
             .objects_of_type("Inline")
             .iter()
-            .all(|o| a.replica().get(o, "value").ok().and_then(|v| v.get("type").cloned()) != Some(json!("noteRef"))),
+            .all(|o| a.replica().get(o, "value").ok().and_then(|v| v.get("kind").cloned()) != Some(json!("noteRef"))),
         "its inline object is deleted"
     );
 }
@@ -116,10 +116,10 @@ fn a_comment_anchor_naming_a_comment_that_is_gone_goes() {
         .replica()
         .objects_of_type("Inline")
         .into_iter()
-        .find(|o| d.replica().get(o, "value").ok().and_then(|v| v.get("type").cloned()) == Some(json!("noteRef")))
+        .find(|o| d.replica().get(o, "value").ok().and_then(|v| v.get("kind").cloned()) == Some(json!("noteRef")))
         .unwrap_or_else(|| panic!("the note reference's inline object"));
     let target = inline.clone();
-    d.record(&agent(), move |tx| Ok(tx.set(&target, "value", json!({"type": "commentStart", "id": "gone-comment"}))?))
+    d.record(&agent(), move |tx| Ok(tx.set(&target, "value", json!({"kind": "commentStart", "id": "gone-comment"}))?))
         .unwrap_or_else(|e| panic!("record: {e}"));
     merge(&mut a, &d, &base, &agent());
     assert!(!a.replica().exists(&inline), "the repair deletes the anchor");

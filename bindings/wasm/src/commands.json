@@ -3121,7 +3121,7 @@
       "lineSpacing": {
        "additionalProperties": true,
        "properties": {
-        "rule": {
+        "kind": {
          "type": "string"
         },
         "value": {
@@ -3808,7 +3808,7 @@
   "description": "Removes the selection's own character formatting (or the formatting picked at the caret), keeping the paragraph's style and paragraph formatting (Ctrl+Space)."
  },
  "format.scale": {
-  "description": "Stretches or squeezes the selected characters horizontally by a percentage."
+  "description": "Stretches or squeezes the selected characters horizontally by a fraction of their width (1 is unchanged)."
  },
  "format.set": {
   "description": "Sets several character properties of the selection in one call (font, size, colour, bold, italic, underline…); the general form of the format.* commands.",

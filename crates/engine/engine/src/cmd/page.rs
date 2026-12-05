@@ -206,14 +206,25 @@ fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<Section
             match into.get_mut(key) {
                 Some(slot) if slot.is_object() && value.is_object() => merge(slot, value, &format!("{path}.{key}"))?,
                 Some(slot) => *slot = value.clone(),
-                // Optional fields that are left out while unset.
-                None if key == "grid" && path == "section" => {
+                // Optional fields that are left out while unset (a stored value holds no `null`).
+                None if optional(path, key) => {
                     into.insert(key.clone(), value.clone());
                 }
                 None => return Err(CmdError::Params(format!("{path} has no field `{key}`"))),
             }
         }
         Ok(())
+    }
+    /// The section's members that are left out of its JSON while unset, by the path of the object
+    /// holding them.
+    fn optional(path: &str, key: &str) -> bool {
+        match path {
+            "section" => matches!(key, "grid" | "pageNumStart" | "lineNumbers" | "pageBorders"),
+            "section.headers" | "section.footers" => matches!(key, "default" | "first" | "even"),
+            "section.grid" => matches!(key, "kind" | "linePitch" | "charSpace"),
+            "section.pageBorders" => matches!(key, "top" | "left" | "bottom" | "right" | "between" | "insideV"),
+            _ => path.starts_with("section.pageBorders.") && key == "color",
+        }
     }
     let mut merged = serde_json::to_value(current).map_err(|e| CmdError::Failed(e.to_string()))?;
     merge(&mut merged, fields, "section")?;

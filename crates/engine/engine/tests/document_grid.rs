@@ -51,8 +51,9 @@ fn exact_spacing_and_paragraph_opt_out_override_the_grid() {
 fn section_grid_survives_docx_save_and_reopen() {
     let grid = document("", GRID);
     let before = serde_json::to_value(&grid.doc.last_section).unwrap();
-    assert_eq!(before["grid"]["linePitch"], 480);
-    assert_eq!(before["grid"]["charSpace"], -12);
+    // Stored in points (M29): 480 twentieths are 24 pt, -12/4096 pt is -0.0029296875 pt.
+    assert_eq!(before["grid"]["linePitch"], 24.0);
+    assert_eq!(before["grid"]["charSpace"], -0.0029296875);
     let saved = kition_doc_docx::write(&grid.doc).unwrap();
     let reopened = io::open_bytes("saved.docx", &saved).unwrap();
     assert_eq!(serde_json::to_value(&reopened.last_section).unwrap()["grid"], before["grid"]);

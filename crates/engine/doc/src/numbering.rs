@@ -46,6 +46,7 @@ pub struct Level {
     /// Show all levels as decimal (legal numbering).
     pub legal: bool,
     /// Paragraph style linked to this level (e.g. Heading 1 for outline numbering).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
 }
 
@@ -73,6 +74,7 @@ impl Default for Level {
 #[serde(default)]
 pub struct AbstractNum {
     pub id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub levels: Vec<Level>,
 }
@@ -82,11 +84,12 @@ pub struct AbstractNum {
 pub struct Num {
     pub id: u32,
     pub abstract_id: u32,
-    /// Per-level start overrides (level, start).
+    /// Per-level start overrides (level, start), stored as `{"level", "start"}` objects.
+    #[serde(with = "crate::stored::level_starts")]
     pub start_overrides: Vec<(u8, u32)>,
     /// Levels this list defines itself instead of taking them from its abstract list (level,
-    /// definition): Word's `w:lvlOverride/w:lvl`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// definition): Word's `w:lvlOverride/w:lvl`, stored as `{"level", "definition"}` objects.
+    #[serde(with = "crate::stored::level_definitions", skip_serializing_if = "Vec::is_empty")]
     pub level_overrides: Vec<(u8, Level)>,
 }
 

@@ -415,8 +415,8 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
             if params.get("indent").is_some() {
                 fields.push("table.props.indent");
             }
-            if params.get("width").is_some() || params.get("widthPct").is_some() {
-                fields.extend(["table.props.width", "table.props.widthPct"]);
+            if params.get("width").is_some() || params.get("widthShare").is_some() {
+                fields.extend(["table.props.width", "table.props.widthShare"]);
             }
             if fields.is_empty() { None } else { Some(fields) }
         }

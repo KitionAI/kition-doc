@@ -123,10 +123,11 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"points": number}"#),
         CommandSpec::new("format.scale", "Character Scale", "Home › Font › Font › Advanced", |s, v| {
-            let x = p::req_f32(v, "percent")?.clamp(1.0, 600.0);
+            // A fraction (1 is unchanged), as `scale` is stored; the model keeps percent.
+            let x = (p::req_f32(v, "scale")? * 100.0).clamp(1.0, 600.0);
             apply(s, &|c| c.scale = Some(x))
         })
-        .params(r#"{"percent": number}"#),
+        .params(r#"{"scale": number (a fraction: 1 is unchanged, 0.01 to 6)}"#),
         CommandSpec::new("format.position", "Character Position", "Home › Font › Font › Advanced", |s, v| {
             let x = p::req_f32(v, "points")?.clamp(-1584.0, 1584.0);
             apply(s, &|c| c.position = Some(x))

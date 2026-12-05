@@ -151,7 +151,7 @@ fn clear_refs(v: &mut Value, tx: &Tx<'_>, nums: &HashSet<String>) -> bool {
 /// Whether an inline object is a note reference or comment anchor naming a deleted part or
 /// comment.
 fn dangling_anchor(o: &Value, tx: &Tx<'_>) -> bool {
-    matches!(o.get("type").and_then(Value::as_str), Some("noteRef" | "commentStart" | "commentEnd")) && o.get("id").is_some_and(|id| gone(tx, id))
+    matches!(o.get("kind").and_then(Value::as_str), Some("noteRef" | "commentStart" | "commentEnd")) && o.get("id").is_some_and(|id| gone(tx, id))
 }
 
 /// Lists an empty paragraph at the end of `owner.field` if it holds no block (or, `trailing`, ends

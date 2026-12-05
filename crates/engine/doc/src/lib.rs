@@ -23,6 +23,7 @@ pub mod para;
 pub mod props;
 pub mod resolve;
 pub mod section;
+mod stored;
 pub mod styles;
 pub mod table;
 pub mod theme;
@@ -242,6 +243,7 @@ pub struct Comment {
     /// ISO 8601.
     pub date: String,
     /// Reply to this comment id.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<u32>,
     pub resolved: bool,
     /// `Document::parts` id of the comment text.
@@ -356,7 +358,9 @@ pub struct Settings {
     pub even_odd_headers: bool,
     pub mirror_margins: bool,
     pub auto_hyphenation: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub page_color: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Watermark>,
     /// Theme fonts (major = headings, minor = body).
     pub major_font: String,
@@ -366,6 +370,7 @@ pub struct Settings {
     pub theme_name: String,
     pub footnote_format: section::NumFormat,
     pub endnote_format: section::NumFormat,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub protection: Option<String>,
     /// Word compatibility mode the document is laid out in (`compatibilityMode`): 15 for Word
     /// 2013 and later, which places a table's border at the margin rather than its text and lets

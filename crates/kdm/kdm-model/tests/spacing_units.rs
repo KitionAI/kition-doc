@@ -7,7 +7,7 @@ use serde_json::json;
 
 #[test]
 fn paragraph_line_units_survive_the_replica_with_explicit_false_and_zero() {
-    let expected = json!({"spaceBefore":12.0,"spaceAfter":8.0,"spaceBeforeLines":150,"spaceAfterLines":0,
+    let expected = json!({"spaceBefore":12.0,"spaceAfter":8.0,"spaceBeforeLines":1.5,"spaceAfterLines":0.0,
         "spaceBeforeAuto":false,"spaceAfterAuto":true});
     let mut doc = Document::from_text("Paragraph spacing");
     doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props = serde_json::from_value(expected.clone()).unwrap();

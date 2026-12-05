@@ -240,7 +240,7 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             (
                 "paragraph.lineSpacing",
                 json!({ "value": 1.25 }),
-                json!({ "lineSpacing": { "rule": "multiple", "value": 3 } }),
+                json!({ "lineSpacing": { "kind": "multiple", "value": 3 } }),
                 "/props/lineSpacing/value",
                 json!(1.25),
                 true,
@@ -248,7 +248,7 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             (
                 "paragraph.single",
                 json!({}),
-                json!({ "lineSpacing": { "rule": "multiple", "value": 3 } }),
+                json!({ "lineSpacing": { "kind": "multiple", "value": 3 } }),
                 "/props/lineSpacing/value",
                 json!(1.0),
                 true,
@@ -256,7 +256,7 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             (
                 "paragraph.double",
                 json!({}),
-                json!({ "lineSpacing": { "rule": "multiple", "value": 3 } }),
+                json!({ "lineSpacing": { "kind": "multiple", "value": 3 } }),
                 "/props/lineSpacing/value",
                 json!(2.0),
                 true,
@@ -264,7 +264,7 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             (
                 "paragraph.oneAndHalf",
                 json!({}),
-                json!({ "lineSpacing": { "rule": "multiple", "value": 3 } }),
+                json!({ "lineSpacing": { "kind": "multiple", "value": 3 } }),
                 "/props/lineSpacing/value",
                 json!(1.5),
                 true,
@@ -518,7 +518,7 @@ async fn direct_character_assignments_do_not_hold_the_paragraph_style() {
             ("format.fontSize", json!({ "size": 18 }), json!({ "size": 24 }), "size", json!(18.0)),
             ("format.highlight", json!({ "color": "yellow" }), json!({ "color": "blue" }), "highlight", json!("yellow")),
             ("format.spacing", json!({ "points": 1 }), json!({ "points": 2 }), "spacing", json!(1.0)),
-            ("format.scale", json!({ "percent": 150 }), json!({ "percent": 125 }), "scale", json!(150.0)),
+            ("format.scale", json!({ "scale": 1.5 }), json!({ "scale": 1.25 }), "scale", json!(1.5)),
             ("format.position", json!({ "points": 3 }), json!({ "points": 4 }), "position", json!(3.0)),
             ("format.set", json!({ "props": { "bold": true } }), json!({ "props": { "bold": false } }), "bold", json!(true)),
         ] {

@@ -187,11 +187,26 @@ pub struct RelSize {
 }
 
 /// The outline text wraps tightly around (`wp:wrapPolygon`): its points as shares of the
-/// object's frame (x, y), at most [`WrapPolygon::MAX`] of them.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
+/// object's frame (x, y), at most [`WrapPolygon::MAX`] of them. Stored as the points in use,
+/// `[[x, y], …]`.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct WrapPolygon {
     len: u8,
     points: [[f32; 2]; WrapPolygon::MAX],
+}
+
+impl Serialize for WrapPolygon {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        self.points().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for WrapPolygon {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<WrapPolygon, D::Error> {
+        let points = Vec::<[f32; 2]>::deserialize(d)?;
+        let pairs: Vec<(f32, f32)> = points.iter().map(|[x, y]| (*x, *y)).collect();
+        Ok(WrapPolygon::new(&pairs).unwrap_or_default())
+    }
 }
 
 impl WrapPolygon {
@@ -337,9 +352,10 @@ pub enum NoteKind {
     Endnote,
 }
 
-/// An inline object anchored at a U+FFFC in the paragraph text.
+/// An inline object anchored at a U+FFFC in the paragraph text. Stored with a `kind` member
+/// naming the variant (`{"kind": "image", …}`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum InlineObject {
     Image {
         /// Key in `Document::media`.
@@ -385,6 +401,8 @@ pub enum InlineObject {
         graphic: std::sync::Arc<crate::graphic::Graphic>,
     },
     Shape {
+        /// The shape's kind, stored as `shape` (`kind` names the variant).
+        #[serde(rename = "shape")]
         kind: ShapeKind,
         w: f32,
         h: f32,
@@ -395,7 +413,7 @@ pub enum InlineObject {
         #[serde(default)]
         float: Float,
         /// Text box content: `Document::parts` id.
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         story: Option<u32>,
         /// A freeform's geometry (`ShapeKind::Freeform`): its paths, or an ink stroke.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -447,7 +465,9 @@ pub enum InlineObject {
         #[serde(default)]
         float: Float,
         /// Size of the members' coordinate space (their offsets and sizes are in it).
+        #[serde(rename = "chW")]
         ch_w: f32,
+        #[serde(rename = "chH")]
         ch_h: f32,
         children: Vec<GroupChild>,
         /// The group's id in the document (`KitDrawing` DR2, the drawing's `wp:docPr/@id`).
@@ -465,11 +485,11 @@ pub enum InlineObject {
         /// The field code's own formatting as runs over `instr`'s bytes (an `EQ` field draws
         /// its code's text in it); empty when the whole code has the field's formatting. See
         /// [`field_code_runs`].
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(rename = "codeRuns", default, skip_serializing_if = "Vec::is_empty")]
         code_runs: Vec<Run>,
         /// Fields nested in the code (`{ = { PAGE } + 1 }`): where each one's cached result
         /// stands in `instr`, and its own code, so the enclosing field can be computed again.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(rename = "codeFields", default, skip_serializing_if = "Vec::is_empty")]
         code_fields: Vec<CodeField>,
     },
     /// The start of a field whose result is ordinary content — formatted, possibly spanning
@@ -484,6 +504,8 @@ pub enum InlineObject {
     /// The end of the innermost open [`InlineObject::FieldStart`].
     FieldEnd,
     NoteRef {
+        /// Footnote or endnote, stored as `note` (`kind` names the variant).
+        #[serde(rename = "note")]
         kind: NoteKind,
         /// `Document::parts` id of the note's story.
         id: u32,

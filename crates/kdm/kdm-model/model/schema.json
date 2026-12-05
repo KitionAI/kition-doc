@@ -204,7 +204,7 @@
       "toolId": { "field": "id", "prefix": "part:" },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
-        "kind": { "kind": "enum", "values": ["header", "footer", "footnote", "endnote", "textbox"], "sample": false },
+        "kind": { "kind": "enum", "values": ["header", "footer", "footnote", "endnote", "textBox"], "sample": false },
         "props": { "kind": "json", "optional": true },
         "blocks": { "kind": "list", "of": "Block" }
       }

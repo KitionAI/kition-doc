@@ -51,8 +51,9 @@ fn paragraph_line_units_survive_docx_round_trip_without_discarding_point_values(
     let props = inspect(&doc);
     assert_eq!(props["spaceBefore"], 12.0);
     assert_eq!(props["spaceAfter"], 8.0);
-    assert_eq!(props["spaceBeforeLines"], 150);
-    assert_eq!(props["spaceAfterLines"], 25);
+    // Stored in lines (M29: no file units): 150 hundredths are 1.5 lines.
+    assert_eq!(props["spaceBeforeLines"], 1.5);
+    assert_eq!(props["spaceAfterLines"], 0.25);
     assert_eq!(props["spaceBeforeAuto"], false);
     assert_eq!(props["spaceAfterAuto"], true);
     let reopened = io::open_bytes("saved.docx", &io::save_bytes("saved.docx", &doc).unwrap()).unwrap();
@@ -72,7 +73,7 @@ fn paragraph_line_units_use_nonzero_lines_before_points_and_inherit_independentl
 fn paragraph_line_units_affect_spacing_after_and_collapsed_gaps() {
     let mut doc = document(r#"w:beforeLines="100""#, "");
     let mut props = serde_json::to_value(&doc.para(StoryRef::Body, &Path::top(0)).unwrap().props).unwrap();
-    props["spaceAfterLines"] = json!(200);
+    props["spaceAfterLines"] = json!(2.0);
     doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props = serde_json::from_value(props).unwrap();
     assert!((gap(&doc) - 24.0).abs() < 0.01);
 }

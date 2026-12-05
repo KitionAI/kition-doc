@@ -19,7 +19,7 @@ type Special = (typeof SPECIALS)[number]
 const RULES = ['single', 'oneAndHalf', 'double', 'multiple', 'atLeast', 'exactly'] as const
 type Rule = (typeof RULES)[number]
 
-type Resolved = { align?: string; indentLeft?: number; indentRight?: number; indentFirst?: number; spaceBefore?: number; spaceAfter?: number; lineSpacing?: { rule?: string; value?: number } }
+type Resolved = { align?: string; indentLeft?: number; indentRight?: number; indentFirst?: number; spaceBefore?: number; spaceAfter?: number; lineSpacing?: { kind?: string; value?: number } }
 type Fields = { align: string; left: string; right: string; leftUnit: Unit; rightUnit: Unit; special: Special; by: string; byUnit: Unit; before: string; after: string; rule: Rule; at: string }
 
 const CM = 72 / 2.54
@@ -45,9 +45,9 @@ export function ParagraphDialog() {
       const first = p.indentFirst ?? 0
       const special: Special = first > 0 ? 'firstLine' : first < 0 ? 'hanging' : 'none'
       const line = p.lineSpacing ?? {}
-      const multiple = line.rule === 'multiple' || line.rule == null
+      const multiple = line.kind === 'multiple' || line.kind == null
       const value = line.value ?? 1
-      const rule: Rule = multiple ? (value === 1 ? 'single' : value === 1.5 ? 'oneAndHalf' : value === 2 ? 'double' : 'multiple') : line.rule === 'atLeast' ? 'atLeast' : 'exactly'
+      const rule: Rule = multiple ? (value === 1 ? 'single' : value === 1.5 ? 'oneAndHalf' : value === 2 ? 'double' : 'multiple') : line.kind === 'atLeast' ? 'atLeast' : 'exactly'
       const now: Fields = {
         align: p.align ?? 'left',
         left: inUnit(p.indentLeft ?? 0, unit),
@@ -105,7 +105,7 @@ export function ParagraphDialog() {
     if (fields.rule !== start.rule || fields.at !== start.at) {
       const value = numberOf(fields.at)
       const spacing =
-        fields.rule === 'single' ? { rule: 'multiple', value: 1 } : fields.rule === 'oneAndHalf' ? { rule: 'multiple', value: 1.5 } : fields.rule === 'double' ? { rule: 'multiple', value: 2 } : value != null && value > 0 ? { rule: fields.rule, value } : null
+        fields.rule === 'single' ? { kind: 'multiple', value: 1 } : fields.rule === 'oneAndHalf' ? { kind: 'multiple', value: 1.5 } : fields.rule === 'double' ? { kind: 'multiple', value: 2 } : value != null && value > 0 ? { kind: fields.rule, value } : null
       if (spacing) props.lineSpacing = spacing
     }
     if (!Object.keys(props).length) return true

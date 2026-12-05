@@ -23,14 +23,18 @@ pub struct Style {
     /// Display name (`Heading 1`).
     pub name: String,
     pub kind: StyleKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub based_on: Option<String>,
     /// Style for the paragraph after this one (Enter at the end).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
     /// Linked character/paragraph style id.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub linked: Option<String>,
     pub para: ParaProps,
     pub chr: CharProps,
     /// Gallery order (lower first).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
     /// Shown in the Styles gallery on the Home tab.
     pub quick: bool,
@@ -38,6 +42,7 @@ pub struct Style {
     /// Built in (cannot be deleted).
     pub builtin: bool,
     /// Table style: conditional formatting for header row, banding etc.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<TableStyleParts>,
 }
 
@@ -45,40 +50,57 @@ pub struct Style {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TableStyleParts {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
     /// Shading of every cell (`w:tblPr/w:shd`, or the `wholeTable` region's cell shading).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<Rgb>,
     /// Cell margins, points: [top, left, bottom, right] (`w:tblCellMar`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_margins: Option<[f32; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub header_fill: Option<Rgb>,
     pub header_chr: CharProps,
     /// Cell borders of the header row (`firstRow` region's `w:tcBorders`): `between` is the
     /// border between header rows, `inside_v` between its cells.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub header_borders: Option<Borders>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub band_fill: Option<Rgb>,
     /// Character formatting of the odd row bands (`band1Horz` region).
     pub band_chr: CharProps,
     /// Cell borders of the odd row bands (`band1Horz` region's `w:tcBorders`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub band_borders: Option<Borders>,
     /// Rows per band (`w:tblStyleRowBandSize`); one when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub band_size: Option<u32>,
     pub first_col_chr: CharProps,
     pub total_chr: CharProps,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_border_top: Option<Border>,
     /// Shading and cell borders of the first column (`firstCol` region).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub first_col_fill: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub first_col_borders: Option<Borders>,
     /// The last column (`lastCol` region).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_col_fill: Option<Rgb>,
     pub last_col_chr: CharProps,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_col_borders: Option<Borders>,
     /// Shading and cell borders of the total (last) row (`lastRow` region); a top edge left
     /// unset falls back to `total_border_top`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_fill: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_borders: Option<Borders>,
     /// The odd column bands (`band1Vert` region).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub col_band_fill: Option<Rgb>,
     pub col_band_chr: CharProps,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub col_band_borders: Option<Borders>,
     /// The theme colours of the fills above, by field name (`fill`, `headerFill`…).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]

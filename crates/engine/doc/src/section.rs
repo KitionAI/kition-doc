@@ -311,8 +311,11 @@ fn capitalize(s: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HeaderSet {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub first: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub even: Option<u32>,
 }
 
@@ -365,10 +368,14 @@ pub enum LineNumberRestart {
 #[serde(default, rename_all = "camelCase")]
 pub struct DocumentGrid {
     /// OOXML grid type; absent means the standard's default (no grid).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// Line pitch in twentieths of a point, retained exactly for round trips.
+    /// Line pitch in twentieths of a point, retained exactly for round trips; stored in points.
+    #[serde(with = "crate::stored::twips_opt", skip_serializing_if = "Option::is_none")]
     pub line_pitch: Option<i32>,
-    /// Signed character-pitch adjustment in 1/4096 points; retained for round trips.
+    /// Signed character-pitch adjustment in 1/4096 points, retained for round trips; stored in
+    /// points.
+    #[serde(with = "crate::stored::q4096_opt", skip_serializing_if = "Option::is_none")]
     pub char_space: Option<i32>,
 }
 
@@ -413,10 +420,13 @@ pub struct SectionProps {
     pub footers: HeaderSet,
     /// Different first page header/footer.
     pub title_page: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub page_num_start: Option<u32>,
     pub page_num_format: NumFormat,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub line_numbers: Option<LineNumbering>,
     pub valign: VAlign,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub page_borders: Option<Borders>,
     /// Text direction / bidi section.
     pub rtl: bool,

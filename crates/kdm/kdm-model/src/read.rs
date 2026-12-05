@@ -45,7 +45,7 @@ pub(crate) fn part_kind(name: &str) -> PartKind {
         "footer" => PartKind::Footer,
         "footnote" => PartKind::Footnote,
         "endnote" => PartKind::Endnote,
-        "textbox" => PartKind::TextBox,
+        "textBox" => PartKind::TextBox,
         _ => PartKind::Header,
     }
 }

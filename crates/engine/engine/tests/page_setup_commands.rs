@@ -103,7 +103,7 @@ fn kept_heading(columns: bool) -> (Session, usize) {
     run(
         &mut s,
         "style.set",
-        json!({ "style": "Normal", "para": { "spaceBefore": 0, "spaceAfter": 0, "lineSpacing": { "rule": "exactly", "value": 20 } } }),
+        json!({ "style": "Normal", "para": { "spaceBefore": 0, "spaceAfter": 0, "lineSpacing": { "kind": "exactly", "value": 20 } } }),
     );
     // 11 filler lines of 20 pt (220 pt of the 260 pt column), then the heading (20 pt): one
     // body line would fit below it, two would not.

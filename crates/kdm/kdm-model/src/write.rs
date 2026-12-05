@@ -62,7 +62,7 @@ pub(crate) fn kind_name(kind: PartKind) -> KdmResult<&'static str> {
         PartKind::Footer => "footer",
         PartKind::Footnote => "footnote",
         PartKind::Endnote => "endnote",
-        PartKind::TextBox => "textbox",
+        PartKind::TextBox => "textBox",
         PartKind::Comment => return Err(kdm_err("a comment's text is no part")),
     })
 }
@@ -406,14 +406,19 @@ impl Writer<'_, '_> {
         for (k, a) in numbering.abstracts.iter().enumerate() {
             first.entry(a.id).or_insert(k);
         }
-        let abstract_value = |k: usize| -> KdmResult<Value> {
-            let Some(a) = numbering.abstracts.get(k) else { return Ok(Value::Null) };
+        // An abstract list's `id` is its UUID in the first entry that holds it, and left out of
+        // the others (no `null` in a stored value).
+        let abstract_value = |k: usize| -> KdmResult<Option<Value>> {
+            let Some(a) = numbering.abstracts.get(k) else { return Ok(None) };
             let mut v = value(a)?;
-            let key = if first.get(&a.id) == Some(&k) { abstracts.get(&a.id).map_or(Value::Null, |u| Value::String(u.clone())) } else { Value::Null };
+            let key = if first.get(&a.id) == Some(&k) { abstracts.get(&a.id).map(|u| Value::String(u.clone())) } else { None };
             if let Some(map) = v.as_object_mut() {
-                map.insert("id".into(), key);
+                match key {
+                    Some(key) => map.insert("id".into(), key),
+                    None => map.remove("id"),
+                };
             }
-            Ok(v)
+            Ok(Some(v))
         };
         let abstract_ref = |num: &Num, v: &mut Value| {
             if let (Some(uuid), Some(map)) = (abstracts.get(&num.abstract_id), v.as_object_mut()) {
@@ -436,7 +441,12 @@ impl Writer<'_, '_> {
             }
             let own = first.get(&num.abstract_id).copied();
             used.extend(own);
-            let mut entry = json!({ "order": i, "num": v, "abstract": own.map_or(Ok(Value::Null), abstract_value)? });
+            let mut entry = json!({ "order": i, "num": v });
+            if let (Some(own), Some(map)) = (own, entry.as_object_mut())
+                && let Some(a) = abstract_value(own)?
+            {
+                map.insert("abstract".into(), a);
+            }
             self.objects.translate(&mut entry);
             if !same_json(&self.tx.map_get(&root, "lists", key)?, &entry) {
                 self.tx.map_set(&root, "lists", key, entry)?;
@@ -450,7 +460,13 @@ impl Writer<'_, '_> {
                 self.wrote = true;
             }
         }
-        let rest_abstracts = (0..numbering.abstracts.len()).filter(|k| !used.contains(k)).map(abstract_value).collect::<KdmResult<Vec<_>>>()?;
+        let rest_abstracts: Vec<Value> = (0..numbering.abstracts.len())
+            .filter(|k| !used.contains(k))
+            .map(abstract_value)
+            .collect::<KdmResult<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
         let mut rest = json!({ "abstracts": rest_abstracts, "nums": rest_nums });
         self.objects.translate(&mut rest);
         self.set(&root, "numbering", rest)
@@ -947,7 +963,7 @@ impl Writer<'_, '_> {
                     id
                 }
                 None => {
-                    let mut fields = vec![("value", if shape { serde_json::json!({ "type": "shape" }) } else { value.clone() })];
+                    let mut fields = vec![("value", if shape { serde_json::json!({ "kind": "shape" }) } else { value.clone() })];
                     if let Some(frame) = frame {
                         fields.push(("frame", frame));
                     }

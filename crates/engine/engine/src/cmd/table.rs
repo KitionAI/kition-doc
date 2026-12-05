@@ -181,7 +181,7 @@ pub fn specs() -> Vec<CommandSpec> {
             // start): no undo step, no unsaved change.
             .moves_only_when(|_, v| !PROPERTY_KEYS.iter().any(|k| v.get(*k).is_some()))
             .params(
-            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthPct"?: percent, "indent"?: pt, "rowHeight"?: pt|null, "rowHeightRule"?: "atLeast|exact", "allowBreak"?: bool, "headerRow"?: bool, "columnWidth"?: pt, "cellWidth"?: pt|null, "valign"?: "top|center|bottom"} (row, column and cell settings apply to the caret's; without settings it returns the current ones)"#,
+            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "rowHeight"?: pt|null, "rowHeightRule"?: "atLeast|exact", "allowBreak"?: bool, "headerRow"?: bool, "columnWidth"?: pt, "cellWidth"?: pt|null, "valign"?: "top|center|bottom"} (row, column and cell settings apply to the caret's; without settings it returns the current ones)"#,
         )),
         CommandSpec::new("table.fromText", "Convert Text to Table", "Insert › Tables", from_text).params(r#"{"separator"?: "tab|comma"}"#),
         CommandSpec::new("table.quick", "Quick Tables", "Insert › Tables", quick_table).params(r#"{"kind"?: "calendar|tabular|matrix"}"#),
@@ -341,7 +341,7 @@ fn set_column_width(t: &mut Table, r: usize, c: usize, w: f32) {
 
 /// The settings `table.properties` takes; with none of them it answers the current ones.
 const PROPERTY_KEYS: [&str; 11] =
-    ["align", "width", "widthPct", "indent", "rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "valign"];
+    ["align", "width", "widthShare", "indent", "rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "valign"];
 
 /// Table Properties: table, row, column and cell settings in one undoable step. Row, column and
 /// cell settings apply to the caret's. Without any setting it returns the current values.
@@ -387,7 +387,8 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
         }
     };
     let width = size("width", 6.0, 1584.0);
-    let width_pct = p::f32(v, "widthPct").map(|x| x.clamp(1.0, 100.0));
+    // A fraction, as `widthShare` is stored; the model keeps percent.
+    let width_pct = p::f32(v, "widthShare").map(|x| (x * 100.0).clamp(1.0, 100.0));
     let indent = p::f32(v, "indent").map(|x| x.clamp(-1584.0, 1584.0));
     let row_height = size("rowHeight", 1.0, 1584.0);
     let allow_break = p::bool(v, "allowBreak");

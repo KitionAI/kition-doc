@@ -68,6 +68,20 @@ limits, a `meta.json` naming another document) and a newer one (`too-new`). Open
 is its replica, with its docId and object ids (`crates/kdm/kdm-model/src/kdoc.rs`); saved, the
 replica's content is written. The headless kit answers `file.identity` and `file.fork` from it.
 
+The values inside the content (the `json` registers, map entries and run marks) follow the KDM
+value rules: member names in lower camel case, words as lower camel case strings, a value of
+several shapes as an object whose `kind` names the shape (`{"kind": "image", …}`,
+`{"kind": "exactly", "value": 14}`), no `null` (an unset member is left out), pairs of different
+meanings as objects (`{"level", "start"}`, a connector end `{"id", "site"}`). Lengths are points,
+angles degrees clockwise, ratios fractions (a character `scale` of `0.9`, a table's or cell's
+`widthShare` of `0.5`). Two numbers keep the word processor's own unit: paragraph spacing given
+in lines (`spaceBeforeLines`, `spaceAfterLines`: `1.5` is one and a half lines of the paragraph's
+grid or 12 pt), and a line spacing `multiple` (`1.15` times single spacing). The model keeps the
+file formats' units internally (percent, hundredths of a line, twentieths of a point) and
+converts where it reads and writes JSON (`crates/engine/doc/src/stored.rs`), so the same value is
+the same JSON in the file, in `inspect` and in commands. A date Kition makes is ISO 8601 UTC; a
+comment's or tracked change's date read from a `.docx` is kept as the file wrote it.
+
 ### `.docx`
 
 A `.docx` is read into the model and written again from the model on every save: the writer

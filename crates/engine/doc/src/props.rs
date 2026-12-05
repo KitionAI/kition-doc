@@ -681,8 +681,8 @@ pub struct CharProps {
     /// Character spacing (expanded/condensed), points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f32>,
-    /// Horizontal scale, percent (100 = normal).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Horizontal scale, percent (100 = normal); stored as a fraction (1 = normal).
+    #[serde(with = "crate::stored::fraction_opt", skip_serializing_if = "Option::is_none")]
     pub scale: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fit_text: Option<FitText>,
@@ -901,7 +901,7 @@ impl Align {
 
 /// Line spacing rule.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "rule", content = "value")]
+#[serde(rename_all = "camelCase", tag = "kind", content = "value")]
 pub enum LineSpacing {
     /// Multiple of single spacing (1.0 = single, 1.15, 1.5, 2.0 = double).
     Multiple(f32),
@@ -1017,6 +1017,7 @@ pub struct Border {
     pub style: BorderStyle,
     /// Line width, points.
     pub width: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<Rgb>,
     /// Distance from the text, points.
     pub space: f32,
@@ -1036,15 +1037,21 @@ impl Border {
 
 /// Borders on the four sides (plus inner borders for tables and runs of bordered paragraphs).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Borders {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub top: Option<Border>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub left: Option<Border>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bottom: Option<Border>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub right: Option<Border>,
     /// Between paragraphs / inside horizontal (tables).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub between: Option<Border>,
     /// Inside vertical (tables).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub inside_v: Option<Border>,
 }
 
@@ -1110,11 +1117,12 @@ pub struct ParaProps {
     pub space_before: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub space_after: Option<f32>,
-    /// Space before in hundredths of a line; retained alongside the point value.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Space before in hundredths of a line; retained alongside the point value. Stored as lines
+    /// (`1.5`).
+    #[serde(with = "crate::stored::lines_opt", skip_serializing_if = "Option::is_none")]
     pub space_before_lines: Option<u32>,
-    /// Space after in hundredths of a line.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Space after in hundredths of a line; stored as lines.
+    #[serde(with = "crate::stored::lines_opt", skip_serializing_if = "Option::is_none")]
     pub space_after_lines: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub space_before_auto: Option<bool>,
@@ -1288,16 +1296,24 @@ impl TextDirection {
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TableProps {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
     /// Preferred width: points (`Some`) or automatic (`None`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<f32>,
-    /// Preferred width as a percentage of the text column (overrides `width`).
+    /// Preferred width as a percentage of the text column (overrides `width`); stored as
+    /// `widthShare`, a fraction of it (1 = all of it).
+    #[serde(rename = "widthShare", with = "crate::stored::fraction_opt", skip_serializing_if = "Option::is_none")]
     pub width_pct: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
     /// Indent from the left margin, points.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub indent: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
     /// Default cell margins (top, left, bottom, right), points.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_margins: Option<[f32; 4]>,
     /// Spacing between cells (`w:tblCellSpacing`, as stored: half the gap between cells), points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1307,8 +1323,10 @@ pub struct TableProps {
     /// Table style options ("look"): header row, total row, banded rows, first column, last
     /// column, banded columns.
     pub look: TableLook,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub shading: Option<Rgb>,
     /// Alternative text.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub caption: Option<String>,
     /// The theme colour `shading` is (`w:shd` `w:themeFill`…).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1333,7 +1351,9 @@ pub struct TableFloat {
     /// Offsets, points (used when the matching alignment is `None`).
     pub x: f32,
     pub y: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub h_align: Option<crate::para::FloatAlign>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub v_align: Option<crate::para::FloatAlign>,
     /// Distance from surrounding text: left, top, right, bottom (points).
     pub dist: [f32; 4],
@@ -1378,6 +1398,7 @@ pub enum HeightRule {
 #[serde(default, rename_all = "camelCase")]
 pub struct RowProps {
     /// Points (meaning depends on `height_rule`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<f32>,
     pub height_rule: HeightRule,
     /// Repeat as a header row at the top of each page.
@@ -1412,14 +1433,18 @@ pub enum VMerge {
 #[serde(default, rename_all = "camelCase")]
 pub struct CellProps {
     /// Preferred width, points.
-    pub width: Option<f32>,
-    /// Preferred width as a percentage of the table's (`w:tcW w:type="pct"`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    /// Preferred width as a percentage of the table's (`w:tcW w:type="pct"`); stored as
+    /// `widthShare`, a fraction of it.
+    #[serde(rename = "widthShare", with = "crate::stored::fraction_opt", skip_serializing_if = "Option::is_none")]
     pub width_pct: Option<f32>,
     /// Number of grid columns spanned (1 = no horizontal merge).
     pub span: u32,
     pub vmerge: VMerge,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub shading: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
     pub valign: VAlign,
     /// The file states the vertical alignment `top` (the default) explicitly: an explicit top
@@ -1427,6 +1452,7 @@ pub struct CellProps {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub valign_set: bool,
     /// Cell margins override (top, left, bottom, right), points.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub margins: Option<[f32; 4]>,
     /// Which way the cell's text runs.
     pub text_direction: TextDirection,
