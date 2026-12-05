@@ -253,6 +253,50 @@ fn plain_stacking(doc: &mut Document) {
     }
 }
 
+/// The colour map a settings part's `w:clrSchemeMapping` gives (which scheme colour `bg1`, `t1`…
+/// stand for); what it does not name keeps the default. The element itself stays in the kept
+/// settings XML, written back as it was.
+fn color_map(el: &El) -> kition_doc_doc::ColorMap {
+    use kition_office_core::stored::SchemeSlot;
+    let slot = |v: &str| {
+        Some(match v {
+            "dark1" => SchemeSlot::Dk1,
+            "light1" => SchemeSlot::Lt1,
+            "dark2" => SchemeSlot::Dk2,
+            "light2" => SchemeSlot::Lt2,
+            "accent1" => SchemeSlot::Accent1,
+            "accent2" => SchemeSlot::Accent2,
+            "accent3" => SchemeSlot::Accent3,
+            "accent4" => SchemeSlot::Accent4,
+            "accent5" => SchemeSlot::Accent5,
+            "accent6" => SchemeSlot::Accent6,
+            "hyperlink" => SchemeSlot::Hlink,
+            "followedHyperlink" => SchemeSlot::FolHlink,
+            _ => return None,
+        })
+    };
+    let mut map = kition_doc_doc::ColorMap::default();
+    for (attr, entry) in [
+        ("w:bg1", &mut map.bg1),
+        ("w:t1", &mut map.tx1),
+        ("w:bg2", &mut map.bg2),
+        ("w:t2", &mut map.tx2),
+        ("w:accent1", &mut map.accent1),
+        ("w:accent2", &mut map.accent2),
+        ("w:accent3", &mut map.accent3),
+        ("w:accent4", &mut map.accent4),
+        ("w:accent5", &mut map.accent5),
+        ("w:accent6", &mut map.accent6),
+        ("w:hyperlink", &mut map.hlink),
+        ("w:followedHyperlink", &mut map.fol_hlink),
+    ] {
+        if let Some(to) = el.attr(attr).and_then(slot) {
+            *entry = to;
+        }
+    }
+    map
+}
+
 /// What a theme part (`a:theme`) says the document's theme is: its name, colour scheme (a system
 /// colour as the value it had, kept as a system colour too) and major and minor Latin fonts, set
 /// on `theme` (what it doesn't say stays as it was).
@@ -800,6 +844,9 @@ impl Reader<'_> {
         let kept = crate::settings::kept(&root);
         if !kept.is_empty() {
             self.doc.passthrough.insert(SETTINGS_KEPT.into(), Arc::new(kept.into_bytes()));
+        }
+        if let Some(mapping) = root.child("w:clrSchemeMapping") {
+            self.doc.color_map = color_map(mapping);
         }
         let s = &mut self.doc.settings;
         for k in root.els() {
