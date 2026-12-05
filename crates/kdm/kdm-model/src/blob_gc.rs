@@ -51,7 +51,7 @@ pub(crate) struct BlobIndex {
 fn collect(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::String(reference) => {
-            if let Some(hash) = crate::asset::asset_hash_of(reference) {
+            if let Some(hash) = kition_kit::kdm::asset::asset_hash_of(reference) {
                 out.push(hash.to_owned());
             }
         }

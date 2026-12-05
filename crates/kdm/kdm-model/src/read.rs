@@ -306,7 +306,7 @@ impl Reader<'_> {
     /// The bytes an asset reference (`kition-asset:<sha256>`) names, from the session's store.
     /// No reference (or not one) reads as empty bytes.
     fn bytes(&mut self, reference: Value, what: &str) -> KdmResult<Arc<Vec<u8>>> {
-        let Some(hash) = reference.as_str().and_then(crate::asset::asset_hash_of).map(str::to_owned) else {
+        let Some(hash) = reference.as_str().and_then(kition_kit::kdm::asset::asset_hash_of).map(str::to_owned) else {
             let _ = what;
             return Ok(Arc::new(Vec::new()));
         };

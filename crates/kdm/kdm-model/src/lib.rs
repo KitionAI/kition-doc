@@ -30,8 +30,8 @@
 //!   made or changed concurrently are all kept; each list (a `Num` with its abstract list) is an
 //!   entry of the `lists` map, keyed by the list's UUID, so lists made concurrently are all kept
 //!   (the rest of the numbering is the `numbering` register); pictures and the package parts
-//!   kept verbatim (`passthrough`) are references to the host's assets (`kition-asset:<sha256>`,
-//!   [`asset`]), their bytes kept by hash in the session only ([`BlobSink`]/[`BlobSource`]); what
+//!   kept verbatim (`passthrough`) are references to the host's assets (asset references,
+//!   `kition_kdm::asset`, rule M30), their bytes kept by hash in the session only ([`BlobSink`]/[`BlobSource`]); what
 //!   serde skips (OLE objects and charts kept from a file) is added to the paragraph's JSON, so
 //!   nothing is lost on a round trip.
 //!
@@ -55,7 +55,6 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-pub mod asset;
 mod blob_gc;
 mod caret;
 mod charts;

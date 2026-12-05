@@ -414,7 +414,7 @@ impl DocSession {
     /// Adds asset bytes by hash (the editor read them from the host's asset store): kept while
     /// referenced, or until the next import. Bytes that arrive after the changes that reference
     /// them (the view read them as empty) are read into the view: the answer is whether the view
-    /// changed. A change never carries bytes, only the references (`crate::asset`).
+    /// changed. A change never carries bytes, only the references (`kition_kdm::asset::AssetRef`).
     pub fn add_blobs(&mut self, blobs: &MemoryBlobs) -> Result<bool> {
         for (hash, bytes) in &blobs.0 {
             self.blobs.0.entry(hash.clone()).or_insert_with(|| bytes.clone());

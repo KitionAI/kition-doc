@@ -259,7 +259,7 @@ impl DocDocument {
                 None => kition_kit::session::sha256_hex(bytes),
             };
             kept.push((bytes.clone(), hash.clone()));
-            out.entry(kdm_model::asset::asset_ref(&hash)).or_insert(mime);
+            out.entry(kdm_model::kition_kit::kdm::asset::asset_ref(&hash)).or_insert(mime);
         }
         *cache = kept;
         Value::Array(out.into_iter().map(|(reference, mime)| json!({ "ref": reference, "mime": mime })).collect())
@@ -267,7 +267,7 @@ impl DocDocument {
 
     /// The bytes of the asset `reference` names, when the document holds them (empty otherwise).
     pub fn asset_bytes(&self, reference: &str) -> Vec<u8> {
-        let Some(hash) = kdm_model::asset::asset_hash_of(reference) else { return Vec::new() };
+        let Some(hash) = kdm_model::kition_kit::kdm::asset::asset_hash_of(reference) else { return Vec::new() };
         let session = self.session.borrow();
         let doc = &session.doc;
         doc.media
@@ -282,14 +282,14 @@ impl DocDocument {
     /// picture a collaborator inserted, a document opened from its content): the editor reads
     /// them from the host's store and hands them over ([`DocDocument::add_asset`]).
     pub fn wanted_assets(&self) -> Vec<String> {
-        self.session.borrow().wanted_assets().iter().map(|hash| kdm_model::asset::asset_ref(hash)).collect()
+        self.session.borrow().wanted_assets().iter().map(|hash| kdm_model::kition_kit::kdm::asset::asset_ref(hash)).collect()
     }
 
     /// Gives the engine the bytes of the asset `reference` names, read from the host's store; not
     /// an edit. Answers whether the document now shows them (it was waiting for them). Bytes that
     /// do not hash to the reference are refused.
     pub fn add_asset(&mut self, reference: &str, bytes: &[u8]) -> Result<bool, String> {
-        let hash = kdm_model::asset::asset_hash_of(reference)
+        let hash = kdm_model::kition_kit::kdm::asset::asset_hash_of(reference)
             .ok_or_else(|| format!("invalid-params: {reference:?} is not a kition-asset:<sha256> reference"))?
             .to_owned();
         if kition_kit::session::sha256_hex(bytes) != hash {

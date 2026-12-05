@@ -34,8 +34,9 @@ const NOT_YET: &[(&str, &str)] = &[
 /// `kition-office-core` that this kit does not define).
 const NOT_YET_VALUES: &[&str] = &["math"];
 
-/// Maps whose keys are data (style ids, list UUIDs, font names), not member names.
-const DATA_KEYS: &[&str] = &["Document.styles", "Document.lists", "Document.settings.fontCharsets"];
+/// Maps whose keys are data (style ids, list UUIDs, package part names, font names), not member
+/// names.
+const DATA_KEYS: &[&str] = &["Document.styles", "Document.lists", "Document.passthrough", "Document.settings.fontCharsets"];
 
 fn shape(kind: ShapeKind, uid: u32) -> InlineObject {
     InlineObject::Shape {
@@ -256,10 +257,6 @@ fn the_whole_content_has_camel_case_members_and_no_null() {
         let ty = object.get("$type").and_then(Value::as_str).unwrap_or("?");
         types.insert(ty.to_owned());
         for (field, value) in object.as_object().into_iter().flatten().filter(|(k, _)| k.as_str() != "$type") {
-            // Kept package parts' asset references are the next step's (`passthrough`).
-            if (ty, field.as_str()) == ("Document", "passthrough") {
-                continue;
-            }
             scan(&format!("{ty}.{field}"), value, &mut found);
         }
     }
@@ -292,6 +289,10 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     let widths = &section["columns"]["widths"];
     assert_eq!((widths[0]["width"].as_f64(), widths[0]["spaceAfter"].as_f64()), (Some(200.0), Some(18.0)), "{section}");
     assert_eq!((widths[1]["width"].as_f64(), widths[1].get("spaceAfter")), (Some(250.0), None), "{section}");
+    // A kept package part is its asset reference (M30).
+    let kept = replica.get(&kdm_model_root(), "passthrough").unwrap_or_else(|e| panic!("passthrough: {e}"));
+    let part = &kept["word/embeddings/x.bin"];
+    assert!(part["asset"].as_str().is_some_and(|a| a.starts_with("kition-asset:")) && part["mime"].is_string(), "{kept}");
     let kinds: Vec<String> = replica
         .objects_of_type("Part")
         .into_iter()

@@ -216,7 +216,7 @@ impl Locals {
 // --- what serde skips: embedded objects (OLE objects, charts and diagrams kept from a file) ---
 
 fn embedded_value(e: &Embedded) -> Value {
-    let refs: Vec<Value> = e.refs.iter().map(|r| json!({ "id": r.id, "kind": r.kind, "target": r.target, "external": r.external })).collect();
+    let refs: Vec<Value> = e.refs.iter().map(|r| crate::write::kept_rel(&r.id, &r.kind, &r.target, r.external)).collect();
     json!({ "xml": e.xml, "refs": refs })
 }
 
@@ -228,17 +228,17 @@ struct EmbeddedForm {
 }
 
 #[derive(Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct EmbeddedRefForm {
     id: String,
-    kind: String,
+    rel_type: String,
     target: String,
     external: bool,
 }
 
 fn embedded_from(value: &Value) -> Option<std::sync::Arc<Embedded>> {
     let form = EmbeddedForm::deserialize(value).ok()?;
-    let refs = form.refs.into_iter().map(|r| EmbeddedRef { id: r.id, kind: r.kind, target: r.target, external: r.external }).collect();
+    let refs = form.refs.into_iter().map(|r| EmbeddedRef { id: r.id, kind: r.rel_type, target: r.target, external: r.external }).collect();
     Some(std::sync::Arc::new(Embedded { xml: form.xml, refs }))
 }
 

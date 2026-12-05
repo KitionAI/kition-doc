@@ -26,6 +26,7 @@ use kition_doc_doc::numbering::{Num, Numbering};
 use kition_doc_doc::para::OBJ;
 use kition_doc_doc::table::{Cell, Row};
 use kition_doc_doc::{Block, Document, Paragraph, PartKind, Table};
+use kition_kit::kdm::asset::AssetRef;
 use kition_kit::kdm::{ObjectId, TextRun, Tx};
 use kition_kit::session::{BlobSink, diff_text, write_rich_text};
 use serde::Serialize;
@@ -152,8 +153,8 @@ impl<'w, 'tx> Writer<'w, 'tx> {
 impl Writer<'_, '_> {
     /// Keeps `bytes` in the session's store (the bytes the engine has, by hash) and answers the
     /// reference the replica holds instead (`kition-asset:<sha256>`).
-    fn keep_asset(&mut self, bytes: &[u8], mime: &str) -> String {
-        crate::asset::asset_ref(&self.blobs.put(bytes, mime).hash)
+    fn keep_asset(&mut self, bytes: &[u8], mime: &str) -> AssetRef {
+        AssetRef::new(&self.blobs.put(bytes, mime).hash, mime)
     }
 
     fn set(&mut self, object: &ObjectId, field: &str, v: Value) -> KdmResult<()> {
@@ -249,8 +250,8 @@ impl Writer<'_, '_> {
                 (Some(was), Some(object)) => {
                     if !Arc::ptr_eq(was, bytes) && was != bytes {
                         let asset = self.keep_asset(bytes, mime_of(key));
-                        self.set(&object, "asset", json!(asset))?;
-                        self.set(&object, "mime", json!(mime_of(key)))?;
+                        self.set(&object, "asset", json!(asset.asset))?;
+                        self.set(&object, "mime", json!(asset.mime))?;
                     }
                     media.insert(key.clone(), object);
                 }
@@ -260,10 +261,11 @@ impl Writer<'_, '_> {
                     {
                         self.tx.delete(&stale)?;
                     }
+                    // The object is the picture's asset reference (M30: `asset`, `mime`) and its key.
                     let asset = self.keep_asset(bytes, mime_of(key));
                     media.insert(
                         key.clone(),
-                        self.create("Media", vec![("key", json!(key)), ("asset", json!(asset)), ("mime", json!(mime_of(key)))])?,
+                        self.create("Media", vec![("key", json!(key)), ("asset", json!(asset.asset)), ("mime", json!(asset.mime))])?,
                     );
                 }
             }
@@ -317,7 +319,8 @@ impl Writer<'_, '_> {
         if !passthrough_same {
             // A part the write leaves as it was keeps its asset reference: its bytes may not have
             // arrived yet (read as empty), and writing them would replace the real part. Each part
-            // is `{asset, contentType?, rels?}`: the bytes are the host's (`crate::asset`).
+            // is its asset reference (M30: `asset`, `mime`, the part's content type) with the
+            // relationships it has (`rels`): the bytes are the host's.
             let stored = self.tx.get(&root, "passthrough")?;
             let info = kition_doc_docx::kept_part_info(after);
             let mut map = Map::new();
@@ -331,18 +334,16 @@ impl Writer<'_, '_> {
                 let entry = match kept {
                     Some(entry) => entry,
                     None => {
-                        let mut entry = Map::new();
-                        entry.insert("asset".into(), json!(self.keep_asset(bytes, "application/octet-stream")));
-                        if let Some(part) = info.get(key) {
-                            entry.insert("contentType".into(), json!(part.content_type));
-                            if !part.rels.is_empty() {
-                                let rels: Vec<Value> = part
-                                    .rels
-                                    .iter()
-                                    .map(|(id, kind, target, external)| json!({ "id": id, "type": kind, "target": target, "external": external }))
-                                    .collect();
-                                entry.insert("rels".into(), Value::Array(rels));
-                            }
+                        let part = info.get(key);
+                        let mime = part.map(|p| p.content_type.as_str()).filter(|m| !m.is_empty()).unwrap_or("application/octet-stream");
+                        let mut entry = match value(&self.keep_asset(bytes, mime))? {
+                            Value::Object(entry) => entry,
+                            _ => Map::new(),
+                        };
+                        if let Some(part) = part.filter(|p| !p.rels.is_empty()) {
+                            let rels: Vec<Value> =
+                                part.rels.iter().map(|(id, kind, target, external)| kept_rel(id, kind, target, *external)).collect();
+                            entry.insert("rels".into(), Value::Array(rels));
                         }
                         Value::Object(entry)
                     }
@@ -1234,6 +1235,16 @@ impl Writer<'_, '_> {
         }
         Ok(RowIds { object, cells })
     }
+}
+
+/// A kept relationship: its id, type (`relType`), target, and `external` when the target is
+/// outside the package.
+pub(crate) fn kept_rel(id: &str, rel_type: &str, target: &str, external: bool) -> Value {
+    let mut rel = json!({ "id": id, "relType": rel_type, "target": target });
+    if external && let Some(map) = rel.as_object_mut() {
+        map.insert("external".into(), json!(true));
+    }
+    rel
 }
 
 /// A column's `width`: its grid width, a width JSON cannot hold (not finite) as 0.
