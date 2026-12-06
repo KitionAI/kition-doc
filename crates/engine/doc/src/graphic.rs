@@ -1,5 +1,6 @@
-//! Charts and smart graphics, kept as neutral items ready to draw. A chart is edited through its
-//! part (`KitDrawing 1.1`, the shared chart codec in `kition-office-core`); a diagram is shown only.
+//! Charts and smart graphics, kept as neutral items ready to draw. A chart is stored as the shared
+//! stored chart (`kition_office_core::stored::Chart`) and written through its part (the shared chart
+//! codec in `kition-office-core`); a diagram is shown only.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,15 +29,14 @@ pub struct Graphic {
     /// `wp:docPr/@id`; 0 until one is given (`Document::assign_object_ids`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub uid: u32,
-    /// The part (`c:chartSpace`) of a chart made in Kition Doc, as it was made; `None` for one
-    /// read from a file (its part is the one `source` names). Never changed by an edit.
+    /// The chart, as the shared stored chart (`office.Chart`, `KitDrawing` 10.9) with its values
+    /// inline: read from its part, or made in Kition Doc (then `kept.xml` is the part as made). Its
+    /// part (`kept.xml`, or the read part `source` names) is patched to what the chart describes
+    /// when that differs from what the part says, so a chart left alone is written back as read.
+    /// Each member is its own entry in the replica, so concurrent edits of different members
+    /// merge. `None` for a diagram and a chart whose part could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chart: Option<std::sync::Arc<String>>,
-    /// A chart as edited (`KitDrawing 1.1`): its part is its made or read part patched to this
-    /// description when it is drawn or saved, so concurrent edits of different members merge (each
-    /// member is its own entry in the replica). `None`: as its part says.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spec: Option<Box<kition_office_core::chart::ChartSpec>>,
+    pub chart: Option<Box<kition_office_core::stored::Chart>>,
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -221,35 +221,100 @@ pub enum TextAnchor {
     Bottom,
 }
 
-/// A shape's text frame (`wps:bodyPr`): where its text sits up and down, and its margins (left,
-/// top, right, bottom, points).
+/// A shape's text frame (`wps:bodyPr`): where its text sits up and down, its margins (left, top,
+/// right, bottom, points), whether its lines wrap and whether the box takes its text's size.
+///
+/// Stored as the frame members of the shared text body (`office.TextBody`, `KitDrawing` 10.8:
+/// `anchor`, `insets`, `wrap`, `autofit`); its story is the document's own paragraphs, so the
+/// stored body's `paragraphs` is empty. A member at its default (top, DrawingML's insets, wrapped,
+/// no autofit) is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(try_from = "kition_office_core::stored::TextBody", into = "kition_office_core::stored::TextBody")]
 pub struct TextFrame {
     pub anchor: TextAnchor,
     pub insets: [f32; 4],
-    /// The box takes its text's size (`wrap="none"` with `a:spAutoFit`): its text is not
-    /// wrapped, and the box is as wide as its widest line and as tall as its text.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub fit: bool,
-    /// The text is not wrapped but the box keeps its size (`wrap="none"` without
-    /// `a:spAutoFit`): each line runs on past the box's margins.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub no_wrap: bool,
-    /// The box keeps its width and takes its wrapped text's height (`a:spAutoFit` with the text
-    /// wrapped), growing or shrinking with it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub fit_height: bool,
+    /// The lines wrap at the box's width (`wrap="square"`); `false`: each line runs on
+    /// (`wrap="none"`).
+    pub wrap: bool,
+    /// The box takes its text's size (`a:spAutoFit`): with its lines wrapped it keeps its width
+    /// and takes its text's height; unwrapped it is as wide as its widest line too.
+    pub resize: bool,
 }
 
 impl TextFrame {
     /// DrawingML's default margins: 0.1 inch left and right, 0.05 inch top and bottom.
     pub const DEFAULT_INSETS: [f32; 4] = [7.2, 3.6, 7.2, 3.6];
+
+    /// The box is as wide as its widest line and as tall as its text (unwrapped, resized).
+    pub fn fit(&self) -> bool {
+        !self.wrap && self.resize
+    }
+    /// The text is not wrapped but the box keeps its size: each line runs on past its margins.
+    pub fn no_wrap(&self) -> bool {
+        !self.wrap && !self.resize
+    }
+    /// The box keeps its width and takes its wrapped text's height.
+    pub fn fit_height(&self) -> bool {
+        self.wrap && self.resize
+    }
 }
 
 impl Default for TextFrame {
     fn default() -> Self {
-        Self { anchor: TextAnchor::Top, insets: Self::DEFAULT_INSETS, fit: false, no_wrap: false, fit_height: false }
+        Self { anchor: TextAnchor::Top, insets: Self::DEFAULT_INSETS, wrap: true, resize: false }
+    }
+}
+
+/// A single-precision value as the double with its shortest digits (`7.2`, not `7.199999809`).
+fn wide(v: f32) -> f64 {
+    v.to_string().parse().unwrap_or(f64::from(v))
+}
+
+impl From<TextFrame> for kition_office_core::stored::TextBody {
+    fn from(f: TextFrame) -> Self {
+        use kition_office_core::stored::{Anchor, Autofit};
+        let anchor = match f.anchor {
+            TextAnchor::Top => None,
+            TextAnchor::Middle => Some(Anchor::Middle),
+            TextAnchor::Bottom => Some(Anchor::Bottom),
+        };
+        let insets = if f.insets == TextFrame::DEFAULT_INSETS { [None; 4] } else { f.insets.map(|v| Some(wide(v))) };
+        kition_office_core::stored::TextBody {
+            anchor,
+            insets,
+            wrap: (!f.wrap).then_some(false),
+            autofit: f.resize.then_some(Autofit::Resize),
+            ..Default::default()
+        }
+    }
+}
+
+/// The frame of a stored text body: a member left out takes its default; a justified or
+/// distributed anchor is the top, and a shrinking autofit none (a word processor's text box
+/// neither has).
+impl TryFrom<kition_office_core::stored::TextBody> for TextFrame {
+    type Error = String;
+    fn try_from(b: kition_office_core::stored::TextBody) -> Result<Self, String> {
+        use kition_office_core::stored::{Anchor, Autofit};
+        if !b.paragraphs.is_empty() {
+            return Err("a text box's frame holds no paragraphs: its story is the document's".into());
+        }
+        let mut insets = TextFrame::DEFAULT_INSETS;
+        for (side, v) in insets.iter_mut().zip(b.insets) {
+            if let Some(v) = v {
+                *side = v as f32;
+            }
+        }
+        Ok(TextFrame {
+            anchor: match b.anchor {
+                Some(Anchor::Middle) => TextAnchor::Middle,
+                Some(Anchor::Bottom) => TextAnchor::Bottom,
+                _ => TextAnchor::Top,
+            },
+            insets,
+            wrap: b.wrap.unwrap_or(true),
+            resize: matches!(b.autofit, Some(Autofit::Resize)),
+        })
     }
 }
 

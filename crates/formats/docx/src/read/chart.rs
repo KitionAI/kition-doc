@@ -549,7 +549,7 @@ fn axis(a: Option<&El>) -> Axis {
     }
 }
 
-fn title_text(t: &El) -> Option<String> {
+pub(super) fn title_text(t: &El) -> Option<String> {
     let tx = t.child("c:tx")?;
     let s = match tx.child("c:rich") {
         Some(rich) => {

@@ -511,9 +511,10 @@ pub enum InlineObject {
         /// and adjust values; its text bends with it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warp: Option<crate::drawing::Geom>,
-        /// Its text frame (`wps:bodyPr` anchor and margins), when not the default (top, DrawingML's
-        /// margins).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Its text frame (`wps:bodyPr` anchor, margins, wrapping and autofit), when not the
+        /// default (top, DrawingML's margins, wrapped, no autofit). Stored as `text`, the shared
+        /// text body's frame members (`office.TextBody`): the text itself is its story's.
+        #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
         body: Option<crate::graphic::TextFrame>,
     },
 }

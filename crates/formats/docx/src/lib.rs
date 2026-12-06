@@ -22,7 +22,7 @@ mod xml;
 pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt, encrypt, encrypt_with_spin_count, is_encrypted};
 pub use doc_id::{DOC_ID_KEY, doc_id_of, with_doc_id};
 pub use package::{KeptPart, kept_part_info};
-pub use read::{chart_part, chart_part_items, read};
+pub use read::{chart_edited, chart_part, chart_part_items, read, stored_chart};
 pub use write::{write, write_as};
 
 /// What [`DocxError::PasswordRequired`] says.

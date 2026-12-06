@@ -136,22 +136,19 @@ fn an_art_text_warp_a_move_and_a_fill_of_one_shape_all_stay() {
     assert_same("the warp back", &a.model().document, &before);
 }
 
-/// An edited chart's description is its own object (DR14): an agent's draft retitling a chart
-/// merges with the person changing its data and moving it meanwhile, and the document draws the
-/// merged chart from its part and description.
+/// A chart's stored chart is its own object (DR14): an agent's draft retitling a chart merges with
+/// the person changing its data and moving it meanwhile, and the document draws the merged chart
+/// from its part and stored chart.
 #[test]
 fn a_title_edit_a_data_edit_and_a_move_of_one_chart_all_stay() {
     use kition_doc_doc::graphic::{Graphic, GraphicKind};
     use kition_office_core::chart::{ChartKind, ChartSpec, codec};
+    use kition_office_core::stored::{Chart, ChartKept};
     use std::sync::Arc;
     let spec = ChartSpec::sample(ChartKind::Column);
-    let made = Graphic {
-        kind: GraphicKind::Chart,
-        uid: 7,
-        chart: Some(Arc::new(codec::write(&spec))),
-        spec: Some(Box::new(spec.clone())),
-        ..Default::default()
-    };
+    let kept = ChartKept { xml: Some(codec::write(&spec)), rels: Vec::new() };
+    let chart = Chart { kept, ..Chart::try_from(&spec).unwrap_or_else(|e| panic!("{e:?}")) };
+    let made = Graphic { kind: GraphicKind::Chart, uid: 7, chart: Some(Box::new(chart)), ..Default::default() };
     let mut d = Document::new();
     d.body = vec![para("Chart: ")];
     let obj = InlineObject::Graphic {
@@ -164,12 +161,12 @@ fn a_title_edit_a_data_edit_and_a_move_of_one_chart_all_stay() {
     append_object(&mut d, StoryRef::Body, 0, obj);
     let blobs = SharedBlobs::default();
     let mut a = first(&d, &blobs);
-    fn change(d: &mut Document, f: &dyn Fn(&mut ChartSpec, &mut Float)) {
+    fn change(d: &mut Document, f: &dyn Fn(&mut Chart, &mut Float)) {
         if let Some(InlineObject::Graphic { graphic, float, .. }) = body_para(d, 0).objects.get_mut(0) {
             let g = Arc::make_mut(graphic);
-            let mut spec = g.spec.as_deref().cloned().unwrap_or_default();
-            f(&mut spec, float);
-            g.spec = Some(Box::new(spec));
+            let mut chart = g.chart.as_deref().cloned().unwrap_or_default();
+            f(&mut chart, float);
+            g.chart = Some(Box::new(chart));
         }
     }
     merge_draft(
@@ -185,11 +182,11 @@ fn a_title_edit_a_data_edit_and_a_move_of_one_chart_all_stay() {
     );
     let objects = shapes(&a);
     let [InlineObject::Graphic { float, graphic, .. }] = objects.as_slice() else { panic!("one chart") };
-    let spec = graphic.spec.as_deref().unwrap_or_else(|| panic!("the description"));
+    let spec = graphic.chart.as_deref().unwrap_or_else(|| panic!("the stored chart"));
     assert_eq!(spec.title.as_deref(), Some("From the draft"));
     assert_eq!(spec.categories, ["North", "South", "East"]);
     assert_eq!((graphic.uid, float.x), (7, 150.0), "the id, and the move beside the edits");
-    // Drawn from the merged description: the title's text is among its items.
+    // Drawn from the merged chart: the title's text is among its items.
     assert!(
         graphic.items.iter().any(|i| matches!(i, kition_doc_doc::graphic::GraphicItem::Text { text, .. } if text == "From the draft")),
         "the merged chart is drawn"

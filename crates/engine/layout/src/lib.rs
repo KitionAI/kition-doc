@@ -2105,16 +2105,14 @@ fn measure_box(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, width: f32, dept
 /// height.
 fn placed_size(ctx: &mut Ctx, o: &InlineObject, w: f32, h: f32, depth: usize) -> (f32, f32) {
     let InlineObject::Shape { story: Some(id), body: Some(frame), .. } = o else { return (w, h) };
-    let Some(blocks) =
-        ctx.doc.parts.get(id).filter(|p| (frame.fit || frame.fit_height) && p.kind == kition_doc_doc::PartKind::TextBox).map(|p| p.blocks.clone())
-    else {
+    let Some(blocks) = ctx.doc.parts.get(id).filter(|p| frame.resize && p.kind == kition_doc_doc::PartKind::TextBox).map(|p| p.blocks.clone()) else {
         return (w, h);
     };
     if !ctx.boxes.enter(*id) {
         return (w, h);
     }
     let [il, it, ir, ib] = frame.insets;
-    let size = if frame.fit {
+    let size = if frame.fit() {
         // Laid out unwrapped: wide enough for any line.
         let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, MAX_FIT_WIDTH, depth + 1);
         (widest_line(&laid.items) + il + ir + FIT_SLACK, laid.height + it + ib)
@@ -2579,10 +2577,10 @@ fn place_objects(
                 // Text that isn't wrapped is laid out as wide as its widest line: a box that fits its
                 // text takes that size (whatever its fields show now), one that doesn't keeps its own.
                 let mut width = margins.w;
-                if frame.fit || frame.no_wrap {
+                if !frame.wrap {
                     let unwrapped = measure_box(ctx, StoryRef::Part(id), &blocks, MAX_FIT_WIDTH, depth + 1);
                     width = width.max(widest_line(&unwrapped.items) + FIT_SLACK);
-                    if frame.fit {
+                    if frame.fit() {
                         margins.w = width;
                         margins.h = margins.h.max(unwrapped.height);
                     }

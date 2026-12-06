@@ -193,6 +193,13 @@ impl Underline {
     }
 }
 
+/// Strikethrough (`w:strike`) and double strikethrough (`w:dstrike`), each `None` when inherited.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Strike {
+    pub single: Option<bool>,
+    pub double: Option<bool>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum VertAlign {
@@ -444,18 +451,21 @@ pub struct CharProps {
     pub bold: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub italic: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as the shared `underline` and `underlineStyle` marks ([`crate::run_marks`]).
+    #[serde(flatten, with = "crate::run_marks::underline")]
     pub underline: Option<Underline>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub underline_color: Option<Color>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub strike: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub double_strike: Option<bool>,
+    /// Strikethrough and double strikethrough, stored as the shared `strike` mark (with
+    /// `strikeKept` where the toggles say more, [`crate::run_marks`]).
+    #[serde(flatten, with = "crate::run_marks::strike")]
+    pub strike: Strike,
     /// The text colour; `{"auto":true}` where the document says automatic.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as the shared `highlight` colour (with `highlightKept` for none,
+    /// [`crate::run_marks`]).
+    #[serde(flatten, with = "crate::run_marks::highlight")]
     pub highlight: Option<Highlight>,
     /// Character shading (background fill).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -463,7 +473,8 @@ pub struct CharProps {
     /// Character border (`w:bdr`); `style: None` = explicitly no border.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub border: Option<Border>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as the shared `baseline` (a fraction of the size, [`crate::run_marks`]).
+    #[serde(rename = "baseline", with = "crate::run_marks::baseline", skip_serializing_if = "Option::is_none")]
     pub vert_align: Option<VertAlign>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caps: Option<bool>,
@@ -556,8 +567,9 @@ pub struct CharProps {
     /// The theme fonts `w:rFonts` names.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_theme: Option<Box<ThemeFonts>>,
-    /// Hyperlink target: a URL, or `#bookmark` for an internal link.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Hyperlink target: a URL, or `#bookmark` for an internal link. Stored as the shared
+    /// `link` (`office.Hyperlink`, [`crate::run_marks`]).
+    #[serde(with = "crate::run_marks::link", skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
     /// Tracked insertion: index into `Document::revisions`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -620,9 +632,15 @@ impl CharProps {
     /// inherited `w:szCs` / `w:bCs`. The complex-script font inherits on its own (a document
     /// often sets only the Latin font and lets complex-script text keep the style's).
     pub fn overlay(&mut self, patch: &CharProps) {
-        overlay_fields!(self, patch; style, font, size, bold, italic, underline, underline_color, strike, double_strike, color, highlight,
+        overlay_fields!(self, patch; style, font, size, bold, italic, underline, underline_color, color, highlight,
             shading, border, vert_align, caps, small_caps, hidden, spacing, scale, fit_text, position, kern, outline, shadow, emboss, engrave, lang, no_proof, rtl,
             cs, font_cs, font_ea, font_hint, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea, text_effects, text_outline, text_blur, font_theme, link, ins, del, fmt_change);
+        if patch.strike.single.is_some() {
+            self.strike.single = patch.strike.single;
+        }
+        if patch.strike.double.is_some() {
+            self.strike.double = patch.strike.double;
+        }
         // A kept file value travels with its colour: a patch that sets the colour sets it too.
         if patch.color.is_some() {
             self.color_kept = patch.color_kept.clone();

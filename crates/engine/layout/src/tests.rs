@@ -1066,8 +1066,8 @@ fn runs_differing_only_in_link_or_decoration_keep_their_own_style() {
     };
     set(&mut d, 0, 5, &|c| c.link = Some("https://a.example/".into()));
     set(&mut d, 6, 10, &|c| c.link = Some("https://b.example/".into()));
-    set(&mut d, 11, 16, &|c| c.strike = Some(true));
-    set(&mut d, 17, 22, &|c| c.double_strike = Some(true));
+    set(&mut d, 11, 16, &|c| c.strike.single = Some(true));
+    set(&mut d, 17, 22, &|c| c.strike.double = Some(true));
     let l = lay(&d);
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
     let link_of = |word: &str| {
@@ -1905,9 +1905,8 @@ fn plain_word_art_keeps_its_letters_curves_and_turns_with_its_shape() {
         *body = Some(kition_doc_doc::graphic::TextFrame {
             anchor: kition_doc_doc::graphic::TextAnchor::Middle,
             insets: [0.0; 4],
-            fit: false,
-            no_wrap: false,
-            fit_height: false,
+            wrap: true,
+            resize: false,
         });
         stroke.width = Some(0.0);
     }
@@ -1990,7 +1989,7 @@ fn a_text_box_that_fits_its_text_takes_its_width_for_its_placement() {
         Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Margin, h_align: Some(FloatAlign::End), v_rel: Anchor::Paragraph, ..Default::default() };
     let id = text_box(&mut d, 0, "11", 144.0, 144.0, float);
     let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], fit: true, no_wrap: false, fit_height: false });
+    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true });
     let l = lay(&d);
     let r = box_rect(&l, id);
     let right = l.pages[0].body.right();
@@ -2011,7 +2010,7 @@ fn a_text_box_that_fits_its_text_keeps_an_indented_line_whole() {
         p.props.indent_first = Some(23.2);
     }
     let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], fit: true, no_wrap: false, fit_height: false });
+    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true });
     let l = lay(&d);
     let lines: Vec<_> = l.pages[0]
         .items
@@ -2031,7 +2030,7 @@ fn a_text_box_that_fits_its_wrapped_text_takes_its_height() {
     let float = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
     let id = text_box(&mut d, 0, &"Text that needs several lines in a narrow box. ".repeat(4), 100.0, 40.0, float);
     let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], fit: false, no_wrap: false, fit_height: true });
+    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: true, resize: true });
     let l = lay(&d);
     let r = box_rect(&l, id);
     assert!((r.w - 100.0).abs() < 0.5, "the width is kept: {r:?}");
@@ -2280,7 +2279,7 @@ fn a_text_box_that_does_not_wrap_keeps_a_long_line_whole() {
     let mut d = Document::from_text("Body");
     let id = text_box(&mut d, 0, "LEOPARD LEOPARD", 30.0, 30.0, Default::default());
     let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], fit: false, no_wrap: true, fit_height: false });
+    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: false });
     let l = lay(&d);
     let r = box_rect(&l, id);
     assert!((r.w - 30.0).abs() < 0.5 && (r.h - 30.0).abs() < 0.5, "the box keeps its size: {r:?}");
@@ -4433,8 +4432,7 @@ fn a_shape_sets_its_text_by_its_frame_anchor_and_margins() {
     assert!(middle < r.y + r.h / 2.0 && middle > r.y + r.h / 2.0 - 16.0, "{middle} in {r:?}");
     let (r, _, bottom) = framed(Some(TextFrame { anchor: TextAnchor::Bottom, ..Default::default() }));
     assert!(bottom > middle && bottom < r.bottom() - 3.6, "{bottom} in {r:?}");
-    let (r, x, top) =
-        framed(Some(TextFrame { anchor: TextAnchor::Top, insets: [20.0, 10.0, 0.0, 0.0], fit: false, no_wrap: false, fit_height: false }));
+    let (r, x, top) = framed(Some(TextFrame { anchor: TextAnchor::Top, insets: [20.0, 10.0, 0.0, 0.0], wrap: true, resize: false }));
     assert!((x - (r.x + 20.0)).abs() < 0.5 && (top - (r.y + 10.0)).abs() < 2.0, "({x}, {top}) in {r:?}");
 }
 
@@ -4535,7 +4533,7 @@ fn a_list_in_a_text_box_that_fits_its_text_counts_from_one() {
         part.blocks = items.into_iter().map(kition_doc_doc::para_block).collect();
     }
     let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], fit: true, no_wrap: true, fit_height: false });
+    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true });
     assert_eq!(labels(&lay(&d)), ["1.", "2."]);
 }
 

@@ -218,6 +218,13 @@ without changing it. The amounts of `mods` are fractions (`0.75` is 75%); `["lum
 `format.state` (`color`) answer the stored form; `format.state` also answers `colorShown`, the
 `RRGGBB` it is drawn with. A highlight is one of the highlighter's words (`format.highlight`).
 
+`format.set` takes, and `inspect` and `file.paragraph` answer, a run's properties under the
+shared run marks' names and values where they mean the same: `underline` (`true`/`false`) and
+`underlineStyle` (`dbl`, `heavy`, `dotted`, `dash`, `dotDash`, `dotDotDash`, `wavy`, `wavyDbl`,
+`words`), `strike` (`none`, `single`, `double`), `baseline` (`0.3` superscript, `-0.25`
+subscript, `0`), `highlight` (a highlighter colour as a colour, `{"rgb": "#FFFF00"}`) and `link`
+(`{"kind": "url", "url": "https://…"}`, or `"#bookmark"` as its `url`).
+
 ## Examples
 
 ### Example 1: bold a word and add a sentence

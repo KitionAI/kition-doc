@@ -5,9 +5,10 @@
 //! so a moved object floats and anchors to the paragraph under it as a drag does. Each command is
 //! one undo step (the commands it runs push none of their own).
 //!
-//! Charts (`KitDrawing 1.1`) are described from their part (`c:chartSpace`) with the shared chart
-//! codec; `drawing.chart` patches the part, so what the description leaves out stays, keeps it on
-//! the chart (`Graphic::chart`, saved in place of the part read), and draws it again.
+//! Charts (`KitDrawing 1.1`) are stored as the shared stored chart (`Graphic::chart`) and described
+//! through its conversion to the description; `drawing.chart` patches the chart's part to the new
+//! description, so what the description leaves out stays, stores the patched part read again, and
+//! draws it again.
 
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::graphic::{Graphic, GraphicKind, TextAnchor, TextFrame};
@@ -127,19 +128,28 @@ fn uid_of(o: &InlineObject) -> u32 {
     o.object_uid().unwrap_or(0)
 }
 
-/// A chart's description: as edited, else from its part.
+/// A chart's description: what its stored chart describes, else what its part says.
 fn chart_spec(s: &Session, g: &Graphic) -> Option<ChartSpec> {
-    match &g.spec {
-        Some(spec) => Some((**spec).clone()),
-        None => codec::read(&kition_doc_docx::chart_part(&s.doc, g)?).ok(),
+    match g.chart.as_deref().map(ChartSpec::try_from) {
+        Some(Ok(spec)) => Some(spec),
+        _ => codec::read(&kition_doc_docx::chart_part(&s.doc, g)?).ok(),
     }
 }
 
-/// Chart `g` described as `spec` (its part stays as made or read), drawn at `w` × `h`.
+/// The stored chart of chart part `xml` (as made or patched), keeping `kept` (the part as made).
+fn stored_chart(xml: &str, kept: Option<&kition_office_core::stored::ChartKept>) -> Result<Box<kition_office_core::stored::Chart>, DrawingError> {
+    let mut chart = kition_doc_docx::stored_chart(xml).ok_or_else(|| DrawingError::invalid("the chart part could not be read"))?;
+    chart.kept = kept.cloned().unwrap_or_default();
+    Ok(Box::new(chart))
+}
+
+/// Chart `g` described as `spec` (its part stays as made or read; its stored chart is the part
+/// patched to `spec`, read again, so what the description leaves out stays), drawn at `w` × `h`.
 fn chart_changed(s: &Session, g: &Graphic, spec: &ChartSpec, w: f32, h: f32) -> Result<Graphic, DrawingError> {
     let part = kition_doc_docx::chart_part(&s.doc, g).ok_or_else(|| DrawingError::unsupported("chart", "this chart's part was not kept"))?;
-    codec::patch(&part, spec).map_err(|e| DrawingError::invalid(format!("the chart part: {}", e.0)))?;
-    Ok(chart_drawn(s, Graphic { spec: Some(Box::new(spec.clone())), ..g.clone() }, w, h))
+    let patched = codec::patch(&part, spec).map_err(|e| DrawingError::invalid(format!("the chart part: {}", e.0)))?;
+    let chart = stored_chart(&patched, g.chart.as_ref().map(|c| &c.kept))?;
+    Ok(chart_drawn(s, Graphic { chart: Some(chart), ..g.clone() }, w, h))
 }
 
 /// Chart `g` drawn again from its part at `w` × `h`.
@@ -396,20 +406,16 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
         return DrawingObject::default();
     };
     let (frame, placement) = frame_of(s, pos, *w, *h, float);
-    let frame_body = body.unwrap_or_default();
-    let text = story.map(|id| dm::TextBody {
-        warp: match warp {
+    // The frame's stored members and the story's paragraphs as the shared text body, described
+    // through its conversion.
+    let text = story.map(|id| {
+        let mut stored = kition_office_core::stored::TextBody::from(body.unwrap_or_default());
+        stored.warp = match warp {
             Some(Geom::Preset { preset, adjust }) => Some(dm::Warp { preset: preset.clone(), adjust: adjust.clone() }),
             _ => None,
-        },
-        anchor: match frame_body.anchor {
-            TextAnchor::Top => dm::TextAnchor::Top,
-            TextAnchor::Middle => dm::TextAnchor::Middle,
-            TextAnchor::Bottom => dm::TextAnchor::Bottom,
-        },
-        // In hundredths of a point (no f32 noise).
-        insets: frame_body.insets.map(|v| (f64::from(v) * 100.0).round() / 100.0),
-        ..story_text(s, id)
+        };
+        stored.paragraphs = story_paragraphs(s, id);
+        dm::TextBody::try_from(&stored).unwrap_or_else(|_| dm::TextBody::plain(&stored.text()))
     });
     // The stored values described by the shared conversions: what the description cannot say
     // (an automatic colour, a picture fill's picture) is left out.
@@ -507,7 +513,8 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
 
 /// A text box's story as the shared description's text (DR8): its paragraphs' alignment and
 /// their runs' font, size, weight, slant, underline and colour.
-fn story_text(s: &Session, id: u32) -> dm::TextBody {
+fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Paragraph> {
+    use kition_office_core::stored::{Align, ParaProps, Paragraph, Run, RunProps, Underline};
     let blocks = s.doc.parts.get(&id).map(|p| p.blocks.clone()).unwrap_or_default();
     let mut paragraphs = Vec::new();
     for b in &blocks {
@@ -523,27 +530,27 @@ fn story_text(s: &Session, id: u32) -> dm::TextBody {
                 continue;
             }
             let pr = &r.props;
-            runs.push(dm::Run {
-                text,
+            let props = RunProps {
                 font: pr.font.clone(),
                 size: pr.size.map(f64::from),
                 bold: pr.bold,
                 italic: pr.italic,
-                underline: pr.underline.map(|u| u != kition_doc_doc::props::Underline::None),
-                // The shared conversion; an automatic colour has no described value.
-                color: pr.color.as_ref().and_then(|c| dm::Color::try_from(c).ok()),
-            });
+                underline: pr.underline.map(|u| if u == kition_doc_doc::props::Underline::None { Underline::None } else { Underline::Single }),
+                fill: pr.color.clone().map(Fill::Solid),
+                ..RunProps::default()
+            };
+            runs.push(Run::with(&text, props));
         }
         let align = p.props.align.and_then(|a| match a {
-            kition_doc_doc::props::Align::Left => Some(dm::Align::Left),
-            kition_doc_doc::props::Align::Center => Some(dm::Align::Center),
-            kition_doc_doc::props::Align::Right => Some(dm::Align::Right),
-            kition_doc_doc::props::Align::Justify => Some(dm::Align::Justify),
+            kition_doc_doc::props::Align::Left => Some(Align::Left),
+            kition_doc_doc::props::Align::Center => Some(Align::Center),
+            kition_doc_doc::props::Align::Right => Some(Align::Right),
+            kition_doc_doc::props::Align::Justify => Some(Align::Justify),
             _ => None,
         });
-        paragraphs.push(dm::Paragraph { align, runs });
+        paragraphs.push(Paragraph { props: ParaProps { align, ..ParaProps::default() }, runs, ..Paragraph::default() });
     }
-    dm::TextBody { paragraphs, anchor: dm::TextAnchor::Top, ..dm::TextBody::plain("") }
+    paragraphs
 }
 
 /// The document's theme colour `i` (0 dk1, 1 lt1, …), or the default theme's.
@@ -657,7 +664,10 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
         if !(4.0..=2000.0).contains(&w) || !(4.0..=2000.0).contains(&h) {
             return Err(fail("drawing.insert", DrawingError::invalid("a chart is 4 to 2000 pt wide and high")));
         }
-        let graphic = Graphic { kind: GraphicKind::Chart, chart: Some(std::sync::Arc::new(codec::write(spec))), ..Default::default() };
+        let made = codec::write(spec);
+        let kept = kition_office_core::stored::ChartKept { xml: Some(made.clone()), rels: Vec::new() };
+        let chart = stored_chart(&made, Some(&kept)).map_err(|e| fail("drawing.insert", e))?;
+        let graphic = Graphic { kind: GraphicKind::Chart, chart: Some(chart), ..Default::default() };
         let graphic = chart_drawn(s, graphic, w as f32, h as f32);
         let props = s.typing_props();
         let at = super::delete_selection(s)?;
@@ -850,10 +860,13 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         }
         _ => None,
     };
-    // The words, the warp (art text, DR26) and the frame (anchor, margins) change apart: a new warp
-    // or frame keeps the text's formatting.
+    // The words, the warp (art text, DR26) and the frame (anchor, margins, wrapping, autofit)
+    // change apart: a new warp or frame keeps the text's formatting.
     let unbent = |t: &Option<dm::TextBody>| {
-        t.clone().map(|t| dm::TextBody { warp: None, anchor: dm::TextAnchor::Top, insets: dm::TextBody::default().insets, ..t })
+        t.clone().map(|t| {
+            let d = dm::TextBody::default();
+            dm::TextBody { warp: None, anchor: d.anchor, insets: d.insets, wrap: d.wrap, autofit: d.autofit, ..t }
+        })
     };
     let text = match (&after.text, unbent(&after.text) != unbent(&before.text)) {
         (Some(t), true) => Some(story_blocks(t).map_err(|e| fail(cmd, e))?),
@@ -862,7 +875,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     let warp_of = |t: &Option<dm::TextBody>| t.as_ref().and_then(|t| t.warp.clone());
     let warp =
         (warp_of(&after.text) != warp_of(&before.text)).then(|| warp_of(&after.text).map(|w| Geom::Preset { preset: w.preset, adjust: w.adjust }));
-    let frame_of_text = |t: &Option<dm::TextBody>| t.as_ref().map(|t| (t.anchor, t.insets));
+    let frame_of_text = |t: &Option<dm::TextBody>| t.as_ref().map(|t| (t.anchor, t.insets, t.wrap, t.autofit));
     let text_frame = (frame_of_text(&after.text) != frame_of_text(&before.text)).then(|| {
         after.text.as_ref().and_then(|t| {
             let frame = TextFrame {
@@ -872,9 +885,9 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                     dm::TextAnchor::Bottom => TextAnchor::Bottom,
                 },
                 insets: t.insets.map(|v| v.clamp(0.0, 1584.0) as f32),
-                fit: false,
-                no_wrap: false,
-                fit_height: false,
+                wrap: t.wrap,
+                // A word processor's text box does not shrink its text: a shrink is none.
+                resize: t.autofit == dm::Autofit::Resize,
             };
             (frame != TextFrame::default()).then_some(frame)
         })
@@ -948,12 +961,14 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     edit(s, &pos, |o| {
         if let InlineObject::Shape { kind, fill: f, stroke: st, geometry: g, float, effects: fx, warp: wp, connection: cn, body: bd, .. } = o {
             if let Some(next) = text_frame {
-                // A box that fits its text, or doesn't wrap it, keeps doing so with its new anchor
-                // and margins.
-                let (fit, no_wrap) = bd.map_or((false, false), |b| (b.fit, b.no_wrap));
-                *bd = next
-                    .map(|f| TextFrame { fit, no_wrap, ..f })
-                    .or_else(|| (fit || no_wrap).then(|| TextFrame { fit, no_wrap, ..TextFrame::default() }));
+                // A box that fits its text, or doesn't wrap it, keeps doing so when the change
+                // leaves its wrapping and autofit at their defaults (a new anchor or margins).
+                let unwrapped = bd.filter(|b| !b.wrap);
+                *bd = match (next, unwrapped) {
+                    (Some(f), Some(b)) if f.wrap && !f.resize => Some(TextFrame { wrap: false, resize: b.resize, ..f }),
+                    (None, Some(b)) => Some(TextFrame { wrap: false, resize: b.resize, ..TextFrame::default() }),
+                    (next, _) => next,
+                };
             }
             // ...and sits in the middle, unless the text came with a frame of its own.
             if first_text && bd.is_none() {
@@ -1072,7 +1087,7 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     // A chart made or edited here is drawn at its size, not scaled (its text keeps its size).
     if sized
         && let Ok((pos, InlineObject::Graphic { w, h, graphic, .. })) = find(s, cmd, uid)
-        && (graphic.chart.is_some() || graphic.spec.is_some())
+        && kition_doc_docx::chart_edited(&s.doc, &graphic)
     {
         let redrawn = chart_drawn(s, (*graphic).clone(), w, h);
         edit(s, &pos, |o| {

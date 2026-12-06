@@ -949,7 +949,7 @@ impl Writer<'_, '_> {
                 None => at_anchor,
             };
             // A shape's frame is its own register, so a move and a format both stay; an edited
-            // chart's description its own object.
+            // chart's stored chart its own object.
             let (value, chart) = crate::charts::split(value);
             let (value, frame) = crate::frames::split(value);
             // A shape's other members are entries of its `look` map, so two people changing two

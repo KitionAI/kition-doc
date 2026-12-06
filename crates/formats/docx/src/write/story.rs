@@ -29,7 +29,7 @@ impl Writer<'_> {
     /// workbook of its data when it no longer names one (its data were edited, or it is new), so
     /// Word's Edit Data opens them as cells. `None` for a graphic read and left alone.
     fn edited_chart(&self, g: &kition_doc_doc::graphic::Graphic) -> Option<super::embed::EditedChart> {
-        if g.spec.is_none() && g.chart.is_none() {
+        if !crate::read::chart_edited(self.doc, g) {
             return None;
         }
         let part = crate::read::chart_part(self.doc, g)?;
@@ -985,14 +985,14 @@ impl Writer<'_> {
                     .map(|(n, v)| (n, emu(kition_doc_geom::finite(v).clamp(0.0, 1584.0))))
                     .collect();
                 attrs.push(("anchor", anchor.to_string()));
-                if f.fit || f.no_wrap {
+                if !f.wrap {
                     attrs.push(("wrap", "none".to_string()));
                 }
                 attrs
             })
             .unwrap_or_default();
         let frame: Vec<(&str, &str)> = frame.iter().map(|(n, v)| (*n, v.as_str())).collect();
-        let fit = body.is_some_and(|f| f.fit || f.fit_height);
+        let fit = body.is_some_and(|f| f.resize);
         let warp = warp.as_ref().and_then(|g| match g {
             Geom::Preset { preset, adjust } if !preset.is_empty() && preset.chars().all(|c| c.is_ascii_alphanumeric()) => Some((preset, adjust)),
             _ => None,

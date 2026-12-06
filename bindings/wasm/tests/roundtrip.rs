@@ -147,8 +147,8 @@ fn character_formatting_survives_save_and_reopen() {
     assert!(props("strike").to_string().contains("strike"), "{details}");
     assert_eq!(props("big")["size"], json!(20.0));
     assert!(props("serif").to_string().contains("Georgia"), "{details}");
-    assert!(props("marked").to_string().contains("yellow"), "{details}");
-    assert!(props("sup").to_string().contains("super"), "{details}");
+    assert_eq!(props("marked")["highlight"], json!({ "rgb": "#FFFF00" }), "{details}");
+    assert_eq!(props("sup")["baseline"], json!(0.3), "{details}");
     assert_eq!(props("red")["color"], json!({ "rgb": "#C00000" }), "{details}");
     assert_eq!(props("plain"), Value::Null);
     assert_survives_save_and_reopen(&mut doc);

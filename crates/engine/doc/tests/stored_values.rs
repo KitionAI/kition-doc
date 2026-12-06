@@ -124,12 +124,12 @@ fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_cas
         *stroke = solid_line(Rgb(0, 0, 0).into(), 1.0);
         *story = Some(3);
         *connection = Some(Connection { start: Some((5, 2)), end: None });
-        *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, fit: false, no_wrap: true, fit_height: true });
+        *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
     }
     stored(
         &shape,
         &format!(
-            r##"{{"kind":"textBox","w":100.0,"h":50.0,"float":{FLOAT},"story":3,"geometry":{{"preset":"rect","adjust":{{}}}},"fill":{{"color":{{"rgb":"#FFFF00"}}}},"stroke":{{"color":{{"rgb":"#000000"}},"width":1.0}},"connection":{{"start":{{"id":5,"site":2}}}},"body":{{"anchor":"middle","insets":[7.2,3.6,7.2,3.6],"noWrap":true,"fitHeight":true}}}}"##
+            r##"{{"kind":"textBox","w":100.0,"h":50.0,"float":{FLOAT},"story":3,"geometry":{{"preset":"rect","adjust":{{}}}},"fill":{{"color":{{"rgb":"#FFFF00"}}}},"stroke":{{"color":{{"rgb":"#000000"}},"width":1.0}},"connection":{{"start":{{"id":5,"site":2}}}},"text":{{"paragraphs":[],"anchor":"middle","wrap":false,"autofit":"resize"}}}}"##
         ),
     );
     stored(&Connection { start: None, end: Some((7, 0)) }, r#"{"end":{"id":7,"site":0}}"#);

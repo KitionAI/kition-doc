@@ -285,7 +285,7 @@ pub fn char_props(f: &Fmt) -> CharProps {
         bold: on(f.bold),
         italic: on(f.italic),
         underline: if f.underline { Some(Underline::Single) } else { None },
-        strike: on(f.strike),
+        strike: kition_doc_doc::props::Strike { single: on(f.strike), double: None },
         vert_align: if f.sup {
             Some(VertAlign::Superscript)
         } else if f.sub {
@@ -623,7 +623,7 @@ fn fmt_of(doc: &Document, cp: &CharProps, in_code: bool) -> Fmt {
         bold: e.bold.unwrap_or(false),
         italic: e.italic.unwrap_or(false),
         underline: e.underline.is_some_and(|u| u != Underline::None) && e.link.is_none(),
-        strike: e.strike.unwrap_or(false) || e.double_strike.unwrap_or(false),
+        strike: e.strike.single.unwrap_or(false) || e.strike.double.unwrap_or(false),
         code,
         sup: e.vert_align == Some(VertAlign::Superscript),
         sub: e.vert_align == Some(VertAlign::Subscript),

@@ -46,14 +46,16 @@ pub(crate) const RUN_MARKS: &[&str] = &[
     "bold",
     "italic",
     "underline",
+    "underlineStyle",
     "underlineColor",
     "strike",
-    "doubleStrike",
+    "strikeKept",
     "color",
     "highlight",
+    "highlightKept",
     "shading",
     "border",
-    "vertAlign",
+    "baseline",
     "caps",
     "smallCaps",
     "hidden",
@@ -365,12 +367,12 @@ mod tests {
             size: Some(1.5),
             bold: Some(true),
             italic: Some(true),
-            underline: Some(Default::default()),
+            underline: Some(kition_doc_doc::props::Underline::Double),
             underline_color: Some(kition_doc_doc::Color::auto()),
-            strike: Some(true),
-            double_strike: Some(true),
+            // Both toggles on: `strike` says double, `strikeKept` the single one beside it.
+            strike: kition_doc_doc::props::Strike { single: Some(true), double: Some(true) },
             color: Some(kition_doc_doc::Color::from(kition_doc_doc::Rgb(1, 2, 3))),
-            highlight: Some(Default::default()),
+            highlight: Some(kition_doc_doc::props::Highlight::Yellow),
             shading: Some(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1)),
             border: Some(Default::default()),
             vert_align: Some(Default::default()),
@@ -414,8 +416,14 @@ mod tests {
         };
         let marks = char_marks(&props, &Objects::default()).unwrap_or_else(|e| panic!("{e}"));
         assert!(!marks.contains_key(EXTRA_MARK), "a CharProps field has no mark of its own: {:?}", marks.get(EXTRA_MARK));
-        assert_eq!(marks.len(), RUN_MARKS.len());
         assert_eq!(char_props(&marks, &Locals::default()), props);
+        // A highlight turned off is the one mark a highlight colour leaves out (`highlightKept`).
+        let off = CharProps { highlight: Some(kition_doc_doc::props::Highlight::None), ..props.clone() };
+        let off_marks = char_marks(&off, &Objects::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!off_marks.contains_key(EXTRA_MARK), "{:?}", off_marks.get(EXTRA_MARK));
+        assert_eq!(char_props(&off_marks, &Locals::default()), off);
+        let all: std::collections::BTreeSet<&String> = marks.keys().chain(off_marks.keys()).collect();
+        assert_eq!(all.len(), RUN_MARKS.len());
     }
 
     #[test]

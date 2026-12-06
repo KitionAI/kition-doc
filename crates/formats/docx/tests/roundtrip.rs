@@ -80,8 +80,7 @@ fn every_char_prop_round_trips() {
         italic: Some(false),
         underline: Some(Underline::DotDash),
         underline_color: Some(Rgb(1, 2, 3).into()),
-        strike: Some(true),
-        double_strike: Some(false),
+        strike: kition_doc_doc::props::Strike { single: Some(true), double: Some(false) },
         // A theme colour (accent 2, tint 99) with the value the file cached beside it.
         color: Some(theme_color(SchemeSlot::Accent2, Some(0x99), None)),
         highlight: Some(Highlight::Turquoise),

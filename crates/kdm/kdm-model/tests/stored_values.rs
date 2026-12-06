@@ -59,6 +59,9 @@ fn everything() -> Document {
             c.border = Some(Border::single(1.0));
             c.underline = Some(Underline::Double);
             c.highlight = Some(Highlight::Yellow);
+            c.vert_align = Some(kition_doc_doc::props::VertAlign::Superscript);
+            c.strike = kition_doc_doc::props::Strike { single: Some(true), double: Some(false) };
+            c.link = Some("#intro".into());
             c.color = Some(kition_doc_doc::color::theme_color(kition_doc_doc::color::SchemeSlot::Accent1, Some(0x99), None));
             c.lang = Some("en-US".into());
         })
@@ -108,7 +111,7 @@ fn everything() -> Document {
             ..Float::default()
         };
         *s = Some(story);
-        *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, fit: false, no_wrap: true, fit_height: true });
+        *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
         effects.shadow = Some(kition_doc_doc::effects::default_shadow());
     }
     append_object(&mut d, StoryRef::Body, 1, boxed);
@@ -189,8 +192,49 @@ fn everything() -> Document {
     d
 }
 
+/// A chart (25): the shared stored chart, with a series' paint and pen, the axes in full, the bar
+/// gaps and the part as made.
+fn chart() -> InlineObject {
+    use kition_office_core::chart::{ChartKind, LegendPos};
+    use kition_office_core::stored::{Axis, AxisKind, AxisPos, Chart, ChartKept, Series};
+    let series = Series {
+        fill: Some(Fill::Solid(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1))),
+        line: Line { width: Some(1.5), ..Line::default() },
+        index: Some(0),
+        axes: vec![1, 2],
+        ..Series::inline("North", vec![Some(1.0), Some(2.5)])
+    };
+    let chart = Chart {
+        kind: ChartKind::Column,
+        title: Some("Sales".into()),
+        categories: vec!["Q1".into(), "Q2".into()],
+        series: vec![series],
+        legend: Some(LegendPos::Bottom),
+        data_labels: true,
+        gridlines: true,
+        gap_width: Some(1.5),
+        overlap: Some(-0.1),
+        axes: vec![
+            Axis { id: 1, kind: AxisKind::Category, position: AxisPos::Bottom, cross_axis: 2, ..Axis::default() },
+            Axis {
+                id: 2,
+                kind: AxisKind::Value,
+                position: AxisPos::Left,
+                max: Some(10.0),
+                major_gridlines: Some(Line::default()),
+                cross_axis: 1,
+                ..Axis::default()
+            },
+        ],
+        kept: ChartKept { xml: Some("<c:chartSpace/>".into()), rels: Vec::new() },
+        ..Chart::default()
+    };
+    let graphic = Graphic { kind: GraphicKind::Chart, w: 300.0, h: 200.0, uid: 25, chart: Some(Box::new(chart)), ..Default::default() };
+    InlineObject::Graphic { w: 300.0, h: 200.0, alt: String::new(), float: Float::default(), graphic: Arc::new(graphic) }
+}
+
 /// A shape with a gradient and a shadow (21), a turned text box (22), a cropped picture with an
-/// outline (23) and an ink stroke (24).
+/// outline (23), an ink stroke (24) and a chart (25).
 fn drawings(d: &mut Document) -> Vec<InlineObject> {
     let mut gradient = shape(DrawingKind::Shape, "ellipse", 21);
     if let InlineObject::Shape { w, h, fill, stroke, effects, .. } = &mut gradient {
@@ -226,7 +270,7 @@ fn drawings(d: &mut Document) -> Vec<InlineObject> {
         *stroke = Line::default();
         *uid = 24;
     }
-    vec![gradient, text_box, picture, ink]
+    vec![gradient, text_box, picture, ink, chart()]
 }
 
 fn camel(key: &str) -> bool {
@@ -278,8 +322,8 @@ fn the_whole_content_has_camel_case_members_and_no_null() {
             scan(&format!("{ty}.{field}"), value, &mut found);
         }
     }
-    // The document reached every kind of object the schema has (a chart description aside).
-    for ty in ["Document", "Block", "Inline", "Table", "Col", "Row", "Cell", "Part", "CommentThread", "Comment", "Revision", "Media"] {
+    // The document reached every kind of object the schema has.
+    for ty in ["Document", "Block", "Inline", "Chart", "Table", "Col", "Row", "Cell", "Part", "CommentThread", "Comment", "Revision", "Media"] {
         assert!(types.contains(ty), "no {ty} object: {types:?}");
     }
     found.sort();
@@ -300,6 +344,27 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     // A fraction, not a percentage.
     let runs = replica.text_delta(&ids.body[0].object, "text").unwrap_or_else(|e| panic!("text: {e}"));
     assert_eq!(runs[0].attributes.get("scale").and_then(Value::as_f64), Some(0.8), "{runs:?}");
+    // The marks that mean what a shared run mark means, under its name and in its value
+    // (KitDrawing 10.8.1); the strike toggles the word does not give back beside it.
+    let shared: serde_json::Map<String, Value> = ["underline", "underlineStyle", "strike", "strikeKept", "highlight", "baseline", "link", "lang"]
+        .into_iter()
+        .filter_map(|k| runs[0].attributes.get(k).map(|v| (k.to_owned(), v.clone())))
+        .collect();
+    assert_eq!(
+        whole(Value::Object(shared)),
+        parsed(
+            r##"{
+                "underline": true,
+                "underlineStyle": "dbl",
+                "strike": "single",
+                "strikeKept": {"strike": true, "doubleStrike": false},
+                "highlight": {"rgb": "#FFFF00"},
+                "baseline": 0.3,
+                "link": {"kind": "url", "url": "#intro"},
+                "lang": "en-US"
+            }"##
+        )
+    );
     // Points, not twentieths of a point.
     let section = replica.get(&kdm_model_root(), "lastSection").unwrap_or_else(|e| panic!("lastSection: {e}"));
     assert_eq!(section["grid"]["linePitch"].as_f64(), Some(15.6), "{section}");
@@ -397,6 +462,10 @@ fn drawing_objects_store_the_shared_types() {
         )
     );
 
+    // A text box's frame: the shared text body's frame members (KitDrawing 10.8), its story apart.
+    let (_, _, look) = registers(&replica, 11);
+    assert_eq!(look.get("text").cloned(), Some(parsed(r#"{"paragraphs":[],"anchor":"middle","wrap":false,"autofit":"resize"}"#)), "{look}");
+
     // A cropped picture with an outline: one `value`, its crop fractions and its line.
     let (mut value, frame, _) = registers(&replica, 23);
     assert!(value.as_object_mut().and_then(|m| m.remove("media")).is_some_and(|m| m.is_string()), "{value}");
@@ -421,6 +490,47 @@ fn drawing_objects_store_the_shared_types() {
                 "stroke": {},
                 "ink": [{"tool":"highlighter","color":{"rgb":"#FFFF00"},"width":12,"points":[[1,5,0.5],[49,5,0.5]]}],
                 "uid": 24
+            }"##
+        )
+    );
+}
+
+/// A chart as the replica holds it: one entry of its `Chart` object's `parts` per member of the
+/// shared stored chart (KitDrawing 10.9), its frame in the inline's `frame`, nothing else in `value`.
+#[test]
+fn a_chart_stores_the_shared_chart_member_by_member() {
+    let doc = everything();
+    let blobs = SharedBlobs::default();
+    let (replica, _) = new_replica(&doc, &blobs);
+    let object = replica
+        .objects_of_type("Inline")
+        .into_iter()
+        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_u64()) == Some(25))
+        .unwrap_or_else(|| panic!("no chart 25"));
+    let (value, frame, _) = registers(&replica, 25);
+    assert_eq!(value, parsed(r#"{"kind":"graphic","alt":"","graphic":{"kind":"chart","w":300,"h":200,"uid":25}}"#));
+    assert_eq!(frame, parsed(&format!(r#"{{"w":300,"h":200,"float":{FLOAT}}}"#)));
+    let chart = replica.get(&object, "chart").ok().and_then(|v| v.as_str().map(kition_kit::kdm::ObjectId::from_string));
+    let chart = chart.unwrap_or_else(|| panic!("the chart object"));
+    let parts: serde_json::Map<String, Value> = replica.map_entries(&chart, "parts").unwrap_or_default().into_iter().collect();
+    assert_eq!(
+        whole(Value::Object(parts)),
+        parsed(
+            r##"{
+                "kind": "column",
+                "title": "Sales",
+                "categories": ["Q1", "Q2"],
+                "series": [{"name":"North","values":[1,2.5],"color":{"theme":"accent1"},"lineWidth":1.5,"axes":[1,2],"index":0}],
+                "legend": "bottom",
+                "dataLabels": true,
+                "gridlines": true,
+                "gapWidth": 1.5,
+                "overlap": -0.1,
+                "axes": [
+                    {"id":1,"kind":"category","position":"bottom","crossAxis":2},
+                    {"id":2,"kind":"value","position":"left","max":10,"majorGridlines":{},"crossAxis":1}
+                ],
+                "kept": {"xml":"<c:chartSpace/>"}
             }"##
         )
     );

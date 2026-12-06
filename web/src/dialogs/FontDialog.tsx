@@ -15,6 +15,8 @@ import { DialogShell, Row, numberOf } from './Shell'
  * step); a field left as it was keeps each character's own value.
  */
 const UNDERLINES = ['none', 'single', 'double', 'thick', 'dotted', 'dash', 'wave', 'words'] as const
+/** The shared `underlineStyle` of each underline other than none and single. */
+const UNDERLINE_STYLES: Record<string, string | undefined> = { double: 'dbl', thick: 'heavy', dotted: 'dotted', dash: 'dash', wave: 'wavy', words: 'words' }
 const STYLES = ['regular', 'italic', 'bold', 'boldItalic'] as const
 type Style = (typeof STYLES)[number]
 
@@ -72,9 +74,14 @@ export function FontDialog() {
     }
     if (size != null && fields.size !== start.size) props.size = size
     if (fields.color && fields.color !== start.color) props.color = fields.color
-    if (fields.underline !== start.underline) props.underline = fields.underline
-    if (fields.strike !== start.strike) props.strike = fields.strike
-    if (fields.superscript !== start.superscript || fields.subscript !== start.subscript) props.vertAlign = fields.superscript ? 'superscript' : fields.subscript ? 'subscript' : 'baseline'
+    // The shared run marks' names and values: an underline and its style, a strike word, a baseline shift.
+    if (fields.underline !== start.underline) {
+      props.underline = fields.underline !== 'none'
+      const style = UNDERLINE_STYLES[fields.underline]
+      if (style) props.underlineStyle = style
+    }
+    if (fields.strike !== start.strike) props.strike = fields.strike ? 'single' : 'none'
+    if (fields.superscript !== start.superscript || fields.subscript !== start.subscript) props.baseline = fields.superscript ? 0.3 : fields.subscript ? -0.25 : 0
     const spacing = numberOf(fields.spacing)
     if (spacing != null) props.spacing = Math.max(-100, Math.min(100, spacing))
     if (!Object.keys(props).length) return true

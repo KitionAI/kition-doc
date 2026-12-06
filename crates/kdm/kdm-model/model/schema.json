@@ -98,14 +98,16 @@
             "bold": { "expand": "after" },
             "italic": { "expand": "after" },
             "underline": { "expand": "after" },
+            "underlineStyle": { "expand": "after" },
             "underlineColor": { "expand": "after" },
             "strike": { "expand": "after" },
-            "doubleStrike": { "expand": "after" },
-            "color": { "expand": "after" },
-            "highlight": { "expand": "after" },
+            "strikeKept": { "expand": "after" },
+            "color": { "expand": "after", "type": "office.Color" },
+            "highlight": { "expand": "after", "type": "office.Color" },
+            "highlightKept": { "expand": "after" },
             "shading": { "expand": "after" },
             "border": { "expand": "after" },
-            "vertAlign": { "expand": "after" },
+            "baseline": { "expand": "after" },
             "caps": { "expand": "after" },
             "smallCaps": { "expand": "after" },
             "hidden": { "expand": "after" },
@@ -135,7 +137,7 @@
             "colorKept": { "expand": "after" },
             "shadingKept": { "expand": "after" },
             "fontTheme": { "expand": "after" },
-            "link": { "expand": "none" },
+            "link": { "expand": "none", "type": "office.Hyperlink" },
             "ins": { "expand": "none" },
             "del": { "expand": "none" },
             "fmtChange": { "expand": "none" },
@@ -166,7 +168,8 @@
             "fill": { "type": "office.Fill" },
             "stroke": { "type": "office.Line" },
             "effects": { "type": "office.Effects", "optional": true },
-            "warp": { "type": "office.Geom", "optional": true }
+            "warp": { "type": "office.Geom", "optional": true },
+            "text": { "type": "office.TextBody", "optional": true }
           }
         },
         "chart": { "kind": "ref", "of": "Chart", "optional": true, "owns": true }
@@ -175,7 +178,20 @@
     "Chart": {
       "batchOps": { "*": { "direct": true } },
       "fields": {
-        "parts": { "kind": "map" }
+        "parts": {
+          "kind": "map",
+          "entries": {
+            "gapWidth": { "unit": "ratio", "optional": true },
+            "overlap": { "unit": "ratio", "optional": true },
+            "holeSize": { "unit": "ratio", "optional": true },
+            "firstSliceAngle": { "unit": "deg", "optional": true },
+            "bubbleScale": { "unit": "ratio", "optional": true },
+            "secondPieSize": { "unit": "ratio", "optional": true },
+            "dropLines": { "type": "office.Line", "optional": true },
+            "hiLowLines": { "type": "office.Line", "optional": true },
+            "seriesLines": { "type": "office.Line", "optional": true }
+          }
+        }
       }
     },
     "Table": {

@@ -1,6 +1,7 @@
 //! DOCX → [`Document`].
 
 mod chart;
+mod chart_stored;
 mod diagram;
 mod dml;
 mod drawing_color;
@@ -1096,21 +1097,44 @@ fn default_level(i: usize) -> Level {
     Level { indent: 36.0 * (i as f32 + 1.0), text: String::new(), ..Level::default() }
 }
 
-/// A chart's part (`c:chartSpace`) as it is now: its made or read part, patched to its edited
-/// description when it has one. `None` for a graphic that is not a chart or whose part was not kept.
+/// Chart part `xml` (a `c:chartSpace`) as the shared stored chart, its values inline; `None` when
+/// it cannot be read.
+pub use chart_stored::stored_chart;
+
+/// A chart's part as made or read: its kept part (one made in Kition Doc), else the read part
+/// its source names. `None` for a graphic that is not a chart or whose part was not kept.
+fn chart_base(doc: &kition_doc_doc::Document, g: &kition_doc_doc::graphic::Graphic) -> Option<String> {
+    if let Some(xml) = g.chart.as_ref().and_then(|c| c.kept.xml.clone()) {
+        return Some(xml);
+    }
+    let src = g.source.as_ref()?;
+    let r = src.refs.iter().find(|r| !r.external && r.kind == crate::package::rt::CHART)?;
+    Some(String::from_utf8_lossy(doc.passthrough.get(&r.target)?).into_owned())
+}
+
+/// What stored chart `g` describes, when that is not what its part `base` says: the description
+/// its part is patched to. `None` when the part says it (a chart left alone).
+fn chart_change(g: &kition_doc_doc::graphic::Graphic, base: &str) -> Option<kition_office_core::chart::ChartSpec> {
+    let spec = kition_office_core::chart::ChartSpec::try_from(g.chart.as_deref()?).ok()?;
+    (kition_office_core::chart::codec::read(base).ok().as_ref() != Some(&spec)).then_some(spec)
+}
+
+/// A chart's part (`c:chartSpace`) as it is now: its made or read part, patched to what its stored
+/// chart describes where that differs. `None` for a graphic that is not a chart or whose part was
+/// not kept.
 pub fn chart_part(doc: &kition_doc_doc::Document, g: &kition_doc_doc::graphic::Graphic) -> Option<String> {
-    let base = match &g.chart {
-        Some(c) => c.to_string(),
-        None => {
-            let src = g.source.as_ref()?;
-            let r = src.refs.iter().find(|r| !r.external && r.kind == crate::package::rt::CHART)?;
-            String::from_utf8_lossy(doc.passthrough.get(&r.target)?).into_owned()
-        }
-    };
-    match &g.spec {
-        Some(spec) => Some(kition_office_core::chart::codec::patch(&base, spec).unwrap_or(base)),
+    let base = chart_base(doc, g)?;
+    match chart_change(g, &base) {
+        Some(spec) => Some(kition_office_core::chart::codec::patch(&base, &spec).unwrap_or(base)),
         None => Some(base),
     }
+}
+
+/// Whether chart `g` was made or changed in Kition Doc: its part is written from it (a chart
+/// left alone is written back as read).
+pub fn chart_edited(doc: &kition_doc_doc::Document, g: &kition_doc_doc::graphic::Graphic) -> bool {
+    let Some(chart) = g.chart.as_deref() else { return false };
+    chart.kept.xml.is_some() || chart_base(doc, g).is_some_and(|base| chart_change(g, &base).is_some())
 }
 
 /// How Kition Doc draws chart part `xml` (a `c:chartSpace`) at `w` × `h` points with the

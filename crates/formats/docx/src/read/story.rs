@@ -993,7 +993,12 @@ impl Reader<'_> {
         };
         let items = if self.graphic_budget == 0 { Vec::new() } else { self.graphic_items(kind, &key.1, data.as_deref(), w, h) };
         self.graphic_budget = self.graphic_budget.saturating_sub(graphic_work(&items));
-        let g = Arc::new(Graphic { kind, items, w, h, source, uid, ..Default::default() });
+        // A chart's data and formatting, as the shared stored chart (its part stays kept).
+        let chart = match kind {
+            GraphicKind::Chart => self.pkg.get(&key.1).and_then(|b| super::stored_chart(&String::from_utf8_lossy(b))).map(Box::new),
+            GraphicKind::Diagram => None,
+        };
+        let g = Arc::new(Graphic { kind, items, w, h, source, uid, chart });
         self.graphics.insert(key, g.clone());
         g
     }
@@ -1403,9 +1408,7 @@ impl Reader<'_> {
             *body = Some(kition_doc_doc::graphic::TextFrame {
                 anchor: kition_doc_doc::graphic::TextAnchor::Middle,
                 insets: [0.0; 4],
-                fit: false,
-                no_wrap: false,
-                fit_height: false,
+                ..Default::default()
             });
         }
         Some(o)
@@ -1857,10 +1860,7 @@ fn text_frame(body: &El) -> Option<kition_doc_doc::graphic::TextFrame> {
             *slot = v.clamp(0.0, 1584.0);
         }
     }
-    let unwrapped = body.attr("wrap") == Some("none");
-    let auto_fit = body.child("a:spAutoFit").is_some();
-    let fit = unwrapped && auto_fit;
-    let frame = TextFrame { anchor, insets, fit, no_wrap: unwrapped && !fit, fit_height: auto_fit && !unwrapped };
+    let frame = TextFrame { anchor, insets, wrap: body.attr("wrap") != Some("none"), resize: body.child("a:spAutoFit").is_some() };
     (frame != TextFrame::default()).then_some(frame)
 }
 

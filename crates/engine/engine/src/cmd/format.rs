@@ -52,15 +52,17 @@ pub fn specs() -> Vec<CommandSpec> {
             underline(s, &json!({"style": "words"}))
         })
         .key("Mod+Shift+W"),
-        CommandSpec::new("format.strikethrough", "Strikethrough", "Home › Font", |s, v| toggle(s, v, |r| r.strike, |c, on| c.strike = Some(on)))
-            .params(r#"{"value"?: bool}"#),
+        CommandSpec::new("format.strikethrough", "Strikethrough", "Home › Font", |s, v| {
+            toggle(s, v, |r| r.strike, |c, on| c.strike.single = Some(on))
+        })
+        .params(r#"{"value"?: bool}"#),
         // Note: off clears the direct property only; a border inherited from a character style stays on.
         CommandSpec::new("format.border", "Character Border", "Home › Font", |s, v| {
             toggle(s, v, |r| r.border.is_some(), |c, on| c.border = on.then(|| Border::single(0.5)))
         })
         .params(r#"{"value"?: bool}"#),
         CommandSpec::new("format.doubleStrikethrough", "Double Strikethrough", "Home › Font › Font", |s, v| {
-            toggle(s, v, |r| r.double_strike, |c, on| c.double_strike = Some(on))
+            toggle(s, v, |r| r.double_strike, |c, on| c.strike.double = Some(on))
         }),
         CommandSpec::new("format.subscript", "Subscript", "Home › Font", |s, v| {
             toggle(

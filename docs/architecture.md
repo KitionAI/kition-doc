@@ -74,7 +74,18 @@ several shapes as an object whose `kind` names the shape (`{"kind": "image", …
 meanings as objects (`{"level", "start"}`, a connector end `{"id", "site"}`, a column
 `{"width", "spaceAfter"}`). A number the model keeps in single precision is stored at that
 precision (`1.15`). The theme is kition-office-core's shared `stored::Theme` in the root register
-`theme` (with the colour map in `colorMap`). Every colour a person can set (a run's `color`,
+`theme` (with the colour map in `colorMap`). A run property that means what one of the shared
+run marks means (`stored::RUN_MARKS` flagged shared, `KitDrawing` 10.8.1) has its name and value,
+in run marks and wherever character properties are stored (styles, list levels, the paragraph
+mark): `underline` (`true`/`false`) with `underlineStyle` (`dbl`, `heavy`, `dotted`, `dash`,
+`dotDash`, `dotDotDash`, `wavy`, `wavyDbl`, `words`), `strike` (`none`, `single`, `double`),
+`baseline` (0.3 superscript, -0.25 subscript, 0), `highlight` (one of the 16 highlighter colours
+as a colour) and `link` (`{"kind": "url", "url"}`, a web address or `#bookmark`). What the file
+says beyond the shared value is kept beside it (`strikeKept`: both strike toggles when they say
+more than the word; `highlightKept: "none"` for a highlight turned off), written only then and
+read only while the shared value is the one it was written beside. Doc's own run properties
+(`position` in points, `caps` and `smallCaps`, `outline`, `shading`, `border`, …) keep their own
+names. Every colour a person can set (a run's `color`,
 `underlineColor` and `shading`, a border's `color`, paragraph, table, cell and table-style
 shading, the page colour, the watermark) is the shared `stored::Color`: `{"rgb": "#C00000"}`,
 `{"theme": "accent1", "mods": [["lumMod", 0.74902]]}`, `{"auto": true}` where the document says
@@ -101,7 +112,18 @@ opacity in its colour's `alpha`). An ink object's `ink` is `KitDrawing`'s stroke
 (`ink::InkStroke`: tool, colour, width, points), its points in the frame's own points from its
 top-left corner (scaled when the frame is resized). A picture stores `crop` (`[l, t, r, b]`
 fractions), `adjust` (`stored::PictureAdjust`), the `geometry` it is cut to, and its `stroke`
-and `effects`; a chart's or diagram's items have the shared fill and line. In the replica a
+and `effects`; a chart's or diagram's items have the shared fill and line. A text box's frame
+is `text`, the frame members of the shared text body (`stored::TextBody`: `anchor`, `insets`,
+`wrap`, `autofit`; its `paragraphs` empty, the story being the document's own paragraphs). A
+chart is the shared stored chart (`stored::Chart`, `KitDrawing` 10.9) with its values inline: the
+`.docx` reader fills it from the chart part (the members the description names as the shared
+codec reads them, then series paints, pens, markers, labels and points, every axis, the formats
+of the title, legend and areas, gaps and the rest), `drawing.describe` and `drawing.chart` go
+through its conversion to the description, and the writer writes the read part back unchanged
+unless what the chart describes differs from it (then the part is patched with the shared
+codec); a chart made in Kition Doc keeps its part as made in `kept.xml`. In the replica a chart's
+members are the entries of its `Chart` object's `parts` map and its drawing is drawn again on
+every read. In the replica a
 shape's, text box's or ink stroke's `value` register holds only its `kind`, its `frame` register
 its size and turn in the shared frame's members (`w`, `h`, `rot`, `flipH`, `flipV`) beside the
 kit's own placement `float` (wrap, anchors, offsets, distances), and each other member is an

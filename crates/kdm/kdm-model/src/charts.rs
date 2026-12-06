@@ -1,9 +1,10 @@
-//! An edited chart's description as its own `Chart` object (`KitDrawing` DR14):
-//! an `Inline` holding a chart edited in Kition Doc names it in its `chart` ref, and each member
-//! of the description (type, title, legend, categories, series…) is an entry of its `parts` map,
-//! so two people changing different members of one chart at once both keep their change. The
-//! chart's part (as read or made) stays in the inline's `value` and the package; its drawing is not
-//! stored: every read draws the chart again from its part and description ([`redraw`]).
+//! A chart as its own `Chart` object (`KitDrawing` DR14): an `Inline` holding a chart names it in
+//! its `chart` ref, and each member of the shared stored chart (`office.Chart`, `KitDrawing` 10.9:
+//! `kind`, `title`, `categories`, `series`, `axes`, `kept`…) is an entry of its `parts` map, so two
+//! people changing different members of one chart at once both keep their change. A read chart's
+//! part stays in the package (`passthrough`); a chart made in Kition Doc keeps its part in `kept`.
+//! Its drawing is not stored: every read draws the chart again from its part and stored chart
+//! ([`redraw`]).
 
 use kition_doc_doc::{Document, InlineObject};
 use kition_kit::kdm::{ObjectId, Replica, Tx};
@@ -14,11 +15,11 @@ use crate::KdmResult;
 /// The object type.
 const CHART: &str = "Chart";
 
-/// A serialized inline object split into its `value` and, for an edited chart, its description's
-/// members (the drawing, made from them, is left out).
+/// A serialized inline object split into its `value` and, for a chart, its stored chart's members
+/// (the drawing, made from them, is left out).
 pub(crate) fn split(mut value: Value) -> (Value, Option<Map<String, Value>>) {
     let Some(graphic) = value.get_mut("graphic").and_then(Value::as_object_mut) else { return (value, None) };
-    let Some(Value::Object(parts)) = graphic.remove("spec") else { return (value, None) };
+    let Some(Value::Object(parts)) = graphic.remove("chart") else { return (value, None) };
     graphic.remove("items");
     (value, Some(parts))
 }
@@ -80,25 +81,25 @@ pub(crate) fn delete(tx: &mut Tx<'_>, inline: &ObjectId) -> KdmResult<()> {
     Ok(())
 }
 
-/// Inline `inline`'s serialized value with its chart's description put back.
+/// Inline `inline`'s serialized value with its stored chart put back.
 pub(crate) fn join(replica: &Replica, inline: &ObjectId, mut value: Value) -> Value {
     let Ok(Value::String(object)) = replica.get(inline, "chart") else { return value };
     let object = ObjectId::from_string(object);
     let Ok(entries) = replica.map_entries(&object, "parts") else { return value };
     if let Some(graphic) = value.get_mut("graphic").and_then(Value::as_object_mut) {
-        graphic.insert("spec".into(), Value::Object(entries.into_iter().collect()));
+        graphic.insert("chart".into(), Value::Object(entries.into_iter().collect()));
     }
     value
 }
 
-/// Draws every edited chart of `doc` again from its part and description (the replica stores no
-/// drawing for them).
+/// Draws every chart of `doc` again from its part and stored chart (the replica stores no drawing
+/// for them).
 pub(crate) fn redraw(doc: &mut Document) {
     let theme = doc.theme_colors();
     let mut todo = Vec::new();
     for (pos, o) in doc.shapes() {
         if let InlineObject::Graphic { w, h, graphic, .. } = o
-            && graphic.spec.is_some()
+            && graphic.chart.is_some()
         {
             let items =
                 kition_doc_docx::chart_part(doc, graphic).map(|part| kition_doc_docx::chart_part_items(&part, &theme, *w, *h)).unwrap_or_default();

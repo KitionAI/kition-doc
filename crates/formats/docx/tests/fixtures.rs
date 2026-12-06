@@ -126,7 +126,7 @@ fn hyperlink_runs_and_wrappers() {
     let sym_off = p[0].text.find('\u{F04A}').unwrap();
     assert_eq!(p[0].props_of_char(sym_off).font.as_deref(), Some("Wingdings"));
     let t = p[0].props_of_char(p[0].text.len() - 1);
-    assert_eq!((t.bold, t.italic, t.caps, t.strike, t.color.clone()), (Some(false), Some(false), Some(false), Some(true), Some(Color::auto())));
+    assert_eq!((t.bold, t.italic, t.caps, t.strike.single, t.color.clone()), (Some(false), Some(false), Some(false), Some(true), Some(Color::auto())));
     assert_eq!(p[1].text, "in block sdt");
 }
 
@@ -1919,7 +1919,7 @@ fn a_shape_keeps_its_text_frame() {
     };
     assert_eq!(frame_of(&read_body(&shape("<wps:bodyPr/>"))), None);
     let d = read_body(&shape(r#"<wps:bodyPr rot="0" lIns="0" tIns="45720" rIns="91440" bIns="45720" anchor="ctr"/>"#));
-    let want = TextFrame { anchor: TextAnchor::Middle, insets: [0.0, 3.6, 7.2, 3.6], fit: false, no_wrap: false, fit_height: false };
+    let want = TextFrame { anchor: TextAnchor::Middle, insets: [0.0, 3.6, 7.2, 3.6], wrap: true, resize: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -1935,7 +1935,7 @@ fn a_text_box_that_fits_its_text_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], fit: true, no_wrap: false, fit_height: false };
+    let want = TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -1952,7 +1952,7 @@ fn a_text_box_that_grows_to_its_wrapped_text_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], fit: false, no_wrap: false, fit_height: true };
+    let want = TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: true, resize: true };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -1969,7 +1969,7 @@ fn a_text_box_that_does_not_wrap_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { anchor: TextAnchor::Middle, insets: [0.0; 4], fit: false, no_wrap: true, fit_height: false };
+    let want = TextFrame { anchor: TextAnchor::Middle, insets: [0.0; 4], wrap: false, resize: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
