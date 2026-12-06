@@ -79,12 +79,13 @@ run marks means (`stored::RUN_MARKS` flagged shared, `KitDrawing` 10.8.1) has it
 in run marks and wherever character properties are stored (styles, list levels, the paragraph
 mark): `underline` (`true`/`false`) with `underlineStyle` (`dbl`, `heavy`, `dotted`, `dash`,
 `dotDash`, `dotDotDash`, `wavy`, `wavyDbl`, `words`), `strike` (`none`, `single`, `double`),
-`baseline` (0.3 superscript, -0.25 subscript, 0), `highlight` (one of the 16 highlighter colours
+`caps` (`none`, `small`, `all`; `w:caps` and `w:smallCaps`, all capitals when both are on, as Word
+draws them), `baseline` (0.3 superscript, -0.25 subscript, 0), `highlight` (one of the 16 highlighter colours
 as a colour) and `link` (`{"kind": "url", "url"}`, a web address or `#bookmark`). What the file
 says beyond the shared value is kept beside it (`strikeKept`: both strike toggles when they say
-more than the word; `highlightKept: "none"` for a highlight turned off), written only then and
+more than the word; `capsKept`: both capitals toggles, likewise; `highlightKept: "none"` for a highlight turned off), written only then and
 read only while the shared value is the one it was written beside. Doc's own run properties
-(`position` in points, `caps` and `smallCaps`, `outline`, `shading`, `border`, …) keep their own
+(`position` in points, `outline`, `shading`, `border`, …) keep their own
 names. Every colour a person can set (a run's `color`,
 `underlineColor` and `shading`, a border's `color`, paragraph, table, cell and table-style
 shading, the page colour, the watermark) is the shared `stored::Color`: `{"rgb": "#C00000"}`,

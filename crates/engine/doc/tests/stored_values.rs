@@ -10,7 +10,7 @@ use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, solid_line};
 use kition_doc_doc::graphic::{Connection, GraphicItem, PathSeg, TextAlign, TextAnchor, TextFrame};
 use kition_doc_doc::numbering::{AbstractNum, Level, Num};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, InlineObject, NoteKind, WrapPolygon};
-use kition_doc_doc::props::{Border, BorderStyle, Borders, CellProps, HeightRule, LineSpacing, RowProps, TableFloat, TableProps};
+use kition_doc_doc::props::{Border, BorderStyle, Borders, Caps, CellProps, HeightRule, LineSpacing, RowProps, TableFloat, TableProps};
 use kition_doc_doc::section::{DocumentGrid, HeaderSet, SectionProps};
 use kition_doc_doc::styles::{Style, StyleKind, TableStyleParts};
 use kition_doc_doc::{Align, CharProps, Comment, ParaProps, Rgb, Run, Settings};
@@ -190,7 +190,7 @@ fn graphic_items_and_path_segments_name_their_kind() {
         font: None,
         prompt: false,
     };
-    stored(&text, r#"{"kind":"text","rect":[0.0,0.0,50.0,12.0],"text":"A","size":10.0,"color":[0,0,0],"bold":false,"align":"center"}"#);
+    stored(&text, r##"{"kind":"text","rect":[0.0,0.0,50.0,12.0],"text":"A","size":10.0,"color":"#000000","bold":false,"align":"center"}"##);
 }
 
 #[test]
@@ -267,4 +267,21 @@ fn a_bordered_shaded_cell_stores_shared_colours() {
         &cell,
         r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[["lumMod",0.2],["lumOff",0.8]]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"valign":"top","textDirection":"horizontal","noWrap":false}"##,
     );
+}
+
+/// Capitals are the shared `caps` word (`none`, `small`, `all`); both toggles on is `all`, as Word
+/// draws them, with the small capitals kept beside it (`capsKept`), and a toggle combination the
+/// word does not give back is kept the same way. An edit of `caps` drops what was kept.
+#[test]
+fn capitals_are_the_shared_caps_word() {
+    let caps = |all, small| CharProps { caps: Caps { all, small }, ..Default::default() };
+    stored(&caps(None, None), "{}");
+    stored(&caps(Some(true), None), r#"{"caps":"all"}"#);
+    stored(&caps(None, Some(true)), r#"{"caps":"small"}"#);
+    stored(&caps(Some(false), None), r#"{"caps":"none"}"#);
+    stored(&caps(Some(true), Some(true)), r#"{"caps":"all","capsKept":{"caps":true,"smallCaps":true}}"#);
+    stored(&caps(Some(false), Some(false)), r#"{"caps":"none","capsKept":{"caps":false,"smallCaps":false}}"#);
+    stored(&caps(None, Some(false)), r#"{"caps":"none","capsKept":{"smallCaps":false}}"#);
+    let edited: CharProps = serde_json::from_str(r#"{"caps":"small","capsKept":{"caps":true,"smallCaps":true}}"#).unwrap();
+    assert_eq!(edited, caps(None, Some(true)));
 }

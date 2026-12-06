@@ -127,7 +127,7 @@ fn hyperlink_runs_and_wrappers() {
     assert_eq!(p[0].props_of_char(sym_off).font.as_deref(), Some("Wingdings"));
     let t = p[0].props_of_char(p[0].text.len() - 1);
     assert_eq!(
-        (t.bold, t.italic, t.caps, t.strike.single, t.color.clone()),
+        (t.bold, t.italic, t.caps.all, t.strike.single, t.color.clone()),
         (Some(false), Some(false), Some(false), Some(true), Some(Color::auto()))
     );
     assert_eq!(p[1].text, "in block sdt");

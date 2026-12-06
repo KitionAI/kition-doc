@@ -7,6 +7,9 @@
 //! - `underline` (`true`/`false`) and `underlineStyle` (DrawingML's words) for `w:u`.
 //! - `strike` (`none`, `single`, `double`) for `w:strike` and `w:dstrike`, with `strikeKept`
 //!   (`{strike?, doubleStrike?}`) where the two toggles say what the word does not give back.
+//! - `caps` (`none`, `small`, `all`) for `w:caps` and `w:smallCaps`, with `capsKept`
+//!   (`{caps?, smallCaps?}`) where the two toggles say what the word does not give back. Both on
+//!   is `all` (all capitals win, as Word draws them), with `capsKept` keeping the small capitals.
 //! - `highlight` (a colour, one of the 16 highlighter colours) for `w:highlight`, with
 //!   `highlightKept: "none"` for a highlight turned off (`w:highlight w:val="none"`).
 //! - `link` (`office.Hyperlink`, `{"kind": "url", "url"}`) for a hyperlink's target, a web address
@@ -20,7 +23,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::color::{Color, ColorBase};
-use crate::props::{Highlight, Rgb, Strike, Underline, VertAlign};
+use crate::props::{Caps, Highlight, Rgb, Strike, Underline, VertAlign};
 
 /// `vertAlign` as `baseline`.
 pub mod baseline {
@@ -173,6 +176,66 @@ pub mod strike {
         let Some(w) = m.strike else { return Ok(Strike::default()) };
         // The kept toggles while they still say the word (an edit of `strike` drops them).
         let kept = m.strike_kept.map(|k| Strike { single: k.strike, double: k.double_strike }).filter(|k| word(*k) == Some(w));
+        Ok(kept.unwrap_or_else(|| toggles(w)))
+    }
+}
+
+/// `w:caps` and `w:smallCaps` as `caps`, with `capsKept`.
+pub mod caps {
+    use super::*;
+    use kition_office_core::stored::Caps as Word;
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    struct Marks {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        caps: Option<Word>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        caps_kept: Option<Kept>,
+    }
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    struct Kept {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        caps: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        small_caps: Option<bool>,
+    }
+
+    /// The toggles a word gives back.
+    fn toggles(w: Word) -> Caps {
+        match w {
+            Word::None => Caps { all: Some(false), small: None },
+            Word::Small => Caps { all: None, small: Some(true) },
+            Word::All => Caps { all: Some(true), small: None },
+        }
+    }
+
+    /// The word the toggles say: all capitals over small ones, a toggle turned off none.
+    fn word(t: Caps) -> Option<Word> {
+        if t.all == Some(true) {
+            Some(Word::All)
+        } else if t.small == Some(true) {
+            Some(Word::Small)
+        } else if t.all.is_some() || t.small.is_some() {
+            Some(Word::None)
+        } else {
+            None
+        }
+    }
+
+    pub fn serialize<S: Serializer>(v: &Caps, s: S) -> Result<S::Ok, S::Error> {
+        let caps = word(*v);
+        let kept = caps.filter(|w| toggles(*w) != *v).map(|_| Kept { caps: v.all, small_caps: v.small });
+        Marks { caps, caps_kept: kept }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Caps, D::Error> {
+        let m = Marks::deserialize(d)?;
+        let Some(w) = m.caps else { return Ok(Caps::default()) };
+        // The kept toggles while they still say the word (an edit of `caps` drops them).
+        let kept = m.caps_kept.map(|k| Caps { all: k.caps, small: k.small_caps }).filter(|k| word(*k) == Some(w));
         Ok(kept.unwrap_or_else(|| toggles(w)))
     }
 }

@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::color::{Color, ColorKept};
-use crate::props::{Align, Border, BorderStyle, Borders, CharProps, LineSpacing, ParaProps, Rgb, TabAlign, TabLeader, TabStop, Underline};
+use crate::props::{Align, Border, BorderStyle, Borders, Caps, CharProps, LineSpacing, ParaProps, Rgb, TabAlign, TabLeader, TabStop, Underline};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -356,12 +356,17 @@ impl StyleSheet {
             quick: true,
             ..p_style()
         });
-        add(c_style("SubtleReference", "Subtle Reference", 31, CharProps { small_caps: Some(true), color: color(Rgb(0x5A, 0x5A, 0x5A)), ..chr() }));
+        add(c_style(
+            "SubtleReference",
+            "Subtle Reference",
+            31,
+            CharProps { caps: Caps { all: None, small: Some(true) }, color: color(Rgb(0x5A, 0x5A, 0x5A)), ..chr() },
+        ));
         add(c_style(
             "IntenseReference",
             "Intense Reference",
             32,
-            CharProps { bold: Some(true), small_caps: Some(true), spacing: Some(0.25), color: color(HEADING_BLUE), ..chr() },
+            CharProps { bold: Some(true), caps: Caps { all: None, small: Some(true) }, spacing: Some(0.25), color: color(HEADING_BLUE), ..chr() },
         ));
         add(c_style("BookTitle", "Book Title", 33, CharProps { bold: Some(true), italic: Some(true), spacing: Some(0.25), ..chr() }));
         add(Style {

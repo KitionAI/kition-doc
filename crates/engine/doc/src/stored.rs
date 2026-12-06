@@ -25,6 +25,11 @@ fn percent_of(fraction: f64) -> f32 {
     ((fraction * 1_000_000.0).round() / 10_000.0) as f32
 }
 
+/// A colour stored as `"#RRGGBB"` (M28), as every other stored colour spells its sRGB value.
+pub fn rgb_hex<S: Serializer>(c: &crate::props::Rgb, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&format!("#{}", c.hex()))
+}
+
 /// A percentage stored as a fraction (`Some(90.0)` is `0.9`).
 pub mod fraction {
     use super::*;

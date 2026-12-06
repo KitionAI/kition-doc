@@ -71,8 +71,8 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     toggle(w, "w:bCs", c.bold_cs.or(c.bold));
     toggle(w, "w:i", c.italic);
     toggle(w, "w:iCs", c.italic_cs.or(c.italic));
-    toggle(w, "w:caps", c.caps);
-    toggle(w, "w:smallCaps", c.small_caps);
+    toggle(w, "w:caps", c.caps.all);
+    toggle(w, "w:smallCaps", c.caps.small);
     toggle(w, "w:strike", c.strike.single);
     toggle(w, "w:dstrike", c.strike.double);
     toggle(w, "w:outline", c.outline);

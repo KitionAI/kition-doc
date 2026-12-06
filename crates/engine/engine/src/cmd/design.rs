@@ -178,7 +178,7 @@ fn style_set(s: &mut Session, v: &Value) -> CmdResult {
             "casual" if heading => st.chr.italic = Some(true),
             "centered" if heading => st.para.align = Some(kition_doc_doc::Align::Center),
             "minimalist" if heading => {
-                st.chr.caps = Some(true);
+                st.chr.caps.all = Some(true);
                 st.chr.spacing = Some(1.0);
                 st.chr.color = Some(Rgb(0x40, 0x40, 0x40).into());
             }

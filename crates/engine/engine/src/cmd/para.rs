@@ -876,7 +876,7 @@ fn own_format(st: &Style) -> Value {
     if let Some(x) = c.size {
         f.insert("size".into(), json!(x));
     }
-    for (k, v) in [("bold", c.bold), ("italic", c.italic), ("caps", c.caps), ("smallCaps", c.small_caps)] {
+    for (k, v) in [("bold", c.bold), ("italic", c.italic), ("caps", c.caps.all), ("smallCaps", c.caps.small)] {
         if let Some(b) = v {
             f.insert(k.into(), json!(b));
         }

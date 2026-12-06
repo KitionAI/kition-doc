@@ -584,8 +584,8 @@ fn every_stored_value() -> Document {
             c.shading = Some(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent2));
             c.shading_kept = Some(kept("auto"));
             c.color_kept = Some(kept("AA1020"));
-            c.caps = Some(true);
-            c.small_caps = Some(false);
+            c.caps.all = Some(true);
+            c.caps.small = Some(false);
             c.hidden = Some(false);
             c.spacing = Some(0.5);
             c.position = Some(-1.5);
@@ -852,6 +852,7 @@ fn the_schema_declares_the_shared_marks_and_chart_members() {
         "underlineColor",
         "strike",
         "baseline",
+        "caps",
         "spacing",
         "kern",
         "color",

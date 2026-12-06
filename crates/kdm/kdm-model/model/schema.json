@@ -317,8 +317,8 @@
             "shading": { "expand": "after", "type": "office.Color", "description": "The shading behind the characters." },
             "border": { "expand": "after", "type": "Border", "description": "A border around the characters." },
             "baseline": { "expand": "after", "unit": "ratio" },
-            "caps": { "expand": "after", "kind": "boolean", "description": "Shown in capitals." },
-            "smallCaps": { "expand": "after", "kind": "boolean", "description": "Shown in small capitals." },
+            "caps": { "expand": "after", "values": ["none", "small", "all"] },
+            "capsKept": { "expand": "after", "type": "CapsKept" },
             "hidden": { "expand": "after", "kind": "boolean", "description": "Hidden text." },
             "spacing": { "expand": "after", "unit": "pt" },
             "scale": { "expand": "after", "kind": "number", "unit": "ratio", "description": "The characters' width, 1 for their own width." },
@@ -600,6 +600,13 @@
         "doubleStrike": { "kind": "boolean", "description": "`w:dstrike`.", "optional": true }
       }
     },
+    "CapsKept": {
+      "description": "The `.docx` capitals toggles where `caps` does not give them back (both set, which `caps` says as `all`, or one turned off); read only while `caps` is the word they were written beside.",
+      "members": {
+        "caps": { "kind": "boolean", "description": "`w:caps`.", "optional": true },
+        "smallCaps": { "kind": "boolean", "description": "`w:smallCaps`.", "optional": true }
+      }
+    },
     "Border": {
       "members": {
         "style": { "values": ["none", "single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wave", "doubleWave"] },
@@ -701,8 +708,8 @@
         "shading": { "type": "office.Color", "description": "The shading behind the characters.", "optional": true },
         "border": { "type": "Border", "description": "A border around the characters.", "optional": true },
         "baseline": { "unit": "ratio", "optional": true },
-        "caps": { "kind": "boolean", "description": "Shown in capitals.", "optional": true },
-        "smallCaps": { "kind": "boolean", "description": "Shown in small capitals.", "optional": true },
+        "caps": { "values": ["none", "small", "all"], "description": "Capitals: `all` capitals, `small` capitals, or `none` (as typed).", "optional": true },
+        "capsKept": { "type": "CapsKept", "optional": true },
         "hidden": { "kind": "boolean", "description": "Hidden text.", "optional": true },
         "spacing": { "unit": "pt", "optional": true },
         "scale": { "kind": "number", "unit": "ratio", "description": "The characters' width, 1 for their own width.", "optional": true },
@@ -1327,10 +1334,7 @@
             },
             "text": { "kind": "string" },
             "size": { "kind": "number", "unit": "pt" },
-            "color": {
-              "tuple": [{ "kind": "integer" }, { "kind": "integer" }, { "kind": "integer" }],
-              "description": "The colour, `[red, green, blue]`, each 0 to 255."
-            },
+            "color": { "format": "rgb", "description": "The colour, `#RRGGBB`." },
             "bold": { "kind": "boolean", "default": false },
             "align": { "values": ["left", "center", "right"], "default": "center" },
             "font": { "kind": "string", "optional": true },

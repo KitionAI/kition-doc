@@ -57,8 +57,8 @@ run properties (`mark`) and, for the last paragraph of a section, that section's
 **Run properties** are marks of a paragraph's `text` (`CharProps` under "Definitions"). The ones
 that mean what a run mark of the shared office text means take its name and value (`font`,
 `fontEa`, `fontCs`, `size`, `bold`, `italic`, `underline`, `underlineStyle`, `underlineColor`,
-`strike`, `baseline`, `spacing`, `kern`, `color`, `highlight`, `link`, `lang`, `noProof`); the rest
-are the kit's own (`caps` and `smallCaps` are two toggles, `outline` is a toggle). Three marks hold
+`strike`, `baseline`, `caps`, `spacing`, `kern`, `color`, `highlight`, `link`, `lang`, `noProof`);
+the rest are the kit's own (`outline` is a toggle). Three marks hold
 references: `ins` and `del` name the `Revision` of a tracked insertion or deletion, `fmtChange` the
 revision of a tracked formatting change and the properties before it. On each U+FFFC, the mark
 `object` names the `Inline` object the character stands for. Run properties this version has no
@@ -84,7 +84,7 @@ A picture, a group, a field, a note reference, a bookmark and an equation keep t
 `value` (`ImageObject`, `GroupObject`, `FieldObject`, ...). A chart keeps its frame in `frame`, the
 rest of the object in `value` and its stored chart in a `Chart` object, one `parts` entry per
 member of the shared chart. A diagram's drawing is kept as `items`, pieces in the frame's points
-whose text colour is `[red, green, blue]`.
+whose text colour is `#RRGGBB`.
 
 **A table** is a `Table` object (`props`, its columns' `Col` objects and its `Row`s); a row and a
 cell have `props` of their own, and a cell's content is a list of `Block`s.
@@ -118,7 +118,6 @@ kit's own other units:
 
 - `spaceBeforeLines`, `spaceAfterLines` and a `multiple` line spacing's `value` are lines (1 is
   single spacing);
-- a diagram text's `color` is `[red, green, blue]`, each 0 to 255;
 - a `runs` or `codeRuns` item's `len` and a code field's `start` and `len` are bytes of the text's
   UTF-8; a comment anchor's `range` and `end.offset` are characters (Unicode scalar values);
 - `uid`, `paraId` and a wrapper's `id` are the numbers the kit's tools and the `.docx` name objects
@@ -133,7 +132,7 @@ or writes them:
 | Where | What |
 | --- | --- |
 | `colorKept`, `shadingKept` (run marks, paragraph, table and cell properties, borders) and a table style's `fillsKept` | the file's own value of a theme colour, written back while the colour still resolves to the colour it resolved to when read |
-| `strikeKept`, `highlightKept` (run marks) | the strike toggles and a highlight turned off, where the shared `strike` and `highlight` do not give them back |
+| `strikeKept`, `capsKept`, `highlightKept` (run marks) | the strike toggles, the capitals toggles (both on is `caps: "all"`) and a highlight turned off, where the shared `strike`, `caps` and `highlight` do not give them back |
 | `textEffects` (run mark) | the run's `w14:` text effects, as their XML |
 | `fontTheme` (run mark) | the theme fonts a run names and the fonts they stood for |
 | `sdt`, `control` (run marks), `Block.wrap`, `wrap` of whole paragraphs and tables | content controls and custom XML elements around runs and blocks, and the room their marks take |
@@ -355,7 +354,8 @@ tool id `` + `id`.
 | `bold` | after | boolean |  |
 | `boldCs` | after | boolean |  |
 | `border` | after | [`Border`](#border) |  |
-| `caps` | after | boolean |  |
+| `caps` | after | one of `none`, `small`, `all` |  |
+| `capsKept` | after | [`CapsKept`](#capskept) |  |
 | `color` | after | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |
 | `colorKept` | after | [`ColorKept`](#colorkept) |  |
 | `control` | none | [`ControlMarks`](#controlmarks) |  |
@@ -395,7 +395,6 @@ tool id `` + `id`.
 | `shadow` | after | boolean |  |
 | `size` | after | number | points |
 | `sizeCs` | after | number | points |
-| `smallCaps` | after | boolean |  |
 | `spacing` | after | number | points |
 | `strike` | after | one of `none`, `single`, `double` |  |
 | `strikeKept` | after | [`StrikeKept`](#strikekept) |  |
@@ -630,6 +629,15 @@ Told apart by `kind`:
 | `between` | [`Border`](#border) |  |  | Between paragraphs with the same borders, or between rows. |
 | `insideV` | [`Border`](#border) |  |  | Between columns or cells. |
 
+### `CapsKept`
+
+The `.docx` capitals toggles where `caps` does not give them back (both set, which `caps` says as `all`, or one turned off); read only while `caps` is the word they were written beside.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `caps` | boolean |  |  | `w:caps`. |
+| `smallCaps` | boolean |  |  | `w:smallCaps`. |
+
 ### `CellChange`
 
 A tracked change of a cell's properties: the properties before it and the revision that made it.
@@ -688,8 +696,8 @@ Run properties, each inherited when left out.
 | `shading` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  | The shading behind the characters. |
 | `border` | [`Border`](#border) |  |  | A border around the characters. |
 | `baseline` | number | fraction |  |  |
-| `caps` | boolean |  |  | Shown in capitals. |
-| `smallCaps` | boolean |  |  | Shown in small capitals. |
+| `caps` | one of `none`, `small`, `all` |  |  | Capitals: `all` capitals, `small` capitals, or `none` (as typed). |
+| `capsKept` | [`CapsKept`](#capskept) |  |  |  |
 | `hidden` | boolean |  |  | Hidden text. |
 | `spacing` | number | points |  |  |
 | `scale` | number | fraction |  | The characters' width, 1 for their own width. |
@@ -904,7 +912,7 @@ Told apart by `kind`:
 
 - `shape`: `rect`: [number, number, number, number]; `geometry`: [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) (optional)
 - `path`: `segs`: array of [`PathSeg`](#pathseg); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) (optional)
-- `text`: `rect`: [number, number, number, number]; `text`: string; `size`: number; `color`: [integer, integer, integer]; `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `font`: string (optional); `prompt`: boolean (optional)
+- `text`: `rect`: [number, number, number, number]; `text`: string; `size`: number; `color`: `#RRGGBB`; `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `font`: string (optional); `prompt`: boolean (optional)
 - `image`: `rect`: [number, number, number, number]; `media`: string
 
 ### `GraphicObject`

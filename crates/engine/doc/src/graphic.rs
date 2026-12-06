@@ -113,6 +113,8 @@ pub enum GraphicItem {
         rect: [f32; 4],
         text: String,
         size: f32,
+        /// Stored as `"#RRGGBB"`.
+        #[serde(serialize_with = "crate::stored::rgb_hex")]
         color: Rgb,
         #[serde(default)]
         bold: bool,

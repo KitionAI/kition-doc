@@ -82,10 +82,10 @@ pub fn specs() -> Vec<CommandSpec> {
             )
         })
         .key("Mod+Shift+="),
-        CommandSpec::new("format.allCaps", "All Caps", "Home › Font › Font", |s, v| toggle(s, v, |r| r.caps, |c, on| c.caps = Some(on)))
+        CommandSpec::new("format.allCaps", "All Caps", "Home › Font › Font", |s, v| toggle(s, v, |r| r.caps, |c, on| c.caps.all = Some(on)))
             .key("Mod+Shift+A"),
         CommandSpec::new("format.smallCaps", "Small Caps", "Home › Font › Font", |s, v| {
-            toggle(s, v, |r| r.small_caps, |c, on| c.small_caps = Some(on))
+            toggle(s, v, |r| r.small_caps, |c, on| c.caps.small = Some(on))
         })
         .key("Mod+Shift+K"),
         CommandSpec::new("format.hidden", "Hidden", "Home › Font › Font", |s, v| toggle(s, v, |r| r.hidden, |c, on| c.hidden = Some(on)))

@@ -200,6 +200,14 @@ pub struct Strike {
     pub double: Option<bool>,
 }
 
+/// Capitals (`w:caps`) and small capitals (`w:smallCaps`), each `None` when inherited. All
+/// capitals win when both are on, as Word draws them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Caps {
+    pub all: Option<bool>,
+    pub small: Option<bool>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum VertAlign {
@@ -476,10 +484,10 @@ pub struct CharProps {
     /// Stored as the shared `baseline` (a fraction of the size, [`crate::run_marks`]).
     #[serde(rename = "baseline", with = "crate::run_marks::baseline", skip_serializing_if = "Option::is_none")]
     pub vert_align: Option<VertAlign>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub caps: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub small_caps: Option<bool>,
+    /// Capitals and small capitals, stored as the shared `caps` mark (with `capsKept` where the
+    /// toggles say more, [`crate::run_marks`]).
+    #[serde(flatten, with = "crate::run_marks::caps")]
+    pub caps: Caps,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
     /// Character spacing (expanded/condensed), points.
@@ -633,13 +641,19 @@ impl CharProps {
     /// often sets only the Latin font and lets complex-script text keep the style's).
     pub fn overlay(&mut self, patch: &CharProps) {
         overlay_fields!(self, patch; style, font, size, bold, italic, underline, underline_color, color, highlight,
-            shading, border, vert_align, caps, small_caps, hidden, spacing, scale, fit_text, position, kern, outline, shadow, emboss, engrave, lang, no_proof, rtl,
+            shading, border, vert_align, hidden, spacing, scale, fit_text, position, kern, outline, shadow, emboss, engrave, lang, no_proof, rtl,
             cs, font_cs, font_ea, font_hint, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea, text_effects, text_outline, text_blur, font_theme, link, ins, del, fmt_change);
         if patch.strike.single.is_some() {
             self.strike.single = patch.strike.single;
         }
         if patch.strike.double.is_some() {
             self.strike.double = patch.strike.double;
+        }
+        if patch.caps.all.is_some() {
+            self.caps.all = patch.caps.all;
+        }
+        if patch.caps.small.is_some() {
+            self.caps.small = patch.caps.small;
         }
         // A kept file value travels with its colour: a patch that sets the colour sets it too.
         if patch.color.is_some() {
