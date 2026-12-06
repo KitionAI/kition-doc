@@ -506,7 +506,9 @@ pub struct CharProps {
     /// Kerning for fonts at or above this size (points); 0 = off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kern: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Hollow letters, drawn as their outlines (`w:outline`), stored as `hollow`: the shared
+    /// `outline` mark is a stroke around the glyphs, which this is not.
+    #[serde(rename = "hollow", skip_serializing_if = "Option::is_none")]
     pub outline: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<bool>,

@@ -19,15 +19,20 @@
 //!   it was written) still shows, in that thread or opening one, so no comment is ever lost;
 //! - the content holds no comment anchor: paragraphs are written without their `CommentStart`
 //!   and `CommentEnd` objects ([`Stripped`]), and comment texts are no parts. A thread's `anchor`
-//!   says where its range is instead: the paragraph object the range starts in, its `text` field,
-//!   the range in it (characters of the paragraph's text as read, comment anchors left out) and
-//!   the text it held (`quote`), and kit keys: `end` (`{object, offset}`) for a range ending in
+//!   says where its range is instead, in M23's keys only: the paragraph objects the range covers
+//!   (`ids`, the first holding its start), their `text` field, the `range` (characters of the
+//!   first paragraph's text as read, comment anchors left out, running on past its end with a
+//!   paragraph break counting one, as `comment.anchor` makes an anchor) and the text it held
+//!   (`quote`, paragraphs joined by a line break). What a `.docx` needs beside it is the thread's
+//!   `props` ([`ANCHOR_PROPS`]): `end` (characters into the last paragraph) for a range ending in
 //!   another paragraph, `only` (`start` or `end`) for a file's range with one end only, `ranks`
 //!   (the order of comment anchors at one place), `startMarks`/`endMarks` (the anchors' run
-//!   properties). A comment with no range is anchored on the document (`{object: "document"}`).
+//!   properties). A reply's own range is the same pair in its `props` (`anchor`, `anchorProps`).
+//!   A comment with no range is anchored on the document (`{ids: ["document"]}`).
 //!
 //! Reading places each anchor back into its paragraph: at its range while the text there still
-//! reads its quote, else at the occurrence of the quote nearest it (as `@kition/sdk/kdm`'s
+//! reads its quote (of a range across paragraphs, the part in the first), the end of a range
+//! across paragraphs at `end` in its last paragraph, else at the occurrence of the quote nearest it (as `@kition/sdk/kdm`'s
 //! `relocateAnchorRange`), else nowhere (the comment stays, with no range). A write rewrites an
 //! anchor only when the view's range is not where the stored anchor places it, so typing around a
 //! comment does not rewrite it.
@@ -55,6 +60,10 @@ use crate::{KdmResult, kdm_err, root_id};
 pub const THREAD: &str = "CommentThread";
 /// The reserved type of comments (rule M23).
 pub const COMMENT: &str = "Comment";
+
+/// The `.docx` anchor details beside an anchor: a thread's `props` register, a reply's
+/// `props.anchorProps`.
+const ANCHOR_PROPS: &str = "props";
 
 /// Most comments of one thread followed up a reply chain.
 const MAX_CHAIN: usize = 64;
@@ -278,49 +287,126 @@ fn text_of(chars: &[char], start: usize, end: usize) -> String {
     chars.get(start.min(chars.len())..end.min(chars.len())).map(|s| s.iter().collect()).unwrap_or_default()
 }
 
-/// The anchor of a range between `start` and `end` (either may be missing).
-fn anchor_of(start: Option<&Marker>, end: Option<&Marker>, texts: &HashMap<ObjectId, Vec<char>>, objects: &Objects) -> KdmResult<Value> {
+/// The paragraphs of a document in order (body, then each part; tables row by row), each with
+/// its story's number and its paragraph: made only when a comment range crosses paragraphs.
+struct Flow<'a> {
+    order: Vec<(ObjectId, usize, &'a Paragraph)>,
+    at: HashMap<ObjectId, usize>,
+}
+
+impl<'a> Flow<'a> {
+    fn of(doc: &'a Document, ids: &Ids) -> Self {
+        fn walk<'a>(blocks: &'a Blocks, ids: &[BlockIds], story: usize, out: &mut Vec<(ObjectId, usize, &'a Paragraph)>, depth: usize) {
+            if depth > MAX_DEPTH {
+                return;
+            }
+            for (block, block_ids) in blocks.iter().zip(ids) {
+                match &**block {
+                    Block::Para(p) => out.push((block_ids.object.clone(), story, p)),
+                    Block::Table(t) => {
+                        let Some(table) = &block_ids.table else { continue };
+                        for (row, row_ids) in t.rows.iter().zip(&table.rows) {
+                            for (cell, cell_ids) in row.cells.iter().zip(&row_ids.cells) {
+                                walk(&cell.blocks, &cell_ids.blocks, story, out, depth + 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut order = Vec::new();
+        walk(&doc.body, &ids.body, 0, &mut order, 0);
+        for (n, (id, part)) in doc.parts.iter().enumerate() {
+            if let Some(part_ids) = ids.parts.get(id) {
+                walk(&part.blocks, &part_ids.blocks, n + 1, &mut order, 0);
+            }
+        }
+        let at = order.iter().enumerate().map(|(i, (o, _, _))| (o.clone(), i)).collect();
+        Self { order, at }
+    }
+
+    /// The paragraphs from `from` to `to`, in order: both and the ones between in one story, else
+    /// the two alone.
+    fn span(&self, from: &ObjectId, to: &ObjectId) -> Vec<(ObjectId, Option<&'a Paragraph>)> {
+        if let (Some(&a), Some(&b)) = (self.at.get(from), self.at.get(to))
+            && a < b
+            && self.order.get(a).map(|x| x.1) == self.order.get(b).map(|x| x.1)
+        {
+            return self.order.get(a..=b).unwrap_or_default().iter().map(|(o, _, p)| (o.clone(), Some(*p))).collect();
+        }
+        let para = |o: &ObjectId| self.at.get(o).and_then(|i| self.order.get(*i)).map(|x| x.2);
+        vec![(from.clone(), para(from)), (to.clone(), para(to))]
+    }
+}
+
+/// The anchor of a range between `start` and `end` (either may be missing), in M23's keys only,
+/// and the `.docx` details beside it (see the module docs).
+fn anchor_of(
+    start: Option<&Marker>,
+    end: Option<&Marker>,
+    placed: &Placed,
+    flow: Option<&Flow<'_>>,
+    objects: &Objects,
+) -> KdmResult<(Value, Option<Value>)> {
     let empty = Vec::new();
-    let text = |o: &ObjectId| texts.get(o).unwrap_or(&empty);
+    let text = |o: &ObjectId| placed.texts.get(o).unwrap_or(&empty);
     let mut a = Map::new();
-    let (first, range) = match (start, end) {
-        (None, None) => return Ok(json!({ "object": root_id().as_str() })),
-        (Some(s), Some(e)) if s.object == e.object => (s, (s.offset, e.offset)),
+    let mut props = Map::new();
+    let (ids, range, quote): (Vec<ObjectId>, (usize, usize), String) = match (start, end) {
+        (None, None) => return Ok((json!({ "ids": [root_id().as_str()] }), None)),
+        (Some(s), Some(e)) if s.object == e.object => (vec![s.object.clone()], (s.offset, e.offset), text_of(text(&s.object), s.offset, e.offset)),
         (Some(s), Some(e)) => {
-            a.insert("end".into(), json!({ "object": e.object.as_str(), "offset": e.offset }));
-            (s, (s.offset, text(&s.object).len().max(s.offset)))
+            let span = flow.map_or_else(|| vec![(s.object.clone(), None), (e.object.clone(), None)], |f| f.span(&s.object, &e.object));
+            let chars = |o: &ObjectId, p: Option<&Paragraph>| -> Vec<char> {
+                match placed.texts.get(o) {
+                    Some(t) => t.clone(),
+                    None => p.map(|p| p.text.chars().collect()).unwrap_or_default(),
+                }
+            };
+            let last = span.len().saturating_sub(1);
+            let (mut length, mut lines) = (0usize, Vec::with_capacity(span.len()));
+            for (i, (o, p)) in span.iter().enumerate() {
+                let t = chars(o, *p);
+                let (from, to) = (if i == 0 { s.offset.min(t.len()) } else { 0 }, if i == last { e.offset.min(t.len()) } else { t.len() });
+                if i < last {
+                    length += t.len() + 1;
+                }
+                lines.push(text_of(&t, from, to));
+            }
+            props.insert("end".into(), json!(e.offset));
+            // Every paragraph but the last whole, each with its break, then the end in the last;
+            // counted from the first paragraph's start, as `range.start` is.
+            let range_end = length.saturating_add(e.offset);
+            (span.into_iter().map(|(o, _)| o).collect(), (s.offset, range_end.max(s.offset)), lines.join("\n"))
         }
         (Some(s), None) => {
-            a.insert("only".into(), json!("start"));
-            (s, (s.offset, s.offset))
+            props.insert("only".into(), json!("start"));
+            (vec![s.object.clone()], (s.offset, s.offset), String::new())
         }
         (None, Some(e)) => {
-            a.insert("only".into(), json!("end"));
-            (e, (e.offset, e.offset))
+            props.insert("only".into(), json!("end"));
+            (vec![e.object.clone()], (e.offset, e.offset), String::new())
         }
     };
-    a.insert("object".into(), json!(first.object.as_str()));
+    a.insert("ids".into(), Value::Array(ids.iter().map(object_str).collect()));
     a.insert("field".into(), json!(TEXT));
     a.insert("range".into(), json!({ "start": range.0, "end": range.1 }));
-    if range.0 < range.1 {
-        let quote = text_of(text(&first.object), range.0, range.1);
-        if !quote.is_empty() {
-            a.insert("quote".into(), json!(quote));
-        }
+    if !quote.is_empty() {
+        a.insert("quote".into(), json!(quote));
     }
     let ranks = (start.map_or(0, |m| m.rank), end.map_or(0, |m| m.rank));
     if ranks != (0, 0) {
-        a.insert("ranks".into(), json!([ranks.0, ranks.1]));
+        props.insert("ranks".into(), json!([ranks.0, ranks.1]));
     }
     for (key, m) in [("startMarks", start), ("endMarks", end)] {
         if let Some(m) = m
             && !m.props.is_empty()
         {
             let marks = char_marks(&m.props, objects)?;
-            a.insert(key.into(), Value::Object(marks.into_iter().collect()));
+            props.insert(key.into(), Value::Object(marks.into_iter().collect()));
         }
     }
-    Ok(Value::Object(a))
+    Ok((Value::Object(a), (!props.is_empty()).then_some(Value::Object(props))))
 }
 
 /// Where `range` is in `text` now: itself while the text there still reads `quote`, else the
@@ -351,16 +437,35 @@ fn range_of(anchor: &Value) -> Option<(usize, usize)> {
     Some((n("start")?, n("end")?))
 }
 
+/// An anchor's ids.
+fn ids_of(anchor: &Value) -> Vec<ObjectId> {
+    anchor.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(ObjectId::from_string).collect()
+}
+
+/// What of `anchor` (with its `range`) is looked for in its first paragraph: the range and the
+/// quote there (of a range across paragraphs, the quote's first line, up to the paragraph's end).
+fn first_part(anchor: &Value, range: (usize, usize)) -> (usize, usize, Option<&str>) {
+    let quote = anchor.get("quote").and_then(Value::as_str);
+    if ids_of(anchor).len() > 1 {
+        let line = quote.map(|q| q.split('\n').next().unwrap_or(""));
+        (range.0, range.0 + line.map_or(0, |l| l.chars().count()), line)
+    } else {
+        (range.0, range.1, quote)
+    }
+}
+
 /// `stored` with its range moved to where it is in `texts` now (unchanged when it cannot be
 /// placed): what [`write`] compares a freshly made anchor with.
 fn relocated(stored: &Value, texts: &HashMap<ObjectId, Vec<char>>) -> Value {
     let mut out = stored.clone();
-    let Some(object) = stored.get("object").and_then(Value::as_str) else { return out };
-    let (Some((start, end)), Some(text)) = (range_of(stored), texts.get(&ObjectId::from_string(object))) else { return out };
-    if let Some((s, e)) = relocate(start, end, stored.get("quote").and_then(Value::as_str), text)
+    let Some(object) = ids_of(stored).into_iter().next() else { return out };
+    let (Some(range), Some(text)) = (range_of(stored), texts.get(&object)) else { return out };
+    let (from, to, quote) = first_part(stored, range);
+    if let Some((s, e)) = relocate(from, to, quote, text)
         && let Some(map) = out.as_object_mut()
     {
-        map.insert("range".into(), json!({ "start": s, "end": e }));
+        let end = if ids_of(stored).len() > 1 { (range.1 + s).saturating_sub(range.0) } else { e };
+        map.insert("range".into(), json!({ "start": s, "end": end }));
     }
     out
 }
@@ -427,7 +532,7 @@ fn registers(
     c: &Comment,
     thread: Option<&ObjectId>,
     parent: Option<&ObjectId>,
-    own_anchor: Option<Value>,
+    own_anchor: Option<(Value, Option<Value>)>,
     blocks: &Blocks,
     objects: &Objects,
     root: bool,
@@ -458,8 +563,11 @@ fn registers(
     if let Some(parent) = parent {
         props.insert("replyTo".into(), object_str(parent));
     }
-    if let Some(anchor) = own_anchor {
+    if let Some((anchor, details)) = own_anchor {
         props.insert("anchor".into(), anchor);
+        if let Some(details) = details {
+            props.insert("anchorProps".into(), details);
+        }
     }
     if *blocks != blocks_of(&plain(blocks)) {
         let mut v = serde_json::to_value(blocks).map_err(kdm_err)?;
@@ -483,13 +591,16 @@ fn registers(
 pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document, ids: &mut Ids, objects: &Objects) -> KdmResult<bool> {
     let placed = Placed::of(after, ids);
     let ends = placed.ends();
+    // The paragraphs in order, when a range crosses paragraphs.
+    let across = ends.values().any(|(s, e)| matches!((s, e), (Some(s), Some(e)) if s.object != e.object));
+    let flow = across.then(|| Flow::of(after, ids));
     let old_comments = std::mem::take(&mut ids.comments);
     let old_threads = std::mem::take(&mut ids.threads);
     let old_bodies = std::mem::take(&mut ids.comment_bodies);
     let mut wrote = false;
-    let anchor = |id: u32| -> KdmResult<Option<Value>> {
+    let anchor = |id: u32| -> KdmResult<Option<(Value, Option<Value>)>> {
         match ends.get(&id) {
-            Some((s, e)) => anchor_of(*s, *e, &placed.texts, objects).map(Some),
+            Some((s, e)) => anchor_of(*s, *e, &placed, flow.as_ref(), objects).map(Some),
             None => Ok(None),
         }
     };
@@ -515,7 +626,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
     let mut threads: BTreeMap<u32, ObjectId> = BTreeMap::new();
     for root in members.keys() {
         let Some(c) = after.comments.get(root) else { continue };
-        let fresh_anchor = anchor(*root)?.unwrap_or_else(|| json!({ "object": root_id().as_str() }));
+        let (fresh_anchor, fresh_props) = anchor(*root)?.unwrap_or_else(|| (json!({ "ids": [root_id().as_str()] }), None));
         let kept = old_threads.get(root).filter(|t| comments.contains_key(root) && tx.exists(t)).cloned();
         // Its tool id: its first comment's durable id.
         let thread_id = if c.durable_id.is_empty() { Value::Null } else { json!(c.durable_id) };
@@ -523,6 +634,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
             Some(thread) => {
                 let stored = tx.get(&thread, "anchor")?;
                 wrote |= set(tx, &thread, "anchor", keep_stored(&stored, fresh_anchor, &placed.texts))?;
+                wrote |= set(tx, &thread, ANCHOR_PROPS, fresh_props.unwrap_or(Value::Null))?;
                 wrote |= set(tx, &thread, "resolved", json!(c.resolved))?;
                 wrote |= set(tx, &thread, "id", thread_id)?;
                 thread
@@ -530,6 +642,9 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
             None => {
                 let mut fields = Map::new();
                 fields.insert("anchor".into(), fresh_anchor);
+                if let Some(details) = fresh_props {
+                    fields.insert(ANCHOR_PROPS.into(), details);
+                }
                 fields.insert("resolved".into(), json!(c.resolved));
                 if !thread_id.is_null() {
                     fields.insert("id".into(), thread_id);
@@ -706,7 +821,7 @@ pub(crate) fn read(
         .collect();
     threads.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.as_str().cmp(b.1.as_str())));
 
-    let mut placements: Vec<(ObjectId, Value, u32)> = Vec::new();
+    let mut placements: Vec<(ObjectId, Value, Value, u32)> = Vec::new();
     for (_, thread, items) in threads {
         let local: Vec<u32> = items
             .iter()
@@ -761,13 +876,13 @@ pub(crate) fn read(
             doc.comments.insert(*id, comment);
             ids.comments.insert(*id, item.clone());
             ids.comment_bodies.insert(*id, body);
-            let anchor = match n {
-                0 if is_thread => replica.get(&thread, "anchor")?,
-                0 => Value::Null,
-                _ => props.get("anchor").cloned().unwrap_or(Value::Null),
+            let (anchor, details) = match n {
+                0 if is_thread => (replica.get(&thread, "anchor")?, replica.get(&thread, ANCHOR_PROPS)?),
+                0 => (Value::Null, Value::Null),
+                _ => (props.get("anchor").cloned().unwrap_or(Value::Null), props.get("anchorProps").cloned().unwrap_or(Value::Null)),
             };
             if anchor.is_object() {
-                placements.push((item.clone(), anchor, *id));
+                placements.push((item.clone(), anchor, details, *id));
             }
         }
         if is_thread {
@@ -822,21 +937,22 @@ fn paragraphs(doc: &Document, ids: &Ids) -> HashMap<ObjectId, (StoryRef, Path)> 
 const FOLLOWING: usize = 32;
 
 /// The paragraph of `run` (paragraphs and their lengths, in order) that place `pos` of their
-/// texts put together is in, and the place in it. A place between two paragraphs is the end of
-/// the first, as a file puts an anchor there.
+/// texts put together, a paragraph break counting one, is in, and the place in it. The place
+/// before a break is the end of the paragraph, as a file puts an anchor there.
 fn locate(run: &[((StoryRef, Path), usize)], pos: usize) -> ((StoryRef, Path), usize) {
     let mut at = pos;
     for (i, (place, len)) in run.iter().enumerate() {
         if at <= *len || i + 1 == run.len() {
             return (place.clone(), at.min(*len));
         }
-        at -= len;
+        at -= len + 1;
     }
     run.first().map_or(((StoryRef::Body, Path::top(0)), 0), |(place, _)| (place.clone(), 0))
 }
 
-/// Places the anchors (`(comment object, anchor, comment)`) in `doc`'s paragraphs.
-fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, u32)], locals: &Locals) {
+/// Places the anchors (`(comment object, anchor, its .docx details, comment)`) in `doc`'s
+/// paragraphs.
+fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, Value, u32)], locals: &Locals) {
     if anchors.is_empty() {
         return;
     }
@@ -849,23 +965,31 @@ fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, u32)], loca
         }
     };
     let mut by_para: BTreeMap<(StoryRef, Path), Vec<Placement>> = BTreeMap::new();
-    for (key, anchor, comment) in anchors {
-        let Some(object) = anchor.get("object").and_then(Value::as_str).map(ObjectId::from_string) else { continue };
-        let (Some(range), Some(at)) = (range_of(anchor), where_is.get(&object).cloned()) else { continue };
-        // The paragraph and the ones after it in its story or cell: a paragraph split since the
-        // anchor was made (here or concurrently) holds the rest of its text in the next ones.
+    for (key, anchor, details, comment) in anchors {
+        let ids = ids_of(anchor);
+        let Some(object) = ids.first() else { continue };
+        let (Some(range), Some(at)) = (range_of(anchor), where_is.get(object).cloned()) else { continue };
+        // The paragraph and the ones after it in its story or cell, joined by a break: a
+        // paragraph split since the anchor was made (here or concurrently) holds the rest of its
+        // text in the next ones.
         let mut run: Vec<((StoryRef, Path), usize)> = Vec::new();
         let mut chars: Vec<char> = Vec::new();
         for i in 0..FOLLOWING {
             let next = (at.0, at.1.with_last(at.1.last() + i));
             let Some(t) = text(doc, &next) else { break };
+            if i > 0 {
+                chars.push('\n');
+            }
             run.push((next, t.len()));
             chars.extend(t);
         }
-        let Some((start, end)) = relocate(range.0, range.1, anchor.get("quote").and_then(Value::as_str), &chars) else { continue };
-        let ranks = anchor.get("ranks").and_then(Value::as_array);
+        // A range across paragraphs is found by its part in the first one; its end moves with it.
+        let (from, to, quote) = first_part(anchor, range);
+        let Some((start, found_to)) = relocate(from, to, quote, &chars) else { continue };
+        let end = if ids.len() > 1 { (range.1 + start).saturating_sub(range.0) } else { found_to };
+        let ranks = details.get("ranks").and_then(Value::as_array);
         let rank = |i: usize| ranks.and_then(|r| r.get(i)).and_then(Value::as_u64).and_then(|r| u32::try_from(r).ok()).unwrap_or(0);
-        let only = anchor.get("only").and_then(Value::as_str);
+        let only = details.get("only").and_then(Value::as_str);
         if only != Some("end") {
             let (place, offset) = locate(&run, start);
             by_para.entry(place).or_default().push(Placement {
@@ -874,16 +998,17 @@ fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, u32)], loca
                 key: key.as_str().to_owned(),
                 comment: *comment,
                 start: true,
-                props: marks(anchor.get("startMarks")),
+                props: marks(details.get("startMarks")),
             });
         }
         if only == Some("start") {
             continue;
         }
-        let other = anchor.get("end").and_then(|e| {
-            let place = where_is.get(&ObjectId::from_string(e.get("object")?.as_str()?))?.clone();
+        // A range across paragraphs ends `end` characters into its last one.
+        let other = ids.last().filter(|_| ids.len() > 1).and_then(|last| {
+            let place = where_is.get(last)?.clone();
             let len = text(doc, &place)?.len();
-            Some((place, e.get("offset").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok()).unwrap_or(len).min(len)))
+            Some((place, details.get("end").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok()).unwrap_or(len).min(len)))
         });
         let (place, offset) = match other {
             Some(found) => found,
@@ -895,7 +1020,7 @@ fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, u32)], loca
             key: key.as_str().to_owned(),
             comment: *comment,
             start: false,
-            props: marks(anchor.get("endMarks")),
+            props: marks(details.get("endMarks")),
         });
     }
     for ((story, path), mut list) in by_para {

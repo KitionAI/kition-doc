@@ -10,7 +10,7 @@ use common::{body_para, para, rich};
 use kdm_model::{DocModel, DocSession, normalize};
 use kition_doc_doc::props::CharProps;
 use kition_doc_doc::{Comment, Document, InlineObject, Path, StoryRef};
-use kition_kit::kdm::comment::{COMMENT_THREAD_TYPE_JSON, COMMENT_TYPE_JSON};
+use kition_kit::kdm::comment::{COMMENT_THREAD_TYPE_DESCRIBED_JSON, COMMENT_TYPE_JSON};
 use kition_kit::kdm::{ActorId, Origin, Replica};
 use kition_kit::session::KitModel;
 use serde_json::{Value, json};
@@ -87,7 +87,7 @@ fn touched_types(before: &[u8], bytes: &[u8]) -> BTreeSet<String> {
 #[test]
 fn the_schema_declares_the_reserved_comment_types() {
     let schema = DocModel::schema();
-    for (ty, reserved) in [("CommentThread", COMMENT_THREAD_TYPE_JSON), ("Comment", COMMENT_TYPE_JSON)] {
+    for (ty, reserved) in [("CommentThread", COMMENT_THREAD_TYPE_DESCRIBED_JSON), ("Comment", COMMENT_TYPE_JSON)] {
         let reserved: Value = serde_json::from_str(reserved).unwrap_or_else(|e| panic!("{e}"));
         let ours: Value = serde_json::from_str::<Value>(include_str!("../model/schema.json")).unwrap_or_else(|e| panic!("{e}"))["types"][ty].clone();
         for (field, def) in reserved["fields"].as_object().unwrap_or_else(|| panic!("fields")) {
@@ -137,7 +137,7 @@ fn the_content_holds_no_comment_and_a_comment_touches_only_comments() {
     assert_eq!(b.replica().get(comment, "name").ok(), Some(Value::from("Bob")));
     let thread = &b.model().ids().threads[&new];
     let anchor = b.replica().get(thread, "anchor").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(anchor["object"], json!(b.model().ids().body[2].object.as_str()));
+    assert_eq!(anchor["ids"], json!([b.model().ids().body[2].object.as_str()]));
     assert_eq!(
         (anchor["field"].clone(), anchor["range"].clone(), anchor["quote"].clone()),
         (json!("text"), json!({ "start": 0, "end": 4 }), json!("Para"))

@@ -331,7 +331,7 @@
               "description": "Raised (positive) or lowered (negative) from the baseline, at the same size."
             },
             "kern": { "expand": "after", "unit": "pt" },
-            "outline": { "expand": "after", "kind": "boolean", "description": "Drawn as outlines." },
+            "hollow": { "expand": "after", "kind": "boolean", "description": "Hollow letters, drawn as their outlines (`.docx` `w:outline`)." },
             "shadow": { "expand": "after", "kind": "boolean", "description": "Drawn with a shadow." },
             "emboss": { "expand": "after", "kind": "boolean", "description": "Embossed." },
             "engrave": { "expand": "after", "kind": "boolean", "description": "Engraved." },
@@ -498,9 +498,15 @@
       "toolId": { "field": "id", "prefix": "thread:" },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
-        "anchor": { "kind": "json" },
+        "anchor": { "kind": "json", "type": "kdm.CommentAnchor" },
         "resolved": { "kind": "boolean", "optional": true },
-        "comments": { "kind": "list", "of": "Comment" }
+        "comments": { "kind": "list", "of": "Comment" },
+        "props": {
+          "kind": "json",
+          "optional": true,
+          "type": "AnchorProps",
+          "description": "What the `.docx` keeps of the range beside the shared anchor."
+        }
       }
     },
     "Comment": {
@@ -525,30 +531,8 @@
             "resolved": { "const": true, "description": "A reply marked done.", "optional": true },
             "thread": { "kind": "string", "description": "The `CommentThread` it was written in.", "optional": true },
             "replyTo": { "kind": "string", "description": "The `Comment` it replies to, for a reply to a reply.", "optional": true },
-            "anchor": {
-              "type": "kdm.CommentAnchor",
-              "members": {
-                "object": { "type": "ObjectRef", "description": "The `Block` the range starts in; `document` for a comment with no range." },
-                "end": {
-                  "members": {
-                    "object": { "kind": "string", "description": "The `Block` the range ends in." },
-                    "offset": { "kind": "integer", "description": "Characters into its text." }
-                  },
-                  "description": "A range that ends in another paragraph.",
-                  "optional": true
-                },
-                "only": { "values": ["start", "end"], "description": "A `.docx` range with only one end.", "optional": true },
-                "ranks": {
-                  "tuple": [{ "kind": "integer" }, { "kind": "integer" }],
-                  "description": "The order of the start and end among comment anchors at the same place.",
-                  "optional": true
-                },
-                "startMarks": { "type": "CharProps", "description": "The run properties of the range's start in the `.docx`.", "optional": true },
-                "endMarks": { "type": "CharProps", "description": "The run properties of its end.", "optional": true }
-              },
-              "description": "A reply's own range, when it has one.",
-              "optional": true
-            },
+            "anchor": { "type": "kdm.CommentAnchor", "description": "A reply's own range, when it has one.", "optional": true },
+            "anchorProps": { "type": "AnchorProps", "description": "What the `.docx` keeps of a reply's own range.", "optional": true },
             "blocks": {
               "items": { "type": "BlockValue" },
               "description": "The comment's formatted text, when its plain text does not say it all.",
@@ -598,6 +582,24 @@
       "members": {
         "strike": { "kind": "boolean", "description": "`w:strike`.", "optional": true },
         "doubleStrike": { "kind": "boolean", "description": "`w:dstrike`.", "optional": true }
+      }
+    },
+    "AnchorProps": {
+      "description": "A comment range's `.docx` details beside its anchor (`ids`, `range` and `quote`, KitModel M23).",
+      "members": {
+        "end": {
+          "kind": "integer",
+          "description": "Characters into the last paragraph the anchor names, where a range across paragraphs ends.",
+          "optional": true
+        },
+        "only": { "values": ["start", "end"], "description": "A `.docx` range with only one end.", "optional": true },
+        "ranks": {
+          "tuple": [{ "kind": "integer" }, { "kind": "integer" }],
+          "description": "The order of the start and end among comment anchors at the same place.",
+          "optional": true
+        },
+        "startMarks": { "type": "CharProps", "description": "The run properties of the range's start in the `.docx`.", "optional": true },
+        "endMarks": { "type": "CharProps", "description": "The run properties of its end.", "optional": true }
       }
     },
     "CapsKept": {
@@ -722,7 +724,7 @@
           "optional": true
         },
         "kern": { "unit": "pt", "optional": true },
-        "outline": { "kind": "boolean", "description": "Drawn as outlines.", "optional": true },
+        "hollow": { "kind": "boolean", "description": "Hollow letters, drawn as their outlines (`.docx` `w:outline`).", "optional": true },
         "shadow": { "kind": "boolean", "description": "Drawn with a shadow.", "optional": true },
         "emboss": { "kind": "boolean", "description": "Embossed.", "optional": true },
         "engrave": { "kind": "boolean", "description": "Engraved.", "optional": true },

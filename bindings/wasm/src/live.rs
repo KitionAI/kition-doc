@@ -289,13 +289,15 @@ impl DocDocument {
                 }
                 if let Some(thread) = owners.scopes.get(raw).and_then(|s| s.strip_prefix("thread:"))
                     && let Ok(anchor) = kdm.replica().get(&ObjectId::from_string(thread), "anchor")
-                    && let Some(object) = anchor["object"].as_str()
+                    && let Some(object) = anchor["ids"][0].as_str()
                 {
                     let resolve =
                         |id, offset: &Value| kition_doc_engine::cmd::presence::local_position(&session, id, offset.as_u64()?.try_into().ok()?);
-                    let end = &anchor["end"];
-                    let end_object = end["object"].as_str().unwrap_or(object);
-                    let end_offset = end.get("offset").unwrap_or(&anchor["range"]["end"]);
+                    // A range across paragraphs ends `props.end` characters into the last one.
+                    let details = kdm.replica().get(&ObjectId::from_string(thread), "props").unwrap_or(Value::Null);
+                    let last = anchor["ids"].as_array().filter(|ids| ids.len() > 1).and_then(|ids| ids.last()?.as_str());
+                    let end_object = last.unwrap_or(object);
+                    let end_offset = details.get("end").filter(|_| last.is_some()).unwrap_or(&anchor["range"]["end"]);
                     if let (Some(a), Some(b)) = (resolve(object, &anchor["range"]["start"]), resolve(end_object, end_offset)) {
                         return range(&layout, &session, &a, &b);
                     }

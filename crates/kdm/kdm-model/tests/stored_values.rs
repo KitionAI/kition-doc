@@ -753,10 +753,8 @@ fn every_stored_value() -> Document {
     d
 }
 
-/// The values the schema leaves undescribed: a comment thread's `anchor`, which keeps the reserved
-/// definition `kition_kdm::comment::COMMENT_THREAD_TYPE_JSON` gives it (`{"kind": "json"}`, as
-/// `comment_threads.rs` checks), not yet `kdm.CommentAnchor`.
-const UNDESCRIBED: &[&str] = &["CommentThread.anchor"];
+/// The values the schema leaves undescribed: none.
+const UNDESCRIBED: &[&str] = &[];
 
 /// What the conformance check reports of `replica`, and whether it is clean: the schema describes
 /// every value but [`UNDESCRIBED`], every type it names resolves, and the content holds what it
@@ -781,9 +779,9 @@ fn a_document_using_every_feature_conforms_to_the_schema() {
     assert!(clean, "{report}");
     let content: Value = serde_json::from_slice(&replica.content_snapshot().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
     let anchors: Vec<&Value> =
-        content["objects"].as_object().into_iter().flatten().filter(|(_, o)| o["$type"] == "CommentThread").map(|(_, o)| &o["anchor"]).collect();
+        content["objects"].as_object().into_iter().flatten().filter(|(_, o)| o["$type"] == "CommentThread").map(|(_, o)| &o["props"]).collect();
     for key in ["end", "only", "ranks", "startMarks", "endMarks"] {
-        assert!(anchors.iter().any(|a| a.get(key).is_some()), "a comment anchor with `{key}`: {anchors:?}");
+        assert!(anchors.iter().any(|a| a.get(key).is_some()), "a comment thread's props with `{key}`: {anchors:?}");
     }
 
     let mut session = common::first(&doc, &blobs);

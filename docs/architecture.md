@@ -85,7 +85,7 @@ as a colour) and `link` (`{"kind": "url", "url"}`, a web address or `#bookmark`)
 says beyond the shared value is kept beside it (`strikeKept`: both strike toggles when they say
 more than the word; `capsKept`: both capitals toggles, likewise; `highlightKept: "none"` for a highlight turned off), written only then and
 read only while the shared value is the one it was written beside. Doc's own run properties
-(`position` in points, `outline`, `shading`, `border`, …) keep their own
+(`position` in points, `hollow` for `w:outline`'s hollow letters, `shading`, `border`, …) keep their own
 names. Every colour a person can set (a run's `color`,
 `underlineColor` and `shading`, a border's `color`, paragraph, table, cell and table-style
 shading, the page colour, the watermark) is the shared `stored::Color`: `{"rgb": "#C00000"}`,

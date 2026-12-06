@@ -3026,7 +3026,7 @@ async fn absolute_character_operations_hold_assigned_fields() {
             ("format.allCaps", json!({ "value": true }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("all")),
             ("format.smallCaps", json!({ "value": true }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("small")),
             ("format.hidden", json!({ "value": true }), json!({ "hidden": false }), "/runs/0/props/hidden", json!(true)),
-            ("format.outline", json!({ "value": true }), json!({ "outline": false }), "/runs/0/props/outline", json!(true)),
+            ("format.outline", json!({ "value": true }), json!({ "hollow": false }), "/runs/0/props/hollow", json!(true)),
             ("format.shadow", json!({ "value": true }), json!({ "shadow": false }), "/runs/0/props/shadow", json!(true)),
             ("format.emboss", json!({ "value": true }), json!({ "emboss": false }), "/runs/0/props/emboss", json!(true)),
             ("format.engrave", json!({ "value": true }), json!({ "engrave": false }), "/runs/0/props/engrave", json!(true)),

@@ -65,7 +65,7 @@ pub(crate) const RUN_MARKS: &[&str] = &[
     "eastAsianLayout",
     "position",
     "kern",
-    "outline",
+    "hollow",
     "shadow",
     "emboss",
     "engrave",

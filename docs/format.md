@@ -58,7 +58,8 @@ run properties (`mark`) and, for the last paragraph of a section, that section's
 that mean what a run mark of the shared office text means take its name and value (`font`,
 `fontEa`, `fontCs`, `size`, `bold`, `italic`, `underline`, `underlineStyle`, `underlineColor`,
 `strike`, `baseline`, `caps`, `spacing`, `kern`, `color`, `highlight`, `link`, `lang`, `noProof`);
-the rest are the kit's own (`outline` is a toggle). Three marks hold
+the rest are the kit's own (`hollow` is a toggle: hollow letters, `.docx` `w:outline`; the shared
+`outline` is a stroke, which this kit's text does not have). Three marks hold
 references: `ins` and `del` name the `Revision` of a tracked insertion or deletion, `fmtChange` the
 revision of a tracked formatting change and the properties before it. On each U+FFFC, the mark
 `object` names the `Inline` object the character stands for. Run properties this version has no
@@ -95,14 +96,16 @@ list is the `lists` entry of its object id, `{ "order": <its place>, "num": {...
 and a paragraph names its list by that id (`props.numbering.num`). List definitions no list uses
 are in `numbering`.
 
-**Comments** are the shared `CommentThread` and `Comment` objects. A thread's `anchor` gives the
-`Block` the range starts in as `object` (beside the shared anchor's `field`, `range` and `quote`)
-and, where a `.docx` needs it, the kit's own keys: `end` for a range ending in another paragraph,
-`only` for a range with one end, `ranks` for the order of comment anchors at one place and
-`startMarks`/`endMarks` for the run properties of its ends. The schema declares `anchor` as the
-reserved comment thread type does (a `json` field), so it is listed under "Not yet described";
-its keys are those of `Comment.props.anchor` below. A comment's `props` keeps the file's ids and
-dates and, when the plain text does not say it all, the formatted text (`blocks`).
+**Comments** are the shared `CommentThread` and `Comment` objects. A thread's `anchor` is the
+shared `kdm.CommentAnchor`: `ids` are the `Block`s the range covers (the first holds its start),
+`field` is `text`, `range` counts characters from the start of the first one's text, running on
+past its end with a paragraph break counting one, and `quote` is the text it held, paragraphs
+joined by a line break. A comment with no range is anchored on the document (`{"ids":
+["document"]}`). Where a `.docx` needs more, the thread's `props` (`AnchorProps`) keeps it: `end`
+for where a range across paragraphs ends in the last one, `only` for a range with one end, `ranks`
+for the order of comment anchors at one place and `startMarks`/`endMarks` for the run properties of
+its ends. A comment's `props` keeps the file's ids and dates, a reply's own range (`anchor`, with
+`anchorProps`) and, when the plain text does not say it all, the formatted text (`blocks`).
 
 A reference inside a value to a revision, a part, a list or a `Block` is the object id it names;
 one that named no object when it was written (a file's dangling reference) is kept as the number
@@ -119,7 +122,7 @@ kit's own other units:
 - `spaceBeforeLines`, `spaceAfterLines` and a `multiple` line spacing's `value` are lines (1 is
   single spacing);
 - a `runs` or `codeRuns` item's `len` and a code field's `start` and `len` are bytes of the text's
-  UTF-8; a comment anchor's `range` and `end.offset` are characters (Unicode scalar values);
+  UTF-8; a comment anchor's `range` and its `props.end` are characters (Unicode scalar values);
 - `uid`, `paraId` and a wrapper's `id` are the numbers the kit's tools and the `.docx` name objects
   by, kept so a saved file numbers them the same;
 - a preset shape's `adjust` values are the geometry's guide values, as the shared `office.Geom` says.
@@ -375,6 +378,7 @@ tool id `` + `id`.
 | `hidden` | after | boolean |  |
 | `highlight` | after | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |
 | `highlightKept` | after | `"none"` |  |
+| `hollow` | after | boolean |  |
 | `ins` | none | [`ObjectRef`](#objectref) |  |
 | `italic` | after | boolean |  |
 | `italicCs` | after | boolean |  |
@@ -385,7 +389,6 @@ tool id `` + `id`.
 | `link` | none | [`office.Hyperlink`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officehyperlink) |  |
 | `noProof` | after | boolean |  |
 | `object` | none | string |  |
-| `outline` | after | boolean |  |
 | `position` | after | number | points |
 | `rtl` | after | boolean |  |
 | `scale` | after | number | fraction |
@@ -435,7 +438,7 @@ tool id `comment:` + `id`.
 | `id` | string |  | optional, read-only |
 | `initials` | string |  | optional |
 | `name` | string |  | optional |
-| `props` | json | members `date`, `dateUtc`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor` and 1 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
+| `props` | json | members `date`, `dateUtc`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor` and 2 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
 
 `Comment.props` members:
 
@@ -448,19 +451,9 @@ tool id `comment:` + `id`.
 | `resolved` | `true` |  |  | A reply marked done. |
 | `thread` | string |  |  | The `CommentThread` it was written in. |
 | `replyTo` | string |  |  | The `Comment` it replies to, for a reply to a reply. |
-| `anchor` | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) object: `object`, `end`, `only`, `ranks`, `startMarks`, `endMarks` with `object`, `end`, `only`, `ranks`, `startMarks`, `endMarks` |  |  | A reply's own range, when it has one. |
+| `anchor` | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) |  |  | A reply's own range, when it has one. |
+| `anchorProps` | [`AnchorProps`](#anchorprops) |  |  | What the `.docx` keeps of a reply's own range. |
 | `blocks` | array of [`BlockValue`](#blockvalue) |  |  | The comment's formatted text, when its plain text does not say it all. |
-
-`Comment.props.anchor` members:
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `object` | [`ObjectRef`](#objectref) |  | required | The `Block` the range starts in; `document` for a comment with no range. |
-| `end` | object: `object`, `offset` |  |  | A range that ends in another paragraph. |
-| `only` | one of `start`, `end` |  |  | A `.docx` range with only one end. |
-| `ranks` | [integer, integer] |  |  | The order of the start and end among comment anchors at the same place. |
-| `startMarks` | [`CharProps`](#charprops) |  |  | The run properties of the range's start in the `.docx`. |
-| `endMarks` | [`CharProps`](#charprops) |  |  | The run properties of its end. |
 
 ### `CommentThread`
 
@@ -468,9 +461,10 @@ tool id `thread:` + `id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `anchor` | json | **not described** |  |
+| `anchor` | json | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) |  |
 | `comments` | list | `Comment` |  |
 | `id` | string |  | optional, read-only |
+| `props` | json | [`AnchorProps`](#anchorprops) | optional, What the `.docx` keeps of the range beside the shared anchor. |
 | `resolved` | boolean |  | optional |
 
 ### `Inline`
@@ -597,6 +591,18 @@ A list definition.
 | `name` | string |  |  |  |
 | `levels` | array of [`Level`](#level) |  | required |  |
 
+### `AnchorProps`
+
+A comment range's `.docx` details beside its anchor (`ids`, `range` and `quote`, KitModel M23).
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `end` | integer |  |  | Characters into the last paragraph the anchor names, where a range across paragraphs ends. |
+| `only` | one of `start`, `end` |  |  | A `.docx` range with only one end. |
+| `ranks` | [integer, integer] |  |  | The order of the start and end among comment anchors at the same place. |
+| `startMarks` | [`CharProps`](#charprops) |  |  | The run properties of the range's start in the `.docx`. |
+| `endMarks` | [`CharProps`](#charprops) |  |  | The run properties of its end. |
+
 ### `BlockValue`
 
 A paragraph or a table, whole.
@@ -705,7 +711,7 @@ Run properties, each inherited when left out.
 | `eastAsianLayout` | [`EastAsianLayout`](#eastasianlayout) |  |  |  |
 | `position` | number | points |  | Raised (positive) or lowered (negative) from the baseline, at the same size. |
 | `kern` | number | points |  |  |
-| `outline` | boolean |  |  | Drawn as outlines. |
+| `hollow` | boolean |  |  | Hollow letters, drawn as their outlines (`.docx` `w:outline`). |
 | `shadow` | boolean |  |  | Drawn with a shadow. |
 | `emboss` | boolean |  |  | Embossed. |
 | `engrave` | boolean |  |  | Engraved. |
@@ -1510,9 +1516,7 @@ The shared types this format stores, defined in kition-sdk:
 
 ## Not yet described
 
-The schema does not yet describe 1 values (KitModel M31); their shape is the kit's code:
-
-- `CommentThread.anchor`
+The schema describes every value.
 
 <!-- kition-format:end -->
 
