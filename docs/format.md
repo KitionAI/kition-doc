@@ -199,11 +199,27 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `styles` | map | entries `*` | The styles, keyed by style id (`<id>#<n>` for a later style with the same id). |
 | `theme` | json | [`office.Theme`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetheme) | optional |
 
+`Document.customPropsKept[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | string |  | required |  |
+| `kind` | string |  | required | Its `vt:` type (`lpwstr`, `i4`, `bool`, `filetime`, ...). |
+| `value` | string |  | required |  |
+
 `Document.lists` entries:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `*` | object: `order`, `num`, `abstract` |  | required |  |
+
+`Document.lists.*` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `order` | integer |  | required | Its place among the lists. |
+| `num` | [`ListValue`](#listvalue) |  | required |  |
+| `abstract` | [`AbstractList`](#abstractlist) |  |  | Its definition. |
 
 `Document.numbering` members:
 
@@ -241,6 +257,55 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `themeFontLang` | object: `latin`, `eastAsia`, `bidi` |  |  | The languages the theme fonts are chosen for. |
 | `fontCharsets` | object of integer |  |  | The character set a `.docx` gave each font, by font name, kept and written back. |
 
+`Document.settings.watermark` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `text` | string |  | required |  |
+| `font` | string |  | required |  |
+| `color` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  | required |  |
+| `diagonal` | boolean |  | required |  |
+| `semitransparent` | boolean |  | required |  |
+
+`Document.settings.math` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `brkBin` | one of `before`, `after`, `repeat` |  | required |  |
+| `brkBinSub` | one of `minusMinus`, `minusPlus`, `plusMinus` |  | required |  |
+| `wrapIndent` | number | points | required |  |
+| `wrapRight` | boolean |  | required |  |
+
+`Document.settings.themeFontLang` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `latin` | string |  |  |  |
+| `eastAsia` | string |  |  |  |
+| `bidi` | string |  |  |  |
+
+`Document.settings.fontCharsets` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `*` | integer |  | required | The character set. |
+
+`Document.sources[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `tag` | string |  | `""` |  |
+| `kind` | string |  | `""` |  |
+| `author` | string |  | `""` |  |
+| `title` | string |  | `""` |  |
+| `year` | string |  | `""` |  |
+| `publisher` | string |  | `""` |  |
+| `city` | string |  | `""` |  |
+| `journal` | string |  | `""` |  |
+| `volume` | string |  | `""` |  |
+| `pages` | string |  | `""` |  |
+| `url` | string |  | `""` |  |
+
 `Document.styleDefaults` members:
 
 | Member | Value | Unit | Default | Meaning |
@@ -253,6 +318,13 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `*` | object: `order`, `style` |  | required |  |
+
+`Document.styles.*` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `order` | number |  | required | Its place among the styles. |
+| `style` | [`StyleValue`](#stylevalue) |  | required |  |
 
 ### `Block`
 
@@ -380,6 +452,17 @@ tool id `comment:` + `id`.
 | `anchor` | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) object: `object`, `end`, `only`, `ranks`, `startMarks`, `endMarks` with `object`, `end`, `only`, `ranks`, `startMarks`, `endMarks` |  |  | A reply's own range, when it has one. |
 | `blocks` | array of [`BlockValue`](#blockvalue) |  |  | The comment's formatted text, when its plain text does not say it all. |
 
+`Comment.props.anchor` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `object` | [`ObjectRef`](#objectref) |  | required | The `Block` the range starts in; `document` for a comment with no range. |
+| `end` | object: `object`, `offset` |  |  | A range that ends in another paragraph. |
+| `only` | one of `start`, `end` |  |  | A `.docx` range with only one end. |
+| `ranks` | [integer, integer] |  |  | The order of the start and end among comment anchors at the same place. |
+| `startMarks` | [`CharProps`](#charprops) |  |  | The run properties of the range's start in the `.docx`. |
+| `endMarks` | [`CharProps`](#charprops) |  |  | The run properties of its end. |
+
 ### `CommentThread`
 
 tool id `thread:` + `id`.
@@ -432,21 +515,20 @@ tool id `` + `uid`.
 
 `Inline.value` variants:
 
-Value: object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `commentStart`, `commentEnd`, `equation` and 4 more.
 Told apart by `kind`:
-- `image`: no further members
+- `image`: [`ImageObject`](#imageobject)
 - `graphic`: `alt`: string (optional); `graphic`: [`Graphic`](#graphic)
-- `group`: no further members
-- `field`: no further members
+- `group`: [`GroupObject`](#groupobject)
+- `field`: [`FieldObject`](#fieldobject)
 - `fieldStart`: `instr`: string; `locked`: boolean (optional)
 - `fieldEnd`: no further members
-- `noteRef`: no further members
+- `noteRef`: [`NoteRefObject`](#noterefobject)
 - `bookmarkStart`: `name`: string
 - `bookmarkEnd`: `name`: string
 - `commentStart`: `id`: [`ObjectRef`](#objectref)
 - `commentEnd`: `id`: [`ObjectRef`](#objectref)
-- `equation`: no further members
-- `opaque`: no further members
+- `equation`: [`EquationObject`](#equationobject)
+- `opaque`: [`OpaqueObject`](#opaqueobject)
 - `shape`: no further members
 - `textBox`: no further members
 - `ink`: no further members
@@ -524,8 +606,8 @@ Value: object tagged by `kind`: `para`, `table`.
 
 Told apart by `kind`:
 
-- `para`: no further members
-- `table`: no further members
+- `para`: [`ParagraphValue`](#paragraphvalue)
+- `table`: [`TableValue`](#tablevalue)
 
 ### `Border`
 
@@ -667,6 +749,13 @@ What a `.docx` wrote for a theme colour that the colour does not give back, kept
 | `separator` | boolean |  | required | A line between columns. |
 | `widths` | array of object: `width`, `spaceAfter` |  | required | Unequal columns, each its width and the space after it; empty for equal columns. |
 
+`Columns.widths[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | number | points | required |  |
+| `spaceAfter` | number | points |  | The space after the column; left out: none. |
+
 ### `Connection`
 
 The objects a connector's ends are glued to.
@@ -675,6 +764,20 @@ The objects a connector's ends are glued to.
 | --- | --- | --- | --- | --- |
 | `start` | object: `id`, `site` |  |  |  |
 | `end` | object: `id`, `site` |  |  |  |
+
+`Connection.start` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | integer |  | required | The object's tool id (its `uid`). |
+| `site` | integer |  | required | Its connection site. |
+
+`Connection.end` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `id` | integer |  | required | The object's tool id (its `uid`). |
+| `site` | integer |  | required | Its connection site. |
 
 ### `ControlMarks`
 
@@ -728,6 +831,14 @@ A field: its code and its last result.
 | `codeRuns` | array of [`CodeRun`](#coderun) |  |  | The field code's run properties, when they differ. |
 | `codeFields` | array of object: `start`, `len`, `instr` |  |  | Fields nested in the code, by their byte range in it. |
 
+`FieldObject.codeFields[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `start` | integer |  | required |  |
+| `len` | integer |  | required |  |
+| `instr` | string |  | required |  |
+
 ### `FitText`
 
 The characters are fitted into a width.
@@ -761,6 +872,13 @@ Where a drawing object sits: inline with the text or floating, and how text wrap
 | `wrapPolygon` | array of [number, number] |  |  | The outline text wraps tightly around, `[x, y]` points as shares of the frame. |
 | `keepApart` | boolean |  |  | It may not overlap other floating objects. |
 | `relWidth` | object: `from`, `share` |  |  | Its width as a share of an area of the page. |
+
+`Float.relWidth` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `from` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required |  |
+| `share` | number | fraction | required |  |
 
 ### `Graphic`
 
@@ -815,6 +933,14 @@ A group of drawing objects.
 | `children` | array of object: `x`, `y`, `obj` |  | required |  |
 | `uid` | integer |  | required | Its tool id; 0 for none. |
 
+`GroupObject.children[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | number | points | required | In the children's space. |
+| `y` | number | points | required | In the children's space. |
+| `obj` | [`InlineObject`](#inlineobject) |  | required |  |
+
 ### `HeaderSet`
 
 A section's headers or footers, each the `Part` that holds it.
@@ -852,22 +978,22 @@ Value: object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStar
 
 Told apart by `kind`:
 
-- `image`: no further members
-- `graphic`: no further members
-- `group`: no further members
-- `field`: no further members
+- `image`: [`ImageObject`](#imageobject)
+- `graphic`: [`GraphicObject`](#graphicobject)
+- `group`: [`GroupObject`](#groupobject)
+- `field`: [`FieldObject`](#fieldobject)
 - `fieldStart`: `instr`: string; `locked`: boolean (optional)
 - `fieldEnd`: no further members
-- `noteRef`: no further members
+- `noteRef`: [`NoteRefObject`](#noterefobject)
 - `bookmarkStart`: `name`: string
 - `bookmarkEnd`: `name`: string
 - `commentStart`: `id`: [`ObjectRef`](#objectref)
 - `commentEnd`: `id`: [`ObjectRef`](#objectref)
-- `equation`: no further members
-- `opaque`: no further members
-- `shape`: no further members
-- `textBox`: no further members
-- `ink`: no further members
+- `equation`: [`EquationObject`](#equationobject)
+- `opaque`: [`OpaqueObject`](#opaqueobject)
+- `shape`: [`ShapeObject`](#shapeobject)
+- `textBox`: [`ShapeObject`](#shapeobject)
+- `ink`: [`ShapeObject`](#shapeobject)
 
 ### `KeptPart`
 
@@ -948,6 +1074,20 @@ A list: its definition and what it overrides.
 | `abstractId` | [`ObjectRef`](#objectref) |  | required | Its definition. |
 | `startOverrides` | array of object: `level`, `start` |  | required | Levels that start at another number. |
 | `levelOverrides` | array of object: `level`, `definition` |  |  | Levels defined again. |
+
+`ListValue.startOverrides[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `level` | integer |  | required |  |
+| `start` | integer |  | required |  |
+
+`ListValue.levelOverrides[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `level` | integer |  | required |  |
+| `definition` | [`Level`](#level) |  | required |  |
 
 ### `NoteRefObject`
 
@@ -1063,6 +1203,13 @@ A paragraph, whole.
 | `objects` | array of [`InlineObject`](#inlineobject) |  |  | Its objects, in the order of their U+FFFC. |
 | `section` | [`SectionProps`](#sectionprops) |  |  | The section the paragraph ends. |
 | `wrap` | array of [`Wrapper`](#wrapper) |  |  |  |
+
+`ParagraphValue.runs[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `len` | integer |  | required | Its length in bytes of the text's UTF-8. |
+| `props` | [`CharProps`](#charprops) |  |  |  |
 
 ### `PathSeg`
 
@@ -1284,6 +1431,12 @@ A table style's look of the table and of its header, banded, first and last colu
 | `colBandBorders` | [`Borders`](#borders) |  |  |  |
 | `fillsKept` | object of [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of the fills, by member name. |
 
+`TableStyleParts.fillsKept` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `*` | [`ColorKept`](#colorkept) |  | required |  |
+
 ### `TableValue`
 
 A table, whole.
@@ -1294,6 +1447,13 @@ A table, whole.
 | `grid` | array of number |  | required | The grid columns' widths. |
 | `rows` | array of object: `props`, `cells` |  | required |  |
 | `wrap` | array of [`Wrapper`](#wrapper) |  |  |  |
+
+`TableValue.rows[]` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `props` | [`RowProps`](#rowprops) |  | required |  |
+| `cells` | array of object: `props`, `blocks` |  | required |  |
 
 ### `ThemeFonts`
 
