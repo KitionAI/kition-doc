@@ -33,18 +33,192 @@
         }
       },
       "fields": {
-        "settings": { "kind": "json", "optional": true },
-        "properties": { "kind": "json", "optional": true },
-        "sources": { "kind": "json", "optional": true },
-        "customPropsKept": { "kind": "json", "optional": true },
-        "theme": { "kind": "json", "optional": true },
-        "colorMap": { "kind": "json", "optional": true },
-        "lastSection": { "kind": "json", "optional": true },
-        "styleDefaults": { "kind": "json", "optional": true },
-        "styles": { "kind": "map" },
-        "numbering": { "kind": "json", "optional": true },
-        "lists": { "kind": "map" },
-        "passthrough": { "kind": "json", "optional": true, "readOnly": true },
+        "settings": {
+          "kind": "json",
+          "optional": true,
+          "description": "Document-wide settings.",
+          "members": {
+            "trackChanges": { "kind": "boolean", "description": "Edits are tracked." },
+            "defaultTab": { "kind": "number", "unit": "pt", "description": "The distance between default tab stops." },
+            "evenOddHeaders": { "kind": "boolean", "description": "Even and odd pages have their own headers and footers." },
+            "mirrorMargins": { "kind": "boolean" },
+            "autoHyphenation": { "kind": "boolean" },
+            "pageColor": { "type": "office.Color", "optional": true },
+            "watermark": {
+              "members": {
+                "text": { "kind": "string" },
+                "font": { "kind": "string" },
+                "color": { "type": "office.Color" },
+                "diagonal": { "kind": "boolean" },
+                "semitransparent": { "kind": "boolean" }
+              },
+              "description": "A text watermark.",
+              "optional": true
+            },
+            "footnoteFormat": {
+              "values": [
+                "decimal",
+                "upperRoman",
+                "lowerRoman",
+                "upperLetter",
+                "lowerLetter",
+                "ordinal",
+                "cardinalText",
+                "ordinalText",
+                "decimalZero",
+                "bullet",
+                "none",
+                "chineseCounting",
+                "chineseCountingThousand",
+                "chineseLegalSimplified",
+                "decimalEnclosedCircle",
+                "decimalEnclosedCircleChinese",
+                "ideographDigital"
+              ]
+            },
+            "endnoteFormat": {
+              "values": [
+                "decimal",
+                "upperRoman",
+                "lowerRoman",
+                "upperLetter",
+                "lowerLetter",
+                "ordinal",
+                "cardinalText",
+                "ordinalText",
+                "decimalZero",
+                "bullet",
+                "none",
+                "chineseCounting",
+                "chineseCountingThousand",
+                "chineseLegalSimplified",
+                "decimalEnclosedCircle",
+                "decimalEnclosedCircleChinese",
+                "ideographDigital"
+              ]
+            },
+            "protection": {
+              "kind": "string",
+              "description": "The editing restriction a `.docx` gave (`readOnly`, `comments`, `trackedChanges`, `forms`).",
+              "optional": true
+            },
+            "compatMode": { "kind": "integer", "description": "The `.docx` compatibility mode (15 for the current one)." },
+            "gridH": { "kind": "number", "unit": "pt", "description": "The drawing grid's horizontal spacing." },
+            "gridV": { "kind": "number", "unit": "pt", "description": "The drawing grid's vertical spacing." },
+            "math": {
+              "description": "Document-wide equation options.",
+              "members": {
+                "brkBin": { "values": ["before", "after", "repeat"] },
+                "brkBinSub": { "values": ["minusMinus", "minusPlus", "plusMinus"] },
+                "wrapIndent": { "kind": "number", "unit": "pt" },
+                "wrapRight": { "kind": "boolean" }
+              },
+              "optional": true
+            },
+            "compatFlags": {
+              "items": { "kind": "string" },
+              "description": "Compatibility options a `.docx` set, by element name, kept and written back.",
+              "optional": true
+            },
+            "charSpacing": {
+              "kind": "string",
+              "description": "How East Asian punctuation is compressed (`doNotCompress`, `compressPunctuation`, ...).",
+              "optional": true
+            },
+            "themeFontLang": {
+              "members": {
+                "latin": { "kind": "string", "optional": true },
+                "eastAsia": { "kind": "string", "optional": true },
+                "bidi": { "kind": "string", "optional": true }
+              },
+              "description": "The languages the theme fonts are chosen for.",
+              "optional": true
+            },
+            "fontCharsets": {
+              "members": { "*": { "kind": "integer", "description": "The character set." } },
+              "description": "The character set a `.docx` gave each font, by font name, kept and written back.",
+              "optional": true
+            }
+          }
+        },
+        "properties": { "kind": "json", "optional": true, "type": "office.DocProps" },
+        "sources": {
+          "kind": "json",
+          "optional": true,
+          "description": "Bibliography sources.",
+          "items": {
+            "members": {
+              "tag": { "kind": "string", "default": "" },
+              "kind": { "kind": "string", "default": "" },
+              "author": { "kind": "string", "default": "" },
+              "title": { "kind": "string", "default": "" },
+              "year": { "kind": "string", "default": "" },
+              "publisher": { "kind": "string", "default": "" },
+              "city": { "kind": "string", "default": "" },
+              "journal": { "kind": "string", "default": "" },
+              "volume": { "kind": "string", "default": "" },
+              "pages": { "kind": "string", "default": "" },
+              "url": { "kind": "string", "default": "" }
+            }
+          }
+        },
+        "customPropsKept": {
+          "kind": "json",
+          "optional": true,
+          "description": "Custom document properties a `.docx` gave that the shared properties do not hold, kept and written back.",
+          "items": {
+            "members": {
+              "name": { "kind": "string" },
+              "kind": { "kind": "string", "description": "Its `vt:` type (`lpwstr`, `i4`, `bool`, `filetime`, ...)." },
+              "value": { "kind": "string" }
+            }
+          }
+        },
+        "theme": { "kind": "json", "optional": true, "type": "office.Theme" },
+        "colorMap": { "kind": "json", "optional": true, "type": "office.ColorMap" },
+        "lastSection": {
+          "kind": "json",
+          "optional": true,
+          "type": "SectionProps",
+          "description": "The last section's page setup (each other section's is on the paragraph that ends it)."
+        },
+        "styleDefaults": {
+          "kind": "json",
+          "optional": true,
+          "description": "The document's default run and paragraph properties.",
+          "members": { "defaultChr": { "type": "CharProps" }, "defaultPara": { "type": "ParaProps" } }
+        },
+        "styles": {
+          "kind": "map",
+          "description": "The styles, keyed by style id (`<id>#<n>` for a later style with the same id).",
+          "entries": { "*": { "members": { "order": { "kind": "number", "description": "Its place among the styles." }, "style": { "type": "StyleValue" } } } }
+        },
+        "numbering": {
+          "kind": "json",
+          "optional": true,
+          "description": "The list definitions no `lists` entry holds, and the lists without an entry of their own.",
+          "members": { "abstracts": { "items": { "type": "AbstractList" } }, "nums": { "items": { "type": "ListValue" } } }
+        },
+        "lists": {
+          "kind": "map",
+          "description": "The lists, keyed by their object id.",
+          "entries": {
+            "*": {
+              "members": {
+                "order": { "kind": "integer", "description": "Its place among the lists." },
+                "num": { "type": "ListValue" },
+                "abstract": { "type": "AbstractList", "description": "Its definition.", "optional": true }
+              }
+            }
+          }
+        },
+        "passthrough": {
+          "kind": "json",
+          "optional": true,
+          "readOnly": true,
+          "description": "Package parts a `.docx` had that the kit does not read (embedded objects, custom XML, ...), by part name, written back as they were.",
+          "members": { "*": { "type": "KeptPart" } }
+        },
         "body": { "kind": "list", "of": "Block" },
         "parts": { "kind": "list", "of": "Part" },
         "revisions": { "kind": "list", "of": "Revision" },
@@ -87,64 +261,120 @@
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "kind": { "kind": "enum", "values": ["para", "table"], "sample": false },
-        "para": { "kind": "json", "optional": true },
-        "wrap": { "kind": "json", "optional": true, "readOnly": true },
+        "para": {
+          "kind": "json",
+          "optional": true,
+          "description": "A paragraph's properties, its paragraph mark and the section it ends; its text is `text`.",
+          "members": {
+            "props": { "type": "ParaProps", "optional": true },
+            "mark": { "type": "CharProps", "description": "The paragraph mark's run properties.", "optional": true },
+            "section": { "type": "SectionProps", "description": "The section the paragraph ends.", "optional": true }
+          }
+        },
+        "wrap": {
+          "kind": "json",
+          "optional": true,
+          "readOnly": true,
+          "description": "The content controls and custom XML elements around the block, outermost first.",
+          "items": { "type": "Wrapper" }
+        },
         "text": {
           "kind": "text",
           "marks": {
-            "style": { "expand": "after" },
-            "font": { "expand": "after" },
-            "size": { "expand": "after" },
-            "bold": { "expand": "after" },
-            "italic": { "expand": "after" },
-            "underline": { "expand": "after" },
-            "underlineStyle": { "expand": "after" },
-            "underlineColor": { "expand": "after" },
-            "strike": { "expand": "after" },
-            "strikeKept": { "expand": "after" },
+            "style": { "expand": "after", "kind": "string", "description": "The character style, by its style id." },
+            "font": { "expand": "after", "kind": "string" },
+            "size": { "expand": "after", "unit": "pt" },
+            "bold": { "expand": "after", "kind": "boolean" },
+            "italic": { "expand": "after", "kind": "boolean" },
+            "underline": { "expand": "after", "kind": "boolean" },
+            "underlineStyle": {
+              "expand": "after",
+              "values": [
+                "words",
+                "dbl",
+                "heavy",
+                "dotted",
+                "dottedHeavy",
+                "dash",
+                "dashHeavy",
+                "dashLong",
+                "dashLongHeavy",
+                "dotDash",
+                "dotDashHeavy",
+                "dotDotDash",
+                "dotDotDashHeavy",
+                "wavy",
+                "wavyHeavy",
+                "wavyDbl"
+              ]
+            },
+            "underlineColor": { "expand": "after", "type": "office.Color" },
+            "strike": { "expand": "after", "values": ["none", "single", "double"] },
+            "strikeKept": { "expand": "after", "type": "StrikeKept" },
             "color": { "expand": "after", "type": "office.Color" },
             "highlight": { "expand": "after", "type": "office.Color" },
-            "highlightKept": { "expand": "after" },
-            "shading": { "expand": "after" },
-            "border": { "expand": "after" },
-            "baseline": { "expand": "after" },
-            "caps": { "expand": "after" },
-            "smallCaps": { "expand": "after" },
-            "hidden": { "expand": "after" },
-            "spacing": { "expand": "after" },
-            "scale": { "expand": "after" },
-            "fitText": { "expand": "after" },
-            "eastAsianLayout": { "expand": "after" },
-            "position": { "expand": "after" },
-            "kern": { "expand": "after" },
-            "outline": { "expand": "after" },
-            "shadow": { "expand": "after" },
-            "emboss": { "expand": "after" },
-            "engrave": { "expand": "after" },
-            "lang": { "expand": "after" },
-            "noProof": { "expand": "after" },
-            "rtl": { "expand": "after" },
-            "cs": { "expand": "after" },
-            "fontCs": { "expand": "after" },
-            "fontEa": { "expand": "after" },
-            "fontHint": { "expand": "after" },
-            "sizeCs": { "expand": "after" },
-            "boldCs": { "expand": "after" },
-            "italicCs": { "expand": "after" },
-            "langBidi": { "expand": "after" },
-            "langEa": { "expand": "after" },
-            "textEffects": { "expand": "after" },
-            "colorKept": { "expand": "after" },
-            "shadingKept": { "expand": "after" },
-            "fontTheme": { "expand": "after" },
+            "highlightKept": { "expand": "after", "const": "none", "description": "A highlight turned off (`\"none\"`), which `highlight` cannot say." },
+            "shading": { "expand": "after", "type": "office.Color", "description": "The shading behind the characters." },
+            "border": { "expand": "after", "type": "Border", "description": "A border around the characters." },
+            "baseline": { "expand": "after", "unit": "ratio" },
+            "caps": { "expand": "after", "kind": "boolean", "description": "Shown in capitals." },
+            "smallCaps": { "expand": "after", "kind": "boolean", "description": "Shown in small capitals." },
+            "hidden": { "expand": "after", "kind": "boolean", "description": "Hidden text." },
+            "spacing": { "expand": "after", "unit": "pt" },
+            "scale": { "expand": "after", "kind": "number", "unit": "ratio", "description": "The characters' width, 1 for their own width." },
+            "fitText": { "expand": "after", "type": "FitText" },
+            "eastAsianLayout": { "expand": "after", "type": "EastAsianLayout" },
+            "position": {
+              "expand": "after",
+              "kind": "number",
+              "unit": "pt",
+              "description": "Raised (positive) or lowered (negative) from the baseline, at the same size."
+            },
+            "kern": { "expand": "after", "unit": "pt" },
+            "outline": { "expand": "after", "kind": "boolean", "description": "Drawn as outlines." },
+            "shadow": { "expand": "after", "kind": "boolean", "description": "Drawn with a shadow." },
+            "emboss": { "expand": "after", "kind": "boolean", "description": "Embossed." },
+            "engrave": { "expand": "after", "kind": "boolean", "description": "Engraved." },
+            "lang": { "expand": "after", "kind": "string" },
+            "noProof": { "expand": "after", "kind": "boolean" },
+            "rtl": { "expand": "after", "kind": "boolean", "description": "Right-to-left text." },
+            "cs": { "expand": "after", "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply." },
+            "fontCs": { "expand": "after", "kind": "string" },
+            "fontEa": { "expand": "after", "kind": "string" },
+            "fontHint": {
+              "expand": "after",
+              "kind": "string",
+              "description": "Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`)."
+            },
+            "sizeCs": { "expand": "after", "kind": "number", "unit": "pt", "description": "The complex-script size." },
+            "boldCs": { "expand": "after", "kind": "boolean", "description": "Complex-script bold." },
+            "italicCs": { "expand": "after", "kind": "boolean", "description": "Complex-script italic." },
+            "langBidi": { "expand": "after", "kind": "string", "description": "The language of right-to-left text, a language tag." },
+            "langEa": { "expand": "after", "kind": "string", "description": "The language of East Asian text, a language tag." },
+            "textEffects": {
+              "expand": "after",
+              "kind": "string",
+              "description": "Text effects a `.docx` gave (`w14:` glow, reflection, ligatures, ...), kept as their XML and written back."
+            },
+            "colorKept": { "expand": "after", "type": "ColorKept", "description": "The `.docx` spelling of `color`." },
+            "shadingKept": { "expand": "after", "type": "ColorKept", "description": "The `.docx` spelling of `shading`." },
+            "fontTheme": { "expand": "after", "type": "ThemeFonts" },
             "link": { "expand": "none", "type": "office.Hyperlink" },
-            "ins": { "expand": "none" },
-            "del": { "expand": "none" },
-            "fmtChange": { "expand": "none" },
-            "control": { "expand": "none" },
-            "sdt": { "expand": "none" },
-            "object": { "expand": "none" },
-            "extra": { "expand": "after" }
+            "ins": { "expand": "none", "type": "ObjectRef", "description": "Inserted with tracked changes: the `Revision` that inserted the characters." },
+            "del": { "expand": "none", "type": "ObjectRef", "description": "Deleted with tracked changes: the `Revision` that deleted them." },
+            "fmtChange": { "expand": "none", "type": "CharChange" },
+            "control": { "expand": "none", "type": "ControlMarks", "description": "The characters are inside a content control with these marks." },
+            "sdt": {
+              "expand": "none",
+              "items": { "type": "Wrapper" },
+              "description": "The content controls and custom XML elements around the characters, outermost first."
+            },
+            "object": { "expand": "none", "kind": "string", "description": "On an object anchor (U+FFFC): the `Inline` object it holds, by its object id." },
+            "extra": {
+              "expand": "after",
+              "kind": "object",
+              "description": "Run properties this version of the kit has no mark for (written by a newer one), kept together as they were."
+            }
           }
         },
         "table": { "kind": "ref", "of": "Table", "optional": true, "owns": true }
@@ -155,21 +385,62 @@
       "toolId": { "field": "uid" },
       "fields": {
         "uid": { "kind": "integer", "optional": true, "readOnly": true },
-        "value": { "kind": "json", "optional": true },
+        "value": {
+          "kind": "json",
+          "optional": true,
+          "description": "The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, the rest `look`); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object).",
+          "tag": "kind",
+          "variants": {
+            "image": { "type": "ImageObject" },
+            "graphic": { "members": { "alt": { "kind": "string", "default": "" }, "graphic": { "type": "Graphic" } } },
+            "group": { "type": "GroupObject" },
+            "field": { "type": "FieldObject" },
+            "fieldStart": { "members": { "instr": { "kind": "string" }, "locked": { "kind": "boolean", "default": false } } },
+            "fieldEnd": { "description": "The end of a field that spans paragraphs." },
+            "noteRef": { "type": "NoteRefObject" },
+            "bookmarkStart": { "members": { "name": { "kind": "string" } } },
+            "bookmarkEnd": { "members": { "name": { "kind": "string" } } },
+            "commentStart": { "members": { "id": { "type": "ObjectRef" } } },
+            "commentEnd": { "members": { "id": { "type": "ObjectRef" } } },
+            "equation": { "type": "EquationObject" },
+            "opaque": { "type": "OpaqueObject" },
+            "shape": { "description": "A shape: its members are `look`'s entries." },
+            "textBox": { "description": "A text box: its members are `look`'s entries." },
+            "ink": { "description": "An ink drawing: its members are `look`'s entries." }
+          }
+        },
         "frame": {
           "kind": "json",
           "optional": true,
-          "members": { "w": { "unit": "pt" }, "h": { "unit": "pt" }, "rot": { "unit": "deg", "optional": true } }
+          "description": "A shape's, text box's, ink drawing's, chart's or diagram's frame: its size and turn, and where it sits.",
+          "members": {
+            "w": { "unit": "pt" },
+            "h": { "unit": "pt" },
+            "rot": { "unit": "deg", "optional": true },
+            "flipH": { "kind": "boolean", "description": "Mirrored left to right.", "optional": true },
+            "flipV": { "kind": "boolean", "description": "Mirrored top to bottom.", "optional": true },
+            "float": { "type": "Float" }
+          }
         },
         "look": {
           "kind": "map",
+          "description": "A shape's, text box's or ink drawing's members other than its frame, one entry each.",
           "entries": {
             "geometry": { "type": "office.Geom" },
             "fill": { "type": "office.Fill" },
             "stroke": { "type": "office.Line" },
             "effects": { "type": "office.Effects", "optional": true },
-            "warp": { "type": "office.Geom", "optional": true },
-            "text": { "type": "office.TextBody", "optional": true }
+            "warp": { "type": "office.Geom", "description": "The preset its text is warped by.", "optional": true },
+            "text": {
+              "type": "office.TextBody",
+              "description": "A text box's frame: anchor, insets, wrapping and autofit; its paragraphs are its story.",
+              "optional": true
+            },
+            "story": { "type": "ObjectRef", "description": "A text box's text: the `Part` that holds it.", "optional": true },
+            "ink": { "items": { "type": "office.InkStroke" }, "description": "An ink drawing's strokes, in the frame's points.", "optional": true },
+            "connection": { "type": "Connection", "optional": true },
+            "vml": { "type": "KeptXml", "description": "The VML a `.docx` gave beside the drawing.", "optional": true },
+            "uid": { "kind": "integer", "description": "Its tool id.", "optional": true }
           }
         },
         "chart": { "kind": "ref", "of": "Chart", "optional": true, "owns": true }
@@ -177,37 +448,17 @@
     },
     "Chart": {
       "batchOps": { "*": { "direct": true } },
-      "fields": {
-        "parts": {
-          "kind": "map",
-          "entries": {
-            "gapWidth": { "unit": "ratio", "optional": true },
-            "overlap": { "unit": "ratio", "optional": true },
-            "holeSize": { "unit": "ratio", "optional": true },
-            "firstSliceAngle": { "unit": "deg", "optional": true },
-            "bubbleScale": { "unit": "ratio", "optional": true },
-            "secondPieSize": { "unit": "ratio", "optional": true },
-            "dropLines": { "type": "office.Line", "optional": true },
-            "hiLowLines": { "type": "office.Line", "optional": true },
-            "seriesLines": { "type": "office.Line", "optional": true }
-          }
-        }
-      }
+      "fields": { "parts": { "kind": "map", "entriesType": "office.Chart", "description": "The chart, one entry per member of the shared chart." } }
     },
     "Table": {
       "batchOps": { "*": { "direct": true } },
       "fields": {
-        "props": { "kind": "json", "optional": true },
+        "props": { "kind": "json", "optional": true, "type": "TableProps" },
         "cols": { "kind": "list", "of": "Col" },
         "rows": { "kind": "list", "of": "Row" }
       }
     },
-    "Col": {
-      "batchOps": { "*": { "direct": true } },
-      "fields": {
-        "width": { "kind": "number" }
-      }
-    },
+    "Col": { "batchOps": { "*": { "direct": true } }, "fields": { "width": { "kind": "number" } } },
     "Row": {
       "batchOps": { "*": { "direct": true } },
       "toolId": { "field": "id" },
@@ -219,16 +470,13 @@
       },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
-        "props": { "kind": "json", "optional": true },
+        "props": { "kind": "json", "optional": true, "type": "RowProps" },
         "cells": { "kind": "list", "of": "Cell" }
       }
     },
     "Cell": {
       "batchOps": { "*": { "direct": true } },
-      "fields": {
-        "props": { "kind": "json", "optional": true },
-        "blocks": { "kind": "list", "of": "Block" }
-      }
+      "fields": { "props": { "kind": "json", "optional": true, "type": "CellProps" }, "blocks": { "kind": "list", "of": "Block" } }
     },
     "Part": {
       "batchOps": { "*": { "direct": true } },
@@ -236,7 +484,12 @@
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "kind": { "kind": "enum", "values": ["header", "footer", "footnote", "endnote", "textBox"], "sample": false },
-        "props": { "kind": "json", "optional": true },
+        "props": {
+          "kind": "json",
+          "optional": true,
+          "valueKind": "object",
+          "description": "Not written by this version of the kit; a value another version wrote is kept."
+        },
         "blocks": { "kind": "list", "of": "Block" }
       }
     },
@@ -260,21 +513,1114 @@
         "body": { "kind": "text" },
         "created": { "kind": "string" },
         "initials": { "kind": "string", "optional": true },
-        "props": { "kind": "json", "optional": true }
+        "props": {
+          "kind": "json",
+          "optional": true,
+          "description": "What the `.docx` kept of the comment beside the shared comment members.",
+          "members": {
+            "date": { "kind": "string", "description": "The date as the file wrote it, when it is not `created`.", "optional": true },
+            "dateUtc": { "kind": "string", "description": "The UTC date the file gave.", "optional": true },
+            "paraId": { "kind": "string", "description": "The comment's paragraph id in the file.", "optional": true },
+            "durableId": { "kind": "string", "description": "The comment's durable id in the file.", "optional": true },
+            "resolved": { "const": true, "description": "A reply marked done.", "optional": true },
+            "thread": { "kind": "string", "description": "The `CommentThread` it was written in.", "optional": true },
+            "replyTo": { "kind": "string", "description": "The `Comment` it replies to, for a reply to a reply.", "optional": true },
+            "anchor": {
+              "type": "kdm.CommentAnchor",
+              "members": {
+                "object": { "type": "ObjectRef", "description": "The `Block` the range starts in; `document` for a comment with no range." },
+                "end": {
+                  "members": {
+                    "object": { "kind": "string", "description": "The `Block` the range ends in." },
+                    "offset": { "kind": "integer", "description": "Characters into its text." }
+                  },
+                  "description": "A range that ends in another paragraph.",
+                  "optional": true
+                },
+                "only": { "values": ["start", "end"], "description": "A `.docx` range with only one end.", "optional": true },
+                "ranks": {
+                  "tuple": [{ "kind": "integer" }, { "kind": "integer" }],
+                  "description": "The order of the start and end among comment anchors at the same place.",
+                  "optional": true
+                },
+                "startMarks": { "type": "CharProps", "description": "The run properties of the range's start in the `.docx`.", "optional": true },
+                "endMarks": { "type": "CharProps", "description": "The run properties of its end.", "optional": true }
+              },
+              "description": "A reply's own range, when it has one.",
+              "optional": true
+            },
+            "blocks": {
+              "items": { "type": "BlockValue" },
+              "description": "The comment's formatted text, when its plain text does not say it all.",
+              "optional": true
+            }
+          }
+        }
       }
     },
     "Revision": {
       "batchOps": { "*": { "direct": true } },
       "fields": {
-        "props": { "kind": "json", "optional": true }
+        "props": {
+          "kind": "json",
+          "optional": true,
+          "description": "A tracked change's author and date.",
+          "members": {
+            "kind": { "values": ["insert", "delete", "format"] },
+            "author": { "kind": "string" },
+            "date": { "kind": "string", "description": "As the file wrote it." }
+          }
+        }
       }
     },
     "Media": {
       "batchOps": { "*": { "direct": true } },
-      "fields": {
-        "key": { "kind": "string" },
-        "asset": { "kind": "string", "optional": true },
-        "mime": { "kind": "string", "optional": true }
+      "fields": { "key": { "kind": "string" }, "asset": { "kind": "string", "optional": true }, "mime": { "kind": "string", "optional": true } }
+    }
+  },
+  "definitions": {
+    "ObjectRef": {
+      "description": "An object's id; an id that named no object when it was written (a file's dangling reference) is kept as the number it was.",
+      "oneOf": [
+        { "kind": "string", "description": "The object id." },
+        { "kind": "integer", "description": "An id that named no object when it was written, kept as read." }
+      ]
+    },
+    "ColorKept": {
+      "description": "What a `.docx` wrote for a theme colour that the colour does not give back, kept beside the colour and written back while the colour still resolves to `resolved`; an editor or an agent never reads it.",
+      "members": {
+        "val": { "kind": "string", "description": "The file's value: `RRGGBB` or `auto`." },
+        "resolved": { "format": "rgb", "description": "The colour the theme colour resolved to when read." }
+      }
+    },
+    "StrikeKept": {
+      "description": "The `.docx` strike toggles where `strike` does not give them back (both set, or one turned off); read only while `strike` is the word they were written beside.",
+      "members": {
+        "strike": { "kind": "boolean", "description": "`w:strike`.", "optional": true },
+        "doubleStrike": { "kind": "boolean", "description": "`w:dstrike`.", "optional": true }
+      }
+    },
+    "Border": {
+      "members": {
+        "style": { "values": ["none", "single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wave", "doubleWave"] },
+        "width": { "kind": "number", "unit": "pt", "description": "The line width." },
+        "color": { "type": "office.Color", "description": "Left out: automatic.", "optional": true },
+        "space": { "kind": "number", "unit": "pt", "description": "The distance from the text." },
+        "colorKept": { "type": "ColorKept", "description": "The `.docx` spelling of `color`.", "optional": true }
+      }
+    },
+    "Borders": {
+      "members": {
+        "top": { "type": "Border", "optional": true },
+        "left": { "type": "Border", "optional": true },
+        "bottom": { "type": "Border", "optional": true },
+        "right": { "type": "Border", "optional": true },
+        "between": { "type": "Border", "description": "Between paragraphs with the same borders, or between rows.", "optional": true },
+        "insideV": { "type": "Border", "description": "Between columns or cells.", "optional": true }
+      }
+    },
+    "FitText": {
+      "description": "The characters are fitted into a width.",
+      "members": {
+        "width": { "kind": "number", "unit": "pt", "description": "The width the run is fitted into." },
+        "id": { "kind": "integer", "description": "Joins the runs fitted together.", "optional": true }
+      }
+    },
+    "EastAsianLayout": {
+      "description": "East Asian typography of the characters.",
+      "members": {
+        "id": { "kind": "integer", "description": "Joins the runs laid out together.", "optional": true },
+        "combine": { "kind": "boolean", "description": "Two lines in one.", "optional": true },
+        "combineBrackets": { "values": ["none", "round", "square", "angle", "curly"], "description": "The brackets around two lines in one.", "optional": true },
+        "vertical": { "kind": "boolean", "description": "Horizontal in vertical text.", "optional": true },
+        "verticalCompress": { "kind": "boolean", "description": "Compressed to the line height.", "optional": true }
+      }
+    },
+    "ThemeFonts": {
+      "description": "The theme fonts a run names (`majorHAnsi`, `minorEastAsia`, ...) and the fonts they stood for when read; a slot's reference holds while its font is still that one.",
+      "members": {
+        "ascii": { "kind": "string", "optional": true },
+        "hAnsi": { "kind": "string", "optional": true },
+        "eastAsia": { "kind": "string", "optional": true },
+        "cs": { "kind": "string", "optional": true },
+        "font": { "kind": "string", "description": "The Latin font the reference stood for.", "optional": true },
+        "fontEa": { "kind": "string", "description": "The East Asian font it stood for.", "optional": true },
+        "fontCs": { "kind": "string", "description": "The complex-script font it stood for.", "optional": true }
+      }
+    },
+    "ControlMarks": {
+      "description": "The start and end marks of a content control, which take room on the line.",
+      "members": {
+        "start": { "kind": "number", "unit": "pt", "description": "The start mark's size; 0 the paragraph style's.", "optional": true },
+        "end": { "kind": "number", "unit": "pt", "description": "The end mark's size; 0 the paragraph style's.", "optional": true }
+      }
+    },
+    "Wrapper": {
+      "description": "A content control (`w:sdt`) or custom XML element a `.docx` had around the content, kept and written back around the same content.",
+      "members": {
+        "id": { "kind": "integer", "description": "Tells one wrapper from the next." },
+        "xml": { "kind": "string", "description": "The element with its properties, without its content." }
+      }
+    },
+    "CharProps": {
+      "description": "Run properties, each inherited when left out.",
+      "members": {
+        "style": { "kind": "string", "description": "The character style, by its style id.", "optional": true },
+        "font": { "kind": "string", "optional": true },
+        "size": { "unit": "pt", "optional": true },
+        "bold": { "kind": "boolean", "optional": true },
+        "italic": { "kind": "boolean", "optional": true },
+        "underline": { "kind": "boolean", "optional": true },
+        "underlineStyle": {
+          "values": [
+            "words",
+            "dbl",
+            "heavy",
+            "dotted",
+            "dottedHeavy",
+            "dash",
+            "dashHeavy",
+            "dashLong",
+            "dashLongHeavy",
+            "dotDash",
+            "dotDashHeavy",
+            "dotDotDash",
+            "dotDotDashHeavy",
+            "wavy",
+            "wavyHeavy",
+            "wavyDbl"
+          ],
+          "optional": true
+        },
+        "underlineColor": { "type": "office.Color", "optional": true },
+        "strike": { "values": ["none", "single", "double"], "optional": true },
+        "strikeKept": { "type": "StrikeKept", "optional": true },
+        "color": { "type": "office.Color", "optional": true },
+        "highlight": { "type": "office.Color", "optional": true },
+        "highlightKept": { "const": "none", "description": "A highlight turned off (`\"none\"`), which `highlight` cannot say.", "optional": true },
+        "shading": { "type": "office.Color", "description": "The shading behind the characters.", "optional": true },
+        "border": { "type": "Border", "description": "A border around the characters.", "optional": true },
+        "baseline": { "unit": "ratio", "optional": true },
+        "caps": { "kind": "boolean", "description": "Shown in capitals.", "optional": true },
+        "smallCaps": { "kind": "boolean", "description": "Shown in small capitals.", "optional": true },
+        "hidden": { "kind": "boolean", "description": "Hidden text.", "optional": true },
+        "spacing": { "unit": "pt", "optional": true },
+        "scale": { "kind": "number", "unit": "ratio", "description": "The characters' width, 1 for their own width.", "optional": true },
+        "fitText": { "type": "FitText", "optional": true },
+        "eastAsianLayout": { "type": "EastAsianLayout", "optional": true },
+        "position": {
+          "kind": "number",
+          "unit": "pt",
+          "description": "Raised (positive) or lowered (negative) from the baseline, at the same size.",
+          "optional": true
+        },
+        "kern": { "unit": "pt", "optional": true },
+        "outline": { "kind": "boolean", "description": "Drawn as outlines.", "optional": true },
+        "shadow": { "kind": "boolean", "description": "Drawn with a shadow.", "optional": true },
+        "emboss": { "kind": "boolean", "description": "Embossed.", "optional": true },
+        "engrave": { "kind": "boolean", "description": "Engraved.", "optional": true },
+        "lang": { "kind": "string", "optional": true },
+        "noProof": { "kind": "boolean", "optional": true },
+        "rtl": { "kind": "boolean", "description": "Right-to-left text.", "optional": true },
+        "cs": { "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply.", "optional": true },
+        "fontCs": { "kind": "string", "optional": true },
+        "fontEa": { "kind": "string", "optional": true },
+        "fontHint": {
+          "kind": "string",
+          "description": "Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`).",
+          "optional": true
+        },
+        "sizeCs": { "kind": "number", "unit": "pt", "description": "The complex-script size.", "optional": true },
+        "boldCs": { "kind": "boolean", "description": "Complex-script bold.", "optional": true },
+        "italicCs": { "kind": "boolean", "description": "Complex-script italic.", "optional": true },
+        "langBidi": { "kind": "string", "description": "The language of right-to-left text, a language tag.", "optional": true },
+        "langEa": { "kind": "string", "description": "The language of East Asian text, a language tag.", "optional": true },
+        "textEffects": {
+          "kind": "string",
+          "description": "Text effects a `.docx` gave (`w14:` glow, reflection, ligatures, ...), kept as their XML and written back.",
+          "optional": true
+        },
+        "colorKept": { "type": "ColorKept", "description": "The `.docx` spelling of `color`.", "optional": true },
+        "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
+        "fontTheme": { "type": "ThemeFonts", "optional": true },
+        "link": { "type": "office.Hyperlink", "optional": true },
+        "ins": { "type": "ObjectRef", "description": "Inserted with tracked changes: the `Revision` that inserted the characters.", "optional": true },
+        "del": { "type": "ObjectRef", "description": "Deleted with tracked changes: the `Revision` that deleted them.", "optional": true },
+        "fmtChange": { "type": "CharChange", "optional": true },
+        "control": { "type": "ControlMarks", "description": "The characters are inside a content control with these marks.", "optional": true },
+        "sdt": {
+          "items": { "type": "Wrapper" },
+          "description": "The content controls and custom XML elements around the characters, outermost first.",
+          "optional": true
+        }
+      }
+    },
+    "CharChange": {
+      "description": "A tracked change of run properties: the properties before it and the revision that made it.",
+      "members": {
+        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "old": { "type": "CharProps", "description": "The properties before the change." }
+      }
+    },
+    "TabStop": {
+      "members": {
+        "pos": { "kind": "number", "unit": "pt", "description": "From the paragraph's indent." },
+        "align": { "values": ["left", "center", "right", "decimal", "bar", "clear"] },
+        "leader": { "values": ["none", "dot", "hyphen", "underscore", "middleDot"] }
+      }
+    },
+    "NumRef": {
+      "description": "A paragraph's list and level.",
+      "members": {
+        "num": { "type": "ObjectRef", "description": "The list, by the key of its `lists` entry; 0 for no list." },
+        "level": { "kind": "integer", "description": "The level, 0 to 8." }
+      }
+    },
+    "LineSpacing": {
+      "tag": "kind",
+      "variants": {
+        "multiple": { "members": { "value": { "kind": "number", "description": "Lines (1 is single)." } } },
+        "atLeast": { "members": { "value": { "kind": "number", "unit": "pt" } } },
+        "exactly": { "members": { "value": { "kind": "number", "unit": "pt" } } }
+      }
+    },
+    "NumChange": {
+      "description": "A tracked change of a paragraph's list numbering, kept for the `.docx`.",
+      "members": {
+        "rev": { "type": "ObjectRef", "description": "The `Revision` that made it." },
+        "original": { "kind": "string", "description": "The number as it was shown before the change." }
+      }
+    },
+    "ParaProps": {
+      "description": "Paragraph properties, each inherited when left out.",
+      "members": {
+        "style": { "kind": "string", "description": "The paragraph style, by its style id.", "optional": true },
+        "align": { "values": ["left", "center", "right", "justify", "distribute"], "optional": true },
+        "indentLeft": { "kind": "number", "unit": "pt", "optional": true },
+        "indentRight": { "kind": "number", "unit": "pt", "optional": true },
+        "indentFirst": { "kind": "number", "unit": "pt", "description": "The first line's indent; negative for a hanging indent.", "optional": true },
+        "spaceBefore": { "kind": "number", "unit": "pt", "optional": true },
+        "spaceAfter": { "kind": "number", "unit": "pt", "optional": true },
+        "spaceBeforeLines": { "kind": "number", "description": "Space before in lines; it takes the place of `spaceBefore`.", "optional": true },
+        "spaceAfterLines": { "kind": "number", "description": "Space after in lines; it takes the place of `spaceAfter`.", "optional": true },
+        "spaceBeforeAuto": { "kind": "boolean", "description": "Automatic space before.", "optional": true },
+        "spaceAfterAuto": { "kind": "boolean", "description": "Automatic space after.", "optional": true },
+        "lineSpacing": { "type": "LineSpacing", "optional": true },
+        "contextualSpacing": { "kind": "boolean", "description": "No space between paragraphs of the same style.", "optional": true },
+        "keepNext": { "kind": "boolean", "optional": true },
+        "keepLines": { "kind": "boolean", "optional": true },
+        "pageBreakBefore": { "kind": "boolean", "optional": true },
+        "widowControl": { "kind": "boolean", "optional": true },
+        "outlineLevel": { "kind": "integer", "description": "0 to 8 for levels 1 to 9; 9 for body text.", "optional": true },
+        "numbering": { "type": "NumRef", "optional": true },
+        "tabs": { "items": { "type": "TabStop" }, "optional": true },
+        "shading": { "type": "office.Color", "optional": true },
+        "borders": { "type": "Borders", "optional": true },
+        "suppressHyphens": { "kind": "boolean", "optional": true },
+        "suppressLineNumbers": { "kind": "boolean", "optional": true },
+        "bidi": { "kind": "boolean", "description": "A right-to-left paragraph.", "optional": true },
+        "dropCap": { "kind": "integer", "description": "The lines a drop cap drops; 0 for none.", "optional": true },
+        "dropCapSpace": { "kind": "number", "unit": "pt", "description": "The drop cap's distance from the text beside it.", "optional": true },
+        "kinsoku": { "kind": "boolean", "description": "East Asian line breaking rules.", "optional": true },
+        "wordWrap": { "kind": "boolean", "description": "Latin words may break at any character.", "optional": true },
+        "overflowPunct": { "kind": "boolean", "description": "Punctuation may hang past the line end.", "optional": true },
+        "topLinePunct": { "kind": "boolean", "description": "Compressed punctuation at the line start.", "optional": true },
+        "autoSpaceDE": { "kind": "boolean", "description": "Space between East Asian and Latin text.", "optional": true },
+        "autoSpaceDN": { "kind": "boolean", "description": "Space between East Asian text and numbers.", "optional": true },
+        "adjustRightInd": { "kind": "boolean", "description": "The right indent follows the document grid.", "optional": true },
+        "snapToGrid": { "kind": "boolean", "description": "Lines follow the document grid.", "optional": true },
+        "textAlignment": {
+          "kind": "string",
+          "description": "How characters of different heights line up on a line (`top`, `center`, `baseline`, `bottom`, `auto`), kept for the `.docx`.",
+          "optional": true
+        },
+        "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
+        "paraId": { "kind": "integer", "description": "The paragraph's id in the `.docx` (`w14:paraId`).", "optional": true },
+        "numChange": { "type": "NumChange", "optional": true },
+        "fmtChange": { "type": "ParaChange", "optional": true },
+        "control": { "type": "ControlMarks", "description": "The paragraph opens or closes a content control with these marks.", "optional": true }
+      }
+    },
+    "ParaChange": {
+      "description": "A tracked change of paragraph properties: the properties before it and the revision that made it.",
+      "members": {
+        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "old": { "type": "ParaProps", "description": "The properties before the change." }
+      }
+    },
+    "HeaderSet": {
+      "description": "A section's headers or footers, each the `Part` that holds it.",
+      "members": {
+        "default": { "type": "ObjectRef", "optional": true },
+        "first": { "type": "ObjectRef", "description": "The first page's.", "optional": true },
+        "even": { "type": "ObjectRef", "description": "Even pages'.", "optional": true }
+      }
+    },
+    "SectionProps": {
+      "description": "A section's page setup.",
+      "members": {
+        "start": { "values": ["nextPage", "continuous", "evenPage", "oddPage", "nextColumn"], "description": "Where the section starts." },
+        "pageW": { "kind": "number", "unit": "pt", "description": "The page width." },
+        "pageH": { "kind": "number", "unit": "pt", "description": "The page height." },
+        "landscape": { "kind": "boolean" },
+        "marginTop": { "kind": "number", "unit": "pt" },
+        "marginBottom": { "kind": "number", "unit": "pt" },
+        "marginLeft": { "kind": "number", "unit": "pt" },
+        "marginRight": { "kind": "number", "unit": "pt" },
+        "header": { "kind": "number", "unit": "pt", "description": "The header's distance from the page's top." },
+        "footer": { "kind": "number", "unit": "pt", "description": "The footer's distance from the page's bottom." },
+        "gutter": { "kind": "number", "unit": "pt" },
+        "columns": { "type": "Columns" },
+        "headers": { "type": "HeaderSet" },
+        "footers": { "type": "HeaderSet" },
+        "titlePage": { "kind": "boolean", "description": "The first page has its own header and footer." },
+        "pageNumStart": { "kind": "integer", "description": "The first page's number.", "optional": true },
+        "pageNumFormat": {
+          "values": [
+            "decimal",
+            "upperRoman",
+            "lowerRoman",
+            "upperLetter",
+            "lowerLetter",
+            "ordinal",
+            "cardinalText",
+            "ordinalText",
+            "decimalZero",
+            "bullet",
+            "none",
+            "chineseCounting",
+            "chineseCountingThousand",
+            "chineseLegalSimplified",
+            "decimalEnclosedCircle",
+            "decimalEnclosedCircleChinese",
+            "ideographDigital"
+          ]
+        },
+        "lineNumbers": { "type": "LineNumbering", "optional": true },
+        "valign": { "values": ["top", "center", "bottom"], "description": "Where the text sits on the page, top to bottom." },
+        "pageBorders": { "type": "Borders", "optional": true },
+        "rtl": { "kind": "boolean", "description": "Right-to-left: the columns run from the right." },
+        "textDirection": { "values": ["horizontal", "down", "up"], "description": "Left out: horizontal.", "optional": true },
+        "grid": { "type": "DocumentGrid", "optional": true },
+        "fmtChange": { "type": "SectionChange", "optional": true }
+      }
+    },
+    "SectionChange": {
+      "description": "A tracked change of a section's properties: the properties before it and the revision that made it.",
+      "members": {
+        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "old": { "type": "SectionProps", "description": "The properties before the change." }
+      }
+    },
+    "Columns": {
+      "members": {
+        "count": { "kind": "integer" },
+        "space": { "kind": "number", "unit": "pt", "description": "The space between columns." },
+        "separator": { "kind": "boolean", "description": "A line between columns." },
+        "widths": {
+          "items": {
+            "members": {
+              "width": { "kind": "number", "unit": "pt" },
+              "spaceAfter": { "kind": "number", "unit": "pt", "description": "The space after the column; left out: none.", "optional": true }
+            }
+          },
+          "description": "Unequal columns, each its width and the space after it; empty for equal columns."
+        }
+      }
+    },
+    "LineNumbering": {
+      "members": {
+        "countBy": { "kind": "integer", "description": "Every n-th line is numbered." },
+        "start": { "kind": "integer" },
+        "distance": { "kind": "number", "unit": "pt", "description": "From the text." },
+        "restart": { "values": ["page", "section", "continuous"] }
+      }
+    },
+    "DocumentGrid": {
+      "members": {
+        "kind": { "kind": "string", "description": "The grid type (`lines`, `linesAndChars`, `snapToChars`); left out: no grid.", "optional": true },
+        "linePitch": { "kind": "number", "unit": "pt", "description": "The line pitch.", "optional": true },
+        "charSpace": { "kind": "number", "unit": "pt", "description": "The character pitch adjustment.", "optional": true }
+      }
+    },
+    "TableProps": {
+      "description": "A table's properties.",
+      "members": {
+        "style": { "kind": "string", "description": "The table style, by its style id.", "optional": true },
+        "width": { "kind": "number", "unit": "pt", "optional": true },
+        "widthShare": { "kind": "number", "unit": "ratio", "description": "The width as a share of the text area's.", "optional": true },
+        "align": { "values": ["left", "center", "right", "justify", "distribute"], "optional": true },
+        "indent": { "kind": "number", "unit": "pt", "optional": true },
+        "borders": { "type": "Borders", "optional": true },
+        "cellMargins": {
+          "tuple": [
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" }
+          ],
+          "description": "The cells' margins, `[top, left, bottom, right]`.",
+          "optional": true
+        },
+        "cellSpacing": { "kind": "number", "unit": "pt", "optional": true },
+        "fixed": { "kind": "boolean", "description": "Fixed column widths." },
+        "look": { "type": "TableLook" },
+        "shading": { "type": "office.Color", "optional": true },
+        "caption": { "kind": "string", "description": "The alternative text's title.", "optional": true },
+        "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
+        "float": { "type": "TableFloat", "optional": true },
+        "fmtChange": { "type": "TableChange", "optional": true }
+      }
+    },
+    "TableChange": {
+      "description": "A tracked change of a table's properties: the properties before it and the revision that made it.",
+      "members": {
+        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "old": { "type": "TableProps", "description": "The properties before the change." }
+      }
+    },
+    "TableFloat": {
+      "description": "A floating table's place.",
+      "members": {
+        "hRel": {
+          "values": [
+            "column",
+            "margin",
+            "page",
+            "paragraph",
+            "leftMargin",
+            "rightMargin",
+            "topMargin",
+            "bottomMargin",
+            "insideMargin",
+            "outsideMargin",
+            "character",
+            "line"
+          ],
+          "description": "What `x` is measured from."
+        },
+        "vRel": {
+          "values": [
+            "column",
+            "margin",
+            "page",
+            "paragraph",
+            "leftMargin",
+            "rightMargin",
+            "topMargin",
+            "bottomMargin",
+            "insideMargin",
+            "outsideMargin",
+            "character",
+            "line"
+          ],
+          "description": "What `y` is measured from."
+        },
+        "x": { "kind": "number", "unit": "pt" },
+        "y": { "kind": "number", "unit": "pt" },
+        "hAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned horizontally instead of `x`.", "optional": true },
+        "vAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned vertically instead of `y`.", "optional": true },
+        "dist": {
+          "tuple": [
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" }
+          ],
+          "description": "The distance from the text around it, `[left, top, right, bottom]`."
+        },
+        "overlap": { "kind": "boolean", "description": "It may overlap other floating tables." }
+      }
+    },
+    "TableLook": {
+      "description": "Which parts of the table style apply.",
+      "members": {
+        "headerRow": { "kind": "boolean" },
+        "totalRow": { "kind": "boolean" },
+        "bandedRows": { "kind": "boolean" },
+        "firstColumn": { "kind": "boolean" },
+        "lastColumn": { "kind": "boolean" },
+        "bandedColumns": { "kind": "boolean" }
+      }
+    },
+    "RowProps": {
+      "members": {
+        "height": { "kind": "number", "unit": "pt", "optional": true },
+        "heightRule": { "values": ["auto", "atLeast", "exact"] },
+        "header": { "kind": "boolean", "description": "Repeated at the top of each page." },
+        "cantSplit": { "kind": "boolean", "description": "Not split across pages." },
+        "paraId": { "kind": "integer", "description": "The row's id in the `.docx` (`w14:paraId`).", "optional": true },
+        "exceptions": {
+          "kind": "string",
+          "description": "Table properties that differ for this row (`w:tblPrEx`), kept as their XML for the `.docx`.",
+          "optional": true
+        },
+        "fmtChange": { "type": "RowChange", "optional": true }
+      }
+    },
+    "RowChange": {
+      "description": "A tracked change of a row's properties: the properties before it and the revision that made it.",
+      "members": {
+        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "old": { "type": "RowProps", "description": "The properties before the change." }
+      }
+    },
+    "CellProps": {
+      "members": {
+        "width": { "kind": "number", "unit": "pt", "optional": true },
+        "widthShare": { "kind": "number", "unit": "ratio", "description": "The width as a share of the table's.", "optional": true },
+        "span": { "kind": "integer", "description": "The grid columns it spans." },
+        "vmerge": { "values": ["none", "restart", "continue"], "description": "Merged with the cells above and below." },
+        "shading": { "type": "office.Color", "optional": true },
+        "borders": { "type": "Borders", "optional": true },
+        "valign": { "values": ["top", "center", "bottom"] },
+        "valignSet": { "const": true, "description": "The `.docx` set `valign` top explicitly, which overrides a table style.", "optional": true },
+        "margins": {
+          "tuple": [
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" }
+          ],
+          "description": "The cell's margins, `[top, left, bottom, right]`.",
+          "optional": true
+        },
+        "textDirection": { "values": ["horizontal", "down", "up"] },
+        "noWrap": { "kind": "boolean" },
+        "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
+        "fmtChange": { "type": "CellChange", "optional": true }
+      }
+    },
+    "CellChange": {
+      "description": "A tracked change of a cell's properties: the properties before it and the revision that made it.",
+      "members": {
+        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "old": { "type": "CellProps", "description": "The properties before the change." }
+      }
+    },
+    "Float": {
+      "description": "Where a drawing object sits: inline with the text or floating, and how text wraps around it.",
+      "members": {
+        "wrap": { "values": ["inline", "square", "tight", "through", "topAndBottom", "behindText", "inFrontOfText"] },
+        "hRel": {
+          "values": [
+            "column",
+            "margin",
+            "page",
+            "paragraph",
+            "leftMargin",
+            "rightMargin",
+            "topMargin",
+            "bottomMargin",
+            "insideMargin",
+            "outsideMargin",
+            "character",
+            "line"
+          ],
+          "description": "What `x` is measured from."
+        },
+        "vRel": {
+          "values": [
+            "column",
+            "margin",
+            "page",
+            "paragraph",
+            "leftMargin",
+            "rightMargin",
+            "topMargin",
+            "bottomMargin",
+            "insideMargin",
+            "outsideMargin",
+            "character",
+            "line"
+          ],
+          "description": "What `y` is measured from."
+        },
+        "x": { "kind": "number", "unit": "pt" },
+        "y": { "kind": "number", "unit": "pt" },
+        "hAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned horizontally instead of `x`.", "optional": true },
+        "vAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned vertically instead of `y`.", "optional": true },
+        "dist": { "kind": "number", "unit": "pt", "description": "The distance from the text at the left and right." },
+        "distTop": { "kind": "number", "unit": "pt", "description": "The distance from the text above." },
+        "distBottom": { "kind": "number", "unit": "pt", "description": "The distance from the text below." },
+        "effect": {
+          "tuple": [
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" }
+          ],
+          "description": "Room for effects such as shadows, `[left, top, right, bottom]`."
+        },
+        "rot": { "kind": "number", "unit": "deg", "description": "Clockwise about its centre.", "optional": true },
+        "flipH": { "kind": "boolean", "description": "Mirrored left to right.", "optional": true },
+        "flipV": { "kind": "boolean", "description": "Mirrored top to bottom.", "optional": true },
+        "z": { "kind": "integer", "description": "Its place among floating objects, higher on top.", "optional": true },
+        "wrapPolygon": {
+          "items": { "tuple": [{ "kind": "number", "unit": "ratio" }, { "kind": "number", "unit": "ratio" }] },
+          "description": "The outline text wraps tightly around, `[x, y]` points as shares of the frame.",
+          "optional": true
+        },
+        "keepApart": { "kind": "boolean", "description": "It may not overlap other floating objects.", "optional": true },
+        "relWidth": {
+          "description": "Its width as a share of an area of the page.",
+          "members": {
+            "from": {
+              "values": [
+                "column",
+                "margin",
+                "page",
+                "paragraph",
+                "leftMargin",
+                "rightMargin",
+                "topMargin",
+                "bottomMargin",
+                "insideMargin",
+                "outsideMargin",
+                "character",
+                "line"
+              ]
+            },
+            "share": { "kind": "number", "unit": "ratio" }
+          },
+          "optional": true
+        }
+      }
+    },
+    "KeptRel": {
+      "description": "A package relationship that kept XML names.",
+      "members": {
+        "id": { "kind": "string", "description": "The relationship id (`rId3`)." },
+        "relType": { "kind": "string", "description": "Its type, the last part of the type's URI (`oleObject`, `image`)." },
+        "target": { "kind": "string", "description": "The part it names, or an address outside the package." },
+        "external": { "const": true, "description": "The target is outside the package.", "optional": true }
+      }
+    },
+    "KeptXml": {
+      "description": "Markup a `.docx` had that the kit does not edit (an embedded object, a VML shape, a diagram's parts), kept and written back.",
+      "members": { "xml": { "kind": "string" }, "refs": { "items": { "type": "KeptRel" }, "description": "The relationships it names." } }
+    },
+    "KeptPart": {
+      "description": "A package part kept as it was read: its asset reference, its content type as `mime`, and the relationships it has.",
+      "type": "kdm.AssetRef",
+      "members": { "rels": { "items": { "type": "KeptRel" }, "optional": true } }
+    },
+    "Connection": {
+      "description": "The objects a connector's ends are glued to.",
+      "members": {
+        "start": {
+          "members": {
+            "id": { "kind": "integer", "description": "The object's tool id (its `uid`)." },
+            "site": { "kind": "integer", "description": "Its connection site." }
+          },
+          "optional": true
+        },
+        "end": {
+          "members": {
+            "id": { "kind": "integer", "description": "The object's tool id (its `uid`)." },
+            "site": { "kind": "integer", "description": "Its connection site." }
+          },
+          "optional": true
+        }
+      }
+    },
+    "ShapeObject": {
+      "description": "A shape, a text box or an ink drawing, whole.",
+      "members": {
+        "w": { "kind": "number", "unit": "pt" },
+        "h": { "kind": "number", "unit": "pt" },
+        "float": { "type": "Float" },
+        "story": { "type": "ObjectRef", "description": "A text box's text: the `Part` that holds it.", "optional": true },
+        "geometry": { "type": "office.Geom" },
+        "fill": { "type": "office.Fill" },
+        "stroke": { "type": "office.Line" },
+        "effects": { "type": "office.Effects", "optional": true },
+        "ink": { "items": { "type": "office.InkStroke" }, "description": "An ink drawing's strokes, in the frame's points.", "optional": true },
+        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true },
+        "vml": { "type": "KeptXml", "description": "The VML a `.docx` gave beside the drawing.", "optional": true },
+        "connection": { "type": "Connection", "optional": true },
+        "warp": { "type": "office.Geom", "description": "The preset its text is warped by.", "optional": true },
+        "text": {
+          "type": "office.TextBody",
+          "description": "A text box's frame: anchor, insets, wrapping and autofit; its paragraphs are its story.",
+          "optional": true
+        }
+      }
+    },
+    "ImageObject": {
+      "description": "A picture.",
+      "members": {
+        "media": {
+          "kind": "string",
+          "description": "The `Media` object that holds its bytes, by its object id; `=` and a key for a picture whose bytes were missing."
+        },
+        "w": { "kind": "number", "unit": "pt" },
+        "h": { "kind": "number", "unit": "pt" },
+        "alt": { "kind": "string", "default": "", "description": "Its alternative text." },
+        "float": { "type": "Float" },
+        "crop": { "type": "office.Crop", "optional": true },
+        "adjust": { "type": "office.PictureAdjust", "optional": true },
+        "geometry": { "type": "office.Geom", "description": "Left out: a rectangle.", "optional": true },
+        "stroke": { "type": "office.Line", "description": "Its outline.", "optional": true },
+        "effects": { "type": "office.Effects", "optional": true },
+        "ole": { "type": "KeptXml", "description": "The embedded object the picture shows, kept from a `.docx`.", "optional": true },
+        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true }
+      }
+    },
+    "Graphic": {
+      "description": "A chart or a diagram: its drawing, made from its source, and the source a `.docx` gave.",
+      "members": {
+        "kind": { "values": ["chart", "diagram"] },
+        "items": {
+          "items": { "type": "GraphicItem" },
+          "description": "The drawing, in the frame's points; left out for a chart, which is drawn again from its stored chart.",
+          "optional": true
+        },
+        "w": { "kind": "number", "unit": "pt", "default": 0 },
+        "h": { "kind": "number", "unit": "pt", "default": 0 },
+        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true },
+        "chart": {
+          "type": "office.Chart",
+          "description": "A chart in a group: its stored chart (a chart on its own keeps it in its `Chart` object).",
+          "optional": true
+        },
+        "source": { "type": "KeptXml", "description": "The parts a `.docx` gave, written back unchanged.", "optional": true }
+      }
+    },
+    "GraphicItem": {
+      "description": "One piece of a chart's or a diagram's drawing.",
+      "tag": "kind",
+      "variants": {
+        "shape": {
+          "members": {
+            "rect": {
+              "tuple": [
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" }
+              ],
+              "description": "`[x, y, w, h]`."
+            },
+            "geometry": { "type": "office.Geom" },
+            "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
+            "stroke": { "type": "office.Line", "description": "Left out: none.", "optional": true }
+          }
+        },
+        "path": {
+          "members": {
+            "segs": { "items": { "type": "PathSeg" } },
+            "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
+            "stroke": { "type": "office.Line", "description": "Left out: none.", "optional": true }
+          }
+        },
+        "text": {
+          "members": {
+            "rect": {
+              "tuple": [
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" }
+              ],
+              "description": "`[x, y, w, h]`."
+            },
+            "text": { "kind": "string" },
+            "size": { "kind": "number", "unit": "pt" },
+            "color": {
+              "tuple": [{ "kind": "integer" }, { "kind": "integer" }, { "kind": "integer" }],
+              "description": "The colour, `[red, green, blue]`, each 0 to 255."
+            },
+            "bold": { "kind": "boolean", "default": false },
+            "align": { "values": ["left", "center", "right"], "default": "center" },
+            "font": { "kind": "string", "optional": true },
+            "prompt": { "kind": "boolean", "default": false, "description": "A placeholder's prompt, drawn but not part of the text." }
+          }
+        },
+        "image": {
+          "members": {
+            "rect": {
+              "tuple": [
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" },
+                { "kind": "number", "unit": "pt" }
+              ],
+              "description": "`[x, y, w, h]`."
+            },
+            "media": { "kind": "string", "description": "The `Media` object that holds its bytes, by its object id." }
+          }
+        }
+      }
+    },
+    "PathSeg": {
+      "tag": "kind",
+      "variants": {
+        "move": { "members": { "x": { "kind": "number", "unit": "pt" }, "y": { "kind": "number", "unit": "pt" } } },
+        "line": { "members": { "x": { "kind": "number", "unit": "pt" }, "y": { "kind": "number", "unit": "pt" } } },
+        "cubic": {
+          "members": {
+            "x1": { "kind": "number", "unit": "pt" },
+            "y1": { "kind": "number", "unit": "pt" },
+            "x2": { "kind": "number", "unit": "pt" },
+            "y2": { "kind": "number", "unit": "pt" },
+            "x": { "kind": "number", "unit": "pt" },
+            "y": { "kind": "number", "unit": "pt" }
+          }
+        },
+        "close": { "description": "Closes the path." }
+      }
+    },
+    "GraphicObject": {
+      "description": "A chart or a diagram, whole.",
+      "members": {
+        "w": { "kind": "number", "unit": "pt" },
+        "h": { "kind": "number", "unit": "pt" },
+        "alt": { "kind": "string", "default": "" },
+        "float": { "type": "Float" },
+        "graphic": { "type": "Graphic" }
+      }
+    },
+    "GroupObject": {
+      "description": "A group of drawing objects.",
+      "members": {
+        "w": { "kind": "number", "unit": "pt" },
+        "h": { "kind": "number", "unit": "pt" },
+        "float": { "type": "Float" },
+        "chW": { "kind": "number", "unit": "pt", "description": "The width of the children's space." },
+        "chH": { "kind": "number", "unit": "pt", "description": "The height of the children's space." },
+        "children": {
+          "items": {
+            "members": {
+              "x": { "kind": "number", "unit": "pt", "description": "In the children's space." },
+              "y": { "kind": "number", "unit": "pt", "description": "In the children's space." },
+              "obj": { "type": "InlineObject" }
+            }
+          }
+        },
+        "uid": { "kind": "integer", "description": "Its tool id; 0 for none." }
+      }
+    },
+    "CodeRun": {
+      "members": { "len": { "kind": "integer", "description": "Its length in bytes of the code's UTF-8." }, "props": { "type": "CharProps", "optional": true } }
+    },
+    "FieldObject": {
+      "description": "A field: its code and its last result.",
+      "members": {
+        "instr": { "kind": "string", "description": "The field code (`PAGE`, `REF intro \\h`)." },
+        "result": { "kind": "string", "default": "" },
+        "locked": { "kind": "boolean", "default": false },
+        "codeRuns": { "items": { "type": "CodeRun" }, "description": "The field code's run properties, when they differ.", "optional": true },
+        "codeFields": {
+          "items": { "members": { "start": { "kind": "integer" }, "len": { "kind": "integer" }, "instr": { "kind": "string" } } },
+          "description": "Fields nested in the code, by their byte range in it.",
+          "optional": true
+        }
+      }
+    },
+    "InlineObject": {
+      "description": "An object in a paragraph's text, whole, told apart by `kind`.",
+      "tag": "kind",
+      "variants": {
+        "image": { "type": "ImageObject" },
+        "graphic": { "type": "GraphicObject" },
+        "group": { "type": "GroupObject" },
+        "field": { "type": "FieldObject" },
+        "fieldStart": { "members": { "instr": { "kind": "string" }, "locked": { "kind": "boolean", "default": false } } },
+        "fieldEnd": { "description": "The end of a field that spans paragraphs." },
+        "noteRef": { "type": "NoteRefObject" },
+        "bookmarkStart": { "members": { "name": { "kind": "string" } } },
+        "bookmarkEnd": { "members": { "name": { "kind": "string" } } },
+        "commentStart": { "members": { "id": { "type": "ObjectRef" } } },
+        "commentEnd": { "members": { "id": { "type": "ObjectRef" } } },
+        "equation": { "type": "EquationObject" },
+        "opaque": { "type": "OpaqueObject" },
+        "shape": { "type": "ShapeObject" },
+        "textBox": { "type": "ShapeObject" },
+        "ink": { "type": "ShapeObject" }
+      }
+    },
+    "NoteRefObject": {
+      "description": "A footnote or endnote reference.",
+      "members": {
+        "note": { "values": ["footnote", "endnote"] },
+        "id": { "type": "ObjectRef", "description": "The `Part` that holds the note." },
+        "custom": { "kind": "string", "default": "", "description": "A custom mark instead of the number." }
+      }
+    },
+    "EquationObject": {
+      "description": "An equation.",
+      "members": {
+        "linear": { "kind": "string", "description": "Its linear form." },
+        "display": { "kind": "boolean", "default": false, "description": "A display equation, on a line of its own." },
+        "math": { "type": "office.Math", "optional": true },
+        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true }
+      }
+    },
+    "OpaqueObject": {
+      "description": "Markup the kit keeps but does not edit, written back as it was.",
+      "members": {
+        "format": { "kind": "string", "description": "The format it came from (`docx`)." },
+        "xml": { "kind": "string" },
+        "text": { "kind": "string", "default": "", "description": "The text it shows." }
+      }
+    },
+    "ParagraphValue": {
+      "description": "A paragraph, whole.",
+      "members": {
+        "text": { "kind": "string", "description": "Its text; U+FFFC for each object." },
+        "runs": {
+          "items": {
+            "members": {
+              "len": { "kind": "integer", "description": "Its length in bytes of the text's UTF-8." },
+              "props": { "type": "CharProps", "optional": true }
+            }
+          }
+        },
+        "props": { "type": "ParaProps", "optional": true },
+        "mark": { "type": "CharProps", "description": "The paragraph mark's run properties.", "optional": true },
+        "objects": { "items": { "type": "InlineObject" }, "description": "Its objects, in the order of their U+FFFC.", "optional": true },
+        "section": { "type": "SectionProps", "description": "The section the paragraph ends.", "optional": true },
+        "wrap": { "items": { "type": "Wrapper" }, "optional": true }
+      }
+    },
+    "TableValue": {
+      "description": "A table, whole.",
+      "members": {
+        "props": { "type": "TableProps" },
+        "grid": { "items": { "kind": "number", "unit": "pt" }, "description": "The grid columns' widths." },
+        "rows": {
+          "items": {
+            "members": {
+              "props": { "type": "RowProps" },
+              "cells": { "items": { "members": { "props": { "type": "CellProps" }, "blocks": { "items": { "type": "BlockValue" } } } } }
+            }
+          }
+        },
+        "wrap": { "items": { "type": "Wrapper" }, "optional": true }
+      }
+    },
+    "BlockValue": {
+      "description": "A paragraph or a table, whole.",
+      "tag": "kind",
+      "variants": { "para": { "type": "ParagraphValue" }, "table": { "type": "TableValue" } }
+    },
+    "Level": {
+      "description": "A list level.",
+      "members": {
+        "start": { "kind": "integer" },
+        "format": {
+          "values": [
+            "decimal",
+            "upperRoman",
+            "lowerRoman",
+            "upperLetter",
+            "lowerLetter",
+            "ordinal",
+            "cardinalText",
+            "ordinalText",
+            "decimalZero",
+            "bullet",
+            "none",
+            "chineseCounting",
+            "chineseCountingThousand",
+            "chineseLegalSimplified",
+            "decimalEnclosedCircle",
+            "decimalEnclosedCircleChinese",
+            "ideographDigital"
+          ]
+        },
+        "text": { "kind": "string", "description": "The number's text, `%1` for this level's number (`%1.`), or the bullet." },
+        "align": { "values": ["left", "center", "right", "justify", "distribute"] },
+        "indent": { "kind": "number", "unit": "pt" },
+        "hanging": { "kind": "number", "unit": "pt" },
+        "suffix": { "values": ["tab", "space", "nothing"], "description": "What follows the number." },
+        "chr": { "type": "CharProps", "description": "The number's run properties." },
+        "restart": { "kind": "boolean", "description": "Restarts after a higher level." },
+        "restartAfter": { "kind": "integer", "description": "Restarts only after this level.", "optional": true },
+        "tab": { "kind": "number", "unit": "pt", "description": "The tab after the number.", "optional": true },
+        "legal": { "kind": "boolean", "description": "Legal numbering: higher levels shown as numbers." },
+        "style": { "kind": "string", "description": "The paragraph style linked to the level.", "optional": true }
+      }
+    },
+    "AbstractList": {
+      "description": "A list definition.",
+      "members": {
+        "id": { "type": "ObjectRef", "description": "Its id: in the first entry that holds it, its own object id.", "optional": true },
+        "name": { "kind": "string", "optional": true },
+        "levels": { "items": { "type": "Level" } }
+      }
+    },
+    "ListValue": {
+      "description": "A list: its definition and what it overrides.",
+      "members": {
+        "id": { "kind": "integer", "description": "Its number in the `.docx`, for a list that has no entry of its own in `lists`.", "optional": true },
+        "abstractId": { "type": "ObjectRef", "description": "Its definition." },
+        "startOverrides": {
+          "items": { "members": { "level": { "kind": "integer" }, "start": { "kind": "integer" } } },
+          "description": "Levels that start at another number."
+        },
+        "levelOverrides": {
+          "items": { "members": { "level": { "kind": "integer" }, "definition": { "type": "Level" } } },
+          "description": "Levels defined again.",
+          "optional": true
+        }
+      }
+    },
+    "StyleValue": {
+      "description": "A style.",
+      "members": {
+        "id": { "kind": "string" },
+        "name": { "kind": "string" },
+        "kind": { "values": ["paragraph", "character", "table", "numbering"] },
+        "basedOn": { "kind": "string", "description": "The style it inherits from, by its style id.", "optional": true },
+        "next": { "kind": "string", "description": "The style of the paragraph after one in this style.", "optional": true },
+        "linked": { "kind": "string", "description": "The paragraph or character style linked to it.", "optional": true },
+        "para": { "type": "ParaProps" },
+        "chr": { "type": "CharProps" },
+        "priority": { "kind": "integer", "description": "Where it sorts in the styles list.", "optional": true },
+        "quick": { "kind": "boolean", "description": "Shown in the style gallery." },
+        "hidden": { "kind": "boolean" },
+        "builtin": { "kind": "boolean", "description": "A built-in style." },
+        "table": { "type": "TableStyleParts", "optional": true }
+      }
+    },
+    "TableStyleParts": {
+      "description": "A table style's look of the table and of its header, banded, first and last column and total parts.",
+      "members": {
+        "borders": { "type": "Borders", "optional": true },
+        "fill": { "type": "office.Color", "optional": true },
+        "cellMargins": {
+          "tuple": [
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" },
+            { "kind": "number", "unit": "pt" }
+          ],
+          "description": "`[top, left, bottom, right]`.",
+          "optional": true
+        },
+        "headerFill": { "type": "office.Color", "optional": true },
+        "headerChr": { "type": "CharProps" },
+        "headerBorders": { "type": "Borders", "optional": true },
+        "bandFill": { "type": "office.Color", "optional": true },
+        "bandChr": { "type": "CharProps" },
+        "bandBorders": { "type": "Borders", "optional": true },
+        "bandSize": { "kind": "integer", "description": "The rows or columns in a band.", "optional": true },
+        "firstColChr": { "type": "CharProps" },
+        "totalChr": { "type": "CharProps" },
+        "totalBorderTop": { "type": "Border", "optional": true },
+        "firstColFill": { "type": "office.Color", "optional": true },
+        "firstColBorders": { "type": "Borders", "optional": true },
+        "lastColFill": { "type": "office.Color", "optional": true },
+        "lastColChr": { "type": "CharProps" },
+        "lastColBorders": { "type": "Borders", "optional": true },
+        "totalFill": { "type": "office.Color", "optional": true },
+        "totalBorders": { "type": "Borders", "optional": true },
+        "colBandFill": { "type": "office.Color", "optional": true },
+        "colBandChr": { "type": "CharProps" },
+        "colBandBorders": { "type": "Borders", "optional": true },
+        "fillsKept": { "members": { "*": { "type": "ColorKept" } }, "description": "The `.docx` spelling of the fills, by member name.", "optional": true }
       }
     }
   }

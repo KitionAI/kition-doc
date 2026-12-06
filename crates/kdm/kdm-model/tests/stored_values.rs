@@ -545,3 +545,326 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
         )
     );
 }
+
+/// [`everything`] and the values it leaves out: tracked changes of paragraph, table, row, cell and
+/// section properties, a section break, wrappers around blocks and runs, every run property,
+/// settings, sources and custom properties, a table style, comments with formatted text and with
+/// ranges across paragraphs, with one end and with marks, a group holding a chart and a text box,
+/// an adjusted picture, kept markup beside a shape and a diagram, and a field across paragraphs.
+fn every_stored_value() -> Document {
+    use kition_doc_doc::graphic::Embedded;
+    use kition_doc_doc::props::{CellProps, ControlMarks, NumChange, ParaProps, PropChange, RowProps, TableProps, TextDirection, ThemeFonts, VMerge};
+    use kition_doc_doc::section::SectionProps;
+    use kition_doc_doc::styles::TableStyleParts;
+    use kition_doc_doc::{ColorKept, Comment, CustomProp, Source, Style, StyleKind, ThemeFontLang, Wrapper};
+
+    let mut d = everything();
+    let kept = |val: &str| ColorKept { val: val.into(), resolved: kition_office_core::model::Rgb(0x10, 0x48, 0x61) };
+    let embedded = || Arc::new(Embedded { xml: "<v:shape/>".into(), refs: Vec::new() });
+
+    // A paragraph: tracked changes of its properties and numbering, its id, a content control's
+    // marks, a section break, a wrapper and a paragraph mark; every run property on its text.
+    {
+        let p = body_para(&mut d, 0);
+        p.props.fmt_change = PropChange::boxed(2, ParaProps { keep_next: Some(true), ..Default::default() });
+        p.props.num_change = Some(Box::new(NumChange { rev: 2, original: "1.".into() }));
+        p.props.para_id = Some(0x1234);
+        p.props.text_alignment = Some("center".into());
+        p.props.shading_kept = Some(kept("2F5496"));
+        p.props.control = Some(ControlMarks { start: Some(0.0), end: None });
+        p.section = Some(Box::new(SectionProps { fmt_change: PropChange::boxed(2, SectionProps::default()), ..SectionProps::default() }));
+        p.wrap = vec![Wrapper { id: 7, xml: "<w:sdt/>".into() }];
+        p.mark = CharProps { bold: Some(true), ..Default::default() };
+        p.format(5, 9, &|c| {
+            c.style = Some("Emphasis".into());
+            c.font = Some("Aptos".into());
+            c.size = Some(11.5);
+            c.italic = Some(true);
+            c.underline_color = Some(Rgb(1, 2, 3).into());
+            c.shading = Some(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent2));
+            c.shading_kept = Some(kept("auto"));
+            c.color_kept = Some(kept("AA1020"));
+            c.caps = Some(true);
+            c.small_caps = Some(false);
+            c.hidden = Some(false);
+            c.spacing = Some(0.5);
+            c.position = Some(-1.5);
+            c.kern = Some(14.0);
+            c.outline = Some(true);
+            c.shadow = Some(true);
+            c.emboss = Some(false);
+            c.engrave = Some(false);
+            c.no_proof = Some(true);
+            c.rtl = Some(false);
+            c.cs = Some(true);
+            c.font_cs = Some("Arial".into());
+            c.font_ea = Some("SimSun".into());
+            c.font_hint = Some("eastAsia".into());
+            c.size_cs = Some(12.0);
+            c.bold_cs = Some(true);
+            c.italic_cs = Some(true);
+            c.lang_bidi = Some("ar-SA".into());
+            c.lang_ea = Some("zh-CN".into());
+            c.text_effects = Some("<w14:ligatures w14:val=\"standard\"/>".into());
+            c.font_theme = Some(Box::new(ThemeFonts { ascii: Some("minorHAnsi".into()), font: Some("Aptos".into()), ..Default::default() }));
+            c.east_asian_layout = Some(EastAsianLayout { id: Some(3), vertical: Some(true), ..Default::default() });
+            c.control = Some(ControlMarks { start: Some(10.0), end: Some(10.0) });
+            c.sdt = vec![Wrapper { id: 8, xml: "<w:sdt/>".into() }];
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+        p.format(9, 11, &|c| c.highlight = Some(Highlight::None)).unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    // A table, a row and a cell: tracked changes of their properties and their kept values.
+    if let Block::Table(t) = Arc::make_mut(&mut d.body[3]) {
+        t.props.fmt_change = PropChange::boxed(2, TableProps::default());
+        t.props.shading = Some(Rgb(0xF0, 0xF0, 0xF0).into());
+        t.props.shading_kept = Some(kept("F0F0F0"));
+        t.props.cell_margins = Some([0.0, 5.4, 0.0, 5.4]);
+        t.props.cell_spacing = Some(1.0);
+        t.wrap = vec![Wrapper { id: 9, xml: "<w:customXml/>".into() }];
+        let row = &mut t.rows[1];
+        row.props.fmt_change = PropChange::boxed(2, RowProps::default());
+        row.props.para_id = Some(0x2345);
+        row.props.exceptions = Some("<w:tblPrEx/>".into());
+        let cell = &mut row.cells[1].props;
+        cell.fmt_change = PropChange::boxed(2, CellProps::default());
+        cell.valign_set = true;
+        cell.text_direction = TextDirection::Down;
+        cell.vmerge = VMerge::Restart;
+        cell.shading_kept = Some(kept("D9D9D9"));
+    }
+
+    // The last section, the settings, the sources, the custom properties and a table style.
+    d.last_section.text_direction = TextDirection::Up;
+    d.last_section.fmt_change = PropChange::boxed(2, SectionProps::default());
+    d.settings.math = Some(kition_office_core::math::MathProps::default());
+    d.settings.compat_flags = vec!["doNotExpandShiftReturn".into()];
+    d.settings.char_spacing = Some("compressPunctuation".into());
+    d.settings.theme_font_lang = Some(ThemeFontLang { latin: Some("en-US".into()), east_asia: Some("zh-CN".into()), bidi: None });
+    d.settings.font_charsets = Some([("SimSun".to_owned(), 134u8)].into_iter().collect());
+    d.sources = vec![Source { tag: "Ada1843".into(), kind: "Book".into(), author: "Ada".into(), year: "1843".into(), ..Default::default() }];
+    d.custom_props_kept = vec![CustomProp { name: "Client".into(), kind: "lpwstr".into(), value: "Northwind".into() }];
+    d.properties.title = "Every stored value".into();
+    d.styles.styles.push(Style {
+        id: "GridTable".into(),
+        name: "Grid Table".into(),
+        kind: StyleKind::Table,
+        table: Some(TableStyleParts {
+            borders: Some(Borders::all(Border::single(0.5))),
+            header_fill: Some(Rgb(0x15, 0x60, 0x82).into()),
+            header_chr: CharProps { bold: Some(true), ..Default::default() },
+            band_size: Some(1),
+            cell_margins: Some([0.0, 5.4, 0.0, 5.4]),
+            fills_kept: [("headerFill".to_owned(), kept("156082"))].into_iter().collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+
+    // Comments: formatted text with the file's ids and dates, a range across two paragraphs, one
+    // with a start only, two starting at one place, and anchors with run properties.
+    let mut bold = para("Bold comment");
+    if let Block::Para(p) = Arc::make_mut(&mut bold) {
+        p.format(0, 4, &|c| c.bold = Some(true)).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let comment = |part: u32| Comment {
+        author: "Cy".into(),
+        initials: "C".into(),
+        date: "2026-10-18T09:00:00".into(),
+        date_utc: "2026-10-18T08:00:00Z".into(),
+        para_id: "1A2B3C4D".into(),
+        durable_id: format!("5E6F7{part:03}"),
+        part,
+        ..Default::default()
+    };
+    let text = d.add_part(PartKind::Comment, vec![bold]);
+    d.comments.insert(3, comment(text));
+    let text = d.add_part(PartKind::Comment, vec![para("One end")]);
+    d.comments.insert(4, comment(text));
+    let text = d.add_part(PartKind::Comment, vec![para("Same place")]);
+    d.comments.insert(5, comment(text));
+    let text = d.add_part(PartKind::Comment, vec![para("A resolved reply")]);
+    d.comments.insert(6, Comment { parent: Some(3), resolved: true, ..comment(text) });
+    let marked = CharProps { italic: Some(true), ..Default::default() };
+    for (block, object, props) in [
+        (4, InlineObject::CommentStart { id: 3 }, &marked),
+        (4, InlineObject::CommentStart { id: 5 }, &CharProps::default()),
+        (5, InlineObject::CommentEnd { id: 3 }, &marked),
+        (6, InlineObject::CommentStart { id: 4 }, &CharProps::default()),
+    ] {
+        let path = kition_doc_doc::Path::top(block);
+        let off = if matches!(object, InlineObject::CommentEnd { .. }) {
+            d.para(StoryRef::Body, &path).map_or(0, kition_doc_doc::Paragraph::len)
+        } else {
+            0
+        };
+        d.insert_object(&kition_doc_doc::Pos::new(StoryRef::Body, path, off), object, props).unwrap_or_else(|e| panic!("{e}"));
+    }
+    {
+        let p = body_para(&mut d, 4);
+        let end = p.len();
+        p.insert_object(end, InlineObject::CommentEnd { id: 5 }, &CharProps::default()).unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    // A group holding a chart and a text box; an adjusted picture; a warped shape with its VML; a
+    // diagram with its source; a field across paragraphs.
+    let story = d.add_part(PartKind::TextBox, vec![para("Grouped")]);
+    let mut grouped_box = shape(DrawingKind::TextBox, "rect", 0);
+    if let InlineObject::Shape { story: s, vml, warp, .. } = &mut grouped_box {
+        *s = Some(story);
+        *vml = Some(embedded());
+        *warp = Some(Geom::preset("textArchUp"));
+    }
+    let group = InlineObject::Group {
+        w: 400.0,
+        h: 300.0,
+        float: Float { wrap: Wrap::Square, h_align: Some(kition_doc_doc::para::FloatAlign::Center), keep_apart: true, ..Float::default() },
+        ch_w: 400.0,
+        ch_h: 300.0,
+        children: vec![GroupChild { x: 0.0, y: 0.0, obj: chart() }, GroupChild { x: 300.0, y: 200.0, obj: grouped_box }],
+        uid: 31,
+    };
+    append_object(&mut d, StoryRef::Body, 5, group);
+    let media = d.add_media(common::PNG.to_vec(), "png");
+    let mut picture = InlineObject::new_image(&media, 30.0, 30.0);
+    if let InlineObject::Image { adjust, geometry, effects, .. } = &mut picture {
+        adjust.brightness = 0.2;
+        adjust.grayscale = true;
+        *geometry = Geom::preset("ellipse");
+        effects.shadow = Some(kition_doc_doc::effects::default_shadow());
+    }
+    append_object(&mut d, StoryRef::Body, 5, picture);
+    let mut warped = shape(DrawingKind::Shape, "rect", 32);
+    if let InlineObject::Shape { warp, vml, .. } = &mut warped {
+        *warp = Some(Geom::preset("textWave1"));
+        *vml = Some(embedded());
+    }
+    append_object(&mut d, StoryRef::Body, 5, warped);
+    let diagram = Graphic { kind: GraphicKind::Diagram, w: 50.0, h: 50.0, uid: 33, source: Some(embedded()), ..Default::default() };
+    append_object(
+        &mut d,
+        StoryRef::Body,
+        5,
+        InlineObject::Graphic { w: 50.0, h: 50.0, alt: String::new(), float: Float::default(), graphic: Arc::new(diagram) },
+    );
+    append_object(&mut d, StoryRef::Body, 5, InlineObject::FieldStart { instr: "TOC \\o".into(), locked: true });
+    append_object(&mut d, StoryRef::Body, 6, InlineObject::FieldEnd);
+    d
+}
+
+/// The values the schema leaves undescribed: a comment thread's `anchor`, which keeps the reserved
+/// definition `kition_kdm::comment::COMMENT_THREAD_TYPE_JSON` gives it (`{"kind": "json"}`, as
+/// `comment_threads.rs` checks), not yet `kdm.CommentAnchor`.
+const UNDESCRIBED: &[&str] = &["CommentThread.anchor"];
+
+/// What the conformance check reports of `replica`, and whether it is clean: the schema describes
+/// every value but [`UNDESCRIBED`], every type it names resolves, and the content holds what it
+/// describes.
+fn conforms(replica: &kition_kit::kdm::Replica) -> (bool, String) {
+    let report = kition_kit::kdm::testing::conformance(replica).unwrap_or_else(|e| panic!("conformance: {e}"));
+    let clean = report.undescribed == UNDESCRIBED && report.unresolved.is_empty() && report.violations.is_empty();
+    (clean, report.to_string())
+}
+
+/// The schema describes every value a document stores (`KitModel` M31), and a document using every
+/// feature conforms to it: each field holds its kind's value and each described value has the
+/// described shape, the shared types (`office.Fill`, `office.Chart`, ...) as kition-sdk publishes
+/// them. The same document after an edit in a session (written by `write_changes`, comment ranges
+/// moved), and as a `.kdoc` read back, conform too.
+#[test]
+fn a_document_using_every_feature_conforms_to_the_schema() {
+    let doc = every_stored_value();
+    let blobs = SharedBlobs::default();
+    let (replica, _) = new_replica(&doc, &blobs);
+    let (clean, report) = conforms(&replica);
+    assert!(clean, "{report}");
+    let content: Value = serde_json::from_slice(&replica.content_snapshot().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    let anchors: Vec<&Value> =
+        content["objects"].as_object().into_iter().flatten().filter(|(_, o)| o["$type"] == "CommentThread").map(|(_, o)| &o["anchor"]).collect();
+    for key in ["end", "only", "ranks", "startMarks", "endMarks"] {
+        assert!(anchors.iter().any(|a| a.get(key).is_some()), "a comment anchor with `{key}`: {anchors:?}");
+    }
+
+    let mut session = common::first(&doc, &blobs);
+    common::edit(&mut session, &blobs, |d| {
+        let p = body_para(d, 6);
+        p.text.insert_str(0, "Moved ");
+        if let Some(run) = p.runs.first_mut() {
+            run.len += "Moved ".len();
+        }
+        let q = body_para(d, 0);
+        q.format(0, 4, &|c| c.bold = Some(true)).unwrap_or_else(|e| panic!("{e}"));
+    });
+    let (clean, report) = conforms(session.replica());
+    assert!(clean, "after an edit:\n{report}");
+
+    let bytes = kdm_model::kdoc::write(session.replica(), &[]).unwrap_or_else(|e| panic!("kdoc: {e}"));
+    let reread = kdm_model::kdoc::open(&bytes, common::actor(9)).unwrap_or_else(|e| panic!("kdoc: {e}"));
+    let (clean, report) = conforms(&reread);
+    assert!(clean, "the .kdoc read back:\n{report}");
+}
+
+/// Every committed `.docx` (the conformance files, the sample and the agent cases' inputs), read
+/// into a replica, conforms to the schema.
+#[test]
+fn every_committed_docx_conforms_to_the_schema() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut files = Vec::new();
+    let mut folders = vec![root.join("conformance"), root.join("cases"), root.join("web/public/sample")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display())) {
+            let path = entry.unwrap_or_else(|e| panic!("{e}")).path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "docx") {
+                files.push(path);
+            }
+        }
+    }
+    assert!(files.len() >= 17, "the committed files: {files:?}");
+    let blobs = SharedBlobs::default();
+    for file in files {
+        let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        let doc = kdm_model::decode("file.docx", &bytes).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        let (replica, _) = new_replica(&doc, &blobs);
+        let (clean, report) = conforms(&replica);
+        assert!(clean, "{}:\n{report}", file.display());
+    }
+}
+
+/// The run marks that mean what a kition-office-core shared run mark means are declared as
+/// `RunMark::complete_definition` says, so a mark's value is described as sheet and slide
+/// describe it; and a chart's `parts` entries are the members of the shared `office.Chart`.
+#[test]
+fn the_schema_declares_the_shared_marks_and_chart_members() {
+    let schema: Value = serde_json::from_str(include_str!("../model/schema.json")).unwrap_or_else(|e| panic!("{e}"));
+    let marks = &schema["types"]["Block"]["fields"]["text"]["marks"];
+    let shared = [
+        "font",
+        "fontEa",
+        "fontCs",
+        "size",
+        "bold",
+        "italic",
+        "underline",
+        "underlineStyle",
+        "underlineColor",
+        "strike",
+        "baseline",
+        "spacing",
+        "kern",
+        "color",
+        "highlight",
+        "link",
+        "lang",
+        "noProof",
+    ];
+    for name in shared {
+        let mark = kition_office_core::stored::run_mark(name).unwrap_or_else(|| panic!("no shared mark {name}"));
+        assert_eq!(marks[name], mark.complete_definition(), "mark {name}");
+    }
+    let parts = &schema["types"]["Chart"]["fields"]["parts"];
+    assert_eq!(parts["entriesType"], "office.Chart", "{parts}");
+    assert!(parts.get("entries").is_none() && parts.get("members").is_none(), "{parts}");
+}
