@@ -192,14 +192,18 @@ fn everything() -> Document {
     d
 }
 
-/// A chart (25): the shared stored chart, with a series' paint and pen, the axes in full, the bar
-/// gaps and the part as made.
+/// A chart (25): the shared stored chart, with a series' paint and pen, its own kind (a stacked
+/// line, stacked to 100%), two sets of error bars, the axes in full, the bar gaps and the part as
+/// made.
 fn chart() -> InlineObject {
     use kition_office_core::chart::{ChartKind, LegendPos};
-    use kition_office_core::stored::{Axis, AxisKind, AxisPos, Chart, ChartKept, Series};
+    use kition_office_core::stored::{Axis, AxisKind, AxisPos, BarType, Chart, ChartKept, ErrorBars, Series};
     let series = Series {
         fill: Some(Fill::Solid(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1))),
         line: Line { width: Some(1.5), ..Line::default() },
+        kind: Some(ChartKind::StackedLine),
+        error_bars: Some(ErrorBars { kind: "fixedVal".into(), value: Some(0.5), ..ErrorBars::default() }),
+        more_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(5.0), bar_type: BarType::Plus, ..ErrorBars::default() }],
         index: Some(0),
         axes: vec![1, 2],
         ..Series::inline("North", vec![Some(1.0), Some(2.5)])
@@ -212,6 +216,7 @@ fn chart() -> InlineObject {
         legend: Some(LegendPos::Bottom),
         data_labels: true,
         gridlines: true,
+        percent_stacked: true,
         gap_width: Some(1.5),
         overlap: Some(-0.1),
         axes: vec![
@@ -520,10 +525,15 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
                 "kind": "column",
                 "title": "Sales",
                 "categories": ["Q1", "Q2"],
-                "series": [{"name":"North","values":[1,2.5],"color":{"theme":"accent1"},"lineWidth":1.5,"axes":[1,2],"index":0}],
+                "series": [{
+                    "name":"North","values":[1,2.5],"color":{"theme":"accent1"},"lineWidth":1.5,"kind":"stackedLine",
+                    "errorBars":{"kind":"fixedVal","value":0.5},"moreErrorBars":[{"kind":"percentage","value":5,"barType":"plus"}],
+                    "axes":[1,2],"index":0
+                }],
                 "legend": "bottom",
                 "dataLabels": true,
                 "gridlines": true,
+                "percentStacked": true,
                 "gapWidth": 1.5,
                 "overlap": -0.1,
                 "axes": [

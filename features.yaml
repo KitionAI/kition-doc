@@ -767,7 +767,7 @@ features:
     priority: P0
     status: has
     paths: [crates/formats/docx/src/doc_id.rs, bindings/headless/src/lib.rs, crates/formats/docx/src/read/embed.rs, crates/formats/docx/src/write/embed.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/doc/src/props.rs, crates/kdm/kdm-model/src/refs.rs]
-    gap: Content controls are kept, not edited (no content control commands); a wrapper is kept around the paragraphs, tables and runs it held, not around table rows or cells; the parts headers and footers relate to without a writer of their own are not kept.
+    gap: Content controls are kept, not edited (no content control commands); a wrapper is kept around the paragraphs, tables and runs it held, not around table rows or cells; the parts headers and footers relate to without a writer of their own are not kept. A chart's members that the drawing description does not name (an axis's format, a title's or legend's format, the chart and plot areas, data points and their formats, label formats, whether a stacked line or area is stacked to 100%, further trendlines and error bars) are read, stored, shown and kept in the file while the chart is not edited, but a change to one of them made in Kition is not written to the .docx, because the chart part is written by patching the part as read for the described members only; a writer of the whole chart part from the stored chart is planned after launch.
     cases: [doc.file.docx/keeps-unknown-parts, doc.file.docx/doc-id, doc.file.docx/new-document]
     since: "2026-12-03"
   - id: doc.assets

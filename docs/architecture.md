@@ -118,10 +118,13 @@ is `text`, the frame members of the shared text body (`stored::TextBody`: `ancho
 chart is the shared stored chart (`stored::Chart`, `KitDrawing` 10.9) with its values inline: the
 `.docx` reader fills it from the chart part (the members the description names as the shared
 codec reads them, then series paints, pens, markers, labels and points, every axis, the formats
-of the title, legend and areas, gaps and the rest), `drawing.describe` and `drawing.chart` go
+of the title, legend and areas, every set of error bars, whether stacked line and area plots are
+stacked to 100% (`percentStacked`), gaps and the rest), `drawing.describe` and `drawing.chart` go
 through its conversion to the description, and the writer writes the read part back unchanged
 unless what the chart describes differs from it (then the part is patched with the shared
-codec); a chart made in Kition Doc keeps its part as made in `kept.xml`. In the replica a chart's
+codec); a chart made in Kition Doc keeps its part as made in `kept.xml`. A chart is drawn from
+its part with the stored chart's `percentStacked`, and with every set of error bars that reaches
+both ways along the values. In the replica a chart's
 members are the entries of its `Chart` object's `parts` map and its drawing is drawn again on
 every read. In the replica a
 shape's, text box's or ink stroke's `value` register holds only its `kind`, its `frame` register

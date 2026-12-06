@@ -6,8 +6,9 @@
 //! chart left alone is written back as read. The other members a chart part holds are added from
 //! the part, wherever they leave the description unchanged: series paints other than one colour,
 //! pens, effects, markers, data labels, data points, trendlines after the first, error bars that
-//! are not described, X values and sizes; every axis in full; the title's, the legend's, the chart
-//! area's and the plot area's formats; gaps, overlap, holes, slice angles, styles and the rest.
+//! are not described and every further set of error bars, X values and sizes; every axis in full;
+//! the title's, the legend's, the chart area's and the plot area's formats; whether stacked line
+//! and area plots are stacked to 100%; gaps, overlap, holes, slice angles, styles and the rest.
 
 use kition_doc_doc::drawing::{Effects, Fill, Line, quant};
 use kition_office_core::chart::{ChartSpec, codec};
@@ -306,16 +307,23 @@ fn series(s: &mut Series, ser: &El, axes: &[u32]) {
         (first.intercept, first.name, first.line) = (full.intercept, full.name, full.line);
     }
     s.more_trendlines = trendlines.iter().skip(1).map(|t| trendline(t)).collect();
-    for e in ser.children("c:errBars") {
-        let bars = error_bars(e);
-        if val(e, "c:errDir") == Some("x") {
-            s.x_error_bars = Some(bars);
-        } else if let Some(described) = s.error_bars.as_mut() {
+    // Every set of error bars, in the part's order: the first in each direction is `errorBars`
+    // or `xErrorBars`, the sets after it go to `moreErrorBars` or `moreXErrorBars`.
+    let (along_x, along_values): (Vec<&El>, Vec<&El>) = ser.children("c:errBars").partition(|e| val(e, "c:errDir") == Some("x"));
+    let mut along_x = along_x.into_iter().map(error_bars);
+    s.x_error_bars = along_x.next();
+    s.more_x_error_bars = along_x.collect();
+    let mut along_values = along_values.into_iter().map(error_bars);
+    if let Some(bars) = along_values.next() {
+        if let Some(described) = s.error_bars.as_mut() {
             (described.no_end_cap, described.line) = (bars.no_end_cap, bars.line);
         } else if !described_bars(&bars) {
             s.error_bars = Some(bars);
         }
     }
+    // A first set the codec cannot describe (an amount out of range) is dropped; the sets after
+    // it are kept only beside a first.
+    s.more_error_bars = if s.error_bars.is_some() { along_values.collect() } else { Vec::new() };
     s.axes = axes.to_vec();
     s.labels = ser.child("c:dLbls").map(data_labels);
     s.points = ser.children("c:dPt").filter_map(data_point).collect();
@@ -441,6 +449,9 @@ fn more(c: &mut Chart, space: &El) {
     }
     let types: Vec<&El> = plot.els().filter(|e| TYPES.contains(&e.name.as_str())).collect();
     c.three_d = types.iter().any(|t| t.name.contains("3D"));
+    // A stacked line or area plot stacked to 100% (the codec reads it as stacked).
+    c.percent_stacked =
+        types.iter().any(|t| matches!(t.name.as_str(), "c:lineChart" | "c:areaChart") && val(t, "c:grouping") == Some("percentStacked"));
     if let Some(first) = types.first() {
         let t = *first;
         c.vary_colors = flag(t, "c:varyColors").unwrap_or(false);
@@ -517,5 +528,67 @@ mod tests {
         assert_eq!((chart.gap_width, chart.overlap), (Some(1.5), Some(-0.1)));
         assert!(chart.axes[0].reversed && chart.axes[1].major_gridlines.is_some() && chart.axes[1].max == Some(10.0), "{:?}", chart.axes);
         assert_eq!(chart.axes[1].cross_between, Some(CrossBetween::Between));
+    }
+
+    const C: &str =
+        r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+
+    /// A chart part whose plot area holds `plot`.
+    fn part(plot: &str) -> String {
+        format!(r#"<c:chartSpace {C}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#)
+    }
+
+    const SER: &str = r#"<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>S</c:v></c:tx><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val></c:ser>"#;
+
+    #[test]
+    fn a_line_or_area_plot_stacked_to_100_percent_is_percent_stacked() {
+        let chart = |ty: &str, grouping: &str| {
+            let xml = part(&format!(r#"<c:{ty}><c:grouping val="{grouping}"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:{ty}>"#));
+            let chart = stored_chart(&xml).unwrap_or_else(|| panic!("read {xml}"));
+            assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&xml).ok(), "{xml}");
+            chart
+        };
+        let area = chart("areaChart", "percentStacked");
+        assert!(area.percent_stacked && area.kind == ChartKind::StackedArea && area.is_percent(&area.kind), "{area:?}");
+        let line = chart("lineChart", "percentStacked");
+        assert!(line.percent_stacked && line.kind == ChartKind::StackedLine, "{line:?}");
+        assert!(!chart("areaChart", "stacked").percent_stacked);
+        assert!(!chart("lineChart", "standard").percent_stacked);
+        // A column chart says it in its kind.
+        let columns = part(&format!(
+            r#"<c:barChart><c:barDir val="col"/><c:grouping val="percentStacked"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:barChart>"#
+        ));
+        let columns = stored_chart(&columns).unwrap_or_else(|| panic!("read"));
+        assert!(!columns.percent_stacked && columns.kind == ChartKind::PercentColumn, "{columns:?}");
+    }
+
+    #[test]
+    fn every_set_of_error_bars_is_read_in_the_parts_order() {
+        let set = |dir: &str, ty: &str, kind: &str, v: &str| {
+            format!(r#"<c:errBars><c:errDir val="{dir}"/><c:errBarType val="{ty}"/><c:errValType val="{kind}"/><c:val val="{v}"/></c:errBars>"#)
+        };
+        let sets = [
+            set("y", "both", "fixedVal", "1"),
+            set("x", "both", "stdErr", "1"),
+            set("y", "plus", "percentage", "5"),
+            set("x", "minus", "fixedVal", "2"),
+            set("y", "both", "stdDev", "2"),
+        ]
+        .concat();
+        let ser = r#"<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>S</c:v></c:tx>SETS<c:xVal><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:xVal><c:yVal><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt></c:numLit></c:yVal></c:ser>"#
+            .replace("SETS", &sets);
+        let xml = part(&format!(r#"<c:scatterChart><c:scatterStyle val="lineMarker"/>{ser}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>"#));
+        let chart = stored_chart(&xml).unwrap_or_else(|| panic!("read"));
+        assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&xml).ok());
+        let s = &chart.series[0];
+        let brief = |e: &ErrorBars| (e.kind.clone(), e.value, e.bar_type);
+        assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedVal".into(), Some(1.0), BarType::Both)));
+        assert_eq!(
+            s.more_error_bars.iter().map(brief).collect::<Vec<_>>(),
+            [("percentage".into(), Some(5.0), BarType::Plus), ("stdDev".into(), Some(2.0), BarType::Both)]
+        );
+        assert_eq!(s.x_error_bars.as_ref().map(brief), Some(("stdErr".into(), Some(1.0), BarType::Both)));
+        assert_eq!(s.more_x_error_bars.iter().map(brief).collect::<Vec<_>>(), [("fixedVal".into(), Some(2.0), BarType::Minus)]);
+        assert_eq!(s.all_error_bars().count(), 5);
     }
 }

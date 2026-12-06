@@ -101,8 +101,9 @@ pub(crate) fn redraw(doc: &mut Document) {
         if let InlineObject::Graphic { w, h, graphic, .. } = o
             && graphic.chart.is_some()
         {
-            let items =
-                kition_doc_docx::chart_part(doc, graphic).map(|part| kition_doc_docx::chart_part_items(&part, &theme, *w, *h)).unwrap_or_default();
+            let items = kition_doc_docx::chart_part(doc, graphic)
+                .map(|part| kition_doc_docx::chart_part_items(&part, graphic.chart.as_deref(), &theme, *w, *h))
+                .unwrap_or_default();
             todo.push((pos, items, *w, *h));
         }
     }

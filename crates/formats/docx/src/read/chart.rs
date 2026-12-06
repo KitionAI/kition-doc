@@ -45,12 +45,15 @@ const GRID: Rgb = Rgb(0xD9, 0xD9, 0xD9);
 const AXIS: Rgb = Rgb(0xBF, 0xBF, 0xBF);
 
 /// Items for a chart part, sized `w` x `h` points. Empty when nothing supported is in it.
-pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<GraphicItem> {
+/// `stored`: the chart's stored chart, which says whether its stacked line and area plots are
+/// stacked to 100% (`percentStacked`); `None` for a part no stored chart was read from (then the
+/// part's grouping says it).
+pub(crate) fn chart_items(space: &El, stored: Option<&kition_office_core::stored::Chart>, theme: &[Rgb], w: f32, h: f32) -> Vec<GraphicItem> {
     let mut out = Vec::new();
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
         return out;
     }
-    let Some(chart) = Chart::parse(space, theme) else { return out };
+    let Some(chart) = Chart::parse(space, stored.map(|c| c.percent_stacked), theme) else { return out };
     backdrop(&mut out, space, theme, w, h);
     let mut area = Rect { x: PAD, y: PAD, w: (w - 2.0 * PAD).max(1.0), h: (h - 2.0 * PAD).max(1.0) };
     if let Some(t) = &chart.title {
@@ -152,8 +155,9 @@ struct Series {
     smooth: bool,
     /// Its trendline (`c:trendline`), fitted with the curve every kit draws.
     trendline: Option<kition_office_core::chart::Trendline>,
-    /// Its error bars on its values (`c:errBars`), both ways.
-    error_bars: Option<kition_office_core::chart::ErrorBars>,
+    /// Every set of its error bars on its values (`c:errBars`) that reaches both ways by an
+    /// amount of a named type, in the part's order.
+    error_bars: Vec<kition_office_core::chart::ErrorBars>,
 }
 
 struct Chart {
@@ -198,11 +202,13 @@ struct Chart {
 
 impl Chart {
     /// The chart in `space`: its first chart type, with a combination's others beside it.
-    fn parse(space: &El, theme: &[Rgb]) -> Option<Chart> {
+    /// `percent`: whether its stacked line and area plots are stacked to 100% (the stored
+    /// chart's `percentStacked`), when a stored chart says.
+    fn parse(space: &El, percent: Option<bool>, theme: &[Rgb]) -> Option<Chart> {
         let chart = space.child("c:chart")?;
         let plot = chart.child("c:plotArea")?;
         let types: Vec<&El> = plot.els().filter(|e| Kind::of(&e.name).is_some()).collect();
-        let mut main = Chart::of_type(space, chart, plot, types.first()?, theme)?;
+        let mut main = Chart::of_type(space, chart, plot, types.first()?, percent, theme)?;
         if matches!(main.kind, Kind::Pie | Kind::Doughnut) {
             return Some(main);
         }
@@ -210,7 +216,7 @@ impl Chart {
         let primary = axes(types[0]);
         let mut offset = main.series.len();
         for t in types.iter().skip(1) {
-            let Some(mut o) = Chart::of_type(space, chart, plot, t, theme) else { continue };
+            let Some(mut o) = Chart::of_type(space, chart, plot, t, percent, theme) else { continue };
             if matches!(o.kind, Kind::Pie | Kind::Doughnut) {
                 continue;
             }
@@ -234,7 +240,7 @@ impl Chart {
         Some(main)
     }
 
-    fn of_type(space: &El, chart: &El, plot: &El, ty: &El, theme: &[Rgb]) -> Option<Chart> {
+    fn of_type(space: &El, chart: &El, plot: &El, ty: &El, percent: Option<bool>, theme: &[Rgb]) -> Option<Chart> {
         let kind = Kind::of(&ty.name)?;
         let scatter = kind == Kind::Scatter;
         let date1904 = space.child("c:date1904").is_some_and(|d| d.attr("val").is_none_or(truthy));
@@ -252,9 +258,14 @@ impl Chart {
         if let Some(keep) = MAX_CELLS.checked_div(n) {
             series.truncate(keep.max(1));
         }
-        let grouping = match ty.child("c:grouping").and_then(|g| g.attr("val")) {
-            Some("stacked") if matches!(kind, Kind::Bar | Kind::Area | Kind::Line) => Grouping::Stacked,
-            Some("percentStacked") if matches!(kind, Kind::Bar | Kind::Area | Kind::Line) => Grouping::Percent,
+        let part_grouping = ty.child("c:grouping").and_then(|g| g.attr("val"));
+        let grouping = match part_grouping {
+            // A stacked line or area plot is stacked to 100% when the stored chart says so.
+            Some("stacked" | "percentStacked") if matches!(kind, Kind::Area | Kind::Line) => {
+                if percent.unwrap_or(part_grouping == Some("percentStacked")) { Grouping::Percent } else { Grouping::Stacked }
+            }
+            Some("stacked") if kind == Kind::Bar => Grouping::Stacked,
+            Some("percentStacked") if kind == Kind::Bar => Grouping::Percent,
             _ => Grouping::Clustered,
         };
         let mut cats = cats;
@@ -463,13 +474,14 @@ impl Series {
             .filter(|t| t.check().is_ok());
         let error_bars = ser
             .children("c:errBars")
-            .find(|e| e.child("c:errDir").and_then(|d| d.attr("val")).is_none_or(|d| d == "y"))
+            .filter(|e| e.child("c:errDir").and_then(|d| d.attr("val")).is_none_or(|d| d == "y"))
             .filter(|e| e.child("c:errBarType").and_then(|d| d.attr("val")).is_none_or(|t| t == "both"))
             .map(|e| kition_office_core::chart::ErrorBars {
                 kind: e.child("c:errValType").and_then(|v| v.attr("val")).unwrap_or("fixedVal").to_string(),
                 value: num(e, "c:val"),
             })
-            .filter(|e| e.check().is_ok());
+            .filter(|e| e.check().is_ok())
+            .collect();
         Series { name, color, line_w, line, values, xs, points, fmt, x_fmt, marker, smooth, trendline, error_bars }
     }
 }
@@ -1568,7 +1580,8 @@ fn cat_pos(c: &Chart, g: &Frame, j: usize, i: f64) -> f32 {
 
 /// Trendlines and error bars (KitDrawing 1.1 DR16b), from `kition_office_core::chart::trend`: a
 /// trendline in its series' colour over the data (categories numbered from 1, or a scatter
-/// chart's X values), error bars with caps on each value. Stacked series take neither here.
+/// chart's X values), error bars with caps on each value, every set that reaches both ways along
+/// the values (one-way sets and sets along X are not drawn). Stacked series take neither here.
 fn trends(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
     if c.stacked() {
         return;
@@ -1592,7 +1605,7 @@ fn trends(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
                 .collect();
             stroke(out, runs(pts.into_iter()), colour, s.line_w.clamp(0.75, 2.25));
         }
-        if let Some(e) = &s.error_bars {
+        for e in &s.error_bars {
             const CAP: f32 = 3.0;
             for (i, ends) in kition_office_core::chart::trend::error_ends(e, &s.values).into_iter().enumerate() {
                 let Some((lo, hi)) = ends else { continue };
@@ -1958,7 +1971,7 @@ mod tests {
             ser(0, "North", Some("FF0000"), &["Q1", "Q2", "Q3"], &["4", "8", "2"]),
             ser(1, "South", Some("00FF00"), &["Q1", "Q2", "Q3"], &["2", "6", "4"]),
         );
-        let items = chart_items(&space(&plot), &theme(), 300.0, 200.0);
+        let items = chart_items(&space(&plot), None, &theme(), 300.0, 200.0);
         let bars = filled(&items);
         assert_eq!(bars.len(), 6);
         let heights: Vec<f32> = bars.iter().map(|(_, lo, hi)| hi - lo).collect();
@@ -1976,7 +1989,7 @@ mod tests {
     fn pie_draws_one_slice_per_point() {
         let plot =
             format!(r#"<c:pieChart><c:varyColors val="1"/>{}</c:pieChart>"#, ser(0, "Share", None, &["A", "B", "C", "D"], &["50", "25", "15", "10"]));
-        let items = chart_items(&space(&plot), &theme(), 200.0, 150.0);
+        let items = chart_items(&space(&plot), None, &theme(), 200.0, 150.0);
         let slices = filled(&items);
         assert_eq!(slices.len(), 4);
         assert_eq!(slices[0].0, theme()[4], "first slice is accent1");
@@ -1988,7 +2001,7 @@ mod tests {
             r#"<c:doughnutChart><c:varyColors val="1"/>{}<c:holeSize val="50"/></c:doughnutChart>"#,
             ser(0, "S", None, &["A", "B"], &["1", "3"])
         );
-        let items = chart_items(&space(&plot), &theme(), 200.0, 150.0);
+        let items = chart_items(&space(&plot), None, &theme(), 200.0, 150.0);
         assert_eq!(items.iter().filter(|it| matches!(it, GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::Solid(_), .. })).count(), 2);
     }
 
@@ -2023,17 +2036,17 @@ mod tests {
         for body in &bodies {
             let s = space(body);
             for (w, h) in [(0.0, 10.0), (f32::NAN, 10.0), (-1.0, 1.0), (1e30, 1e30), (50.0, 40.0)] {
-                let _ = chart_items(&s, &theme(), w, h);
+                let _ = chart_items(&s, None, &theme(), w, h);
             }
         }
-        assert!(chart_items(&space(&bodies[0]), &theme(), f32::NAN, 10.0).is_empty());
-        assert!(chart_items(&El::default(), &theme(), 100.0, 100.0).is_empty());
+        assert!(chart_items(&space(&bodies[0]), None, &theme(), f32::NAN, 10.0).is_empty());
+        assert!(chart_items(&El::default(), None, &theme(), 100.0, 100.0).is_empty());
     }
 
     #[test]
     fn unsupported_chart_types_draw_nothing() {
         let plot = r#"<c:radarChart><c:ser><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser></c:radarChart>"#;
-        assert!(chart_items(&space(plot), &theme(), 100.0, 100.0).is_empty());
+        assert!(chart_items(&space(plot), None, &theme(), 100.0, 100.0).is_empty());
     }
 
     /// Chart items for a chart with a legend at `pos` (`r`, `b`…).
@@ -2041,7 +2054,7 @@ mod tests {
         let x = format!(
             r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea><c:legend><c:legendPos val="{pos}"/></c:legend></c:chart></c:chartSpace>"#
         );
-        chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), w, h)
+        chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), None, &theme(), w, h)
     }
 
     #[test]
@@ -2051,7 +2064,7 @@ mod tests {
             .map(|i| format!(r#"<c:ser><c:idx val="{i}"/><c:val><c:numRef><c:numCache><c:ptCount val="10000"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>"#))
             .collect();
         let plot = format!(r#"<c:lineChart><c:grouping val="standard"/>{sers}<c:axId val="1"/></c:lineChart>"#);
-        let items = chart_items(&space(&plot), &theme(), 300.0, 200.0);
+        let items = chart_items(&space(&plot), None, &theme(), 300.0, 200.0);
         let strokes = items
             .iter()
             .filter(|it| matches!(it, GraphicItem::Path { fill: kition_doc_doc::drawing::Fill::None, stroke, .. } if stroke.fill.is_some()))
@@ -2066,7 +2079,7 @@ mod tests {
             ser(0, "A", Some("FF0000"), &["Q1", "Q2"], &["4", "8"]),
             ser(1, "Empty", Some("00FF00"), &["Q1", "Q2"], &[]),
         );
-        let fills = filled(&chart_items(&space(&plot), &theme(), 300.0, 200.0));
+        let fills = filled(&chart_items(&space(&plot), None, &theme(), 300.0, 200.0));
         assert_eq!(fills.len(), 1);
         assert_eq!(fills[0].0, Rgb(0xFF, 0, 0));
     }
@@ -2093,7 +2106,7 @@ mod tests {
             r#"<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx>"#,
             ser(0, "S", Some("FF0000"), &[long, "Short"], &["4", "8"]),
         );
-        let items = chart_items(&space(&plot), &theme(), 300.0, 200.0);
+        let items = chart_items(&space(&plot), None, &theme(), 300.0, 200.0);
         let labels: Vec<(&str, f32)> = items
             .iter()
             .filter_map(|it| match it {
@@ -2126,9 +2139,61 @@ mod tests {
                 _ => None,
             })
         };
-        let top = end_y(&chart_items(&space(&stacked), &theme(), 300.0, 200.0), Rgb(0, 0xFF, 0)).expect("stacked line");
-        let total = end_y(&chart_items(&space(&single), &theme(), 300.0, 200.0), Rgb(0, 0, 0xFF)).expect("single line");
+        let top = end_y(&chart_items(&space(&stacked), None, &theme(), 300.0, 200.0), Rgb(0, 0xFF, 0)).expect("stacked line");
+        let total = end_y(&chart_items(&space(&single), None, &theme(), 300.0, 200.0), Rgb(0, 0, 0xFF)).expect("single line");
         assert!((top - total).abs() < 1e-3, "stacked {top} vs {total}");
+    }
+
+    #[test]
+    fn a_stacked_area_is_stacked_to_100_percent_as_its_stored_chart_says() {
+        use kition_office_core::stored::Chart as Stored;
+        let plot = |grouping: &str| {
+            format!(
+                r#"<c:areaChart><c:grouping val="{grouping}"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:areaChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx>"#,
+                ser(0, "A", Some("FF0000"), &["Q1", "Q2"], &["1", "3"]),
+                ser(1, "B", Some("00FF00"), &["Q1", "Q2"], &["3", "1"]),
+            )
+        };
+        let percent = Stored { percent_stacked: true, ..Stored::default() };
+        let stacked = Stored::default();
+        let draw = |grouping: &str, stored: Option<&Stored>| texts(&chart_items(&space(&plot(grouping)), stored, &theme(), 300.0, 200.0));
+        // The stored chart's `percentStacked` decides, whatever grouping the part gives.
+        let hundred = |t: &[String]| t.iter().any(|t| t == "100%");
+        assert!(hundred(&draw("stacked", Some(&percent))), "{:?}", draw("stacked", Some(&percent)));
+        assert!(!hundred(&draw("percentStacked", Some(&stacked))), "{:?}", draw("percentStacked", Some(&stacked)));
+        assert_eq!(draw("stacked", Some(&percent)), draw("percentStacked", None));
+        assert_eq!(draw("percentStacked", Some(&stacked)), draw("stacked", None));
+    }
+
+    #[test]
+    fn every_set_of_error_bars_along_the_values_is_drawn() {
+        let plot = |sets: &str| {
+            let s = ser(0, "A", Some("FF0000"), &["Q1", "Q2"], &["4", "6"]).replacen("</c:ser>", &format!("{sets}</c:ser>"), 1);
+            format!(r#"<c:lineChart><c:grouping val="standard"/>{s}<c:axId val="1"/></c:lineChart>"#)
+        };
+        let set = |dir: &str, ty: &str, kind: &str, v: &str| {
+            format!(r#"<c:errBars><c:errDir val="{dir}"/><c:errBarType val="{ty}"/><c:errValType val="{kind}"/><c:val val="{v}"/></c:errBars>"#)
+        };
+        // Error bars are drawn in dark grey, one path per point and set.
+        let bars = |plot: &str| {
+            chart_items(&space(plot), None, &theme(), 300.0, 200.0)
+                .iter()
+                .filter(|it| {
+                    matches!(it, GraphicItem::Path { stroke, .. }
+                        if matches!(&stroke.fill, Some(kition_doc_doc::drawing::Fill::Solid(c)) if kition_doc_doc::drawing::rgb_of(c) == Rgb(0x40, 0x40, 0x40)))
+                })
+                .count()
+        };
+        assert_eq!(bars(&plot(&set("y", "both", "fixedVal", "1"))), 2);
+        // Two sets both ways along the values are both drawn; one reaching one way only, and one
+        // along X, are not drawn.
+        let sets = [
+            set("y", "both", "fixedVal", "1"),
+            set("x", "both", "fixedVal", "1"),
+            set("y", "both", "percentage", "10"),
+            set("y", "plus", "fixedVal", "2"),
+        ];
+        assert_eq!(bars(&plot(&sets.concat())), 4);
     }
 
     #[test]
@@ -2225,7 +2290,7 @@ mod tests {
             pts(&["45292", "45323", "45352"]),
             pts(&["1", "2", "3"])
         );
-        let items = chart_items(&space(&plot), &theme(), 300.0, 200.0);
+        let items = chart_items(&space(&plot), None, &theme(), 300.0, 200.0);
         let texts: Vec<&str> =
             items.iter().filter_map(|it| if let GraphicItem::Text { text, .. } = it { Some(text.as_str()) } else { None }).collect();
         assert!(texts.iter().any(|t| t.ends_with("/2024")), "{texts:?}");
@@ -2239,7 +2304,7 @@ mod tests {
         let x = format!(
             r#"<c:chartSpace {NS}><c:date1904 val="1"/><c:chart><c:plotArea><c:lineChart><c:ser><c:cat><c:numRef><c:numCache><c:formatCode>yyyy-mm-dd</c:formatCode><c:ptCount val="1"/><c:pt idx="0"><c:v>366</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser></c:lineChart><c:catAx/><c:valAx/></c:plotArea></c:chart></c:chartSpace>"#
         );
-        let chart = Chart::parse(&crate::xml::parse(x.as_bytes()).unwrap(), &theme()).expect("chart");
+        let chart = Chart::parse(&crate::xml::parse(x.as_bytes()).unwrap(), None, &theme()).expect("chart");
         assert_eq!(chart.cats, ["1905-01-01"]);
     }
 
@@ -2280,7 +2345,7 @@ mod tests {
     /// The items of a chart part written by the shared codec from `spec`.
     fn drawn(spec: &kition_office_core::chart::ChartSpec) -> Vec<GraphicItem> {
         let part = kition_office_core::chart::codec::write(spec);
-        chart_items(&crate::xml::parse(part.as_bytes()).unwrap(), &theme(), 400.0, 300.0)
+        chart_items(&crate::xml::parse(part.as_bytes()).unwrap(), None, &theme(), 400.0, 300.0)
     }
 
     fn texts(items: &[GraphicItem]) -> Vec<String> {

@@ -991,24 +991,32 @@ impl Reader<'_> {
             GraphicKind::Chart => None,
             GraphicKind::Diagram => self.diagram_data(gd, rels),
         };
-        let items = if self.graphic_budget == 0 { Vec::new() } else { self.graphic_items(kind, &key.1, data.as_deref(), w, h) };
-        self.graphic_budget = self.graphic_budget.saturating_sub(graphic_work(&items));
         // A chart's data and formatting, as the shared stored chart (its part stays kept).
         let chart = match kind {
             GraphicKind::Chart => self.pkg.get(&key.1).and_then(|b| super::stored_chart(&String::from_utf8_lossy(b))).map(Box::new),
             GraphicKind::Diagram => None,
         };
+        let items = if self.graphic_budget == 0 { Vec::new() } else { self.graphic_items(kind, &key.1, data.as_deref(), chart.as_deref(), w, h) };
+        self.graphic_budget = self.graphic_budget.saturating_sub(graphic_work(&items));
         let g = Arc::new(Graphic { kind, items, w, h, source, uid, chart });
         self.graphics.insert(key, g.clone());
         g
     }
 
     /// The items of the chart part or diagram drawing part at `path` (`data`: a diagram's data
-    /// model part).
-    fn graphic_items(&mut self, kind: GraphicKind, path: &str, data: Option<&str>, w: f32, h: f32) -> Vec<GraphicItem> {
+    /// model part; `chart`: a chart's stored chart, read from that part).
+    fn graphic_items(
+        &mut self,
+        kind: GraphicKind,
+        path: &str,
+        data: Option<&str>,
+        chart: Option<&kition_office_core::stored::Chart>,
+        w: f32,
+        h: f32,
+    ) -> Vec<GraphicItem> {
         match kind {
             GraphicKind::Chart => match self.graphic_part(path) {
-                Some(space) => super::chart::chart_items(&space, &self.doc.theme_colors(), w, h),
+                Some(space) => super::chart::chart_items(&space, chart, &self.doc.theme_colors(), w, h),
                 None => Vec::new(),
             },
             GraphicKind::Diagram => self.diagram_drawing(path, data, w, h),

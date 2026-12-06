@@ -1139,6 +1139,14 @@ pub fn chart_edited(doc: &kition_doc_doc::Document, g: &kition_doc_doc::graphic:
 
 /// How Kition Doc draws chart part `xml` (a `c:chartSpace`) at `w` × `h` points with the
 /// document's theme colours: the items of a chart edited or made in it, as of one read from a file.
-pub fn chart_part_items(xml: &str, theme: &[kition_doc_doc::props::Rgb], w: f32, h: f32) -> Vec<kition_doc_doc::graphic::GraphicItem> {
-    crate::xml::parse(xml.as_bytes()).map(|space| chart::chart_items(&space, theme, w, h)).unwrap_or_default()
+/// `stored`: the chart's stored chart, whose members the part does not say for it
+/// (`percentStacked`) are drawn as stored.
+pub fn chart_part_items(
+    xml: &str,
+    stored: Option<&kition_office_core::stored::Chart>,
+    theme: &[kition_doc_doc::props::Rgb],
+    w: f32,
+    h: f32,
+) -> Vec<kition_doc_doc::graphic::GraphicItem> {
+    crate::xml::parse(xml.as_bytes()).map(|space| chart::chart_items(&space, stored, theme, w, h)).unwrap_or_default()
 }

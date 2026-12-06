@@ -126,7 +126,10 @@ fn hyperlink_runs_and_wrappers() {
     let sym_off = p[0].text.find('\u{F04A}').unwrap();
     assert_eq!(p[0].props_of_char(sym_off).font.as_deref(), Some("Wingdings"));
     let t = p[0].props_of_char(p[0].text.len() - 1);
-    assert_eq!((t.bold, t.italic, t.caps, t.strike.single, t.color.clone()), (Some(false), Some(false), Some(false), Some(true), Some(Color::auto())));
+    assert_eq!(
+        (t.bold, t.italic, t.caps, t.strike.single, t.color.clone()),
+        (Some(false), Some(false), Some(false), Some(true), Some(Color::auto()))
+    );
     assert_eq!(p[1].text, "in block sdt");
 }
 
@@ -814,6 +817,11 @@ const CT_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheet
 
 /// A package holding one inline chart (3 × 1.5 in) with its workbook and colour style parts.
 fn chart_docx() -> Vec<u8> {
+    chart_docx_with(CHART_XML)
+}
+
+/// The package of [`chart_docx`] with chart part `chart`.
+fn chart_docx_with(chart: &str) -> Vec<u8> {
     let body = r#"<w:p><w:r><w:t>Sales</w:t></w:r><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="2743200" cy="1371600"/><wp:docPr id="1" name="Chart 1"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId7"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let chart_rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="../embeddings/Microsoft_Excel_Worksheet.xlsx"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="colors1.xml"/></Relationships>"#;
     let types = format!(
@@ -824,7 +832,7 @@ fn chart_docx() -> Vec<u8> {
         &[("rId7", "chart", "charts/chart1.xml")],
         &[
             ("[Content_Types].xml", &types),
-            ("word/charts/chart1.xml", CHART_XML),
+            ("word/charts/chart1.xml", chart),
             ("word/charts/_rels/chart1.xml.rels", chart_rels),
             ("word/charts/colors1.xml", COLORS_XML),
             ("word/embeddings/Microsoft_Excel_Worksheet.xlsx", WORKBOOK),
@@ -927,6 +935,95 @@ fn chart_round_trips_with_its_parts() {
     let again = unzip(&kition_doc_docx::write(&back).unwrap());
     let ids = attr_values(&text(&again, "word/document.xml"), "c:chart", "r:id");
     check_chart(&again, &ids[0]);
+}
+
+/// A chart part with a category axis (1) and a value axis (2) around chart-type element `plot`.
+fn chart_xml(plot: &str) -> String {
+    format!(
+        r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>{plot}<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="1"/></c:valAx></c:plotArea><c:legend><c:legendPos val="b"/></c:legend></c:chart><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>"#
+    )
+}
+
+/// A series `idx` named `name` of values `a` and `b` for categories Q1 and Q2, with `more` (error
+/// bars) after its name.
+fn chart_series(idx: u32, name: &str, a: &str, b: &str, more: &str) -> String {
+    format!(
+        r#"<c:ser><c:idx val="{idx}"/><c:order val="{idx}"/><c:tx><c:v>{name}</c:v></c:tx>{more}<c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>{a}</c:v></c:pt><c:pt idx="1"><c:v>{b}</c:v></c:pt></c:numLit></c:val></c:ser>"#
+    )
+}
+
+/// The one chart of `d`: its graphic.
+fn the_chart(d: &Document) -> std::sync::Arc<kition_doc_doc::graphic::Graphic> {
+    let g = graphics(d);
+    let [InlineObject::Graphic { graphic, .. }] = g.as_slice() else { panic!("{g:?}") };
+    graphic.clone()
+}
+
+/// Package `docx` read, written and read again: the chart part written each time is `xml` as it
+/// was, and the stored chart read back is the one first read.
+fn chart_kept_as_read(docx: &[u8], xml: &str) {
+    let d = kition_doc_docx::read(docx).unwrap();
+    let first = the_chart(&d);
+    assert!(!kition_doc_docx::chart_edited(&d, &first));
+    let out = kition_doc_docx::write(&d).unwrap();
+    assert_eq!(text(&unzip(&out), "word/charts/chart1.xml"), xml);
+    let back = kition_doc_docx::read(&out).unwrap();
+    assert_eq!(the_chart(&back).chart, first.chart);
+    let again = kition_doc_docx::write(&back).unwrap();
+    assert_eq!(text(&unzip(&again), "word/charts/chart1.xml"), xml);
+}
+
+#[test]
+fn a_100_percent_stacked_area_chart_is_stored_percent_stacked_and_written_back_as_read() {
+    let plot = format!(
+        r#"<c:areaChart><c:grouping val="percentStacked"/><c:varyColors val="0"/>{}{}<c:axId val="1"/><c:axId val="2"/></c:areaChart>"#,
+        chart_series(0, "North", "1", "3", ""),
+        chart_series(1, "South", "3", "1", "")
+    );
+    let xml = chart_xml(&plot);
+    let docx = chart_docx_with(&xml);
+    let d = kition_doc_docx::read(&docx).unwrap();
+    let g = the_chart(&d);
+    let chart = g.chart.as_deref().unwrap_or_else(|| panic!("a stored chart"));
+    assert_eq!(chart.kind, kition_office_core::chart::ChartKind::StackedArea);
+    assert!(chart.percent_stacked && chart.has_stacked_line_or_area() && chart.is_percent(&chart.kind), "{chart:?}");
+    // Drawn stacked to 100%: the value axis runs to 100%.
+    let texts: Vec<&str> = g
+        .items
+        .iter()
+        .filter_map(|i| if let kition_doc_doc::graphic::GraphicItem::Text { text, .. } = i { Some(text.as_str()) } else { None })
+        .collect();
+    assert!(texts.contains(&"100%"), "{texts:?}");
+    chart_kept_as_read(&docx, &xml);
+}
+
+#[test]
+fn a_series_with_three_sets_of_error_bars_stores_them_all_and_is_written_back_as_read() {
+    let set = |ty: &str, kind: &str, v: &str| {
+        format!(
+            r#"<c:errBars><c:errDir val="y"/><c:errBarType val="{ty}"/><c:errValType val="{kind}"/><c:noEndCap val="0"/><c:val val="{v}"/></c:errBars>"#
+        )
+    };
+    let sets = [set("both", "fixedVal", "1"), set("plus", "percentage", "5"), set("both", "stdDev", "2")].concat();
+    let plot = format!(
+        r#"<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{}<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>"#,
+        chart_series(0, "North", "4", "6", &sets)
+    );
+    let xml = chart_xml(&plot);
+    let docx = chart_docx_with(&xml);
+    let d = kition_doc_docx::read(&docx).unwrap();
+    let g = the_chart(&d);
+    let s = &g.chart.as_deref().unwrap_or_else(|| panic!("a stored chart")).series[0];
+    let brief = |e: &kition_office_core::stored::ErrorBars| (e.kind.clone(), e.value, e.bar_type);
+    use kition_office_core::stored::BarType;
+    assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedVal".to_string(), Some(1.0), BarType::Both)));
+    assert_eq!(
+        s.more_error_bars.iter().map(brief).collect::<Vec<_>>(),
+        [("percentage".to_string(), Some(5.0), BarType::Plus), ("stdDev".to_string(), Some(2.0), BarType::Both)]
+    );
+    assert!(s.x_error_bars.is_none() && s.more_x_error_bars.is_empty());
+    assert_eq!(s.all_error_bars().count(), 3);
+    chart_kept_as_read(&docx, &xml);
 }
 
 #[test]
