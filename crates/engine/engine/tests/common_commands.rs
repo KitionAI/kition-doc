@@ -58,7 +58,7 @@ fn export_takes_pages_and_refuses_what_does_not_apply_to_the_format() {
     // Without `pages`, a PNG is the page the caret is on.
     run(&mut s, "caret.docStart", json!({}));
     let first = run(&mut s, "file.export", json!({ "format": "png", "scale": 1 }));
-    assert_eq!(first["width"].as_u64(), Some(612));
+    assert_eq!(first["pixelWidth"].as_u64(), Some(612));
     for (params, why) in [
         (json!({ "format": "pdf", "scale": 2 }), "scale is PNG's"),
         (json!({ "format": "png", "pages": "1-2" }), "a PNG is one page"),
@@ -108,7 +108,7 @@ fn render_answers_a_page_as_a_picture() {
     let page = run(&mut s, "file.render", json!({ "target": "2", "maxSize": 200 }));
     assert!(bytes(&page).starts_with(b"\x89PNG"));
     assert_eq!(page["page"], 2);
-    assert!(page["width"].as_u64().unwrap_or(0) <= 200 && page["height"].as_u64().unwrap_or(0) <= 200);
+    assert!(page["pixelWidth"].as_u64().unwrap_or(0) <= 200 && page["pixelHeight"].as_u64().unwrap_or(0) <= 200);
     assert!(s.run("file.render", &json!({ "target": "9" })).is_err());
 }
 
