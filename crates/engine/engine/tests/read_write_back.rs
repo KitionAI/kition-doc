@@ -1,0 +1,117 @@
+//! A value a read answers goes back unchanged to the command that writes it, and the document
+//! does not change: `format.state`'s character values to `format.set`, `drawing.describe`'s frame
+//! to `drawing.transform`, `list.get`'s levels to `list.define`, `view.zoom`'s answer to
+//! `view.zoom`. A command that makes an object answers its id; a parameter given under an old
+//! name or with a word the command does not know is refused with the right name or words.
+
+use kition_doc_engine::Session;
+use kition_doc_engine::doc::{Document, Pos};
+use serde_json::{Value, json};
+
+fn run(s: &mut Session, id: &str, params: Value) -> Value {
+    s.run(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+/// The document's body as stored.
+fn body(s: &Session) -> Value {
+    serde_json::to_value(&s.doc.body).unwrap()
+}
+
+/// One paragraph, "Quarterly results", its second word selected.
+fn session() -> Session {
+    let mut s = Session::new(Document::new());
+    run(&mut s, "text.insert", json!({ "text": "Quarterly results" }));
+    run(&mut s, "select.range", json!({ "anchor": Pos::body(0, 10), "focus": Pos::body(0, 17) }));
+    s
+}
+
+#[test]
+fn format_state_goes_back_to_format_set_unchanged() {
+    let mut s = session();
+    run(&mut s, "format.fontName", json!({ "fontFamily": "Georgia" }));
+    run(&mut s, "format.fontSize", json!({ "fontSize": 14 }));
+    run(&mut s, "format.strikethrough", json!({ "value": true }));
+    run(&mut s, "format.bold", json!({ "value": true }));
+    let state = run(&mut s, "format.state", json!({}));
+    assert_eq!((&state["fontFamily"], &state["fontSize"], &state["strikethrough"]), (&json!("Georgia"), &json!(14.0), &json!("single")), "{state}");
+    let before = body(&s);
+    let props: serde_json::Map<String, Value> =
+        ["fontFamily", "fontSize", "strikethrough", "bold"].iter().map(|k| ((*k).to_owned(), state[*k].clone())).collect();
+    run(&mut s, "format.set", json!({ "props": props }));
+    assert_eq!(body(&s), before, "the values format.state read, written back, change nothing");
+    assert_eq!(run(&mut s, "format.state", json!({})), state);
+}
+
+#[test]
+fn a_described_frame_goes_back_to_drawing_transform_unchanged() {
+    let mut s = session();
+    let id = run(
+        &mut s,
+        "drawing.insert",
+        json!({ "geometry": { "preset": "rect" }, "frame": { "x": 120, "y": 200, "width": 160, "height": 90, "rotation": 30 }, "placement": { "page": 0 } }),
+    )["id"]
+        .as_str()
+        .map(str::to_owned)
+        .expect("drawing.insert answers the new object's id");
+    let described = run(&mut s, "drawing.describe", json!({ "ids": [id] }));
+    let frame = described["objects"][0]["frame"].clone();
+    assert_eq!((&frame["width"], &frame["height"], &frame["rotation"]), (&json!(160.0), &json!(90.0), &json!(30.0)), "{described}");
+    let before = body(&s);
+    run(&mut s, "drawing.transform", json!({ "ids": [id], "frame": frame }));
+    assert_eq!(body(&s), before, "the frame drawing.describe read, written back, changes nothing");
+    assert_eq!(run(&mut s, "drawing.describe", json!({ "ids": [id] })), described);
+}
+
+#[test]
+fn list_levels_go_back_to_list_define_unchanged() {
+    let mut s = session();
+    run(
+        &mut s,
+        "list.define",
+        json!({ "levels": [{ "format": "decimal", "text": "%1.", "alignedAt": 0, "indentAt": 18, "fontFamily": "Arial", "bold": true }] }),
+    );
+    let got = run(&mut s, "list.get", json!({}));
+    assert_eq!(got["levels"][0]["fontFamily"], "Arial", "{got}");
+    let before = body(&s);
+    run(&mut s, "list.define", json!({ "num": got["num"], "levels": got["levels"], "apply": false }));
+    assert_eq!(run(&mut s, "list.get", json!({ "num": got["num"] })), got);
+    assert_eq!(body(&s), before);
+}
+
+#[test]
+fn the_zoom_view_zoom_answers_goes_back_to_it() {
+    let mut s = session();
+    let answer = run(&mut s, "view.zoom", json!({ "zoom": 1.3 }));
+    assert_eq!(run(&mut s, "view.zoom", json!({ "zoom": answer["zoom"] })), answer);
+    assert_eq!(run(&mut s, "view.zoomToActual", json!({}))["zoom"], 1.0);
+}
+
+#[test]
+fn commands_that_make_an_object_answer_its_id() {
+    let mut s = session();
+    let chart = run(&mut s, "chart.insert", json!({ "kind": "pie" }));
+    assert!(chart["id"].as_str().is_some_and(|id| !id.is_empty()), "{chart}");
+    let stroke = run(&mut s, "ink.stroke", json!({ "page": 0, "points": [[100, 100], [160, 120]] }));
+    assert!(stroke["id"].as_str().is_some_and(|id| !id.is_empty()), "{stroke}");
+    let described = run(&mut s, "drawing.describe", json!({ "ids": [stroke["id"]] }));
+    assert_eq!(described["objects"].as_array().map(Vec::len), Some(1), "{described}");
+}
+
+/// The error of a refused parameter, which must name each of `words`.
+fn refused(s: &mut Session, id: &str, params: Value, words: &[&str]) {
+    let error = s.run(id, &params).expect_err(id).to_string();
+    for word in words {
+        assert!(error.contains(word), "{id}: the error names `{word}`: {error}");
+    }
+}
+
+#[test]
+fn an_old_name_or_an_unknown_word_is_refused_with_the_right_one() {
+    let mut s = session();
+    refused(&mut s, "format.underline", json!({ "style": "wave" }), &["style", "wave", "wavy", "dashed"]);
+    refused(&mut s, "chart.insert", json!({ "type": "pie" }), &["kind", "type"]);
+    refused(&mut s, "table.newStyle", json!({ "name": "Ledger", "wholeTable": { "size": 10 } }), &["size", "fontSize", "fontFamily"]);
+    refused(&mut s, "view.zoom", json!({ "zoom": 150 }), &["zoom", "0.1", "5"]);
+    refused(&mut s, "format.fontSize", json!({ "fontSize": 0 }), &["fontSize", "1638"]);
+    refused(&mut s, "list.define", json!({ "levels": [{ "follow": "tabs" }] }), &["follow", "tab, space, nothing", "tabs"]);
+}

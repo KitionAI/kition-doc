@@ -58,6 +58,22 @@ change passes is the kit's CI run on GitHub (`.github/workflows/ci.yml`): clippy
 change is done when the CI run of HEAD passes and HEAD is on `origin/main`. `cargo xtask --help`
 lists the other tasks (`layers`, `assets`, `parity`, `render-pages`, …).
 
+### Rewrite the committed documents
+
+The conformance documents (`conformance/*.docx`) are written by the kit's own code, so a change to
+what the engine writes is followed by writing them again (from the repository root). Set
+`KITION_REPRODUCIBLE_IDS` (a number, the seed) for the command: the document model then counts its
+document id, actors and object ids from it, and two runs write the same bytes:
+
+```sh
+KITION_REPRODUCIBLE_IDS=1794182400 cargo run -p kition-doc-kit --example checks -- conformance
+```
+
+The ids are counted per process, so a test that writes a document this way runs alone
+(`KITION_REPRODUCIBLE_IDS=1794182400 cargo test -p kition-doc-kit --test <test> -- --test-threads=1`).
+The editor's sample, `web/public/sample/Sample.docx`, is written by `web/scripts/sample.mjs` from a
+WebAssembly build (`pnpm engine` first).
+
 ### The headless kit for an agent
 
 `kition`, the Kition command line (`npm install -g @kition/cli`), serves `kition-doc` as MCP tools

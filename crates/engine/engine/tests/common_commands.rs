@@ -3,7 +3,7 @@
 //! `file.print` answers the pages as one PDF, `copies` times; `file.properties` reads the facts and
 //! the metadata and changes the metadata only with `set`; `file.render` answers a page as a
 //! picture; `edit.find` answers how many matches and the one shown, `backward` the one before;
-//! `edit.replace` with `all` replaces every match; `view.zoom` takes `percent`; a comment thread's
+//! `edit.replace` with `all` replaces every match; `view.zoom` takes `zoom`, a ratio; a comment thread's
 //! anchor is one structure, and `comment.move` gives it another place.
 
 use base64::Engine as _;

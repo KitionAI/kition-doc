@@ -31,6 +31,10 @@ serde_json = { workspace = true }
 js-sys = "0.3"
 
 [dev-dependencies]
+# The tests and the example writers (examples/checks.rs, examples/showcase.rs) count the ids a
+# document's model names (document id, actors, object ids) from KITION_REPRODUCIBLE_IDS, so every
+# run makes the same model (kition-kdm `reproducible-ids`, never in [dependencies]).
+kition-kit = { workspace = true, features = ["session", "reproducible-ids"] }
 # The exported files (`file.export`) come back as base64.
 base64 = { workspace = true }
 # The conformance fixture writer (examples/checks.rs) takes parts out of a written package.
