@@ -402,7 +402,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         h: f32,
         x: f32,
         w: f32,
-        valign: VAlign,
+        vertical_align: VAlign,
         fill: Option<Rgb>,
         borders: Borders,
         vmerge: VMerge,
@@ -536,7 +536,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 h,
                 x: x0,
                 w: x1 - x0,
-                valign: cell.props.valign,
+                vertical_align: cell.props.vertical_align,
                 fill,
                 borders,
                 vmerge: cell.props.vmerge,
@@ -611,7 +611,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             {
                 items.push(Placed::Fill { rect, color: f });
             }
-            let mut dy = match c.valign {
+            let mut dy = match c.vertical_align {
                 VAlign::Top => 0.0,
                 VAlign::Center => ((span_h - c.h) / 2.0).max(0.0),
                 VAlign::Bottom => (span_h - c.h).max(0.0),
@@ -638,7 +638,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 // Lines stack across the cell from its start edge (right for top-to-bottom text,
                 // left for bottom-to-top); the vertical alignment moves them across it.
                 let cw = (c.w - m[1] - m[3]).max(0.0);
-                let off = match c.valign {
+                let off = match c.vertical_align {
                     VAlign::Top => 0.0,
                     VAlign::Center => ((cw - across) / 2.0).max(0.0),
                     VAlign::Bottom => (cw - across).max(0.0),

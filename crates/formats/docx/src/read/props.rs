@@ -554,12 +554,12 @@ pub fn tcpr(ctx: &PropCtx, e: &El) -> (CellProps, bool) {
             "w:tcMar" => c.margins = Some(margins(k)),
             "w:textDirection" => c.text_direction = TextDirection::from_ooxml(k.attr("w:val").unwrap_or("")),
             "w:vAlign" => {
-                c.valign = match k.attr("w:val") {
+                c.vertical_align = match k.attr("w:val") {
                     Some("center") => VAlign::Center,
                     Some("bottom") => VAlign::Bottom,
                     _ => VAlign::Top,
                 };
-                c.valign_set = c.valign == VAlign::Top;
+                c.vertical_align_set = c.vertical_align == VAlign::Top;
             }
             _ => {}
         }
@@ -605,19 +605,19 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
             }
             "w:pgSz" => {
                 if let Some(w) = tw(k, "w:w").filter(|v| *v >= 36.0) {
-                    s.page_w = w;
+                    s.page_width = w;
                 }
                 if let Some(h) = tw(k, "w:h").filter(|v| *v >= 36.0) {
-                    s.page_h = h;
+                    s.page_height = h;
                 }
                 s.landscape = match k.attr("w:orient") {
                     Some("landscape") => true,
                     Some(_) => false,
-                    None => s.page_w > s.page_h,
+                    None => s.page_width > s.page_height,
                 };
             }
             "w:pgMar" => {
-                let m = |n: &str, d: f32| tw(k, n).map(f32::abs).unwrap_or(d).min(s.page_w.max(s.page_h));
+                let m = |n: &str, d: f32| tw(k, n).map(f32::abs).unwrap_or(d).min(s.page_width.max(s.page_height));
                 s.margin_top = m("w:top", s.margin_top);
                 s.margin_bottom = m("w:bottom", s.margin_bottom);
                 s.margin_left = m("w:left", s.margin_left);
@@ -656,9 +656,9 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
             "w:bidi" => s.rtl = on_off(k),
             "w:textDirection" => s.text_direction = TextDirection::from_ooxml(k.attr("w:val").unwrap_or("")),
             "w:pgNumType" => {
-                s.page_num_start = k.attr("w:start").and_then(u32_of);
+                s.page_number_start = k.attr("w:start").and_then(u32_of);
                 if let Some(f) = k.attr("w:fmt") {
-                    s.page_num_format = NumFormat::from_ooxml(f);
+                    s.page_number_format = NumFormat::from_ooxml(f);
                 }
             }
             "w:lnNumType" => {
@@ -678,7 +678,7 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                 s.line_numbers = Some(l);
             }
             "w:vAlign" => {
-                s.valign = match k.attr("w:val") {
+                s.vertical_align = match k.attr("w:val") {
                     Some("center") | Some("both") => VAlign::Center,
                     Some("bottom") => VAlign::Bottom,
                     _ => VAlign::Top,

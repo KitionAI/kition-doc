@@ -2836,16 +2836,16 @@
          "pageBorders": {
           "type": "json"
          },
-         "pageH": {
+         "pageHeight": {
           "type": "number"
          },
-         "pageNumFormat": {
+         "pageNumberFormat": {
           "type": "string"
          },
-         "pageNumStart": {
+         "pageNumberStart": {
           "type": "json"
          },
-         "pageW": {
+         "pageWidth": {
           "type": "number"
          },
          "rtl": {
@@ -2857,7 +2857,7 @@
          "titlePage": {
           "type": "boolean"
          },
-         "valign": {
+         "verticalAlign": {
           "type": "string"
          }
         },
@@ -4170,12 +4170,23 @@
   "description": "Sets the alternative text of the selected picture."
  },
  "image.border": {
-  "description": "Sets the border colour and width of the selected picture.",
+  "description": "Sets the line around the selected picture (its stroke): the colour (the shared colour), the width in points, or removes it with null. The picture's pixels are kept.",
   "params": {
    "color": {
-    "additionalProperties": true,
-    "description": "an opaque colour: {\"rgb\": \"#RRGGBB\"}",
-    "type": "object"
+    "oneOf": [
+     {
+      "additionalProperties": true,
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1); black when the picture has no line yet",
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "width": {
+    "description": "the line's width in points, 0 to 72; 1 when the picture has no line yet",
+    "type": "number"
    }
   }
  },
@@ -5006,7 +5017,7 @@
   "params": {
    "section": {
     "additionalProperties": true,
-    "description": "the section fields to change, named as page.section answers them (pageW, marginLeft, valign…); fields not given are kept, unknown ones are refused",
+    "description": "the section fields to change, named as page.section answers them (pageWidth, marginLeft, verticalAlign…); fields not given are kept, unknown ones are refused",
     "type": "object"
    }
   }
@@ -5094,16 +5105,16 @@
     "pageBorders": {
      "type": "json"
     },
-    "pageH": {
+    "pageHeight": {
      "type": "number"
     },
-    "pageNumFormat": {
+    "pageNumberFormat": {
      "type": "string"
     },
-    "pageNumStart": {
+    "pageNumberStart": {
      "type": "json"
     },
-    "pageW": {
+    "pageWidth": {
      "type": "number"
     },
     "rtl": {
@@ -5115,7 +5126,7 @@
     "titlePage": {
      "type": "boolean"
     },
-    "valign": {
+    "verticalAlign": {
      "type": "string"
     }
    },

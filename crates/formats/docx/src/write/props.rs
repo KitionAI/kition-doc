@@ -625,8 +625,8 @@ fn tcpr_inner(w: &mut W, c: &CellProps) {
     if c.text_direction.is_turned() {
         w.val("w:textDirection", c.text_direction.ooxml());
     }
-    match c.valign {
-        VAlign::Top if c.valign_set => w.val("w:vAlign", "top"),
+    match c.vertical_align {
+        VAlign::Top if c.vertical_align_set => w.val("w:vAlign", "top"),
         VAlign::Top => {}
         VAlign::Center => w.val("w:vAlign", "center"),
         VAlign::Bottom => w.val("w:vAlign", "bottom"),

@@ -1197,7 +1197,7 @@ fn sectpr_body(w: &mut W, s: &SectionProps) {
             SectionStart::NextColumn => "nextColumn",
         };
         w.val("w:type", start);
-        let (pw, ph) = (s.page_w.clamp(36.0, crate::units::MAX_LEN_PT), s.page_h.clamp(36.0, crate::units::MAX_LEN_PT));
+        let (pw, ph) = (s.page_width.clamp(36.0, crate::units::MAX_LEN_PT), s.page_height.clamp(36.0, crate::units::MAX_LEN_PT));
         if s.landscape {
             w.empty("w:pgSz", &[("w:w", &twips(pw)), ("w:h", &twips(ph)), ("w:orient", "landscape")]);
         } else {
@@ -1235,9 +1235,9 @@ fn sectpr_body(w: &mut W, s: &SectionProps) {
             let refs: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();
             w.empty("w:lnNumType", &refs);
         }
-        if s.page_num_start.is_some() || s.page_num_format != kition_doc_doc::section::NumFormat::Decimal {
-            let mut a = vec![("w:fmt", s.page_num_format.ooxml().to_string())];
-            if let Some(st) = s.page_num_start {
+        if s.page_number_start.is_some() || s.page_number_format != kition_doc_doc::section::NumFormat::Decimal {
+            let mut a = vec![("w:fmt", s.page_number_format.ooxml().to_string())];
+            if let Some(st) = s.page_number_start {
                 a.push(("w:start", st.to_string()));
             }
             let refs: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();
@@ -1262,7 +1262,7 @@ fn sectpr_body(w: &mut W, s: &SectionProps) {
             let refs: Vec<(&str, &str)> = ca.iter().map(|(k, v)| (*k, v.as_str())).collect();
             w.empty("w:cols", &refs);
         }
-        match s.valign {
+        match s.vertical_align {
             kition_doc_doc::props::VAlign::Top => {}
             kition_doc_doc::props::VAlign::Center => w.val("w:vAlign", "center"),
             kition_doc_doc::props::VAlign::Bottom => w.val("w:vAlign", "bottom"),

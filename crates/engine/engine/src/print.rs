@@ -38,7 +38,7 @@ pub fn printed(doc: &Document) -> Option<Document> {
     let mut pages: HashMap<String, String> = HashMap::new();
     for (name, pos) in doc.bookmarks() {
         let Some(page) = layout.caret(&pos).and_then(|caret| layout.pages.get(caret.page)) else { continue };
-        let format = sections.get(page.section).map(|(_, section)| section.page_num_format).unwrap_or_default();
+        let format = sections.get(page.section).map(|(_, section)| section.page_number_format).unwrap_or_default();
         pages.entry(name).or_insert_with(|| format.format(page.number));
     }
     let mut out = doc.clone();

@@ -61,8 +61,8 @@ fn table(doc: &mut Document) -> &mut kition_doc_doc::Table {
 const EX: &str = r#"<w:tblPrEx><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="FF0000"/><w:insideV w:val="nil"/></w:tblBorders><w:tblCellMar><w:left w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>"#;
 
 fn row_table() -> Vec<u8> {
-    let cell = |valign: &str, text: &str| {
-        format!(r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>{valign}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"#)
+    let cell = |vertical_align: &str, text: &str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>{vertical_align}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"#)
     };
     let body = format!(
         r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{EX}<w:trPr><w:cantSplit/></w:trPr>{}{}{}</w:tr><w:tr>{}{}{}</w:tr></w:tbl><w:p/>"#,
@@ -103,8 +103,8 @@ fn an_explicit_top_alignment_stays_explicit() {
     assert_eq!(xml.matches(r#"<w:vAlign w:val="center"/>"#).count(), 1, "{xml}");
     let mut doc = doc;
     let cells = &table(&mut doc).rows[0].cells;
-    assert_eq!((cells[0].props.valign, cells[0].props.valign_set), (VAlign::Top, true));
-    assert_eq!((cells[2].props.valign, cells[2].props.valign_set), (VAlign::Top, false));
+    assert_eq!((cells[0].props.vertical_align, cells[0].props.vertical_align_set), (VAlign::Top, true));
+    assert_eq!((cells[2].props.vertical_align, cells[2].props.vertical_align_set), (VAlign::Top, false));
 }
 
 const STYLES: &str = r#"<w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/><w:qFormat/></w:style>

@@ -777,12 +777,12 @@ fn box_float_table_rect(
     let h = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
     let w = tl.width.clamp(1.0, 100_000.0);
     let page_x = |s: &SectionProps| match f.h_rel {
-        Anchor::Page => Some((0.0, s.page_w)),
+        Anchor::Page => Some((0.0, s.page_width)),
         Anchor::Margin => Some((s.margin_left + s.gutter, s.text_width())),
         _ => None,
     };
     let page_y = |s: &SectionProps| match f.v_rel {
-        Anchor::Page => Some((0.0, s.page_h)),
+        Anchor::Page => Some((0.0, s.page_height)),
         Anchor::Margin => Some((s.margin_top, s.text_height())),
         _ => None,
     };
@@ -1054,7 +1054,7 @@ struct PageBuilder<'a> {
     region: ColumnRegion,
     /// The vertical alignment of the section that started the current page: a page a next
     /// section's break ends keeps its own section's alignment.
-    page_valign: kition_doc_doc::props::VAlign,
+    page_vertical_align: kition_doc_doc::props::VAlign,
     /// Floating objects known from an earlier pass to reach back into an earlier column of their
     /// page (see [`PageBuilder::reach_back`]): their wrap areas join the page's from its start, so
     /// the text before their anchors wraps around them too, and they keep their places.
@@ -1111,7 +1111,7 @@ impl ColumnRegion {
             x: s.margin_left + s.gutter,
             cols: s.column_boxes(),
             top,
-            bottom: s.page_h - s.margin_bottom,
+            bottom: s.page_height - s.margin_bottom,
             start,
         }
     }
@@ -1330,7 +1330,7 @@ impl PageBuilder<'_> {
     }
     /// Section vertical alignment: move the page's body down (centre/bottom).
     fn apply_valign(&mut self) {
-        let k = match self.page_valign {
+        let k = match self.page_vertical_align {
             kition_doc_doc::props::VAlign::Top => return,
             kition_doc_doc::props::VAlign::Center => 0.5,
             kition_doc_doc::props::VAlign::Bottom => 1.0,
@@ -1362,15 +1362,15 @@ impl PageBuilder<'_> {
         }
         let s = self.sect;
         self.number = self.next_number.take().unwrap_or_else(|| self.number.saturating_add(1));
-        let (w, h) = if self.web { (s.page_w, f32::MAX / 4.0) } else { (s.page_w, s.page_h) };
-        let body = Rect::new(s.margin_left + s.gutter, body_top, s.text_width(), (s.page_h - s.margin_bottom - body_top).max(36.0));
+        let (w, h) = if self.web { (s.page_width, f32::MAX / 4.0) } else { (s.page_width, s.page_height) };
+        let body = Rect::new(s.margin_left + s.gutter, body_top, s.text_width(), (s.page_height - s.margin_bottom - body_top).max(36.0));
         let mut decor = Vec::new();
         if !self.web {
             // Page borders, measured from the page edge, so they surround the
             // header, footer and line numbers.
             if let Some(b) = &s.page_borders {
                 let sp = |e: &Option<Border>| e.as_ref().map(|x| x.space).unwrap_or(24.0);
-                let (x0, x1, y0, y1) = (sp(&b.left), s.page_w - sp(&b.right), sp(&b.top), s.page_h - sp(&b.bottom));
+                let (x0, x1, y0, y1) = (sp(&b.left), s.page_width - sp(&b.right), sp(&b.top), s.page_height - sp(&b.bottom));
                 for (e, a, bb) in
                     [(&b.top, (x0, y0), (x1, y0)), (&b.bottom, (x0, y1), (x1, y1)), (&b.left, (x0, y0), (x0, y1)), (&b.right, (x1, y0), (x1, y1))]
                 {
@@ -1382,7 +1382,7 @@ impl PageBuilder<'_> {
         }
         self.page_items_start = decor.len();
         self.region = ColumnRegion::start(s, body_top, decor.len(), self.web);
-        self.page_valign = s.valign;
+        self.page_vertical_align = s.vertical_align;
         self.pages.push(Page { w, h, section: self.sect_idx, number: self.number, body, first_block, items: decor, ..Default::default() });
         self.col = 0;
         self.cols = s.column_boxes();
@@ -1394,7 +1394,7 @@ impl PageBuilder<'_> {
             (false, true) => self.footer_tops[1],
             (false, false) => self.footer_tops[0],
         };
-        self.bottom = if self.web { f32::MAX / 8.0 } else { (s.page_h - s.margin_bottom).min(footer_top).max(body_top + 36.0) };
+        self.bottom = if self.web { f32::MAX / 8.0 } else { (s.page_height - s.margin_bottom).min(footer_top).max(body_top + 36.0) };
         if let Some((_, bottom)) = self.balance_at.filter(|(at, _)| *at + 1 == self.pages.len()) {
             self.bottom = self.bottom.min(bottom).max(body_top + 1.0);
         }
@@ -1481,7 +1481,7 @@ impl PageBuilder<'_> {
             mid_page: self.mid_page,
             after_break: self.after_break,
             region: self.region.clone(),
-            page_valign: self.page_valign,
+            page_vertical_align: self.page_vertical_align,
         }
     }
 
@@ -1505,7 +1505,7 @@ impl PageBuilder<'_> {
         (self.number, self.line_no, self.page_items_start, self.mid_page) = (s.number, s.line_no, s.page_items_start, s.mid_page);
         self.after_break = s.after_break;
         self.region = s.region.clone();
-        self.page_valign = s.page_valign;
+        self.page_vertical_align = s.page_vertical_align;
     }
 }
 
@@ -1531,7 +1531,7 @@ struct PageSnapshot {
     mid_page: bool,
     after_break: bool,
     region: ColumnRegion,
-    page_valign: kition_doc_doc::props::VAlign,
+    page_vertical_align: kition_doc_doc::props::VAlign,
 }
 
 /// The walk state a section's placement changes besides the page.
@@ -1783,7 +1783,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
     };
     let sect_ref = if web {
         web_sect = first_sect.clone();
-        web_sect.page_w = opts.web_width.max(144.0);
+        web_sect.page_width = opts.web_width.max(144.0);
         web_sect.margin_left = 18.0;
         web_sect.margin_right = 18.0;
         web_sect.margin_top = 18.0;
@@ -1834,7 +1834,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         even_odd: doc.settings.even_odd_headers,
         section_start: false,
         region: ColumnRegion::default(),
-        page_valign: kition_doc_doc::props::VAlign::Top,
+        page_vertical_align: kition_doc_doc::props::VAlign::Top,
         seeds,
         reach_back: HashMap::new(),
         pin_shift: HashMap::new(),
@@ -1870,7 +1870,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
             ];
         }
         pb.section_start = true;
-        let restart = sect.page_num_start;
+        let restart = sect.page_number_start;
         if sect.line_numbers.as_ref().is_some_and(|l| l.restart == kition_doc_doc::section::LineNumberRestart::Section) {
             pb.line_no = 0;
         }
@@ -2021,7 +2021,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
 /// so that its lines run across, the margins turning with it. `None` for an upright section.
 fn turned_frame(s: &SectionProps) -> Option<SectionProps> {
     let mut f = s.clone();
-    (f.page_w, f.page_h) = (s.page_h, s.page_w);
+    (f.page_width, f.page_height) = (s.page_height, s.page_width);
     // The frame's left, right, top and bottom margins: where its lines start and end, and the
     // side they stack from.
     [f.margin_left, f.margin_right, f.margin_top, f.margin_bottom] = match s.text_direction {
@@ -2038,14 +2038,14 @@ fn turned_frame(s: &SectionProps) -> Option<SectionProps> {
 fn turn_page(page: &mut Page, sect: &SectionProps) {
     let (x, y) = match sect.text_direction {
         TextDirection::Horizontal => return,
-        TextDirection::Down => (sect.page_w, 0.0),
-        TextDirection::Up => (0.0, sect.page_h),
+        TextDirection::Down => (sect.page_width, 0.0),
+        TextDirection::Up => (0.0, sect.page_height),
     };
     for it in &mut page.items {
         it.turn(sect.text_direction, x, y);
     }
     page.body = turn_rect(sect.text_direction, x, y, page.body);
-    (page.w, page.h) = (sect.page_w, sect.page_h);
+    (page.w, page.h) = (sect.page_width, sect.page_height);
 }
 
 fn item_bottom(y: f32, para: &ParaLayout, l0: usize, l1: usize) -> Option<f32> {
@@ -2072,7 +2072,7 @@ fn footer_top_for(ctx: &mut Ctx, sect: &SectionProps, footer: Option<u32>) -> f3
     let Some(part) = ctx.doc.parts.get(&id) else { return f32::MAX };
     let blocks = part.blocks.clone();
     let h = layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, None).height;
-    sect.page_h - sect.footer - h
+    sect.page_height - sect.footer - h
 }
 
 /// Where a box of laid-out items sits on its page, for floating objects positioned relative to
@@ -2129,7 +2129,7 @@ fn placed_size(ctx: &mut Ctx, o: &InlineObject, w: f32, h: f32, depth: usize) ->
 fn rel_width(float: &Float, sect: Option<&SectionProps>, w: f32) -> f32 {
     let (Some(rel), Some(s)) = (float.rel_width, sect) else { return w };
     let area = match rel.from {
-        Anchor::Page => s.page_w,
+        Anchor::Page => s.page_width,
         Anchor::LeftMargin | Anchor::InsideMargin => s.margin_left + s.gutter,
         Anchor::RightMargin | Anchor::OutsideMargin => s.margin_right,
         _ => s.text_width(),
@@ -2173,9 +2173,9 @@ fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32,
     let even = frame.is_some_and(|f| f.even);
     let page_x = |s: &SectionProps| {
         let left = s.margin_left + s.gutter;
-        let (left_area, right_area) = ((0.0, left), (s.page_w - s.margin_right, s.margin_right));
+        let (left_area, right_area) = ((0.0, left), (s.page_width - s.margin_right, s.margin_right));
         match float.h_rel {
-            Anchor::Page => Some((0.0, s.page_w)),
+            Anchor::Page => Some((0.0, s.page_width)),
             Anchor::Margin => Some((left, s.text_width())),
             Anchor::LeftMargin => Some(left_area),
             Anchor::RightMargin => Some(right_area),
@@ -2186,10 +2186,10 @@ fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32,
         }
     };
     let page_y = |s: &SectionProps| match float.v_rel {
-        Anchor::Page => Some((0.0, s.page_h)),
-        Anchor::Margin => Some((s.margin_top, s.page_h - s.margin_top - s.margin_bottom)),
+        Anchor::Page => Some((0.0, s.page_height)),
+        Anchor::Margin => Some((s.margin_top, s.page_height - s.margin_top - s.margin_bottom)),
         Anchor::TopMargin | Anchor::InsideMargin => Some((0.0, s.margin_top)),
-        Anchor::BottomMargin | Anchor::OutsideMargin => Some((s.page_h - s.margin_bottom, s.margin_bottom)),
+        Anchor::BottomMargin | Anchor::OutsideMargin => Some((s.page_height - s.margin_bottom, s.margin_bottom)),
         _ => None,
     };
     let hx = frame.and_then(|f| page_x(f.sect).map(|(a, e)| (a - f.origin.0, e))).unwrap_or(col);
@@ -2208,9 +2208,9 @@ fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32,
     if let Some(f) = frame
         && matches!(float.v_rel, Anchor::Paragraph | Anchor::Line)
         && !matches!(float.wrap, Wrap::BehindText | Wrap::InFrontOfText)
-        && h <= f.sect.page_h
+        && h <= f.sect.page_height
     {
-        y = y.min(f.sect.page_h - f.origin.1 - h);
+        y = y.min(f.sect.page_height - f.origin.1 - h);
     }
     Rect::new(align_in(hx, float.x, w, h_align), y, w, h)
 }
@@ -3192,7 +3192,7 @@ fn place_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &Table
         let h_area = float_table_h_area(pb, f);
         // The text a table anchored to it stands in: where the next paragraph starts.
         let v_area = match f.v_rel {
-            Anchor::Page => (0.0, s.page_h),
+            Anchor::Page => (0.0, s.page_height),
             Anchor::Margin => (s.margin_top, s.text_height()),
             _ => (pb.y, 0.0),
         };
@@ -3263,7 +3263,7 @@ fn split_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &Table
 fn float_table_h_area(pb: &PageBuilder, f: &TableFloat) -> (f32, f32) {
     let s = pb.sect;
     match f.h_rel {
-        Anchor::Page => (0.0, s.page_w),
+        Anchor::Page => (0.0, s.page_width),
         Anchor::Margin => (s.margin_left + s.gutter, s.text_width()),
         _ => (pb.col_x(), pb.col_w()),
     }
@@ -3339,7 +3339,7 @@ fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(usize, &Secti
         let hid = pick(&|s: &SectionProps| s.headers);
         let fid = pick(&|s: &SectionProps| s.footers);
         ctx.fields.page = page.number;
-        ctx.fields.page_format = sect.page_num_format;
+        ctx.fields.page_format = sect.page_number_format;
         ctx.fields.pages = total;
         ctx.fields.section_pages = per_section.get(&page.section).copied().unwrap_or(1);
         ctx.fields.section = page.section as u32 + 1;
@@ -3363,10 +3363,10 @@ fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(usize, &Secti
             let blocks = part.blocks.clone();
             // The footer's height fixes where it sits, which page-relative floats need.
             let h = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, None).height;
-            let frame = PageFrame { sect, origin: (x, sect.page_h - sect.footer - h), even: page.number.is_multiple_of(2) };
+            let frame = PageFrame { sect, origin: (x, sect.page_height - sect.footer - h), even: page.number.is_multiple_of(2) };
             let mut items = layout_box(ctx, StoryRef::Part(id), &blocks, &[], w, None, 0, Some(frame)).items;
             for it in &mut items {
-                it.translate(x, sect.page_h - sect.footer - h);
+                it.translate(x, sect.page_height - sect.footer - h);
             }
             page.footer = items;
             page.footer_story = Some(id);

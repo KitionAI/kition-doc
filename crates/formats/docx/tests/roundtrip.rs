@@ -321,7 +321,7 @@ fn tables_with_merges_round_trip() {
     {
         let c = &mut t.rows[1].cells[0];
         c.props.shading = Some(Rgb(0xFF, 0, 0).into());
-        c.props.valign = VAlign::Bottom;
+        c.props.vertical_align = VAlign::Bottom;
         c.props.text_direction = TextDirection::Up;
         c.props.no_wrap = true;
         c.props.margins = Some([2.0, 3.0, 4.0, 5.0]);
@@ -372,9 +372,9 @@ fn sections_headers_footers_round_trip() {
     let f2 = d.add_part(PartKind::Footer, vec![para_block(page("NUMPAGES"))]);
     let mut s1 = SectionProps {
         title_page: true,
-        page_num_start: Some(3),
-        page_num_format: NumFormat::UpperRoman,
-        valign: VAlign::Center,
+        page_number_start: Some(3),
+        page_number_format: NumFormat::UpperRoman,
+        vertical_align: VAlign::Center,
         page_borders: Some(Borders::box_(Border::single(1.0))),
         line_numbers: Some(LineNumbering { count_by: 5, start: 1, distance: 18.0, restart: LineNumberRestart::Section }),
         gutter: 18.0,

@@ -15,7 +15,7 @@ fn paragraph(text: &str, height: f32) -> Paragraph {
 
 fn fixture(filler: f32, text: &str) -> (Document, kition_doc_doc::Table) {
     let mut doc = Document::new();
-    doc.last_section.page_h = 140.0;
+    doc.last_section.page_height = 140.0;
     doc.last_section.margin_top = 10.0;
     doc.last_section.margin_bottom = 10.0;
     let mut heading = paragraph("Heading", 20.0);

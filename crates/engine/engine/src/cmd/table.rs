@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 x => return Err(CmdError::Params(format!("unknown alignment `{x}`"))),
             };
             with_cells(s, |cl| {
-                cl.props.valign = va;
+                cl.props.vertical_align = va;
                 for b in &mut cl.blocks {
                     if let Block::Para(p) = std::sync::Arc::make_mut(b) {
                         p.props.align = Some(h);
@@ -184,7 +184,7 @@ pub fn specs() -> Vec<CommandSpec> {
             // start): no undo step, no unsaved change.
             .moves_only_when(|_, v| !PROPERTY_KEYS.iter().any(|k| v.get(*k).is_some()))
             .params(
-            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "rowHeight"?: pt|null, "rowHeightRule"?: "atLeast|exact", "allowBreak"?: bool, "headerRow"?: bool, "columnWidth"?: pt, "cellWidth"?: pt|null, "valign"?: "top|center|bottom"} (row, column and cell settings apply to the caret's; without settings it returns the current ones)"#,
+            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "rowHeight"?: pt|null, "rowHeightRule"?: "atLeast|exact", "allowBreak"?: bool, "headerRow"?: bool, "columnWidth"?: pt, "cellWidth"?: pt|null, "verticalAlign"?: "top|center|bottom"} (row, column and cell settings apply to the caret's; without settings it returns the current ones)"#,
         )),
         CommandSpec::new("table.fromText", "Convert Text to Table", "Insert › Tables", from_text).params(r#"{"separator"?: "tab|comma"}"#),
         CommandSpec::new("table.quick", "Quick Tables", "Insert › Tables", quick_table).params(r#"{"kind"?: "calendar|tabular|matrix"}"#),
@@ -344,7 +344,7 @@ fn set_column_width(t: &mut Table, r: usize, c: usize, w: f32) {
 
 /// The settings `table.properties` takes; with none of them it answers the current ones.
 const PROPERTY_KEYS: [&str; 11] =
-    ["align", "width", "widthShare", "indent", "rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "valign"];
+    ["align", "width", "widthShare", "indent", "rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "verticalAlign"];
 
 /// Table Properties: table, row, column and cell settings in one undoable step. Row, column and
 /// cell settings apply to the caret's. Without any setting it returns the current values.
@@ -375,7 +375,7 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
         Some("exact") => Some(HeightRule::Exact),
         Some(x) => return Err(CmdError::Params(format!("unknown height rule `{x}`"))),
     };
-    let valign = match p::str(v, "valign") {
+    let vertical_align = match p::str(v, "verticalAlign") {
         None => None,
         Some("top") => Some(VAlign::Top),
         Some("center") => Some(VAlign::Center),
@@ -434,8 +434,8 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
                 if let Some(w) = cell_width {
                     cl.props.width = w;
                 }
-                if let Some(va) = valign {
-                    cl.props.valign = va;
+                if let Some(va) = vertical_align {
+                    cl.props.vertical_align = va;
                 }
             }
         }

@@ -794,14 +794,14 @@ fn table_properties_apply_in_one_step() {
         &mut s,
         "table.properties",
         json!({"align": "center", "indent": 18.0, "width": 300.0, "rowHeight": 40.0, "rowHeightRule": "exact", "allowBreak": false,
-               "headerRow": true, "columnWidth": 120.0, "cellWidth": 110.0, "valign": "bottom"}),
+               "headerRow": true, "columnWidth": 120.0, "cellWidth": 110.0, "verticalAlign": "bottom"}),
     );
     let t = s.doc.body.iter().find_map(|b| b.as_table()).unwrap();
     assert_eq!((t.props.align, t.props.indent, t.props.width), (Some(Align::Center), Some(18.0), Some(300.0)));
     let row = &t.rows[0];
     assert_eq!((row.props.height, row.props.height_rule, row.props.cant_split, row.props.header), (Some(40.0), HeightRule::Exact, true, true));
     assert_eq!(t.grid[0], 120.0);
-    assert_eq!((row.cells[0].props.width, row.cells[0].props.valign), (Some(110.0), VAlign::Bottom));
+    assert_eq!((row.cells[0].props.width, row.cells[0].props.vertical_align), (Some(110.0), VAlign::Bottom));
     let applied = t.clone();
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.doc.body.iter().find_map(|b| b.as_table()).unwrap(), &t0, "one undo step per apply");
@@ -811,11 +811,11 @@ fn table_properties_apply_in_one_step() {
     assert_eq!(state["align"], "center");
     assert_eq!(state["row"]["heightRule"], "exact");
     assert_eq!(state["columnWidth"], 120.0);
-    assert_eq!(state["cell"]["valign"], "bottom");
+    assert_eq!(state["cell"]["verticalAlign"], "bottom");
     // Clearing the row height makes it automatic again; bad values are refused.
     run(&mut s, "table.properties", json!({"rowHeight": null}));
     assert_eq!(s.doc.body.iter().find_map(|b| b.as_table()).unwrap().rows[0].props.height_rule, HeightRule::Auto);
-    assert!(s.run("table.properties", &json!({"valign": "middle"})).is_err());
+    assert!(s.run("table.properties", &json!({"verticalAlign": "middle"})).is_err());
 }
 
 /// Table Layout › Text Direction cycles the selected cells' text through horizontal,
@@ -912,7 +912,7 @@ fn page_setup_and_breaks() {
     run(&mut s, "page.orientation", json!({"value": "landscape"}));
     assert!(s.doc.last_section.landscape);
     run(&mut s, "page.size", json!({"name": "a4"}));
-    assert!((s.doc.last_section.page_w - 841.89).abs() < 0.1);
+    assert!((s.doc.last_section.page_width - 841.89).abs() < 0.1);
     run(&mut s, "page.margins", json!({"preset": "narrow"}));
     assert_eq!(s.doc.last_section.margin_left, 36.0);
     run(&mut s, "text.insert", json!({"text": "one"}));
@@ -3143,7 +3143,7 @@ fn a_section_command_in_a_header_acts_on_the_section_the_caret_came_from() {
     run(&mut s, "file.setText", json!({"text": "one\ntwo\nthree\nfour"}));
     run(&mut s, "select.range", json!({"anchor": {"block": 1, "off": 3}, "focus": {"block": 1, "off": 3}}));
     run(&mut s, "page.break", json!({"kind": "nextPage"}));
-    let landscape = |s: &Session| -> Vec<bool> { s.doc.sections().iter().map(|(_, x)| x.page_w > x.page_h).collect() };
+    let landscape = |s: &Session| -> Vec<bool> { s.doc.sections().iter().map(|(_, x)| x.page_width > x.page_height).collect() };
     assert_eq!(landscape(&s), [false, false]);
     let last = s.doc.body.len() - 1;
     run(&mut s, "select.range", json!({"anchor": {"block": last, "off": 0}, "focus": {"block": last, "off": 0}}));

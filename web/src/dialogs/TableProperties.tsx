@@ -16,9 +16,9 @@ type Current = {
   columnWidth?: number | null
   cellMargins?: [number, number, number, number] | null
   row?: { height?: number | null; heightRule?: string; header?: boolean; cantSplit?: boolean } | null
-  cell?: { valign?: string } | null
+  cell?: { verticalAlign?: string } | null
 }
-type Fields = { align: string; indent: string; height: string; rule: string; header: boolean; allowBreak: boolean; column: string; valign: string; top: string; left: string; bottom: string; right: string }
+type Fields = { align: string; indent: string; height: string; rule: string; header: boolean; allowBreak: boolean; column: string; verticalAlign: string; top: string; left: string; bottom: string; right: string }
 
 export function TableProperties() {
   const { run, query, t } = useKitEditor()
@@ -37,7 +37,7 @@ export function TableProperties() {
         header: now?.row?.header === true,
         allowBreak: now?.row?.cantSplit !== true,
         column: shown(now?.columnWidth ?? null),
-        valign: now?.cell?.valign ?? 'top',
+        verticalAlign: now?.cell?.verticalAlign ?? 'top',
         top: shown(margins[0]),
         left: shown(margins[1]),
         bottom: shown(margins[2]),
@@ -71,7 +71,7 @@ export function TableProperties() {
       const value = clamp(numberOf(fields.column), 1, 1584)
       if (value != null) params.columnWidth = value
     }
-    if (fields.valign !== start.valign) params.valign = fields.valign
+    if (fields.verticalAlign !== start.verticalAlign) params.verticalAlign = fields.verticalAlign
     if (Object.keys(params).length && (await run('table.properties', params)) == null) return false
     const margins = (['top', 'left', 'bottom', 'right'] as const).map((side) => clamp(numberOf(fields[side]), 0, 144))
     const marginsChanged = (['top', 'left', 'bottom', 'right'] as const).some((side) => fields[side] !== start[side])
@@ -82,7 +82,7 @@ export function TableProperties() {
     return true
   }
 
-  const select = (key: 'align' | 'rule' | 'valign', values: string[], prefix: string, testId: string) =>
+  const select = (key: 'align' | 'rule' | 'verticalAlign', values: string[], prefix: string, testId: string) =>
     fields ? (
       <Select value={fields[key]} onChange={(event) => set(key, event.target.value)} data-testid={testId}>
         {values.map((value) => (
@@ -125,7 +125,7 @@ export function TableProperties() {
             </div>
             <div>
               <div className="doc-dialog-heading">{t('tableCell')}</div>
-              <Row label={t('tableValign')}>{select('valign', ['top', 'center', 'bottom'], 'valign', 'doc-table-properties-valign')}</Row>
+              <Row label={t('tableVerticalAlign')}>{select('verticalAlign', ['top', 'center', 'bottom'], 'verticalAlign', 'doc-table-properties-verticalAlign')}</Row>
             </div>
           </div>
           <div className="doc-dialog-heading">{t('tableMargins')}</div>

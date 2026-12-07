@@ -861,8 +861,8 @@
       "description": "A section's page setup.",
       "members": {
         "start": { "values": ["nextPage", "continuous", "evenPage", "oddPage", "nextColumn"], "description": "Where the section starts." },
-        "pageW": { "kind": "number", "unit": "pt", "description": "The page width." },
-        "pageH": { "kind": "number", "unit": "pt", "description": "The page height." },
+        "pageWidth": { "kind": "number", "unit": "pt", "description": "The page width." },
+        "pageHeight": { "kind": "number", "unit": "pt", "description": "The page height." },
         "landscape": { "kind": "boolean" },
         "marginTop": { "kind": "number", "unit": "pt" },
         "marginBottom": { "kind": "number", "unit": "pt" },
@@ -875,8 +875,8 @@
         "headers": { "type": "HeaderSet" },
         "footers": { "type": "HeaderSet" },
         "titlePage": { "kind": "boolean", "description": "The first page has its own header and footer." },
-        "pageNumStart": { "kind": "integer", "description": "The first page's number.", "optional": true },
-        "pageNumFormat": {
+        "pageNumberStart": { "kind": "integer", "description": "The first page's number.", "optional": true },
+        "pageNumberFormat": {
           "values": [
             "decimal",
             "upperRoman",
@@ -898,7 +898,7 @@
           ]
         },
         "lineNumbers": { "type": "LineNumbering", "optional": true },
-        "valign": { "values": ["top", "center", "bottom"], "description": "Where the text sits on the page, top to bottom." },
+        "verticalAlign": { "values": ["top", "center", "bottom"], "description": "Where the text sits on the page, top to bottom." },
         "pageBorders": { "type": "Borders", "optional": true },
         "rtl": { "kind": "boolean", "description": "Right-to-left: the columns run from the right." },
         "textDirection": { "values": ["horizontal", "down", "up"], "description": "Left out: horizontal.", "optional": true },
@@ -1074,8 +1074,8 @@
         "vmerge": { "values": ["none", "restart", "continue"], "description": "Merged with the cells above and below." },
         "shading": { "type": "kdm.Color", "optional": true },
         "borders": { "type": "Borders", "optional": true },
-        "valign": { "values": ["top", "center", "bottom"] },
-        "valignSet": { "const": true, "description": "The `.docx` set `valign` top explicitly, which overrides a table style.", "optional": true },
+        "verticalAlign": { "values": ["top", "center", "bottom"] },
+        "verticalAlignSet": { "const": true, "description": "The `.docx` set `verticalAlign` top explicitly, which overrides a table style.", "optional": true },
         "margins": {
           "tuple": [
             { "kind": "number", "unit": "pt" },

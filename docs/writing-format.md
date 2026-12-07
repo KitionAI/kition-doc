@@ -199,7 +199,7 @@ schema says which.
 | `style` | `simpleFrame`, `thickFrame`, `rounded`, `softEdge`, `shadow` | `image.style` |
 | `template` | `blank`, `sample`, `letter`, `resume`, `report` | `file.new` |
 | `kind` | `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, `radar` | `chart.insert` |
-| `valign` | `top`, `center`, `bottom` | `table.properties` |
+| `verticalAlign` | `top`, `center`, `bottom` | `table.properties` |
 
 **Colours.** Every colour parameter takes only the colour a document stores, the shared colour
 (`kdm.Color`): `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, or

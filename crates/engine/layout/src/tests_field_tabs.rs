@@ -114,7 +114,7 @@ fn field_result_tabs_preserve_font_runs_inside_the_result() {
 #[test]
 fn field_result_tabs_keep_carets_at_object_boundaries_after_wrapping() {
     let mut doc = document("Heading\t7", true);
-    doc.last_section.page_w = 100.0;
+    doc.last_section.page_width = 100.0;
     doc.last_section.margin_left = 10.0;
     doc.last_section.margin_right = 10.0;
     doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.tabs =

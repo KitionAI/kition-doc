@@ -46,12 +46,12 @@ fn where_is(s: &mut Session, text: &str) -> (usize, f32) {
 fn a_partial_page_setup_changes_only_the_fields_it_names() {
     let mut s = session();
     run(&mut s, "page.size", json!({ "name": "a4" }));
-    let set = run(&mut s, "page.pageSetup", json!({ "section": { "marginLeft": 90, "valign": "center" } }));
+    let set = run(&mut s, "page.pageSetup", json!({ "section": { "marginLeft": 90, "verticalAlign": "center" } }));
     assert_eq!(set["marginLeft"], 90.0);
-    assert_eq!(set["valign"], "center");
+    assert_eq!(set["verticalAlign"], "center");
     // Still A4 (595.3 x 841.9 pt), with the other margins as they were.
-    assert!((set["pageW"].as_f64().unwrap() - 595.3).abs() < 0.5, "{set}");
-    assert!((set["pageH"].as_f64().unwrap() - 841.9).abs() < 0.5, "{set}");
+    assert!((set["pageWidth"].as_f64().unwrap() - 595.3).abs() < 0.5, "{set}");
+    assert!((set["pageHeight"].as_f64().unwrap() - 841.9).abs() < 0.5, "{set}");
     assert_eq!(set["marginRight"], 72.0);
     // A field it does not know is refused, not dropped.
     assert!(s.run("page.pageSetup", &json!({ "section": { "pageWidth": 400 } })).is_err());
@@ -61,13 +61,13 @@ fn a_partial_page_setup_changes_only_the_fields_it_names() {
 fn a_size_wider_than_tall_is_landscape() {
     let mut s = session();
     let set = run(&mut s, "page.size", json!({ "width": 504, "height": 360 }));
-    assert_eq!((set["pageW"].as_f64(), set["pageH"].as_f64(), set["landscape"].as_bool()), (Some(504.0), Some(360.0), Some(true)));
+    assert_eq!((set["pageWidth"].as_f64(), set["pageHeight"].as_f64(), set["landscape"].as_bool()), (Some(504.0), Some(360.0), Some(true)));
     let set = run(&mut s, "page.size", json!({ "width": 360, "height": 504 }));
-    assert_eq!((set["pageW"].as_f64(), set["pageH"].as_f64(), set["landscape"].as_bool()), (Some(360.0), Some(504.0), Some(false)));
+    assert_eq!((set["pageWidth"].as_f64(), set["pageHeight"].as_f64(), set["landscape"].as_bool()), (Some(360.0), Some(504.0), Some(false)));
     // A named paper keeps the orientation the section has.
     run(&mut s, "page.orientation", json!({ "value": "landscape" }));
     let set = run(&mut s, "page.size", json!({ "name": "a5" }));
-    assert!(set["landscape"].as_bool().unwrap() && set["pageW"].as_f64() > set["pageH"].as_f64(), "{set}");
+    assert!(set["landscape"].as_bool().unwrap() && set["pageWidth"].as_f64() > set["pageHeight"].as_f64(), "{set}");
 }
 
 #[test]

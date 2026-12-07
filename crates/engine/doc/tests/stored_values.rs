@@ -60,7 +60,7 @@ fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fra
     stored(&row, r#"{"height":14.0,"heightRule":"atLeast","header":false,"cantSplit":false}"#);
     stored(&RowProps::default(), r#"{"heightRule":"auto","header":false,"cantSplit":false}"#);
     let cell = CellProps { width_pct: Some(25.0), span: 2, ..Default::default() };
-    stored(&cell, r#"{"widthShare":0.25,"span":2,"vmerge":"none","valign":"top","textDirection":"horizontal","noWrap":false}"#);
+    stored(&cell, r#"{"widthShare":0.25,"span":2,"vmerge":"none","verticalAlign":"top","textDirection":"horizontal","noWrap":false}"#);
     let float = TableFloat {
         h_rel: Anchor::Margin,
         v_rel: Anchor::Paragraph,
@@ -106,12 +106,12 @@ fn a_section_leaves_out_what_is_unset() {
     stored_value(
         &section,
         json!({
-            "start": "nextPage", "pageW": 612.0, "pageH": 792.0, "landscape": false,
+            "start": "nextPage", "pageWidth": 612.0, "pageHeight": 792.0, "landscape": false,
             "marginTop": 72.0, "marginBottom": 72.0, "marginLeft": 72.0, "marginRight": 72.0,
             "header": 36.0, "footer": 36.0, "gutter": 0.0,
             "columns": { "count": 1, "space": 36.0, "separator": false, "widths": [] },
             "headers": { "default": 1 }, "footers": {}, "titlePage": false,
-            "pageNumFormat": "decimal", "valign": "top", "rtl": false
+            "pageNumberFormat": "decimal", "verticalAlign": "top", "rtl": false
         }),
     );
 }
@@ -274,7 +274,7 @@ fn a_bordered_shaded_cell_stores_shared_colours() {
     };
     stored(
         &cell,
-        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[["lumMod",0.2],["lumOff",0.8]]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"valign":"top","textDirection":"horizontal","noWrap":false}"##,
+        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[["lumMod",0.2],["lumOff",0.8]]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal","noWrap":false}"##,
     );
 }
 

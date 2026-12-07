@@ -504,8 +504,8 @@ fn envelopes(s: &mut Session, v: &Value) -> CmdResult {
     };
     let mut d = Document::new();
     d.last_section = SectionProps {
-        page_w: w,
-        page_h: h,
+        page_width: w,
+        page_height: h,
         landscape: true,
         margin_top: 22.0,
         margin_left: 22.0,
@@ -559,7 +559,7 @@ fn labels(s: &mut Session, v: &Value) -> CmdResult {
             } else {
                 text.clone()
             };
-            c.props.valign = kition_doc_doc::props::VAlign::Center;
+            c.props.vertical_align = kition_doc_doc::props::VAlign::Center;
             c.blocks = content
                 .split('\n')
                 .map(|l| {
@@ -670,7 +670,7 @@ mod tests {
     fn envelopes_and_labels() {
         let mut s = Session::new(Document::new());
         s.run("mailMerge.envelopes", &json!({"delivery": "Jo Doe\n1 Main St"})).unwrap();
-        assert!(s.doc.last_section.page_w > s.doc.last_section.page_h);
+        assert!(s.doc.last_section.page_width > s.doc.last_section.page_height);
         s.run("mailMerge.labels", &json!({"text": "Hello"})).unwrap();
         assert!(s.doc.plain_text(StoryRef::Body).matches("Hello").count() == 30);
     }

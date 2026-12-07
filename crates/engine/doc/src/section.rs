@@ -405,8 +405,8 @@ impl DocumentGrid {
 pub struct SectionProps {
     pub start: SectionStart,
     /// Page width/height, points (already swapped for landscape).
-    pub page_w: f32,
-    pub page_h: f32,
+    pub page_width: f32,
+    pub page_height: f32,
     pub landscape: bool,
     pub margin_top: f32,
     pub margin_bottom: f32,
@@ -423,11 +423,11 @@ pub struct SectionProps {
     /// Different first page header/footer.
     pub title_page: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub page_num_start: Option<u32>,
-    pub page_num_format: NumFormat,
+    pub page_number_start: Option<u32>,
+    pub page_number_format: NumFormat,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_numbers: Option<LineNumbering>,
-    pub valign: VAlign,
+    pub vertical_align: VAlign,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_borders: Option<Borders>,
     /// Text direction / bidi section.
@@ -448,8 +448,8 @@ impl Default for SectionProps {
     fn default() -> Self {
         SectionProps {
             start: SectionStart::NextPage,
-            page_w: 612.0,
-            page_h: 792.0,
+            page_width: 612.0,
+            page_height: 792.0,
             landscape: false,
             margin_top: 72.0,
             margin_bottom: 72.0,
@@ -462,10 +462,10 @@ impl Default for SectionProps {
             headers: HeaderSet::default(),
             footers: HeaderSet::default(),
             title_page: false,
-            page_num_start: None,
-            page_num_format: NumFormat::Decimal,
+            page_number_start: None,
+            page_number_format: NumFormat::Decimal,
             line_numbers: None,
-            valign: VAlign::Top,
+            vertical_align: VAlign::Top,
             page_borders: None,
             rtl: false,
             text_direction: TextDirection::Horizontal,
@@ -478,10 +478,10 @@ impl Default for SectionProps {
 impl SectionProps {
     /// Width of the text area, points.
     pub fn text_width(&self) -> f32 {
-        (self.page_w - self.margin_left - self.margin_right - self.gutter).max(18.0)
+        (self.page_width - self.margin_left - self.margin_right - self.gutter).max(18.0)
     }
     pub fn text_height(&self) -> f32 {
-        (self.page_h - self.margin_top - self.margin_bottom).max(18.0)
+        (self.page_height - self.margin_top - self.margin_bottom).max(18.0)
     }
     /// Swap to landscape/portrait (keeps margins relative to the paper: rotates them).
     pub fn set_landscape(&mut self, on: bool) {
@@ -489,7 +489,7 @@ impl SectionProps {
             return;
         }
         self.landscape = on;
-        std::mem::swap(&mut self.page_w, &mut self.page_h);
+        std::mem::swap(&mut self.page_width, &mut self.page_height);
         let (t, b, l, r) = (self.margin_top, self.margin_bottom, self.margin_left, self.margin_right);
         if on {
             self.margin_top = l;
@@ -573,11 +573,11 @@ mod tests {
     fn landscape_swaps() {
         let mut s = SectionProps { margin_left: 50.0, ..Default::default() };
         s.set_landscape(true);
-        assert_eq!((s.page_w, s.page_h), (792.0, 612.0));
+        assert_eq!((s.page_width, s.page_height), (792.0, 612.0));
         assert_eq!(s.margin_top, 50.0);
         s.set_landscape(false);
         assert_eq!(s.margin_left, 50.0);
-        assert_eq!((s.page_w, s.page_h), (612.0, 792.0));
+        assert_eq!((s.page_width, s.page_height), (612.0, 792.0));
     }
 
     #[test]

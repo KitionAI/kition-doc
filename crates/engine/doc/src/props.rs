@@ -1350,11 +1350,11 @@ pub struct CellProps {
     pub shading: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
-    pub valign: VAlign,
+    pub vertical_align: VAlign,
     /// The file states the vertical alignment `top` (the default) explicitly: an explicit top
-    /// overrides a table style's alignment, so it is written back while `valign` is top.
+    /// overrides a table style's alignment, so it is written back while `verticalAlign` is top.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub valign_set: bool,
+    pub vertical_align_set: bool,
     /// Cell margins override (top, left, bottom, right), points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub margins: Option<[f32; 4]>,

@@ -6,7 +6,7 @@ const HAN: &str = "\u{4e2d}";
 fn paragraph(text: &str, latin: bool, numbers: bool, split_runs: bool, width: f32) -> Arc<ParaLayout> {
     let mut doc = Document::from_text(text);
     doc.styles.default_chr.size = Some(20.0);
-    doc.last_section.page_w = width + 144.0;
+    doc.last_section.page_width = width + 144.0;
     let source = doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
     source.props = ParaProps { align: Some(Align::Left), auto_space_de: Some(latin), auto_space_dn: Some(numbers), ..Default::default() };
     if split_runs {
@@ -59,7 +59,7 @@ fn automatic_east_asian_spacing_does_not_follow_hidden_markers_onto_a_new_line()
     let plain = paragraph(&format!("{HAN}A"), false, false, false, 468.0);
     let mut doc = Document::from_text(&format!("{HAN}XA"));
     doc.styles.default_chr.size = Some(20.0);
-    doc.last_section.page_w = width(&plain) + 145.0;
+    doc.last_section.page_width = width(&plain) + 145.0;
     doc.format_range(&kition_doc_doc::Pos::body(0, HAN.len()), &kition_doc_doc::Pos::body(0, HAN.len() + 1), &|props| {
         props.hidden = Some(true);
     })

@@ -353,7 +353,7 @@ fn styles_numbering_settings_notes_comments_from_parts() {
     // Section + header.
     let s = &d.last_section;
     assert!(s.landscape);
-    assert_eq!((s.page_w, s.page_h), (841.9, 595.3));
+    assert_eq!((s.page_width, s.page_height), (841.9, 595.3));
     assert!(!s.title_page);
     let hid = s.headers.default.unwrap();
     assert_eq!(d.parts.get(&hid).unwrap().blocks[0].as_para().unwrap().text, "H");
@@ -576,7 +576,7 @@ fn strict_namespace_and_bad_numbers() {
     assert_eq!(c.color, None);
     let Block::Table(t) = &*d.body[1] else { panic!() };
     assert_eq!(t.rows[0].cells[0].span(), 63);
-    assert_eq!(d.last_section.page_w, 612.0);
+    assert_eq!(d.last_section.page_width, 612.0);
     assert_eq!(d.last_section.columns.count, 1);
     // The document can be written back.
     kition_doc_docx::write(&d).unwrap();

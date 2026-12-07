@@ -654,8 +654,8 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | `vmerge` | one of `none`, `restart`, `continue` |  | required | Merged with the cells above and below. |
 | `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
-| `valign` | one of `top`, `center`, `bottom` |  | required |  |
-| `valignSet` | `true` |  |  | The `.docx` set `valign` top explicitly, which overrides a table style. |
+| `verticalAlign` | one of `top`, `center`, `bottom` |  | required |  |
+| `verticalAlignSet` | `true` |  |  | The `.docx` set `verticalAlign` top explicitly, which overrides a table style. |
 | `margins` | [number, number, number, number] |  |  | The cell's margins, `[top, left, bottom, right]`. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  | required |  |
 | `noWrap` | boolean |  | required |  |
@@ -1289,8 +1289,8 @@ A section's page setup.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `start` | one of `nextPage`, `continuous`, `evenPage`, `oddPage`, `nextColumn` |  | required | Where the section starts. |
-| `pageW` | number | points | required | The page width. |
-| `pageH` | number | points | required | The page height. |
+| `pageWidth` | number | points | required | The page width. |
+| `pageHeight` | number | points | required | The page height. |
 | `landscape` | boolean |  | required |  |
 | `marginTop` | number | points | required |  |
 | `marginBottom` | number | points | required |  |
@@ -1303,10 +1303,10 @@ A section's page setup.
 | `headers` | [`HeaderSet`](#headerset) |  | required |  |
 | `footers` | [`HeaderSet`](#headerset) |  | required |  |
 | `titlePage` | boolean |  | required | The first page has its own header and footer. |
-| `pageNumStart` | integer |  |  | The first page's number. |
-| `pageNumFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
+| `pageNumberStart` | integer |  |  | The first page's number. |
+| `pageNumberFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `lineNumbers` | [`LineNumbering`](#linenumbering) |  |  |  |
-| `valign` | one of `top`, `center`, `bottom` |  | required | Where the text sits on the page, top to bottom. |
+| `verticalAlign` | one of `top`, `center`, `bottom` |  | required | Where the text sits on the page, top to bottom. |
 | `pageBorders` | [`Borders`](#borders) |  |  |  |
 | `rtl` | boolean |  | required | Right-to-left: the columns run from the right. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  |  | Left out: horizontal. |
@@ -1551,11 +1551,11 @@ settings, its theme, its styles and the document defaults.
     "document": {
       "$type": "Document",
       "lastSection": {
-        "start": "nextPage", "pageW": 612, "pageH": 792, "landscape": false,
+        "start": "nextPage", "pageWidth": 612, "pageHeight": 792, "landscape": false,
         "marginTop": 72, "marginBottom": 72, "marginLeft": 72, "marginRight": 72,
         "header": 36, "footer": 36, "gutter": 0,
         "columns": { "count": 1, "space": 36, "separator": false, "widths": [] },
-        "headers": {}, "footers": {}, "titlePage": false, "pageNumFormat": "decimal", "valign": "top", "rtl": false
+        "headers": {}, "footers": {}, "titlePage": false, "pageNumberFormat": "decimal", "verticalAlign": "top", "rtl": false
       },
       "body": ["b1", "b2"]
     },

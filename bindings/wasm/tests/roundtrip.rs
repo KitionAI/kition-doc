@@ -298,7 +298,7 @@ fn page_setup_survives_save_and_reopen() {
     let inspect = exec(&mut doc, "file.inspect", json!({}));
     let section = &inspect["sections"][0]["props"];
     assert_eq!(section["landscape"], json!(true), "{section}");
-    assert_eq!((section["pageW"].clone(), section["pageH"].clone()), (json!(842.0), json!(595.0)), "{section}");
+    assert_eq!((section["pageWidth"].clone(), section["pageHeight"].clone()), (json!(842.0), json!(595.0)), "{section}");
     assert_eq!(
         [&section["marginTop"], &section["marginBottom"], &section["marginLeft"], &section["marginRight"]].map(Value::clone),
         [json!(36.0), json!(36.0), json!(54.0), json!(54.0)],

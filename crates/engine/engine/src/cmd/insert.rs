@@ -627,10 +627,11 @@ fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     let subtitle = or("subtitle", &s.doc.properties.subject, "Document subtitle");
     let author = or("author", &s.doc.properties.author, &s.author);
     let date = p::str(v, "date").filter(|d| !d.is_empty());
-    let (page_h, top, bottom) = s.doc.sections().first().map(|(_, sp)| (sp.page_h, sp.margin_top, sp.margin_bottom)).unwrap_or((792.0, 72.0, 72.0));
+    let (page_height, top, bottom) =
+        s.doc.sections().first().map(|(_, sp)| (sp.page_height, sp.margin_top, sp.margin_bottom)).unwrap_or((792.0, 72.0, 72.0));
     // The room between the margins; the title starts a fifth of the way down and the author's
     // lines sit two fifths below it, leaving the rest for the text and its spacing.
-    let room = (page_h - top - bottom).max(72.0);
+    let room = (page_height - top - bottom).max(72.0);
     let accent = Rgb(0x15, 0x60, 0x82);
     let spaced = |mut p: Paragraph, before: f32| {
         p.props.space_before = Some(before);

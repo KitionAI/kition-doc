@@ -65,9 +65,9 @@ pub(crate) fn parse(word: &[u8], table: &[u8], fib: &Fib) -> Vec<Section> {
         }
         // Without an explicit orientation sprm, infer it from the page shape.
         if !explicit_orient {
-            if props.page_w < props.page_h {
+            if props.page_width < props.page_height {
                 props.landscape = false;
-            } else if props.page_w > props.page_h {
+            } else if props.page_width > props.page_height {
                 props.landscape = true;
             }
         }
@@ -103,8 +103,8 @@ fn apply_section(s: &mut SectionProps, prl: &Prl) {
         }
         S_PGN_START => {
             if let Some(v) = s16(prl) {
-                s.page_num_start = Some(v.max(0) as u32);
-                s.page_num_format = NumFormat::Decimal;
+                s.page_number_start = Some(v.max(0) as u32);
+                s.page_number_format = NumFormat::Decimal;
             }
         }
         S_ORIENTATION => s.landscape = prl.operand.first() == Some(&1),
@@ -120,12 +120,12 @@ fn apply_section(s: &mut SectionProps, prl: &Prl) {
         }
         S_XA_PAGE => {
             if let Some(v) = s16(prl) {
-                s.page_w = tw(v as i32).max(7.2);
+                s.page_width = tw(v as i32).max(7.2);
             }
         }
         S_YA_PAGE => {
             if let Some(v) = s16(prl) {
-                s.page_h = tw(v as i32).max(7.2);
+                s.page_height = tw(v as i32).max(7.2);
             }
         }
         S_DXA_LEFT => {

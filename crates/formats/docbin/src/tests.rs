@@ -840,8 +840,8 @@ fn section_props_parsed() {
     };
     let doc = read(&struct_doc(&spec)).expect("opens");
     // The single section ends at the text end: it becomes the document's last section.
-    assert_eq!(doc.last_section.page_w, 612.0);
-    assert_eq!(doc.last_section.page_h, 792.0);
+    assert_eq!(doc.last_section.page_width, 612.0);
+    assert_eq!(doc.last_section.page_height, 792.0);
     assert_eq!(doc.last_section.margin_left, 72.0);
 }
 
@@ -1174,8 +1174,8 @@ fn combined_structure_document() {
     let sec1 = doc.body.first().and_then(|b| b.as_para()).and_then(|p| p.section.clone()).expect("section on intro");
     let h = sec1.headers.default.expect("header part");
     assert!(doc.parts.get(&h).is_some_and(|p| p.blocks.iter().any(|b| b.as_para().is_some_and(|p| p.text.contains("Running head")))));
-    assert_eq!(doc.last_section.page_w, 792.0);
-    assert_eq!(doc.last_section.page_h, 612.0);
+    assert_eq!(doc.last_section.page_width, 792.0);
+    assert_eq!(doc.last_section.page_height, 612.0);
     assert!(doc.last_section.landscape);
     // The whole document round-trips through JSON (the kword.json shape).
     let json = serde_json::to_value(&doc).expect("serialises");

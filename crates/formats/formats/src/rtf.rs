@@ -451,8 +451,8 @@ fn export_with(m: &Meta, w: &Writer, body: &str, sec: &kition_doc_doc::SectionPr
     let tw = |v: f32| (v * 20.0).round() as i64;
     out.push_str(&format!(
         "\\paperw{}\\paperh{}\\margl{}\\margr{}\\margt{}\\margb{}\\viewkind4\n",
-        tw(sec.page_w),
-        tw(sec.page_h),
+        tw(sec.page_width),
+        tw(sec.page_height),
         tw(sec.margin_left),
         tw(sec.margin_right),
         tw(sec.margin_top),

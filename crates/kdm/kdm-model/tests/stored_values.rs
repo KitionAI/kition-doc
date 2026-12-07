@@ -87,7 +87,7 @@ fn everything() -> Document {
     d.last_section.line_numbers = Some(LineNumbering::default());
     d.last_section.page_borders = Some(Borders::box_(Border::single(1.0)));
     d.last_section.columns = Columns { count: 2, space: 18.0, separator: true, widths: vec![(200.0, 18.0), (250.0, 0.0)] };
-    d.last_section.page_num_start = Some(3);
+    d.last_section.page_number_start = Some(3);
     d.settings.watermark = Some(Watermark::default());
     d.settings.page_color = Some(Rgb(0xFA, 0xFA, 0xF0).into());
     d.settings.protection = Some("readOnly".into());
@@ -639,7 +639,7 @@ fn every_stored_value() -> Document {
         row.props.exceptions = Some("<w:tblPrEx/>".into());
         let cell = &mut row.cells[1].props;
         cell.fmt_change = PropChange::boxed(2, CellProps::default());
-        cell.valign_set = true;
+        cell.vertical_align_set = true;
         cell.text_direction = TextDirection::Down;
         cell.vmerge = VMerge::Restart;
         cell.shading_kept = Some(kept("D9D9D9"));

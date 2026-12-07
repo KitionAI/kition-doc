@@ -302,8 +302,7 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         | "paragraph.setNumberingValue" => &["lists", "numbering"],
         "field.insert" => &["lists", "numbering", "sources", "styles"],
         "list.define" => &["lists", "numbering", "styles"],
-        "image.border"
-        | "image.change"
+        "image.change"
         | "image.color"
         | "image.compress"
         | "image.corrections"
@@ -424,7 +423,7 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
         "table.look" => Some(vec!["table.props.look"]),
         "table.cellMargins" => Some(vec!["table.props.cellMargins"]),
         "table.properties" => {
-            if ["rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "valign"]
+            if ["rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "verticalAlign"]
                 .iter()
                 .any(|key| params.get(*key).is_some())
             {

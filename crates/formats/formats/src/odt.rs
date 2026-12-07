@@ -500,13 +500,13 @@ fn styles_xml(sec: &kition_doc_doc::SectionProps, body_font: &str) -> String {
     s.push_str("</office:styles><office:automatic-styles>");
     s.push_str(&format!(
         "<style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"{}\" fo:page-height=\"{}\" fo:margin-top=\"{}\" fo:margin-bottom=\"{}\" fo:margin-left=\"{}\" fo:margin-right=\"{}\" style:print-orientation=\"{}\"/></style:page-layout>",
-        pt(sec.page_w),
-        pt(sec.page_h),
+        pt(sec.page_width),
+        pt(sec.page_height),
         pt(sec.margin_top),
         pt(sec.margin_bottom),
         pt(sec.margin_left),
         pt(sec.margin_right),
-        if sec.page_w > sec.page_h { "landscape" } else { "portrait" }
+        if sec.page_width > sec.page_height { "landscape" } else { "portrait" }
     ));
     s.push_str("</office:automatic-styles><office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\"/></office:master-styles></office:document-styles>\n");
     s

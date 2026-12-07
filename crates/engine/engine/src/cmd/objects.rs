@@ -198,11 +198,37 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"style": "simpleFrame|thickFrame|rounded|softEdge|shadow"}"#)
         .when(has_picture),
         CommandSpec::new("image.border", "Picture Border", "Picture Format › Picture Styles", |s, v| {
-            let c = p::rgb(v, "color").map_err(|e| CmdError::Params(format!("image.border: {e}")))?.unwrap_or(Rgb::BLACK);
-            let w = p::u64(v, "width").unwrap_or(4).clamp(1, 200) as u32;
-            adjust(s, move |img| frame(img, w, [c.0, c.1, c.2, 255]))
+            // The border is the picture's line (`stroke`, its width in points), as inspect reads
+            // it; the picture's pixels are kept.
+            use kition_doc_doc::drawing::Fill;
+            let none = v.get("color").is_some_and(Value::is_null);
+            let c = shape_color(v, "image.border")?;
+            let w = match v.get("width") {
+                None => None,
+                Some(w) => Some(w.as_f64().filter(|w| w.is_finite() && (0.0..=72.0).contains(w)).ok_or_else(|| {
+                    CmdError::Params(format!("image.border: `width` is the line's width in points, 0 to 72; got {w}"))
+                })?),
+            };
+            with_obj(s, |o| {
+                if let InlineObject::Image { stroke, .. } = o {
+                    if none {
+                        stroke.fill = Some(Fill::None);
+                    } else if let Some(c) = c.clone() {
+                        stroke.fill = Some(Fill::Solid(c));
+                    } else if !matches!(stroke.fill, Some(Fill::Solid(_))) {
+                        stroke.fill = Some(Fill::Solid(kition_doc_doc::Color::rgb(Rgb::BLACK.into())));
+                    }
+                    if let Some(w) = w {
+                        stroke.width = Some(kition_doc_doc::drawing::quant::extent(w));
+                    } else if stroke.width.is_none() && !none {
+                        stroke.width = Some(1.0);
+                    }
+                }
+            })
         })
-        .params(r##"{"color"?: {"rgb": "#RRGGBB"}, "width"?: px}"##)
+        .params(
+            r##"{"color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null, "width"?: pt}  (the picture's line: the shared colour, null for none, black when the picture has none yet; `width` in points, 0 to 72, 1 when the picture has none yet; the picture's pixels are kept)"##,
+        )
         .when(has_picture),
         CommandSpec::new("arrange.rotate", "Rotate", "Layout › Arrange", |s, v| {
             // Turns and flips are the object's angle and mirroring (DrawingML `a:xfrm`): the
@@ -1247,6 +1273,38 @@ mod tests {
         s.run("select.collapse", &json!({"end": true})).unwrap();
         s.run("text.insert", &json!({"text": "x"})).unwrap();
         assert!(s.run("image.crop", &json!({"left": 0.1})).is_err());
+    }
+
+    /// Picture Border sets the picture's line, its width in points as stored and read; the
+    /// pixels are kept; null removes the line; a width out of range is refused with the range.
+    #[test]
+    fn picture_border_is_the_pictures_line_in_points() {
+        use kition_doc_doc::drawing::Fill;
+        let mut s = Session::new(kition_doc_doc::Document::new());
+        let data = super::super::insert::base64_encode(&png(20, 10));
+        s.run("image.insert", &json!({"data": data, "width": 100})).unwrap();
+        let media_count = s.doc.media.len();
+        let stroke = |s: &Session| match selected(s).unwrap().1 {
+            InlineObject::Image { stroke, .. } => stroke,
+            o => panic!("a picture: {o:?}"),
+        };
+        let out = s.run("image.border", &json!({"color": {"rgb": "#FF0000"}, "width": 2.5})).unwrap();
+        let line = stroke(&s);
+        assert_eq!(line.width, Some(2.5));
+        assert_eq!(line.fill, Some(Fill::Solid(kition_doc_doc::Color::from(Rgb(255, 0, 0)))));
+        assert_eq!(s.doc.media.len(), media_count, "no new bitmap");
+        // The result answers the stored line, in points.
+        assert_eq!(out["object"]["stroke"]["width"], json!(2.5), "{out}");
+        // A width alone keeps the colour; a colour alone keeps the width.
+        s.run("image.border", &json!({"width": 4})).unwrap();
+        s.run("image.border", &json!({"color": {"theme": "accent1"}})).unwrap();
+        let line = stroke(&s);
+        assert_eq!(line.width, Some(4.0));
+        assert!(matches!(line.fill, Some(Fill::Solid(_))) && line.fill != Some(Fill::Solid(kition_doc_doc::Color::from(Rgb(255, 0, 0)))));
+        let err = s.run("image.border", &json!({"width": 100})).unwrap_err().to_string();
+        assert!(err.contains("`width`") && err.contains("0 to 72"), "{err}");
+        s.run("image.border", &json!({"color": null})).unwrap();
+        assert_eq!(stroke(&s).fill, Some(Fill::None));
     }
 
     /// Rotate and Flip turn the frame (an angle and mirroring), never the pixels; an exact

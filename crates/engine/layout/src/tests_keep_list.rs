@@ -6,8 +6,8 @@ fn keep_list_labels_participate_in_following_paragraph_height_without_being_coun
     let mut doc = Document::from_text("Filler\nHeading\nFollowing body");
     doc.styles.default_chr.font = Some("Source Sans 3".into());
     doc.styles.default_chr.size = Some(12.0);
-    doc.last_section.page_w = 244.0;
-    doc.last_section.page_h = 140.0;
+    doc.last_section.page_width = 244.0;
+    doc.last_section.page_height = 140.0;
     doc.last_section.margin_top = 10.0;
     doc.last_section.margin_bottom = 10.0;
     for index in 0..3 {

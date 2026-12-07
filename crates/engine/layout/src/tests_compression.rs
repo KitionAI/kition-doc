@@ -5,7 +5,7 @@ fn paragraph(text: &str, width: f32, mode: Option<&str>, align: Align) -> Arc<Pa
     let mut doc = Document::from_text(text);
     doc.styles.default_chr.size = Some(20.0);
     doc.settings.char_spacing = mode.map(str::to_string);
-    doc.last_section.page_w = width + 144.0;
+    doc.last_section.page_width = width + 144.0;
     let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
     props.align = Some(align);
     props.auto_space_de = Some(false);
@@ -21,7 +21,7 @@ fn paragraph_in(text: &str, width: f32, lang: Option<&str>) -> Arc<ParaLayout> {
     let mut doc = Document::from_text(text);
     doc.styles.default_chr.size = Some(20.0);
     doc.styles.default_chr.lang_ea = lang.map(str::to_string);
-    doc.last_section.page_w = width + 144.0;
+    doc.last_section.page_width = width + 144.0;
     let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
     props.align = Some(Align::Justify);
     props.auto_space_de = Some(false);
@@ -86,7 +86,7 @@ fn punctuation_compression_toggle_invalidates_paragraph_layout_cache() {
     let available = width(&paragraph(text, 468.0, None, Align::Left)) - 4.0;
     let mut doc = Document::from_text(text);
     doc.styles.default_chr.size = Some(20.0);
-    doc.last_section.page_w = available + 144.0;
+    doc.last_section.page_width = available + 144.0;
     let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
     props.auto_space_de = Some(false);
     props.auto_space_dn = Some(false);
@@ -130,7 +130,7 @@ fn punctuation_hangs_past_the_right_edge_at_a_line_end() {
     let mut doc = Document::from_text(text);
     doc.styles.default_chr.size = Some(20.0);
     doc.styles.default_chr.lang_ea = Some("zh-CN".to_string());
-    doc.last_section.page_w = available + 144.0;
+    doc.last_section.page_width = available + 144.0;
     let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
     props.overflow_punct = Some(false);
     props.auto_space_de = Some(false);
@@ -160,7 +160,7 @@ fn spaced(text: &str, width: f32, mode: Option<&str>) -> Arc<ParaLayout> {
     let mut doc = Document::from_text(text);
     doc.styles.default_chr.size = Some(20.0);
     doc.settings.char_spacing = mode.map(str::to_string);
-    doc.last_section.page_w = width + 144.0;
+    doc.last_section.page_width = width + 144.0;
     let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
     props.align = Some(Align::Left);
     props.auto_space_de = Some(true);

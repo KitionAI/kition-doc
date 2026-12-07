@@ -186,8 +186,8 @@ fn page_selection_and_errors() {
 #[test]
 fn hostile_documents_export() {
     let mut d = Document::from_text("x");
-    d.last_section.page_w = f32::NAN;
-    d.last_section.page_h = 1e9;
+    d.last_section.page_width = f32::NAN;
+    d.last_section.page_height = 1e9;
     d.media.insert("bad.png".into(), Arc::new(b"not an image".to_vec()));
     let mut p = Paragraph::with_text("pic ", CharProps::default());
     p.insert_object(

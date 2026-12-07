@@ -89,7 +89,7 @@ fn a_paragraphs_last_line_fits_only_with_its_bottom_borders_room() {
         let mut doc = document(filler + 1);
         border(&mut doc, filler, &Borders { bottom: rule(0.75, 20.0), ..Default::default() });
         let l = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
-        let limit = doc.last_section.page_h - doc.last_section.margin_bottom;
+        let limit = doc.last_section.page_height - doc.last_section.margin_bottom;
         let bordered = l.pages.iter().enumerate().find_map(|(page, p)| {
             p.items.iter().find_map(|i| match i {
                 Placed::Lines { y, para, path, .. } if path.0 == [filler as u32] => Some((page, y + para.lines[0].baseline + para.lines[0].descent)),

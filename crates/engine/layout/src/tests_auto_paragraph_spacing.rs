@@ -153,7 +153,7 @@ fn automatic_paragraph_spacing_respects_contextual_spacing() {
 #[test]
 fn automatic_paragraph_spacing_participates_in_keep_next_measurement() {
     let mut doc = document("Filler\nHeading\nFollowing");
-    doc.last_section.page_h = 140.0;
+    doc.last_section.page_height = 140.0;
     doc.last_section.margin_bottom = 10.0;
     let filler = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
     *filler = ParaProps { line_spacing: Some(LineSpacing::Exactly(70.0)), space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };

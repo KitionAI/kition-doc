@@ -64,7 +64,7 @@ pub(crate) struct RowInfo {
     vmerge: Vec<(u8, VMerge)>,
     shading: Vec<(u8, Rgb)>,
     widths: Vec<(u8, f32)>,
-    valign: Vec<(u8, VAlign)>,
+    vertical_align: Vec<(u8, VAlign)>,
 }
 
 /// Read the table context out of a paragraph mark's PAPX grpprl.
@@ -167,7 +167,7 @@ pub(crate) fn decode(papx: &[u8]) -> RowInfo {
                         _ => VAlign::Top,
                     };
                     for c in *a..*b {
-                        r.valign.push((c, v));
+                        r.vertical_align.push((c, v));
                     }
                 }
             }
@@ -224,8 +224,8 @@ pub(crate) fn assemble(paras: Vec<ParaOut>) -> Blocks {
             if let Some((_, s)) = info.shading.iter().find(|(k, _)| *k == i) {
                 c.props.shading = Some((*s).into());
             }
-            if let Some((_, v)) = info.valign.iter().find(|(k, _)| *k == i) {
-                c.props.valign = *v;
+            if let Some((_, v)) = info.vertical_align.iter().find(|(k, _)| *k == i) {
+                c.props.vertical_align = *v;
             }
         }
         for &(a, b) in info.merges.iter().take(MAX_COLS) {

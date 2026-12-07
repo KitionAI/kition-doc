@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 Some("bottom") => kition_doc_doc::props::VAlign::Bottom,
                 other => return Err(CmdError::Params(format!("value must be top, center or bottom, not {}", other.unwrap_or("nothing")))),
             };
-            with_sect(s, |x| x.valign = va)
+            with_sect(s, |x| x.vertical_align = va)
         })
         .params(r#"{"value": "top|center|bottom"}"#),
         CommandSpec::new("page.differentFirstPage", "Different First Page", "Header & Footer › Options", |s, v| {
@@ -84,9 +84,9 @@ pub fn specs() -> Vec<CommandSpec> {
             let start = p::u64(v, "start").map(|x| x.min(100_000) as u32);
             with_sect(s, |x| {
                 if let Some(f) = fmt {
-                    x.page_num_format = f;
+                    x.page_number_format = f;
                 }
-                x.page_num_start = start;
+                x.page_number_start = start;
             })
         })
         .params(r#"{"format"?: "decimal|lowerRoman|upperRoman|lowerLetter|upperLetter", "start"?: n}"#),
@@ -153,7 +153,7 @@ fn margins(s: &mut Session, v: &Value) -> CmdResult {
     };
     let gutter = p::f32(v, "gutter");
     let cur = sect(s);
-    if l + r + gutter.unwrap_or(cur.gutter) > cur.page_w - 36.0 || t + b > cur.page_h - 36.0 {
+    if l + r + gutter.unwrap_or(cur.gutter) > cur.page_width - 36.0 || t + b > cur.page_height - 36.0 {
         return Err(CmdError::Params("margins leave no room for text".into()));
     }
     // A preset picks mirrored or not; plain numbers (a ruler drag, an agent) keep the setting.
@@ -189,8 +189,8 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
     with_sect(s, |x| {
         let landscape = if named { x.landscape } else { w > h };
         let (pw, ph) = if landscape { (w.max(h), w.min(h)) } else { (w.min(h), w.max(h)) };
-        x.page_w = pw;
-        x.page_h = ph;
+        x.page_width = pw;
+        x.page_height = ph;
         x.landscape = landscape;
     })
 }
@@ -219,7 +219,7 @@ fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<Section
     /// holding them.
     fn optional(path: &str, key: &str) -> bool {
         match path {
-            "section" => matches!(key, "grid" | "pageNumStart" | "lineNumbers" | "pageBorders"),
+            "section" => matches!(key, "grid" | "pageNumberStart" | "lineNumbers" | "pageBorders"),
             "section.headers" | "section.footers" => matches!(key, "default" | "first" | "even"),
             "section.grid" => matches!(key, "kind" | "linePitch" | "charSpace"),
             "section.pageBorders" => matches!(key, "top" | "left" | "bottom" | "right" | "between" | "insideV"),

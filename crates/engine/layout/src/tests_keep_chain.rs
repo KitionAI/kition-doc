@@ -3,7 +3,7 @@ use kition_doc_doc::props::{LineSpacing, ParaProps};
 
 fn fixture(text: &str, filler: f32) -> Document {
     let mut doc = Document::from_text(text);
-    doc.last_section.page_h = 140.0;
+    doc.last_section.page_height = 140.0;
     doc.last_section.margin_top = 10.0;
     doc.last_section.margin_bottom = 10.0;
     for index in 0..doc.body.len() {

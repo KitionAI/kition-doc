@@ -12,7 +12,7 @@ fn lay(doc: &Document) -> DocLayout {
 fn keep_next_reserves_collapsed_spacing_without_reserving_contextual_gaps() {
     for (contextual, expected_page) in [(false, 1), (true, 0)] {
         let mut doc = Document::from_text("Filler\nHeading\nBody");
-        doc.last_section.page_h = 140.0;
+        doc.last_section.page_height = 140.0;
         doc.last_section.margin_top = 10.0;
         doc.last_section.margin_bottom = 10.0;
         for index in 0..3 {
@@ -44,7 +44,7 @@ fn keep_next_reserves_collapsed_spacing_without_reserving_contextual_gaps() {
 #[test]
 fn keep_next_reserves_collapsed_spacing_before_a_table() {
     let mut doc = Document::from_text("Filler\nHeading");
-    doc.last_section.page_h = 140.0;
+    doc.last_section.page_height = 140.0;
     doc.last_section.margin_top = 10.0;
     doc.last_section.margin_bottom = 10.0;
     for index in 0..2 {
@@ -1110,7 +1110,7 @@ fn hostile_props_do_not_panic() {
         *p = ParaProps { indent_left: Some(1e9), indent_right: Some(1e9), indent_first: Some(-1e9), ..Default::default() }
     })
     .unwrap();
-    d.last_section.page_w = 1.0;
+    d.last_section.page_width = 1.0;
     d.last_section.margin_left = 500.0;
     let l = lay(&d);
     assert!(!l.pages.is_empty());
@@ -1427,7 +1427,7 @@ fn extreme_page_and_line_number_starts_do_not_overflow() {
             p.props.page_break_before = Some(true);
         }
     }
-    d.last_section.page_num_start = Some(u32::MAX);
+    d.last_section.page_number_start = Some(u32::MAX);
     d.last_section.line_numbers = Some(kition_doc_doc::section::LineNumbering { start: u32::MAX, ..Default::default() });
     let l = lay(&d);
     assert!(l.pages.len() >= 3, "{} pages", l.pages.len());
@@ -1444,8 +1444,8 @@ fn page_numbers_restart_at_zero() {
         }
     }
     let mut first = d.last_section.clone();
-    first.page_num_start = Some(0);
-    d.last_section.page_num_start = Some(0);
+    first.page_number_start = Some(0);
+    d.last_section.page_number_start = Some(0);
     if let Some(Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
         p.section = Some(Box::new(first));
     }
@@ -2059,9 +2059,9 @@ fn a_float_that_would_run_past_the_page_is_moved_up_to_its_foot() {
     let id = text_box_at(&mut d, &Pos::body(1, 0), "Box", 200.0, 250.0, float);
     let l = lay(&d);
     assert_eq!(l.caret(&Pos::body(1, 0)).unwrap().page, 0, "the paragraph stays on its page");
-    let page_h = l.pages[0].h;
+    let page_height = l.pages[0].h;
     let r = box_rect(&l, id);
-    assert!((r.bottom() - page_h).abs() < 0.5, "the box ends at the page's foot: {r:?} {page_h}");
+    assert!((r.bottom() - page_height).abs() < 0.5, "the box ends at the page's foot: {r:?} {page_height}");
     assert!((r.h - 250.0).abs() < 0.5, "and keeps its size: {r:?}");
 }
 
@@ -2159,7 +2159,7 @@ fn a_turned_section_sets_its_lines_down_the_page_from_the_right() {
     let s = d.last_section.clone();
     let l = lay(&d);
     let page = &l.pages[0];
-    assert_eq!((page.w, page.h), (s.page_w, s.page_h));
+    assert_eq!((page.w, page.h), (s.page_width, s.page_height));
     let lines: Vec<(f32, f32, kition_doc_doc::props::TextDirection, f32)> = page
         .items
         .iter()
@@ -2170,7 +2170,7 @@ fn a_turned_section_sets_its_lines_down_the_page_from_the_right() {
         .collect();
     let (x, y, turn, length) = lines[0];
     assert_eq!(turn, kition_doc_doc::props::TextDirection::Down);
-    assert!((x - (s.page_w - s.margin_right)).abs() < 0.01 && (y - s.margin_top).abs() < 0.01, "first line at the top right: {x}, {y}");
+    assert!((x - (s.page_width - s.margin_right)).abs() < 0.01 && (y - s.margin_top).abs() < 0.01, "first line at the top right: {x}, {y}");
     assert!(length > s.text_width() + 1.0 && length <= s.text_height() + 0.01, "lines run the body's height: {length}");
     assert!(lines[1].0 < x, "the next paragraph stands to the left: {lines:?}");
 }
@@ -2788,7 +2788,7 @@ fn body_ends_right_above_a_tall_footer() {
     let l = lay(&d);
     let s = &d.last_section;
     let Some(Placed::Lines { y: footer_top, .. }) = l.pages[0].footer.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
-    assert!(*footer_top < s.page_h - s.margin_bottom, "the footer reaches past the bottom margin");
+    assert!(*footer_top < s.page_height - s.margin_bottom, "the footer reaches past the bottom margin");
     // Where the body's text ends (the room line spacing adds below it may reach further).
     let body_end = l.pages[0]
         .items
@@ -4499,7 +4499,7 @@ fn justified_spaces_give_up_a_tenth_and_balanced_ones_nothing() {
             if balanced {
                 d.settings.compat_flags.push("balanceSingleByteDoubleByteWidth".into());
             }
-            d.last_section.page_w = width + 144.0;
+            d.last_section.page_width = width + 144.0;
             d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.align = Some(Align::Justify)).unwrap();
             lines_of(&lay(&d))
         };

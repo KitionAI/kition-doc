@@ -80,7 +80,7 @@ const HANDLED: &[&str] = &[
     "section.rs: count: u32",
     "section.rs: count_by: u32",
     "section.rs: start: u32",
-    "section.rs: page_num_start: Option<u32>",
+    "section.rs: page_number_start: Option<u32>",
     // Document-grid measurements, in twips and signed 1/4096-point units, not object ids.
     "section.rs: line_pitch: Option<i32>",
     "section.rs: char_space: Option<i32>",
