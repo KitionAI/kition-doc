@@ -13,6 +13,7 @@ workspace = true
 kition-doc-geom = { workspace = true }
 kition-doc-doc = { workspace = true }
 kition-office-core = { workspace = true }
+kition-kdm = { workspace = true }
 kurbo = { workspace = true }
 kition-doc-fonts = { workspace = true }
 kition-doc-proof = { workspace = true }

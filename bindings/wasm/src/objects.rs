@@ -123,7 +123,7 @@ pub(crate) fn resize_cursor(frame: &Xfrm, index: u8) -> &'static str {
         _ => (-1.0, 0.0),
     };
     let (dx, dy) = (if frame.flip_h { -dx } else { dx }, if frame.flip_v { -dy } else { dy });
-    let turn = frame.rot.to_radians();
+    let turn = frame.rotation.to_radians();
     let (sx, sy) = (dx * turn.cos() - dy * turn.sin(), dx * turn.sin() + dy * turn.cos());
     // The way it points, in eighths of a turn (the screen's y grows downwards), folded to a half turn.
     let eighth = ((sy.atan2(sx).to_degrees() / 45.0).round() as i64).rem_euclid(4);
@@ -139,9 +139,9 @@ fn frame_of(hit: &ObjectHit) -> Xfrm {
     Xfrm {
         x: f64::from(hit.rect.x),
         y: f64::from(hit.rect.y),
-        w: f64::from(hit.rect.w),
-        h: f64::from(hit.rect.h),
-        rot: f64::from(hit.spin.deg),
+        width: f64::from(hit.rect.w),
+        height: f64::from(hit.rect.h),
+        rotation: f64::from(hit.spin.deg),
         flip_h: hit.spin.flip_h,
         flip_v: hit.spin.flip_v,
     }
@@ -250,7 +250,7 @@ impl DocDocument {
                 self.ink_drag = Some(match pen {
                     Some(tool) => {
                         let set = self.session.borrow().view.draw.settings(tool);
-                        let color = kition_office_core::model::Color::rgb(kition_office_core::model::Rgb(set.color.0, set.color.1, set.color.2));
+                        let color = kition_office_core::model::Color::rgb(kition_kdm::color::Rgb(set.color.0, set.color.1, set.color.2));
                         InkDrag::Pen { gesture: InkGesture::start(tool, Some(color), f64::from(set.width), p, pressure), page, zoom: event.zoom }
                     }
                     None => InkDrag::Eraser { gesture: EraserGesture::start(p, kition_doc_engine::cmd::ink::ERASER_RADIUS), page },
@@ -524,12 +524,12 @@ impl DocDocument {
                     self.session().run("drawing.transform", &json!({ "ids": [drag.uid.to_string()], "frame": f }))
                 } else if matches!(drag.gesture, Gesture::Rotate { .. }) {
                     // A picture turned by its handle: its angle (one step).
-                    self.session().run("arrange.rotation", &json!({ "degrees": f.rot }))
+                    self.session().run("arrange.rotation", &json!({ "degrees": f.rotation }))
                 } else if moved && !drag.inline {
-                    self.session().run("arrange.bounds", &json!({ "x": f.x, "y": f.y, "width": f.w, "height": f.h, "page": drag.page }))
+                    self.session().run("arrange.bounds", &json!({ "x": f.x, "y": f.y, "width": f.width, "height": f.height, "page": drag.page }))
                 } else {
                     // Resized: an inline picture keeps its place in the text.
-                    self.session().run("arrange.bounds", &json!({ "width": f.w, "height": f.h }))
+                    self.session().run("arrange.bounds", &json!({ "width": f.width, "height": f.height }))
                 };
                 result.map_err(|e| e.to_string())?;
                 Ok(true)
@@ -669,7 +669,7 @@ impl DocDocument {
         let to = |q: Point| [area.x + q.x, area.y + q.y];
         let quad = |f: &Xfrm| {
             let a = f.affine();
-            let pts = [(0.0, 0.0), (f.w, 0.0), (f.w, f.h), (0.0, f.h)].map(|(x, y)| to(a * Point::new(x, y)));
+            let pts = [(0.0, 0.0), (f.width, 0.0), (f.width, f.height), (0.0, f.height)].map(|(x, y)| to(a * Point::new(x, y)));
             format!(
                 "M{:.1},{:.1} L{:.1},{:.1} L{:.1},{:.1} L{:.1},{:.1} Z",
                 pts[0][0], pts[0][1], pts[1][0], pts[1][1], pts[2][0], pts[2][1], pts[3][0], pts[3][1]
@@ -836,17 +836,17 @@ mod tests {
         assert!((f.x - 240.0).abs() < 0.5 && (f.y - 320.0).abs() < 0.5, "{f:?}");
         assert!(doc.selected_object().is_some(), "still selected");
         // The bottom-right handle resizes it.
-        doc.pointer(&ev(PointerAction::Down, on_page(&doc, f.x + f.w, f.y + f.h))).unwrap();
-        doc.pointer(&ev(PointerAction::Drag, on_page(&doc, f.x + f.w + 30.0, f.y + f.h + 20.0))).unwrap();
-        doc.pointer(&ev(PointerAction::Up, on_page(&doc, f.x + f.w + 30.0, f.y + f.h + 20.0))).unwrap();
+        doc.pointer(&ev(PointerAction::Down, on_page(&doc, f.x + f.width, f.y + f.height))).unwrap();
+        doc.pointer(&ev(PointerAction::Drag, on_page(&doc, f.x + f.width + 30.0, f.y + f.height + 20.0))).unwrap();
+        doc.pointer(&ev(PointerAction::Up, on_page(&doc, f.x + f.width + 30.0, f.y + f.height + 20.0))).unwrap();
         let g = shape(&mut doc, &id).frame;
-        assert!((g.w - 150.0).abs() < 0.5 && (g.h - 80.0).abs() < 0.5, "{g:?}");
+        assert!((g.width - 150.0).abs() < 0.5 && (g.height - 80.0).abs() < 0.5, "{g:?}");
         // The rotation handle turns it a quarter.
-        let (cx, cy) = (g.x + g.w / 2.0, g.y + g.h / 2.0);
+        let (cx, cy) = (g.x + g.width / 2.0, g.y + g.height / 2.0);
         doc.pointer(&ev(PointerAction::Down, on_page(&doc, cx, g.y - 20.0))).unwrap();
         doc.pointer(&ev(PointerAction::Drag, on_page(&doc, cx + 100.0, cy))).unwrap();
         doc.pointer(&ev(PointerAction::Up, on_page(&doc, cx + 100.0, cy))).unwrap();
-        assert!((shape(&mut doc, &id).frame.rot - 90.0).abs() < 0.5);
+        assert!((shape(&mut doc, &id).frame.rotation - 90.0).abs() < 0.5);
         // A drag cancelled with Escape changes nothing; arrows nudge it.
         let before = shape(&mut doc, &id).frame;
         doc.pointer(&ev(PointerAction::Down, on_page(&doc, cx, cy))).unwrap();
@@ -863,7 +863,7 @@ mod tests {
         let bytes = doc.save(Some("Doc.docx")).unwrap();
         let mut back = DocDocument::open("Doc.docx", &bytes).unwrap();
         let o = shape(&mut back, &id);
-        assert!((o.frame.rot - 90.0).abs() < 0.5 && o.geometry == kition_office_core::model::Geometry::preset("ellipse"));
+        assert!((o.frame.rotation - 90.0).abs() < 0.5 && o.geometry == kition_office_core::model::Geometry::preset("ellipse"));
     }
 
     #[test]
@@ -882,7 +882,7 @@ mod tests {
         let e: DrawingObject = serde_json::from_value(d["objects"][0].clone()).unwrap();
         assert_eq!(e.geometry, kition_office_core::model::Geometry::preset("ellipse"));
         let f = e.frame;
-        assert!((f.x - 300.0).abs() < 1.0 && (f.y - 200.0).abs() < 1.0 && (f.w - 100.0).abs() < 1.0 && (f.h - 60.0).abs() < 1.0, "{f:?}");
+        assert!((f.x - 300.0).abs() < 1.0 && (f.y - 200.0).abs() < 1.0 && (f.width - 100.0).abs() < 1.0 && (f.height - 60.0).abs() < 1.0, "{f:?}");
         assert_eq!(doc.session.borrow().view.draw.shape, None, "drawn once, the shape is put down");
         // A rectangle, then a line drawn from the ellipse's right site to it: one connector.
         let id = |d: &serde_json::Value| d["id"].as_str().unwrap().to_string();

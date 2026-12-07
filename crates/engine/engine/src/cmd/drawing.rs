@@ -11,7 +11,7 @@
 //! draws it again.
 
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
-use kition_doc_doc::graphic::{Graphic, GraphicKind, TextAnchor, TextFrame};
+use kition_doc_doc::graphic::{Graphic, GraphicKind, TextFrame, VerticalAlign};
 use kition_doc_doc::para::{Float, InlineObject, Wrap};
 use kition_doc_doc::{Block, CharProps, Paragraph, PartKind, Pos, Rgb, StoryRef, para_block};
 use kition_office_core::Xfrm;
@@ -119,7 +119,7 @@ fn member_drawing(s: &mut Session, pos: &Pos, g: &InlineObject, index: usize) ->
     let (r, child) = g.group_rects(frame.x as f32, frame.y as f32, *w, *h).into_iter().nth(index)?;
     let child = child.clone();
     let mut o = to_drawing(s, pos, &child);
-    o.frame = Xfrm { x: f64::from(r[0]), y: f64::from(r[1]), w: f64::from(r[2]), h: f64::from(r[3]), ..o.frame };
+    o.frame = Xfrm { x: f64::from(r[0]), y: f64::from(r[1]), width: f64::from(r[2]), height: f64::from(r[3]), ..o.frame };
     o.placement = placement;
     Some(o)
 }
@@ -402,7 +402,7 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
             .collect();
         return DrawingObject { id: uid.to_string(), kind: dm::ObjectKind::Ink, frame, placement, ink: Some(ink), ..Default::default() };
     }
-    let InlineObject::Shape { kind, w, h, float, story, geometry, fill, stroke, effects, uid, connection, warp, body, .. } = o else {
+    let InlineObject::Shape { kind, w, h, float, story, geometry, fill, stroke, effects, uid, connection, warp, text: body, .. } = o else {
         return DrawingObject::default();
     };
     let (frame, placement) = frame_of(s, pos, *w, *h, float);
@@ -461,8 +461,8 @@ pub(crate) fn reroute_connectors(s: &mut Session) -> Result<(), CmdError> {
         let Some(f) = kition_office_core::connect::reroute(&before, &conn, &ends) else { continue };
         let same = (f.x - before.frame.x).abs() < 0.01
             && (f.y - before.frame.y).abs() < 0.01
-            && (f.w - before.frame.w).abs() < 0.01
-            && (f.h - before.frame.h).abs() < 0.01;
+            && (f.width - before.frame.width).abs() < 0.01
+            && (f.height - before.frame.height).abs() < 0.01;
         if same && (f.flip_h, f.flip_v) == (before.frame.flip_h, before.frame.flip_v) {
             continue;
         }
@@ -531,8 +531,8 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
             }
             let pr = &r.props;
             let props = RunProps {
-                font: pr.font.clone(),
-                size: pr.size.map(f64::from),
+                font_family: pr.font.clone(),
+                font_size: pr.size.map(f64::from),
                 bold: pr.bold,
                 italic: pr.italic,
                 underline: pr.underline.map(|u| if u == kition_doc_doc::props::Underline::None { Underline::None } else { Underline::Single }),
@@ -569,8 +569,8 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
                 continue;
             }
             let props = CharProps {
-                font: r.font.clone(),
-                size: r.size.map(|v| v as f32),
+                font: r.font_family.clone(),
+                size: r.font_size.map(|v| v as f32),
                 bold: r.bold,
                 italic: r.italic,
                 underline: r.underline.map(|u| if u { kition_doc_doc::props::Underline::Single } else { kition_doc_doc::props::Underline::None }),
@@ -608,7 +608,7 @@ fn frame_of(s: &mut Session, pos: &Pos, w: f32, h: f32, float: &Float) -> (Xfrm,
     let hit = s.layout().object(pos, s.page_hint);
     let spin = float.spin();
     let (page, x, y) = hit.as_ref().map_or((0, 0.0, 0.0), |h| (h.page, f64::from(h.rect.x), f64::from(h.rect.y)));
-    let frame = Xfrm { x, y, w: f64::from(w), h: f64::from(h), rot: f64::from(spin.deg), flip_h: spin.flip_h, flip_v: spin.flip_v };
+    let frame = Xfrm { x, y, width: f64::from(w), height: f64::from(h), rotation: f64::from(spin.deg), flip_h: spin.flip_h, flip_v: spin.flip_v };
     let mut placement =
         dm::Placement { kind: if float.wrap == Wrap::Inline { dm::PlacementKind::Inline } else { dm::PlacementKind::Float }, ..Default::default() };
     placement.extra.insert("page".into(), json!(page));
@@ -644,7 +644,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     }
     let has_frame = v.get("frame").is_some();
     let (w, h) = if has_frame {
-        (o.frame.w, o.frame.h)
+        (o.frame.width, o.frame.height)
     } else {
         match o.kind {
             dm::ObjectKind::TextBox => (144.0, 72.0),
@@ -657,8 +657,8 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
         return Err(fail("drawing.insert", DrawingError::unsupported("kind", "ink is drawn with drawing.ink")));
     }
     let created = if let Some(spec) = o.chart.as_ref().filter(|_| o.kind == dm::ObjectKind::Chart) {
-        if o.frame.rot != 0.0 || o.frame.flip_h || o.frame.flip_v {
-            return Err(fail("drawing.insert", DrawingError::unsupported("frame.rot", "a chart does not turn")));
+        if o.frame.rotation != 0.0 || o.frame.flip_h || o.frame.flip_v {
+            return Err(fail("drawing.insert", DrawingError::unsupported("frame.rotation", "a chart does not turn")));
         }
         kition_office_core::ops::check_frame(&o.frame).map_err(|e| fail("drawing.insert", e))?;
         if !(4.0..=2000.0).contains(&w) || !(4.0..=2000.0).contains(&h) {
@@ -743,7 +743,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     }
     if has_frame {
         after.frame = o.frame;
-        after.frame.rot = o.frame.rot;
+        after.frame.rotation = o.frame.rotation;
     }
     // The page the frame is on, when named (a shape drawn with the pointer on a later page).
     if let Some(page) = v.get("placement").and_then(|p| p.get("page")).filter(|p| p.is_u64()) {
@@ -865,7 +865,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     let unbent = |t: &Option<dm::TextBody>| {
         t.clone().map(|t| {
             let d = dm::TextBody::default();
-            dm::TextBody { warp: None, anchor: d.anchor, insets: d.insets, wrap: d.wrap, autofit: d.autofit, ..t }
+            dm::TextBody { warp: None, vertical_align: d.vertical_align, insets: d.insets, wrap: d.wrap, autofit: d.autofit, ..t }
         })
     };
     let text = match (&after.text, unbent(&after.text) != unbent(&before.text)) {
@@ -875,14 +875,14 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     let warp_of = |t: &Option<dm::TextBody>| t.as_ref().and_then(|t| t.warp.clone());
     let warp =
         (warp_of(&after.text) != warp_of(&before.text)).then(|| warp_of(&after.text).map(|w| Geom::Preset { preset: w.preset, adjust: w.adjust }));
-    let frame_of_text = |t: &Option<dm::TextBody>| t.as_ref().map(|t| (t.anchor, t.insets, t.wrap, t.autofit));
+    let frame_of_text = |t: &Option<dm::TextBody>| t.as_ref().map(|t| (t.vertical_align, t.insets, t.wrap, t.autofit));
     let text_frame = (frame_of_text(&after.text) != frame_of_text(&before.text)).then(|| {
         after.text.as_ref().and_then(|t| {
             let frame = TextFrame {
-                anchor: match t.anchor {
-                    dm::TextAnchor::Top => TextAnchor::Top,
-                    dm::TextAnchor::Middle => TextAnchor::Middle,
-                    dm::TextAnchor::Bottom => TextAnchor::Bottom,
+                vertical_align: match t.vertical_align {
+                    dm::VerticalAlign::Top => VerticalAlign::Top,
+                    dm::VerticalAlign::Center => VerticalAlign::Center,
+                    dm::VerticalAlign::Bottom => VerticalAlign::Bottom,
                 },
                 insets: t.insets.map(|v| v.clamp(0.0, 1584.0) as f32),
                 wrap: t.wrap,
@@ -923,8 +923,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     } else {
         None
     };
-    let spun = (after.frame.rot, after.frame.flip_h, after.frame.flip_v) != (before.frame.rot, before.frame.flip_h, before.frame.flip_v);
-    let sized = (after.frame.w, after.frame.h) != (before.frame.w, before.frame.h);
+    let spun = (after.frame.rotation, after.frame.flip_h, after.frame.flip_v) != (before.frame.rotation, before.frame.flip_h, before.frame.flip_v);
+    let sized = (after.frame.width, after.frame.height) != (before.frame.width, before.frame.height);
     let (pos, _) = find(s, cmd, uid)?;
     // Text into the shape's story (a story made for it when it has none).
     let mut first_text = false;
@@ -959,7 +959,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         }
     }
     edit(s, &pos, |o| {
-        if let InlineObject::Shape { kind, fill: f, stroke: st, geometry: g, float, effects: fx, warp: wp, connection: cn, body: bd, .. } = o {
+        if let InlineObject::Shape { kind, fill: f, stroke: st, geometry: g, float, effects: fx, warp: wp, connection: cn, text: bd, .. } = o {
             if let Some(next) = text_frame {
                 // A box that fits its text, or doesn't wrap it, keeps doing so when the change
                 // leaves its wrapping and autofit at their defaults (a new anchor or margins).
@@ -972,7 +972,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             }
             // ...and sits in the middle, unless the text came with a frame of its own.
             if first_text && bd.is_none() {
-                *bd = Some(TextFrame { anchor: TextAnchor::Middle, ..TextFrame::default() });
+                *bd = Some(TextFrame { vertical_align: VerticalAlign::Center, ..TextFrame::default() });
             }
             if let Some(c) = fill.clone() {
                 *f = c;
@@ -1007,20 +1007,20 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 *g = next.clone();
             }
             if spun {
-                float.set_spin(kition_doc_geom::Spin::new(after.frame.rot as f32, after.frame.flip_h, after.frame.flip_v));
+                float.set_spin(kition_doc_geom::Spin::new(after.frame.rotation as f32, after.frame.flip_h, after.frame.flip_v));
             }
         }
         if let InlineObject::Group { float, .. } = o
             && spun
         {
-            float.set_spin(kition_doc_geom::Spin::new(after.frame.rot as f32, after.frame.flip_h, after.frame.flip_v));
+            float.set_spin(kition_doc_geom::Spin::new(after.frame.rotation as f32, after.frame.flip_h, after.frame.flip_v));
         }
     })?;
     // Size and place through the editor's own Move or Resize, on the object selected.
     if sized || moved {
         let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
         s.sel = Selection { anchor: pos.clone(), focus: end };
-        let mut params = json!({ "width": after.frame.w, "height": after.frame.h });
+        let mut params = json!({ "width": after.frame.width, "height": after.frame.height });
         if moved {
             let page = after
                 .placement
@@ -1041,8 +1041,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
 /// Writes what differs between `before` and `after` into chart `uid`: its frame (a chart does not
 /// turn, and has no fill, outline, outline shape or text of a shape's) and its part.
 fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, after: &DrawingObject, moved: bool) -> Result<(), CmdError> {
-    if (after.frame.rot, after.frame.flip_h, after.frame.flip_v) != (before.frame.rot, before.frame.flip_h, before.frame.flip_v) {
-        return Err(fail(cmd, DrawingError::unsupported("frame.rot", "a chart does not turn")));
+    if (after.frame.rotation, after.frame.flip_h, after.frame.flip_v) != (before.frame.rotation, before.frame.flip_h, before.frame.flip_v) {
+        return Err(fail(cmd, DrawingError::unsupported("frame.rotation", "a chart does not turn")));
     }
     for (property, changed) in [
         ("fill", after.fill != before.fill),
@@ -1058,18 +1058,18 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     let InlineObject::Graphic { graphic, .. } = &o else { return Err(fail(cmd, DrawingError::not_found(&uid.to_string()))) };
     if after.chart != before.chart {
         let spec = after.chart.as_ref().ok_or_else(|| fail(cmd, DrawingError::unsupported("chart", "this chart's part could not be read")))?;
-        let new = chart_changed(s, graphic, spec, before.frame.w as f32, before.frame.h as f32).map_err(|e| fail(cmd, e))?;
+        let new = chart_changed(s, graphic, spec, before.frame.width as f32, before.frame.height as f32).map_err(|e| fail(cmd, e))?;
         edit(s, &pos, |o| {
             if let InlineObject::Graphic { graphic, .. } = o {
                 *graphic = std::sync::Arc::new(new);
             }
         })?;
     }
-    let sized = (after.frame.w, after.frame.h) != (before.frame.w, before.frame.h);
+    let sized = (after.frame.width, after.frame.height) != (before.frame.width, before.frame.height);
     if sized || moved {
         let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
         s.sel = Selection { anchor: pos.clone(), focus: end };
-        let mut params = json!({ "width": after.frame.w, "height": after.frame.h });
+        let mut params = json!({ "width": after.frame.width, "height": after.frame.height });
         if moved {
             let page = after
                 .placement
@@ -1189,7 +1189,7 @@ mod tests {
         let group = obj(&mut s, &g);
         assert_eq!(group.kind, dm::ObjectKind::Group);
         assert_eq!(group.members.as_deref(), Some(&[a.clone(), b.clone()][..]), "members keep their ids");
-        assert!((group.frame.x - 100.0).abs() < 0.5 && (group.frame.w - 280.0).abs() < 0.5, "{:?}", group.frame);
+        assert!((group.frame.x - 100.0).abs() < 0.5 && (group.frame.width - 280.0).abs() < 0.5, "{:?}", group.frame);
         // A member is still described, where the group shows it.
         let m = obj(&mut s, &b);
         assert!((m.frame.x - 300.0).abs() < 0.5 && m.geometry == dm::Geometry::preset("ellipse"), "{:?}", m.frame);
@@ -1241,7 +1241,7 @@ mod tests {
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         assert_eq!(obj(&mut back, &id).fill, Some(expected));
         s.run("drawing.format", &json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap();
-        assert_eq!(obj(&mut s, &id).fill, Some(dm::Fill::Solid(dm::Color::rgb(dm::Rgb(255, 0, 0)))));
+        assert_eq!(obj(&mut s, &id).fill, Some(dm::Fill::Solid(dm::Color::rgb(kition_kdm::color::Rgb(255, 0, 0)))));
     }
 
     #[test]
@@ -1293,11 +1293,11 @@ mod tests {
         assert_eq!(t.paragraphs[0].align, Some(dm::Align::Center));
         let r = &t.paragraphs[0].runs[1];
         assert_eq!(
-            (r.text.as_str(), r.bold, r.size, r.color.clone()),
-            ("results", Some(true), Some(18.0), Some(dm::Color::rgb(dm::Rgb(0xC0, 0, 0))))
+            (r.text.as_str(), r.bold, r.font_size, r.color.clone()),
+            ("results", Some(true), Some(18.0), Some(dm::Color::rgb(kition_kdm::color::Rgb(0xC0, 0, 0))))
         );
         let r = &t.paragraphs[1].runs[0];
-        assert_eq!((r.italic, r.underline, r.font.as_deref()), (Some(true), Some(true), Some("Arial")));
+        assert_eq!((r.italic, r.underline, r.font_family.as_deref()), (Some(true), Some(true), Some("Arial")));
         assert_eq!(t.text(), "Q3 results\nup 12%");
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(obj(&mut s, &id).text.unwrap().text(), "x");
@@ -1372,17 +1372,17 @@ mod tests {
             .to_string();
         let look = |s: &mut Session, id: &str| {
             let t = obj(s, id).text.unwrap();
-            (t.anchor, t.paragraphs[0].align, t.paragraphs[0].runs[0].color.clone())
+            (t.vertical_align, t.paragraphs[0].align, t.paragraphs[0].runs[0].color.clone())
         };
-        let white = Some(dm::Color::rgb(dm::Rgb(0xFF, 0xFF, 0xFF)));
-        assert_eq!(look(&mut s, &shape), (dm::TextAnchor::Middle, Some(dm::Align::Center), white));
+        let white = Some(dm::Color::rgb(kition_kdm::color::Rgb(0xFF, 0xFF, 0xFF)));
+        assert_eq!(look(&mut s, &shape), (dm::VerticalAlign::Center, Some(dm::Align::Center), white));
         // A text box's text is plain; what the text says itself wins.
-        assert_eq!(look(&mut s, &boxed), (dm::TextAnchor::Top, None, None));
-        assert_eq!(look(&mut s, &red), (dm::TextAnchor::Middle, Some(dm::Align::Left), Some(dm::Color::rgb(dm::Rgb(0xC0, 0, 0)))));
+        assert_eq!(look(&mut s, &boxed), (dm::VerticalAlign::Top, None, None));
+        assert_eq!(look(&mut s, &red), (dm::VerticalAlign::Center, Some(dm::Align::Left), Some(dm::Color::rgb(kition_kdm::color::Rgb(0xC0, 0, 0)))));
         // Saved and reopened, the shape keeps its look.
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
-        assert_eq!(look(&mut back, &shape).0, dm::TextAnchor::Middle);
+        assert_eq!(look(&mut back, &shape).0, dm::VerticalAlign::Center);
     }
 
     #[test]
@@ -1393,18 +1393,18 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        let body = |s: &mut Session, id: &str| obj(s, id).text.map(|t| (t.anchor, t.insets, t.text())).unwrap();
+        let body = |s: &mut Session, id: &str| obj(s, id).text.map(|t| (t.vertical_align, t.insets, t.text())).unwrap();
         // A shape's first text sits in the middle.
-        assert_eq!(body(&mut s, &id), (dm::TextAnchor::Middle, [7.2, 3.6, 7.2, 3.6], "Bottom".to_string()));
+        assert_eq!(body(&mut s, &id), (dm::VerticalAlign::Center, [7.2, 3.6, 7.2, 3.6], "Bottom".to_string()));
         // The frame changes and the words stay.
         s.run("drawing.text", &json!({ "id": id, "text": "Bottom", "body": { "anchor": "bottom", "insets": [0, 0, 0, 0] } })).unwrap();
-        assert_eq!(body(&mut s, &id), (dm::TextAnchor::Bottom, [0.0; 4], "Bottom".to_string()));
+        assert_eq!(body(&mut s, &id), (dm::VerticalAlign::Bottom, [0.0; 4], "Bottom".to_string()));
         s.run("edit.undo", &json!({})).unwrap();
-        assert_eq!(body(&mut s, &id).0, dm::TextAnchor::Middle);
+        assert_eq!(body(&mut s, &id).0, dm::VerticalAlign::Center);
         s.run("edit.redo", &json!({})).unwrap();
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
-        assert_eq!(body(&mut back, &id), (dm::TextAnchor::Bottom, [0.0; 4], "Bottom".to_string()));
+        assert_eq!(body(&mut back, &id), (dm::VerticalAlign::Bottom, [0.0; 4], "Bottom".to_string()));
     }
 
     #[test]
@@ -1548,9 +1548,9 @@ mod tests {
             .to_string();
         let o = obj(&mut s, &id);
         assert_eq!(o.geometry, dm::Geometry::preset("ellipse"));
-        assert_eq!((o.frame.x, o.frame.y, o.frame.w, o.frame.h), (200.0, 300.0, 150.0, 80.0));
+        assert_eq!((o.frame.x, o.frame.y, o.frame.width, o.frame.height), (200.0, 300.0, 150.0, 80.0));
         assert_eq!(o.placement.kind, dm::PlacementKind::Float);
-        assert_eq!(o.fill, Some(dm::Fill::Solid(dm::Color::rgb(dm::Rgb(0x56, 0x45, 0xD4)))));
+        assert_eq!(o.fill, Some(dm::Fill::Solid(dm::Color::rgb(kition_kdm::color::Rgb(0x56, 0x45, 0xD4)))));
 
         let undo = s.history.len();
         s.run("drawing.transform", &json!({ "ids": [id], "dx": 20, "dy": 10, "rotateBy": 30 })).unwrap();
@@ -1558,7 +1558,7 @@ mod tests {
         s.run("drawing.format", &json!({ "ids": [id], "geometry": { "preset": "hexagon" }, "stroke": { "none": true } })).unwrap();
         s.run("drawing.text", &json!({ "id": id, "text": "Plan\nAhead" })).unwrap();
         let o = obj(&mut s, &id);
-        assert!((o.frame.x - 220.0).abs() < 0.01 && (o.frame.y - 310.0).abs() < 0.01 && (o.frame.rot - 30.0).abs() < 0.01, "{:?}", o.frame);
+        assert!((o.frame.x - 220.0).abs() < 0.01 && (o.frame.y - 310.0).abs() < 0.01 && (o.frame.rotation - 30.0).abs() < 0.01, "{:?}", o.frame);
         assert_eq!(o.geometry, dm::Geometry::preset("hexagon"));
         assert!(o.stroke.unwrap().none);
         assert_eq!(o.text.unwrap().text(), "Plan\nAhead");
@@ -1571,11 +1571,11 @@ mod tests {
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         let o = obj(&mut back, &id);
         assert_eq!(o.geometry, dm::Geometry::preset("hexagon"));
-        assert!((o.frame.x - 220.0).abs() < 0.5 && (o.frame.rot - 30.0).abs() < 0.01, "{:?}", o.frame);
+        assert!((o.frame.x - 220.0).abs() < 0.5 && (o.frame.rotation - 30.0).abs() < 0.01, "{:?}", o.frame);
         assert_eq!(o.text.unwrap().text(), "Plan\nAhead");
         back.run("drawing.transform", &json!({ "ids": [id], "frame": { "x": 100, "y": 120, "w": 60, "h": 60 } })).unwrap();
         let o = obj(&mut back, &id);
-        assert_eq!((o.frame.x, o.frame.y, o.frame.w), (100.0, 120.0, 60.0));
+        assert_eq!((o.frame.x, o.frame.y, o.frame.width), (100.0, 120.0, 60.0));
     }
 
     #[test]
@@ -1612,7 +1612,7 @@ mod tests {
         s.run("edit.redo", &json!({})).unwrap();
         // A chart's frame resizes; it does not turn, and it has no shape's look.
         s.run("drawing.transform", &json!({ "ids": [id], "frame": { "x": 0, "y": 0, "w": 300, "h": 200 } })).unwrap();
-        assert_eq!(obj(&mut s, &id).frame.w, 300.0);
+        assert_eq!(obj(&mut s, &id).frame.width, 300.0);
         let e = s.run("drawing.transform", &json!({ "ids": [id], "rotateBy": 90 })).unwrap_err();
         assert!(e.to_string().contains("unsupported"), "{e}");
         let e = s.run("drawing.format", &json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap_err();
@@ -1624,7 +1624,7 @@ mod tests {
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         let o = obj(&mut back, &id);
         assert_eq!(o.chart.as_ref(), Some(&before));
-        assert_eq!(o.frame.w, 300.0);
+        assert_eq!(o.frame.width, 300.0);
         back.run("drawing.chart", &json!({ "id": id, "title": null, "legend": "top" })).unwrap();
         let c = obj(&mut back, &id).chart.unwrap();
         assert_eq!((c.title, c.legend), (None, Some(kition_office_core::chart::LegendPos::Top)));
@@ -1851,7 +1851,7 @@ mod tests {
         // Sizing an inline shape keeps it in line.
         s.run("drawing.transform", &json!({ "ids": [tb], "frame": { "x": o.frame.x, "y": o.frame.y, "w": 200, "h": 90 } })).unwrap();
         let o = obj(&mut s, &tb);
-        assert_eq!((o.frame.w, o.placement.kind), (200.0, dm::PlacementKind::Inline));
+        assert_eq!((o.frame.width, o.placement.kind), (200.0, dm::PlacementKind::Inline));
         s.run("drawing.delete", &json!({ "ids": [tb] })).unwrap();
         assert!(s.run("drawing.describe", &json!({})).unwrap()["objects"].as_array().unwrap().is_empty());
     }

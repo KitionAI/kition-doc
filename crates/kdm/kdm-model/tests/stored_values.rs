@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use common::{SharedBlobs, append_object, body_para, new_replica, para, rich};
 use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, Gradient, GradientStop, InkTool, Line, solid_line};
-use kition_doc_doc::graphic::{Connection, Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign, TextAnchor, TextFrame};
+use kition_doc_doc::graphic::{Connection, Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign, TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::Level;
 use kition_doc_doc::para::{Anchor, CodeField, Float, GroupChild, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{Border, Borders, EastAsianLayout, FitText, Highlight, LineSpacing, TabAlign, TabLeader, TabStop, TableFloat, Underline};
@@ -100,7 +100,7 @@ fn everything() -> Document {
     // group; a diagram.
     let story = d.add_part(PartKind::TextBox, vec![para("Boxed")]);
     let mut boxed = shape(DrawingKind::TextBox, "rect", 11);
-    if let InlineObject::Shape { float, story: s, body, effects, .. } = &mut boxed {
+    if let InlineObject::Shape { float, story: s, text: body, effects, .. } = &mut boxed {
         *float = Float {
             wrap: Wrap::Tight,
             wrap_polygon: WrapPolygon::new(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]),
@@ -111,7 +111,7 @@ fn everything() -> Document {
             ..Float::default()
         };
         *s = Some(story);
-        *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
+        *body = Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
         effects.shadow = Some(kition_doc_doc::effects::default_shadow());
     }
     append_object(&mut d, StoryRef::Body, 1, boxed);
@@ -270,7 +270,7 @@ fn drawings(d: &mut Document) -> Vec<InlineObject> {
     }
     let mut ink = InlineObject::new_shape(DrawingKind::Ink, Geom::preset("rect"), 50.0, 10.0);
     if let InlineObject::Shape { ink: strokes, stroke, uid, .. } = &mut ink {
-        let color = kition_office_core::model::Color::rgb(kition_office_core::model::Rgb(0xFF, 0xFF, 0));
+        let color = kition_office_core::model::Color::rgb(kition_kdm::color::Rgb(0xFF, 0xFF, 0));
         *strokes = vec![kition_doc_doc::drawing::ink_stroke(InkTool::Highlighter, Some(color), 12.0, vec![[1.0, 5.0, 0.5], [49.0, 5.0, 0.5]])];
         *stroke = Line::default();
         *uid = 24;
@@ -559,7 +559,7 @@ fn every_stored_value() -> Document {
     use kition_doc_doc::{ColorKept, Comment, CustomProp, Source, Style, StyleKind, ThemeFontLang, Wrapper};
 
     let mut d = everything();
-    let kept = |val: &str| ColorKept { val: val.into(), resolved: kition_office_core::model::Rgb(0x10, 0x48, 0x61) };
+    let kept = |val: &str| ColorKept { val: val.into(), resolved: kition_kdm::color::Rgb(0x10, 0x48, 0x61) };
     let embedded = || Arc::new(Embedded { xml: "<v:shape/>".into(), refs: Vec::new() });
 
     // A paragraph: tracked changes of its properties and numbering, its id, a content control's

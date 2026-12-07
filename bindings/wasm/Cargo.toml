@@ -16,6 +16,7 @@ workspace = true
 kition-kit = { workspace = true, features = ["session"] }
 kdm-model = { workspace = true }
 kition-office-core = { workspace = true }
+kition-kdm = { workspace = true }
 kition-doc-engine = { workspace = true }
 kition-doc-fonts = { workspace = true }
 kition-doc-doc = { workspace = true }

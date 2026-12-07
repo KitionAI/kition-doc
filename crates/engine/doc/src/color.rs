@@ -1,5 +1,5 @@
 //! Colours. Every colour a document stores is the shared Office colour
-//! (`kition_office_core::stored::Color`, `KitDrawing` DR7): `{"rgb":"#C00000"}`,
+//! (`kdm.Color`, `kition_kdm::color::Color`, `KitDrawing` DR7): `{"rgb":"#C00000"}`,
 //! `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`. The model keeps no resolved
 //! value beside it: layout, the renderer and PDF export resolve a colour through the document's
 //! theme and colour map at the point they need pixels ([`Palette::resolve`]), so a theme change
@@ -18,7 +18,8 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use kition_office_core::stored::{Color, ColorBase, ColorMap, ColorMod, SchemeSlot, Theme};
+pub use kition_kdm::color::{Color, ColorBase, ColorMod, SchemeSlot};
+pub use kition_office_core::stored::{ColorMap, Theme};
 
 use crate::props::Rgb;
 
@@ -53,8 +54,8 @@ impl Palette {
         Palette { scheme, map: *map }
     }
 
-    /// The colour of a theme slot: a mapped slot (`tx1`, `bg1`…) through the colour map; `phClr`,
-    /// which only a theme's own styles use, as `dk1`.
+    /// The colour of a theme slot: a mapped slot (`text1`, `background1`…) through the colour map;
+    /// `placeholder`, which only a theme's own styles use, as `dark1`.
     pub fn slot(&self, slot: SchemeSlot) -> Rgb {
         let slot = self.map.map(slot);
         SchemeSlot::SCHEME.iter().position(|s| *s == slot).map_or(self.scheme[0], |i| self.scheme[i])
@@ -70,10 +71,21 @@ impl Palette {
     pub fn resolve(&self, c: &Color) -> Option<Rgb> {
         let base = match &c.base {
             ColorBase::Rgb(rgb) => Rgb::from(*rgb),
+            ColorBase::RgbFloat(rgb) => Rgb::from(kition_kdm::color::Rgb::from_float(*rgb)),
+            ColorBase::Gray(level) => Rgb::from(kition_kdm::color::Rgb::from_float([*level; 3])),
             ColorBase::Theme(slot) => self.slot(*slot),
-            ColorBase::Preset(name) => kition_office_core::stored::preset_rgb(name).map_or(Rgb::BLACK, Rgb::from),
+            ColorBase::Preset(name) => kition_kdm::color::preset_rgb(name).map_or(Rgb::BLACK, Rgb::from),
             ColorBase::System { last, .. } => Rgb::from(*last),
             ColorBase::Auto => return None,
+            // Print colours a document never stores but the shared colour has: their sRGB value.
+            ColorBase::Cmyk([c, m, y, k]) => {
+                let ch = |v: f64| (1.0 - v.clamp(0.0, 1.0)) * (1.0 - k.clamp(0.0, 1.0));
+                Rgb::from(kition_kdm::color::Rgb::from_float([ch(*c), ch(*m), ch(*y)]))
+            }
+            ColorBase::Lab(lab) => lab_rgb(*lab),
+            ColorBase::Spot { fallback, .. } => return self.resolve(fallback).map(|rgb| apply_mods(rgb, &c.mods)),
+            // A drawing's index and layer colours: the text colour.
+            ColorBase::Index(_) | ColorBase::ByLayer | ColorBase::ByBlock => self.slot(SchemeSlot::Text1),
         };
         Some(apply_mods(base, &c.mods))
     }
@@ -148,6 +160,21 @@ fn apply_mods(base: Rgb, mods: &[ColorMod]) -> Rgb {
     Rgb(byte(rgb.0), byte(rgb.1), byte(rgb.2))
 }
 
+/// A CIE L*a*b* (D50) colour in sRGB (Bradford-adapted to D65), out-of-gamut values clipped.
+fn lab_rgb([l, a, b]: [f64; 3]) -> Rgb {
+    let fy = (l + 16.0) / 116.0;
+    let (fx, fz) = (fy + a / 500.0, fy - b / 200.0);
+    let f = |t: f64| if t > 6.0 / 29.0 { t * t * t } else { 3.0 * (6.0f64 / 29.0).powi(2) * (t - 4.0 / 29.0) };
+    let (x, y, z) = (0.964_22 * f(fx), f(fy), 0.825_21 * f(fz));
+    let lin = [
+        3.134_585_4 * x - 1.617_385_6 * y - 0.490_654_4 * z,
+        -0.978_795_6 * x + 1.916_254_1 * y + 0.033_442_9 * z,
+        0.071_955_7 * x - 0.228_976_6 * y + 1.405_386_2 * z,
+    ];
+    let gamma = |c: f64| if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.max(0.0).powf(1.0 / 2.4) - 0.055 };
+    Rgb::from(kition_kdm::color::Rgb::from_float(lin.map(gamma)))
+}
+
 fn to_hsl((r, g, b): (f64, f64, f64)) -> (f64, f64, f64) {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let l = (max + min) / 2.0;
@@ -188,50 +215,16 @@ fn from_hsl((h, s, l): (f64, f64, f64)) -> (f64, f64, f64) {
 }
 
 /// A WordprocessingML theme colour name (`w:themeColor`, `w:themeFill`: ECMA-376 §17.18.97) as
-/// the shared slot: `text1` is `tx1`, `dark1` is `dk1`, `hyperlink` is `hlink`.
+/// the shared slot: WordprocessingML spells the slots as the shared colour stores them (`text1`,
+/// `dark1`, `hyperlink`); it has no placeholder colour.
 pub fn slot_from_ooxml(name: &str) -> Option<SchemeSlot> {
-    Some(match name {
-        "dark1" => SchemeSlot::Dk1,
-        "light1" => SchemeSlot::Lt1,
-        "dark2" => SchemeSlot::Dk2,
-        "light2" => SchemeSlot::Lt2,
-        "accent1" => SchemeSlot::Accent1,
-        "accent2" => SchemeSlot::Accent2,
-        "accent3" => SchemeSlot::Accent3,
-        "accent4" => SchemeSlot::Accent4,
-        "accent5" => SchemeSlot::Accent5,
-        "accent6" => SchemeSlot::Accent6,
-        "hyperlink" => SchemeSlot::Hlink,
-        "followedHyperlink" => SchemeSlot::FolHlink,
-        "background1" => SchemeSlot::Bg1,
-        "text1" => SchemeSlot::Tx1,
-        "background2" => SchemeSlot::Bg2,
-        "text2" => SchemeSlot::Tx2,
-        _ => return None,
-    })
+    SchemeSlot::parse(name).filter(|s| *s != SchemeSlot::Placeholder)
 }
 
-/// The WordprocessingML name of a slot (the inverse of [`slot_from_ooxml`]); `None` for `phClr`.
+/// The WordprocessingML name of a slot (the inverse of [`slot_from_ooxml`]); `None` for the
+/// placeholder colour.
 pub fn slot_ooxml(slot: SchemeSlot) -> Option<&'static str> {
-    Some(match slot {
-        SchemeSlot::Dk1 => "dark1",
-        SchemeSlot::Lt1 => "light1",
-        SchemeSlot::Dk2 => "dark2",
-        SchemeSlot::Lt2 => "light2",
-        SchemeSlot::Accent1 => "accent1",
-        SchemeSlot::Accent2 => "accent2",
-        SchemeSlot::Accent3 => "accent3",
-        SchemeSlot::Accent4 => "accent4",
-        SchemeSlot::Accent5 => "accent5",
-        SchemeSlot::Accent6 => "accent6",
-        SchemeSlot::Hlink => "hyperlink",
-        SchemeSlot::FolHlink => "followedHyperlink",
-        SchemeSlot::Bg1 => "background1",
-        SchemeSlot::Tx1 => "text1",
-        SchemeSlot::Bg2 => "background2",
-        SchemeSlot::Tx2 => "text2",
-        SchemeSlot::PhClr => return None,
-    })
+    (slot != SchemeSlot::Placeholder).then(|| slot.name())
 }
 
 /// A theme byte `b` (`w:themeTint`, `w:themeShade`: 0 to 255) as the fraction `b/255` on the
@@ -291,7 +284,7 @@ pub fn theme_color(slot: SchemeSlot, tint: Option<u8>, shade: Option<u8>) -> Col
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColorKept {
     pub val: String,
-    pub resolved: kition_office_core::model::Rgb,
+    pub resolved: kition_kdm::color::Rgb,
 }
 
 impl ColorKept {
@@ -315,7 +308,7 @@ impl ColorKept {
 
 /// A colour given in a command: the shared colour's JSON (`{"rgb":"#C00000"}`,
 /// `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`), or as text `RRGGBB`,
-/// `#RRGGBB`, `auto` or a theme slot name (`accent1`, `tx1`, and WordprocessingML's `text1`).
+/// `#RRGGBB`, `auto` or a theme slot name (`accent1`, `text1`).
 pub fn color_param(v: &serde_json::Value) -> Result<Color, String> {
     match v {
         serde_json::Value::String(s) => {
@@ -326,7 +319,7 @@ pub fn color_param(v: &serde_json::Value) -> Result<Color, String> {
             if let Some(rgb) = Rgb::parse(s) {
                 return Ok(rgb.into());
             }
-            match SchemeSlot::parse(s).or_else(|| slot_from_ooxml(s)) {
+            match slot_from_ooxml(s) {
                 Some(slot) => Ok(Color::theme(slot)),
                 None => Err(format!("`{s}` is not a colour: give RRGGBB, auto, a theme slot (accent1) or {{\"rgb\":\"#RRGGBB\"}}")),
             }
@@ -379,9 +372,9 @@ mod tests {
             (SchemeSlot::Accent2, None, Some(0xBF), Rgb(0xBF, 0x4F, 0x15)),
             (SchemeSlot::Accent2, None, None, Rgb(0xE9, 0x71, 0x32)),
             (SchemeSlot::Accent4, None, None, Rgb(0x0F, 0x9E, 0xD5)),
-            (SchemeSlot::Bg1, None, Some(0xF2), Rgb(0xF2, 0xF2, 0xF2)),
-            (SchemeSlot::Bg1, None, None, Rgb::WHITE),
-            (SchemeSlot::Tx1, None, None, Rgb::BLACK),
+            (SchemeSlot::Background1, None, Some(0xF2), Rgb(0xF2, 0xF2, 0xF2)),
+            (SchemeSlot::Background1, None, None, Rgb::WHITE),
+            (SchemeSlot::Text1, None, None, Rgb::BLACK),
         ];
         for (slot, tint, shade, before) in cases {
             assert_eq!(p.resolve(&theme_color(slot, tint, shade)), Some(before), "{slot:?} tint {tint:?} shade {shade:?}");
@@ -392,11 +385,11 @@ mod tests {
     fn the_colour_map_maps_text_and_background() {
         let mut map = ColorMap::default();
         let p = Palette::default();
-        assert_eq!(p.slot(SchemeSlot::Tx1), Rgb::BLACK);
-        map.bg1 = SchemeSlot::Dk1;
-        map.tx1 = SchemeSlot::Lt1;
+        assert_eq!(p.slot(SchemeSlot::Text1), Rgb::BLACK);
+        map.background1 = SchemeSlot::Dark1;
+        map.text1 = SchemeSlot::Light1;
         let dark = Palette { map, ..Palette::default() };
-        assert_eq!((dark.slot(SchemeSlot::Tx1), dark.slot(SchemeSlot::Bg1)), (Rgb::WHITE, Rgb::BLACK));
+        assert_eq!((dark.slot(SchemeSlot::Text1), dark.slot(SchemeSlot::Background1)), (Rgb::WHITE, Rgb::BLACK));
         assert_eq!(p.resolve(&Color::auto()), None);
         assert_eq!(p.text(&Color::auto(), Some(Rgb(0x10, 0x10, 0x10))), Rgb::WHITE);
     }
@@ -414,7 +407,7 @@ mod tests {
         let red = Color::from(Rgb(0xC0, 0, 0));
         assert_eq!(ColorKept::val(Some(&kept), &red, &p).as_deref(), Some("C00000"));
         let mut other = crate::default_theme();
-        other.colors.set(SchemeSlot::Accent1, kition_office_core::model::Rgb(0x80, 0, 0));
+        other.colors.set(SchemeSlot::Accent1, kition_kdm::color::Rgb(0x80, 0, 0));
         let p2 = Palette::new(&other, &ColorMap::default());
         assert_eq!(ColorKept::val(Some(&kept), &c, &p2).as_deref(), Some("600000"));
     }
@@ -425,7 +418,7 @@ mod tests {
         assert_eq!(color_param(&serde_json::json!("#c00000")), Ok(Color::from(Rgb(0xC0, 0, 0))));
         assert_eq!(color_param(&serde_json::json!("auto")), Ok(Color::auto()));
         assert_eq!(color_param(&serde_json::json!("accent1")), Ok(Color::theme(SchemeSlot::Accent1)));
-        assert_eq!(color_param(&serde_json::json!("text1")), Ok(Color::theme(SchemeSlot::Tx1)));
+        assert_eq!(color_param(&serde_json::json!("text1")), Ok(Color::theme(SchemeSlot::Text1)));
         assert_eq!(
             color_param(&serde_json::json!({"theme": "accent2", "mods": [["lumMod", 0.75]]})),
             Ok(Color::theme(SchemeSlot::Accent2).with(ColorMod::LumMod(75_000)))

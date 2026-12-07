@@ -20,7 +20,7 @@ fn accent() -> Color {
 
 /// The value a file cached beside [`accent`], which the theme of a new document does not give back.
 fn accent_kept() -> Option<ColorKept> {
-    Some(ColorKept { val: "2F5496".into(), resolved: kition_office_core::model::Rgb(0x10, 0x48, 0x61) })
+    Some(ColorKept { val: "2F5496".into(), resolved: kition_kdm::color::Rgb(0x10, 0x48, 0x61) })
 }
 
 fn document() -> Document {
@@ -28,7 +28,7 @@ fn document() -> Document {
     d.body = vec![para("Themed title"), para("Body text")];
     if let Block::Para(p) = std::sync::Arc::make_mut(&mut d.body[0]) {
         p.props.para_id = Some(0x1A2B_3C4D);
-        p.props.shading = Some(theme_color(SchemeSlot::Bg1, None, Some(0xF2)));
+        p.props.shading = Some(theme_color(SchemeSlot::Background1, None, Some(0xF2)));
         p.format(0, 6, &|c| {
             c.color = Some(accent());
             c.color_kept = accent_kept();

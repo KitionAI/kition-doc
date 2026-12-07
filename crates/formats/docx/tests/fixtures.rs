@@ -2004,19 +2004,19 @@ fn a_shape_takes_what_it_does_not_say_from_its_style() {
 /// A shape's text frame (`wps:bodyPr` anchor and margins) is read, drawn and written back.
 #[test]
 fn a_shape_keeps_its_text_frame() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     let shape = |body_pr: &str| {
         format!(
             r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>Hi</w:t></w:r></w:p></w:txbxContent></wps:txbx>{body_pr}</wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
         )
     };
     let frame_of = |d: &Document| match &paras(d)[0].objects[0] {
-        InlineObject::Shape { body, .. } => *body,
+        InlineObject::Shape { text: body, .. } => *body,
         other => panic!("{other:?}"),
     };
     assert_eq!(frame_of(&read_body(&shape("<wps:bodyPr/>"))), None);
     let d = read_body(&shape(r#"<wps:bodyPr rot="0" lIns="0" tIns="45720" rIns="91440" bIns="45720" anchor="ctr"/>"#));
-    let want = TextFrame { anchor: TextAnchor::Middle, insets: [0.0, 3.6, 7.2, 3.6], wrap: true, resize: false };
+    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0, 3.6, 7.2, 3.6], wrap: true, resize: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2024,15 +2024,15 @@ fn a_shape_keeps_its_text_frame() {
 
 #[test]
 fn a_text_box_that_fits_its_text_keeps_saying_so() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     // `wrap="none"` with `a:spAutoFit`: the box takes its text's size; kept through saving.
     let body = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1828800" cy="1828800"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>11</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:spAutoFit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let frame_of = |d: &Document| match &paras(d)[0].objects[0] {
-        InlineObject::Shape { body, .. } => *body,
+        InlineObject::Shape { text: body, .. } => *body,
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true };
+    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2040,16 +2040,16 @@ fn a_text_box_that_fits_its_text_keeps_saying_so() {
 
 #[test]
 fn a_text_box_that_grows_to_its_wrapped_text_keeps_saying_so() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     // `a:spAutoFit` with the text wrapped: the box keeps its width and takes its text's height;
     // kept through saving.
     let body = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="508000"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>Rich text</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:spAutoFit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let frame_of = |d: &Document| match &paras(d)[0].objects[0] {
-        InlineObject::Shape { body, .. } => *body,
+        InlineObject::Shape { text: body, .. } => *body,
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: true, resize: true };
+    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2057,16 +2057,16 @@ fn a_text_box_that_grows_to_its_wrapped_text_keeps_saying_so() {
 
 #[test]
 fn a_text_box_that_does_not_wrap_keeps_saying_so() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     // `wrap="none"` without `a:spAutoFit`: the text is not wrapped and the box keeps its size;
     // kept through saving.
     let body = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="381000" cy="381000"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>LEOPARD</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let frame_of = |d: &Document| match &paras(d)[0].objects[0] {
-        InlineObject::Shape { body, .. } => *body,
+        InlineObject::Shape { text: body, .. } => *body,
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { anchor: TextAnchor::Middle, insets: [0.0; 4], wrap: false, resize: false };
+    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0; 4], wrap: false, resize: false };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));

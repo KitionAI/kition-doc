@@ -25,9 +25,48 @@ fn percent_of(fraction: f64) -> f32 {
     ((fraction * 1_000_000.0).round() / 10_000.0) as f32
 }
 
-/// A colour stored as `"#RRGGBB"` (M28), as every other stored colour spells its sRGB value.
-pub fn rgb_hex<S: Serializer>(c: &crate::props::Rgb, s: S) -> Result<S::Ok, S::Error> {
-    s.serialize_str(&format!("#{}", c.hex()))
+/// An sRGB colour stored as the shared colour (`kdm.Color`) it is, `{"rgb": "#RRGGBB"}`; read back
+/// only from that form.
+pub mod rgb_color {
+    use super::*;
+    use crate::color::{Color, ColorBase};
+    use serde::de::Error as _;
+
+    pub fn serialize<S: Serializer>(c: &crate::props::Rgb, s: S) -> Result<S::Ok, S::Error> {
+        Color::from(*c).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<crate::props::Rgb, D::Error> {
+        let c = Color::deserialize(d)?;
+        match c.base {
+            ColorBase::Rgb(rgb) if c.alpha.is_none() && c.mods.is_empty() => Ok(rgb.into()),
+            _ => Err(D::Error::custom("this colour is an sRGB colour, `{\"rgb\": \"#RRGGBB\"}`")),
+        }
+    }
+}
+
+/// A rectangle the model holds as `[x, y, width, height]` (points), stored as a frame
+/// `{x, y, width, height}`.
+pub mod rect_frame {
+    use super::*;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Frame {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    }
+
+    pub fn serialize<S: Serializer>(r: &[f32; 4], s: S) -> Result<S::Ok, S::Error> {
+        Frame { x: r[0], y: r[1], width: r[2], height: r[3] }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[f32; 4], D::Error> {
+        let f = Frame::deserialize(d)?;
+        Ok([f.x, f.y, f.width, f.height])
+    }
 }
 
 /// A percentage stored as a fraction (`Some(90.0)` is `0.9`).

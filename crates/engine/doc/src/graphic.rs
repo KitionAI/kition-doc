@@ -15,11 +15,12 @@ pub struct Graphic {
     /// What to draw, in points from the object's top-left corner.
     #[serde(default)]
     pub items: Vec<GraphicItem>,
-    /// The size (points) the items were built for. Drawn scaled to the object's rectangle when
-    /// that differs (layout shrinks oversized inline objects); 0 means the rectangle's own size.
-    #[serde(default)]
+    /// The size (points) the items were built for, stored as `width` and `height`. Drawn scaled
+    /// to the object's rectangle when that differs (layout shrinks oversized inline objects); 0
+    /// means the rectangle's own size.
+    #[serde(rename = "width", default)]
     pub w: f32,
-    #[serde(default)]
+    #[serde(rename = "height", default)]
     pub h: f32,
     /// Where the graphic was read from, so saving writes the chart or diagram itself back (not
     /// only these items). `None` for graphics made some other way.
@@ -90,9 +91,10 @@ impl GraphicKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GraphicItem {
-    /// A shape of `geometry` filling `rect` ([x, y, w, h]), with the shared fill and line
-    /// (no fill and no line when left out).
+    /// A shape of `geometry` filling `rect` ([x, y, width, height], stored as its `frame`), with
+    /// the shared fill and line (no fill and no line when left out).
     Shape {
+        #[serde(rename = "frame", with = "crate::stored::rect_frame")]
         rect: [f32; 4],
         geometry: Geom,
         #[serde(default = "no_fill", skip_serializing_if = "Fill::is_none")]
@@ -110,25 +112,31 @@ pub enum GraphicItem {
     },
     /// One line of text in `rect`, aligned horizontally by `align`, centred vertically.
     Text {
+        #[serde(rename = "frame", with = "crate::stored::rect_frame")]
         rect: [f32; 4],
         text: String,
+        #[serde(rename = "fontSize")]
         size: f32,
-        /// Stored as `"#RRGGBB"`.
-        #[serde(serialize_with = "crate::stored::rgb_hex")]
+        /// Stored as the shared colour, `{"rgb": "#RRGGBB"}`.
+        #[serde(with = "crate::stored::rgb_color")]
         color: Rgb,
         #[serde(default)]
         bold: bool,
         #[serde(default)]
         align: TextAlign,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "fontFamily", default, skip_serializing_if = "Option::is_none")]
         font: Option<String>,
         /// A placeholder's prompt (an empty smart graphic node's "[Text]"): drawn as outlines, not as
         /// document text, so it is never selected, searched or exported as text.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         prompt: bool,
     },
-    /// A picture (`Document::media` key) stretched into `rect`.
-    Image { rect: [f32; 4], media: String },
+    /// A picture (`Document::media` key) stretched into `rect` (stored as its `frame`).
+    Image {
+        #[serde(rename = "frame", with = "crate::stored::rect_frame")]
+        rect: [f32; 4],
+        media: String,
+    },
 }
 
 fn no_fill() -> Fill {
@@ -216,10 +224,10 @@ impl From<PathSeg> for PathSegForm {
 /// Where a shape's text sits up and down within it (`wps:bodyPr@anchor`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum TextAnchor {
+pub enum VerticalAlign {
     #[default]
     Top,
-    Middle,
+    Center,
     Bottom,
 }
 
@@ -227,13 +235,13 @@ pub enum TextAnchor {
 /// right, bottom, points), whether its lines wrap and whether the box takes its text's size.
 ///
 /// Stored as the frame members of the shared text body (`office.TextBody`, `KitDrawing` 10.8:
-/// `anchor`, `insets`, `wrap`, `autofit`); its story is the document's own paragraphs, so the
+/// `verticalAlign`, `insets`, `wrap`, `autofit`); its story is the document's own paragraphs, so the
 /// stored body's `paragraphs` is empty. A member at its default (top, DrawingML's insets, wrapped,
 /// no autofit) is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "kition_office_core::stored::TextBody", into = "kition_office_core::stored::TextBody")]
 pub struct TextFrame {
-    pub anchor: TextAnchor,
+    pub vertical_align: VerticalAlign,
     pub insets: [f32; 4],
     /// The lines wrap at the box's width (`wrap="square"`); `false`: each line runs on
     /// (`wrap="none"`).
@@ -263,7 +271,7 @@ impl TextFrame {
 
 impl Default for TextFrame {
     fn default() -> Self {
-        Self { anchor: TextAnchor::Top, insets: Self::DEFAULT_INSETS, wrap: true, resize: false }
+        Self { vertical_align: VerticalAlign::Top, insets: Self::DEFAULT_INSETS, wrap: true, resize: false }
     }
 }
 
@@ -274,15 +282,15 @@ fn wide(v: f32) -> f64 {
 
 impl From<TextFrame> for kition_office_core::stored::TextBody {
     fn from(f: TextFrame) -> Self {
-        use kition_office_core::stored::{Anchor, Autofit};
-        let anchor = match f.anchor {
-            TextAnchor::Top => None,
-            TextAnchor::Middle => Some(Anchor::Middle),
-            TextAnchor::Bottom => Some(Anchor::Bottom),
+        use kition_office_core::stored::{Autofit, VerticalAlign as Shared};
+        let vertical_align = match f.vertical_align {
+            VerticalAlign::Top => None,
+            VerticalAlign::Center => Some(Shared::Center),
+            VerticalAlign::Bottom => Some(Shared::Bottom),
         };
         let insets = if f.insets == TextFrame::DEFAULT_INSETS { [None; 4] } else { f.insets.map(|v| Some(wide(v))) };
         kition_office_core::stored::TextBody {
-            anchor,
+            vertical_align,
             insets,
             wrap: (!f.wrap).then_some(false),
             autofit: f.resize.then_some(Autofit::Resize),
@@ -292,12 +300,12 @@ impl From<TextFrame> for kition_office_core::stored::TextBody {
 }
 
 /// The frame of a stored text body: a member left out takes its default; a justified or
-/// distributed anchor is the top, and a shrinking autofit none (a word processor's text box
+/// distributed vertical alignment is the top, and a shrinking autofit none (a word processor's text box
 /// neither has).
 impl TryFrom<kition_office_core::stored::TextBody> for TextFrame {
     type Error = String;
     fn try_from(b: kition_office_core::stored::TextBody) -> Result<Self, String> {
-        use kition_office_core::stored::{Anchor, Autofit};
+        use kition_office_core::stored::{Autofit, VerticalAlign as Shared};
         if !b.paragraphs.is_empty() {
             return Err("a text box's frame holds no paragraphs: its story is the document's".into());
         }
@@ -308,10 +316,10 @@ impl TryFrom<kition_office_core::stored::TextBody> for TextFrame {
             }
         }
         Ok(TextFrame {
-            anchor: match b.anchor {
-                Some(Anchor::Middle) => TextAnchor::Middle,
-                Some(Anchor::Bottom) => TextAnchor::Bottom,
-                _ => TextAnchor::Top,
+            vertical_align: match b.vertical_align {
+                Some(Shared::Center) => VerticalAlign::Center,
+                Some(Shared::Bottom) => VerticalAlign::Bottom,
+                _ => VerticalAlign::Top,
             },
             insets,
             wrap: b.wrap.unwrap_or(true),

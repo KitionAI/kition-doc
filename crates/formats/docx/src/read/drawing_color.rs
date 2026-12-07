@@ -7,7 +7,7 @@ use kition_office_core::drawingml;
 use crate::xml::El;
 
 /// The theme in the shared colour type.
-fn shared(theme: &[Rgb]) -> Vec<kition_office_core::model::Rgb> {
+fn shared(theme: &[Rgb]) -> Vec<kition_kdm::color::Rgb> {
     theme.iter().map(|c| (*c).into()).collect()
 }
 

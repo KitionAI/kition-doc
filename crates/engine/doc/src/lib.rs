@@ -423,6 +423,7 @@ pub const DEFAULT_GRID: f32 = 9.0;
 #[serde(default)]
 pub struct Watermark {
     pub text: String,
+    #[serde(rename = "fontFamily")]
     pub font: String,
     pub color: Color,
     pub diagonal: bool,
@@ -435,7 +436,8 @@ impl Default for Watermark {
     }
 }
 
-pub use kition_office_core::stored::{ColorMap, DocProps, PropValue, SchemeSlot, Theme};
+pub use kition_kdm::color::SchemeSlot;
+pub use kition_office_core::stored::{ColorMap, DocProps, PropValue, Theme};
 
 /// Kition Doc's theme for new documents: "Classic", [`THEME_COLORS`], the built-in heading and
 /// body fonts.

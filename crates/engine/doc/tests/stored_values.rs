@@ -7,7 +7,7 @@
 use std::fmt::Debug;
 
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, solid_line};
-use kition_doc_doc::graphic::{Connection, GraphicItem, PathSeg, TextAlign, TextAnchor, TextFrame};
+use kition_doc_doc::graphic::{Connection, GraphicItem, PathSeg, TextAlign, TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::{AbstractNum, Level, Num};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, InlineObject, NoteKind, WrapPolygon};
 use kition_doc_doc::props::{Border, BorderStyle, Borders, Caps, CellProps, HeightRule, LineSpacing, RowProps, TableFloat, TableProps};
@@ -119,12 +119,12 @@ fn a_section_leaves_out_what_is_unset() {
 #[test]
 fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_case() {
     let mut shape = InlineObject::new_shape(DrawingKind::TextBox, Geom::preset("rect"), 100.0, 50.0);
-    if let InlineObject::Shape { fill, stroke, story, connection, body, .. } = &mut shape {
+    if let InlineObject::Shape { fill, stroke, story, connection, text: body, .. } = &mut shape {
         *fill = Fill::Solid(Rgb(255, 255, 0).into());
         *stroke = solid_line(Rgb(0, 0, 0).into(), 1.0);
         *story = Some(3);
         *connection = Some(Connection { start: Some((5, 2)), end: None });
-        *body = Some(TextFrame { anchor: TextAnchor::Middle, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
+        *body = Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
     }
     stored(
         &shape,
@@ -238,7 +238,7 @@ fn a_run_with_a_theme_colour_is_the_shared_colour() {
     let run = CharProps {
         bold: Some(true),
         color: Some(theme_color(SchemeSlot::Accent1, None, Some(0xBF))),
-        color_kept: Some(ColorKept { val: "2F5496".into(), resolved: kition_office_core::model::Rgb(0x10, 0x48, 0x61) }),
+        color_kept: Some(ColorKept { val: "2F5496".into(), resolved: kition_kdm::color::Rgb(0x10, 0x48, 0x61) }),
         underline_color: Some(kition_doc_doc::Color::auto()),
         ..Default::default()
     };
@@ -246,7 +246,7 @@ fn a_run_with_a_theme_colour_is_the_shared_colour() {
         &run,
         r##"{"bold":true,"underlineColor":{"auto":true},"color":{"theme":"accent1","mods":[["lumMod",0.74902]]},"colorKept":{"val":"2F5496","resolved":"#104861"}}"##,
     );
-    let tinted = CharProps { color: Some(theme_color(SchemeSlot::Tx2, Some(0x99), None)), ..Default::default() };
+    let tinted = CharProps { color: Some(theme_color(SchemeSlot::Text2, Some(0x99), None)), ..Default::default() };
     stored(&tinted, r#"{"color":{"theme":"tx2","mods":[["lumMod",0.6],["lumOff",0.4]]}}"#);
 }
 

@@ -950,15 +950,15 @@ impl Writer<'_, '_> {
             // chart's stored chart its own object.
             let (value, chart) = crate::charts::split(value);
             let (value, frame) = crate::frames::split(value);
-            // A shape's other members are entries of its `look` map, so two people changing two
-            // of them both keep theirs.
+            // A shape's other members are fields of their own, so two people changing two of them
+            // both keep theirs.
             let shape = crate::frames::is_plain_shape(&value);
             let id = match reuse {
                 Some(id) => {
                     if shape {
-                        self.wrote |= crate::frames::write_look(self.tx, &id, &value)?;
+                        self.wrote |= crate::frames::write_members(self.tx, &id, &value)?;
                     } else {
-                        self.wrote |= crate::frames::clear_look(self.tx, &id)?;
+                        self.wrote |= crate::frames::clear_members(self.tx, &id)?;
                         self.set(&id, "value", value)?;
                     }
                     if let Some(frame) = frame {
@@ -973,7 +973,7 @@ impl Writer<'_, '_> {
                     }
                     let id = self.create_inline(uid, fields)?;
                     if shape {
-                        crate::frames::write_look(self.tx, &id, &value)?;
+                        crate::frames::write_members(self.tx, &id, &value)?;
                     }
                     id
                 }

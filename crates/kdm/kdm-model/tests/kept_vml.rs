@@ -101,7 +101,7 @@ fn a_kept_vml_text_box_drawing_replicates() {
         vml: Some(Arc::new(Embedded { xml: BOX.into(), refs: Vec::new() })),
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     append_object(&mut doc, StoryRef::Body, 0, shape);
     let blobs = SharedBlobs::default();

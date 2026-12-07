@@ -4,9 +4,11 @@
 //!
 //! - `baseline` (a fraction of the size): `w:vertAlign`, 0.3 a superscript, -0.25 a subscript,
 //!   0 the baseline. Doc's raised or lowered `position` (points, no smaller size) is its own.
-//! - `underline` (`true`/`false`) and `underlineStyle` (DrawingML's words) for `w:u`.
-//! - `strike` (`none`, `single`, `double`) for `w:strike` and `w:dstrike`, with `strikeKept`
-//!   (`{strike?, doubleStrike?}`) where the two toggles say what the word does not give back.
+//! - `underline` (`true`/`false`) and `underlineStyle` (the shared underline's words: `double`,
+//!   `thick`, `dashed`, `wavyDouble`…) for `w:u`.
+//! - `strikethrough` (`none`, `single`, `double`) for `w:strike` and `w:dstrike`, with
+//!   `strikethroughKept` (`{single?, double?}`) where the two toggles say what the word does not
+//!   give back.
 //! - `caps` (`none`, `small`, `all`) for `w:caps` and `w:smallCaps`, with `capsKept`
 //!   (`{caps?, smallCaps?}`) where the two toggles say what the word does not give back. Both on
 //!   is `all` (all capitals win, as Word draws them), with `capsKept` keeping the small capitals.
@@ -66,34 +68,24 @@ pub mod underline {
 
     /// The style word of an underline other than none and single.
     fn word(u: Underline) -> Option<&'static str> {
-        Some(match u {
-            Underline::None | Underline::Single => return None,
-            Underline::Words => "words",
-            Underline::Double => "dbl",
-            Underline::Thick => "heavy",
-            Underline::Dotted => "dotted",
-            Underline::Dash => "dash",
-            Underline::DotDash => "dotDash",
-            Underline::DotDotDash => "dotDotDash",
-            Underline::Wave => "wavy",
-            Underline::DoubleWave => "wavyDbl",
-        })
+        (!matches!(u, Underline::None | Underline::Single)).then(|| u.name())
     }
 
-    /// The underline a style word names; a heavy or long line a document does not draw is the
+    /// The underline a style word names; a thick or long line a document does not draw is the
     /// line it draws for it (as the `.docx` reader reads `w:u`).
     fn from_word(w: &str) -> Option<Underline> {
-        Some(match w {
-            "words" => Underline::Words,
-            "dbl" => Underline::Double,
-            "heavy" => Underline::Thick,
-            "dotted" | "dottedHeavy" => Underline::Dotted,
-            "dash" | "dashHeavy" | "dashLong" | "dashLongHeavy" => Underline::Dash,
-            "dotDash" | "dotDashHeavy" => Underline::DotDash,
-            "dotDotDash" | "dotDotDashHeavy" => Underline::DotDotDash,
-            "wavy" | "wavyHeavy" => Underline::Wave,
-            "wavyDbl" => Underline::DoubleWave,
-            _ => return None,
+        use kition_office_core::stored::Underline as Shared;
+        Some(match Shared::parse(w)? {
+            Shared::None | Shared::Single => return None,
+            Shared::Words => Underline::Words,
+            Shared::Double => Underline::Double,
+            Shared::Thick => Underline::Thick,
+            Shared::Dotted | Shared::DottedThick => Underline::Dotted,
+            Shared::Dashed | Shared::DashedThick | Shared::LongDashed | Shared::LongDashedThick => Underline::Dashed,
+            Shared::DotDash | Shared::DotDashThick => Underline::DotDash,
+            Shared::DotDotDash | Shared::DotDotDashThick => Underline::DotDotDash,
+            Shared::Wavy | Shared::WavyThick => Underline::Wavy,
+            Shared::WavyDouble => Underline::WavyDouble,
         })
     }
 
@@ -120,27 +112,28 @@ pub mod underline {
     }
 }
 
-/// `w:strike` and `w:dstrike` as `strike`, with `strikeKept`.
-pub mod strike {
+/// `w:strike` and `w:dstrike` as `strikethrough`, with `strikethroughKept`.
+pub mod strikethrough {
     use super::*;
-    use kition_office_core::stored::Strike as Word;
+    use kition_office_core::stored::Strikethrough as Word;
 
     #[derive(Default, Serialize, Deserialize)]
     #[serde(default, rename_all = "camelCase")]
     struct Marks {
         #[serde(skip_serializing_if = "Option::is_none")]
-        strike: Option<Word>,
+        strikethrough: Option<Word>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        strike_kept: Option<Kept>,
+        strikethrough_kept: Option<Kept>,
     }
 
+    /// The two `.docx` toggles: `single` is `w:strike`, `double` is `w:dstrike`.
     #[derive(Default, Serialize, Deserialize)]
     #[serde(default, rename_all = "camelCase")]
     struct Kept {
         #[serde(skip_serializing_if = "Option::is_none")]
-        strike: Option<bool>,
+        single: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        double_strike: Option<bool>,
+        double: Option<bool>,
     }
 
     /// The toggles a word gives back.
@@ -166,16 +159,16 @@ pub mod strike {
     }
 
     pub fn serialize<S: Serializer>(v: &Strike, s: S) -> Result<S::Ok, S::Error> {
-        let strike = word(*v);
-        let kept = strike.filter(|w| toggles(*w) != *v).map(|_| Kept { strike: v.single, double_strike: v.double });
-        Marks { strike, strike_kept: kept }.serialize(s)
+        let strikethrough = word(*v);
+        let kept = strikethrough.filter(|w| toggles(*w) != *v).map(|_| Kept { single: v.single, double: v.double });
+        Marks { strikethrough, strikethrough_kept: kept }.serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Strike, D::Error> {
         let m = Marks::deserialize(d)?;
-        let Some(w) = m.strike else { return Ok(Strike::default()) };
-        // The kept toggles while they still say the word (an edit of `strike` drops them).
-        let kept = m.strike_kept.map(|k| Strike { single: k.strike, double: k.double_strike }).filter(|k| word(*k) == Some(w));
+        let Some(w) = m.strikethrough else { return Ok(Strike::default()) };
+        // The kept toggles while they still say the word (an edit of `strikethrough` drops them).
+        let kept = m.strikethrough_kept.map(|k| Strike { single: k.single, double: k.double }).filter(|k| word(*k) == Some(w));
         Ok(kept.unwrap_or_else(|| toggles(w)))
     }
 }

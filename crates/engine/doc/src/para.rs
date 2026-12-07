@@ -149,9 +149,9 @@ pub struct Float {
     /// inline or floating: lines and surrounding text keep clear of it. Rotation's own overhang
     /// is not in here: it follows from [`Float::rot`] (see [`Float::spin_pad`]).
     pub effect: [f32; 4],
-    /// Rotation clockwise about the object's centre, degrees (DrawingML `a:xfrm/@rot`). Offsets
-    /// and the size stay those of the unrotated frame; see [`Float::spin`].
-    #[serde(skip_serializing_if = "is_zero")]
+    /// Rotation clockwise about the object's centre, degrees (DrawingML `a:xfrm/@rot`), stored as
+    /// `rotation`. Offsets and the size stay those of the unrotated frame; see [`Float::spin`].
+    #[serde(rename = "rotation", skip_serializing_if = "is_zero")]
     pub rot: f32,
     /// Mirrored left to right / top to bottom (`a:xfrm/@flipH`, `@flipV`).
     #[serde(skip_serializing_if = "is_false")]
@@ -330,8 +330,10 @@ pub enum InlineObject {
     Image {
         /// Key in `Document::media`.
         media: String,
-        /// Display size, points.
+        /// Display size, points (stored as `width` and `height`).
+        #[serde(rename = "width")]
         w: f32,
+        #[serde(rename = "height")]
         h: f32,
         #[serde(default)]
         alt: String,
@@ -364,7 +366,9 @@ pub enum InlineObject {
     },
     /// A chart or smart graphic (see [`crate::graphic`]).
     Graphic {
+        #[serde(rename = "width")]
         w: f32,
+        #[serde(rename = "height")]
         h: f32,
         #[serde(default)]
         alt: String,
@@ -377,14 +381,17 @@ pub enum InlineObject {
     /// space, `ch_w` × `ch_h`, which is stretched over the group's `w` × `h` (DrawingML's
     /// `a:chExt` and `a:ext`), so resizing the group scales them.
     Group {
+        #[serde(rename = "width")]
         w: f32,
+        #[serde(rename = "height")]
         h: f32,
         #[serde(default)]
         float: Float,
-        /// Size of the members' coordinate space (their offsets and sizes are in it).
-        #[serde(rename = "chW")]
+        /// Size of the members' coordinate space (their offsets and sizes are in it), stored as
+        /// `childWidth` and `childHeight`.
+        #[serde(rename = "childWidth")]
         ch_w: f32,
-        #[serde(rename = "chH")]
+        #[serde(rename = "childHeight")]
         ch_h: f32,
         children: Vec<GroupChild>,
         /// The group's id in the document (`KitDrawing` DR2, the drawing's `wp:docPr/@id`).
@@ -470,11 +477,13 @@ pub enum InlineObject {
     },
     /// A shape, a text box or an ink stroke (`kind`: `shape`, `textBox` or `ink`, `KitDrawing`
     /// DR3 and section 7). Its fill, line, effects and geometry are the shared stored types, named
-    /// as `drawing.describe` names them; its size is `w` × `h` and its placement `float`.
+    /// as `drawing.describe` names them; its size is `width` × `height` and its placement `float`.
     #[serde(untagged, rename_all = "camelCase")]
     Shape {
         kind: crate::drawing::DrawingKind,
+        #[serde(rename = "width")]
         w: f32,
+        #[serde(rename = "height")]
         h: f32,
         #[serde(default)]
         float: Float,
@@ -515,11 +524,11 @@ pub enum InlineObject {
         /// and adjust values; its text bends with it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warp: Option<crate::drawing::Geom>,
-        /// Its text frame (`wps:bodyPr` anchor, margins, wrapping and autofit), when not the
-        /// default (top, DrawingML's margins, wrapped, no autofit). Stored as `text`, the shared
-        /// text body's frame members (`office.TextBody`): the text itself is its story's.
-        #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
-        body: Option<crate::graphic::TextFrame>,
+        /// Its text frame (`wps:bodyPr` vertical alignment, margins, wrapping and autofit), when
+        /// not the default (top, DrawingML's margins, wrapped, no autofit): the shared text body's
+        /// frame members (`office.TextBody`); the text itself is its story's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<crate::graphic::TextFrame>,
     },
 }
 
@@ -708,7 +717,7 @@ impl InlineObject {
             vml: None,
             connection: None,
             warp: None,
-            body: None,
+            text: None,
         }
     }
     /// The picture `media`, `w` × `h` points, inline, uncropped and uncorrected.

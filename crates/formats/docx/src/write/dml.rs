@@ -4,7 +4,7 @@
 
 use kition_doc_doc::color::{Color, ColorBase};
 use kition_doc_doc::drawing::{Dash, Effects, Fill, Geom, Gradient, Line, quant};
-use kition_office_core::stored::{Compound, LineCap, LineEnd, LineEndKind, LineEndSize, LineJoin, PenAlign, RectAlign, Shadow};
+use kition_office_core::stored::{LineEnd, LineEndKind, LineEndSize, LineJoin, RectAlign, Shadow};
 
 use crate::units::n;
 use crate::xml::W;
@@ -33,13 +33,27 @@ fn skew(deg: f64) -> String {
 pub(crate) fn color(w: &mut W, c: &Color) {
     let (tag, attrs): (&str, Vec<(&str, String)>) = match &c.base {
         ColorBase::Rgb(rgb) => ("a:srgbClr", vec![("val", format!("{:02X}{:02X}{:02X}", rgb.0, rgb.1, rgb.2))]),
-        ColorBase::Theme(slot) => ("a:schemeClr", vec![("val", slot.name().to_string())]),
-        ColorBase::Preset(name) => ("a:prstClr", vec![("val", name.clone())]),
+        ColorBase::Theme(slot) => ("a:schemeClr", vec![("val", kition_office_core::drawingml::scheme_slot_ooxml(*slot).to_string())]),
+        ColorBase::Preset(name) => ("a:prstClr", vec![("val", kition_office_core::drawingml::preset_color_ooxml(name))]),
         ColorBase::System { name, last } => {
             ("a:sysClr", vec![("val", name.clone()), ("lastClr", format!("{:02X}{:02X}{:02X}", last.0, last.1, last.2))])
         }
         // DrawingML has no automatic colour: the window text it stands for.
         ColorBase::Auto => ("a:sysClr", vec![("val", "windowText".to_string()), ("lastClr", "000000".to_string())]),
+        // Colours DrawingML has no element for (floating-point, grey, print and drawing-index
+        // colours): the sRGB colour they show.
+        ColorBase::RgbFloat(_)
+        | ColorBase::Gray(_)
+        | ColorBase::Cmyk(_)
+        | ColorBase::Lab(_)
+        | ColorBase::Spot { .. }
+        | ColorBase::Index(_)
+        | ColorBase::ByLayer
+        | ColorBase::ByBlock => {
+            let plain = Color { base: c.base.clone(), alpha: None, mods: Vec::new() };
+            let rgb = kition_doc_doc::color::Palette::default().or(&plain, kition_doc_doc::Rgb::BLACK);
+            ("a:srgbClr", vec![("val", rgb.hex())])
+        }
     };
     let attrs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let alpha = c.alpha.filter(|a| *a < 1.0);
@@ -122,38 +136,13 @@ pub(crate) fn line(w: &mut W, l: &Line, width_always: bool) {
         _ => {}
     }
     if let Some(c) = l.cap {
-        attrs.push((
-            "cap",
-            match c {
-                LineCap::Flat => "flat",
-                LineCap::Round => "rnd",
-                LineCap::Square => "sq",
-            }
-            .to_string(),
-        ));
+        attrs.push(("cap", c.ooxml().to_string()));
     }
     if let Some(c) = l.compound {
-        attrs.push((
-            "cmpd",
-            match c {
-                Compound::Single => "sng",
-                Compound::Double => "dbl",
-                Compound::ThickThin => "thickThin",
-                Compound::ThinThick => "thinThick",
-                Compound::Triple => "tri",
-            }
-            .to_string(),
-        ));
+        attrs.push(("cmpd", c.ooxml().to_string()));
     }
     if let Some(a) = l.pen_align {
-        attrs.push((
-            "algn",
-            match a {
-                PenAlign::Ctr => "ctr",
-                PenAlign::In => "in",
-            }
-            .to_string(),
-        ));
+        attrs.push(("algn", a.ooxml().to_string()));
     }
     let attrs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
     w.open("a:ln", &attrs);
@@ -161,7 +150,7 @@ pub(crate) fn line(w: &mut W, l: &Line, width_always: bool) {
         fill(w, f);
     }
     match &l.dash {
-        Some(Dash::Preset(p)) => w.empty("a:prstDash", &[("val", p.name())]),
+        Some(Dash::Preset(p)) => w.empty("a:prstDash", &[("val", p.ooxml())]),
         Some(Dash::Custom(pattern)) => {
             w.open("a:custDash", &[]);
             for [d, sp] in pattern {
@@ -197,33 +186,19 @@ fn line_end(w: &mut W, tag: &str, e: &LineEnd) {
         LineEndKind::Oval => "oval",
         LineEndKind::Arrow => "arrow",
     };
-    let size = |s: LineEndSize| match s {
-        LineEndSize::Sm => Some("sm"),
-        LineEndSize::Med => None,
-        LineEndSize::Lg => Some("lg"),
-    };
+    let size = |s: LineEndSize| (s != LineEndSize::Medium).then(|| s.ooxml());
     let mut attrs = vec![("type", kind)];
-    if let Some(v) = size(e.w) {
+    if let Some(v) = size(e.width) {
         attrs.push(("w", v));
     }
-    if let Some(v) = size(e.len) {
+    if let Some(v) = size(e.length) {
         attrs.push(("len", v));
     }
     w.empty(tag, &attrs);
 }
 
 fn align_name(a: RectAlign) -> &'static str {
-    match a {
-        RectAlign::Tl => "tl",
-        RectAlign::T => "t",
-        RectAlign::Tr => "tr",
-        RectAlign::L => "l",
-        RectAlign::Ctr => "ctr",
-        RectAlign::R => "r",
-        RectAlign::Bl => "bl",
-        RectAlign::B => "b",
-        RectAlign::Br => "br",
-    }
+    a.ooxml()
 }
 
 fn shadow(w: &mut W, tag: &str, s: &Shadow, outer: bool) {

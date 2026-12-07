@@ -167,7 +167,7 @@ pub fn changes_colours(a: &PictureAdjust) -> bool {
 
 /// A picture's opacity, 0..1.
 pub fn picture_alpha(a: &PictureAdjust) -> f32 {
-    let v = a.alpha as f32;
+    let v = a.opacity as f32;
     if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 }
 }
 
@@ -303,11 +303,11 @@ pub fn paths_distance(paths: &[CustomPath], x: f32, y: f32, fw: f32, fh: f32, px
 }
 
 /// One custom path stretched over a frame at (`x`, `y`), `fw` × `fh` (page points): its own
-/// `w` × `h` space mapped onto the frame (a space with no size takes the frame's own).
+/// `width` × `height` space mapped onto the frame (a space with no size takes the frame's own).
 pub fn path_outline(p: &CustomPath, x: f32, y: f32, fw: f32, fh: f32) -> kition_office_core::kurbo::BezPath {
     use kition_office_core::kurbo::{Affine, BezPath, Point};
-    let sx = if p.w.is_finite() && p.w > 0.0 { f64::from(fw) / p.w } else { 1.0 };
-    let sy = if p.h.is_finite() && p.h > 0.0 { f64::from(fh) / p.h } else { 1.0 };
+    let sx = if p.width.is_finite() && p.width > 0.0 { f64::from(fw) / p.width } else { 1.0 };
+    let sy = if p.height.is_finite() && p.height > 0.0 { f64::from(fh) / p.height } else { 1.0 };
     let (sx, sy) = (if sx.is_finite() { sx } else { 1.0 }, if sy.is_finite() { sy } else { 1.0 });
     let mut path = BezPath::new();
     let mut open = false;
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn distance_to_a_path_scales_with_its_frame() {
-        let p = CustomPath { w: 10.0, h: 10.0, d: "M 0 0 L 10 0".into(), filled: false, stroked: true, shade: None };
+        let p = CustomPath { width: 10.0, height: 10.0, d: "M 0 0 L 10 0".into(), filled: false, stroked: true, shade: None };
         // Frame twice the size at (100, 100): the line runs from (100,100) to (120,100).
         assert_eq!(paths_distance(std::slice::from_ref(&p), 100.0, 100.0, 20.0, 20.0, 110.0, 103.0), Some(3.0));
         assert_eq!(paths_distance(&[], 0.0, 0.0, 1.0, 1.0, 0.0, 0.0), None);

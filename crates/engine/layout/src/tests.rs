@@ -362,7 +362,7 @@ fn many_hidden_float_anchors_lay_out_in_linear_time() {
             vml: None,
             connection: None,
             warp: None,
-            body: None,
+            text: None,
         };
         let obj = kition_doc_doc::para::OBJ.to_string();
         let mut p = kition_doc_doc::Paragraph::with_text("Text ", Default::default());
@@ -1296,7 +1296,7 @@ fn text_wraps_around_square_float() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let l = lay(&d);
@@ -1340,7 +1340,7 @@ fn deleted_float_leaves_no_wrap_area_without_markup() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let obj = kition_doc_doc::para::OBJ.len_utf8();
@@ -1398,7 +1398,7 @@ fn hidden_float_leaves_no_wrap_area_when_hidden_text_is_not_shown() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let obj = kition_doc_doc::para::OBJ.len_utf8();
@@ -1525,7 +1525,7 @@ fn line_numbers_borders_text_boxes() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     d.insert_object(&Pos::body(2, 5), tb, &Default::default()).unwrap();
     let l = lay(&d);
@@ -1883,7 +1883,7 @@ fn text_box_at(d: &mut Document, pos: &Pos, text: &str, w: f32, h: f32, float: k
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     d.insert_object(pos, shape, &Default::default()).unwrap();
     id
@@ -1899,11 +1899,11 @@ fn plain_word_art_keeps_its_letters_curves_and_turns_with_its_shape() {
     let float = Float { wrap: Wrap::BehindText, h_rel: Anchor::Margin, v_rel: Anchor::Margin, rot: 90.0, ..Default::default() };
     let id = text_box_at(&mut d, &Pos::body(0, 0), "OS", 200.0, 100.0, float);
     if let Some(Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut)
-        && let Some(InlineObject::Shape { warp, body, stroke, .. }) = p.objects.get_mut(0)
+        && let Some(InlineObject::Shape { warp, text: body, stroke, .. }) = p.objects.get_mut(0)
     {
         *warp = Some(kition_doc_doc::drawing::Geom::preset("textPlain"));
         *body = Some(kition_doc_doc::graphic::TextFrame {
-            anchor: kition_doc_doc::graphic::TextAnchor::Middle,
+            vertical_align: kition_doc_doc::graphic::VerticalAlign::Center,
             insets: [0.0; 4],
             wrap: true,
             resize: false,
@@ -1980,7 +1980,7 @@ fn box_rect(l: &DocLayout, id: u32) -> kition_doc_geom::Rect {
 
 #[test]
 fn a_text_box_that_fits_its_text_takes_its_width_for_its_placement() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     use kition_doc_doc::para::{Anchor, Float, FloatAlign, Wrap};
     // A page number in a 144 pt box set to the right margin, the box fitting its text
     // (`wrap="none"` with `a:spAutoFit`): the number is set against the margin.
@@ -1988,8 +1988,8 @@ fn a_text_box_that_fits_its_text_takes_its_width_for_its_placement() {
     let float =
         Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Margin, h_align: Some(FloatAlign::End), v_rel: Anchor::Paragraph, ..Default::default() };
     let id = text_box(&mut d, 0, "11", 144.0, 144.0, float);
-    let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true });
+    let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true });
     let l = lay(&d);
     let r = box_rect(&l, id);
     let right = l.pages[0].body.right();
@@ -2001,7 +2001,7 @@ fn a_text_box_that_fits_its_text_takes_its_width_for_its_placement() {
 
 #[test]
 fn a_text_box_that_fits_its_text_keeps_an_indented_line_whole() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     // "Page 10 of" with a first-line indent in a narrow box that fits its text: one line, the
     // indent counted in the box's width.
     let mut d = Document::from_text("Body");
@@ -2009,8 +2009,8 @@ fn a_text_box_that_fits_its_text_keeps_an_indented_line_whole() {
     if let Some(Block::Para(p)) = d.parts.get_mut(&id).and_then(|part| part.blocks.get_mut(0)).map(std::sync::Arc::make_mut) {
         p.props.indent_first = Some(23.2);
     }
-    let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true });
+    let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true });
     let l = lay(&d);
     let lines: Vec<_> = l.pages[0]
         .items
@@ -2022,15 +2022,15 @@ fn a_text_box_that_fits_its_text_keeps_an_indented_line_whole() {
 
 #[test]
 fn a_text_box_that_fits_its_wrapped_text_takes_its_height() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     use kition_doc_doc::para::{Anchor, Float, Wrap};
     // A 100 x 40 pt box set top and bottom, fitting its wrapped text (`a:spAutoFit`): it keeps
     // its width, is made as tall as its text and sets the next lines below it.
     let mut d = Document::from_text("Anchor\nAfter the box");
     let float = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
     let id = text_box(&mut d, 0, &"Text that needs several lines in a narrow box. ".repeat(4), 100.0, 40.0, float);
-    let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: true, resize: true });
+    let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true });
     let l = lay(&d);
     let r = box_rect(&l, id);
     assert!((r.w - 100.0).abs() < 0.5, "the width is kept: {r:?}");
@@ -2273,13 +2273,13 @@ fn a_text_boxs_lines_follow_the_document_grid() {
 
 #[test]
 fn a_text_box_that_does_not_wrap_keeps_a_long_line_whole() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     // `wrap="none"` without `a:spAutoFit`: the box keeps its size and its text runs past it on
     // one line, like a label wider than its box.
     let mut d = Document::from_text("Body");
     let id = text_box(&mut d, 0, "LEOPARD LEOPARD", 30.0, 30.0, Default::default());
-    let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: false });
+    let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: false });
     let l = lay(&d);
     let r = box_rect(&l, id);
     assert!((r.w - 30.0).abs() < 0.5 && (r.h - 30.0).abs() < 0.5, "the box keeps its size: {r:?}");
@@ -2356,7 +2356,7 @@ fn presses_grab_pictures_anywhere_and_text_boxes_by_their_border() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
     let l = lay(&d);
@@ -2609,7 +2609,7 @@ fn box_fan_out(levels: usize, fan: usize) -> Document {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     for (k, id) in ids.iter().enumerate() {
         let next = *ids.get(k + 1).unwrap_or(id);
@@ -2690,7 +2690,7 @@ fn picture(w: f32, h: f32, float: kition_doc_doc::para::Float) -> InlineObject {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     }
 }
 
@@ -2922,7 +2922,7 @@ fn rect_shape(w: f32, h: f32, float: kition_doc_doc::para::Float) -> InlineObjec
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     }
 }
 
@@ -3296,7 +3296,7 @@ fn floating_header_text_box_leaves_the_body_at_the_top_margin() {
                 vml: None,
                 connection: None,
                 warp: None,
-                body: None,
+                text: None,
             };
             anchor.insert_object(0, tb, &Default::default()).unwrap();
         }
@@ -4218,7 +4218,7 @@ fn rotated_float_wraps_around_its_rotated_bounds() {
             vml: None,
             connection: None,
             warp: None,
-            body: None,
+            text: None,
         };
         d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
         let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
@@ -4270,7 +4270,7 @@ fn rotated_group_turns_its_members_and_their_shadows() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     let float =
         Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 100.0, y: 100.0, rot: 90.0, ..Default::default() };
@@ -4417,22 +4417,22 @@ fn box_caret(d: &Document, id: u32) -> (kition_doc_geom::Rect, f32, f32) {
 
 #[test]
 fn a_shape_sets_its_text_by_its_frame_anchor_and_margins() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     let framed = |frame: Option<TextFrame>| {
         let mut d = Document::from_text("Body");
         let id = text_box(&mut d, 0, "One line", 144.0, 96.0, Default::default());
-        let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
+        let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
         *body = frame;
         box_caret(&d, id)
     };
     let (r, x, top) = framed(None);
     assert!((x - (r.x + 7.2)).abs() < 0.5 && (top - (r.y + 3.6)).abs() < 2.0, "({x}, {top}) in {r:?}");
-    let (r, _, middle) = framed(Some(TextFrame { anchor: TextAnchor::Middle, ..Default::default() }));
+    let (r, _, middle) = framed(Some(TextFrame { vertical_align: VerticalAlign::Center, ..Default::default() }));
     // The line's top is half a line above the middle.
     assert!(middle < r.y + r.h / 2.0 && middle > r.y + r.h / 2.0 - 16.0, "{middle} in {r:?}");
-    let (r, _, bottom) = framed(Some(TextFrame { anchor: TextAnchor::Bottom, ..Default::default() }));
+    let (r, _, bottom) = framed(Some(TextFrame { vertical_align: VerticalAlign::Bottom, ..Default::default() }));
     assert!(bottom > middle && bottom < r.bottom() - 3.6, "{bottom} in {r:?}");
-    let (r, x, top) = framed(Some(TextFrame { anchor: TextAnchor::Top, insets: [20.0, 10.0, 0.0, 0.0], wrap: true, resize: false }));
+    let (r, x, top) = framed(Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [20.0, 10.0, 0.0, 0.0], wrap: true, resize: false }));
     assert!((x - (r.x + 20.0)).abs() < 0.5 && (top - (r.y + 10.0)).abs() < 2.0, "({x}, {top}) in {r:?}");
 }
 
@@ -4523,7 +4523,7 @@ fn justified_spaces_give_up_a_tenth_and_balanced_ones_nothing() {
 
 #[test]
 fn a_list_in_a_text_box_that_fits_its_text_counts_from_one() {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     // A rich text box: the box is measured before it is laid out, and its list
     // still numbers 1, 2, not on from the measuring.
     let mut d = Document::from_text("Body");
@@ -4532,8 +4532,8 @@ fn a_list_in_a_text_box_that_fits_its_text_counts_from_one() {
     if let Some(part) = d.parts.get_mut(&id) {
         part.blocks = items.into_iter().map(kition_doc_doc::para_block).collect();
     }
-    let InlineObject::Shape { body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
-    *body = Some(TextFrame { anchor: TextAnchor::Top, insets: [0.0; 4], wrap: false, resize: true });
+    let InlineObject::Shape { text: body, .. } = &mut d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().objects[0] else { panic!() };
+    *body = Some(TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true });
     assert_eq!(labels(&lay(&d)), ["1.", "2."]);
 }
 

@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::{Counters, Level};
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, InlineObject, Wrap};
 use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
@@ -823,7 +823,7 @@ fn clear_of_float_tables(mut r: Rect, f: &TableFloat, legacy: f32, text_left: f3
 /// A shape's text frame: its own, else the default (top, DrawingML's margins).
 fn text_frame(obj: &InlineObject) -> TextFrame {
     match obj {
-        InlineObject::Shape { body: Some(frame), .. } => *frame,
+        InlineObject::Shape { text: Some(frame), .. } => *frame,
         _ => TextFrame::default(),
     }
 }
@@ -2104,7 +2104,7 @@ fn measure_box(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, width: f32, dept
 /// text's height within its margins; wrapped (`a:spAutoFit` alone), its own width and its text's
 /// height.
 fn placed_size(ctx: &mut Ctx, o: &InlineObject, w: f32, h: f32, depth: usize) -> (f32, f32) {
-    let InlineObject::Shape { story: Some(id), body: Some(frame), .. } = o else { return (w, h) };
+    let InlineObject::Shape { story: Some(id), text: Some(frame), .. } = o else { return (w, h) };
     let Some(blocks) = ctx.doc.parts.get(id).filter(|p| frame.resize && p.kind == kition_doc_doc::PartKind::TextBox).map(|p| p.blocks.clone()) else {
         return (w, h);
     };
@@ -2591,10 +2591,10 @@ fn place_objects(
                 // Lines that start below the margins are hidden; the rest are clipped to the box.
                 let fitted = fit_box(laid.items, margins.h);
                 let spare = (margins.h - laid.height).max(0.0);
-                let down = match frame.anchor {
-                    TextAnchor::Top => 0.0,
-                    TextAnchor::Middle => spare / 2.0,
-                    TextAnchor::Bottom => spare,
+                let down = match frame.vertical_align {
+                    VerticalAlign::Top => 0.0,
+                    VerticalAlign::Center => spare / 2.0,
+                    VerticalAlign::Bottom => spare,
                 };
                 let warp = match obj {
                     InlineObject::Shape { warp: Some(w), .. } if w.preset_name().is_some_and(kition_office_core::warp::is_warp) => {

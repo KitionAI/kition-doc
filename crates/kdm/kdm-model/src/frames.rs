@@ -1,10 +1,11 @@
 //! A drawing object's frame as its own register of its `Inline` object, beside the `value`
 //! register holding the rest of the object, so one person moving or resizing a shape or chart and
 //! another formatting or editing it both keep their change (Kit Harness Protocol `KitDrawing` DR14).
-//! The frame is its size and turn in the shared frame's members (`office.Xfrm`: `w`, `h`, `rot`,
-//! `flipH`, `flipV`) and its placement on the page, the kit's own `float` (wrap, anchors,
-//! distances). Charts and diagrams split the same way. A shape's, text box's or ink stroke's
-//! other members are entries of its `look` map ([`write_look`]).
+//! The frame is its size and turn in the shared frame's members (`office.Xfrm`: `width`,
+//! `height`, `rotation`, `flipH`, `flipV`) and its placement on the page, the kit's own `float`
+//! (wrap, anchors, distances). Charts and diagrams split the same way. A shape's, text box's or
+//! ink stroke's other members are each a field of their own on the `Inline` object
+//! ([`write_members`]).
 
 use kition_kit::kdm::Tx;
 use serde_json::{Map, Value};
@@ -12,10 +13,10 @@ use serde_json::{Map, Value};
 use crate::KdmResult;
 
 /// The members of a serialized shape that make its frame.
-const FRAME: [&str; 3] = ["w", "h", "float"];
+const FRAME: [&str; 3] = ["width", "height", "float"];
 /// The members of its placement (`float`) that are the shared frame's turn, kept at the frame's
 /// top level.
-const TURN: [&str; 3] = ["rot", "flipH", "flipV"];
+const TURN: [&str; 3] = ["rotation", "flipH", "flipV"];
 
 /// A shape, text box or ink stroke, or a chart or diagram (`graphic`): the objects with a frame of
 /// their own.
@@ -64,24 +65,27 @@ pub(crate) fn join(mut value: Value, frame: &Value) -> Value {
     value
 }
 
-/// A shape's members other than its frame as entries of its `look` map, one per member, so two
-/// people changing two different ones of one shape at once both keep theirs (DR14); its `value`
-/// register keeps only its kind. `true` when it wrote.
-pub(crate) fn write_look(tx: &mut Tx, inline: &kition_kit::kdm::ObjectId, value: &Value) -> KdmResult<bool> {
+/// A shape's, text box's or ink drawing's member fields on its `Inline` object (every member but
+/// its kind, its frame and its tool id, which are fields of their own), as the schema declares
+/// them. Each is named as the member is (read name = write name: `inline:….fill` is what
+/// `drawing.describe` calls `fill`).
+pub const MEMBERS: [&str; 10] = ["geometry", "fill", "stroke", "effects", "warp", "text", "story", "ink", "connection", "vml"];
+
+/// A shape's members other than its frame as fields of their own, one per member, so two people
+/// changing two different ones of one shape at once both keep theirs (DR14); its `value` register
+/// keeps only its kind. `true` when it wrote.
+pub(crate) fn write_members(tx: &mut Tx, inline: &kition_kit::kdm::ObjectId, value: &Value) -> KdmResult<bool> {
     let Some(members) = value.as_object() else { return Ok(false) };
     let kept = tx.get(inline, "value")?;
-    let now: Map<String, Value> = tx.map_entries(inline, "look").unwrap_or_default().into_iter().collect();
     let mut wrote = false;
-    // A map holds no `null` (data model C5): a `null` member is no entry.
-    for (k, v) in members.iter().filter(|(k, v)| k.as_str() != "kind" && !v.is_null()) {
-        if !now.get(k.as_str()).is_some_and(|h| crate::write::same_json(h, v)) {
-            tx.map_set(inline, "look", k, v.clone())?;
+    // A field holds no `null` (data model C5): a `null` member is a field left out.
+    for name in MEMBERS {
+        let now = tx.get(inline, name)?;
+        let next = members.get(name).filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null);
+        if !crate::write::same_json(&now, &next) {
+            tx.set(inline, name, next)?;
             wrote = true;
         }
-    }
-    for k in now.keys().filter(|k| members.get(k.as_str()).is_none_or(Value::is_null)) {
-        tx.map_delete(inline, "look", k)?;
-        wrote = true;
     }
     let marker = marker(value);
     if !crate::write::same_json(&kept, &marker) {
@@ -91,30 +95,39 @@ pub(crate) fn write_look(tx: &mut Tx, inline: &kition_kit::kdm::ObjectId, value:
     Ok(wrote)
 }
 
-/// Clears the `look` map of an object that is not a plain shape (one that was a shape before).
+/// Clears the member fields of an object that is not a plain shape (one that was a shape before).
 /// `true` when it wrote.
-pub(crate) fn clear_look(tx: &mut Tx, inline: &kition_kit::kdm::ObjectId) -> KdmResult<bool> {
-    let keys: Vec<String> = tx.map_entries(inline, "look").unwrap_or_default().into_iter().map(|(k, _)| k).collect();
-    for k in &keys {
-        tx.map_delete(inline, "look", k)?;
+pub(crate) fn clear_members(tx: &mut Tx, inline: &kition_kit::kdm::ObjectId) -> KdmResult<bool> {
+    let mut wrote = false;
+    for name in MEMBERS {
+        if !tx.get(inline, name)?.is_null() {
+            tx.set(inline, name, Value::Null)?;
+            wrote = true;
+        }
     }
-    Ok(!keys.is_empty())
+    Ok(wrote)
 }
 
-/// A shape's `value` with its `look` entries over it.
-pub(crate) fn join_look(mut value: Value, look: Vec<(String, Value)>) -> Value {
+/// A shape's `value` with its member fields (and its tool id) over it.
+pub(crate) fn join_members(mut value: Value, replica: &kition_kit::kdm::Replica, inline: &kition_kit::kdm::ObjectId) -> Value {
     if !is_plain_shape(&value) {
         return value;
     }
     if let Some(map) = value.as_object_mut() {
-        for (k, v) in look {
-            map.insert(k, v);
+        for name in MEMBERS.into_iter().chain(["uid"]) {
+            match replica.get(inline, name) {
+                Ok(v) if !v.is_null() => {
+                    map.insert(name.to_owned(), v);
+                }
+                _ => {}
+            }
         }
     }
     value
 }
 
-/// Whether a serialized object is a shape, a text box or an ink stroke (its members go in `look`).
+/// Whether a serialized object is a shape, a text box or an ink stroke (its members are fields of
+/// their own).
 pub(crate) fn is_plain_shape(v: &Value) -> bool {
     matches!(v.get("kind").and_then(Value::as_str), Some("shape" | "textBox" | "ink"))
 }
@@ -132,17 +145,17 @@ mod tests {
     #[test]
     fn a_shape_splits_and_joins_back() {
         let v = json!({
-            "kind": "shape", "geometry": { "preset": "ellipse", "adjust": {} }, "w": 10.0, "h": 5.0,
-            "float": { "wrap": "square", "rot": 30.0, "flipH": true }, "fill": { "color": { "rgb": "#FF0000" } }
+            "kind": "shape", "geometry": { "preset": "ellipse", "adjust": {} }, "width": 10.0, "height": 5.0,
+            "float": { "wrap": "square", "rotation": 30.0, "flipH": true }, "fill": { "color": { "rgb": "#FF0000" } }
         });
         let (rest, frame) = split(v.clone());
         assert_eq!(rest, json!({ "kind": "shape", "geometry": { "preset": "ellipse", "adjust": {} }, "fill": { "color": { "rgb": "#FF0000" } } }));
         // The frame: the shared frame's size and turn, and the kit's placement.
         let frame = frame.unwrap();
-        assert_eq!(frame, json!({ "w": 10.0, "h": 5.0, "rot": 30.0, "flipH": true, "float": { "wrap": "square" } }));
+        assert_eq!(frame, json!({ "width": 10.0, "height": 5.0, "rotation": 30.0, "flipH": true, "float": { "wrap": "square" } }));
         assert_eq!(join(rest, &frame), v);
         // Other objects stay whole; a missing frame leaves the value as it is.
-        let img = json!({ "kind": "image", "w": 1.0 });
+        let img = json!({ "kind": "image", "width": 1.0 });
         assert_eq!(split(img.clone()), (img.clone(), None));
         assert_eq!(join(img.clone(), &Value::Null), img);
     }

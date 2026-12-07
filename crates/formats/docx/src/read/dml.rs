@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use kition_doc_doc::color::{Color, ColorBase, ColorMod, SchemeSlot};
+use kition_doc_doc::color::{Color, ColorBase, ColorMod};
 use kition_doc_doc::drawing::{
     Dash, DashPreset, Effects, Fill, Geom, Glow, Gradient, GradientPath, GradientStop, Line, PatternFill, PictureAdjust, Shadow, quant,
 };
@@ -58,12 +58,14 @@ pub(crate) fn color(e: &El) -> Option<Color> {
     let c = if is_color(e) { e } else { e.els().find(|c| is_color(c))? };
     let pct = |n: &str| c.attr(n).and_then(int).map_or(0.0, |v| (v as f64 / 100_000.0).clamp(0.0, 1.0));
     let base = match c.name.as_str() {
-        "a:srgbClr" => ColorBase::Rgb(kition_office_core::model::Rgb::parse(c.attr("val")?)?),
-        "a:schemeClr" => ColorBase::Theme(SchemeSlot::parse(c.attr("val")?)?),
-        "a:prstClr" => ColorBase::Preset(c.attr("val").filter(|v| !v.is_empty() && v.len() <= 32)?.to_string()),
+        "a:srgbClr" => ColorBase::Rgb(kition_kdm::color::Rgb::parse(c.attr("val")?)?),
+        "a:schemeClr" => ColorBase::Theme(kition_office_core::drawingml::scheme_slot_from_ooxml(c.attr("val")?)?),
+        "a:prstClr" => {
+            ColorBase::Preset(kition_office_core::drawingml::preset_color_from_ooxml(c.attr("val").filter(|v| !v.is_empty() && v.len() <= 32)?))
+        }
         "a:sysClr" => ColorBase::System {
             name: c.attr("val").filter(|v| !v.is_empty() && v.len() <= 32)?.to_string(),
-            last: c.attr("lastClr").and_then(kition_office_core::model::Rgb::parse).unwrap_or(kition_office_core::model::Rgb(0, 0, 0)),
+            last: c.attr("lastClr").and_then(kition_kdm::color::Rgb::parse).unwrap_or(kition_kdm::color::Rgb(0, 0, 0)),
         },
         // Linear RGB percentages, as sRGB bytes.
         "a:scrgbClr" => {
@@ -71,13 +73,13 @@ pub(crate) fn color(e: &El) -> Option<Color> {
                 let s = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
                 (s.clamp(0.0, 1.0) * 255.0).round() as u8
             };
-            ColorBase::Rgb(kition_office_core::model::Rgb(byte(pct("r")), byte(pct("g")), byte(pct("b"))))
+            ColorBase::Rgb(kition_kdm::color::Rgb(byte(pct("r")), byte(pct("g")), byte(pct("b"))))
         }
         "a:hslClr" => {
             let hue = c.attr("hue").and_then(int).map_or(0.0, |v| (v as f64 / 21_600_000.0).rem_euclid(1.0));
             let (r, g, b) = hsl(hue, pct("sat"), pct("lum"));
             let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            ColorBase::Rgb(kition_office_core::model::Rgb(byte(r), byte(g), byte(b)))
+            ColorBase::Rgb(kition_kdm::color::Rgb(byte(r), byte(g), byte(b)))
         }
         _ => return None,
     };
@@ -128,8 +130,8 @@ pub(crate) fn fill(f: &El) -> Option<Fill> {
         "a:solidFill" => Fill::Solid(color(f)?),
         "a:grpFill" => Fill::Group,
         "a:pattFill" => {
-            let fg = f.child("a:fgClr").and_then(color).unwrap_or_else(|| Color::rgb(kition_office_core::model::Rgb(0, 0, 0)));
-            let bg = f.child("a:bgClr").and_then(color).unwrap_or_else(|| Color::rgb(kition_office_core::model::Rgb(0xFF, 0xFF, 0xFF)));
+            let fg = f.child("a:fgClr").and_then(color).unwrap_or_else(|| Color::rgb(kition_kdm::color::Rgb(0, 0, 0)));
+            let bg = f.child("a:bgClr").and_then(color).unwrap_or_else(|| Color::rgb(kition_kdm::color::Rgb(0xFF, 0xFF, 0xFF)));
             let preset = f.attr("prst").filter(|p| !p.is_empty() && p.len() <= 32 && p.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("pct5");
             Fill::Pattern(PatternFill { preset: preset.to_string(), fg, bg })
         }
@@ -179,7 +181,7 @@ fn gradient(g: &El) -> Option<Gradient> {
 pub(crate) fn line(ln: &El) -> Line {
     let mut out = Line { fill: fill_in(ln), width: emu_attr(ln, "w").map(|w| w.max(0.0)), ..Line::default() };
     if let Some(d) = ln.child("a:prstDash") {
-        out.dash = d.attr("val").and_then(DashPreset::parse).map(Dash::Preset);
+        out.dash = d.attr("val").and_then(DashPreset::from_ooxml).map(Dash::Preset);
     } else if let Some(d) = ln.child("a:custDash") {
         let pattern: Vec<[f64; 2]> = d
             .els()
@@ -189,25 +191,9 @@ pub(crate) fn line(ln: &El) -> Line {
             .collect();
         out.dash = (!pattern.is_empty()).then_some(Dash::Custom(pattern));
     }
-    out.cap = ln.attr("cap").and_then(|c| match c {
-        "flat" => Some(LineCap::Flat),
-        "rnd" => Some(LineCap::Round),
-        "sq" => Some(LineCap::Square),
-        _ => None,
-    });
-    out.compound = ln.attr("cmpd").and_then(|c| match c {
-        "sng" => Some(Compound::Single),
-        "dbl" => Some(Compound::Double),
-        "thickThin" => Some(Compound::ThickThin),
-        "thinThick" => Some(Compound::ThinThick),
-        "tri" => Some(Compound::Triple),
-        _ => None,
-    });
-    out.pen_align = ln.attr("algn").and_then(|a| match a {
-        "ctr" => Some(PenAlign::Ctr),
-        "in" => Some(PenAlign::In),
-        _ => None,
-    });
+    out.cap = ln.attr("cap").and_then(LineCap::from_ooxml);
+    out.compound = ln.attr("cmpd").and_then(Compound::from_ooxml);
+    out.pen_align = ln.attr("algn").and_then(PenAlign::from_ooxml);
     for j in ln.els() {
         match j.name.as_str() {
             "a:round" => out.join = Some(LineJoin::Round),
@@ -233,32 +219,17 @@ fn line_end(e: &El) -> Option<LineEnd> {
         "arrow" => LineEndKind::Arrow,
         _ => LineEndKind::None,
     };
-    let size = |n: &str| match e.attr(n) {
-        Some("sm") => LineEndSize::Sm,
-        Some("lg") => LineEndSize::Lg,
-        _ => LineEndSize::Med,
-    };
-    Some(LineEnd { kind, w: size("w"), len: size("len") })
+    let size = |n: &str| e.attr(n).and_then(LineEndSize::from_ooxml).unwrap_or(LineEndSize::Medium);
+    Some(LineEnd { kind, width: size("w"), length: size("len") })
 }
 
 fn rect_align(e: &El, name: &str) -> Option<RectAlign> {
-    Some(match e.attr(name)? {
-        "tl" => RectAlign::Tl,
-        "t" => RectAlign::T,
-        "tr" => RectAlign::Tr,
-        "l" => RectAlign::L,
-        "ctr" => RectAlign::Ctr,
-        "r" => RectAlign::R,
-        "bl" => RectAlign::Bl,
-        "b" => RectAlign::B,
-        "br" => RectAlign::Br,
-        _ => return None,
-    })
+    e.attr(name).and_then(RectAlign::from_ooxml)
 }
 
 /// A shadow element (`a:outerShdw`, `a:innerShdw`), its colour black when it names none.
 fn shadow(e: &El) -> Shadow {
-    let black = Color::rgb(kition_office_core::model::Rgb(0, 0, 0));
+    let black = Color::rgb(kition_kdm::color::Rgb(0, 0, 0));
     let mut s = Shadow::new(color(e).unwrap_or(black));
     s.blur = emu_attr(e, "blurRad").unwrap_or(0.0).max(0.0);
     s.distance = emu_attr(e, "dist").unwrap_or(0.0).max(0.0);
@@ -340,7 +311,7 @@ pub(crate) fn picture_adjust(blip: &El) -> PictureAdjust {
             }
             "a:grayscl" => adjust.grayscale = true,
             "a:biLevel" => adjust.bi_level = Some(share(e, "thresh", 0.5).clamp(0.0, 1.0)),
-            "a:alphaModFix" => adjust.alpha = share(e, "amt", 1.0).clamp(0.0, 1.0),
+            "a:alphaModFix" => adjust.opacity = share(e, "amt", 1.0).clamp(0.0, 1.0),
             _ => {}
         }
     }
@@ -375,7 +346,7 @@ mod tests {
         )));
         assert_eq!(
             serde_json::to_string(&l).unwrap(),
-            r##"{"color":{"rgb":"#C00000"},"width":1.5,"dash":"sysDot","cap":"round","join":"round","tail":{"kind":"triangle","w":"lg"}}"##
+            r##"{"color":{"rgb":"#C00000"},"width":1.5,"dash":"shortDot","cap":"round","join":"round","tail":{"kind":"triangle","width":"large"}}"##
         );
     }
 }

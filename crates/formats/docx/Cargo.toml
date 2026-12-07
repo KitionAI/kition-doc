@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 kition-office-core = { workspace = true }
+kition-kdm = { workspace = true }
 kition-doc-doc = { workspace = true }
 kition-doc-geom = { workspace = true }
 quick-xml = { workspace = true }

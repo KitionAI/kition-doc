@@ -112,20 +112,20 @@ pub fn shadow_offset(s: &Shadow) -> (f32, f32) {
 }
 
 /// The point a shadow that names none is scaled and skewed from, as a `.docx` gives it: the side
-/// or corner it falls away from (`tl` for a shadow cast down and to the right).
+/// or corner it falls away from (`topLeft` for a shadow cast down and to the right).
 pub fn default_align(s: &Shadow) -> kition_office_core::stored::RectAlign {
     use kition_office_core::stored::RectAlign;
     let (dx, dy) = shadow_offset(s);
     match (dy > 0.01, dy < -0.01, dx > 0.01, dx < -0.01) {
-        (true, _, true, _) => RectAlign::Tl,
-        (true, _, _, true) => RectAlign::Tr,
-        (true, _, _, _) => RectAlign::T,
-        (_, true, true, _) => RectAlign::Bl,
-        (_, true, _, true) => RectAlign::Br,
-        (_, true, _, _) => RectAlign::B,
-        (_, _, true, _) => RectAlign::L,
-        (_, _, _, true) => RectAlign::R,
-        _ => RectAlign::Ctr,
+        (true, _, true, _) => RectAlign::TopLeft,
+        (true, _, _, true) => RectAlign::TopRight,
+        (true, _, _, _) => RectAlign::Top,
+        (_, true, true, _) => RectAlign::BottomLeft,
+        (_, true, _, true) => RectAlign::BottomRight,
+        (_, true, _, _) => RectAlign::Bottom,
+        (_, _, true, _) => RectAlign::Left,
+        (_, _, _, true) => RectAlign::Right,
+        _ => RectAlign::Center,
     }
 }
 

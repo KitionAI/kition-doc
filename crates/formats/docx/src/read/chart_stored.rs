@@ -14,8 +14,8 @@ use kition_doc_doc::drawing::{Effects, Fill, Line, quant};
 use kition_office_core::chart::{ChartSpec, codec};
 use kition_office_core::stored::{
     Area, Axis, AxisKind, AxisPos, BarType, Chart, ChartText, CrossBetween, Crosses, DataLabels, DataPoint, DataTable, ElementFormat, ErrorBars,
-    LabelFormat, LabelPos, ManualLayout, NumberData, PointLabels, RunProps, Series, Strike, TickLabelPos, TickMark, Trendline, Underline, UpDownBars,
-    View3d,
+    LabelFormat, LabelPos, ManualLayout, NumberData, PointLabels, RunProps, Series, Strikethrough, TickLabelPos, TickMark, Trendline, Underline,
+    UpDownBars, View3d,
 };
 
 use super::dml;
@@ -105,19 +105,14 @@ fn layout(e: &El) -> Option<ManualLayout> {
 fn run_props(r: &El) -> RunProps {
     let bool_attr = |n: &str| r.attr(n).map(|v| matches!(v.trim(), "1" | "true"));
     RunProps {
-        font: r.child("a:latin").and_then(|f| f.attr("typeface")).filter(|f| !f.is_empty()).map(str::to_string),
-        font_ea: r.child("a:ea").and_then(|f| f.attr("typeface")).filter(|f| !f.is_empty()).map(str::to_string),
-        font_cs: r.child("a:cs").and_then(|f| f.attr("typeface")).filter(|f| !f.is_empty()).map(str::to_string),
-        size: r.attr("sz").and_then(crate::units::int).filter(|v| *v > 0).map(|v| v as f64 / 100.0),
+        font_family: r.child("a:latin").and_then(|f| f.attr("typeface")).filter(|f| !f.is_empty()).map(str::to_string),
+        font_family_east_asian: r.child("a:ea").and_then(|f| f.attr("typeface")).filter(|f| !f.is_empty()).map(str::to_string),
+        font_family_complex_script: r.child("a:cs").and_then(|f| f.attr("typeface")).filter(|f| !f.is_empty()).map(str::to_string),
+        font_size: r.attr("sz").and_then(crate::units::int).filter(|v| *v > 0).map(|v| v as f64 / 100.0),
         bold: bool_attr("b"),
         italic: bool_attr("i"),
-        underline: r.attr("u").and_then(Underline::parse),
-        strike: r.attr("strike").and_then(|s| match s {
-            "noStrike" => Some(Strike::None),
-            "sngStrike" => Some(Strike::Single),
-            "dblStrike" => Some(Strike::Double),
-            _ => None,
-        }),
+        underline: r.attr("u").and_then(Underline::from_ooxml),
+        strikethrough: r.attr("strike").and_then(Strikethrough::from_ooxml),
         baseline: r.attr("baseline").and_then(crate::units::int).map(|v| quant::fraction(v as f64 / 100_000.0)),
         fill: r.els().find(|c| dml::is_fill(c)).and_then(dml::fill),
         lang: r.attr("lang").filter(|l| !l.is_empty()).map(str::to_string),
@@ -144,7 +139,7 @@ fn element_format(e: &El) -> ElementFormat {
     ElementFormat {
         text: chart_text(e),
         fill: sppr_fill(sppr),
-        line: sppr_line(sppr).unwrap_or_default(),
+        stroke: sppr_line(sppr).unwrap_or_default(),
         effects: sppr_effects(sppr),
         layout: layout(e),
         overlay: flag(e, "c:overlay").unwrap_or(false),
@@ -154,7 +149,7 @@ fn element_format(e: &El) -> ElementFormat {
 fn area(e: Option<&El>) -> Area {
     let Some(e) = e else { return Area::default() };
     let sppr = e.child("c:spPr");
-    Area { fill: sppr_fill(sppr), line: sppr_line(sppr).unwrap_or_default(), effects: sppr_effects(sppr), layout: layout(e) }
+    Area { fill: sppr_fill(sppr), stroke: sppr_line(sppr).unwrap_or_default(), effects: sppr_effects(sppr), layout: layout(e) }
 }
 
 /// The text of the `c:pt`s of a cache, by index.
@@ -183,7 +178,7 @@ fn number_format(src: &El) -> Option<String> {
 }
 
 fn label_pos(e: &El) -> Option<LabelPos> {
-    val(e, "c:dLblPos").and_then(LabelPos::parse)
+    val(e, "c:dLblPos").and_then(LabelPos::from_ooxml)
 }
 
 /// The settings a `c:dLbls` or `c:dLbl` gives, apart from whether it shows the value and where.
@@ -199,7 +194,7 @@ fn label_format(e: &El) -> LabelFormat {
         separator: e.child("c:separator").map(El::text),
         text: chart_text(e),
         fill: sppr_fill(sppr),
-        line: sppr_line(sppr).unwrap_or_default(),
+        stroke: sppr_line(sppr).unwrap_or_default(),
         layout: layout(e),
         ..Default::default()
     };
@@ -228,7 +223,7 @@ fn trendline(t: &El) -> Trendline {
         backward: num(t, "c:backward").filter(|v| *v > 0.0),
         intercept: num(t, "c:intercept"),
         name: t.child("c:name").map(El::text),
-        line: sppr_line(sppr).unwrap_or_default(),
+        stroke: sppr_line(sppr).unwrap_or_default(),
     }
 }
 
@@ -242,7 +237,7 @@ fn error_bars(e: &El) -> ErrorBars {
             _ => BarType::Both,
         },
         no_end_cap: flag(e, "c:noEndCap").unwrap_or(false),
-        line: sppr_line(e.child("c:spPr")).unwrap_or_default(),
+        stroke: sppr_line(e.child("c:spPr")).unwrap_or_default(),
         plus: e.child("c:plus").and_then(numbers).map(NumberData::Values),
         minus: e.child("c:minus").and_then(numbers).map(NumberData::Values),
     }
@@ -258,7 +253,7 @@ fn marker(s: &mut Series, ser: &El) {
     s.marker_size = num(m, "c:size");
     let sppr = m.child("c:spPr");
     s.marker_fill = sppr_fill(sppr);
-    s.marker_line = sppr_line(sppr);
+    s.marker_stroke = sppr_line(sppr);
     s.marker_effects = sppr.and_then(|p| p.child("a:effectLst")).map(dml::effects);
 }
 
@@ -270,12 +265,12 @@ fn data_point(p: &El) -> Option<DataPoint> {
     Some(DataPoint {
         index,
         fill: sppr_fill(sppr),
-        line: sppr_line(sppr).unwrap_or_default(),
+        stroke: sppr_line(sppr).unwrap_or_default(),
         effects: sppr_effects(sppr),
         marker: m.and_then(|m| val(m, "c:symbol")).map(str::to_string),
         marker_size: m.and_then(|m| num(m, "c:size")),
         marker_fill: sppr_fill(msppr),
-        marker_line: sppr_line(msppr),
+        marker_stroke: sppr_line(msppr),
         marker_effects: msppr.and_then(|p| p.child("a:effectLst")).map(dml::effects),
         explosion: num(p, "c:explosion").map(|v| quant::fraction(v / 100.0)),
         invert_if_negative: flag(p, "c:invertIfNegative"),
@@ -294,8 +289,8 @@ fn series(s: &mut Series, ser: &El, axes: &[u32]) {
         s.fill = Some(f);
     }
     if let Some(mut line) = sppr_line(sppr) {
-        line.width = s.line.width;
-        s.line = line;
+        line.width = s.stroke.width;
+        s.stroke = line;
     }
     s.effects = sppr_effects(sppr);
     marker(s, ser);
@@ -304,7 +299,7 @@ fn series(s: &mut Series, ser: &El, axes: &[u32]) {
         && let Some(t) = trendlines.first()
     {
         let full = trendline(t);
-        (first.intercept, first.name, first.line) = (full.intercept, full.name, full.line);
+        (first.intercept, first.name, first.stroke) = (full.intercept, full.name, full.stroke);
     }
     s.more_trendlines = trendlines.iter().skip(1).map(|t| trendline(t)).collect();
     // Every set of error bars, in the part's order: the first in each direction is `errorBars`
@@ -316,7 +311,7 @@ fn series(s: &mut Series, ser: &El, axes: &[u32]) {
     let mut along_values = along_values.into_iter().map(error_bars);
     if let Some(bars) = along_values.next() {
         if let Some(described) = s.error_bars.as_mut() {
-            (described.no_end_cap, described.line) = (bars.no_end_cap, bars.line);
+            (described.no_end_cap, described.stroke) = (bars.no_end_cap, bars.stroke);
         } else if !described_bars(&bars) {
             s.error_bars = Some(bars);
         }
@@ -381,7 +376,7 @@ fn axis(a: &El) -> Option<Axis> {
             "none" => Some(TickLabelPos::None),
             _ => None,
         }),
-        line: sppr_line(a.child("c:spPr")),
+        stroke: sppr_line(a.child("c:spPr")),
         major_gridlines: gridlines("c:majorGridlines"),
         minor_gridlines: gridlines("c:minorGridlines"),
         text: chart_text(a),
@@ -432,8 +427,11 @@ fn more(c: &mut Chart, space: &El) {
     }
     c.blanks_as = val(chart, "c:dispBlanksAs").map(str::to_string);
     if let Some(v) = chart.child("c:view3D") {
-        c.view3d =
-            Some(View3d { rot_x: num(v, "c:rotX").unwrap_or(0.0), rot_y: num(v, "c:rotY").unwrap_or(0.0), depth: percent(v, "c:depthPercent") });
+        c.view3d = Some(View3d {
+            rotation_x: num(v, "c:rotX").unwrap_or(0.0),
+            rotation_y: num(v, "c:rotY").unwrap_or(0.0),
+            depth: percent(v, "c:depthPercent"),
+        });
     }
     c.axes = plot.els().filter_map(axis).collect();
     if let Some(t) = plot.child("c:dTable") {
@@ -443,7 +441,7 @@ fn more(c: &mut Chart, space: &El) {
             vertical: flag(t, "c:showVertBorder").unwrap_or(false),
             outline: flag(t, "c:showOutline").unwrap_or(false),
             keys: flag(t, "c:showKeys").unwrap_or(false),
-            line: sppr_line(sppr).unwrap_or_default(),
+            stroke: sppr_line(sppr).unwrap_or_default(),
             text: chart_text(t),
         });
     }
@@ -480,8 +478,8 @@ fn more(c: &mut Chart, space: &El) {
             gap_width: percent(b, "c:gapWidth"),
             up: up.and_then(sppr_fill),
             down: down.and_then(sppr_fill),
-            up_line: up.and_then(sppr_line).unwrap_or_default(),
-            down_line: down.and_then(sppr_line).unwrap_or_default(),
+            up_stroke: up.and_then(sppr_line).unwrap_or_default(),
+            down_stroke: down.and_then(sppr_line).unwrap_or_default(),
         });
     }
     if let Some(cat) = types.iter().find_map(|t| t.child("c:ser")).and_then(|s| s.child("c:cat")) {

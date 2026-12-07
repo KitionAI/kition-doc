@@ -1248,7 +1248,23 @@ impl Reader<'_> {
             Some(Geom::Preset { preset: name.to_string(), adjust })
         });
         let body = wsp.child("wps:bodyPr").and_then(text_frame);
-        InlineObject::Shape { kind, w, h, float, story, geometry, fill, stroke, effects, ink: Vec::new(), uid: 0, vml: None, connection, warp, body }
+        InlineObject::Shape {
+            kind,
+            w,
+            h,
+            float,
+            story,
+            geometry,
+            fill,
+            stroke,
+            effects,
+            ink: Vec::new(),
+            uid: 0,
+            vml: None,
+            connection,
+            warp,
+            text: body,
+        }
     }
 
     /// A shape read from a drawing Kition Doc named as ink of `tool` (`Ink Pen 3`) made an ink
@@ -1410,11 +1426,11 @@ impl Reader<'_> {
         };
         let story = self.doc.add_part(PartKind::TextBox, vec![para_block(p)]);
         let mut o = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), w, h);
-        if let InlineObject::Shape { float: f, story: st, warp, body, .. } = &mut o {
+        if let InlineObject::Shape { float: f, story: st, warp, text: body, .. } = &mut o {
             (*f, *st) = (float, Some(story));
             *warp = Some(Geom::preset("textPlain"));
             *body = Some(kition_doc_doc::graphic::TextFrame {
-                anchor: kition_doc_doc::graphic::TextAnchor::Middle,
+                vertical_align: kition_doc_doc::graphic::VerticalAlign::Center,
                 insets: [0.0; 4],
                 ..Default::default()
             });
@@ -1856,11 +1872,11 @@ fn xfrm_of(x: Option<&El>) -> Xfrm {
 /// A shape's text frame from its `wps:bodyPr`: its anchor and margins, `None` when both are the
 /// defaults.
 fn text_frame(body: &El) -> Option<kition_doc_doc::graphic::TextFrame> {
-    use kition_doc_doc::graphic::{TextAnchor, TextFrame};
+    use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
     let anchor = match body.attr("anchor") {
-        Some("ctr") => TextAnchor::Middle,
-        Some("b") => TextAnchor::Bottom,
-        _ => TextAnchor::Top,
+        Some("ctr") => VerticalAlign::Center,
+        Some("b") => VerticalAlign::Bottom,
+        _ => VerticalAlign::Top,
     };
     let mut insets = TextFrame::DEFAULT_INSETS;
     for (slot, name) in insets.iter_mut().zip(["lIns", "tIns", "rIns", "bIns"]) {
@@ -1868,7 +1884,7 @@ fn text_frame(body: &El) -> Option<kition_doc_doc::graphic::TextFrame> {
             *slot = v.clamp(0.0, 1584.0);
         }
     }
-    let frame = TextFrame { anchor, insets, wrap: body.attr("wrap") != Some("none"), resize: body.child("a:spAutoFit").is_some() };
+    let frame = TextFrame { vertical_align: anchor, insets, wrap: body.attr("wrap") != Some("none"), resize: body.child("a:spAutoFit").is_some() };
     (frame != TextFrame::default()).then_some(frame)
 }
 

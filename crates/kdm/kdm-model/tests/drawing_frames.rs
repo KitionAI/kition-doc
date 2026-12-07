@@ -28,7 +28,7 @@ fn shape(uid: u32) -> InlineObject {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     }
 }
 

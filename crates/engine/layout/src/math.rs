@@ -84,7 +84,7 @@ pub fn layout_equation_in(
     counter: &mut u32,
 ) -> MathLayout {
     let color = palette.or(&rc.color, Rgb::BLACK);
-    let text = Base { size: rc.draw_size(), color: kition_office_core::model::Rgb(color.0, color.1, color.2), font: rc.font.clone() };
+    let text = Base { size: rc.draw_size(), color: kition_kdm::color::Rgb(color.0, color.1, color.2), font: rc.font.clone() };
     layout::layout_equation(&DocFonts, math, linear, &text, display, avail, props, counter)
 }
 

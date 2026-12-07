@@ -43,12 +43,12 @@
             "evenOddHeaders": { "kind": "boolean", "description": "Even and odd pages have their own headers and footers." },
             "mirrorMargins": { "kind": "boolean" },
             "autoHyphenation": { "kind": "boolean" },
-            "pageColor": { "type": "office.Color", "optional": true },
+            "pageColor": { "type": "kdm.Color", "optional": true },
             "watermark": {
               "members": {
                 "text": { "kind": "string" },
-                "font": { "kind": "string" },
-                "color": { "type": "office.Color" },
+                "fontFamily": { "kind": "string" },
+                "color": { "type": "kdm.Color" },
                 "diagonal": { "kind": "boolean" },
                 "semitransparent": { "kind": "boolean" }
               },
@@ -282,8 +282,8 @@
           "kind": "text",
           "marks": {
             "style": { "expand": "after", "kind": "string", "description": "The character style, by its style id." },
-            "font": { "expand": "after", "kind": "string" },
-            "size": { "expand": "after", "unit": "pt" },
+            "fontFamily": { "expand": "after", "kind": "string" },
+            "fontSize": { "expand": "after", "unit": "pt" },
             "bold": { "expand": "after", "kind": "boolean" },
             "italic": { "expand": "after", "kind": "boolean" },
             "underline": { "expand": "after", "kind": "boolean" },
@@ -291,30 +291,30 @@
               "expand": "after",
               "values": [
                 "words",
-                "dbl",
-                "heavy",
+                "double",
+                "thick",
                 "dotted",
-                "dottedHeavy",
-                "dash",
-                "dashHeavy",
-                "dashLong",
-                "dashLongHeavy",
+                "dottedThick",
+                "dashed",
+                "dashedThick",
+                "longDashed",
+                "longDashedThick",
                 "dotDash",
-                "dotDashHeavy",
+                "dotDashThick",
                 "dotDotDash",
-                "dotDotDashHeavy",
+                "dotDotDashThick",
                 "wavy",
-                "wavyHeavy",
-                "wavyDbl"
+                "wavyThick",
+                "wavyDouble"
               ]
             },
-            "underlineColor": { "expand": "after", "type": "office.Color" },
-            "strike": { "expand": "after", "values": ["none", "single", "double"] },
-            "strikeKept": { "expand": "after", "type": "StrikeKept" },
-            "color": { "expand": "after", "type": "office.Color" },
-            "highlight": { "expand": "after", "type": "office.Color" },
+            "underlineColor": { "expand": "after", "type": "kdm.Color" },
+            "strikethrough": { "expand": "after", "values": ["none", "single", "double"] },
+            "strikethroughKept": { "expand": "after", "type": "StrikeKept" },
+            "color": { "expand": "after", "type": "kdm.Color" },
+            "highlight": { "expand": "after", "type": "kdm.Color" },
             "highlightKept": { "expand": "after", "const": "none", "description": "A highlight turned off (`\"none\"`), which `highlight` cannot say." },
-            "shading": { "expand": "after", "type": "office.Color", "description": "The shading behind the characters." },
+            "shading": { "expand": "after", "type": "kdm.Color", "description": "The shading behind the characters." },
             "border": { "expand": "after", "type": "Border", "description": "A border around the characters." },
             "baseline": { "expand": "after", "unit": "ratio" },
             "caps": { "expand": "after", "values": ["none", "small", "all"] },
@@ -339,14 +339,14 @@
             "noProof": { "expand": "after", "kind": "boolean" },
             "rtl": { "expand": "after", "kind": "boolean", "description": "Right-to-left text." },
             "cs": { "expand": "after", "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply." },
-            "fontCs": { "expand": "after", "kind": "string" },
-            "fontEa": { "expand": "after", "kind": "string" },
+            "fontFamilyComplexScript": { "expand": "after", "kind": "string" },
+            "fontFamilyEastAsian": { "expand": "after", "kind": "string" },
             "fontHint": {
               "expand": "after",
               "kind": "string",
               "description": "Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`)."
             },
-            "sizeCs": { "expand": "after", "kind": "number", "unit": "pt", "description": "The complex-script size." },
+            "fontSizeComplexScript": { "expand": "after", "kind": "number", "unit": "pt", "description": "The complex-script size." },
             "boldCs": { "expand": "after", "kind": "boolean", "description": "Complex-script bold." },
             "italicCs": { "expand": "after", "kind": "boolean", "description": "Complex-script italic." },
             "langBidi": { "expand": "after", "kind": "string", "description": "The language of right-to-left text, a language tag." },
@@ -388,7 +388,7 @@
         "value": {
           "kind": "json",
           "optional": true,
-          "description": "The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, the rest `look`); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object).",
+          "description": "The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, each other member a field of its own: `geometry`, `fill`, `stroke`...); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object).",
           "tag": "kind",
           "variants": {
             "image": { "type": "ImageObject" },
@@ -402,9 +402,9 @@
             "bookmarkEnd": { "members": { "name": { "kind": "string" } } },
             "equation": { "type": "EquationObject" },
             "opaque": { "type": "OpaqueObject" },
-            "shape": { "description": "A shape: its members are `look`'s entries." },
-            "textBox": { "description": "A text box: its members are `look`'s entries." },
-            "ink": { "description": "An ink drawing: its members are `look`'s entries." }
+            "shape": { "description": "A shape: its members are the object's own fields." },
+            "textBox": { "description": "A text box: its members are the object's own fields." },
+            "ink": { "description": "An ink drawing: its members are the object's own fields." }
           }
         },
         "frame": {
@@ -412,35 +412,29 @@
           "optional": true,
           "description": "A shape's, text box's, ink drawing's, chart's or diagram's frame: its size and turn, and where it sits.",
           "members": {
-            "w": { "unit": "pt" },
-            "h": { "unit": "pt" },
-            "rot": { "unit": "deg", "optional": true },
+            "width": { "unit": "pt" },
+            "height": { "unit": "pt" },
+            "rotation": { "unit": "deg", "description": "Clockwise, about the centre.", "optional": true },
             "flipH": { "kind": "boolean", "description": "Mirrored left to right.", "optional": true },
             "flipV": { "kind": "boolean", "description": "Mirrored top to bottom.", "optional": true },
             "float": { "type": "Float" }
           }
         },
-        "look": {
-          "kind": "map",
-          "description": "A shape's, text box's or ink drawing's members other than its frame, one entry each.",
-          "entries": {
-            "geometry": { "type": "office.Geom" },
-            "fill": { "type": "office.Fill" },
-            "stroke": { "type": "office.Line" },
-            "effects": { "type": "office.Effects", "optional": true },
-            "warp": { "type": "office.Geom", "description": "The preset its text is warped by.", "optional": true },
-            "text": {
-              "type": "office.TextBody",
-              "description": "A text box's frame: anchor, insets, wrapping and autofit; its paragraphs are its story.",
-              "optional": true
-            },
-            "story": { "type": "ObjectRef", "description": "A text box's text: the `Part` that holds it.", "optional": true },
-            "ink": { "items": { "type": "office.InkStroke" }, "description": "An ink drawing's strokes, in the frame's points.", "optional": true },
-            "connection": { "type": "Connection", "optional": true },
-            "vml": { "type": "KeptXml", "description": "The VML a `.docx` gave beside the drawing.", "optional": true },
-            "uid": { "kind": "integer", "description": "Its tool id.", "optional": true }
-          }
+        "geometry": { "kind": "json", "type": "office.Geom", "description": "A shape's, text box's or ink drawing's outline.", "optional": true },
+        "fill": { "kind": "json", "type": "office.Fill", "description": "A shape's, text box's or ink drawing's fill.", "optional": true },
+        "stroke": { "kind": "json", "type": "office.Line", "description": "A shape's, text box's or ink drawing's outline pen.", "optional": true },
+        "effects": { "kind": "json", "type": "office.Effects", "optional": true },
+        "warp": { "kind": "json", "type": "office.Geom", "description": "The preset a shape's text is warped by.", "optional": true },
+        "text": {
+          "kind": "json",
+          "type": "office.TextBody",
+          "description": "A text box's frame: vertical alignment, insets, wrapping and autofit; its paragraphs are its story.",
+          "optional": true
         },
+        "story": { "kind": "json", "type": "ObjectRef", "description": "A text box's text: the `Part` that holds it.", "optional": true },
+        "ink": { "kind": "json", "items": { "type": "office.InkStroke" }, "description": "An ink drawing's strokes, in the frame's points.", "optional": true },
+        "connection": { "kind": "json", "type": "Connection", "optional": true },
+        "vml": { "kind": "json", "type": "KeptXml", "description": "The VML a `.docx` gave beside the drawing.", "optional": true },
         "chart": { "kind": "ref", "of": "Chart", "optional": true, "owns": true }
       }
     },
@@ -576,10 +570,10 @@
       }
     },
     "StrikeKept": {
-      "description": "The `.docx` strike toggles where `strike` does not give them back (both set, or one turned off); read only while `strike` is the word they were written beside.",
+      "description": "The `.docx` strikethrough toggles where `strikethrough` does not give them back (both set, or one turned off); read only while `strikethrough` is the word they were written beside.",
       "members": {
-        "strike": { "kind": "boolean", "description": "`w:strike`.", "optional": true },
-        "doubleStrike": { "kind": "boolean", "description": "`w:dstrike`.", "optional": true }
+        "single": { "kind": "boolean", "description": "`w:strike`.", "optional": true },
+        "double": { "kind": "boolean", "description": "`w:dstrike`.", "optional": true }
       }
     },
     "AnchorProps": {
@@ -611,7 +605,7 @@
       "members": {
         "style": { "values": ["none", "single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wave", "doubleWave"] },
         "width": { "kind": "number", "unit": "pt", "description": "The line width." },
-        "color": { "type": "office.Color", "description": "Left out: automatic.", "optional": true },
+        "color": { "type": "kdm.Color", "description": "Left out: automatic.", "optional": true },
         "space": { "kind": "number", "unit": "pt", "description": "The distance from the text." },
         "colorKept": { "type": "ColorKept", "description": "The `.docx` spelling of `color`.", "optional": true }
       }
@@ -650,9 +644,9 @@
         "hAnsi": { "kind": "string", "optional": true },
         "eastAsia": { "kind": "string", "optional": true },
         "cs": { "kind": "string", "optional": true },
-        "font": { "kind": "string", "description": "The Latin font the reference stood for.", "optional": true },
-        "fontEa": { "kind": "string", "description": "The East Asian font it stood for.", "optional": true },
-        "fontCs": { "kind": "string", "description": "The complex-script font it stood for.", "optional": true }
+        "fontFamily": { "kind": "string", "description": "The Latin font the reference stood for.", "optional": true },
+        "fontFamilyEastAsian": { "kind": "string", "description": "The East Asian font it stood for.", "optional": true },
+        "fontFamilyComplexScript": { "kind": "string", "description": "The complex-script font it stood for.", "optional": true }
       }
     },
     "ControlMarks": {
@@ -673,39 +667,39 @@
       "description": "Run properties, each inherited when left out.",
       "members": {
         "style": { "kind": "string", "description": "The character style, by its style id.", "optional": true },
-        "font": { "kind": "string", "optional": true },
-        "size": { "unit": "pt", "optional": true },
+        "fontFamily": { "kind": "string", "optional": true },
+        "fontSize": { "unit": "pt", "optional": true },
         "bold": { "kind": "boolean", "optional": true },
         "italic": { "kind": "boolean", "optional": true },
         "underline": { "kind": "boolean", "optional": true },
         "underlineStyle": {
           "values": [
             "words",
-            "dbl",
-            "heavy",
+            "double",
+            "thick",
             "dotted",
-            "dottedHeavy",
-            "dash",
-            "dashHeavy",
-            "dashLong",
-            "dashLongHeavy",
+            "dottedThick",
+            "dashed",
+            "dashedThick",
+            "longDashed",
+            "longDashedThick",
             "dotDash",
-            "dotDashHeavy",
+            "dotDashThick",
             "dotDotDash",
-            "dotDotDashHeavy",
+            "dotDotDashThick",
             "wavy",
-            "wavyHeavy",
-            "wavyDbl"
+            "wavyThick",
+            "wavyDouble"
           ],
           "optional": true
         },
-        "underlineColor": { "type": "office.Color", "optional": true },
-        "strike": { "values": ["none", "single", "double"], "optional": true },
-        "strikeKept": { "type": "StrikeKept", "optional": true },
-        "color": { "type": "office.Color", "optional": true },
-        "highlight": { "type": "office.Color", "optional": true },
+        "underlineColor": { "type": "kdm.Color", "optional": true },
+        "strikethrough": { "values": ["none", "single", "double"], "optional": true },
+        "strikethroughKept": { "type": "StrikeKept", "optional": true },
+        "color": { "type": "kdm.Color", "optional": true },
+        "highlight": { "type": "kdm.Color", "optional": true },
         "highlightKept": { "const": "none", "description": "A highlight turned off (`\"none\"`), which `highlight` cannot say.", "optional": true },
-        "shading": { "type": "office.Color", "description": "The shading behind the characters.", "optional": true },
+        "shading": { "type": "kdm.Color", "description": "The shading behind the characters.", "optional": true },
         "border": { "type": "Border", "description": "A border around the characters.", "optional": true },
         "baseline": { "unit": "ratio", "optional": true },
         "caps": { "values": ["none", "small", "all"], "description": "Capitals: `all` capitals, `small` capitals, or `none` (as typed).", "optional": true },
@@ -730,14 +724,14 @@
         "noProof": { "kind": "boolean", "optional": true },
         "rtl": { "kind": "boolean", "description": "Right-to-left text.", "optional": true },
         "cs": { "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply.", "optional": true },
-        "fontCs": { "kind": "string", "optional": true },
-        "fontEa": { "kind": "string", "optional": true },
+        "fontFamilyComplexScript": { "kind": "string", "optional": true },
+        "fontFamilyEastAsian": { "kind": "string", "optional": true },
         "fontHint": {
           "kind": "string",
           "description": "Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`).",
           "optional": true
         },
-        "sizeCs": { "kind": "number", "unit": "pt", "description": "The complex-script size.", "optional": true },
+        "fontSizeComplexScript": { "kind": "number", "unit": "pt", "description": "The complex-script size.", "optional": true },
         "boldCs": { "kind": "boolean", "description": "Complex-script bold.", "optional": true },
         "italicCs": { "kind": "boolean", "description": "Complex-script italic.", "optional": true },
         "langBidi": { "kind": "string", "description": "The language of right-to-left text, a language tag.", "optional": true },
@@ -821,7 +815,7 @@
         "outlineLevel": { "kind": "integer", "description": "0 to 8 for levels 1 to 9; 9 for body text.", "optional": true },
         "numbering": { "type": "NumRef", "optional": true },
         "tabs": { "items": { "type": "TabStop" }, "optional": true },
-        "shading": { "type": "office.Color", "optional": true },
+        "shading": { "type": "kdm.Color", "optional": true },
         "borders": { "type": "Borders", "optional": true },
         "suppressHyphens": { "kind": "boolean", "optional": true },
         "suppressLineNumbers": { "kind": "boolean", "optional": true },
@@ -972,7 +966,7 @@
         "cellSpacing": { "kind": "number", "unit": "pt", "optional": true },
         "fixed": { "kind": "boolean", "description": "Fixed column widths." },
         "look": { "type": "TableLook" },
-        "shading": { "type": "office.Color", "optional": true },
+        "shading": { "type": "kdm.Color", "optional": true },
         "caption": { "kind": "string", "description": "The alternative text's title.", "optional": true },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
         "float": { "type": "TableFloat", "optional": true },
@@ -1078,7 +1072,7 @@
         "widthShare": { "kind": "number", "unit": "ratio", "description": "The width as a share of the table's.", "optional": true },
         "span": { "kind": "integer", "description": "The grid columns it spans." },
         "vmerge": { "values": ["none", "restart", "continue"], "description": "Merged with the cells above and below." },
-        "shading": { "type": "office.Color", "optional": true },
+        "shading": { "type": "kdm.Color", "optional": true },
         "borders": { "type": "Borders", "optional": true },
         "valign": { "values": ["top", "center", "bottom"] },
         "valignSet": { "const": true, "description": "The `.docx` set `valign` top explicitly, which overrides a table style.", "optional": true },
@@ -1159,7 +1153,7 @@
           ],
           "description": "Room for effects such as shadows, `[left, top, right, bottom]`."
         },
-        "rot": { "kind": "number", "unit": "deg", "description": "Clockwise about its centre.", "optional": true },
+        "rotation": { "kind": "number", "unit": "deg", "description": "Clockwise about its centre.", "optional": true },
         "flipH": { "kind": "boolean", "description": "Mirrored left to right.", "optional": true },
         "flipV": { "kind": "boolean", "description": "Mirrored top to bottom.", "optional": true },
         "z": { "kind": "integer", "description": "Its place among floating objects, higher on top.", "optional": true },
@@ -1234,8 +1228,8 @@
     "ShapeObject": {
       "description": "A shape, a text box or an ink drawing, whole.",
       "members": {
-        "w": { "kind": "number", "unit": "pt" },
-        "h": { "kind": "number", "unit": "pt" },
+        "width": { "kind": "number", "unit": "pt" },
+        "height": { "kind": "number", "unit": "pt" },
         "float": { "type": "Float" },
         "story": { "type": "ObjectRef", "description": "A text box's text: the `Part` that holds it.", "optional": true },
         "geometry": { "type": "office.Geom" },
@@ -1261,8 +1255,8 @@
           "kind": "string",
           "description": "The `Media` object that holds its bytes, by its object id; `=` and a key for a picture whose bytes were missing."
         },
-        "w": { "kind": "number", "unit": "pt" },
-        "h": { "kind": "number", "unit": "pt" },
+        "width": { "kind": "number", "unit": "pt" },
+        "height": { "kind": "number", "unit": "pt" },
         "alt": { "kind": "string", "default": "", "description": "Its alternative text." },
         "float": { "type": "Float" },
         "crop": { "type": "office.Crop", "optional": true },
@@ -1283,8 +1277,8 @@
           "description": "The drawing, in the frame's points; left out for a chart, which is drawn again from its stored chart.",
           "optional": true
         },
-        "w": { "kind": "number", "unit": "pt", "default": 0 },
-        "h": { "kind": "number", "unit": "pt", "default": 0 },
+        "width": { "kind": "number", "unit": "pt", "default": 0 },
+        "height": { "kind": "number", "unit": "pt", "default": 0 },
         "uid": { "kind": "integer", "description": "Its tool id.", "optional": true },
         "chart": {
           "type": "office.Chart",
@@ -1300,15 +1294,14 @@
       "variants": {
         "shape": {
           "members": {
-            "rect": {
-              "tuple": [
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" }
-              ],
-              "description": "`[x, y, w, h]`."
-            },
+            "frame": {
+              "members": {
+                "x": { "kind": "number", "unit": "pt" },
+                "y": { "kind": "number", "unit": "pt" },
+                "width": { "kind": "number", "unit": "pt" },
+                "height": { "kind": "number", "unit": "pt" }
+              },
+              "description": "Where it sits in the drawing."            },
             "geometry": { "type": "office.Geom" },
             "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
             "stroke": { "type": "office.Line", "description": "Left out: none.", "optional": true }
@@ -1323,35 +1316,33 @@
         },
         "text": {
           "members": {
-            "rect": {
-              "tuple": [
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" }
-              ],
-              "description": "`[x, y, w, h]`."
-            },
+            "frame": {
+              "members": {
+                "x": { "kind": "number", "unit": "pt" },
+                "y": { "kind": "number", "unit": "pt" },
+                "width": { "kind": "number", "unit": "pt" },
+                "height": { "kind": "number", "unit": "pt" }
+              },
+              "description": "Where it sits in the drawing."            },
             "text": { "kind": "string" },
-            "size": { "kind": "number", "unit": "pt" },
-            "color": { "format": "rgb", "description": "The colour, `#RRGGBB`." },
+            "fontSize": { "kind": "number", "unit": "pt" },
+            "color": { "type": "kdm.Color", "description": "An sRGB colour, `{\"rgb\": \"#RRGGBB\"}`." },
             "bold": { "kind": "boolean", "default": false },
             "align": { "values": ["left", "center", "right"], "default": "center" },
-            "font": { "kind": "string", "optional": true },
+            "fontFamily": { "kind": "string", "optional": true },
             "prompt": { "kind": "boolean", "default": false, "description": "A placeholder's prompt, drawn but not part of the text." }
           }
         },
         "image": {
           "members": {
-            "rect": {
-              "tuple": [
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" },
-                { "kind": "number", "unit": "pt" }
-              ],
-              "description": "`[x, y, w, h]`."
-            },
+            "frame": {
+              "members": {
+                "x": { "kind": "number", "unit": "pt" },
+                "y": { "kind": "number", "unit": "pt" },
+                "width": { "kind": "number", "unit": "pt" },
+                "height": { "kind": "number", "unit": "pt" }
+              },
+              "description": "Where it sits in the drawing."            },
             "media": { "kind": "string", "description": "The `Media` object that holds its bytes, by its object id." }
           }
         }
@@ -1378,8 +1369,8 @@
     "GraphicObject": {
       "description": "A chart or a diagram, whole.",
       "members": {
-        "w": { "kind": "number", "unit": "pt" },
-        "h": { "kind": "number", "unit": "pt" },
+        "width": { "kind": "number", "unit": "pt" },
+        "height": { "kind": "number", "unit": "pt" },
         "alt": { "kind": "string", "default": "" },
         "float": { "type": "Float" },
         "graphic": { "type": "Graphic" }
@@ -1388,11 +1379,11 @@
     "GroupObject": {
       "description": "A group of drawing objects.",
       "members": {
-        "w": { "kind": "number", "unit": "pt" },
-        "h": { "kind": "number", "unit": "pt" },
+        "width": { "kind": "number", "unit": "pt" },
+        "height": { "kind": "number", "unit": "pt" },
         "float": { "type": "Float" },
-        "chW": { "kind": "number", "unit": "pt", "description": "The width of the children's space." },
-        "chH": { "kind": "number", "unit": "pt", "description": "The height of the children's space." },
+        "childWidth": { "kind": "number", "unit": "pt", "description": "The width of the children's space." },
+        "childHeight": { "kind": "number", "unit": "pt", "description": "The height of the children's space." },
         "children": {
           "items": {
             "members": {
@@ -1591,7 +1582,7 @@
       "description": "A table style's look of the table and of its header, banded, first and last column and total parts.",
       "members": {
         "borders": { "type": "Borders", "optional": true },
-        "fill": { "type": "office.Color", "optional": true },
+        "fill": { "type": "kdm.Color", "optional": true },
         "cellMargins": {
           "tuple": [
             { "kind": "number", "unit": "pt" },
@@ -1602,24 +1593,24 @@
           "description": "`[top, left, bottom, right]`.",
           "optional": true
         },
-        "headerFill": { "type": "office.Color", "optional": true },
+        "headerFill": { "type": "kdm.Color", "optional": true },
         "headerChr": { "type": "CharProps" },
         "headerBorders": { "type": "Borders", "optional": true },
-        "bandFill": { "type": "office.Color", "optional": true },
+        "bandFill": { "type": "kdm.Color", "optional": true },
         "bandChr": { "type": "CharProps" },
         "bandBorders": { "type": "Borders", "optional": true },
         "bandSize": { "kind": "integer", "description": "The rows or columns in a band.", "optional": true },
         "firstColChr": { "type": "CharProps" },
         "totalChr": { "type": "CharProps" },
         "totalBorderTop": { "type": "Border", "optional": true },
-        "firstColFill": { "type": "office.Color", "optional": true },
+        "firstColFill": { "type": "kdm.Color", "optional": true },
         "firstColBorders": { "type": "Borders", "optional": true },
-        "lastColFill": { "type": "office.Color", "optional": true },
+        "lastColFill": { "type": "kdm.Color", "optional": true },
         "lastColChr": { "type": "CharProps" },
         "lastColBorders": { "type": "Borders", "optional": true },
-        "totalFill": { "type": "office.Color", "optional": true },
+        "totalFill": { "type": "kdm.Color", "optional": true },
         "totalBorders": { "type": "Borders", "optional": true },
-        "colBandFill": { "type": "office.Color", "optional": true },
+        "colBandFill": { "type": "kdm.Color", "optional": true },
         "colBandChr": { "type": "CharProps" },
         "colBandBorders": { "type": "Borders", "optional": true },
         "fillsKept": { "members": { "*": { "type": "ColorKept" } }, "description": "The `.docx` spelling of the fills, by member name.", "optional": true }

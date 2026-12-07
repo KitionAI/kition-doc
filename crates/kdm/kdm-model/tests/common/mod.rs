@@ -157,7 +157,7 @@ pub fn rich() -> Document {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     append_object(&mut d, StoryRef::Body, 5, shape);
     d

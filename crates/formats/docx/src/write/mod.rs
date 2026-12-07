@@ -1146,14 +1146,14 @@ fn theme_xml(doc: &Document) -> Vec<u8> {
 
 /// The theme part written from the document's theme (name, colours, Latin fonts).
 pub(crate) fn generated_theme(theme: &kition_doc_doc::Theme) -> Vec<u8> {
-    use kition_office_core::stored::SchemeSlot;
+    use kition_kdm::color::SchemeSlot;
     let mut w = W::new();
     let name = if theme.name.is_empty() { "Classic" } else { theme.name.as_str() };
     w.open("a:theme", &[("xmlns:a", "http://schemas.openxmlformats.org/drawingml/2006/main"), ("name", name)]);
     w.open("a:themeElements", &[]);
     w.open("a:clrScheme", &[("name", name)]);
     for slot in SchemeSlot::SCHEME {
-        let n = slot.name();
+        let n = kition_office_core::drawingml::scheme_slot_ooxml(slot);
         let c = theme.colors.get(slot).map_or(kition_doc_doc::Rgb::BLACK, kition_doc_doc::Rgb::from);
         w.open(&format!("a:{n}"), &[]);
         match theme.system_color(slot) {

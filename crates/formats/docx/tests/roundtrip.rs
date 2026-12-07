@@ -16,7 +16,7 @@ use kition_doc_doc::props::{
 /// theme colour resolved to (`#RRGGBB`).
 fn kept(val: &str, resolved: u32) -> Option<ColorKept> {
     let [_, r, g, b] = resolved.to_be_bytes();
-    Some(ColorKept { val: val.into(), resolved: kition_office_core::model::Rgb(r, g, b) })
+    Some(ColorKept { val: val.into(), resolved: kition_kdm::color::Rgb(r, g, b) })
 }
 use kition_doc_doc::section::{Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
 use kition_doc_doc::styles::{Style, StyleKind};
@@ -84,7 +84,7 @@ fn every_char_prop_round_trips() {
         // A theme colour (accent 2, tint 99) with the value the file cached beside it.
         color: Some(theme_color(SchemeSlot::Accent2, Some(0x99), None)),
         highlight: Some(Highlight::Turquoise),
-        shading: Some(theme_color(SchemeSlot::Bg1, None, Some(0xD9))),
+        shading: Some(theme_color(SchemeSlot::Background1, None, Some(0xD9))),
         border: Some(Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(0xC0, 0, 0).into()), space: 2.0, color_kept: None }),
         vert_align: Some(VertAlign::Superscript),
         caps: kition_doc_doc::props::Caps { all: Some(true), small: Some(false) },
@@ -156,7 +156,7 @@ fn every_para_prop_round_trips() {
     let b = Border {
         style: BorderStyle::Double,
         width: 0.75,
-        color: Some(theme_color(SchemeSlot::Tx2, None, Some(0xBF))),
+        color: Some(theme_color(SchemeSlot::Text2, None, Some(0xBF))),
         space: 4.0,
         color_kept: kept("090807", 0x0A1E31),
     };
@@ -911,7 +911,7 @@ fn toc_field_skips_nested_stories() {
             vml: None,
             connection: None,
             warp: None,
-            body: None,
+            text: None,
         }
     };
     let mut head = Paragraph::with_text("Contents", CharProps::default()).styled("TOCHeading");
@@ -1056,7 +1056,7 @@ fn shapes_textboxes_equations_dropcaps_round_trip() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     let star = InlineObject::Shape {
         kind: kition_doc_doc::drawing::DrawingKind::Shape,
@@ -1073,7 +1073,7 @@ fn shapes_textboxes_equations_dropcaps_round_trip() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     let eq = InlineObject::Equation { linear: "x=(-b±√(b^2-4ac))/2a".into(), display: false, math: Default::default(), uid: 0 };
     let mut p = Paragraph::with_text("shapes ", CharProps::default());
@@ -1166,7 +1166,7 @@ fn groups_round_trip() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     let float = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 20.0, y: 10.0, dist: 9.0, ..Default::default() };
     let group = InlineObject::Group {
@@ -1431,7 +1431,7 @@ fn self_showing_text_box_saves_bounded() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     for _ in 0..30 {
         d.insert_object(
@@ -1525,7 +1525,7 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
     let ink = |tool, width, w, h, points: Vec<[f64; 3]>| {
         let mut o = InlineObject::new_shape(DrawingKind::Ink, Geom::preset("rect"), w, h);
         if let InlineObject::Shape { ink, stroke, float: f, .. } = &mut o {
-            let color = kition_office_core::model::Color::rgb(kition_office_core::model::Rgb(0xC0, 0, 0));
+            let color = kition_office_core::model::Color::rgb(kition_kdm::color::Rgb(0xC0, 0, 0));
             *ink = vec![kition_doc_doc::drawing::ink_stroke(tool, Some(color), width, points)];
             *stroke = Line::default();
             *f = float(if tool == InkTool::Highlighter { Wrap::BehindText } else { Wrap::InFrontOfText });
@@ -1534,8 +1534,14 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
     };
     let pen = ink(InkTool::Pen, 2.0, 60.0, 20.0, vec![[1.0, 1.0, 0.5], [30.0, 19.0, 0.5], [59.0, 4.0, 0.5]]);
     let marker = ink(InkTool::Highlighter, 12.0, 80.0, 12.0, vec![[6.0, 6.0, 0.5], [74.0, 6.0, 0.5]]);
-    let path =
-        kition_doc_doc::drawing::CustomPath { w: 40.0, h: 40.0, d: "M 0 40 L 20 0 L 40 40 Z".into(), filled: true, stroked: true, shade: None };
+    let path = kition_doc_doc::drawing::CustomPath {
+        width: 40.0,
+        height: 40.0,
+        d: "M 0 40 L 20 0 L 40 40 Z".into(),
+        filled: true,
+        stroked: true,
+        shade: None,
+    };
     let mut tri = InlineObject::new_shape(DrawingKind::Shape, Geom::Custom { paths: vec![path], source: None }, 40.0, 40.0);
     if let InlineObject::Shape { fill, stroke, float: f, .. } = &mut tri {
         *fill = Fill::Solid(Rgb(0, 0x80, 0).into());
@@ -1590,7 +1596,7 @@ fn shape_effects_round_trip() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     let mut p = Paragraph::with_text("x", CharProps::default());
     p.insert_object(1, shape, &CharProps::default()).unwrap();
@@ -1729,7 +1735,7 @@ fn rotated_group_and_shadow_rotation_round_trip() {
         vml: None,
         connection: None,
         warp: None,
-        body: None,
+        text: None,
     };
     let group = InlineObject::Group {
         uid: 0,

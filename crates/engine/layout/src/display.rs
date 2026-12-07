@@ -336,9 +336,9 @@ pub fn revision_color(i: u32) -> Rgb {
 fn stroke_of(u: Underline) -> Stroke {
     match u {
         Underline::Dotted => Stroke::Dotted,
-        Underline::Dash | Underline::DotDash | Underline::DotDotDash => Stroke::Dashed,
+        Underline::Dashed | Underline::DotDash | Underline::DotDotDash => Stroke::Dashed,
         Underline::Double => Stroke::Double,
-        Underline::Wave | Underline::DoubleWave => Stroke::Wave,
+        Underline::Wavy | Underline::WavyDouble => Stroke::Wave,
         _ => Stroke::Solid,
     }
 }

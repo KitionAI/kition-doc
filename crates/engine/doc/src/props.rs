@@ -34,15 +34,15 @@ impl<'de> Deserialize<'de> for Rgb {
 }
 
 /// The colour the Office kits share (`kition_office_core`: equations, drawings).
-impl From<kition_office_core::model::Rgb> for Rgb {
-    fn from(c: kition_office_core::model::Rgb) -> Rgb {
+impl From<kition_kdm::color::Rgb> for Rgb {
+    fn from(c: kition_kdm::color::Rgb) -> Rgb {
         Rgb(c.0, c.1, c.2)
     }
 }
 
-impl From<Rgb> for kition_office_core::model::Rgb {
-    fn from(c: Rgb) -> kition_office_core::model::Rgb {
-        kition_office_core::model::Rgb(c.0, c.1, c.2)
+impl From<Rgb> for kition_kdm::color::Rgb {
+    fn from(c: Rgb) -> kition_kdm::color::Rgb {
+        kition_kdm::color::Rgb(c.0, c.1, c.2)
     }
 }
 
@@ -109,12 +109,13 @@ pub struct ThemeFonts {
     pub east_asia: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cs: Option<String>,
-    /// `CharProps::font`, `font_ea`, `font_cs` as they were next to the references.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// `CharProps::font`, `font_ea`, `font_cs` as they were next to the references (stored as
+    /// `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript`).
+    #[serde(rename = "fontFamily", skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fontFamilyEastAsian", skip_serializing_if = "Option::is_none")]
     pub font_ea: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fontFamilyComplexScript", skip_serializing_if = "Option::is_none")]
     pub font_cs: Option<String>,
 }
 
@@ -144,11 +145,11 @@ pub enum Underline {
     Double,
     Thick,
     Dotted,
-    Dash,
+    Dashed,
     DotDash,
     DotDotDash,
-    Wave,
-    DoubleWave,
+    Wavy,
+    WavyDouble,
 }
 
 impl Underline {
@@ -159,12 +160,33 @@ impl Underline {
         Underline::Double,
         Underline::Thick,
         Underline::Dotted,
-        Underline::Dash,
+        Underline::Dashed,
         Underline::DotDash,
         Underline::DotDotDash,
-        Underline::Wave,
-        Underline::DoubleWave,
+        Underline::Wavy,
+        Underline::WavyDouble,
     ];
+    /// Its name, as stored and as commands take it: the shared underline's words (`double`,
+    /// `dashed`, `wavyDouble`…).
+    pub fn name(self) -> &'static str {
+        match self {
+            Underline::None => "none",
+            Underline::Single => "single",
+            Underline::Words => "words",
+            Underline::Double => "double",
+            Underline::Thick => "thick",
+            Underline::Dotted => "dotted",
+            Underline::Dashed => "dashed",
+            Underline::DotDash => "dotDash",
+            Underline::DotDotDash => "dotDotDash",
+            Underline::Wavy => "wavy",
+            Underline::WavyDouble => "wavyDouble",
+        }
+    }
+    /// The underline named `name` ([`Underline::name`]).
+    pub fn parse(name: &str) -> Option<Underline> {
+        Underline::ALL.into_iter().find(|u| u.name() == name)
+    }
     /// The OOXML `w:u/@w:val` name.
     pub fn ooxml(self) -> &'static str {
         match self {
@@ -174,18 +196,18 @@ impl Underline {
             Underline::Double => "double",
             Underline::Thick => "thick",
             Underline::Dotted => "dotted",
-            Underline::Dash => "dash",
+            Underline::Dashed => "dash",
             Underline::DotDash => "dotDash",
             Underline::DotDotDash => "dotDotDash",
-            Underline::Wave => "wave",
-            Underline::DoubleWave => "wavyDouble",
+            Underline::Wavy => "wave",
+            Underline::WavyDouble => "wavyDouble",
         }
     }
     pub fn from_ooxml(s: &str) -> Underline {
         Underline::ALL.iter().copied().find(|u| u.ooxml() == s).unwrap_or(match s {
-            "thickDash" | "dashLong" | "dashedHeavy" | "dashLongHeavy" => Underline::Dash,
+            "thickDash" | "dashLong" | "dashedHeavy" | "dashLongHeavy" => Underline::Dashed,
             "dottedHeavy" => Underline::Dotted,
-            "wavyHeavy" => Underline::Wave,
+            "wavyHeavy" => Underline::Wavy,
             "dashDotHeavy" => Underline::DotDash,
             "dashDotDotHeavy" => Underline::DotDotDash,
             _ => Underline::Single,
@@ -450,10 +472,10 @@ pub struct CharProps {
     /// Character style id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fontFamily", skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
     /// Points.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fontSize", skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
@@ -464,9 +486,9 @@ pub struct CharProps {
     pub underline: Option<Underline>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub underline_color: Option<Color>,
-    /// Strikethrough and double strikethrough, stored as the shared `strike` mark (with
-    /// `strikeKept` where the toggles say more, [`crate::run_marks`]).
-    #[serde(flatten, with = "crate::run_marks::strike")]
+    /// Strikethrough and double strikethrough, stored as the shared `strikethrough` mark (with
+    /// `strikethroughKept` where the toggles say more, [`crate::run_marks`]).
+    #[serde(flatten, with = "crate::run_marks::strikethrough")]
     pub strike: Strike,
     /// The text colour; `{"auto":true}` where the document says automatic.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -528,18 +550,18 @@ pub struct CharProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cs: Option<bool>,
     /// Complex-script font (Arabic, Persian, Hebrew…; OOXML `w:rFonts/@w:cs`). `None` = `font`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fontFamilyComplexScript", skip_serializing_if = "Option::is_none")]
     pub font_cs: Option<String>,
     /// East Asian font (Chinese, Japanese, Korean text; OOXML `w:rFonts/@w:eastAsia`). `None` =
     /// inherited. Kept for round trip; layout picks East Asian faces by script.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fontFamilyEastAsian", skip_serializing_if = "Option::is_none")]
     pub font_ea: Option<String>,
     /// Which script's font is used for characters several scripts share (quotes, dashes…;
     /// OOXML `w:rFonts/@w:hint`: `eastAsia`, `cs` or `default`). Kept for round trip.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_hint: Option<String>,
     /// Complex-script size, points (`w:szCs`). `None` = the same as `size` (see [`CharProps::overlay`]).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "fontSizeComplexScript", skip_serializing_if = "Option::is_none")]
     pub size_cs: Option<f32>,
     /// Complex-script bold / italic (`w:bCs`, `w:iCs`). `None` = the same as `bold` / `italic`.
     #[serde(skip_serializing_if = "Option::is_none")]

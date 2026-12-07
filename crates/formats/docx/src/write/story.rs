@@ -793,14 +793,14 @@ impl Writer<'_> {
         w.close("pic:cNvPicPr");
         w.close("pic:nvPicPr");
         w.open("pic:blipFill", &[]);
-        if !kition_doc_doc::drawing::changes_colours(adjust) && adjust.alpha >= 1.0 {
+        if !kition_doc_doc::drawing::changes_colours(adjust) && adjust.opacity >= 1.0 {
             w.empty("a:blip", &[("r:embed", &rid)]);
         } else {
             // Its corrections, in thousandths of a percent.
             let k = |v: f64| n(kition_doc_doc::drawing::quant::fraction_units(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }));
             w.open("a:blip", &[("r:embed", &rid)]);
-            if adjust.alpha < 1.0 {
-                w.empty("a:alphaModFix", &[("amt", &k(adjust.alpha.max(0.0)))]);
+            if adjust.opacity < 1.0 {
+                w.empty("a:alphaModFix", &[("amt", &k(adjust.opacity.max(0.0)))]);
             }
             if let Some(t) = adjust.bi_level {
                 w.empty("a:biLevel", &[("thresh", &k(t.max(0.0)))]);
@@ -903,7 +903,8 @@ impl Writer<'_> {
     /// A shape's or text box's `wps:wsp`, at `off` in its group (or 0, 0). In a group it carries
     /// its own `wps:cNvPr` with drawing id `id`.
     fn wsp(&mut self, w: &mut W, o: &InlineObject, id: Option<&str>, off: (f32, f32), rels: &mut PartRels, depth: usize) {
-        let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, story, effects, float, ink, geometry, connection, warp, body, .. } = o else {
+        let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, story, effects, float, ink, geometry, connection, warp, text: body, .. } = o
+        else {
             return;
         };
         let ink = ink.first().filter(|_| *kind == DrawingKind::Ink);
@@ -974,10 +975,10 @@ impl Writer<'_> {
         // Its text frame: anchor and margins.
         let frame: Vec<(&str, String)> = body
             .map(|f| {
-                let anchor = match f.anchor {
-                    kition_doc_doc::graphic::TextAnchor::Top => "t",
-                    kition_doc_doc::graphic::TextAnchor::Middle => "ctr",
-                    kition_doc_doc::graphic::TextAnchor::Bottom => "b",
+                let anchor = match f.vertical_align {
+                    kition_doc_doc::graphic::VerticalAlign::Top => "t",
+                    kition_doc_doc::graphic::VerticalAlign::Center => "ctr",
+                    kition_doc_doc::graphic::VerticalAlign::Bottom => "b",
                 };
                 let mut attrs: Vec<(&str, String)> = ["lIns", "tIns", "rIns", "bIns"]
                     .into_iter()

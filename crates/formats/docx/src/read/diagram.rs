@@ -21,7 +21,7 @@ pub(crate) fn diagram_items(
     h: f32,
     image: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Vec<GraphicItem> {
-    let theme: Vec<kition_office_core::model::Rgb> = theme.iter().map(|c| (*c).into()).collect();
+    let theme: Vec<kition_kdm::color::Rgb> = theme.iter().map(|c| (*c).into()).collect();
     smartart::items(drawing, data, &theme, w, h, image).into_iter().map(item).collect()
 }
 
@@ -40,7 +40,7 @@ fn kind_of(prst: &str) -> &'static str {
 }
 
 fn item(i: Item) -> GraphicItem {
-    let rgb = |c: Option<kition_office_core::model::Rgb>| c.map(Rgb::from);
+    let rgb = |c: Option<kition_kdm::color::Rgb>| c.map(Rgb::from);
     match i {
         Item::Preset { rect, prst, fill, stroke, stroke_width } => GraphicItem::shape(rect, kind_of(&prst), rgb(fill), rgb(stroke), stroke_width),
         Item::Path { segs, fill, stroke, stroke_width } => GraphicItem::path(

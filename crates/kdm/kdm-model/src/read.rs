@@ -436,7 +436,7 @@ impl Reader<'_> {
                 return None;
             }
             let v = replica.get(&object, "value").ok()?;
-            let v = crate::frames::join_look(v, replica.map_entries(&object, "look").unwrap_or_default());
+            let v = crate::frames::join_members(v, replica, &object);
             let v = crate::charts::join(replica, &object, v);
             let mut v = crate::frames::join(v, &replica.get(&object, "frame").unwrap_or(serde_json::Value::Null));
             locals.translate(&mut v);

@@ -74,7 +74,7 @@ fn sample() -> Document {
     b.push(para_block(big));
     b.push(para_block(Paragraph::with_text(
         "Dotted and wavy",
-        CharProps { underline: Some(kition_doc_doc::props::Underline::Wave), ..Default::default() },
+        CharProps { underline: Some(kition_doc_doc::props::Underline::Wavy), ..Default::default() },
     )));
     d.body = b;
     d.settings.watermark = Some(Watermark::default());

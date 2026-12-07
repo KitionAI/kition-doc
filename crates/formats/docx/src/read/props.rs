@@ -337,7 +337,9 @@ fn text_outline(rpr: &El) -> Option<kition_doc_doc::props::TextOutline> {
         }
         match color.name.as_str() {
             "w14:srgbClr" => color.attr("w14:val").and_then(Rgb::parse).map(TextPaint::Rgb),
-            "w14:schemeClr" => SchemeSlot::parse(color.attr("w14:val")?).filter(|s| *s != SchemeSlot::PhClr).map(TextPaint::Theme),
+            "w14:schemeClr" => kition_office_core::drawingml::scheme_slot_from_ooxml(color.attr("w14:val")?)
+                .filter(|s| *s != SchemeSlot::Placeholder)
+                .map(TextPaint::Theme),
             _ => None,
         }
     };

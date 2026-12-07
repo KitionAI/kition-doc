@@ -257,42 +257,28 @@ fn plain_stacking(doc: &mut Document) {
     }
 }
 
-/// The colour map a settings part's `w:clrSchemeMapping` gives (which scheme colour `bg1`, `t1`…
+/// The colour map a settings part's `w:clrSchemeMapping` gives (which scheme colour `w:bg1`, `w:t1`…
 /// stand for); what it does not name keeps the default. The element itself stays in the kept
 /// settings XML, written back as it was.
 fn color_map(el: &El) -> kition_doc_doc::ColorMap {
-    use kition_office_core::stored::SchemeSlot;
-    let slot = |v: &str| {
-        Some(match v {
-            "dark1" => SchemeSlot::Dk1,
-            "light1" => SchemeSlot::Lt1,
-            "dark2" => SchemeSlot::Dk2,
-            "light2" => SchemeSlot::Lt2,
-            "accent1" => SchemeSlot::Accent1,
-            "accent2" => SchemeSlot::Accent2,
-            "accent3" => SchemeSlot::Accent3,
-            "accent4" => SchemeSlot::Accent4,
-            "accent5" => SchemeSlot::Accent5,
-            "accent6" => SchemeSlot::Accent6,
-            "hyperlink" => SchemeSlot::Hlink,
-            "followedHyperlink" => SchemeSlot::FolHlink,
-            _ => return None,
-        })
-    };
+    use kition_kdm::color::SchemeSlot;
+    // WordprocessingML names the scheme's colours as the shared slots are named (`dark1`, `accent1`,
+    // `followedHyperlink`).
+    let slot = |v: &str| SchemeSlot::parse(v).filter(|s| SchemeSlot::SCHEME.contains(s));
     let mut map = kition_doc_doc::ColorMap::default();
     for (attr, entry) in [
-        ("w:bg1", &mut map.bg1),
-        ("w:t1", &mut map.tx1),
-        ("w:bg2", &mut map.bg2),
-        ("w:t2", &mut map.tx2),
+        ("w:bg1", &mut map.background1),
+        ("w:t1", &mut map.text1),
+        ("w:bg2", &mut map.background2),
+        ("w:t2", &mut map.text2),
         ("w:accent1", &mut map.accent1),
         ("w:accent2", &mut map.accent2),
         ("w:accent3", &mut map.accent3),
         ("w:accent4", &mut map.accent4),
         ("w:accent5", &mut map.accent5),
         ("w:accent6", &mut map.accent6),
-        ("w:hyperlink", &mut map.hlink),
-        ("w:followedHyperlink", &mut map.fol_hlink),
+        ("w:hyperlink", &mut map.hyperlink),
+        ("w:followedHyperlink", &mut map.followed_hyperlink),
     ] {
         if let Some(to) = el.attr(attr).and_then(slot) {
             *entry = to;
@@ -305,14 +291,15 @@ fn color_map(el: &El) -> kition_doc_doc::ColorMap {
 /// colour as the value it had, kept as a system colour too) and major and minor Latin fonts, set
 /// on `theme` (what it doesn't say stays as it was).
 pub(crate) fn apply_theme(t: &El, theme: &mut kition_doc_doc::Theme) {
-    use kition_office_core::stored::{SchemeSlot, SystemColor};
+    use kition_kdm::color::SchemeSlot;
+    use kition_office_core::stored::SystemColor;
     if let Some(n) = t.attr("name").filter(|n| !n.is_empty()) {
         theme.name = n.to_string();
     }
     let Some(el) = t.child("a:themeElements") else { return };
     if let Some(cs) = el.child("a:clrScheme") {
         for slot in SchemeSlot::SCHEME {
-            let Some(c) = cs.child(&format!("a:{}", slot.name())) else { continue };
+            let Some(c) = cs.child(&format!("a:{}", kition_office_core::drawingml::scheme_slot_ooxml(slot))) else { continue };
             if let Some(rgb) = c.child("a:srgbClr").and_then(|x| x.attr("val")).and_then(Rgb::parse) {
                 theme.colors.set(slot, rgb.into());
                 theme.system_colors.retain(|s| s.slot != slot);

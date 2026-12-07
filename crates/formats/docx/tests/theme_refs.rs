@@ -78,7 +78,7 @@ fn para_ids(xml: &str, tag: &str) -> Vec<String> {
 #[test]
 fn theme_references_are_read_next_to_their_colours_and_fonts() {
     let d = kition_doc_docx::read(&package()).unwrap();
-    let kept = |val: &str, r: u8, g: u8, b: u8| Some(ColorKept { val: val.into(), resolved: kition_office_core::model::Rgb(r, g, b) });
+    let kept = |val: &str, r: u8, g: u8, b: u8| Some(ColorKept { val: val.into(), resolved: kition_kdm::color::Rgb(r, g, b) });
     let h1 = d.styles.get("Heading1").unwrap();
     // Accent 1 darker (shade BF); the package has no theme part, so the colour resolves through
     // the theme of a new document and the file's 2F5496 is kept beside it.
@@ -96,11 +96,11 @@ fn theme_references_are_read_next_to_their_colours_and_fonts() {
     assert_eq!(grid.band_fill, Some(theme_color(SchemeSlot::Accent1, Some(0x33), None)));
     assert!(grid.fills_kept.contains_key("headerFill") && grid.fills_kept.contains_key("bandFill"), "{:?}", grid.fills_kept);
     // White is what background 1 gives back: nothing kept.
-    assert_eq!(grid.header_chr.color, Some(theme_color(SchemeSlot::Bg1, None, None)));
+    assert_eq!(grid.header_chr.color, Some(theme_color(SchemeSlot::Background1, None, None)));
     assert_eq!(grid.header_chr.color_kept, None);
     let p = paras(&d);
     assert_eq!(p[0].props.para_id, Some(0x1A2B_3C4D));
-    assert_eq!(p[0].props.shading, Some(theme_color(SchemeSlot::Bg1, None, Some(0xF2))));
+    assert_eq!(p[0].props.shading, Some(theme_color(SchemeSlot::Background1, None, Some(0xF2))));
     assert_eq!(p[0].props.shading_kept, None, "F2F2F2 is what the shade gives back");
     assert_eq!(p[0].props.borders.clone().unwrap().bottom.unwrap().color, Some(theme_color(SchemeSlot::Accent2, None, None)));
     assert_eq!(p[0].runs[0].props.color, Some(theme_color(SchemeSlot::Accent2, None, Some(0xBF))));
