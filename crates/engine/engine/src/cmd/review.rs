@@ -802,13 +802,19 @@ fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
         m.balloons = BalloonMode::parse(x).ok_or_else(|| CmdError::Params("`balloons`: revisions|inline|commentsAndFormatting".into()))?;
     }
     if let Some(x) = pick("insertMark") {
-        m.insert_mark = InsertMark::parse(x).ok_or_else(|| CmdError::Params("unknown `insertMark`".into()))?;
+        m.insert_mark = InsertMark::parse(x).ok_or_else(|| {
+            CmdError::Params(format!("`insertMark` is one of {}; got `{x}`", InsertMark::ALL.iter().map(|(_, n)| *n).collect::<Vec<_>>().join(", ")))
+        })?;
     }
     if let Some(x) = pick("deleteMark") {
-        m.delete_mark = DeleteMark::parse(x).ok_or_else(|| CmdError::Params("unknown `deleteMark`".into()))?;
+        m.delete_mark = DeleteMark::parse(x).ok_or_else(|| {
+            CmdError::Params(format!("`deleteMark` is one of {}; got `{x}`", DeleteMark::ALL.iter().map(|(_, n)| *n).collect::<Vec<_>>().join(", ")))
+        })?;
     }
     if let Some(x) = pick("changedLines") {
-        m.changed_lines = ChangeBar::parse(x).ok_or_else(|| CmdError::Params("unknown `changedLines`".into()))?;
+        m.changed_lines = ChangeBar::parse(x).ok_or_else(|| {
+            CmdError::Params(format!("`changedLines` is one of {}; got `{x}`", ChangeBar::ALL.iter().map(|(_, n)| *n).collect::<Vec<_>>().join(", ")))
+        })?;
     }
     m.insert_color = color("insertColor", m.insert_color)?;
     m.delete_color = color("deleteColor", m.delete_color)?;

@@ -31,7 +31,7 @@ fn rotation(f: &Fixture, uid: u64) -> f64 {
 #[tokio::test]
 async fn resizing_an_object_rests_on_its_size_without_the_page_layout() {
     let (bytes, uid, block) = with_shape();
-    let write = json!([select_shape(block), { "command": "arrange.bounds", "params": { "width": 100 } }]);
+    let write = json!([select_shape(block), { "command": "arrange.bounds", "params": { "frame": { "width": 100 } } }]);
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;

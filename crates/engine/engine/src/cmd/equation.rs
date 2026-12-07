@@ -156,7 +156,11 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     let selected = if s.sel.is_collapsed() { String::new() } else { s.selected_text() };
     let nodes = match nodes_from(v) {
         Some(n) => n,
-        None if p::str(v, "id").is_some() || p::str(v, "builtin").is_some() => return Err(CmdError::Params("unknown equation".into())),
+        None if p::str(v, "id").is_some() || p::str(v, "builtin").is_some() => {
+            return Err(CmdError::Params(
+                "equation.insert: no such equation; `builtin` is one of pythagoras, area, quadratic, binomial, expansion, euler, derivative, taylor, gaussian, fourier, trig1, trig2, normal, bayes, and `id` one equation.gallery lists".into(),
+            ));
+        }
         // Selected text becomes the equation (it is converted).
         None => parse_linear(selected.trim()),
     };
@@ -361,7 +365,7 @@ fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
         "home" => Some(me::home_end(&nodes, &m.pos, false)),
         "end" => Some(me::home_end(&nodes, &m.pos, true)),
         "next" | "prev" => Some(me::next_placeholder(&nodes, &m.pos, dir == "prev").unwrap_or(m.pos.clone())),
-        other => return Err(CmdError::Params(format!("unknown direction {other}"))),
+        other => return Err(CmdError::Params(format!("equation.move: `dir` is one of left, right, up, down, home, end, next, prev; got `{other}`"))),
     };
     match next {
         Some(p) => {

@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 // Logical edges, whatever the paragraph's direction.
                 "start" => return fmt(s, &|p| p.align = Some(Align::Left)),
                 "end" => return fmt(s, &|p| p.align = Some(Align::Right)),
-                x => return Err(CmdError::Params(format!("unknown alignment `{x}`"))),
+                x => return Err(CmdError::Params(format!("paragraph.align: `value` is one of left, center, right, justify, distribute, start, end; got `{x}`"))),
             };
             // An explicit value sets it (no toggling back to the start edge like the buttons).
             set_align(s, a)

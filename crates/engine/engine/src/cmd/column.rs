@@ -9,7 +9,7 @@ use kition_doc_doc::props::CharProps;
 use kition_doc_doc::{Block, Paragraph, Pos};
 use serde_json::{Value, json};
 
-use super::{parse_pos, pos_json};
+use super::pos_json;
 use crate::{CmdError, CmdResult, ColumnBlock, CommandSpec, Selection, Session, p};
 
 /// Most lines a block covers (hostile params: a block over a huge document).
@@ -49,9 +49,9 @@ fn point(v: &Value, name: &str) -> Result<(usize, f32, f32), CmdError> {
 }
 
 fn select_column(s: &mut Session, v: &Value) -> CmdResult {
-    if let (Some(av), Some(fv)) = (v.get("anchor"), v.get("focus")) {
-        let a = parse_pos(&s.doc, av).ok_or_else(|| CmdError::Params("bad `anchor`".into()))?;
-        let b = parse_pos(&s.doc, fv).ok_or_else(|| CmdError::Params("bad `focus`".into()))?;
+    if v.get("anchor").is_some() && v.get("focus").is_some() {
+        let a = super::required_pos(s, v, "select.column", "anchor")?;
+        let b = super::required_pos(s, v, "select.column", "focus")?;
         let (a, b) = (s.doc.clamp(&a), s.doc.clamp(&b));
         if a.story != b.story {
             return Err(CmdError::Params("`anchor` and `focus` must be in the same story".into()));

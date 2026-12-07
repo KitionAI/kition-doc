@@ -1027,7 +1027,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     if sized || moved {
         let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
         s.sel = Selection { anchor: pos.clone(), focus: end };
-        let mut params = json!({ "width": after.frame.width, "height": after.frame.height });
+        let mut params = json!({ "frame": { "width": after.frame.width, "height": after.frame.height } });
         if moved {
             let page = after
                 .placement
@@ -1036,8 +1036,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 .and_then(Value::as_u64)
                 .or_else(|| before.placement.extra.get("page").and_then(Value::as_u64))
                 .unwrap_or(0);
-            params["x"] = json!(after.frame.x);
-            params["y"] = json!(after.frame.y);
+            params["frame"]["x"] = json!(after.frame.x);
+            params["frame"]["y"] = json!(after.frame.y);
             params["page"] = json!(page);
         }
         s.run("arrange.bounds", &params)?;
@@ -1076,7 +1076,7 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     if sized || moved {
         let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
         s.sel = Selection { anchor: pos.clone(), focus: end };
-        let mut params = json!({ "width": after.frame.width, "height": after.frame.height });
+        let mut params = json!({ "frame": { "width": after.frame.width, "height": after.frame.height } });
         if moved {
             let page = after
                 .placement
@@ -1085,8 +1085,8 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 .and_then(Value::as_u64)
                 .or_else(|| before.placement.extra.get("page").and_then(Value::as_u64))
                 .unwrap_or(0);
-            params["x"] = json!(after.frame.x);
-            params["y"] = json!(after.frame.y);
+            params["frame"]["x"] = json!(after.frame.x);
+            params["frame"]["y"] = json!(after.frame.y);
             params["page"] = json!(page);
         }
         s.run("arrange.bounds", &params)?;
@@ -1492,7 +1492,7 @@ mod tests {
         let (pos, _) = find(&s, "test", b.parse().unwrap()).unwrap();
         let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
         s.sel = Selection { anchor: pos, focus: end };
-        s.run("arrange.bounds", &json!({ "x": 460, "y": 530, "page": 0, "width": 100, "height": 50 })).unwrap();
+        s.run("arrange.bounds", &json!({ "frame": { "x": 460, "y": 530, "width": 100, "height": 50 }, "page": 0 })).unwrap();
         let sb = obj(&mut s, &b);
         let conn = obj(&mut s, &c);
         let site = kition_office_core::connect::sites(&sb)[conn.connection.as_ref().unwrap().end.as_ref().unwrap().site];

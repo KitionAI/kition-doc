@@ -1466,6 +1466,29 @@ fn select_box(s: &mut Session) {
     run(s, "select.range", json!({"anchor": o.pos(), "focus": end}));
 }
 
+/// `arrange.bounds` takes the frame as `drawing.transform` does; the flat members of before are
+/// refused, saying how to write it.
+#[test]
+fn arrange_bounds_takes_a_frame() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Some text "}));
+    run(&mut s, "textBox.insert", json!({"text": "Box"}));
+    select_box(&mut s);
+    for (params, says) in [
+        (json!({"width": 200}), "`width` goes inside `frame`"),
+        (json!({"x": 10, "y": 10}), "`x` goes inside `frame`"),
+        (json!({"frame": {"w": 200}}), "not `w`"),
+        (json!({"frame": {"x": 10}}), "go together"),
+        (json!({"frame": {"width": "wide"}}), "`frame.width` is a number"),
+        (json!({"frame": 200}), "`frame` is an object"),
+    ] {
+        let error = s.run("arrange.bounds", &params).unwrap_err().to_string();
+        assert!(error.contains(says) && error.contains(r#"{"frame": {"x": 72"#), "{params}: {error}");
+    }
+    run(&mut s, "arrange.bounds", json!({"frame": {"width": 200}}));
+    assert_eq!(box_area(&mut s).rect.w, 200.0);
+}
+
 #[test]
 fn arrange_bounds_resizes_and_moves_objects() {
     use kition_doc_doc::para::{Anchor, Wrap};
@@ -1474,12 +1497,12 @@ fn arrange_bounds_resizes_and_moves_objects() {
     run(&mut s, "textBox.insert", json!({"text": "Box"}));
     select_box(&mut s);
     // Resize: stays inline, keeps a text box's minimum.
-    run(&mut s, "arrange.bounds", json!({"width": 200, "height": 5}));
+    run(&mut s, "arrange.bounds", json!({"frame": {"width": 200, "height": 5}}));
     let o = box_area(&mut s);
     assert_eq!((o.rect.w, o.rect.h, o.wrap), (200.0, 18.0, Wrap::Inline));
     assert!(s.run("arrange.nudge", &json!({"dx": 5})).is_err(), "inline objects don't nudge");
     // Move: floats exactly where it was dropped, still selected.
-    let r = run(&mut s, "arrange.bounds", json!({"page": 0, "x": 300, "y": 400}));
+    let r = run(&mut s, "arrange.bounds", json!({"frame": {"x": 300, "y": 400}, "page": 0}));
     assert_eq!(r["object"]["float"]["wrap"], "square");
     let o = box_area(&mut s);
     assert_eq!((o.page, o.rect.x, o.rect.y), (0, 300.0, 400.0));
@@ -1488,7 +1511,7 @@ fn arrange_bounds_resizes_and_moves_objects() {
     // paragraph (it moves with the text), landing exactly where dropped.
     let before = box_area(&mut s).rect;
     select_box(&mut s);
-    run(&mut s, "arrange.bounds", json!({"x": before.x + 30.0, "y": before.y - 5.0}));
+    run(&mut s, "arrange.bounds", json!({"frame": {"x": before.x + 30.0, "y": before.y - 5.0}}));
     let o = box_area(&mut s);
     assert!((o.rect.x - before.x - 30.0).abs() < 0.01 && (o.rect.y - before.y + 5.0).abs() < 0.01, "{:?} → {:?}", before, o.rect);
     let p = s.doc.para(StoryRef::Body, &o.path).unwrap();
@@ -1500,7 +1523,7 @@ fn arrange_bounds_resizes_and_moves_objects() {
     let n = box_area(&mut s).rect;
     assert!((n.x - o.rect.x - 6.0).abs() < 0.01 && (n.y - o.rect.y + 1.0).abs() < 0.01);
     // Hostile values stay on the page.
-    run(&mut s, "arrange.bounds", json!({"x": -1e9, "y": 1e9, "width": 1e9}));
+    run(&mut s, "arrange.bounds", json!({"frame": {"x": -1e9, "y": 1e9, "width": 1e9}}));
     let o = box_area(&mut s);
     assert!(o.rect.right() >= 12.0 && o.rect.y <= 792.0 && o.rect.w <= 4000.0, "{:?}", o.rect);
     // One undo per change.
@@ -1535,7 +1558,7 @@ fn nudging_an_aligned_object_moves_it_from_where_it_is() {
     assert_eq!((float.h_align, float.v_align), (None, None));
     // Dragging it clears alignment too, and it lands where dropped.
     select_box(&mut s);
-    run(&mut s, "arrange.bounds", json!({"x": 100, "y": 150}));
+    run(&mut s, "arrange.bounds", json!({"frame": {"x": 100, "y": 150}}));
     let o = box_area(&mut s);
     assert_eq!((o.rect.x, o.rect.y), (100.0, 150.0));
 }
@@ -1551,14 +1574,14 @@ fn arrange_bounds_moves_an_object_to_another_page() {
     run(&mut s, "textBox.insert", json!({"text": "Traveller"}));
     select_box(&mut s);
     assert!(s.layout().pages.len() >= 2);
-    run(&mut s, "arrange.bounds", json!({"page": 1, "x": 100, "y": 200}));
+    run(&mut s, "arrange.bounds", json!({"frame": {"x": 100, "y": 200}, "page": 1}));
     let o = box_area(&mut s);
     assert_eq!((o.page, o.rect.x, o.rect.y), (1, 100.0, 200.0));
     assert!(o.path.0[0] > 0, "anchored to text on page 2: {:?}", o.path);
     assert_eq!(s.doc.plain_text(StoryRef::Part(o.text_box.unwrap())), "Traveller");
     // The selection follows the object.
     assert_eq!(s.sel.anchor, o.pos());
-    assert!(s.run("arrange.bounds", &json!({"page": 99, "x": 1, "y": 1})).is_err());
+    assert!(s.run("arrange.bounds", &json!({"frame": {"x": 1, "y": 1}, "page": 99})).is_err());
 }
 
 #[test]
@@ -1578,7 +1601,7 @@ fn moved_text_box_makes_the_text_it_lands_on_wrap() {
     // Drop it over paragraph 1, right half of the page: well above its own paragraph (4).
     let l = s.layout();
     let p1_top = kition_doc_layout::hit::page_lines(&l.pages[0], StoryRef::Body).iter().find(|ln| ln.path.0 == [1] && ln.li == 0).unwrap().top;
-    run(&mut s, "arrange.bounds", json!({"x": 300, "y": p1_top + 2.0}));
+    run(&mut s, "arrange.bounds", json!({"frame": {"x": 300, "y": p1_top + 2.0}}));
     let o = box_area(&mut s);
     assert_eq!(o.path.0, vec![1], "anchored to the paragraph it was dropped on");
     assert_eq!((o.rect.x, o.rect.y), (300.0, p1_top + 2.0));
@@ -2365,7 +2388,7 @@ fn diagrams_are_selected_and_deleted_but_not_moved_and_charts_resize() {
     run(&mut s, "select.range", json!({"anchor": Pos::body(0, 7), "focus": Pos::body(0, end)}));
     assert!(crate::cmd::objects::object_selection(&s).is_some(), "the diagram is selected");
     for (id, v) in [
-        ("arrange.bounds", json!({"width": 50})),
+        ("arrange.bounds", json!({"frame": {"width": 50}})),
         ("image.size", json!({"width": 50})),
         ("arrange.wrap", json!({"wrap": "square"})),
         ("arrange.position", json!({"preset": "topLeft"})),
@@ -2380,7 +2403,7 @@ fn diagrams_are_selected_and_deleted_but_not_moved_and_charts_resize() {
     let chart = InlineObject::Graphic { w: 200.0, h: 100.0, alt: String::new(), float: Default::default(), graphic: Arc::new(Graphic::default()) };
     s.doc.insert_object(&Pos::body(0, 7), chart, &Default::default()).unwrap();
     run(&mut s, "select.range", json!({"anchor": Pos::body(0, 7), "focus": Pos::body(0, end)}));
-    run(&mut s, "arrange.bounds", json!({"width": 150, "height": 80}));
+    run(&mut s, "arrange.bounds", json!({"frame": {"width": 150, "height": 80}}));
     assert!(
         matches!(s.doc.para_at(&Pos::body(0, 7)).and_then(|p| p.object_at(7)), Some(InlineObject::Graphic { w, .. }) if *w == 150.0),
         "the chart resizes"
@@ -3323,4 +3346,25 @@ fn shape_and_text_box_insert_answer_the_new_object_id() {
     let described = run(&mut s, "drawing.describe", json!({}));
     let ids: Vec<&str> = described["objects"].as_array().unwrap().iter().filter_map(|o| o["id"].as_str()).collect();
     assert_eq!(ids, [text_box.as_str()], "{described}");
+}
+
+/// A position `select.range` or `caret.set` cannot use is refused, saying how a position is
+/// written, and past its paragraph's end with the paragraph's length in characters.
+#[test]
+fn a_bad_position_says_how_to_write_one() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "日本語😀 ok"}));
+    let error = |s: &mut Session, id: &str, params: serde_json::Value| s.run(id, &params).unwrap_err().to_string();
+    let past = error(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 8}}));
+    assert!(past.contains("`focus.off` is 8") && past.contains("7 characters long; give 0 to 7"), "{past}");
+    let missing = error(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 0}}));
+    assert!(missing.contains("`focus` is required") && missing.contains(r#"{"para": "<paragraph id>", "off": 3}"#), "{missing}");
+    let unreadable = error(&mut s, "caret.set", json!({"pos": "start"}));
+    assert!(unreadable.contains(r#"`pos` got "start""#) && unreadable.contains(r#"{"block": 0, "off": 3}"#), "{unreadable}");
+    let nowhere = error(&mut s, "caret.set", json!({"pos": {"block": 5, "off": 0}}));
+    assert!(nowhere.contains("names no paragraph (the body has 1 blocks)"), "{nowhere}");
+    let unknown = error(&mut s, "select.range", json!({"anchor": {"para": "p00000001", "off": 0}, "focus": {"block": 0, "off": 0}}));
+    assert!(unknown.contains("`p00000001`"), "{unknown}");
+    // The end itself is a place.
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 7}}));
 }

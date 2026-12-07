@@ -414,7 +414,12 @@ fn highlight(s: &mut Session, v: &Value) -> CmdResult {
                 || h.name().replace(['-', ' ', '%'], "").eq_ignore_ascii_case(&c.replace(['-', ' ', '%'], ""))
                 || format!("{h:?}").eq_ignore_ascii_case(c)
         })
-        .ok_or_else(|| CmdError::Params(format!("unknown highlight colour `{c}`")))?;
+        .ok_or_else(|| {
+            CmdError::Params(format!(
+                "format.highlight: `color` is one of {}; got `{c}`",
+                Highlight::ALL.iter().map(|h| h.ooxml()).collect::<Vec<_>>().join(", ")
+            ))
+        })?;
     apply(s, &|x| x.highlight = Some(h))
 }
 

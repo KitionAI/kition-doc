@@ -811,7 +811,7 @@ enum LayoutRead {
 }
 
 fn layout_read(command: &str, params: &Value) -> Option<LayoutRead> {
-    if command == "arrange.bounds" && !(params.get("x").is_some() && params.get("y").is_some()) {
+    if command == "arrange.bounds" && !(params.pointer("/frame/x").is_some() && params.pointer("/frame/y").is_some()) {
         return None;
     }
     let page = params
@@ -886,7 +886,8 @@ fn layout_paragraphs(
         LayoutRead::Caret => id(b.story, &b.path).into_iter().collect(),
     };
     let moving = matches!(command, "drawing.connect" | "drawing.group" | "arrange.group")
-        || (matches!(command, "drawing.transform" | "arrange.bounds") && ["dx", "dy", "x", "y"].iter().any(|key| params.get(*key).is_some()))
+        || (command == "drawing.transform" && ["dx", "dy", "x", "y"].iter().any(|key| params.get(*key).is_some()))
+        || (command == "arrange.bounds" && ["/frame/x", "/frame/y"].iter().any(|at| params.pointer(at).is_some()))
         || (matches!(command, "arrange.ungroup" | "drawing.ungroup")
             && doc.numbered().iter().any(|(pos, o)| id(pos.story, &pos.path).is_some_and(|id| out.contains(&id)) && !o.is_floating()));
     if read == LayoutRead::Objects && moving {
@@ -1539,7 +1540,7 @@ impl DocDocument {
                     }
                 }
                 let destination = match command {
-                    "arrange.bounds" => params.get("y").and_then(Value::as_f64).and_then(|y| {
+                    "arrange.bounds" => params.pointer("/frame/y").and_then(Value::as_f64).and_then(|y| {
                         let pos = picks.first()?;
                         if pos.story != StoryRef::Body || pos.path.depth() > 0 {
                             return None;

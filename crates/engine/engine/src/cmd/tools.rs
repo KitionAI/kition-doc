@@ -184,7 +184,11 @@ pub fn specs() -> Vec<CommandSpec> {
                 "keywords" => c.keywords.clone(),
                 "comments" | "description" => c.description.clone(),
                 "category" => c.category.clone(),
-                _ => return Err(CmdError::Params("unknown property".into())),
+                _ => {
+                    return Err(CmdError::Params(format!(
+                        "field.insertDocProperty: `name` is one of title, author, subject, keywords, comments, category; got `{name}`"
+                    )));
+                }
             };
             let instr = match name.to_lowercase().as_str() {
                 "author" | "creator" => "AUTHOR".to_string(),

@@ -3,7 +3,7 @@
   "description": "Aligns the selected floating object to the left, centre or right of the page margins."
  },
  "arrange.bounds": {
-  "description": "Moves or resizes the selected object to a width, height and top-left x, y on a page, in points."
+  "description": "Moves or resizes the selected object to a frame {x, y, width, height} (any of them; x and y together, the top-left on a page), in points, as drawing.transform takes it."
  },
  "arrange.bringForward": {
   "description": "Brings the selected floating object one step forward."

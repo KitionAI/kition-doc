@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"heading": string, "body"?: string}"#),
         CommandSpec::new("theme.colors", "Colors", "Design › Document Formatting", |s, v| {
             let name = p::req_str(v, "name")?;
-            let t = THEMES.iter().find(|t| t.0.eq_ignore_ascii_case(name)).ok_or_else(|| CmdError::Params(format!("unknown colours `{name}`")))?;
+            let t = THEMES.iter().find(|t| t.0.eq_ignore_ascii_case(name)).ok_or_else(|| CmdError::Params(format!("theme.colors: `name` is one of {}; got `{name}`", THEMES.iter().map(|t| t.0).collect::<Vec<_>>().join(", "))))?;
             set_accent(s, t.3[0]);
             sel_result(s)
         }),
@@ -146,7 +146,9 @@ fn set_accent(s: &mut Session, accent: Rgb) {
 
 fn theme(s: &mut Session, v: &Value) -> CmdResult {
     let name = p::req_str(v, "name")?;
-    let t = THEMES.iter().find(|t| t.0.eq_ignore_ascii_case(name)).ok_or_else(|| CmdError::Params(format!("unknown theme `{name}`")))?;
+    let t = THEMES.iter().find(|t| t.0.eq_ignore_ascii_case(name)).ok_or_else(|| {
+        CmdError::Params(format!("theme: `name` is one of {}; got `{name}`", THEMES.iter().map(|t| t.0).collect::<Vec<_>>().join(", ")))
+    })?;
     s.doc.theme.name = t.0.into();
     for (i, c) in t.3.iter().enumerate() {
         s.doc.set_theme_color(4 + i, *c);
@@ -247,7 +249,7 @@ fn page_borders(s: &mut Session, v: &Value) -> CmdResult {
     let blocks: Vec<usize> = match p::str(v, "applyTo") {
         Some("document") => s.doc.sections().iter().map(|(end, _)| *end).collect(),
         Some("section") | None => vec![s.sel.focus.path.0.first().copied().unwrap_or(0) as usize],
-        Some(x) => return Err(CmdError::Params(format!("unknown `applyTo` `{x}`"))),
+        Some(x) => return Err(CmdError::Params(format!("page.borders: `applyTo` is one of section, document; got `{x}`"))),
     };
     for block in blocks {
         s.doc.section_mut(block).page_borders.clone_from(&borders);

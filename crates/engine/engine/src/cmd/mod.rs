@@ -97,6 +97,36 @@ pub fn pos_json(doc: &kition_doc_doc::Document, p: &Pos) -> Value {
     serde_json::to_value(doc.pos_to_scalars(p)).unwrap_or(Value::Null)
 }
 
+/// How a position is written, for the errors that refuse one.
+pub const POS_FORM: &str =
+    r#"{"block": 0, "off": 3}, {"para": "<paragraph id>", "off": 3} or {"story": "body", "path": [0], "off": 3} (`off` counts characters from 0)"#;
+
+/// The position parameter `name` of `command`, or why it is none: unreadable, naming no
+/// paragraph, or past its paragraph's end (said in characters). `None` when it is not given.
+pub fn pos_param(s: &Session, v: &Value, command: &str, name: &str) -> Result<Option<Pos>, CmdError> {
+    let Some(value) = v.get(name).filter(|x| !x.is_null()) else { return Ok(None) };
+    let wrong = |what: String| CmdError::Params(format!("{command}: `{name}` {what}; write a position as {POS_FORM}"));
+    if let Some(id) = value.get("para").and_then(Value::as_str) {
+        return Err(wrong(format!("names paragraph `{id}`, which the document does not have")));
+    }
+    let pos = parse_pos(&s.doc, value).ok_or_else(|| wrong(format!("got {value}")))?;
+    let Some(para) = s.doc.para_at(&pos) else {
+        return Err(wrong(format!("got {value}, which names no paragraph (the body has {} blocks)", s.doc.body.len())));
+    };
+    let (off, len) = (para.scalar_of_byte(pos.off), para.scalar_len());
+    if off > len {
+        return Err(CmdError::Params(format!(
+            "{command}: `{name}.off` is {off}, past the end of its paragraph, which is {len} characters long; give 0 to {len}"
+        )));
+    }
+    Ok(Some(pos))
+}
+
+/// [`pos_param`] for a position the command needs.
+pub fn required_pos(s: &Session, v: &Value, command: &str, name: &str) -> Result<Pos, CmdError> {
+    pos_param(s, v, command, name)?.ok_or_else(|| CmdError::Params(format!("{command}: `{name}` is required, a position such as {POS_FORM}")))
+}
+
 /// The standard result: the selection after the command.
 pub fn sel_result(s: &Session) -> CmdResult {
     Ok(json!({"anchor": pos_json(&s.doc, &s.sel.anchor), "focus": pos_json(&s.doc, &s.sel.focus)}))

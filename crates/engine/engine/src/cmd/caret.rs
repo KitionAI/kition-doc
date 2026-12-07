@@ -3,7 +3,7 @@
 use kition_doc_doc::{Pos, StoryRef};
 use serde_json::Value;
 
-use super::{parse_pos, sel_result};
+use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 const EXTEND: &str = r#"{"extend"?: bool}"#;
@@ -334,15 +334,18 @@ fn page(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
 
 fn set(s: &mut Session, v: &Value) -> CmdResult {
     let ext = extend(v);
-    let to = if let Some(pv) = v.get("pos") {
-        parse_pos(&s.doc, pv).ok_or_else(|| CmdError::Params("bad `pos`".into()))?
+    let to = if let Some(pos) = super::pos_param(s, v, "caret.set", "pos")? {
+        pos
     } else if let (Some(pg), Some(x), Some(y)) = (p::u64(v, "page"), p::f32(v, "x"), p::f32(v, "y")) {
         let story = super::story_param(s, v);
         let l = s.layout();
         s.page_hint = pg as usize;
         l.hit(pg as usize, x, y, story).ok_or_else(|| CmdError::Params("no text on that page".into()))?
     } else {
-        return Err(CmdError::Params("`pos` or `page`/`x`/`y` required".into()));
+        return Err(CmdError::Params(format!(
+            "caret.set: give `pos`, a position such as {}, or `page`, `x` and `y` (a point on a page, in points)",
+            super::POS_FORM
+        )));
     };
     let to = s.doc.clamp(&to);
     s.goal_x = None;
@@ -358,7 +361,7 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     }
     // The unit the gesture started with stays selected: the selection runs from its far side to
     // the far side of the unit at `pos`.
-    let pos_of = |name: &str| v.get(name).map(|pv| parse_pos(&s.doc, pv).ok_or_else(|| CmdError::Params(format!("bad `{name}`")))).transpose();
+    let pos_of = |name: &str| super::pos_param(s, v, "caret.set", name);
     let start = pos_of("start")?.map(|p| s.doc.clamp(&p)).unwrap_or_else(|| s.sel.anchor.clone());
     let end = pos_of("end")?.map(|p| s.doc.clamp(&p)).unwrap_or_else(|| start.clone());
     let (start, end) = if start <= end { (start, end) } else { (end, start) };
@@ -404,8 +407,8 @@ fn select_all(s: &mut Session, _: &Value) -> CmdResult {
 }
 
 fn select_range(s: &mut Session, v: &Value) -> CmdResult {
-    let a = v.get("anchor").and_then(|pv| parse_pos(&s.doc, pv)).ok_or_else(|| CmdError::Params("bad `anchor`".into()))?;
-    let b = v.get("focus").and_then(|pv| parse_pos(&s.doc, pv)).ok_or_else(|| CmdError::Params("bad `focus`".into()))?;
+    let a = super::required_pos(s, v, "select.range", "anchor")?;
+    let b = super::required_pos(s, v, "select.range", "focus")?;
     s.sel = Selection { anchor: s.doc.clamp(&a), focus: s.doc.clamp(&b) };
     sel_result(s)
 }

@@ -527,10 +527,11 @@ impl DocDocument {
                     // A picture turned by its handle: its angle (one step).
                     self.session().run("arrange.rotation", &json!({ "rotation": f.rotation }))
                 } else if moved && !drag.inline {
-                    self.session().run("arrange.bounds", &json!({ "x": f.x, "y": f.y, "width": f.width, "height": f.height, "page": drag.page }))
+                    self.session()
+                        .run("arrange.bounds", &json!({ "frame": { "x": f.x, "y": f.y, "width": f.width, "height": f.height }, "page": drag.page }))
                 } else {
                     // Resized: an inline picture keeps its place in the text.
-                    self.session().run("arrange.bounds", &json!({ "width": f.width, "height": f.height }))
+                    self.session().run("arrange.bounds", &json!({ "frame": { "width": f.width, "height": f.height } }))
                 };
                 result.map_err(|e| e.to_string())?;
                 Ok(true)

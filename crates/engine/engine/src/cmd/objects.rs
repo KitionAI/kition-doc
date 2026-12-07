@@ -239,7 +239,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 "flipHorizontal" | "flipH" => Spin::new(0.0, true, false),
                 "flipVertical" | "flipV" => Spin::new(0.0, false, true),
                 "right" => Spin::new(90.0, false, false),
-                other => return Err(CmdError::Params(format!("unknown direction `{other}`"))),
+                other => return Err(CmdError::Params(format!("arrange.rotate: `direction` is one of right, left, flipHorizontal, flipVertical; got `{other}`"))),
             };
             with_float(s, |f| f.set_spin(f.spin().within(by)))
         })
@@ -308,7 +308,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .when(has_movable),
         CommandSpec::new("arrange.selectionPane", "Selection Pane", "Layout › Arrange", objects_list).pure(),
         CommandSpec::new("arrange.bounds", "Move or Resize", "Layout › Arrange", bounds)
-            .params(r#"{"width"?: pt, "height"?: pt, "x"?: pt, "y"?: pt, "page"?: n}  (x/y: the top-left on page `page` (0-based, default its page); moving an inline object floats it)"#)
+            .params(r#"{"frame"?: {"x"?: pt, "y"?: pt, "width"?: pt, "height"?: pt}, "page"?: n}  (frame.x/y: the top-left on page `page` (0-based, default its page); moving an inline object floats it)"#)
             .when(has_movable),
         CommandSpec::new("arrange.nudge", "Nudge", "Layout › Arrange", |s, v| {
             let d = |k| p::f32(v, k).unwrap_or(0.0).clamp(-MAX_OFFSET, MAX_OFFSET);
@@ -508,10 +508,14 @@ fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::Null) => Some(None),
         Some(Value::Bool(b)) => Some(b.then(default_shadow)),
         Some(Value::String(id)) if id == "none" => Some(None),
-        Some(Value::String(id)) => Some(Some(shadow_preset(id).ok_or_else(|| CmdError::Params(format!("unknown shadow preset `{id}`")))?)),
+        Some(Value::String(id)) => {
+            Some(Some(shadow_preset(id).ok_or_else(|| CmdError::Params(format!("`shadow` preset is one of none, {SHADOW_PRESETS}; got `{id}`")))?))
+        }
         Some(o @ Value::Object(_)) => {
             let sh = match p::str(o, "preset") {
-                Some(id) => shadow_preset(id).ok_or_else(|| CmdError::Params(format!("unknown shadow preset `{id}`")))?,
+                Some(id) => {
+                    shadow_preset(id).ok_or_else(|| CmdError::Params(format!("`shadow` preset is one of none, {SHADOW_PRESETS}; got `{id}`")))?
+                }
                 None => default_shadow(),
             };
             let sh = Shadow {
@@ -588,17 +592,51 @@ pub fn min_size(o: &InlineObject) -> f32 {
 const MAX_OFFSET: f32 = 4000.0;
 
 /// Resize and/or move the selected object (dragging its frame or handles).
-fn bounds(s: &mut Session, v: &Value) -> CmdResult {
-    let (pos, obj) = selected(s).ok_or_else(|| CmdError::Disabled("no picture or shape selected".into()))?;
-    let to = match (p::f32(v, "x"), p::f32(v, "y")) {
+/// The shadow presets `image.effects` and `shape.effects` take by name.
+const SHADOW_PRESETS: &str =
+    "offsetBottomRight, offsetBottom, offsetBottomLeft, offsetLeft, offsetTopLeft, offsetTop, offsetTopRight, offsetRight, offsetCenter";
+
+/// How `arrange.bounds` is written, for the errors that refuse a call.
+const BOUNDS_FORM: &str =
+    r#"{"frame": {"x": 72, "y": 144, "width": 200, "height": 100}, "page"?: n} (points; any of the frame's members, x and y together)"#;
+
+/// `arrange.bounds`'s frame members, as `drawing.transform` takes them: `(x, y)` and the size.
+fn bounds_frame(v: &Value) -> Result<(Option<(f32, f32)>, Option<f32>, Option<f32>), CmdError> {
+    if let Some(key) = ["x", "y", "width", "height"].into_iter().find(|k| v.get(*k).is_some()) {
+        return Err(CmdError::Params(format!("arrange.bounds: `{key}` goes inside `frame`; write {BOUNDS_FORM}")));
+    }
+    let Some(frame) = v.get("frame").filter(|f| !f.is_null()) else { return Ok((None, None, None)) };
+    let Some(members) = frame.as_object() else {
+        return Err(CmdError::Params(format!("arrange.bounds: `frame` is an object, got {frame}; write {BOUNDS_FORM}")));
+    };
+    if let Some(name) = members.keys().find(|k| !matches!(k.as_str(), "x" | "y" | "width" | "height")) {
+        return Err(CmdError::Params(format!("arrange.bounds: `frame` has x, y, width and height, not `{name}`; write {BOUNDS_FORM}")));
+    }
+    let member = |name: &str| -> Result<Option<f32>, CmdError> {
+        match members.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(n) => n
+                .as_f64()
+                .filter(|n| n.is_finite())
+                .map(|n| Some(n as f32))
+                .ok_or_else(|| CmdError::Params(format!("arrange.bounds: `frame.{name}` is a number of points, got {n}; write {BOUNDS_FORM}"))),
+        }
+    };
+    let to = match (member("x")?, member("y")?) {
         (Some(x), Some(y)) => Some((x, y)),
         (None, None) => None,
-        _ => return Err(CmdError::Params("`x` and `y` go together".into())),
+        _ => return Err(CmdError::Params(format!("arrange.bounds: `frame.x` and `frame.y` go together; write {BOUNDS_FORM}"))),
     };
+    Ok((to, member("width")?, member("height")?))
+}
+
+fn bounds(s: &mut Session, v: &Value) -> CmdResult {
+    let (to, width, height) = bounds_frame(v)?;
+    let (pos, obj) = selected(s).ok_or_else(|| CmdError::Disabled("no picture or shape selected".into()))?;
     let (w0, h0) = obj_size(&obj);
     let min = min_size(&obj);
-    let w = p::f32(v, "width").unwrap_or(w0).clamp(min, MAX_OFFSET);
-    let h = p::f32(v, "height").unwrap_or(h0).clamp(min, MAX_OFFSET);
+    let w = width.unwrap_or(w0).clamp(min, MAX_OFFSET);
+    let h = height.unwrap_or(h0).clamp(min, MAX_OFFSET);
     if (w, h) != (w0, h0) {
         with_obj(s, |o| o.set_size(w, h))?;
     }
@@ -1166,15 +1204,17 @@ fn objects_list(s: &mut Session, _: &Value) -> CmdResult {
             .into_iter()
             .enumerate()
             .map(|(i, (pos, o))| {
-                let (kind, name) = match &o {
-                    InlineObject::Image { alt, .. } => ("picture", if alt.is_empty() { format!("Picture {}", i + 1) } else { alt.clone() }),
-                    InlineObject::Shape { kind, .. } => ("shape", format!("{kind:?} {}", i + 1)),
-                    InlineObject::Graphic { graphic, .. } => ("graphic", format!("{:?} {}", graphic.kind, i + 1)),
-                    InlineObject::Group { .. } => ("group", format!("Group {}", i + 1)),
-                    _ => ("object", format!("Object {}", i + 1)),
+                // No name: the document keeps no names of its objects, and a display label
+                // ("Picture 1") is the editor's to make from the kind and index.
+                let kind = match &o {
+                    InlineObject::Image { .. } => "picture",
+                    InlineObject::Shape { .. } => "shape",
+                    InlineObject::Graphic { .. } => "graphic",
+                    InlineObject::Group { .. } => "group",
+                    _ => "object",
                 };
                 let (width, height) = obj_size(&o);
-                json!({"index": i, "kind": kind, "name": name, "pos": super::pos_json(&s.doc, &pos), "width": width, "height": height})
+                json!({"index": i, "kind": kind, "pos": super::pos_json(&s.doc, &pos), "width": width, "height": height})
             })
             .collect(),
     ))
@@ -1217,11 +1257,11 @@ mod tests {
         s.run("select.range", &json!({"anchor": o.pos(), "focus": end})).unwrap();
         assert!(selected(&s).is_some(), "{insert}: not selected");
         // Resize by a handle: stays inline.
-        s.run("arrange.bounds", &json!({"width": 160, "height": 90})).unwrap();
+        s.run("arrange.bounds", &json!({"frame": {"width": 160, "height": 90}})).unwrap();
         let o = object_area(&mut s);
         assert_eq!((o.rect.w, o.rect.h, o.wrap), (160.0, 90.0, Wrap::Inline), "{insert}");
         // Drag the body: it floats with Square wrap where it was dropped, still selected.
-        let r = s.run("arrange.bounds", &json!({"page": 0, "x": 250, "y": 300})).unwrap();
+        let r = s.run("arrange.bounds", &json!({"frame": {"x": 250, "y": 300}, "page": 0})).unwrap();
         assert_eq!(r["object"]["float"]["wrap"], "square", "{insert}");
         let o = object_area(&mut s);
         assert_eq!((o.page, o.rect.x, o.rect.y, o.rect.w, o.rect.h), (0, 250.0, 300.0, 160.0, 90.0), "{insert}");
@@ -1366,10 +1406,10 @@ mod tests {
         s.run("file.setText", &json!({"text": "one\ntwo\nthree\nfour"})).unwrap();
         s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
         s.run("shape.insert", &json!({"kind": "rectangle", "width": 100, "height": 50})).unwrap();
-        s.run("arrange.bounds", &json!({"page": 0, "x": 100, "y": 150})).unwrap();
+        s.run("arrange.bounds", &json!({"frame": {"x": 100, "y": 150}, "page": 0})).unwrap();
         s.run("select.collapse", &json!({"end": true})).unwrap();
         s.run("shape.insert", &json!({"kind": "ellipse", "width": 60, "height": 40})).unwrap();
-        s.run("arrange.bounds", &json!({"page": 0, "x": 300, "y": 200})).unwrap();
+        s.run("arrange.bounds", &json!({"frame": {"x": 300, "y": 200}, "page": 0})).unwrap();
         // One shape selected: nothing to group yet.
         assert!(s.run("arrange.group", &json!({})).is_err());
         let r = s.run("select.addObject", &json!({"index": 0})).unwrap();
@@ -1380,6 +1420,7 @@ mod tests {
         assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
         assert_eq!(list[0]["kind"], "group");
         assert!(list[0]["width"].is_number() && list[0]["height"].is_number() && list[0].get("size").is_none(), "{list}");
+        assert!(list[0].get("name").is_none(), "no display label for an object without a name: {list}");
         assert!(s.also_selected.is_empty());
         assert!(near(rect_of(&mut s, &pos), [100.0, 150.0, 260.0, 90.0]), "{:?}", rect_of(&mut s, &pos));
 

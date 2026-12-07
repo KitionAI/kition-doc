@@ -84,7 +84,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 "bottomLeft" => (Align::Left, VAlign::Bottom),
                 "bottomCenter" => (Align::Center, VAlign::Bottom),
                 "bottomRight" => (Align::Right, VAlign::Bottom),
-                x => return Err(CmdError::Params(format!("unknown alignment `{x}`"))),
+                x => return Err(CmdError::Params(format!("table.cellAlign: `value` is one of topLeft, topCenter, topRight, centerLeft, center, centerRight, bottomLeft, bottomCenter, bottomRight; got `{x}`"))),
             };
             with_cells(s, |cl| {
                 cl.props.vertical_align = va;
@@ -124,7 +124,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let rule = match p::str(v, "rule") {
                 None | Some("atLeast") => HeightRule::AtLeast,
                 Some("exact") => HeightRule::Exact,
-                Some(x) => return Err(CmdError::Params(format!("unknown height rule `{x}`"))),
+                Some(x) => return Err(CmdError::Params(format!("table.rowHeight: `rule` is one of atLeast, exact; got `{x}`"))),
             };
             let (tp, r, _) = cell(s)?;
             // Row `row` (a dragged border: an exact height stays exact), else every selected row
@@ -367,20 +367,20 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
         Some("left") => Some(Align::Left),
         Some("center") => Some(Align::Center),
         Some("right") => Some(Align::Right),
-        Some(x) => return Err(CmdError::Params(format!("unknown table alignment `{x}`"))),
+        Some(x) => return Err(CmdError::Params(format!("`align` is one of left, center, right; got `{x}`"))),
     };
     let rule = match p::str(v, "rowHeightRule") {
         None => None,
         Some("atLeast") => Some(HeightRule::AtLeast),
         Some("exact") => Some(HeightRule::Exact),
-        Some(x) => return Err(CmdError::Params(format!("unknown height rule `{x}`"))),
+        Some(x) => return Err(CmdError::Params(format!("`rowHeightRule` is one of atLeast, exact; got `{x}`"))),
     };
     let vertical_align = match p::str(v, "verticalAlign") {
         None => None,
         Some("top") => Some(VAlign::Top),
         Some("center") => Some(VAlign::Center),
         Some("bottom") => Some(VAlign::Bottom),
-        Some(x) => return Err(CmdError::Params(format!("unknown vertical alignment `{x}`"))),
+        Some(x) => return Err(CmdError::Params(format!("`verticalAlign` is one of top, center, bottom; got `{x}`"))),
     };
     // `null` clears a preferred size (automatic); a number sets it.
     let size = |k: &str, lo: f32, hi: f32| -> Option<Option<f32>> {
@@ -495,7 +495,7 @@ fn text_direction(s: &mut Session, v: &Value) -> CmdResult {
         Some("horizontal" | "lrTb") => TextDirection::Horizontal,
         Some("down" | "tbRl") => TextDirection::Down,
         Some("up" | "btLr") => TextDirection::Up,
-        Some(x) => return Err(CmdError::Params(format!("unknown text direction `{x}`"))),
+        Some(x) => return Err(CmdError::Params(format!("table.textDirection: `value` is one of horizontal, down, up; got `{x}`"))),
         None => {
             let t = s.doc.table(s.sel.focus.story, &tp).ok_or_else(|| CmdError::Disabled("the cursor isn't in a table".into()))?;
             t.rows.get(r).and_then(|row| row.cells.get(c)).map(|cl| cl.props.text_direction).unwrap_or_default().next()
@@ -648,7 +648,7 @@ fn border_sides(kind: &str, (r, c): (usize, usize), (r0, r1): (usize, usize), (c
 fn borders(s: &mut Session, v: &Value) -> CmdResult {
     let kind = p::str(v, "kind").unwrap_or("all");
     if !matches!(kind, "all" | "outside" | "inside" | "none" | "top" | "bottom" | "left" | "right") {
-        return Err(CmdError::Params(format!("unknown border kind `{kind}`")));
+        return Err(CmdError::Params(format!("table.borders: `kind` is one of all, outside, inside, none, top, bottom, left, right; got `{kind}`")));
     }
     let w = p::f32(v, "width").unwrap_or(0.5).clamp(0.25, 6.0);
     let color = p::fill(v, "color")?;

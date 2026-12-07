@@ -140,7 +140,9 @@ fn margins(s: &mut Session, v: &Value) -> CmdResult {
         Some("wide") => (72.0, 72.0, 144.0, 144.0),
         Some("mirrored") => (72.0, 72.0, 90.0, 72.0),
         Some("office2003") => (72.0, 72.0, 90.0, 90.0),
-        Some(x) => return Err(CmdError::Params(format!("unknown preset `{x}`"))),
+        Some(x) => {
+            return Err(CmdError::Params(format!("page.margins: `preset` is one of normal, narrow, moderate, wide, mirrored, office2003; got `{x}`")));
+        }
         None => {
             let c = sect(s);
             (
@@ -316,7 +318,11 @@ fn breaks(s: &mut Session, v: &Value) -> CmdResult {
         "continuous" => SectionStart::Continuous,
         "evenPage" => SectionStart::EvenPage,
         "oddPage" => SectionStart::OddPage,
-        x => return Err(CmdError::Params(format!("unknown break `{x}`"))),
+        x => {
+            return Err(CmdError::Params(format!(
+                "page.break: `kind` is one of page, column, textWrapping, nextPage, continuous, evenPage, oddPage; got `{x}`"
+            )));
+        }
     };
     if s.sel.focus.story != kition_doc_doc::StoryRef::Body || s.sel.focus.path.depth() > 0 {
         return Err(CmdError::Failed("section breaks go in the main text".into()));
