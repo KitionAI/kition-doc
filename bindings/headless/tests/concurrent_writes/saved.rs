@@ -83,7 +83,7 @@ fn writes() -> Vec<(&'static str, Value)> {
         ("insert a table", json!([caret(0, 0), { "command": "table.insert", "params": { "rows": 2, "cols": 2 } }])),
         (
             "insert a shape",
-            json!([caret(0, 0), { "command": "drawing.insert", "params": { "geometry": { "preset": "rect" }, "frame": { "w": 50, "h": 20 } } }]),
+            json!([caret(0, 0), { "command": "drawing.insert", "params": { "geometry": { "preset": "rect" }, "frame": { "width": 50, "height": 20 } } }]),
         ),
         ("centre a paragraph", json!([caret(0, 0), { "command": "format.alignCenter", "params": {} }])),
         ("apply a heading style", json!([caret(0, 0), { "command": "paragraph.style", "params": { "style": "Heading2" } }])),

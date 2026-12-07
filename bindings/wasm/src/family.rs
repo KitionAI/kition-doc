@@ -105,18 +105,27 @@ const SECTION_READERS: &[&str] = &[
     "headerFooter.position",
 ];
 
+/// The fields that hold a shape's own members on its inline object (geometry, fill, stroke,
+/// effects, warp, text and the rest), each a field of its own.
+const SHAPE_MEMBERS: &[&str] = &["geometry", "fill", "stroke", "effects", "warp", "text", "story", "ink", "connection", "vml"];
+
 /// Commands on the selected drawing objects (`objects::selected_all`) and the fields of each they
 /// read (a rotation turns from the angle the object has; its place and wrap are its `frame`, a
-/// shape's fill and outline its `look`), from the reading.
+/// shape's fill and stroke its member fields), from the reading.
 fn on_selected_objects(command: &str) -> Option<&'static [&'static str]> {
     match kition_doc_engine::cmd::family::family(command) {
         "arrange" => Some(&["frame"]),
-        // The fill, outline and kind are written as given; the effects read the look and frame.
-        "shape" => Some(if command == "shape.effects" { &["look", "frame"] } else { &[] }),
-        // A picture's own fields are its `value` (and its `frame`); a shape's look.
+        // The fill, stroke and kind are written as given; the effects read the shape's members
+        // and frame.
+        "shape" => Some(if command == "shape.effects" {
+            &["geometry", "fill", "stroke", "effects", "warp", "text", "story", "ink", "connection", "vml", "frame"]
+        } else {
+            &[]
+        }),
+        // A picture's own fields are its `value` (and its `frame`); a shape's its member fields.
         "image" => Some(match command {
             "image.size" => &["frame", "value"],
-            _ => &["value", "look", "frame"],
+            _ => &["value", "geometry", "fill", "stroke", "effects", "warp", "text", "story", "ink", "connection", "vml", "frame"],
         }),
         _ => None,
     }
@@ -1865,13 +1874,13 @@ impl DocDocument {
                 if family == "arrange" {
                     for object in selected_drawings(doc, &a, &b) {
                         let Some(uid) = object.tool_uid().filter(|id| *id > 0) else { continue };
-                        let extra = match object {
-                            kition_doc_engine::doc::InlineObject::Image { .. } | kition_doc_engine::doc::InlineObject::Group { .. } => Some("value"),
-                            kition_doc_engine::doc::InlineObject::Shape { .. } if command == "arrange.bounds" => Some("look"),
-                            _ => None,
+                        let extra: &[&str] = match object {
+                            kition_doc_engine::doc::InlineObject::Image { .. } | kition_doc_engine::doc::InlineObject::Group { .. } => &["value"],
+                            kition_doc_engine::doc::InlineObject::Shape { .. } if command == "arrange.bounds" => SHAPE_MEMBERS,
+                            _ => &[],
                         };
-                        if let Some(field) = extra {
-                            under.premises.push(Premise::on(serde_json::json!(uid)).fields([field]).positions(Vec::<String>::new()));
+                        if !extra.is_empty() {
+                            under.premises.push(Premise::on(serde_json::json!(uid)).fields(extra.iter().copied()).positions(Vec::<String>::new()));
                         }
                     }
                 }

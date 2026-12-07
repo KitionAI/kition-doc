@@ -50,8 +50,8 @@ fn a_shapes_frame_is_its_own_register() {
     for object in inline {
         let value = replica.get(&object, "value").unwrap();
         let frame = replica.get(&object, "frame").unwrap();
-        assert!(value.get("w").is_none() && value.get("float").is_none(), "{value}");
-        assert_eq!(frame["w"], 100.0);
+        assert!(value.get("width").is_none() && value.get("float").is_none(), "{value}");
+        assert_eq!(frame["width"], 100.0);
     }
     assert_eq!(replica.min_schema_version(), kdm_model::SCHEMA_VERSION);
 }

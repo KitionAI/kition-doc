@@ -51,7 +51,7 @@ fn insert_chart_takes_its_data() {
     assert_eq!(chart["series"][0]["name"], "Share", "{chart}");
     assert_eq!(chart["series"][0]["values"], json!([60.0, 25.0, 15.0]), "{chart}");
     assert_eq!(chart["legend"], "right", "{chart}");
-    assert_eq!((o["frame"]["w"].as_f64(), o["frame"]["h"].as_f64()), (Some(300.0), Some(200.0)), "{o}");
+    assert_eq!((o["frame"]["width"].as_f64(), o["frame"]["height"].as_f64()), (Some(300.0), Some(200.0)), "{o}");
 }
 
 #[test]

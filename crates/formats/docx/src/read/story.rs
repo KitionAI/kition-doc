@@ -1274,7 +1274,8 @@ impl Reader<'_> {
         let InlineObject::Shape { kind, w, h, geometry, fill, stroke, ink, .. } = obj else { return };
         let Geom::Custom { paths, .. } = &*geometry else { return };
         let Some(path) = paths.first() else { return };
-        let (sx, sy) = (if path.w > 0.0 { f64::from(*w) / path.w } else { 1.0 }, if path.h > 0.0 { f64::from(*h) / path.h } else { 1.0 });
+        let (sx, sy) =
+            (if path.width > 0.0 { f64::from(*w) / path.width } else { 1.0 }, if path.height > 0.0 { f64::from(*h) / path.height } else { 1.0 });
         let points: Vec<[f64; 3]> = kition_office_core::custgeom::parse_path(&path.d)
             .into_iter()
             .filter(|(c, v)| matches!(c, 'M' | 'L') && v.len() == 2)

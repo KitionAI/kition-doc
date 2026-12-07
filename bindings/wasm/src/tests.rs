@@ -287,7 +287,7 @@ fn the_selection_and_object_frames_take_the_brand() {
     assert!(!colors.is_empty());
     assert!(colors.iter().all(|c| *c == [0x2b, 0x5c, 0xd9, 64]), "{colors:?}");
     doc.execute("select.collapse", json!({ "end": true })).unwrap();
-    doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 200, "y": 300, "w": 120, "h": 60 } })).unwrap();
+    doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 200, "y": 300, "width": 120, "height": 60 } })).unwrap();
     let area = DocDocument::areas(&doc.layout())[0];
     let response = click(&mut doc, area.x + 260.0, area.y + 330.0, false);
     let frames: Vec<_> = response.overlays.iter().filter_map(|o| if let ToolOverlay::Path { color, .. } = o { Some(*color) } else { None }).collect();
@@ -2055,9 +2055,10 @@ fn live_editing_leases_follow_table_ownership_without_locking_cell_text() {
 fn live_editing_checkpoint_with_a_floating_frame_reopens_exactly() {
     let name = "Sample.docx";
     let mut doc = DocDocument::open(name, include_bytes!("../../../web/public/sample/Sample.docx")).unwrap();
-    let id =
-        doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 80, "y": 125, "w": 80, "h": 50 } })).unwrap()["id"]
-            .clone();
+    let id = doc
+        .execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 80, "y": 125, "width": 80, "height": 50 } }))
+        .unwrap()["id"]
+        .clone();
     doc.execute("drawing.transform", json!({ "ids": [id], "dx": 4 })).unwrap();
     let file = doc.save(Some(name)).unwrap();
     let version = doc.version().unwrap();
@@ -2097,7 +2098,7 @@ fn live_editing_history_locates_revisions_and_picture_media() {
 #[test]
 fn live_editing_pointer_outside_a_selected_frame_leaves_text_free() {
     let mut doc = DocDocument::create("Shared.docx", 612, 792).unwrap();
-    doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 80, "y": 125, "w": 80, "h": 50 } })).unwrap();
+    doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 80, "y": 125, "width": 80, "height": 50 } })).unwrap();
     doc.version().unwrap();
     let (hit, _, _) = doc.selected_object().unwrap();
     let area = DocDocument::areas(&doc.layout())[hit.page];

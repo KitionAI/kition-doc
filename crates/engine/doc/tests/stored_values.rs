@@ -129,7 +129,7 @@ fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_cas
     stored(
         &shape,
         &format!(
-            r##"{{"kind":"textBox","w":100.0,"h":50.0,"float":{FLOAT},"story":3,"geometry":{{"preset":"rect","adjust":{{}}}},"fill":{{"color":{{"rgb":"#FFFF00"}}}},"stroke":{{"color":{{"rgb":"#000000"}},"width":1.0}},"connection":{{"start":{{"id":5,"site":2}}}},"text":{{"paragraphs":[],"anchor":"middle","wrap":false,"autofit":"resize"}}}}"##
+            r##"{{"kind":"textBox","width":100.0,"height":50.0,"float":{FLOAT},"story":3,"geometry":{{"preset":"rect","adjust":{{}}}},"fill":{{"color":{{"rgb":"#FFFF00"}}}},"stroke":{{"color":{{"rgb":"#000000"}},"width":1.0}},"connection":{{"start":{{"id":5,"site":2}}}},"text":{{"paragraphs":[],"verticalAlign":"center","wrap":false,"autofit":{{"kind":"resize"}}}}}}"##
         ),
     );
     stored(&Connection { start: None, end: Some((7, 0)) }, r#"{"end":{"id":7,"site":0}}"#);
@@ -138,7 +138,10 @@ fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_cas
 #[test]
 fn groups_fields_and_note_references_name_their_kind() {
     let group = InlineObject::Group { w: 200.0, h: 100.0, float: Float::default(), ch_w: 400.0, ch_h: 200.0, children: Vec::new(), uid: 7 };
-    stored(&group, &format!(r#"{{"kind":"group","w":200.0,"h":100.0,"float":{FLOAT},"chW":400.0,"chH":200.0,"children":[],"uid":7}}"#));
+    stored(
+        &group,
+        &format!(r#"{{"kind":"group","width":200.0,"height":100.0,"float":{FLOAT},"childWidth":400.0,"childHeight":200.0,"children":[],"uid":7}}"#),
+    );
     let field = InlineObject::Field {
         instr: "PAGE".into(),
         result: "1".into(),
@@ -169,7 +172,10 @@ fn a_wrap_polygon_is_its_points() {
 #[test]
 fn graphic_items_and_path_segments_name_their_kind() {
     let shape = GraphicItem::shape([0.0, 0.0, 10.0, 5.0], "ellipse", Some(Rgb(1, 2, 3)), None, 0.75);
-    stored(&shape, r##"{"kind":"shape","rect":[0.0,0.0,10.0,5.0],"geometry":{"preset":"ellipse","adjust":{}},"fill":{"color":{"rgb":"#010203"}}}"##);
+    stored(
+        &shape,
+        r##"{"kind":"shape","frame":{"x":0.0,"y":0.0,"width":10.0,"height":5.0},"geometry":{"preset":"ellipse","adjust":{}},"fill":{"color":{"rgb":"#010203"}}}"##,
+    );
     let path = GraphicItem::path(
         vec![PathSeg::Move(0.0, 0.0), PathSeg::Line(10.0, 0.0), PathSeg::Cubic(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), PathSeg::Close],
         None,
@@ -190,7 +196,10 @@ fn graphic_items_and_path_segments_name_their_kind() {
         font: None,
         prompt: false,
     };
-    stored(&text, r##"{"kind":"text","rect":[0.0,0.0,50.0,12.0],"text":"A","size":10.0,"color":"#000000","bold":false,"align":"center"}"##);
+    stored(
+        &text,
+        r##"{"kind":"text","frame":{"x":0.0,"y":0.0,"width":50.0,"height":12.0},"text":"A","fontSize":10.0,"color":{"rgb":"#000000"},"bold":false,"align":"center"}"##,
+    );
 }
 
 #[test]
@@ -247,7 +256,7 @@ fn a_run_with_a_theme_colour_is_the_shared_colour() {
         r##"{"bold":true,"underlineColor":{"auto":true},"color":{"theme":"accent1","mods":[["lumMod",0.74902]]},"colorKept":{"val":"2F5496","resolved":"#104861"}}"##,
     );
     let tinted = CharProps { color: Some(theme_color(SchemeSlot::Text2, Some(0x99), None)), ..Default::default() };
-    stored(&tinted, r#"{"color":{"theme":"tx2","mods":[["lumMod",0.6],["lumOff",0.4]]}}"#);
+    stored(&tinted, r#"{"color":{"theme":"text2","mods":[["lumMod",0.6],["lumOff",0.4]]}}"#);
 }
 
 /// A table cell with a border and theme shading.

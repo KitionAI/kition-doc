@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(r)
         })
         .params(
-            r#"{"kind"?: "shape"|"textBox"|"chart", "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,w,h,rot?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?, "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, title?, categories?, series?: [{name, values, color?}], legend?, dataLabels?, gridlines?, xTitle?, yTitle?}}"#,
+            r#"{"kind"?: "shape"|"textBox"|"chart", "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?, "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, title?, categories?, series?: [{name, values, color?}], legend?, dataLabels?, gridlines?, xTitle?, yTitle?}}"#,
         ),
         CommandSpec::new("drawing.delete", "Delete Drawing Objects", "", |s, v| apply(s, "drawing.delete", v)).params(r#"{"ids": [id]}"#),
         CommandSpec::new("drawing.transform", "Transform Drawing Objects", "", |s, v| apply(s, "drawing.transform", v))
@@ -75,7 +75,7 @@ fn chart_insert(v: &Value) -> Result<Value, CmdError> {
             None => Ok(default),
             Some(x) => x.as_f64().ok_or_else(|| CmdError::Params(format!("chart.insert: `{name}` is a number of points"))),
         };
-        out["frame"] = json!({ "w": num(w, "width", 432.0)?, "h": num(h, "height", 252.0)? });
+        out["frame"] = json!({ "width": num(w, "width", 432.0)?, "height": num(h, "height", 252.0)? });
     }
     Ok(out)
 }
@@ -1123,8 +1123,9 @@ mod tests {
         let mut s = session();
         // Each insert selects the new object; the next goes in after it, not over it.
         let ins = |s: &mut Session, preset: &str, x: f64| -> String {
-            let id = s.run("drawing.insert", &json!({ "geometry": { "preset": preset }, "frame": { "x": x, "y": 300, "w": 120, "h": 80 } })).unwrap()
-                ["id"]
+            let id = s
+                .run("drawing.insert", &json!({ "geometry": { "preset": preset }, "frame": { "x": x, "y": 300, "width": 120, "height": 80 } }))
+                .unwrap()["id"]
                 .as_str()
                 .unwrap()
                 .to_string();
@@ -1176,8 +1177,9 @@ mod tests {
     fn floating_objects_group_move_together_ungroup_and_reopen() {
         let mut s = session();
         let ins = |s: &mut Session, preset: &str, x: f64| -> String {
-            let id = s.run("drawing.insert", &json!({ "geometry": { "preset": preset }, "frame": { "x": x, "y": 300, "w": 80, "h": 60 } })).unwrap()
-                ["id"]
+            let id = s
+                .run("drawing.insert", &json!({ "geometry": { "preset": preset }, "frame": { "x": x, "y": 300, "width": 80, "height": 60 } }))
+                .unwrap()["id"]
                 .as_str()
                 .unwrap()
                 .to_string();
@@ -1216,8 +1218,9 @@ mod tests {
     #[test]
     fn gradient_fills_format_describe_undo_and_reopen() {
         let mut s = session();
-        let id = s.run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "w": 200, "h": 100 } })).unwrap()
-            ["id"]
+        let id = s
+            .run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "width": 200, "height": 100 } }))
+            .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();
@@ -1247,8 +1250,9 @@ mod tests {
     #[test]
     fn shadows_and_glows_format_describe_undo_and_reopen() {
         let mut s = session();
-        let id = s.run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "w": 200, "h": 100 } })).unwrap()
-            ["id"]
+        let id = s
+            .run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "width": 200, "height": 100 } }))
+            .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();
@@ -1278,14 +1282,17 @@ mod tests {
     fn shape_text_takes_runs_and_alignment_and_reopens() {
         let mut s = session();
         let id = s
-            .run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "w": 240, "h": 120 }, "text": "x" }))
+            .run(
+                "drawing.insert",
+                &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "width": 240, "height": 120 }, "text": "x" }),
+            )
             .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();
         let paragraphs = json!([
-            { "align": "center", "runs": [{ "text": "Q3 " }, { "text": "results", "bold": true, "size": 18, "color": "#C00000" }] },
-            { "runs": [{ "text": "up 12%", "italic": true, "underline": true, "font": "Arial" }] }
+            { "align": "center", "runs": [{ "text": "Q3 " }, { "text": "results", "bold": true, "fontSize": 18, "color": "#C00000" }] },
+            { "runs": [{ "text": "up 12%", "italic": true, "underline": true, "fontFamily": "Arial" }] }
         ]);
         s.run("drawing.text", &json!({ "id": id, "paragraphs": paragraphs })).unwrap();
         let t = obj(&mut s, &id).text.unwrap();
@@ -1319,11 +1326,12 @@ mod tests {
     fn a_connector_joins_two_shapes_follows_them_and_reopens() {
         let mut s = session();
         let ins = |s: &mut Session, x: f64, y: f64| -> String {
-            let id =
-                s.run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": y, "w": 100, "h": 50 } })).unwrap()["id"]
-                    .as_str()
-                    .unwrap()
-                    .to_string();
+            let id = s
+                .run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": y, "width": 100, "height": 50 } }))
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
             s.run("select.collapse", &json!({ "end": true })).unwrap();
             id
         };
@@ -1355,7 +1363,7 @@ mod tests {
     #[test]
     fn a_shapes_first_text_is_centred_white_and_in_the_middle_as_in_word() {
         let mut s = session();
-        let frame = |y: i32| json!({ "x": 100, "y": y, "w": 200, "h": 100 });
+        let frame = |y: i32| json!({ "x": 100, "y": y, "width": 200, "height": 100 });
         let shape = s.run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": frame(100), "text": "Shape" })).unwrap()["id"]
             .as_str()
             .unwrap()
@@ -1388,7 +1396,7 @@ mod tests {
     #[test]
     fn a_shapes_text_frame_is_described_set_undone_and_saved() {
         let mut s = session();
-        let frame = json!({ "x": 100, "y": 200, "w": 200, "h": 120 });
+        let frame = json!({ "x": 100, "y": 200, "width": 200, "height": 120 });
         let id = s.run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": frame, "text": "Bottom" })).unwrap()["id"]
             .as_str()
             .unwrap()
@@ -1397,7 +1405,11 @@ mod tests {
         // A shape's first text sits in the middle.
         assert_eq!(body(&mut s, &id), (dm::VerticalAlign::Center, [7.2, 3.6, 7.2, 3.6], "Bottom".to_string()));
         // The frame changes and the words stay.
-        s.run("drawing.text", &json!({ "id": id, "text": "Bottom", "body": { "anchor": "bottom", "insets": [0, 0, 0, 0] } })).unwrap();
+        s.run(
+            "drawing.text",
+            &json!({ "id": id, "paragraphs": [{ "runs": [{ "text": "Bottom" }] }], "text": { "verticalAlign": "bottom", "insets": [0, 0, 0, 0] } }),
+        )
+        .unwrap();
         assert_eq!(body(&mut s, &id), (dm::VerticalAlign::Bottom, [0.0; 4], "Bottom".to_string()));
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(body(&mut s, &id).0, dm::VerticalAlign::Center);
@@ -1411,7 +1423,7 @@ mod tests {
     fn art_text_bends_its_text_saves_and_comes_off() {
         use kition_doc_layout::display::{Draw, page_display};
         let mut s = session();
-        let frame = json!({ "x": 100, "y": 200, "w": 300, "h": 120 });
+        let frame = json!({ "x": 100, "y": 200, "width": 300, "height": 120 });
         let id = s.run("drawing.insert", &json!({ "kind": "textBox", "frame": frame, "text": "Art text", "warp": "textArchUp" })).unwrap()["id"]
             .as_str()
             .unwrap()
@@ -1457,11 +1469,12 @@ mod tests {
     fn connectors_follow_a_shape_moved_by_the_editors_own_move() {
         let mut s = session();
         let ins = |s: &mut Session, x: f64, y: f64| -> String {
-            let id =
-                s.run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": y, "w": 100, "h": 50 } })).unwrap()["id"]
-                    .as_str()
-                    .unwrap()
-                    .to_string();
+            let id = s
+                .run("drawing.insert", &json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": y, "width": 100, "height": 50 } }))
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
             s.run("select.collapse", &json!({ "end": true })).unwrap();
             id
         };
@@ -1487,11 +1500,12 @@ mod tests {
     fn a_plain_line_glued_at_both_ends_is_a_connector_that_saves() {
         let mut s = session();
         let ins = |s: &mut Session, preset: &str, x: f64, y: f64| -> String {
-            let id =
-                s.run("drawing.insert", &json!({ "geometry": { "preset": preset }, "frame": { "x": x, "y": y, "w": 100, "h": 50 } })).unwrap()["id"]
-                    .as_str()
-                    .unwrap()
-                    .to_string();
+            let id = s
+                .run("drawing.insert", &json!({ "geometry": { "preset": preset }, "frame": { "x": x, "y": y, "width": 100, "height": 50 } }))
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
             s.run("select.collapse", &json!({ "end": true })).unwrap();
             id
         };
@@ -1541,7 +1555,7 @@ mod tests {
     fn insert_edit_undo_save_and_reopen() {
         let mut s = session();
         let id = s
-            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "w": 150, "h": 80 }, "fill": { "color": "#5645D4" }, "stroke": { "color": "#000000", "width": 2 } }))
+            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "width": 150, "height": 80 }, "fill": { "color": "#5645D4" }, "stroke": { "color": "#000000", "width": 2 } }))
             .unwrap()["id"]
             .as_str()
             .unwrap()
@@ -1573,7 +1587,7 @@ mod tests {
         assert_eq!(o.geometry, dm::Geometry::preset("hexagon"));
         assert!((o.frame.x - 220.0).abs() < 0.5 && (o.frame.rotation - 30.0).abs() < 0.01, "{:?}", o.frame);
         assert_eq!(o.text.unwrap().text(), "Plan\nAhead");
-        back.run("drawing.transform", &json!({ "ids": [id], "frame": { "x": 100, "y": 120, "w": 60, "h": 60 } })).unwrap();
+        back.run("drawing.transform", &json!({ "ids": [id], "frame": { "x": 100, "y": 120, "width": 60, "height": 60 } })).unwrap();
         let o = obj(&mut back, &id);
         assert_eq!((o.frame.x, o.frame.y, o.frame.width), (100.0, 120.0, 60.0));
     }
@@ -1611,7 +1625,7 @@ mod tests {
         assert_eq!(obj(&mut s, &id).chart.unwrap().kind, kition_office_core::chart::ChartKind::Line);
         s.run("edit.redo", &json!({})).unwrap();
         // A chart's frame resizes; it does not turn, and it has no shape's look.
-        s.run("drawing.transform", &json!({ "ids": [id], "frame": { "x": 0, "y": 0, "w": 300, "h": 200 } })).unwrap();
+        s.run("drawing.transform", &json!({ "ids": [id], "frame": { "x": 0, "y": 0, "width": 300, "height": 200 } })).unwrap();
         assert_eq!(obj(&mut s, &id).frame.width, 300.0);
         let e = s.run("drawing.transform", &json!({ "ids": [id], "rotateBy": 90 })).unwrap_err();
         assert!(e.to_string().contains("unsupported"), "{e}");
@@ -1849,7 +1863,7 @@ mod tests {
         assert!(e.to_string().contains("not-found"), "{e}");
         assert_eq!(s.doc.plain_text(StoryRef::Body), before.plain_text(StoryRef::Body));
         // Sizing an inline shape keeps it in line.
-        s.run("drawing.transform", &json!({ "ids": [tb], "frame": { "x": o.frame.x, "y": o.frame.y, "w": 200, "h": 90 } })).unwrap();
+        s.run("drawing.transform", &json!({ "ids": [tb], "frame": { "x": o.frame.x, "y": o.frame.y, "width": 200, "height": 90 } })).unwrap();
         let o = obj(&mut s, &tb);
         assert_eq!((o.frame.width, o.placement.kind), (200.0, dm::PlacementKind::Inline));
         s.run("drawing.delete", &json!({ "ids": [tb] })).unwrap();
@@ -1872,7 +1886,10 @@ mod tests {
     #[test]
     fn a_floating_shape_moves_with_its_paragraph_when_text_reflows() {
         let mut s = session();
-        let id = s.run("drawing.insert", &json!({ "frame": { "x": 200, "y": 150, "w": 80, "h": 40 } })).unwrap()["id"].as_str().unwrap().to_string();
+        let id = s.run("drawing.insert", &json!({ "frame": { "x": 200, "y": 150, "width": 80, "height": 40 } })).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let before = obj(&mut s, &id).frame;
         // Paragraphs typed above its anchor paragraph push it down the page with its text.
         s.run("select.collapse", &json!({})).unwrap();

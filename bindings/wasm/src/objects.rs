@@ -819,7 +819,7 @@ mod tests {
         let mut doc = DocDocument::create("Doc.docx", 0, 0).unwrap();
         doc.execute("text.insert", json!({ "text": "Text under the shape. " })).unwrap();
         let id = doc
-            .execute("drawing.insert", json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "w": 120, "h": 60 } }))
+            .execute("drawing.insert", json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "width": 120, "height": 60 } }))
             .unwrap()["id"]
             .as_str()
             .unwrap()
@@ -888,7 +888,7 @@ mod tests {
         let id = |d: &serde_json::Value| d["id"].as_str().unwrap().to_string();
         let ellipse = e.id.clone();
         let rect = id(&doc
-            .execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 300, "y": 400, "w": 100, "h": 50 } }))
+            .execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 300, "y": 400, "width": 100, "height": 50 } }))
             .unwrap());
         doc.execute("select.collapse", json!({ "end": true })).unwrap();
         let from = kition_office_core::connect::sites(&shape(&mut doc, &ellipse)).into_iter().max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
@@ -919,7 +919,7 @@ mod tests {
         doc.execute("text.insert", json!({ "text": "Text under the shapes. " })).unwrap();
         let ins = |doc: &mut DocDocument, x: f64, y: f64| -> String {
             let id = doc
-                .execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": y, "w": 100, "h": 50 } }))
+                .execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": y, "width": 100, "height": 50 } }))
                 .unwrap()["id"]
                 .as_str()
                 .unwrap()
@@ -957,7 +957,7 @@ mod tests {
         let mut doc = DocDocument::create("Doc.docx", 0, 0).unwrap();
         doc.execute("text.insert", json!({ "text": "Text under the shape. " })).unwrap();
         let id = doc
-            .execute("drawing.insert", json!({ "geometry": { "preset": "roundRect" }, "frame": { "x": 200, "y": 300, "w": 200, "h": 100 } }))
+            .execute("drawing.insert", json!({ "geometry": { "preset": "roundRect" }, "frame": { "x": 200, "y": 300, "width": 200, "height": 100 } }))
             .unwrap()["id"]
             .as_str()
             .unwrap()
@@ -1008,14 +1008,15 @@ mod tests {
         let mut doc = DocDocument::create("Doc.docx", 0, 0).unwrap();
         doc.execute("text.insert", json!({ "text": "Text under the shapes. " })).unwrap();
         let a = doc
-            .execute("drawing.insert", json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "w": 120, "h": 60 } }))
+            .execute("drawing.insert", json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "width": 120, "height": 60 } }))
             .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();
         doc.execute("select.collapse", json!({ "end": true })).unwrap();
-        let b = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 60, "y": 60, "w": 80, "h": 50 } })).unwrap()
-            ["id"]
+        let b = doc
+            .execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "x": 60, "y": 60, "width": 80, "height": 50 } }))
+            .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_string();
@@ -1076,7 +1077,7 @@ mod tests {
     fn size_of(doc: &mut DocDocument, block: u32) -> Option<(f64, f64)> {
         let p = doc.execute("file.paragraph", json!({ "path": [block] })).unwrap();
         let o = p["paragraph"]["objects"].get(0)?.clone();
-        Some((o["w"].as_f64()?, o["h"].as_f64()?))
+        Some((o["width"].as_f64()?, o["height"].as_f64()?))
     }
 
     fn with(mut e: ToolPointer, mods: ToolMods) -> ToolPointer {
@@ -1271,10 +1272,12 @@ mod tests {
         let (x, y, w, h, _) = picture(&mut doc);
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
         drag(&mut doc, (cx, y - super::kition_office_core_offset()), (cx + 200.0, cy), ToolMods::default());
-        let rot = doc.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["objects"][0]["float"]["rot"].as_f64().unwrap_or(0.0);
+        let rot =
+            doc.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["objects"][0]["float"]["rotation"].as_f64().unwrap_or(0.0);
         assert!((rot - 90.0).abs() < 0.5, "{rot}");
         doc.execute("edit.undo", json!({})).unwrap();
-        let rot = doc.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["objects"][0]["float"]["rot"].as_f64().unwrap_or(0.0);
+        let rot =
+            doc.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["objects"][0]["float"]["rotation"].as_f64().unwrap_or(0.0);
         assert_eq!(rot, 0.0);
     }
 

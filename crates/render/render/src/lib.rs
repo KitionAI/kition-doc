@@ -1157,7 +1157,7 @@ mod tests {
         assert!(gray[0] == gray[1] && gray[1] == gray[2] && gray[0] < 100, "{gray:?}");
         let washed = red(PictureAdjust { brightness: 0.7, contrast: -0.7, ..Default::default() });
         assert!(washed[1] > 180 && washed[0] > washed[1], "{washed:?}");
-        let pale = red(PictureAdjust { alpha: 0.4, ..Default::default() });
+        let pale = red(PictureAdjust { opacity: 0.4, ..Default::default() });
         assert!(pale[1] > 130 && pale[0] > 220, "{pale:?}");
     }
 

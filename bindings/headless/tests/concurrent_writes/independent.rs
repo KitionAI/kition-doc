@@ -9,7 +9,7 @@ use super::*;
 fn with_shape() -> (Vec<u8>, u64, usize) {
     let mut doc = document();
     doc.execute("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 0 } })).unwrap();
-    let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "w": 50, "h": 20 } })).unwrap();
+    let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 50, "height": 20 } })).unwrap();
     let uid = shape["id"].as_str().and_then(|id| id.parse().ok()).or_else(|| shape["id"].as_u64()).unwrap();
     let selection = doc.execute("file.selection", json!({})).unwrap();
     let block = selection["anchor"]["path"][0].as_u64().unwrap() as usize;
@@ -24,7 +24,7 @@ fn select_shape(block: usize) -> Value {
 fn rotation(f: &Fixture, uid: u64) -> f64 {
     let mut doc = f.disk();
     let answer = doc.execute("drawing.describe", json!({ "ids": [uid] })).unwrap();
-    answer.to_string().split("\"rot\":").nth(1).and_then(|rest| rest.split([',', '}']).next()).and_then(|n| n.parse().ok()).unwrap_or(0.0)
+    answer.to_string().split("\"rotation\":").nth(1).and_then(|rest| rest.split([',', '}']).next()).and_then(|n| n.parse().ok()).unwrap_or(0.0)
 }
 
 /// Resizing reads the object's size, while moving also reads the page layout.
@@ -1676,7 +1676,7 @@ async fn an_equation_structure_name_does_not_replace_its_caret_premise() {
 async fn inserting_a_drawing_rests_on_the_id_scan() {
     let mut probe = document();
     let before = probe.derived(&[json!("document")], &["drawingIds".into()]).unwrap();
-    probe.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "w": 20, "h": 20 } })).unwrap();
+    probe.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 20, "height": 20 } })).unwrap();
     let after = probe.derived(&[json!("document")], &["drawingIds".into()]).unwrap();
     assert_ne!(serde_json::to_value(before).unwrap(), serde_json::to_value(after).unwrap());
     let all = probe.derived(&[], &[]).unwrap();
@@ -1694,7 +1694,7 @@ async fn inserting_a_drawing_rests_on_the_id_scan() {
             let steps = if relevant {
                 vec![
                     ("caret.set", json!({ "pos": { "block": 4, "off": 0 } })),
-                    ("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "w": 20, "h": 20 } })),
+                    ("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 20, "height": 20 } })),
                 ]
             } else {
                 vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
@@ -1767,7 +1767,7 @@ async fn a_drawing_insert_rests_on_its_destination_text() {
     let mut doc = document();
     let pos = json!({ "block": 0, "off": 0 });
     doc.execute("caret.set", json!({ "pos": pos })).unwrap();
-    let params = json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "w": 60, "h": 30 }, "placement": { "page": 0 } });
+    let params = json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "width": 60, "height": 30 }, "placement": { "page": 0 } });
     doc.execute("drawing.insert", params.clone()).unwrap();
     let destination = doc.execute("file.selection", json!({})).unwrap()["anchor"]["path"][0].as_u64().unwrap();
     assert_ne!(destination, 0);
@@ -3041,12 +3041,12 @@ async fn absolute_character_operations_hold_assigned_fields() {
             ),
             (
                 "format.underline",
-                json!({ "style": "wave" }),
-                json!({ "underline": true, "underlineStyle": "dbl" }),
+                json!({ "style": "wavy" }),
+                json!({ "underline": true, "underlineStyle": "double" }),
                 "/runs/0/props/underlineStyle",
                 json!("wavy"),
             ),
-            ("format.doubleUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("dbl")),
+            ("format.doubleUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("double")),
             ("format.wordUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("words")),
             ("format.color", json!({ "color": "auto" }), json!({ "color": "123456" }), "/runs/0/props/color", json!({ "auto": true })),
             ("format.shading", json!({ "color": null }), json!({ "shading": { "rgb": "#0C2238" } }), "/runs/0/props/shading", Value::Null),

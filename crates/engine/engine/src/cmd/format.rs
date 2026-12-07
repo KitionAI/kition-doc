@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"value"?: bool}"#),
         CommandSpec::new("format.underline", "Underline", "Home › Font", underline)
             .key("Mod+U")
-            .params(r#"{"value"?: bool, "style"?: "single|double|thick|dotted|dash|dotDash|dotDotDash|wave|words"}"#),
+            .params(r#"{"value"?: bool, "style"?: "single|words|double|thick|dotted|dashed|dotDash|dotDotDash|wavy|wavyDouble"}"#),
         CommandSpec::new("format.doubleUnderline", "Double Underline", "Home › Font › Underline", |s, _| {
             underline(s, &json!({"style": "double"}))
         })
@@ -275,7 +275,16 @@ fn toggle(s: &mut Session, v: &Value, get: fn(&ResolvedChar) -> bool, set: fn(&m
 }
 
 fn underline(s: &mut Session, v: &Value) -> CmdResult {
-    let style = p::str(v, "style").map(Underline::from_ooxml);
+    let style = match p::str(v, "style") {
+        None => None,
+        Some(word) => Some(Underline::parse(word).filter(|u| *u != Underline::None).ok_or_else(|| {
+            let words: Vec<&str> = Underline::ALL.iter().filter(|u| **u != Underline::None).map(|u| u.name()).collect();
+            CmdError::Params(format!(
+                "format.underline: `style` is one of {}; got `{word}` (turn the underline off with `\"value\": false`)",
+                words.join(", ")
+            ))
+        })?),
+    };
     let on = match (p::bool(v, "value"), style) {
         (Some(b), _) => b,
         (None, Some(_)) => true,

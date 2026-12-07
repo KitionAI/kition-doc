@@ -240,7 +240,7 @@ ROW format.superscript | sel=b1:6 (caret) | params={} | holds=b1{para,text~,@};d
 ROW format.superscript | sel=b1:8 (caret) | params={} | holds=b1{para,text~,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=caret inside a word: word bounds from b1 text around 8 (6..10), resolved runs there; writes run marks 6..10
 ROW format.superscript | sel=b1:6-10 | params={} | holds=doc{settings,revisions} | windows=doc.revisions | facts=time | reads=author,prefs.markup.trackFormatting | note=post-command (Session::run -> fmt_revisions::record) when settings.trackChanges && prefs.markup.track_formatting: every paragraph of body and parts compared with the pre-command copy; changed runs/mark/para props get fmtChange, a Format revision (author, now) appended or reused [corrected: fmt_revisions.rs:142 skips every block the command left unchanged (Arc::ptr_eq with its own pre-command copy, session.rs:1011-1013), so only the blocks it changed, which its own holds name, are read]
 ROW format.underline | sel=b1:6-10 | params={} | holds=b1{para,text~,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=no value/style: resolved underline of runs 6..10 decides toggle
-ROW format.underline | sel=b1:6-10 | params={"style":"wave"} | holds=b1{text~,@} | windows=doc.body | facts=none | reads=selection | note=style or value given: no read; writes run marks 6..10
+ROW format.underline | sel=b1:6-10 | params={"style":"wavy"} | holds=b1{text~,@} | windows=doc.body | facts=none | reads=selection | note=style or value given: no read; writes run marks 6..10
 ROW format.underline | sel=b1:6 (caret) | params={} | holds=b1{para,text~,@};doc{styles} | windows=doc.body | facts=none | reads=selection,pending | note=caret between words: resolved typing_props; writes session.pending (+ mark of an empty paragraph)
 ROW format.underline | sel=b1:6-10 | params={} | holds=doc{settings,revisions} | windows=doc.revisions | facts=time | reads=author,prefs.markup.trackFormatting | note=post-command (Session::run -> fmt_revisions::record) when settings.trackChanges && prefs.markup.track_formatting: every paragraph of body and parts compared with the pre-command copy; changed runs/mark/para props get fmtChange, a Format revision (author, now) appended or reused [corrected: fmt_revisions.rs:142 skips every block the command left unchanged (Arc::ptr_eq with its own pre-command copy, session.rs:1011-1013), so only the blocks it changed, which its own holds name, are read]
 ROW format.wordUnderline | sel=b1:6-10 | params={} | holds=b1{text~,@} | windows=doc.body | facts=none | reads=selection | note=no read of current underline; writes underline=words on runs 6..10
@@ -696,7 +696,7 @@ ROW drawing.delete | sel=b1:6-10 | params={"ids":["1"]} | holds=inline:shape{uid
 ROW drawing.format | sel=none | params={"ids":["1"],"fill":{"color":"#FF0000"}} | holds=inline:shape{uid,look,value,frame};b8{text~};allinline{uid,frame} | windows=none | facts=frameValidity | reads=page | note=before from to_drawing; writes fill/gradient/stroke/dash/geometry (canonical kind unless text box); group: refused unless only frame changes; then reroute_connectors (all connectors) [corrected: facts=layout -> none: the laid-out frame (drawing.rs:797, to_drawing) is written back only when moved (drawing.rs:814-815, write_back 1104-1108), and a format changes no frame; reroute_connectors reads the layout only of connectors (drawing.rs:450-452), and the fixture has none] [review: write_back validates the frame even without moving it; the validity result, rather than all paragraph geometry, is the dependency]
 ROW drawing.group | sel=b1:6-10 | params={"ids":["5","6"]} | holds=inline:a{uid,frame,value};inline:b{uid,frame,value};bA{text~};bB{text~};allinline{uid} | windows=none | facts=layout | reads=page | note=each found by uid, must be floating, not chart; overwrites selection + also_selected then nested arrange.group: body depth 0 only, same layout page, bounding box from layout rects; members deleted, group inserted at first one's place then moved by move_object (layout anchor paragraph)
 ROW drawing.insert | sel=b1:6-10 | params={"geometry":{"preset":"ellipse"}} | holds=b1{text~,@};doc{settings,revisions};allinline{uid} | windows=doc.body | facts=layout,time | reads=selection,pending,page | note=no frame: replaces "beta" with an inline shape at the focus, typing props of char before focus; geometry written
-ROW drawing.insert | sel=b1:6 (caret) | params={"frame":{"x":100,"y":300,"w":120,"h":80},"placement":{"page":0}} | holds=b1{text~,@};bK{text~,@};allinline{uid,frame} | windows=doc.body | facts=layout | reads=selection,pending,page | note=inserted at caret then arrange.bounds moves it to the top-level paragraph layout finds under y on the page (bK) and floats it; z on top of all floats
+ROW drawing.insert | sel=b1:6 (caret) | params={"frame":{"x":100,"y":300,"width":120,"height":80},"placement":{"page":0}} | holds=b1{text~,@};bK{text~,@};allinline{uid,frame} | windows=doc.body | facts=layout | reads=selection,pending,page | note=inserted at caret then arrange.bounds moves it to the top-level paragraph layout finds under y on the page (bK) and floats it; z on top of all floats
 ROW drawing.insert | sel=b1:6 (caret) | params={"kind":"textBox","text":{"paragraphs":[]}} | holds=b1{text~,@};doc{parts};allinline{uid} | windows=doc.body | facts=layout | reads=selection,pending,page | note=new TextBox part; story found by s.sel.focus.story after textBox.insert; text into its blocks
 ROW drawing.insert | sel=b1:6 (caret) | params={"kind":"chart","chart":{"kind":"pie"}} | holds=b1{text~,@};doc{settings};allinline{uid} | windows=doc.body | facts=layout | reads=selection,pending,page | note=inline chart at caret; theme colours for drawing; caret after it
 ROW drawing.reconnect | sel=none | params={"id":"7","end":"end","to":"6","site":2} | holds=inline:conn{uid,value,frame};inline:b{uid,frame};allinline{uid,frame} | windows=none | facts=layout | reads=page | note=connector by uid; new glue end must exist (find_shape); frame from office-core op; moved -> arrange.bounds; then reroute all connectors
@@ -2376,7 +2376,7 @@ fn comparison_a_whole_object_fingerprint_is_more_than_its_fill() {
     held.facts.clear();
     held.reads.clear();
     let mut read = Holds::default();
-    read.objects.insert("inline:shape".into(), ["look".into()].into());
+    read.objects.insert("inline:shape".into(), ["fill".into()].into());
     let (_, more) = differences(&read, &held, &ownership);
     assert!(!more.is_empty(), "a frame edit changes the fingerprint even when fill is all that is requested");
 }
@@ -2389,12 +2389,9 @@ fn a_shape_frame_fingerprint_does_not_supply_appearance() {
     held.objects.insert("b8".into(), BTreeSet::from(["~shapeFrames".into()]));
     shape_frame_words(&doc, &mut held, &names);
     assert_eq!(held.objects.get("inline:shape"), Some(&BTreeSet::from(["frame".into()])));
-    assert!(
-        !held
-            .objects
-            .values()
-            .any(|fields| fields.contains("~shapeFrames") || fields.contains("look") || fields.contains("value") || fields.contains("ALL"))
-    );
+    assert!(!held.objects.values().any(|fields| {
+        ["~shapeFrames", "geometry", "fill", "stroke", "effects", "warp", "text", "story", "value", "ALL"].iter().any(|field| fields.contains(*field))
+    }));
 }
 
 #[test]

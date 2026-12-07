@@ -7,7 +7,7 @@ fn shapes() -> (Vec<u8>, Vec<u64>) {
     doc.execute("caret.set", json!({ "pos": { "block": 2, "off": 0 } })).unwrap();
     let mut ids = Vec::new();
     for _ in 0..2 {
-        let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "w": 50, "h": 20 } })).unwrap();
+        let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 50, "height": 20 } })).unwrap();
         ids.push(shape["id"].as_str().unwrap().parse().unwrap());
     }
     (doc.save(None).unwrap(), ids)
@@ -29,8 +29,8 @@ async fn a_selected_shape_holds_its_frame_without_other_shapes_in_the_paragraph(
             answer.unwrap();
             let result = f.disk().execute("drawing.describe", json!({ "ids": ids })).unwrap();
             let text = result.to_string();
-            assert!(text.contains("\"rot\":90.0") || text.contains("\"rot\":90,"), "{result}");
-            assert!(text.contains("\"rot\":45.0") || text.contains("\"rot\":45,"), "{result}");
+            assert!(text.contains("\"rotation\":90.0") || text.contains("\"rotation\":90,"), "{result}");
+            assert!(text.contains("\"rotation\":45.0") || text.contains("\"rotation\":45,"), "{result}");
         }
         f.close().await;
     }
@@ -57,7 +57,7 @@ async fn a_shape_named_by_id_does_not_hold_its_paragraph_index() {
             assert_eq!(f.texts()[0], "Peer paragraph");
             let result = f.disk().execute("drawing.describe", json!({ "ids": [ids[0]] })).unwrap();
             let text = result.to_string();
-            assert!(text.contains("\"rot\":90.0") || text.contains("\"rot\":90,"), "{result}");
+            assert!(text.contains("\"rotation\":90.0") || text.contains("\"rotation\":90,"), "{result}");
         }
         f.close().await;
     }

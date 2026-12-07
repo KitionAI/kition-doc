@@ -64,7 +64,7 @@ fn theme_references_and_paragraph_ids_replicate_and_older_builds_read_them() {
     let meta: Value = replica.get(&ids.body[0].object, "para").unwrap_or_else(|error| panic!("para: {error}"));
     let props = meta.get("props").cloned().unwrap_or_default();
     assert_eq!(props.get("paraId").and_then(Value::as_u64), Some(0x1A2B_3C4D));
-    assert_eq!(props.get("shading"), Some(&json!({"theme": "bg1", "mods": [["lumMod", 0.94902]]})), "{props}");
+    assert_eq!(props.get("shading"), Some(&json!({"theme": "background1", "mods": [["lumMod", 0.94902]]})), "{props}");
     let runs = replica.text_delta(&ids.body[0].object, "text").unwrap_or_else(|error| panic!("text: {error}"));
     let marks = Value::Object(runs[0].attributes.clone().into_iter().collect());
     assert_eq!(marks.get("color"), Some(&json!({"theme": "accent1", "mods": [["lumMod", 0.74902]]})), "{marks}");

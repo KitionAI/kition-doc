@@ -90,10 +90,10 @@ pub fn specs() -> Vec<CommandSpec> {
         // optionally bent by a preset text warp (KitDrawing 1.3 DR26), as `drawing.insert` makes it.
         CommandSpec::new("artText.insert", "Art text", "Insert › Text", |s, v| {
             let text = p::str(v, "text").unwrap_or("Your text here").to_string();
-            let runs = json!([{ "text": text, "size": 36, "bold": true, "color": { "rgb": "#156082" } }]);
+            let runs = json!([{ "text": text, "fontSize": 36, "bold": true, "color": { "rgb": "#156082" } }]);
             let mut params = json!({
                 "kind": "textBox",
-                "frame": { "w": 360, "h": 72 },
+                "frame": { "width": 360, "height": 72 },
                 "paragraphs": [{ "align": "center", "runs": runs }],
                 "fill": { "none": true },
                 "stroke": { "none": true },

@@ -154,7 +154,7 @@ fn base(tracked: bool) -> Base {
         doc.execute("text.insert", json!({ "text": format!("Cell {r}{c}") })).unwrap();
     }
     doc.execute("select.range", caret(4, 0)).unwrap();
-    let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "w": 50, "h": 20 } })).unwrap();
+    let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 50, "height": 20 } })).unwrap();
     let uid = shape["id"].as_str().and_then(|id| id.parse().ok()).or_else(|| shape["id"].as_u64()).unwrap();
     doc.execute("select.range", json!({ "anchor": { "block": 3, "off": 0 }, "focus": { "block": 3, "off": 5 } })).unwrap();
     let added = doc.execute("comment.add", json!({ "body": "Look" })).unwrap();

@@ -94,8 +94,8 @@ fn layout(e: &El) -> Option<ManualLayout> {
         inner: val(m, "c:layoutTarget") == Some("inner"),
         x: num(m, "c:x"),
         y: num(m, "c:y"),
-        w: num(m, "c:w"),
-        h: num(m, "c:h"),
+        width: num(m, "c:w"),
+        height: num(m, "c:h"),
         x_edge: edge("c:xMode"),
         y_edge: edge("c:yMode"),
     })

@@ -351,18 +351,19 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     assert_eq!(runs[0].attributes.get("scale").and_then(Value::as_f64), Some(0.8), "{runs:?}");
     // The marks that mean what a shared run mark means, under its name and in its value
     // (KitDrawing 10.8.1); the strike toggles the word does not give back beside it.
-    let shared: serde_json::Map<String, Value> = ["underline", "underlineStyle", "strike", "strikeKept", "highlight", "baseline", "link", "lang"]
-        .into_iter()
-        .filter_map(|k| runs[0].attributes.get(k).map(|v| (k.to_owned(), v.clone())))
-        .collect();
+    let shared: serde_json::Map<String, Value> =
+        ["underline", "underlineStyle", "strikethrough", "strikethroughKept", "highlight", "baseline", "link", "lang"]
+            .into_iter()
+            .filter_map(|k| runs[0].attributes.get(k).map(|v| (k.to_owned(), v.clone())))
+            .collect();
     assert_eq!(
         whole(Value::Object(shared)),
         parsed(
             r##"{
                 "underline": true,
-                "underlineStyle": "dbl",
-                "strike": "single",
-                "strikeKept": {"strike": true, "doubleStrike": false},
+                "underlineStyle": "double",
+                "strikethrough": "single",
+                "strikethroughKept": {"single": true, "double": false},
                 "highlight": {"rgb": "#FFFF00"},
                 "baseline": 0.3,
                 "link": {"kind": "url", "url": "#intro"},
@@ -412,7 +413,8 @@ fn parsed(json: &str) -> Value {
 
 const FLOAT: &str = r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0,"y":0,"dist":0,"distTop":0,"distBottom":0,"effect":[0,0,0,0]}"#;
 
-/// The stored registers of drawing object `uid`: its `value`, `frame` and `look` entries.
+/// The stored registers of drawing object `uid`: its `value`, `frame` and its member fields (with
+/// its tool id).
 fn registers(replica: &kition_kit::kdm::Replica, uid: u64) -> (Value, Value, Value) {
     let object = replica
         .objects_of_type("Inline")
@@ -421,8 +423,12 @@ fn registers(replica: &kition_kit::kdm::Replica, uid: u64) -> (Value, Value, Val
         .unwrap_or_else(|| panic!("no drawing object {uid}"));
     let value = replica.get(&object, "value").unwrap_or(Value::Null);
     let frame = replica.get(&object, "frame").unwrap_or(Value::Null);
-    let look: serde_json::Map<String, Value> = replica.map_entries(&object, "look").unwrap_or_default().into_iter().collect();
-    (whole(value), whole(frame), whole(Value::Object(look)))
+    let members: serde_json::Map<String, Value> =
+        ["geometry", "fill", "stroke", "effects", "warp", "text", "story", "ink", "connection", "vml", "uid"]
+            .into_iter()
+            .filter_map(|name| replica.get(&object, name).ok().filter(|v| !v.is_null()).map(|v| (name.to_owned(), v)))
+            .collect();
+    (whole(value), whole(frame), whole(Value::Object(members)))
 }
 
 /// A shape, a text box, a picture and an ink stroke as the replica holds them: the shared types'
@@ -433,10 +439,10 @@ fn drawing_objects_store_the_shared_types() {
     let blobs = SharedBlobs::default();
     let (replica, _) = new_replica(&doc, &blobs);
 
-    // A shape with a gradient and a shadow: its kind in `value`, its frame, its look.
+    // A shape with a gradient and a shadow: its kind in `value`, its frame, its member fields.
     let (value, frame, look) = registers(&replica, 21);
     assert_eq!(value, parsed(r#"{"kind":"shape"}"#));
-    assert_eq!(frame, parsed(&format!(r#"{{"w":120,"h":60,"float":{FLOAT}}}"#)));
+    assert_eq!(frame, parsed(&format!(r#"{{"width":120,"height":60,"float":{FLOAT}}}"#)));
     assert_eq!(
         look,
         parsed(
@@ -450,10 +456,10 @@ fn drawing_objects_store_the_shared_types() {
         )
     );
 
-    // A text box, turned and flipped: the turn is the frame's (`rot`, `flipH`), not the float's.
+    // A text box, turned and flipped: the turn is the frame's (`rotation`, `flipH`), not the float's.
     let (value, frame, mut look) = registers(&replica, 22);
     assert_eq!(value, parsed(r#"{"kind":"textBox"}"#));
-    assert_eq!(frame, parsed(&format!(r#"{{"w":80,"h":40,"rot":30,"flipH":true,"float":{FLOAT}}}"#)));
+    assert_eq!(frame, parsed(&format!(r#"{{"width":80,"height":40,"rotation":30,"flipH":true,"float":{FLOAT}}}"#)));
     assert!(look.as_object_mut().and_then(|m| m.remove("story")).is_some_and(|s| s.is_string()), "the story is an object id: {look}");
     assert_eq!(
         look,
@@ -469,7 +475,11 @@ fn drawing_objects_store_the_shared_types() {
 
     // A text box's frame: the shared text body's frame members (KitDrawing 10.8), its story apart.
     let (_, _, look) = registers(&replica, 11);
-    assert_eq!(look.get("text").cloned(), Some(parsed(r#"{"paragraphs":[],"anchor":"middle","wrap":false,"autofit":"resize"}"#)), "{look}");
+    assert_eq!(
+        look.get("text").cloned(),
+        Some(parsed(r#"{"paragraphs":[],"verticalAlign":"center","wrap":false,"autofit":{"kind":"resize"}}"#)),
+        "{look}"
+    );
 
     // A cropped picture with an outline: one `value`, its crop fractions and its line.
     let (mut value, frame, _) = registers(&replica, 23);
@@ -478,14 +488,14 @@ fn drawing_objects_store_the_shared_types() {
     assert_eq!(
         value,
         parsed(&format!(
-            r##"{{"kind":"image","w":60,"h":40,"alt":"chart","float":{FLOAT},"crop":[0.1,0,0.25,0.05],"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":23}}"##
+            r##"{{"kind":"image","width":60,"height":40,"alt":"chart","float":{FLOAT},"crop":[0.1,0,0.25,0.05],"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":23}}"##
         ))
     );
 
     // An ink stroke: KitDrawing's ink, its points in the frame's own points.
     let (value, frame, look) = registers(&replica, 24);
     assert_eq!(value, parsed(r#"{"kind":"ink"}"#));
-    assert_eq!(frame, parsed(&format!(r#"{{"w":50,"h":10,"float":{FLOAT}}}"#)));
+    assert_eq!(frame, parsed(&format!(r#"{{"width":50,"height":10,"float":{FLOAT}}}"#)));
     assert_eq!(
         look,
         parsed(
@@ -513,8 +523,8 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
         .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_u64()) == Some(25))
         .unwrap_or_else(|| panic!("no chart 25"));
     let (value, frame, _) = registers(&replica, 25);
-    assert_eq!(value, parsed(r#"{"kind":"graphic","alt":"","graphic":{"kind":"chart","w":300,"h":200,"uid":25}}"#));
-    assert_eq!(frame, parsed(&format!(r#"{{"w":300,"h":200,"float":{FLOAT}}}"#)));
+    assert_eq!(value, parsed(r#"{"kind":"graphic","alt":"","graphic":{"kind":"chart","width":300,"height":200,"uid":25}}"#));
+    assert_eq!(frame, parsed(&format!(r#"{{"width":300,"height":200,"float":{FLOAT}}}"#)));
     let chart = replica.get(&object, "chart").ok().and_then(|v| v.as_str().map(kition_kit::kdm::ObjectId::from_string));
     let chart = chart.unwrap_or_else(|| panic!("the chart object"));
     let parts: serde_json::Map<String, Value> = replica.map_entries(&chart, "parts").unwrap_or_default().into_iter().collect();

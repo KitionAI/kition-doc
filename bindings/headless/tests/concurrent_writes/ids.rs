@@ -109,7 +109,7 @@ async fn a_drawing_object_is_named_by_its_number_in_the_model_and_after_a_save()
             None,
             json!([
                 { "command": "select.range", "params": { "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 0 } } },
-                { "command": "drawing.insert", "params": { "geometry": { "preset": "rect" }, "frame": { "w": 72, "h": 36 } } }
+                { "command": "drawing.insert", "params": { "geometry": { "preset": "rect" }, "frame": { "width": 72, "height": 36 } } }
             ]),
         )
         .await
