@@ -9,6 +9,7 @@
  */
 import { toast, useKitEditor } from '@kition/sdk/editor'
 import { ColorMenu } from '@kition/tessera/ui'
+import type { StoredColor } from './doc'
 
 /** A colour for the engine's commands: `RRGGBB` in capitals. */
 export const hex = (color: string) => color.replace(/^#/, '').toUpperCase()
@@ -35,11 +36,14 @@ export const HIGHLIGHTS: Array<[string, string]> = [
 /** No swatch is marked as chosen: the menus pick a colour to apply. */
 const noSwatchMarked = () => false
 
+/** A picked colour as the shared colour the engine stores: `{ rgb: '#RRGGBB' }`. */
+export const rgbColor = (color: string): StoredColor => ({ rgb: `#${hex(color)}` })
+
 /**
- * A colour menu running `command` with `{ color: 'RRGGBB' }`; its first row (`noneLabel`, test id
- * `noneTestId`) runs it with `noneColor` (Automatic, No Color).
+ * A colour menu running `command` with `{ color: { rgb: '#RRGGBB' } }`; its first row
+ * (`noneLabel`, test id `noneTestId`) runs it with `noneColor` (Automatic, No Color).
  */
-export function ColorChoices({ command, noneColor, noneLabel, noneTestId, testId }: { command: string; noneColor: string | null; noneLabel: string; noneTestId?: string; testId?: string }) {
+export function ColorChoices({ command, noneColor, noneLabel, noneTestId, testId }: { command: string; noneColor: StoredColor | null; noneLabel: string; noneTestId?: string; testId?: string }) {
   const { run, t } = useKitEditor()
   return (
     <ColorMenu
@@ -48,7 +52,7 @@ export function ColorChoices({ command, noneColor, noneLabel, noneTestId, testId
       none={{ label: noneLabel, onPick: () => void run(command, { color: noneColor }), testId: noneTestId }}
       labels={{ theme: t('colorTheme'), standard: t('colorStandard'), more: t('colorMore'), hex: t('colorHex'), apply: t('colorApply') }}
       onBadHex={() => toast('error', t('colorBad'))}
-      onPick={(color) => void run(command, { color: hex(color) })}
+      onPick={(color) => void run(command, { color: rgbColor(color) })}
       testId={testId}
     />
   )

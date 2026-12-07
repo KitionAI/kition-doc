@@ -603,7 +603,7 @@
     },
     "Border": {
       "members": {
-        "style": { "values": ["none", "single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wave", "doubleWave"] },
+        "style": { "values": ["none", "single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wavy", "wavyDouble"] },
         "width": { "kind": "number", "unit": "pt", "description": "The line width." },
         "color": { "type": "kdm.Color", "description": "Left out: automatic.", "optional": true },
         "space": { "kind": "number", "unit": "pt", "description": "The distance from the text." },

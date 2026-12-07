@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Select, TextInput, useKitEditor } from '@kition/sdk/editor'
-import type { FormatState } from '../doc'
+import type { FormatStateAnswer } from '../doc'
 import { DialogShell, Row, numberOf, shown } from './Shell'
 
 /**
@@ -33,7 +33,7 @@ export function ParagraphDialog() {
   useEffect(() => {
     let stale = false
     void (async () => {
-      const format = await query<FormatState>('format.state')
+      const format = (await query<FormatStateAnswer>('format.state'))?.effective
       const selection = await query<{ focus?: { story?: unknown; path?: number[] } }>('file.selection')
       const focus = selection?.focus
       const paragraph = focus?.path ? await query<{ resolved?: Resolved }>('file.paragraph', { path: focus.path, ...(focus.story ? { story: focus.story } : {}) }) : null

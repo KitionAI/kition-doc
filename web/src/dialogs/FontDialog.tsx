@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Checkbox, Select, TextInput, toast, useKitEditor } from '@kition/sdk/editor'
 import { ColorMenu, ComboInput, MenuButton, SwatchButton } from '@kition/tessera/ui'
-import { hex } from '../ColorMenus'
-import { SIZES, type FormatState } from '../doc'
+import { hex, rgbColor } from '../ColorMenus'
+import { SIZES, type FormatState, type FormatStateAnswer } from '../doc'
 import { useFontList } from '../fontList'
 import { CHINESE_SIZES, sizeOf } from '../fontSizes'
 import { DialogShell, Row, numberOf } from './Shell'
@@ -36,15 +36,16 @@ export function FontDialog() {
   useEffect(load, [load])
   useEffect(() => {
     let stale = false
-    void query<FormatState>('format.state').then((format) => {
+    void query<FormatStateAnswer>('format.state').then((answer) => {
       if (stale) return
+      const format = answer?.effective
       const now: Fields = {
         eastAsia: '',
         font: format?.fontFamily ?? '',
         style: styleOf(format ?? {}),
         size: format?.fontSize != null ? String(format.fontSize) : '',
         color: format?.colorShown ?? '',
-        underline: format?.underline ? 'single' : 'none',
+        underline: format?.underline ? (UNDERLINES.find((word) => word === format.underlineStyle) ?? 'single') : 'none',
         strike: format?.strikethrough === 'single',
         superscript: format?.superscript === true,
         subscript: format?.subscript === true,
@@ -73,7 +74,7 @@ export function FontDialog() {
       props.italic = fields.style === 'italic' || fields.style === 'boldItalic'
     }
     if (size != null && fields.size !== start.size) props.fontSize = size
-    if (fields.color && fields.color !== start.color) props.color = fields.color
+    if (fields.color && fields.color !== start.color) props.color = fields.color === 'auto' ? { auto: true } : rgbColor(fields.color)
     // The shared run marks' names and values: an underline and its style, a strike word, a baseline shift.
     if (fields.underline !== start.underline) {
       props.underline = fields.underline !== 'none'

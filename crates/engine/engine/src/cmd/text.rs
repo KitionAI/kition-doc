@@ -175,7 +175,7 @@ pub fn auto_border(s: &Session, at: &Pos, text: &str, typed: bool) -> Option<Bor
         '_' => (BorderStyle::Thick, 1.5),
         '=' => (BorderStyle::Double, 0.75),
         '*' => (BorderStyle::Dotted, 2.25),
-        '~' => (BorderStyle::Wave, 0.75),
+        '~' => (BorderStyle::Wavy, 0.75),
         '#' => (BorderStyle::Triple, 0.75),
         _ => return None,
     };

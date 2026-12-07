@@ -402,7 +402,7 @@ fn border_stroke(s: BorderStyle) -> Stroke {
         BorderStyle::Dotted => Stroke::Dotted,
         BorderStyle::Dashed | BorderStyle::DotDash => Stroke::Dashed,
         BorderStyle::Double | BorderStyle::Triple => Stroke::Double,
-        BorderStyle::Wave | BorderStyle::DoubleWave => Stroke::Wave,
+        BorderStyle::Wavy | BorderStyle::WavyDouble => Stroke::Wave,
         _ => Stroke::Solid,
     }
 }

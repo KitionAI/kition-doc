@@ -75,7 +75,7 @@ const list = [
     await caretAt(e, 2, 0)
     await selectRight(e, 5)
     await e.page.keyboard.press('ControlOrMeta+b')
-    await e.until(async () => (await e.read('format.state'))?.bold === true)
+    await e.until(async () => (await e.read('format.state'))?.effective?.bold === true)
     await e.page.keyboard.press('ControlOrMeta+c')
     await e.wait(300)
     const end = [...(await e.paragraph(3)).paragraph.text].length
@@ -83,8 +83,8 @@ const list = [
     await e.page.keyboard.press('ControlOrMeta+v')
     await e.until(async () => [...(await e.paragraph(3)).paragraph.text].length > end)
     await e.setup('select.range', { anchor: { story: 'body', path: [3], off: Buffer.from((await e.paragraph(3)).paragraph.text, 'utf8').length - 2 }, focus: { story: 'body', path: [3], off: Buffer.from((await e.paragraph(3)).paragraph.text, 'utf8').length - 1 } })
-    await e.until(async () => (await e.read('format.state'))?.bold === true, 30)
-    assert.equal((await e.read('format.state'))?.bold, true, 'a bold word copied inside the document pastes bold')
+    await e.until(async () => (await e.read('format.state'))?.effective?.bold === true, 30)
+    assert.equal((await e.read('format.state'))?.effective?.bold, true, 'a bold word copied inside the document pastes bold')
     await undoTo(e, start)
     // The bold too.
     const bold = async () => ((await e.paragraph(2)).paragraph.runs ?? []).some((run) => run.props?.bold)
@@ -102,7 +102,7 @@ const list = [
     await caretAt(e, 2, 0)
     await selectRight(e, 5)
     await e.page.keyboard.press('ControlOrMeta+b')
-    await e.until(async () => (await e.read('format.state'))?.bold === true)
+    await e.until(async () => (await e.read('format.state'))?.effective?.bold === true)
     await e.page.keyboard.press('ControlOrMeta+c')
     await e.wait(300)
     const html = await e.page.evaluate(async () => {

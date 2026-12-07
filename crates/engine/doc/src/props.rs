@@ -831,11 +831,44 @@ pub enum BorderStyle {
     Thick,
     Triple,
     DotDash,
-    Wave,
-    DoubleWave,
+    /// A wavy line (`.docx` `wave`), named as the wavy underline is.
+    Wavy,
+    /// A double wavy line (`.docx` `doubleWave`), named as the double wavy underline is.
+    WavyDouble,
 }
 
 impl BorderStyle {
+    pub const ALL: [BorderStyle; 10] = [
+        BorderStyle::None,
+        BorderStyle::Single,
+        BorderStyle::Double,
+        BorderStyle::Dotted,
+        BorderStyle::Dashed,
+        BorderStyle::Thick,
+        BorderStyle::Triple,
+        BorderStyle::DotDash,
+        BorderStyle::Wavy,
+        BorderStyle::WavyDouble,
+    ];
+    /// Its name, as stored and as commands take it (`dotDash`, `wavy`, `wavyDouble`…).
+    pub fn name(self) -> &'static str {
+        match self {
+            BorderStyle::None => "none",
+            BorderStyle::Single => "single",
+            BorderStyle::Double => "double",
+            BorderStyle::Dotted => "dotted",
+            BorderStyle::Dashed => "dashed",
+            BorderStyle::Thick => "thick",
+            BorderStyle::Triple => "triple",
+            BorderStyle::DotDash => "dotDash",
+            BorderStyle::Wavy => "wavy",
+            BorderStyle::WavyDouble => "wavyDouble",
+        }
+    }
+    /// The border style named `name` ([`BorderStyle::name`]).
+    pub fn parse(name: &str) -> Option<BorderStyle> {
+        BorderStyle::ALL.into_iter().find(|b| b.name() == name)
+    }
     pub fn ooxml(self) -> &'static str {
         match self {
             BorderStyle::None => "nil",
@@ -846,8 +879,8 @@ impl BorderStyle {
             BorderStyle::Thick => "thick",
             BorderStyle::Triple => "triple",
             BorderStyle::DotDash => "dotDash",
-            BorderStyle::Wave => "wave",
-            BorderStyle::DoubleWave => "doubleWave",
+            BorderStyle::Wavy => "wave",
+            BorderStyle::WavyDouble => "doubleWave",
         }
     }
     pub fn from_ooxml(s: &str) -> BorderStyle {
@@ -859,8 +892,8 @@ impl BorderStyle {
             "thick" => BorderStyle::Thick,
             "triple" => BorderStyle::Triple,
             "dotDash" | "dotDotDash" => BorderStyle::DotDash,
-            "wave" => BorderStyle::Wave,
-            "doubleWave" => BorderStyle::DoubleWave,
+            "wave" => BorderStyle::Wavy,
+            "doubleWave" => BorderStyle::WavyDouble,
             _ => BorderStyle::Single,
         }
     }

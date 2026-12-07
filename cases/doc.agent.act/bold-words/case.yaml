@@ -24,12 +24,12 @@ expected:
   - actual: out:words
     compare: values
     value:
-      completed.1.result.bold: true
+      completed.1.result.effective.bold: true
   - actual: out:rest
     compare: values
     collateral: true
     value:
-      completed.1.result.bold: false
+      completed.1.result.effective.bold: false
   - actual: out:after
     compare: values
     collateral: true

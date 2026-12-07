@@ -1333,7 +1333,7 @@ fn inspect_reports_structure() {
     assert!(r["pages"].as_u64().unwrap() >= 1);
     assert!(r["blocks"].as_array().unwrap().iter().any(|b| b["kind"] == "table"));
     let f = run(&mut s, "format.state", json!({}));
-    assert_eq!(f["styleName"], "Title");
+    assert_eq!(f["effective"]["paragraphStyleName"], "Title");
 }
 
 #[test]
@@ -2126,7 +2126,7 @@ fn style_inspector_reports_and_clears_levels() {
     run(&mut s, "style.inspectorClear", json!({"level": "characterFormatting"}));
     let r = run(&mut s, "style.inspect", json!({}));
     assert!(r["character"]["direct"].as_array().unwrap().is_empty(), "{r}");
-    assert!(!run(&mut s, "format.state", json!({}))["bold"].as_bool().unwrap());
+    assert!(!run(&mut s, "format.state", json!({}))["effective"]["bold"].as_bool().unwrap());
     assert_eq!(r["paragraph"]["style"], "Heading1");
     assert!(!r["paragraph"]["direct"].as_array().unwrap().is_empty());
 
@@ -2828,10 +2828,10 @@ fn a_new_document_reports_no_character_toggles_on() {
     for s in [&mut fresh, &mut reopened] {
         let f = run(s, "format.state", json!({}));
         for toggle in ["bold", "italic", "underline", "border", "subscript", "superscript"] {
-            assert_eq!(f[toggle], false, "{toggle}: {f}");
+            assert_eq!(f["effective"][toggle], false, "{toggle}: {f}");
         }
-        assert_eq!(f["strikethrough"], "none", "{f}");
-        assert_eq!(f["styleName"], "Normal");
+        assert_eq!(f["effective"]["strikethrough"], "none", "{f}");
+        assert_eq!(f["effective"]["paragraphStyleName"], "Normal");
     }
 }
 

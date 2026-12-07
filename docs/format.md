@@ -609,7 +609,7 @@ Told apart by `kind`:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `style` | one of `none`, `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wave`, `doubleWave` |  | required |  |
+| `style` | one of `none`, `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble` |  | required |  |
 | `width` | number | points | required | The line width. |
 | `color` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  | Left out: automatic. |
 | `space` | number | points | required | The distance from the text. |

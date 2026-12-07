@@ -366,7 +366,7 @@ fn brc80(b: &[u8]) -> Option<Border> {
         0x04 | 0x05 => BorderStyle::Dotted,
         0x06 | 0x07 => BorderStyle::Dashed,
         0x08 | 0x09 => BorderStyle::DotDash,
-        0x0A | 0x18 => BorderStyle::Wave,
+        0x0A | 0x18 => BorderStyle::Wavy,
         0x11 => BorderStyle::Triple,
         _ => BorderStyle::Single,
     };

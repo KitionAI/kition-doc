@@ -3718,7 +3718,14 @@
   "description": "Clears all formatting from the selection: its character formatting goes and its paragraphs become Normal (format.resetChar keeps the paragraph style)."
  },
  "format.color": {
-  "description": "Sets the text colour of the selection: RRGGBB hex, auto, a theme slot (accent1), or the stored colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\", \"mods\": [[\"lumMod\", 0.75]]}, {\"auto\": true})."
+  "description": "Sets the text colour of the selection to a shared colour (kdm.Color): {\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\", \"mods\": [[\"lumMod\", 0.75]]} or {\"auto\": true}, as format.state answers it.",
+  "params": {
+   "color": {
+    "additionalProperties": true,
+    "description": "the shared colour (kdm.Color): {\"rgb\": \"#RRGGBB\"}, {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} or {\"auto\": true}",
+    "type": "object"
+   }
+  }
  },
  "format.decreaseFontSize": {
   "description": "Steps the selection's font size down to the previous size in the size list."
@@ -3824,7 +3831,7 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "character properties as format.state answers them (font, size, bold, italic, color…); colours are \"RRGGBB\", a theme slot (\"accent1\") or the stored colour ({\"rgb\": \"#C00000\"}; color also \"auto\")",
+    "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, underline, color…); colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}, color also {\"auto\": true}), or \"RRGGBB\", a theme slot (\"accent1\")",
     "type": "object"
    }
   }
@@ -3860,63 +3867,92 @@
   "description": "Expands or condenses the spacing between the selected characters by points."
  },
  "format.state": {
-  "description": "Answers the character and paragraph formatting at the selection (fontFamily, fontSize, bold, italic, strikethrough, style, alignment…) under the names a run stores them, as the ribbon shows it; on Chinese, Japanese or Korean text (`eastAsian`) the Font box shows the East Asian font (`fontFamilyEastAsian`), and `fontFamilyShown` names the family that draws the shown font when this engine has no face of that name.",
+  "description": "Answers the formatting at the selection in two parts. props holds the character properties set on the text itself, under their stored names and in their stored values (only those every selected character sets to one value), which format.set takes back unchanged as its props; mixed names the properties the selected characters set differently. effective is what the text looks like once its styles resolve, read only (null where the selection mixes values; bold, italic, underline… true only when every character has them), with the paragraph's style and alignment; on Chinese, Japanese or Korean text (eastAsian) the Font box shows the East Asian font (fontFamilyEastAsian), and fontFamilyShown names the family that draws the shown font when this engine has no face of that name.",
   "output": {
    "additionalProperties": true,
    "properties": {
-    "bold": {
-     "type": "boolean"
+    "effective": {
+     "additionalProperties": true,
+     "description": "the resolved formatting (read only)",
+     "properties": {
+      "align": {
+       "type": "json",
+       "description": "the caret's paragraph's alignment"
+      },
+      "bold": {
+       "type": "boolean"
+      },
+      "border": {
+       "type": "boolean"
+      },
+      "color": {
+       "description": "the text colour as stored (the shared colour), null when the selection mixes colours",
+       "type": "json"
+      },
+      "colorShown": {
+       "description": "the text colour as drawn: RRGGBB through the theme, or auto",
+       "type": "json"
+      },
+      "eastAsian": {
+       "type": "boolean"
+      },
+      "fontFamily": {
+       "type": "string"
+      },
+      "fontFamilyEastAsian": {
+       "type": "string"
+      },
+      "fontFamilyShown": {
+       "type": "json"
+      },
+      "fontSize": {
+       "type": "number"
+      },
+      "highlight": {
+       "type": "json"
+      },
+      "italic": {
+       "type": "boolean"
+      },
+      "paragraphStyle": {
+       "type": "string",
+       "description": "the caret's paragraph's style id"
+      },
+      "paragraphStyleName": {
+       "type": "string",
+       "description": "the caret's paragraph's style name"
+      },
+      "strikethrough": {
+       "type": "json",
+       "description": "none, single or double; null when the selection mixes them"
+      },
+      "subscript": {
+       "type": "boolean"
+      },
+      "superscript": {
+       "type": "boolean"
+      },
+      "underline": {
+       "type": "boolean"
+      },
+      "underlineStyle": {
+       "type": "json",
+       "description": "the underline's style word (single, double, wavy…) when the whole selection is underlined one way, else null"
+      }
+     },
+     "type": "object"
     },
-    "border": {
-     "type": "boolean"
+    "mixed": {
+     "description": "the stored names of the properties the selected characters set differently",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
     },
-    "color": {
-     "description": "the text colour as stored (the shared colour), null when the selection mixes colours",
-     "type": "json"
-    },
-    "colorShown": {
-     "description": "the text colour as drawn: RRGGBB through the theme, or auto",
-     "type": "json"
-    },
-    "eastAsian": {
-     "type": "boolean"
-    },
-    "fontFamily": {
-     "type": "string"
-    },
-    "fontFamilyEastAsian": {
-     "type": "string"
-    },
-    "fontFamilyShown": {
-     "type": "json"
-    },
-    "highlight": {
-     "type": "json"
-    },
-    "italic": {
-     "type": "boolean"
-    },
-    "fontSize": {
-     "type": "number"
-    },
-    "strikethrough": {
-     "type": "json",
-     "description": "none, single or double; null when the selection mixes them"
-    },
-    "style": {
-     "type": "string"
-    },
-    "styleName": {
-     "type": "string"
-    },
-    "subscript": {
-     "type": "boolean"
-    },
-    "superscript": {
-     "type": "boolean"
-    },
-    "underline": {
-     "type": "boolean"
+    "props": {
+     "additionalProperties": true,
+     "description": "the character properties set on the text (stored names and values); format.set takes them back as props",
+     "type": "object"
     }
    },
    "type": "object"

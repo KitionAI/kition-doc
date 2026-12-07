@@ -158,17 +158,20 @@ cells' theme font; that is expected.
 - **A failed step:** `doc_run` stops at the first failing step (`error.index`) and undoes the
   steps before it, so the document is as it was before the call and nothing is saved. Fix the
   failing step and send the whole run again.
-- **Colours:** give `"C00000"`, a theme slot (`"accent1"`) or the stored form
-  (`{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, amounts as fractions); `doc_inspect` answers
-  the stored form. A theme colour follows the document's theme. Shapes, text boxes and pictures
+- **Colours:** give the stored form, the shared colour: `{"rgb": "#C00000"}`,
+  `{"theme": "accent1", "mods": [["lumMod", 0.75]]}` (amounts as fractions) or, for text,
+  `{"auto": true}`; `doc_inspect` and `format.state` answer it so. `format.color` takes only this
+  form. A theme colour follows the document's theme. Shapes, text boxes and pictures
   store the shared drawing values `drawing.describe` gives (`fill`, `stroke`, `effects`,
   `geometry`, `text`, and `frame` as `{x, y, width, height, rotation?, flipH?, flipV?}` in points
   and degrees); an effect's opacity is its colour's `alpha`.
 - **Names:** a command that sets a stored value takes it under the stored name and in the stored
   form, and a read answers it so: `format.fontName` takes `fontFamily`, `format.fontSize`
-  `fontSize` (points), `format.underline` `style` as stored (`double`, `wavy`, …); `format.state`
-  answers `fontFamily`, `fontSize` and `strikethrough` (`none`, `single`, `double`), which
-  `format.set` takes back in `props`. Ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%).
+  `fontSize` (points), `format.underline` `style` as stored (`double`, `wavy`, …). `format.state`
+  answers in `props` what is set on the text itself (`fontFamily`, `fontSize`, `bold`,
+  `strikethrough` as `none`/`single`/`double`, `color`, …), which `format.set` takes back
+  unchanged as its `props`, and in `effective` what the text looks like once its styles resolve
+  (read only: `effective.bold` is whether the selection is bold, from a style or not). Ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%).
 - **Styles or direct formatting:** for a heading, apply the style (search `heading style`) rather
   than bold and a larger size; tables of contents and navigation read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no

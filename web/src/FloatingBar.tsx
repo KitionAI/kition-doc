@@ -258,7 +258,7 @@ export function FloatingBar({ view, anchor, caret, element, onClipboard, onHide 
             <HighlightChoices noneTestId="doc-mini-highlight-none" testId="doc-mini-highlights" />
           </BarMenu>
           <BarMenu icon={Baseline} label={p('Font Color')} disabled={!enabled('format.color')} testId="doc-mini-color">
-            <ColorChoices command="format.color" noneColor="auto" noneLabel={p('Automatic')} noneTestId="doc-mini-color-auto" testId="doc-mini-colors" />
+            <ColorChoices command="format.color" noneColor={{ auto: true }} noneLabel={p('Automatic')} noneTestId="doc-mini-color-auto" testId="doc-mini-colors" />
           </BarMenu>
           <BarMenu icon={UnfoldVertical} label={p('Line and Paragraph Spacing')} disabled={!enabled('paragraph.lineSpacing')} testId="doc-mini-spacing">
             {[1, 1.15, 1.5, 2, 2.5, 3].map((value) => (

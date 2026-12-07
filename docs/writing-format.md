@@ -192,18 +192,19 @@ schema says which.
 | `preset` | `left`, `right` | `page.columns` |
 | `preset` | `topLeft`, `topCenter`, `topRight`, `middleLeft`, `middleCenter`, `middleRight`, `bottomLeft`, `bottomCenter`, `bottomRight` | `arrange.position` |
 | `preset` | `straightConnector1`, `bentConnector3`, `curvedConnector3` | `drawing.connect` |
-| `style` | `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wave` | `page.borders`, `paragraph.borders` |
-| `style` | `single`, `double`, `thick`, `dotted`, `dash`, `dotDash`, `dotDotDash`, `wave`, `words` | `format.underline` |
+| `style` | `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble` | `page.borders`, `paragraph.borders` |
+| `style` | `single`, `words`, `double`, `thick`, `dotted`, `dashed`, `dotDash`, `dotDotDash`, `wavy`, `wavyDouble` | `format.underline` |
 | `style` | `APA`, `MLA`, `Chicago`, `IEEE` | `citation.style` |
 | `style` | `simpleFrame`, `thickFrame`, `rounded`, `softEdge`, `shadow` | `image.style` |
 | `template` | `blank`, `sample`, `letter`, `resume`, `report` | `file.new` |
 | `type` | `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, `radar` | `chart.insert` |
 | `valign` | `top`, `center`, `bottom` | `table.properties` |
 
-**Colours.** A colour parameter (`format.color`, `format.shading`, `paragraph.shading`,
+**Colours.** `format.color` takes only the colour a document stores, the shared colour
+(`kdm.Color`: `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [["lumMod", 0.75]]}`,
+`{"auto": true}`). The other colour parameters (`format.shading`, `paragraph.shading`,
 `table.shading`, `page.color`, border and table-style colours, `color` and `shading` in
-`format.set`, `paragraph.set` and `style.set`) takes the colour a document stores, the shared
-Office colour, or a short text form of it:
+`format.set`, `paragraph.set` and `style.set`) take it too, or a short text form of it:
 
 | Given | Stored |
 | --- | --- |
@@ -215,13 +216,13 @@ Office colour, or a short text form of it:
 A theme colour follows the document's theme: `theme.set` and `theme.colors` change what it shows
 without changing it. The amounts of `mods` are fractions (`0.75` is 75%); `["lumMod", 0.6],
 ["lumOff", 0.4]` is the word processor's "lighter 40%". `inspect`, `file.paragraph` and
-`format.state` (`color`) answer the stored form; `format.state` also answers `colorShown`, the
-`RRGGBB` it is drawn with. A highlight is one of the highlighter's words (`format.highlight`).
+`format.state` (`props.color`, `effective.color`) answer the stored form; `format.state` also
+answers `effective.colorShown`, the `RRGGBB` it is drawn with. A highlight is one of the highlighter's words (`format.highlight`).
 
 `format.set` takes, and `inspect` and `file.paragraph` answer, a run's properties under the
 shared run marks' names and values where they mean the same: `underline` (`true`/`false`) and
-`underlineStyle` (`dbl`, `heavy`, `dotted`, `dash`, `dotDash`, `dotDotDash`, `wavy`, `wavyDbl`,
-`words`), `strike` (`none`, `single`, `double`), `baseline` (`0.3` superscript, `-0.25`
+`underlineStyle` (`words`, `double`, `thick`, `dotted`, `dashed`, `dotDash`, `dotDotDash`, `wavy`,
+`wavyDouble`), `strikethrough` (`none`, `single`, `double`), `baseline` (`0.3` superscript, `-0.25`
 subscript, `0`), `highlight` (a highlighter colour as a colour, `{"rgb": "#FFFF00"}`) and `link`
 (`{"kind": "url", "url": "https://…"}`, or `"#bookmark"` as its `url`).
 

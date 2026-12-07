@@ -128,7 +128,7 @@ fn read_mode_keeps_the_persons_keys_from_editing() {
     }
     doc.key("b", ToolMods { command: true, ..ToolMods::default() }, 1.0).unwrap();
     assert_eq!(text(&doc), before, "nothing typed or deleted in Read Mode");
-    assert_eq!(doc.session().run("format.state", &json!({})).unwrap()["bold"], json!(false), "Cmd+B formats nothing");
+    assert_eq!(doc.session().run("format.state", &json!({})).unwrap()["effective"]["bold"], json!(false), "Cmd+B formats nothing");
     doc.key("ArrowRight", ToolMods::default(), 1.0).unwrap();
     assert_eq!(doc.session.borrow().sel.focus.off, 1, "the arrows still move the caret");
     // An agent's edit is not the person's.
@@ -1524,15 +1524,15 @@ fn the_font_box_lists_fonts_and_says_what_draws_them() {
 
     doc.execute("edit.selectAll", json!({})).unwrap();
     doc.execute("format.fontName", json!({ "fontFamily": "宋体" })).unwrap();
-    let state = doc.execute("format.state", json!({})).unwrap();
+    let state = doc.execute("format.state", json!({})).unwrap()["effective"].clone();
     assert_eq!(
         (state["eastAsian"].as_bool(), state["fontFamilyEastAsian"].as_str(), state["fontFamily"].as_str()),
         (Some(true), Some("宋体"), Some("宋体")),
         "{state}"
     );
-    assert!(state["fontShown"].as_str().is_some_and(|name| name != "宋体"), "{state}");
+    assert!(state["fontFamilyShown"].as_str().is_some_and(|name| name != "宋体"), "{state}");
     doc.execute("format.fontName", json!({ "fontFamily": "Arial" })).unwrap();
-    let state = doc.execute("format.state", json!({})).unwrap();
+    let state = doc.execute("format.state", json!({})).unwrap()["effective"].clone();
     assert_eq!(
         (state["fontFamilyEastAsian"].as_str(), state["fontFamily"].as_str()),
         (Some("宋体"), Some("Arial")),
@@ -1545,7 +1545,7 @@ fn the_font_box_lists_fonts_and_says_what_draws_them() {
     doc.execute("caret.docEnd", json!({})).unwrap();
     doc.execute("text.newParagraph", json!({})).unwrap();
     KitTools::text(&mut doc, "Hello", 1.0).unwrap();
-    assert_eq!(doc.execute("format.state", json!({})).unwrap()["eastAsian"], json!(false));
+    assert_eq!(doc.execute("format.state", json!({})).unwrap()["effective"]["eastAsian"], json!(false));
 }
 
 /// The status bar's words with a selection, "selected / total",
@@ -1995,7 +1995,7 @@ fn the_paste_options_button_stands_on_the_persons_last_paste() {
             json!({ "anchor": { "story": "body", "path": [0], "off": off }, "focus": { "story": "body", "path": [0], "off": off + 1 } }),
         )
         .unwrap();
-        doc.execute("format.state", json!({})).unwrap()["bold"] == json!(true)
+        doc.execute("format.state", json!({})).unwrap()["effective"]["bold"] == json!(true)
     };
     // Keep Text Only in its place: one step, the text taking the formatting before the paste.
     doc.repaste("edit.pasteText", json!({})).unwrap();

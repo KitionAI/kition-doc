@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("paragraph.borders", "Borders", "Home › Paragraph", borders).params(
-            r#"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null}: exactly these sides (others off), instead of `kind`"#,
+            r#"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null}: exactly these sides (others off), instead of `kind`"#,
         ),
         CommandSpec::new("paragraph.sort", "Sort", "Home › Paragraph", sort).params(r#"{"descending"?: bool}"#),
         CommandSpec::new("paragraph.keepNext", "Keep with Next", "Home › Paragraph › Line and Page Breaks", |s, v| tog(s, v, |p| p.keep_next, |p, b| p.keep_next = Some(b))),
@@ -559,12 +559,24 @@ fn tabs(s: &mut Session, v: &Value) -> CmdResult {
     })
 }
 
+/// A border's `style` parameter: a border style's name as stored (`single`, `dotDash`, `wavy`…),
+/// single when left out; any other word is refused, listing the names.
+pub fn border_style(v: &Value) -> Result<BorderStyle, CmdError> {
+    match v.get("style") {
+        None | Some(Value::Null) => Ok(BorderStyle::Single),
+        Some(x) => x.as_str().and_then(BorderStyle::parse).filter(|b| *b != BorderStyle::None).ok_or_else(|| {
+            let names: Vec<&str> = BorderStyle::ALL.iter().filter(|b| **b != BorderStyle::None).map(|b| b.name()).collect();
+            CmdError::Params(format!("a border's `style` is one of {}; got {x}", names.join(", ")))
+        }),
+    }
+}
+
 /// A `sides` object: exactly the sides it names, each `{"style", "width", "color"}`.
 pub fn border_sides(v: &Value, space_tb: f32, space_lr: f32) -> Result<Borders, CmdError> {
     let obj = v.as_object().ok_or_else(|| CmdError::Params("`sides` is an object".into()))?;
     let side = |k: &str, space: f32| -> Result<Option<Border>, CmdError> {
         let Some(x) = obj.get(k).filter(|x| x.is_object()) else { return Ok(None) };
-        let style = p::str(x, "style").map(BorderStyle::from_ooxml).unwrap_or(BorderStyle::Single);
+        let style = border_style(x)?;
         let width = p::f32(x, "width").unwrap_or(0.5).clamp(0.25, 6.0);
         Ok(Some(Border { style, width, color: p::fill(x, "color")?, space, color_kept: None }))
     };
@@ -587,7 +599,7 @@ fn borders(s: &mut Session, v: &Value) -> CmdResult {
     let kind = p::str(v, "kind").unwrap_or("bottom");
     let width = p::f32(v, "width").unwrap_or(0.5).clamp(0.25, 6.0);
     let color = p::fill(v, "color")?;
-    let style = p::str(v, "style").map(BorderStyle::from_ooxml).unwrap_or(BorderStyle::Single);
+    let style = border_style(v)?;
     let b = Border { style, width, color, space: if kind == "left" || kind == "right" { 4.0 } else { 1.0 }, color_kept: None };
     if kind == "horizontalLine" {
         // A paragraph with a bottom border: a horizontal line.

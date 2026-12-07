@@ -132,7 +132,7 @@ fn character_formatting_survives_save_and_reopen() {
         ("serif", "format.fontName", json!({ "fontFamily": "Georgia" })),
         ("marked", "format.highlight", json!({ "color": "yellow" })),
         ("sup", "format.superscript", json!({})),
-        ("red", "format.color", json!({ "color": "C00000" })),
+        ("red", "format.color", json!({ "color": { "rgb": "#C00000" } })),
     ];
     for (name, command, params) in &edits {
         let (from, to) = word(name);

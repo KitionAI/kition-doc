@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import type { KitEngine } from '@kition/sdk/editor'
-import type { FormatState, StyleEntry, ViewState } from './doc'
+import type { FormatState, FormatStateAnswer, StyleEntry, ViewState } from './doc'
 import type { SharedCaret } from './presenceMarks'
 
 /**
@@ -89,7 +89,7 @@ export function useEngineReads(doc: KitEngine | null, change: number, presence: 
       const styles = needStyles ? at('style.list') as StyleEntry[] | null : store.get().styles
       if (styles !== null) styleVersion.current = { store, version }
       store.set({
-        format: at('format.state') as FormatState | null,
+        format: (at('format.state') as FormatStateAnswer | null)?.effective ?? null,
         view: at('view.state') as ViewState | null,
         presence: at('presence.caret') as SharedCaret | null,
         styles,

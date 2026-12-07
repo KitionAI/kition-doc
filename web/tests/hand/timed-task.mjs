@@ -100,7 +100,7 @@ const list = [
     const heading = await e.ribbon('doc-style-Heading1', () => c.act())
     if (!(await e.until(() => heading.isVisible(), 30))) c.stuck('the Styles gallery showed no Heading 1')
     await button(heading)
-    if (!(await e.until(async () => (await e.read('format.state'))?.styleName === 'Heading 1', 30))) c.stuck(`Styles › Heading 1 gave ${(await e.read('format.state'))?.styleName}`)
+    if (!(await e.until(async () => (await e.read('format.state'))?.effective?.paragraphStyleName === 'Heading 1', 30))) c.stuck(`Styles › Heading 1 gave ${(await e.read('format.state'))?.effective?.paragraphStyleName}`)
     if (!(await e.until(async () => (await kit.locator('.kui-drop-panel').count()) === 0, 20))) {
       c.stuck('the Styles panel stayed open')
       await press('Escape')
@@ -110,7 +110,7 @@ const list = [
     await click(await e.textPoint(1, 13), 2)
     if (!(await e.until(async () => (await e.selection()).text?.startsWith('Monday'), 30))) c.stuck(`a double click selected ${JSON.stringify((await e.selection()).text)}`)
     await press('ControlOrMeta+b')
-    if (!(await e.until(async () => (await e.read('format.state'))?.bold === true, 30))) c.stuck('Cmd+B made nothing bold')
+    if (!(await e.until(async () => (await e.read('format.state'))?.effective?.bold === true, 30))) c.stuck('Cmd+B made nothing bold')
 
     c.part('list')
     await click(await e.textPoint(4, 0))

@@ -79,14 +79,14 @@ const list = [
     await e.page.keyboard.press('ControlOrMeta+a')
     await e.page.keyboard.type('宋体')
     await e.page.keyboard.press('Enter')
-    assert(await e.until(async () => (await e.read('format.state'))?.fontEa === '宋体'), `the selection's Chinese font is 宋体 (${JSON.stringify(await e.read('format.state'))})`)
-    const state = await e.read('format.state')
-    assert.equal(state.font, '宋体', 'its font too')
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontFamilyEastAsian === '宋体'), `the selection's Chinese font is 宋体 (${JSON.stringify(await e.read('format.state'))})`)
+    const state = (await e.read('format.state'))?.effective
+    assert.equal(state.fontFamily, '宋体', 'its font too')
     assert(await e.until(async () => (await box.inputValue()) === '宋体'), 'the box shows 宋体')
     // The box shows the font's name alone; the face that draws it here is in its tooltip, named as
     // the engine draws it.
     const holder = e.kit.getByTestId('doc-font-box')
-    assert(await e.until(async () => (await holder.getAttribute('data-font-shown')) === state.fontShown), `the box says which face draws it here (${await holder.getAttribute('data-font-shown')})`)
+    assert(await e.until(async () => (await holder.getAttribute('data-font-shown')) === state.fontFamilyShown), `the box says which face draws it here (${await holder.getAttribute('data-font-shown')})`)
     assert.equal(await holder.getAttribute('title'), `显示为 ${state.fontShown}`, 'in its tooltip')
     assert.equal(await box.inputValue(), '宋体', 'the box holds the font\'s name alone')
     assert.equal(await holder.getByText(state.fontShown, { exact: false }).count(), 0, 'nothing beside the name')
@@ -100,7 +100,7 @@ const list = [
     for (const name of ['黑体', '楷体', '仿宋', '微软雅黑', '等线']) assert((await chinese.getByTestId(`doc-font-item-${name}`).count()) === 1, `${name} is listed`)
     assert((await e.kit.getByTestId('doc-font-group-document').getByTestId('doc-font-item-宋体').count()) === 1, '宋体 is among the document\'s fonts now')
     await chinese.getByTestId('doc-font-item-黑体').click()
-    assert(await e.until(async () => (await e.read('format.state'))?.fontEa === '黑体'), 'a click on 黑体 sets it')
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontFamilyEastAsian === '黑体'), 'a click on 黑体 sets it')
     assert(await e.until(async () => (await e.active()) === 'textarea.kui-text-sink'), `the keyboard is back in the text (${await e.active()})`)
   }],
   ['size-box', async (e) => {
@@ -112,19 +112,19 @@ const list = [
     const item = e.kit.getByTestId('doc-size-item-小四')
     assert(await e.until(() => item.isVisible()), 'the list has the Chinese sizes')
     await item.click()
-    assert(await e.until(async () => (await e.read('format.state'))?.size === 12), `小四 is 12 pt (${(await e.read('format.state'))?.size})`)
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontSize === 12), `小四 is 12 pt (${(await e.read('format.state'))?.effective?.fontSize})`)
     assert(await e.until(async () => (await box.inputValue()) === '小四'), `a Chinese interface shows 12 as 小四 (${await box.inputValue()})`)
     await box.click()
     await e.page.keyboard.press('ControlOrMeta+a')
     await e.page.keyboard.type('13')
     await e.page.keyboard.press('Enter')
-    assert(await e.until(async () => (await e.read('format.state'))?.size === 13), `a typed 13 is 13 pt (${(await e.read('format.state'))?.size})`)
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontSize === 13), `a typed 13 is 13 pt (${(await e.read('format.state'))?.effective?.fontSize})`)
     assert(await e.until(async () => (await box.inputValue()) === '13'), 'the box shows 13')
     await box.click()
     await e.page.keyboard.press('ControlOrMeta+a')
     await e.page.keyboard.type('五号')
     await e.page.keyboard.press('Enter')
-    assert(await e.until(async () => (await e.read('format.state'))?.size === 10.5), 'a typed 五号 is 10.5 pt')
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontSize === 10.5), 'a typed 五号 is 10.5 pt')
     assert(await e.until(async () => (await e.active()) === 'textarea.kui-text-sink'), `the keyboard is back in the text (${await e.active()})`)
   }],
   ['tab-first-line-indent', async (e) => {

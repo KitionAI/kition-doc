@@ -115,7 +115,16 @@ export type StoredColor =
   | { system: string; last: string; alpha?: number; mods?: (string | number)[][] }
   | { auto: true }
 
-/** `format.state`: the formatting at the selection. */
+/** `format.state`: the formatting at the selection. `props` is what is set on the text itself (the
+ * stored members, which `format.set` takes back as `props`), `mixed` the members the selected
+ * characters set differently, `effective` what the text looks like once its styles resolve. */
+export type FormatStateAnswer = {
+  props?: Record<string, unknown>
+  mixed?: string[]
+  effective?: FormatState
+}
+
+/** `format.state`'s `effective`: the formatting the selection shows (read only). */
 export type FormatState = {
   fontFamily?: string
   /** The East Asian font (Chinese, Japanese, Korean text), when the selection has one. */
@@ -129,12 +138,16 @@ export type FormatState = {
   bold?: boolean
   italic?: boolean
   underline?: boolean
+  /** The underline's style word (`single`, `double`, `wavy`, ...) when the whole selection is underlined one way. */
+  underlineStyle?: string | null
   /** `none`, `single` or `double`; `null` when the selection mixes them. */
   strikethrough?: 'none' | 'single' | 'double' | null
   subscript?: boolean
   superscript?: boolean
   border?: boolean
-  styleName?: string
+  /** The caret's paragraph's style id and name. */
+  paragraphStyle?: string
+  paragraphStyleName?: string
   /** The text colour as stored: the shared Office colour (`{"rgb":"#C00000"}`,
    * `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`); `null` when the selection
    * mixes colours. */

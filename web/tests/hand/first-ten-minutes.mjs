@@ -376,7 +376,7 @@ const list = [
     await press(e, 'ControlOrMeta+i')
     await press(e, 'ControlOrMeta+u')
     assert(await e.until(async () => {
-      const state = await e.read('format.state')
+      const state = (await e.read('format.state'))?.effective
       return state?.bold && state?.italic && state?.underline
     }), `Cmd+B, I, U on the selection (${JSON.stringify(await e.read('format.state'))})`)
     assert.equal((await range(e)).text, 'bravo ', 'the selection stays')
@@ -397,19 +397,19 @@ const list = [
     await e.page.keyboard.press('ControlOrMeta+a')
     await e.page.keyboard.type('宋体')
     await e.page.keyboard.press('Enter')
-    assert(await e.until(async () => (await e.read('format.state'))?.fontEa === '宋体'), 'a Chinese font typed in the Font box')
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontFamilyEastAsian === '宋体'), 'a Chinese font typed in the Font box')
     const size = e.kit.getByTestId('doc-size')
     await size.click()
     await e.page.keyboard.press('ControlOrMeta+a')
     await e.page.keyboard.type('小四')
     await e.page.keyboard.press('Enter')
-    assert(await e.until(async () => (await e.read('format.state'))?.size === 12), `a Chinese size typed in the Size box: 小四 is 12 pt (${(await e.read('format.state'))?.size})`)
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontSize === 12), `a Chinese size typed in the Size box: 小四 is 12 pt (${(await e.read('format.state'))?.effective?.fontSize})`)
     await e.until(async () => (await e.active()) === 'textarea.kui-text-sink')
     await (await e.ribbon('doc-font-color')).click()
     const swatch = e.kit.locator('.kui-popover [data-color], .kui-popover button[title]').nth(5)
     assert(await e.until(() => shown(swatch), 30), 'the ribbon\'s Font Color menu has its colours')
     await swatch.click()
-    assert(await e.until(async () => Boolean((await e.read('format.state'))?.color)), `a colour chosen (${(await e.read('format.state'))?.color})`)
+    assert(await e.until(async () => Boolean((await e.read('format.state'))?.effective?.color)), `a colour chosen (${(await e.read('format.state'))?.effective?.color})`)
     assert.equal((await range(e)).text, 'bravo ', 'the selection stays')
     assert(await e.until(async () => (await e.active()) === 'textarea.kui-text-sink'), 'and the keyboard is the text\'s')
   }],
@@ -441,7 +441,7 @@ const list = [
     await clicks(e, await e.textPoint(0, 3))
     await e.kit.getByTestId('ribbon-tab-home').click()
     await (await e.ribbon('doc-style-Heading1')).click()
-    assert(await e.until(async () => (await e.read('format.state'))?.styleName === 'Heading 1'), 'the Styles gallery\'s Heading 1, the whole paragraph')
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.paragraphStyleName === 'Heading 1'), 'the Styles gallery\'s Heading 1, the whole paragraph')
     assert(await e.until(async () => (await e.kit.locator('.kui-drop-panel').count()) === 0, 30), 'no Styles panel is left open')
     // Enter at the heading's end: the next paragraph is body text.
     await e.setup('caret.set', { pos: at([0], 17) })
@@ -452,7 +452,7 @@ const list = [
     assert.equal((await e.paragraph(1)).paragraph.props?.style ?? 'Normal', 'Normal', 'Enter after a heading: Normal')
     // Cmd+Option+2.
     await press(e, 'ControlOrMeta+Alt+2')
-    assert(await e.until(async () => (await e.read('format.state'))?.styleName === 'Heading 2'), 'Cmd+Option+2: Heading 2')
+    assert(await e.until(async () => (await e.read('format.state'))?.effective?.paragraphStyleName === 'Heading 2'), 'Cmd+Option+2: Heading 2')
   }],
   ['lists', async (e) => {
     await fresh(e, [''])

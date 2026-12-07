@@ -56,7 +56,7 @@ async function copyBoldBravo(e) {
   await e.page.keyboard.up('Shift')
   await e.until(async () => (await e.selection()).text === 'bravo')
   await e.page.keyboard.press('ControlOrMeta+b')
-  await e.until(async () => (await e.read('format.state'))?.bold === true)
+  await e.until(async () => (await e.read('format.state'))?.effective?.bold === true)
   await e.page.keyboard.press('ControlOrMeta+c')
   await e.wait(300)
   await e.setup('caret.set', { pos: { story: 'body', path: [1], off: Buffer.byteLength(SECOND) } })
@@ -142,7 +142,7 @@ const list = [
       assert(await shown(e.kit.getByTestId(`doc-mini-${id}`)), `the bar has ${id}`)
     }
     await e.kit.getByTestId('doc-mini-bold').click()
-    await e.until(async () => (await e.read('format.state'))?.bold === true)
+    await e.until(async () => (await e.read('format.state'))?.effective?.bold === true)
     assert(await boldAt(e, 0, 6), 'Bold on the bar makes the word bold')
     assert.equal((await e.selection()).text.trim(), 'bravo', 'the word is still selected')
     assert.equal(await e.active(), 'textarea.kui-text-sink', 'the text keeps the keyboard')
@@ -169,8 +169,8 @@ const list = [
     // Font Size on the bar: the list, then a size.
     await e.kit.getByTestId('doc-mini-size-arrow').click()
     await e.kit.getByTestId('doc-size-item-20').click()
-    await e.until(async () => (await e.read('format.state'))?.size === 20)
-    assert.equal((await e.read('format.state'))?.size, 20, 'the size from the bar')
+    await e.until(async () => (await e.read('format.state'))?.effective?.fontSize === 20)
+    assert.equal((await e.read('format.state'))?.effective?.fontSize, 20, 'the size from the bar')
     assert.equal((await e.selection()).text, 'Echo foxtrot', 'still selected')
     // The pointer gone far from it.
     const box = await bar(e).boundingBox()

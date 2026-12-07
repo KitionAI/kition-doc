@@ -69,8 +69,8 @@ fn composite_border_styles_take_more_room_than_their_width() {
         (BorderStyle::Single, 1.5),
         (BorderStyle::Double, 4.5),
         (BorderStyle::Triple, 7.5),
-        (BorderStyle::Wave, 3.66),
-        (BorderStyle::DoubleWave, 6.06),
+        (BorderStyle::Wavy, 3.66),
+        (BorderStyle::WavyDouble, 6.06),
     ] {
         let mut doc = document(2);
         let top = Some(Border { style, width: 1.5, color: None, space: 1.0, color_kept: None });

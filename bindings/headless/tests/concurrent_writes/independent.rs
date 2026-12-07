@@ -3054,7 +3054,7 @@ async fn absolute_character_operations_hold_assigned_fields() {
             ),
             ("format.doubleUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("double")),
             ("format.wordUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("words")),
-            ("format.color", json!({ "color": "auto" }), json!({ "color": "123456" }), "/runs/0/props/color", json!({ "auto": true })),
+            ("format.color", json!({ "color": { "auto": true } }), json!({ "color": "123456" }), "/runs/0/props/color", json!({ "auto": true })),
             ("format.shading", json!({ "color": null }), json!({ "shading": { "rgb": "#0C2238" } }), "/runs/0/props/shading", Value::Null),
             ("format.resetChar", json!({}), json!({ "bold": true }), "/runs/0/props/bold", Value::Null),
             ("format.clear", json!({}), json!({}), "/props/indentLeft", Value::Null),

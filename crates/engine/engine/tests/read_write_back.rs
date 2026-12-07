@@ -32,14 +32,46 @@ fn format_state_goes_back_to_format_set_unchanged() {
     run(&mut s, "format.fontSize", json!({ "fontSize": 14 }));
     run(&mut s, "format.strikethrough", json!({ "value": true }));
     run(&mut s, "format.bold", json!({ "value": true }));
+    run(&mut s, "format.italic", json!({ "value": false }));
+    run(&mut s, "format.underline", json!({ "style": "wavy" }));
+    run(&mut s, "format.color", json!({ "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] } }));
     let state = run(&mut s, "format.state", json!({}));
-    assert_eq!((&state["fontFamily"], &state["fontSize"], &state["strikethrough"]), (&json!("Georgia"), &json!(14.0), &json!("single")), "{state}");
+    let props = &state["props"];
+    assert_eq!(
+        (&props["fontFamily"], &props["fontSize"], &props["strikethrough"], &props["bold"], &props["italic"]),
+        (&json!("Georgia"), &json!(14.0), &json!("single"), &json!(true), &json!(false)),
+        "{state}"
+    );
+    assert_eq!((&props["underline"], &props["underlineStyle"]), (&json!(true), &json!("wavy")), "{state}");
+    assert_eq!(props["color"], json!({ "theme": "accent1", "mods": [["lumMod", 0.75]] }), "{state}");
+    assert_eq!(state["mixed"], json!([]), "{state}");
     let before = body(&s);
-    let props: serde_json::Map<String, Value> =
-        ["fontFamily", "fontSize", "strikethrough", "bold"].iter().map(|k| ((*k).to_owned(), state[*k].clone())).collect();
     run(&mut s, "format.set", json!({ "props": props }));
     assert_eq!(body(&s), before, "the values format.state read, written back, change nothing");
     assert_eq!(run(&mut s, "format.state", json!({})), state);
+}
+
+/// `format.state` answers what is set on the text apart from what its styles give it: a heading's
+/// size and colour come from its style, so they are effective values only, and the props written
+/// back do not set them on the text.
+#[test]
+fn format_state_keeps_direct_and_effective_values_apart() {
+    let mut s = session();
+    run(&mut s, "paragraph.style", json!({ "style": "Heading1" }));
+    let state = run(&mut s, "format.state", json!({}));
+    assert_eq!(state["effective"]["fontSize"], json!(20.0), "Heading 1 is 20 pt: {state}");
+    assert!(state["props"].get("fontSize").is_none(), "the size is the style's, not the text's: {state}");
+    assert_eq!(state["effective"]["paragraphStyle"], json!("Heading1"), "{state}");
+    let before = body(&s);
+    run(&mut s, "format.set", json!({ "props": state["props"] }));
+    assert_eq!(body(&s), before, "writing back what is set on the text changes nothing");
+    // Text whose characters set a member differently names it as mixed and leaves it out.
+    run(&mut s, "select.range", json!({ "anchor": Pos::body(0, 10), "focus": Pos::body(0, 12) }));
+    run(&mut s, "format.bold", json!({ "value": true }));
+    run(&mut s, "select.range", json!({ "anchor": Pos::body(0, 10), "focus": Pos::body(0, 17) }));
+    let state = run(&mut s, "format.state", json!({}));
+    assert_eq!((state["mixed"].clone(), state["props"].get("bold")), (json!(["bold"]), None), "{state}");
+    assert_eq!(state["effective"]["bold"], json!(false), "{state}");
 }
 
 #[test]

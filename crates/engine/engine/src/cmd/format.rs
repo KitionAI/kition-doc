@@ -106,9 +106,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .key("Mod+[ / Mod+Shift+, / Mod+Shift+<"),
         CommandSpec::new("format.increaseFontSizeByOne", "Grow Font 1 Point", "Home › Font", |s, _| nudge_size(s, 1.0)),
         CommandSpec::new("format.decreaseFontSizeByOne", "Shrink Font 1 Point", "Home › Font", |s, _| nudge_size(s, -1.0)),
-        CommandSpec::new("format.color", "Font Color", "Home › Font", color).params(
-            r##"{"color": "RRGGBB" | "auto" | "accent1" | {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods": [["lumMod", 0.75]]} | {"auto": true}}"##,
-        ),
+        CommandSpec::new("format.color", "Font Color", "Home › Font", color)
+            .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods": [["lumMod", 0.75]]} | {"auto": true}}"##),
         CommandSpec::new("format.highlight", "Text Highlight Color", "Home › Font", highlight).params(
             r#"{"color": "yellow|brightGreen|turquoise|pink|blue|red|darkBlue|teal|green|violet|darkRed|darkYellow|gray50|gray25|black|none"}"#,
         ),
@@ -221,15 +220,16 @@ pub fn apply(s: &mut Session, f: &dyn Fn(&mut CharProps)) -> CmdResult {
     sel_result(s)
 }
 
-/// Resolved formatting of every character in the target (or the caret).
-fn resolved(s: &Session) -> Vec<ResolvedChar> {
+/// The character properties every character in the target (or the caret) has as set on it, each
+/// with its paragraph's style: what the formatting resolves from.
+fn targeted(s: &Session) -> Vec<(Option<String>, CharProps)> {
     let mut out = Vec::new();
     if let Some(rows) = column_rows(s) {
         for (a, b) in rows {
             let Some(p) = s.doc.para_at(&a) else { continue };
             for (r, c) in p.run_ranges() {
                 if r.end > a.off && r.start < b.off {
-                    out.push(s.doc.styles.resolve_char(p.props.style.as_deref(), c));
+                    out.push((p.props.style.clone(), c.clone()));
                 }
             }
             if out.len() > 10_000 {
@@ -241,9 +241,8 @@ fn resolved(s: &Session) -> Vec<ResolvedChar> {
         }
     }
     let Some((a, b)) = target(s) else {
-        let f = &s.sel.focus;
-        let style = s.doc.para_at(f).and_then(|p| p.props.style.clone());
-        out.push(s.doc.styles.resolve_char(style.as_deref(), &s.typing_props()));
+        let style = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.style.clone());
+        out.push((style, s.typing_props()));
         return out;
     };
     for path in s.doc.paths_between(&a, &b) {
@@ -252,7 +251,7 @@ fn resolved(s: &Session) -> Vec<ResolvedChar> {
         let to = if path == b.path { b.off } else { p.len() };
         for (r, c) in p.run_ranges() {
             if r.end > from && r.start < to {
-                out.push(s.doc.styles.resolve_char(p.props.style.as_deref(), c));
+                out.push((p.props.style.clone(), c.clone()));
             }
         }
         if out.len() > 10_000 {
@@ -261,9 +260,41 @@ fn resolved(s: &Session) -> Vec<ResolvedChar> {
     }
     if out.is_empty() {
         let style = s.doc.para_at(&a).and_then(|p| p.props.style.clone());
-        out.push(s.doc.styles.resolve_char(style.as_deref(), &s.typing_props()));
+        out.push((style, s.typing_props()));
     }
     out
+}
+
+/// Resolved formatting of every character in the target (or the caret).
+fn resolved(s: &Session) -> Vec<ResolvedChar> {
+    targeted(s).iter().map(|(style, c)| s.doc.styles.resolve_char(style.as_deref(), c)).collect()
+}
+
+/// The character properties set directly on the target, under their stored names and in their
+/// stored values: the members every targeted character sets to one value (`props`), and the names
+/// of the members the characters set differently or only some of them set (`mixed`).
+fn direct(s: &Session) -> (serde_json::Map<String, Value>, Vec<String>) {
+    let maps: Vec<serde_json::Map<String, Value>> = targeted(s)
+        .iter()
+        .map(|(_, c)| match serde_json::to_value(c) {
+            Ok(Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
+        })
+        .collect();
+    let mut names: Vec<&String> = maps.iter().flat_map(|m| m.keys()).collect();
+    names.sort();
+    names.dedup();
+    let (mut props, mut mixed) = (serde_json::Map::new(), Vec::new());
+    for name in names {
+        let first = maps.first().and_then(|m| m.get(name));
+        match first {
+            Some(v) if maps.iter().all(|m| m.get(name) == Some(v)) => {
+                props.insert(name.clone(), v.clone());
+            }
+            _ => mixed.push(name.clone()),
+        }
+    }
+    (props, mixed)
 }
 
 fn toggle(s: &mut Session, v: &Value, get: fn(&ResolvedChar) -> bool, set: fn(&mut CharProps, bool)) -> CmdResult {
@@ -351,11 +382,21 @@ fn nudge_size(s: &mut Session, d: f32) -> CmdResult {
     })
 }
 
+/// The shared colour (`kdm.Color`) `format.color` takes, as it is stored and as `format.state`
+/// answers it: the text forms other commands still take are refused, saying how to write them.
 fn color(s: &mut Session, v: &Value) -> CmdResult {
-    let c = if p::str(v, "color").is_some_and(|c| c.eq_ignore_ascii_case("automatic")) {
-        kition_doc_doc::Color::auto()
-    } else {
-        p::color(v, "color")?.ok_or_else(|| CmdError::Params("`color` (RRGGBB, auto, a theme slot or a colour object) is required".into()))?
+    const FORMS: &str = r##"{"rgb": "#C00000"}, {"theme": "accent1"} (with "mods", e.g. [["lumMod", 0.75]]) or {"auto": true}"##;
+    let c = match v.get("color") {
+        None | Some(Value::Null) => return Err(CmdError::Params(format!("format.color: `color` is required, a colour: {FORMS}"))),
+        Some(Value::String(text)) => {
+            let hint = match kition_doc_doc::color::color_param(&Value::String(text.clone())) {
+                Ok(c) => format!("write it as {}", color_json(&c)),
+                Err(_) => format!("a colour is {FORMS}"),
+            };
+            return Err(CmdError::Params(format!("format.color: `color` is a colour object, not the text `{text}`; {hint}")));
+        }
+        Some(x) => serde_json::from_value::<kition_doc_doc::Color>(x.clone())
+            .map_err(|e| CmdError::Params(format!("format.color: `color` {x} is not a colour ({e}); a colour is {FORMS}")))?,
     };
     apply(s, &|x| {
         x.color = Some(c.clone());
@@ -519,8 +560,15 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     apply(s, &|c| c.overlay(&props))
 }
 
-/// What the ribbon shows: the formatting at the selection (mixed values are null).
+/// `format.state`, the formatting at the selection, in two parts. `props` is what is set on the
+/// text itself: the stored members every selected character sets to one value, under their stored
+/// names and in their stored values, so `format.set` takes it back unchanged as its `props`;
+/// `mixed` names the members the selected characters set differently. `effective` is what the
+/// text looks like once its styles resolve, with what the ribbon shows (the font drawing it, the
+/// colour drawn, the paragraph's style and alignment): read only, `null` where the selection
+/// mixes values, and the on/off marks true only when every selected character has them.
 pub fn state(s: &Session) -> Value {
+    let (props, mixed) = direct(s);
     let all = resolved(s);
     let first = all.first().cloned();
     let pal = s.doc.palette();
@@ -537,29 +585,33 @@ pub fn state(s: &Session) -> Value {
     // drawing it here when it is not that family (no pretending it is there).
     let shown_name = if east_asian { font_ea.clone() } else { same(&|r| json!(r.font)) };
     let shown = shown_name.as_str().and_then(|name| kition_doc_fonts::word::shown_family(name, east_asian));
-    // The stored names and words (a run's `fontFamily`, `fontSize`, `strikethrough`), so a value
-    // read here is one `format.set` takes back.
+    let underlined = all.iter().all(|r| r.underline != Underline::None);
     json!({
-        "fontFamily": same(&|r| json!(r.font)),
-        "fontFamilyEastAsian": font_ea,
-        "eastAsian": east_asian,
-        "fontFamilyShown": shown,
-        "fontSize": same(&|r| json!(r.size)),
-        "bold": all.iter().all(|r| r.bold),
-        "italic": all.iter().all(|r| r.italic),
-        "underline": all.iter().all(|r| r.underline != Underline::None),
-        "strikethrough": same(&|r| json!(if r.double_strike { "double" } else if r.strike { "single" } else { "none" })),
-        "border": all.iter().all(|r| r.border.is_some()),
-        "subscript": all.iter().all(|r| r.vert_align == VertAlign::Subscript),
-        "superscript": all.iter().all(|r| r.vert_align == VertAlign::Superscript),
-        // The colour as stored (the shared colour), and as shown: `RRGGBB` through the theme, or `auto`.
-        "color": same(&|r| color_json(&r.color)),
-        "colorShown": same(&|r| json!(pal.resolve(&r.color).map_or_else(|| "auto".to_string(), |c| c.hex()))),
-        "highlight": same(&|r| json!(r.highlight.map(|c| c.hex()))),
-        "style": style,
-        "styleName": style_name,
-        // The caret's paragraph's alignment, as the ribbon's alignment buttons show it (G6).
-        "align": s.doc.para_at(&s.sel.focus).map(|p| json!(s.doc.styles.resolve_para(&p.props).align)),
+        "props": props,
+        "mixed": mixed,
+        "effective": {
+            "fontFamily": same(&|r| json!(r.font)),
+            "fontFamilyEastAsian": font_ea,
+            "eastAsian": east_asian,
+            "fontFamilyShown": shown,
+            "fontSize": same(&|r| json!(r.size)),
+            "bold": all.iter().all(|r| r.bold),
+            "italic": all.iter().all(|r| r.italic),
+            "underline": underlined,
+            "underlineStyle": if underlined { same(&|r| json!(r.underline.name())) } else { Value::Null },
+            "strikethrough": same(&|r| json!(if r.double_strike { "double" } else if r.strike { "single" } else { "none" })),
+            "border": all.iter().all(|r| r.border.is_some()),
+            "subscript": all.iter().all(|r| r.vert_align == VertAlign::Subscript),
+            "superscript": all.iter().all(|r| r.vert_align == VertAlign::Superscript),
+            // The colour (the shared colour), and as drawn: `RRGGBB` through the theme, or `auto`.
+            "color": same(&|r| color_json(&r.color)),
+            "colorShown": same(&|r| json!(pal.resolve(&r.color).map_or_else(|| "auto".to_string(), |c| c.hex()))),
+            "highlight": same(&|r| json!(r.highlight.map(|c| c.hex()))),
+            "paragraphStyle": style,
+            "paragraphStyleName": style_name,
+            // The caret's paragraph's alignment, as the ribbon's alignment buttons show it (G6).
+            "align": s.doc.para_at(&s.sel.focus).map(|p| json!(s.doc.styles.resolve_para(&p.props).align)),
+        },
     })
 }
 

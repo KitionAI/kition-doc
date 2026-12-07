@@ -91,7 +91,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
               <HighlightChoices testId="doc-highlights" />
             </RibbonMenu>
             <RibbonMenu icon={Baseline} label={p('Font Color')} size="icon" disabled={!enabled('format.color')} testId="doc-font-color">
-              <ColorChoices command="format.color" noneColor="auto" noneLabel={p('Automatic')} testId="doc-font-colors" />
+              <ColorChoices command="format.color" noneColor={{ auto: true }} noneLabel={p('Automatic')} testId="doc-font-colors" />
             </RibbonMenu>
           </RibbonRow>
         </RibbonStack>
@@ -182,7 +182,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
       </RibbonGroup>
 
       <RibbonGroup label={p('Styles')} icon={Heading}>
-        <StylesGallery styles={styles.slice(0, 8)} current={format.styleName} />
+        <StylesGallery styles={styles.slice(0, 8)} current={format.paragraphStyleName} />
       </RibbonGroup>
 
       <RibbonGroup label={p('Editing')} icon={Search}>

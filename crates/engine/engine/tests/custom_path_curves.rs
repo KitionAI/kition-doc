@@ -83,8 +83,8 @@ fn custom_curves_sanitize_invalid_anchors_and_handle_indices_without_losing_vali
     // The stored path data (`stored::CustomPath`): an anchor that is not a number, a curve
     // whose handle is not finite and a curve short of its points, around the valid cubic.
     let geometry = [CustomPath {
-        w: 40.0,
-        h: 40.0,
+        width: 40.0,
+        height: 40.0,
         d: "M NaN 0 M 0 40 C 0 0 40 0 40 40 Q inf 0 40 40 C 0 0 40".into(),
         filled: true,
         stroked: true,

@@ -87,7 +87,7 @@ try {
   for (const doc of editors) {
     assert.equal(run(doc, 'file.paragraph', { path: [1] }).paragraph.text, 'last!')
     caret(doc, 1)
-    assert(!run(doc, 'format.state').bold)
+    assert(!run(doc, 'format.state').effective.bold)
   }
   converged()
   // Concurrent insertions and overlapping deletions, with different writers going first.

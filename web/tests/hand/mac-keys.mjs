@@ -83,7 +83,7 @@ const list = [
     await caretAt(e, 0, 4)
     await e.page.keyboard.press('Alt+Shift+ArrowRight')
     await e.until(async () => ((await e.selection()).text?.length ?? 0) > 0)
-    const size = async () => (await e.read('format.state'))?.size
+    const size = async () => (await e.read('format.state'))?.effective?.fontSize
     const before = await size()
     const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72]
     const next = SIZES.find((value) => value > before)

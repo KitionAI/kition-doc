@@ -20,7 +20,7 @@ fn body_char(s: &Session, i: usize, off: usize) -> kition_doc_engine::doc::CharP
     s.doc.para(StoryRef::Body, &Path::top(i)).map(|p| p.props_of_char(off).clone()).unwrap_or_default()
 }
 
-/// Colours are taken as `RRGGBB` everywhere, as `format.color` takes them, in `format.set`,
+/// Colours are taken as `RRGGBB` (beside the shared colour, which `format.color` alone takes) in `format.set`,
 /// `style.set` and `paragraph.set`, borders included; they are stored as the shared colour.
 #[test]
 fn colours_take_rrggbb() {

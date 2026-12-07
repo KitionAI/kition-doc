@@ -63,13 +63,13 @@ const list = [
   ['font-box', async (e) => {
     await e.kit.getByTestId('ribbon-tab-home').click()
     await e.setup('caret.set', { pos: at([0]) })
-    assert(await e.until(async () => Boolean((await e.read('format.state'))?.fontShown)), 'the title\'s font has no face of its name here')
-    const state = await e.read('format.state')
+    assert(await e.until(async () => Boolean((await e.read('format.state'))?.effective?.fontFamilyShown)), 'the title\'s font has no face of its name here')
+    const state = (await e.read('format.state'))?.effective
     const holder = e.kit.getByTestId('doc-font-box')
-    assert(await e.until(async () => (await e.kit.getByTestId('doc-font').inputValue()) === state.font), `the box shows ${state.font}`)
-    assert.equal(await holder.getAttribute('data-font-shown'), state.fontShown, 'the face that draws it here, for tests')
-    assert.equal(await holder.getAttribute('title'), `Shown with ${state.fontShown}`, 'in the box\'s tooltip')
-    assert(!(await holder.innerText()).includes(state.fontShown), `not beside the name: ${await holder.innerText()}`)
+    assert(await e.until(async () => (await e.kit.getByTestId('doc-font').inputValue()) === state.fontFamily), `the box shows ${state.fontFamily}`)
+    assert.equal(await holder.getAttribute('data-font-shown'), state.fontFamilyShown, 'the face that draws it here, for tests')
+    assert.equal(await holder.getAttribute('title'), `Shown with ${state.fontFamilyShown}`, 'in the box\'s tooltip')
+    assert(!(await holder.innerText()).includes(state.fontFamilyShown), `not beside the name: ${await holder.innerText()}`)
   }],
   ['insert-made-only', async (e) => {
     await e.kit.getByTestId('ribbon-tab-insert').click()

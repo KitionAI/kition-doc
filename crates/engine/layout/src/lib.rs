@@ -927,8 +927,8 @@ fn border_extent(b: &Border) -> f32 {
     match b.style {
         BorderStyle::Double => w * 3.0,
         BorderStyle::Triple => w * 5.0,
-        BorderStyle::Wave => w + 2.16,
-        BorderStyle::DoubleWave => w + 4.56,
+        BorderStyle::Wavy => w + 2.16,
+        BorderStyle::WavyDouble => w + 4.56,
         _ => w,
     }
 }

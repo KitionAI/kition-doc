@@ -57,9 +57,15 @@ fn every_read_command_answers_what_its_output_schema_says() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// With `KITION_COMMANDS_DUMP` set to a file, also writes the command catalogue (`commands()`, the
+/// array of `{id, schema, outputSchema, …}` the headless kit offers) there.
 #[test]
 fn every_command_is_described_and_every_read_command_declares_its_output() {
-    if let Err(problems) = kition_kit::testing::check_commands(&basic().commands(), kition_doc_kit::NO_OUTPUT) {
+    let commands = basic().commands();
+    if let Ok(path) = std::env::var("KITION_COMMANDS_DUMP") {
+        std::fs::write(path, serde_json::to_string(&commands).unwrap()).unwrap();
+    }
+    if let Err(problems) = kition_kit::testing::check_commands(&commands, kition_doc_kit::NO_OUTPUT) {
         panic!("{} problems:\n{}", problems.len(), problems.join("\n"));
     }
 }
