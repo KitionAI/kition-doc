@@ -840,7 +840,7 @@ fn a_right_click_selects_a_picture_and_knows_a_table() {
     picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
     let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes.into_inner());
     doc.execute("image.insert", json!({ "data": data, "width": 60 })).unwrap();
-    doc.execute("select.range", json!({ "anchor": { "story": "body", "path": [2], "off": 0 }, "focus": { "story": "body", "path": [2], "off": 3 } }))
+    doc.execute("select.range", json!({ "anchor": { "story": "body", "path": [2], "off": 0 }, "focus": { "story": "body", "path": [2], "off": 1 } }))
         .unwrap();
     let (hit, _, _) = doc.selected_object().unwrap();
     let area = DocDocument::areas(&doc.layout())[hit.page];
@@ -1366,7 +1366,7 @@ impl kition_doc_engine::doc::words::WordBreaker for EveryChars {
     }
 }
 
-/// Byte offset of character `ch` of `text`.
+/// The byte offset of character `ch` of `text` (how the session keeps a position).
 fn char_at(text: &str, ch: usize) -> usize {
     text.char_indices().nth(ch).map_or(text.len(), |(i, _)| i)
 }
@@ -1389,8 +1389,8 @@ fn the_word_keys_and_clicks_follow_the_word_breaker() {
     };
     // The middle of character `ch` on the canvas.
     let middle = |doc: &mut DocDocument, ch: usize| {
-        let (a, y) = at_char(doc, 0, char_at(PARK, ch));
-        let (b, _) = at_char(doc, 0, char_at(PARK, ch + 1));
+        let (a, y) = at_char(doc, 0, ch);
+        let (b, _) = at_char(doc, 0, ch + 1);
         ((a + b) / 2.0, y)
     };
     let at = |doc: &DocDocument| doc.session.borrow().sel.focus.off;
@@ -1476,7 +1476,7 @@ fn tab_at_the_start_of_a_paragraph_indents_its_first_line() {
     assert!(text(&doc).starts_with('\t'), "{:?}", text(&doc));
     doc.execute("edit.undo", json!({})).unwrap();
     // Inside the text: a tab character.
-    doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": char_at("我们一起去公园散步。", 2) } })).unwrap();
+    doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0], "off": 2 } })).unwrap();
     doc.key("Tab", none, 1.0).unwrap();
     assert_eq!(text(&doc), "我们\t一起去公园散步。");
     // An agent's text.tab at the start of a paragraph: a tab character (its declaration).
@@ -1558,8 +1558,7 @@ fn the_status_bar_counts_the_selected_words_as_word_count_does() {
     let count = doc.execute("file.wordCount", json!({})).unwrap();
     assert_eq!(info["words"], count["words"], "the status bar and Word Count agree");
     assert_eq!(info["words"], json!(7), "six characters and one word");
-    doc.execute("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": char_at("我们用Kition写文档。", 9) } }))
-        .unwrap();
+    doc.execute("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 9 } })).unwrap();
     let info = doc.inspect().unwrap();
     let count = doc.execute("file.wordCount", json!({})).unwrap();
     assert_eq!(info["selectedWords"], count["words"]);

@@ -76,7 +76,7 @@ async fn bitmap_adjustments_hold_media_but_allow_other_picture_metadata() {
         f.colleague(&[
             (
                 "select.range",
-                json!({ "anchor": { "block": if same { 4 } else { 3 }, "off": 0 }, "focus": { "block": if same { 4 } else { 3 }, "off": 3 } }),
+                json!({ "anchor": { "block": if same { 4 } else { 3 }, "off": 0 }, "focus": { "block": if same { 4 } else { 3 }, "off": 1 } }),
             ),
             (
                 if same { "image.color" } else { "image.altText" },

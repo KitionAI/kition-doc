@@ -53,8 +53,8 @@ fn a_partial_page_setup_changes_only_the_fields_it_names() {
     assert!((set["pageWidth"].as_f64().unwrap() - 595.3).abs() < 0.5, "{set}");
     assert!((set["pageHeight"].as_f64().unwrap() - 841.9).abs() < 0.5, "{set}");
     assert_eq!(set["marginRight"], 72.0);
-    // A field it does not know is refused, not dropped.
-    assert!(s.run("page.pageSetup", &json!({ "section": { "pageWidth": 400 } })).is_err());
+    // A field it does not know (here the old name of `pageWidth`) is refused, not dropped.
+    assert!(s.run("page.pageSetup", &json!({ "section": { "pageW": 400 } })).is_err());
 }
 
 #[test]

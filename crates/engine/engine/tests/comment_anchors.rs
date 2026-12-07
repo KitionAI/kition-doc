@@ -206,7 +206,10 @@ fn comments_read_from_a_docx_leave_the_anchor_alone() {
     assert_eq!((found["found"].clone(), found["text"].clone()), (json!(true), json!("quoted passage")), "{found}");
     // And a hosted anchor made over a Word comment quotes only the text.
     run(&mut s, "select.text", json!({ "text": "quoted" }));
-    let end = s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(1)).map_or(0, |p| p.text.len() - " here.".len());
+    let end = s
+        .doc
+        .para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(1))
+        .map_or(0, |p| p.text.chars().count() - " here.".len());
     let end = serde_json::to_value(Pos::body(1, end)).unwrap_or_default();
     run(&mut s, "caret.set", json!({ "pos": end, "extend": true }));
     let over = run(&mut s, "comment.anchor", json!({}));

@@ -18,7 +18,7 @@ fn with_shape() -> (Vec<u8>, u64, usize) {
 
 /// The rectangle's anchor selected (the object the `arrange.*` commands then act on).
 fn select_shape(block: usize) -> Value {
-    by_index(block, 0, 3)
+    by_index(block, 0, 1)
 }
 
 fn rotation(f: &Fixture, uid: u64) -> f64 {
@@ -784,7 +784,7 @@ async fn converting_all_equations_rests_on_each_equations_value() {
             let basis = f.basis().await;
             let steps = if relevant {
                 vec![
-                    ("select.range", json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 3 } })),
+                    ("select.range", json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 1 } })),
                     ("equation.set", json!({ "linear": "y^3" })),
                 ]
             } else {
@@ -810,7 +810,7 @@ async fn converting_all_equations_rests_on_each_equations_value() {
 async fn converting_all_equations_rests_on_value_only_edits() {
     let bytes = with_equation();
     let alternate = Fixture::with(Guard::Premise, &bytes);
-    alternate.run(None, json!([by_index(1, 0, 3), { "command": "equation.set", "params": { "linear": "z^4" } }])).await.unwrap();
+    alternate.run(None, json!([by_index(1, 0, 1), { "command": "equation.set", "params": { "linear": "z^4" } }])).await.unwrap();
     let value = alternate.call("query", json!({ "objects": [1000001], "fields": ["value"] })).await.unwrap()["objects"][0]["fields"]["value"].clone();
     assert!(value.is_object());
     alternate.close().await;
@@ -871,7 +871,7 @@ async fn a_connector_rests_on_its_positioned_destination() {
     let (bytes, ids) = floating_endpoints();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
     for (block, x) in [(1, 100), (2, 300)] {
-        doc.execute("select.range", json!({ "anchor": { "block": block, "off": 0 }, "focus": { "block": block, "off": 3 } })).unwrap();
+        doc.execute("select.range", json!({ "anchor": { "block": block, "off": 0 }, "focus": { "block": block, "off": 1 } })).unwrap();
         doc.execute("arrange.position", json!({ "x": x, "y": 300 })).unwrap();
     }
     let bytes = doc.save(None).unwrap();
@@ -2537,7 +2537,7 @@ async fn a_picture_command_rests_on_the_picture_by_its_number() {
             same_server(
                 &f,
                 &[
-                    ("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 3 } })),
+                    ("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 1 } })),
                     ("image.border", json!({ "color": {"rgb": "#00FF00"}, "width": 2 })),
                 ],
             )
@@ -2584,8 +2584,8 @@ fn with_equation() -> Vec<u8> {
 #[tokio::test]
 async fn an_equation_command_rests_on_the_equation() {
     let bytes = with_equation();
-    let write = json!([by_index(1, 0, 3), { "command": "equation.number", "params": {} }]);
-    let at = json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 3 } });
+    let write = json!([by_index(1, 0, 1), { "command": "equation.number", "params": {} }]);
+    let at = json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 1 } });
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
@@ -3802,7 +3802,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                     (3, "image.color", json!({ "mode": "grayscale" }))
                 };
                 let steps = [
-                    ("select.range", json!({ "anchor": { "block": block, "off": 0 }, "focus": { "block": block, "off": 3 } })),
+                    ("select.range", json!({ "anchor": { "block": block, "off": 0 }, "focus": { "block": block, "off": 1 } })),
                     (peer_command, peer_params),
                 ];
                 if outside {
