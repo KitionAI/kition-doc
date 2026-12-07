@@ -186,7 +186,7 @@ fn change(kind: usize) -> Vec<(&'static str, Value)> {
             let at = json!({ "story": "body", "path": [5, 0, 0, 0], "off": 0 });
             vec![("select.range", json!({ "anchor": at, "focus": at })), ("table.insertRowAbove", json!({}))]
         }
-        13 => vec![caret(4, TEXTS[4].len() + 1), ("text.newParagraph", json!({}))],
+        13 => vec![caret(4, TEXTS[4].len()), ("text.newParagraph", json!({}))],
         14 => vec![("change.acceptAll", json!({}))],
         _ => vec![("change.rejectAll", json!({}))],
     }

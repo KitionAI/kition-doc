@@ -777,15 +777,16 @@ fn at(path: &[usize], off: usize) -> Value {
 }
 
 /// A row's position, whose `off` the readers wrote in bytes of the paragraph's text (an
-/// object's anchor three), as commands take it: `off` in characters.
+/// object's anchor three, `end` the largest offset), as commands take it: `off` in characters.
 fn in_characters(doc: &mut DocDocument, pos: &Value) -> Value {
     let Some(off) = pos.get("off").and_then(Value::as_u64).map(|off| off as usize) else { return pos.clone() };
     let path = pos.get("path").cloned().or_else(|| pos.get("block").map(|block| json!([block])));
     let story = pos.get("story").cloned().unwrap_or(json!("body"));
     let Ok(read) = doc.execute("file.paragraph", json!({ "path": path, "story": story })) else { return pos.clone() };
     let text = read["paragraph"]["text"].as_str().unwrap_or_default().to_owned();
-    let chars =
-        if off >= text.len() { text.chars().count() + (off - text.len()) } else { text.char_indices().take_while(|(at, _)| *at < off).count() };
+    // Past the end (`end` is written as the largest offset) is the paragraph's end, as it was
+    // when the rows were written.
+    let chars = text.char_indices().take_while(|(at, _)| *at < off).count();
     let mut out = pos.clone();
     out["off"] = json!(chars);
     out
@@ -1992,7 +1993,7 @@ fn drawing_row(doc: &mut DocDocument, line: &str) -> String {
         if let Some((anchor, focus)) = selection {
             // The row's offsets are bytes; commands count characters.
             let chars = |v: &Value| match serde_json::from_value::<kition_doc_doc::Pos>(v.clone()) {
-                Ok(pos) => kition_doc_engine::cmd::pos_json(&native, &pos),
+                Ok(pos) => kition_doc_engine::cmd::pos_json(&native, &native.clamp(&pos)),
                 Err(_) => v.clone(),
             };
             projected.run("select.range", &json!({ "anchor": chars(&anchor), "focus": chars(&focus) })).unwrap();
