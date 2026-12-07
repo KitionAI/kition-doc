@@ -1368,7 +1368,8 @@ fn text_box_insert_puts_the_caret_inside() {
     let anchor = s.doc.text_box_anchor(id).unwrap();
     assert_eq!(anchor, Pos::body(0, "Before \u{FFFC}".len()));
     // A position in a command counts characters; the document keeps bytes.
-    run(&mut s, "caret.set", json!({"pos": cmd::pos_json(&s.doc, &anchor)}));
+    let pos = cmd::pos_json(&s.doc, &anchor);
+    run(&mut s, "caret.set", json!({"pos": pos}));
     run(&mut s, "text.insert", json!({"text": " after"}));
     assert_eq!(s.doc.para(StoryRef::Body, &kition_doc_doc::Path::top(0)).map(|p| p.text.as_str()), Some("Before \u{FFFC} after"));
     // Undo goes back through the typing to before the box, in the body.
