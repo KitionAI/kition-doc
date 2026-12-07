@@ -8986,7 +8986,7 @@
   }
  },
  "view.zoom": {
-  "description": "Sets the editor zoom to a ratio (0.1 to 5; 1 is 100%), or fits page width, one page or multiple pages.",
+  "description": "Sets the editor zoom to a ratio (0.1 to 5; 1 shows the page at its actual size), or fits page width, one page or multiple pages.",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -9004,7 +9004,7 @@
     "type": "number",
     "minimum": 0.1,
     "maximum": 5,
-    "description": "The zoom as a ratio, from 0.1 to 5 (1 is 100%)."
+    "description": "The zoom as a ratio, from 0.1 to 5 (1: the page at its actual size)."
    },
    "fit": {
     "type": "string",

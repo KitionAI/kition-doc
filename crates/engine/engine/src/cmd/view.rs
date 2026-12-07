@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("view.navigationPane", "Navigation Pane", "View › Show", |s, v| toggle(s, v, |x| &mut x.nav_pane)).pure(),
         CommandSpec::new("view.zoom", "Zoom", "View › Zoom", zoom)
-            .params(r#"{"zoom"?: ratio (0.1 to 5; 1 is 100%), "fit"?: "pageWidth" | "onePage" | "multiplePages"} → {zoom, fit}"#)
+            .params(r#"{"zoom"?: ratio (0.1 to 5; 1 is actual size), "fit"?: "pageWidth" | "onePage" | "multiplePages"} → {zoom, fit}"#)
             .pure(),
         CommandSpec::new("view.zoomToActual", "100%", "View › Zoom", |s, _| zoom(s, &json!({"zoom": 1}))).pure(),
         CommandSpec::new("view.zoomIn", "Zoom In", "View › Zoom", |s, _| {
