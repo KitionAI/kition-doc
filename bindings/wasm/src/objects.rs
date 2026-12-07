@@ -1053,7 +1053,7 @@ mod tests {
         let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes.into_inner());
         doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 7) })).unwrap();
         doc.execute("image.insert", json!({ "data": data })).unwrap();
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         doc.execute("image.size", json!({ "width": 160, "height": 100, "lockAspect": false })).unwrap();
         doc.execute("caret.docStart", json!({})).unwrap();
         doc
@@ -1106,7 +1106,7 @@ mod tests {
         use kition_kit::tools::ToolOverlay;
         let mut doc = with_picture();
         assert!(doc.inspect().unwrap()["picture"].is_null(), "no picture selected yet");
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         let (x, y, w, h, wrap) = picture(&mut doc);
         assert_eq!(wrap, "inline");
         assert!((w - 160.0).abs() < 0.5 && (h - 100.0).abs() < 0.5, "{w} {h}");
@@ -1132,7 +1132,7 @@ mod tests {
     #[test]
     fn the_pointer_shows_what_a_press_on_a_picture_does() {
         let mut doc = with_picture();
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         let (x, y, w, h, _) = picture(&mut doc);
         let cursor = |doc: &mut DocDocument, p: (f64, f64)| doc.pointer(&ev(PointerAction::Move, p)).unwrap().cursor;
         assert_eq!(cursor(&mut doc, (x + w, y + h)), "nwse-resize");
@@ -1162,7 +1162,7 @@ mod tests {
     fn a_handle_is_taken_seven_pixels_from_its_centre_at_any_zoom() {
         for zoom in [1.0, 2.0] {
             let mut doc = with_picture();
-            doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+            doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
             let (x, y, w, h, _) = picture(&mut doc);
             // 6 screen pixels out from the corner, along its diagonal.
             let d = 6.0 / 2f64.sqrt() / zoom;
@@ -1197,7 +1197,7 @@ mod tests {
         let shift = ToolMods { shift: true, ..ToolMods::default() };
         let cmd = ToolMods { command: true, ..ToolMods::default() };
         let mut doc = with_picture();
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         let (x, y, w, h, _) = picture(&mut doc);
         drag(&mut doc, (x + w, y + h), (x + w + 60.0, y + h + 40.0), ToolMods::default());
         let (nw, nh) = size_of(&mut doc, 1).unwrap();
@@ -1206,18 +1206,18 @@ mod tests {
         doc.execute("edit.undo", json!({})).unwrap();
         assert_eq!(size_of(&mut doc, 1).unwrap(), (160.0, 100.0), "one undo step");
         // Shift lets the ratio go.
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         drag(&mut doc, (x + w, y + h), (x + w + 60.0, y + h + 10.0), shift);
         let (nw, nh) = size_of(&mut doc, 1).unwrap();
         assert!((nw - 220.0).abs() < 0.5 && (nh - 110.0).abs() < 0.5, "free: {nw} × {nh}");
         doc.execute("edit.undo", json!({})).unwrap();
         // An edge's middle changes one way only.
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         drag(&mut doc, (x + w, y + h / 2.0), (x + w + 40.0, y + h / 2.0 + 25.0), ToolMods::default());
         assert_eq!(size_of(&mut doc, 1).unwrap(), (200.0, 100.0));
         doc.execute("edit.undo", json!({})).unwrap();
         // Cmd: about the centre, both sides grow, the ratio kept.
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         drag(&mut doc, (x + w, y + h), (x + w + 20.0, y + h + 20.0), cmd);
         let (nw, nh) = size_of(&mut doc, 1).unwrap();
         // Both sides of each way grow by the drag (100 + 2 × 20 high), the ratio kept: 224 × 140.
@@ -1229,7 +1229,7 @@ mod tests {
     fn an_inline_picture_dragged_into_other_text_stays_inline_in_one_step() {
         use kition_kit::tools::ToolOverlay;
         let mut doc = with_picture();
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         let (x, y, w, h, _) = picture(&mut doc);
         // Where "where" of the third paragraph is: its caret.
         doc.execute("select.range", json!({ "anchor": at(2, 21), "focus": at(2, 21) })).unwrap();
@@ -1255,7 +1255,7 @@ mod tests {
         doc.execute("edit.undo", json!({})).unwrap();
         assert!(size_of(&mut doc, 1).is_some() && size_of(&mut doc, 2).is_none(), "one undo step");
         // Dropped on itself it stays.
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         drag(&mut doc, from, (from.0 + 10.0, from.1), ToolMods::default());
         assert!(size_of(&mut doc, 1).is_some());
         // A floating picture is dragged freely.
@@ -1270,7 +1270,7 @@ mod tests {
     #[test]
     fn a_pictures_rotation_handle_turns_it_in_one_step() {
         let mut doc = with_picture();
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         let (x, y, w, h, _) = picture(&mut doc);
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
         drag(&mut doc, (cx, y - super::kition_office_core_offset()), (cx + 200.0, cy), ToolMods::default());
@@ -1288,7 +1288,7 @@ mod tests {
         let mut doc = with_picture();
         let text =
             |doc: &mut DocDocument| doc.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["text"].as_str().unwrap().to_string();
-        doc.execute("select.range", json!({ "anchor": at(1, 10), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 8), "focus": at(1, 8) })).unwrap();
         doc.key("Backspace", ToolMods::default(), 1.0).unwrap();
         assert!(doc.selected_object().is_some(), "the first Backspace selects the picture");
         assert_eq!(text(&mut doc), "Before \u{FFFC}");
@@ -1297,11 +1297,11 @@ mod tests {
         doc.execute("edit.undo", json!({})).unwrap();
         assert_eq!(text(&mut doc), "Before \u{FFFC}", "the selecting was no step");
         // Typed on the selected picture: the letters go before it, and it stays.
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         KitTools::text(&mut doc, "ab", 1.0).unwrap();
         assert_eq!(text(&mut doc), "Before ab\u{FFFC}");
         // An agent's text.backspace still deletes it at once.
-        doc.execute("select.range", json!({ "anchor": at(1, 12), "focus": at(1, 12) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 10), "focus": at(1, 10) })).unwrap();
         doc.execute("text.backspace", json!({})).unwrap();
         assert_eq!(text(&mut doc), "Before ab");
     }
@@ -1309,7 +1309,7 @@ mod tests {
     #[test]
     fn a_double_click_on_a_picture_keeps_it_selected() {
         let mut doc = with_picture();
-        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 10) })).unwrap();
+        doc.execute("select.range", json!({ "anchor": at(1, 7), "focus": at(1, 8) })).unwrap();
         let (x, y, w, h, _) = picture(&mut doc);
         doc.execute("caret.docStart", json!({})).unwrap();
         let p = (x + w / 2.0, y + h / 2.0);

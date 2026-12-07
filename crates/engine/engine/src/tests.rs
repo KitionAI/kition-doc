@@ -1403,9 +1403,9 @@ fn copy_paste_text_box_makes_an_independent_copy() {
     run(&mut s, "text.insert", json!({"text": "A"}));
     let id = run(&mut s, "textBox.insert", json!({"text": "Original"}))["story"].as_u64().unwrap() as u32;
     // Select "A" and the box in the body, copy, paste at the end.
-    run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 1 + 3)}));
+    run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 1 + 1)}));
     run(&mut s, "edit.copy", json!({}));
-    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 4)}));
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 2)}));
     let parts = s.doc.parts.len();
     run(&mut s, "edit.paste", json!({}));
     assert_eq!(s.doc.parts.len(), parts + 1);
@@ -1449,7 +1449,7 @@ fn word_count_includes_text_boxes_by_default() {
     assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(2));
     // Deleting the box drops its words (its story stays behind, unused).
     run(&mut s, "file.wordCount", json!({"includeTextBoxes": true}));
-    run(&mut s, "select.range", json!({"anchor": Pos::body(0, 8), "focus": Pos::body(0, 8 + 3)}));
+    run(&mut s, "select.range", json!({"anchor": Pos::body(0, 8), "focus": Pos::body(0, 8 + 1)}));
     run(&mut s, "text.delete", json!({}));
     assert_eq!(s.word_count(), 2);
 }
@@ -1462,8 +1462,11 @@ fn box_area(s: &mut Session) -> kition_doc_layout::hit::ObjectHit {
 
 fn select_box(s: &mut Session) {
     let o = box_area(s);
-    let end = Pos { off: o.off + 3, ..o.pos() };
-    run(s, "select.range", json!({"anchor": o.pos(), "focus": end}));
+    // Positions count characters: the box's anchor is one.
+    let anchor = cmd::pos_json(&s.doc, &o.pos());
+    let mut end = anchor.clone();
+    end["off"] = json!(anchor["off"].as_u64().unwrap_or(0) + 1);
+    run(s, "select.range", json!({"anchor": anchor, "focus": end}));
 }
 
 /// `arrange.bounds` takes the frame as `drawing.transform` does; the flat members of before are
@@ -1621,7 +1624,7 @@ fn deleted_text_box_takes_its_text_with_it_until_undo() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "A"}));
     let id = run(&mut s, "textBox.insert", json!({"text": "Inside"}))["story"].as_u64().unwrap() as u32;
-    let box_sel = json!({"anchor": Pos::body(0, 1), "focus": Pos::body(0, 1 + 3)});
+    let box_sel = json!({"anchor": Pos::body(0, 1), "focus": Pos::body(0, 1 + 1)});
     run(&mut s, "select.range", box_sel.clone());
     run(&mut s, "text.delete", json!({}));
     assert!(!s.doc.parts.contains_key(&id), "the deleted box's text is gone");
@@ -1643,7 +1646,7 @@ fn word_count_with_an_object_selected_counts_the_document() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "one two "}));
     run(&mut s, "textBox.insert", json!({"text": "three"}));
-    run(&mut s, "select.range", json!({"anchor": Pos::body(0, 8), "focus": Pos::body(0, 8 + 3)}));
+    run(&mut s, "select.range", json!({"anchor": Pos::body(0, 8), "focus": Pos::body(0, 8 + 1)}));
     assert_eq!(run(&mut s, "file.wordCount", json!({}))["words"].as_u64(), Some(3));
     // A real text selection still counts just itself.
     run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 3)}));
@@ -2384,7 +2387,8 @@ fn diagrams_are_selected_and_deleted_but_not_moved_and_charts_resize() {
     let diagram = Graphic { kind: GraphicKind::Diagram, ..Default::default() };
     let obj = InlineObject::Graphic { w: 200.0, h: 100.0, alt: String::new(), float: Default::default(), graphic: Arc::new(diagram) };
     s.doc.insert_object(&Pos::body(0, 7), obj, &Default::default()).unwrap();
-    let end = 7 + kition_doc_doc::para::OBJ.len_utf8();
+    // The diagram is one character.
+    let end = 7 + 1;
     run(&mut s, "select.range", json!({"anchor": Pos::body(0, 7), "focus": Pos::body(0, end)}));
     assert!(crate::cmd::objects::object_selection(&s).is_some(), "the diagram is selected");
     for (id, v) in [
@@ -3361,8 +3365,6 @@ fn a_bad_position_says_how_to_write_one() {
     assert!(missing.contains("`focus` is required") && missing.contains(r#"{"para": "<paragraph id>", "off": 3}"#), "{missing}");
     let unreadable = error(&mut s, "caret.set", json!({"pos": "start"}));
     assert!(unreadable.contains(r#"`pos` got "start""#) && unreadable.contains(r#"{"block": 0, "off": 3}"#), "{unreadable}");
-    let nowhere = error(&mut s, "caret.set", json!({"pos": {"block": 5, "off": 0}}));
-    assert!(nowhere.contains("names no paragraph (the body has 1 blocks)"), "{nowhere}");
     let unknown = error(&mut s, "select.range", json!({"anchor": {"para": "p00000001", "off": 0}, "focus": {"block": 0, "off": 0}}));
     assert!(unknown.contains("`p00000001`"), "{unknown}");
     // The end itself is a place.

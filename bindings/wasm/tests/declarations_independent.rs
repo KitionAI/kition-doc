@@ -776,6 +776,21 @@ fn at(path: &[usize], off: usize) -> Value {
     json!({ "story": "body", "path": path, "off": off })
 }
 
+/// A row's position, whose `off` the readers wrote in bytes of the paragraph's text (an
+/// object's anchor three), as commands take it: `off` in characters.
+fn in_characters(doc: &mut DocDocument, pos: &Value) -> Value {
+    let Some(off) = pos.get("off").and_then(Value::as_u64).map(|off| off as usize) else { return pos.clone() };
+    let path = pos.get("path").cloned().or_else(|| pos.get("block").map(|block| json!([block])));
+    let story = pos.get("story").cloned().unwrap_or(json!("body"));
+    let Ok(read) = doc.execute("file.paragraph", json!({ "path": path, "story": story })) else { return pos.clone() };
+    let text = read["paragraph"]["text"].as_str().unwrap_or_default().to_owned();
+    let chars =
+        if off >= text.len() { text.chars().count() + (off - text.len()) } else { text.char_indices().take_while(|(at, _)| *at < off).count() };
+    let mut out = pos.clone();
+    out["off"] = json!(chars);
+    out
+}
+
 fn select(doc: &mut DocDocument, anchor: Value, focus: Value) {
     run(doc, "select.range", json!({ "anchor": anchor, "focus": focus }));
 }
@@ -1558,8 +1573,9 @@ fn reading_comment_anchors(doc: &mut DocDocument, names: &BTreeMap<String, Strin
     let (native, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
     let mut session = kition_doc_engine::Session::new(native);
     let selection = doc.execute("file.selection", json!({})).unwrap();
-    session.sel.anchor = serde_json::from_value(selection["anchor"].clone()).unwrap();
-    session.sel.focus = serde_json::from_value(selection["focus"].clone()).unwrap();
+    // The selection reads in characters; the document keeps bytes.
+    session.sel.anchor = session.doc.pos_from_scalars(serde_json::from_value(selection["anchor"].clone()).unwrap());
+    session.sel.focus = session.doc.pos_from_scalars(serde_json::from_value(selection["focus"].clone()).unwrap());
     use kition_doc_engine::cmd::review;
     let ids: Vec<u32> = if command == "comment.delete" && params.get("all") != Some(&json!(true)) {
         // The thread `id` names, else the one the selection is in; nothing without one.
@@ -1618,7 +1634,8 @@ fn reading_geometry(doc: &mut DocDocument, names: &BTreeMap<String, String>, com
     let replica = Replica::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
     let (native, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
     let selection = doc.execute("file.selection", json!({})).unwrap();
-    let focus: kition_doc_doc::Pos = serde_json::from_value(selection["focus"].clone()).unwrap();
+    // The selection reads in characters; the document keeps bytes.
+    let focus = native.pos_from_scalars(serde_json::from_value(selection["focus"].clone()).unwrap());
     let mut session = kition_doc_engine::Session::new(native.clone());
     let layout = session.layout();
     let anchored = anchors(doc, names);
@@ -1973,11 +1990,16 @@ fn drawing_row(doc: &mut DocDocument, line: &str) -> String {
         let (command, params, selection, _) = parse_row(&line, &[], &BTreeMap::new());
         let mut projected = kition_doc_engine::Session::new(native.clone());
         if let Some((anchor, focus)) = selection {
-            projected.run("select.range", &json!({ "anchor": anchor, "focus": focus })).unwrap();
+            // The row's offsets are bytes; commands count characters.
+            let chars = |v: &Value| match serde_json::from_value::<kition_doc_doc::Pos>(v.clone()) {
+                Ok(pos) => kition_doc_engine::cmd::pos_json(&native, &pos),
+                Err(_) => v.clone(),
+            };
+            projected.run("select.range", &json!({ "anchor": chars(&anchor), "focus": chars(&focus) })).unwrap();
         }
         let result = projected.run(&command, &params).unwrap();
         let pos = if command == "ink.stroke" {
-            serde_json::from_value(result["pos"].clone()).unwrap()
+            projected.doc.pos_from_scalars(serde_json::from_value(result["pos"].clone()).unwrap())
         } else {
             let uid = if matches!(command.as_str(), "drawing.insert" | "drawing.connect") {
                 &result["id"]
@@ -2250,10 +2272,12 @@ fn every_write_command_is_declared_as_its_code_reads() {
         let sel = &row_sel;
         let (anchor, focus) =
             sel.clone().unwrap_or_else(|| (json!({ "story": "body", "path": [1], "off": 6 }), json!({ "story": "body", "path": [1], "off": 10 })));
+        let (anchor, focus) = (in_characters(doc, &anchor), in_characters(doc, &focus));
         let select_command = if *column { "select.column" } else { "select.range" };
         run(doc, select_command, json!({ "anchor": anchor, "focus": focus }));
         if command == "arrange.group" && !source.contains("also empty") {
-            run(doc, "select.addObject", json!({ "pos": { "block": 8, "off": 10 } }));
+            let pos = in_characters(doc, &json!({ "block": 8, "off": 10 }));
+            run(doc, "select.addObject", json!({ "pos": pos }));
         }
         let hidden_ink = source.contains("view.hide_ink true");
         if hidden_ink {

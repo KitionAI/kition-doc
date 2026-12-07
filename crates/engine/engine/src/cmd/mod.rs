@@ -101,8 +101,9 @@ pub fn pos_json(doc: &kition_doc_doc::Document, p: &Pos) -> Value {
 pub const POS_FORM: &str =
     r#"{"block": 0, "off": 3}, {"para": "<paragraph id>", "off": 3} or {"story": "body", "path": [0], "off": 3} (`off` counts characters from 0)"#;
 
-/// The position parameter `name` of `command`, or why it is none: unreadable, naming no
-/// paragraph, or past its paragraph's end (said in characters). `None` when it is not given.
+/// The position parameter `name` of `command`, or why it is none: unreadable, naming a paragraph
+/// id the document does not have, or past its paragraph's end (said in characters). `None` when
+/// it is not given. A path or block that names no paragraph is left to the command to clamp.
 pub fn pos_param(s: &Session, v: &Value, command: &str, name: &str) -> Result<Option<Pos>, CmdError> {
     let Some(value) = v.get(name).filter(|x| !x.is_null()) else { return Ok(None) };
     let wrong = |what: String| CmdError::Params(format!("{command}: `{name}` {what}; write a position as {POS_FORM}"));
@@ -110,9 +111,9 @@ pub fn pos_param(s: &Session, v: &Value, command: &str, name: &str) -> Result<Op
         return Err(wrong(format!("names paragraph `{id}`, which the document does not have")));
     }
     let pos = parse_pos(&s.doc, value).ok_or_else(|| wrong(format!("got {value}")))?;
-    let Some(para) = s.doc.para_at(&pos) else {
-        return Err(wrong(format!("got {value}, which names no paragraph (the body has {} blocks)", s.doc.body.len())));
-    };
+    // A paragraph that is not there (any more) is the nearest one, as a selection kept across
+    // others' edits is.
+    let Some(para) = s.doc.para_at(&pos) else { return Ok(Some(pos)) };
     let (off, len) = (para.scalar_of_byte(pos.off), para.scalar_len());
     if off > len {
         return Err(CmdError::Params(format!(

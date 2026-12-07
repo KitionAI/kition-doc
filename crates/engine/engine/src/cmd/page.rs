@@ -141,7 +141,9 @@ fn margins(s: &mut Session, v: &Value) -> CmdResult {
         Some("mirrored") => (72.0, 72.0, 90.0, 72.0),
         Some("office2003") => (72.0, 72.0, 90.0, 90.0),
         Some(x) => {
-            return Err(CmdError::Params(format!("page.margins: `preset` is one of normal, narrow, moderate, wide, mirrored, office2003; got `{x}`")));
+            return Err(CmdError::Params(format!(
+                "page.margins: `preset` is one of normal, narrow, moderate, wide, mirrored, office2003; got `{x}`"
+            )));
         }
         None => {
             let c = sect(s);

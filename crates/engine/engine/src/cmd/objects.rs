@@ -1415,7 +1415,7 @@ mod tests {
         let r = s.run("select.addObject", &json!({"index": 0})).unwrap();
         assert_eq!(r["selected"].as_array().unwrap().len(), 2);
         let g = s.run("arrange.group", &json!({})).unwrap();
-        let pos: Pos = serde_json::from_value(g["pos"].clone()).unwrap();
+        let pos: Pos = s.doc.pos_from_scalars(serde_json::from_value(g["pos"].clone()).unwrap());
         let list = s.run("arrange.selectionPane", &json!({})).unwrap();
         assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
         assert_eq!(list[0]["kind"], "group");
