@@ -640,7 +640,7 @@ async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
 async fn removing_headers_rests_on_nested_body_section_properties() {
     let (bytes, _) = with_header();
     let seed = Fixture::with(Guard::Premise, &bytes);
-    seed.call("run", json!({ "steps": [by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 1, "cols": 1 } }] })).await.unwrap();
+    seed.call("run", json!({ "steps": [by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 1, "columns": 1 } }] })).await.unwrap();
     let bytes = std::fs::read(seed.root.join(FILE)).unwrap();
     seed.close().await;
     for outside in [false, true] {
@@ -1330,7 +1330,7 @@ async fn paragraph_splitting_rests_on_the_next_style_it_resolves() {
 #[tokio::test]
 async fn a_table_stroke_rests_on_the_cells_at_its_point() {
     let mut doc = DocDocument::create(FILE, 612, 792).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     let mut carets = Vec::new();
     for col in [0, 1] {
         let pos = json!({ "story": "body", "path": [0, 0, col, 0], "off": 0 });
@@ -1900,7 +1900,7 @@ async fn a_drawing_move_rests_on_its_laid_out_frame() {
 #[tokio::test]
 async fn paragraph_insertion_rests_on_the_kind_of_its_indexed_block() {
     let mut doc = DocDocument::create(FILE, 612, 792).unwrap();
-    doc.execute("table.insert", json!({ "rows": 1, "cols": 1 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 1, "columns": 1 })).unwrap();
     let bytes = doc.save(None).unwrap();
     let mut failures = Vec::new();
     for outside in [false, true] {
@@ -1988,7 +1988,7 @@ async fn a_connector_with_endpoint_ids_still_rests_on_the_caret() {
 #[tokio::test]
 async fn list_neighbours_rest_on_the_lists_containing_them() {
     let mut doc = DocDocument::create(FILE, 612, 792).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     for (row, text) in [(0, "B"), (1, "A")] {
         let pos = json!({ "story": "body", "path": [0, row, 0, 0], "off": 0 });
         doc.execute("select.range", json!({ "anchor": pos, "focus": pos })).unwrap();
@@ -2066,7 +2066,7 @@ async fn restarting_a_list_rests_on_the_rows_its_forward_scan_visits() {
     let mut doc = document();
     doc.execute("select.range", json!({ "anchor": { "block": 1, "off": TEXTS[1].len() }, "focus": { "block": 1, "off": TEXTS[1].len() } })).unwrap();
     doc.execute("text.newParagraph", json!({})).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 1 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 1 })).unwrap();
     for (row, text) in [(0, "Z"), (1, "A")] {
         doc.execute("select.range", json!({ "anchor": { "story": "body", "path": [2, row, 0, 0], "off": 0 }, "focus": { "story": "body", "path": [2, row, 0, 0], "off": 0 } })).unwrap();
         doc.execute("text.insert", json!({ "text": text })).unwrap();
@@ -2308,7 +2308,7 @@ async fn a_table_rests_on_the_page_it_is_as_wide_as() {
         }
         let before = std::fs::read(f.root.join(FILE)).unwrap();
         let error =
-            f.run(Some(basis), json!([by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 2, "cols": 2 } }])).await.unwrap_err();
+            f.run(Some(basis), json!([by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 2, "columns": 2 } }])).await.unwrap_err();
         assert_eq!(error["error"]["code"], "conflict", "outside {outside}: {error}");
         assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused write leaves the file as it was");
         f.close().await;
@@ -2321,7 +2321,7 @@ async fn a_table_rests_on_the_page_it_is_as_wide_as() {
         } else {
             same_server(&f, &[colour]).await;
         }
-        f.run(Some(basis), json!([by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 2, "cols": 2 } }])).await.unwrap();
+        f.run(Some(basis), json!([by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 2, "columns": 2 } }])).await.unwrap();
         f.close().await;
     }
 }
@@ -3128,7 +3128,7 @@ async fn absolute_character_operations_hold_assigned_fields() {
 async fn table_properties_hold_the_table_fields_they_use() {
     let mut doc = document();
     doc.execute("caret.set", json!({ "pos": { "block": 0, "off": 0 } })).unwrap();
-    let table = doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap()["table"][0].as_u64().unwrap();
+    let table = doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap()["table"][0].as_u64().unwrap();
     for (row, col, text) in [(0, 0, "A1"), (0, 1, "B1"), (1, 0, "A2"), (1, 1, "B2")] {
         doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [table, row, col, 0], "off": 0 } })).unwrap();
         doc.execute("text.insert", json!({ "text": text })).unwrap();
@@ -3140,7 +3140,7 @@ async fn table_properties_hold_the_table_fields_they_use() {
         for (command, params, path, value) in [
             ("table.style", json!({ "style": "Table Grid" }), "/props/style", json!("TableGrid")),
             ("table.look", json!({ "headerRow": false }), "/props/look/headerRow", json!(false)),
-            ("table.cellMargins", json!({ "top": 3 }), "/props/cellMargins/0", json!(3.0)),
+            ("table.cellInsets", json!({ "top": 3 }), "/props/cellInsets/0", json!(3.0)),
             ("table.properties", json!({ "align": "center" }), "/props/align", json!("center")),
         ] {
             for change in 0..5 {
@@ -3858,7 +3858,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
 async fn table_style_definitions_do_not_hold_the_caret_table() {
     let mut doc = document();
     doc.execute("caret.set", json!({ "pos": { "block": 0, "off": 0 } })).unwrap();
-    let table = doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap()["table"][0].as_u64().unwrap();
+    let table = doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap()["table"][0].as_u64().unwrap();
     let at = json!({ "story": "body", "path": [table, 0, 0, 0], "off": 0 });
     doc.execute("caret.set", json!({ "pos": at })).unwrap();
     doc.execute("text.insert", json!({ "text": "A1" })).unwrap();

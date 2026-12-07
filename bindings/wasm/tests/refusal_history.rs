@@ -14,7 +14,7 @@ fn joined() -> (DocDocument, Value, CoveredAsk, Value) {
         doc.execute("text.insert", json!({ "text": text })).unwrap();
     }
     doc.execute("text.newParagraph", json!({})).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     let cell = json!({ "path": [5, 0, 1, 0], "story": "body", "off": 0 });
     doc.execute("select.range", json!({ "anchor": cell, "focus": cell })).unwrap();
     doc.execute("text.insert", json!({ "text": "Cell 01" })).unwrap();

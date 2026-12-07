@@ -279,7 +279,12 @@ fn set_literal(nodes: &mut Arg) {
 }
 
 fn insert_structure(s: &mut Session, v: &Value) -> CmdResult {
-    let nodes = nodes_from(v).ok_or_else(|| CmdError::Params("give an id, linear or latex".into()))?;
+    let nodes = nodes_from(v).ok_or_else(|| {
+        CmdError::Params(
+            "equation.insertStructure: give `id` (one equation.gallery lists), `linear` (such as \"a/b\") or `latex` (such as \"\\frac{a}{b}\")"
+                .into(),
+        )
+    })?;
     let Some(m) = s.math.clone() else {
         // Outside an equation: a new equation holding the structure.
         return insert_nodes_as_equation(s, nodes, &json!({}));
@@ -574,7 +579,8 @@ fn number(s: &mut Session, v: &Value) -> CmdResult {
 
 fn set(s: &mut Session, v: &Value) -> CmdResult {
     let at = equation_at_caret(s).ok_or_else(|| CmdError::Disabled("no equation at the caret".into()))?;
-    let nodes = nodes_from(v).ok_or_else(|| CmdError::Params("give linear or latex".into()))?;
+    let nodes =
+        nodes_from(v).ok_or_else(|| CmdError::Params("equation.set: give `linear` (such as \"x^2+1\") or `latex` (such as \"x^{2}+1\")".into()))?;
     let end = me::units(&nodes);
     with_eq(s, &at, |math, _| {
         math.nodes = nodes;

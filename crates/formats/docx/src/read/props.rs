@@ -551,7 +551,7 @@ pub fn tcpr(ctx: &PropCtx, e: &El) -> (CellProps, bool) {
                 (c.shading, c.shading_kept) = ctx.shading(k);
             }
             "w:noWrap" => c.no_wrap = on_off(k),
-            "w:tcMar" => c.margins = Some(margins(k)),
+            "w:tcMar" => c.insets = Some(margins(k)),
             "w:textDirection" => c.text_direction = TextDirection::from_ooxml(k.attr("w:val").unwrap_or("")),
             "w:vAlign" => {
                 c.vertical_align = match k.attr("w:val") {

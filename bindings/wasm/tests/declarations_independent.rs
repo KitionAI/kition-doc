@@ -406,9 +406,9 @@ ROW page.insertBlank | sel=b1:6-10 | params={} | holds=b1{text~,para};doc{settin
 ROW page.insertBlank | sel=b2:3 (caret, end of list item "One") | params={} | holds=b2{text~,para};doc{settings,styles} | windows=doc.body | facts=none | reads=selection,pending | note=at paragraph end split_para applies the style's next style; new paragraph copies b2's numbering via split_off
 ROW page.insertCover | sel=b1:6-10 | params={} | holds=doc{properties,lastSection};doc.body{@} | windows=doc.body | facts=none | reads=selection,author | note=title/subtitle/author fall back to core.title/subject/creator then session.author; size/spacing from first section page_height, margin_top/bottom; blocks inserted before b0; selection shifted by n (also_selected, body_return, page_hint, column NOT shifted)
 ROW page.insertCover | sel=b1:6-10 | params={"title":"T","subtitle":"S","author":"A","date":"D"} | holds=doc{lastSection};doc.body{@} | windows=doc.body | facts=none | reads=selection | note=all text from params; only the page size/margins of the first section read
-ROW table.insert | sel=b1:6-10 | params={"rows":2,"cols":2} | holds=b1{text~};doc{settings,lastSection} | windows=doc.body | facts=none | reads=selection | note=deletes "beta" (tracked if settings say), splits b1 at 6, table inserted at body index 2 (b2.. shift); width from first section; split_paragraph is raw (no style-next, untracked)
-ROW table.insert | sel=b1:0 (caret) | params={"rows":2,"cols":2,"style":"Table Grid"} | holds=b1{*};doc{styles,lastSection} | windows=doc.body | facts=none | reads=selection | note=off 0: table inserted before b1 without touching b1; style resolved by id or name
-ROW table.insert | sel=b4/0/1/0:0 | params={"rows":1,"cols":1} | holds=b4/0/1/0{*};c4/0/1{blocks@};doc{lastSection} | windows=t4.rows,r4/0.cells,c4/0/1.blocks | facts=none | reads=selection | note=nested table inside the cell before its paragraph
+ROW table.insert | sel=b1:6-10 | params={"rows":2,"columns":2} | holds=b1{text~};doc{settings,lastSection} | windows=doc.body | facts=none | reads=selection | note=deletes "beta" (tracked if settings say), splits b1 at 6, table inserted at body index 2 (b2.. shift); width from first section; split_paragraph is raw (no style-next, untracked)
+ROW table.insert | sel=b1:0 (caret) | params={"rows":2,"columns":2,"style":"Table Grid"} | holds=b1{*};doc{styles,lastSection} | windows=doc.body | facts=none | reads=selection | note=off 0: table inserted before b1 without touching b1; style resolved by id or name
+ROW table.insert | sel=b4/0/1/0:0 | params={"rows":1,"columns":1} | holds=b4/0/1/0{*};c4/0/1{blocks@};doc{lastSection} | windows=t4.rows,r4/0.cells,c4/0/1.blocks | facts=none | reads=selection | note=nested table inside the cell before its paragraph
 ROW image.insert | sel=b1:6-10 | params={"data":"<png>","width":100,"alt":"x"} | holds=b1{text~};doc{settings,lastSection,media} | windows=doc.body | facts=none | reads=selection,pending | note=object gets formatting of the last selected char incl. its ins/del marks; media deduped against existing blobs (media:0 reused when same bytes)
 ROW image.insert | sel=b1:6 (caret) | params={"path":"/x.png"} | holds=b1{text~};doc{lastSection,media} | windows=doc.body | facts=file | reads=selection,pending | note=bytes from file (host-lent in hosted session)
 ROW image.insert | sel=b1:6-10 | params={} | holds=none | windows=none | facts=none | reads=none | note=no data/path: pushes ui_requests {open: insertPicture}, document untouched
@@ -519,8 +519,8 @@ ROW file.restrictEditing | sel=none | params={"mode":"none"} | holds=doc{*} | wi
 ROW table.borderPainter | sel=b1:6-10 | params={} | holds= | windows= | facts=none | reads=selection | note=focus not in a table -> Disabled
 ROW table.borderPainter | sel=b4/0/1/0:0 | params={} | holds=t4{props};c4/0/0{props};c4/0/1{props};c4/1/0{props};c4/1/1{props} | windows=t4.rows,r4/0.cells,r4/1.cells | facts=none | reads=selection | note=caret -> whole table all borders 0.5pt; every cell's own border sides cleared
 ROW table.borderPainter | sel=b4/0/0/0:0-b4/0/1/0:2 | params={"kind":"outside"} | holds=t4{props};c4/0/0{props};c4/0/1{props};c4/1/0{props};c4/1/1{props} | windows=t4.rows,r4/0.cells,r4/1.cells | facts=none | reads=selection | note=row 0 block: cell borders set on r0 cells, row-1 cells get the matching top edge
-ROW table.cellMargins | sel=b1:6-10 | params={"top":3} | holds= | windows= | facts=none | reads=selection | note=not in a table -> Disabled
-ROW table.cellMargins | sel=b4/1/0/0:1 | params={"top":3} | holds=t4{*} | windows= | facts=none | reads=selection | note=writes all four margins (left/right reset to 5.4, bottom 0); existing margins not read
+ROW table.cellInsets | sel=b1:6-10 | params={"top":3} | holds= | windows= | facts=none | reads=selection | note=not in a table -> Disabled
+ROW table.cellInsets | sel=b4/1/0/0:1 | params={"top":3} | holds=t4{*} | windows= | facts=none | reads=selection | note=writes all four margins (left/right reset to 5.4, bottom 0); existing margins not read
 ROW crossReference.insert | sel=none | params={} | holds=allblocks{text,para};doc{styles} | windows= | facts=none | reads= | note=returns ["Title"] (b0 Heading 1 via style outline level); still a mutating step
 ROW crossReference.insert | sel=b1:6-10 | params={"to":"heading","target":"Title"} | holds=allblocks{text,para};doc{styles,settings};b0{text};b1{text} | windows=doc.body | facts=none | reads=selection,pending | note=deletes 6..10, adds _Ref000000001 around b0 text (number = max _Ref in all body bookmarks +1), REF field result "Title" at b1:6
 ROW crossReference.insert | sel=b1:6-10 | params={"to":"bookmark","target":"Start","show":"text"} | holds=allblocks{text};b1{text};doc{settings} | windows= | facts=none | reads=selection,pending | note=result = text between Start marks in b1 ("Alpha"); no new bookmark; REF Start \h at 6
@@ -819,7 +819,7 @@ pub fn fixture() -> DocDocument {
     // The table after "Two".
     select(&mut doc, at(&[3], 3), at(&[3], 3));
     run(&mut doc, "text.newParagraph", json!({}));
-    run(&mut doc, "table.insert", json!({ "rows": 2, "cols": 2 }));
+    run(&mut doc, "table.insert", json!({ "rows": 2, "columns": 2 }));
     for (row, col, text) in [(0, 0, "A1"), (0, 1, "B1"), (1, 0, "A2"), (1, 1, "B2")] {
         select(&mut doc, at(&[4, row, col, 0], 0), at(&[4, row, col, 0], 0));
         run(&mut doc, "text.insert", json!({ "text": text }));
@@ -1231,7 +1231,7 @@ fn root_list_field(field: &str) -> bool {
 /// `*` says nothing beside a field. Also the schema-freeze words (both sides): the readings were
 /// written when the root's `styles` was one register (the document defaults and the styles) and a
 /// table's grid its `grid` register; now the defaults are `styleDefaults` beside the `styles` map
-/// (compared as the styles, as before), and the grid is the table's `cols` list. The root's
+/// (compared as the styles, as before), and the grid is the table's `columns` list. The root's
 /// `comments` list, which held nothing since comments became threads of their own (rule M23,
 /// held by their tool ids), is gone.
 fn tidy(holds: &mut Holds) {
@@ -1243,7 +1243,7 @@ fn tidy(holds: &mut Holds) {
     }
     for fields in holds.objects.values_mut() {
         if fields.remove("grid") {
-            fields.insert("cols".into());
+            fields.insert("columns".into());
         }
     }
     for fields in holds.objects.values_mut() {

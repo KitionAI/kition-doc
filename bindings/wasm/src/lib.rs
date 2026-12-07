@@ -787,7 +787,7 @@ impl KitDocument for DocDocument {
             json!({
                 "table": block.table.0,
                 "rows": [block.rows.0, block.rows.1],
-                "cols": [block.cols.0, block.cols.1],
+                "columns": [block.cols.0, block.cols.1],
                 "count": block.cells(&session.doc).len(),
                 "whole": if block.whole_table(&session.doc) { Some("table") } else if block.whole_rows(&session.doc) { Some("rows") } else { None },
             })

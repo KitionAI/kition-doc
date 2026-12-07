@@ -391,7 +391,8 @@ pub fn assert_replica_clean(replica: &Replica) {
             assert!(replica.exists(&item), "document.{field} lists deleted {item}");
         }
     }
-    for (ty, field) in [("Table", "cols"), ("Table", "rows"), ("Row", "cells"), ("Cell", "blocks"), ("Part", "blocks"), ("CommentThread", "comments")]
+    for (ty, field) in
+        [("Table", "columns"), ("Table", "rows"), ("Row", "cells"), ("Cell", "blocks"), ("Part", "blocks"), ("CommentThread", "comments")]
     {
         for object in replica.objects_of_type(ty) {
             for item in replica.list(&object, field).unwrap_or_default() {

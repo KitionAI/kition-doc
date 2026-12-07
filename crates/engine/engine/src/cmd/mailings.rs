@@ -133,7 +133,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("mailMerge.envelopes", "Envelopes", "Mailings › Create", envelopes)
             .params(r#"{"delivery": string, "return"?: string, "size"?: "envelope10|envelopeDl" (as page.size names them; default envelope10)}"#),
         CommandSpec::new("mailMerge.labels", "Labels", "Mailings › Create", labels)
-            .params(r#"{"text"?: string, "rows"?: n, "cols"?: n, "fromRecipients"?: bool}"#),
+            .params(r#"{"text"?: string, "rows"?: n, "columns"?: n, "fromRecipients"?: bool}"#),
     ]
 }
 
@@ -535,7 +535,7 @@ fn envelopes(s: &mut Session, v: &Value) -> CmdResult {
 fn labels(s: &mut Session, v: &Value) -> CmdResult {
     // A 3 × 10 sheet of 2.625" × 1" labels on Letter (a common layout).
     let rows = p::u64(v, "rows").unwrap_or(10).clamp(1, 40) as usize;
-    let cols = p::u64(v, "cols").unwrap_or(3).clamp(1, 10) as usize;
+    let cols = p::u64(v, "columns").unwrap_or(3).clamp(1, 10) as usize;
     let from_rec = p::bool(v, "fromRecipients").unwrap_or(!s.merge.rows.is_empty() && p::str(v, "text").is_none());
     let text = p::str(v, "text").unwrap_or("Name\nAddress\nCity, ST 00000").to_string();
     let mut d = Document::new();

@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn lines_split_cells_and_the_eraser_merges_them() {
         let mut s = Session::new(kition_doc_doc::Document::new());
-        s.run("table.insert", &json!({"rows": 2, "cols": 2})).unwrap();
+        s.run("table.insert", &json!({"rows": 2, "columns": 2})).unwrap();
         s.run("text.insert", &json!({"text": "A"})).unwrap();
         let start = first_table(&s);
         let r = cell_rect(&mut s, 0, 0);

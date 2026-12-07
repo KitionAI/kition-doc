@@ -340,7 +340,12 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
         let story = super::story_param(s, v);
         let l = s.layout();
         s.page_hint = pg as usize;
-        l.hit(pg as usize, x, y, story).ok_or_else(|| CmdError::Params("no text on that page".into()))?
+        l.hit(pg as usize, x, y, story).ok_or_else(|| {
+            CmdError::Params(format!(
+                "caret.set: no text near {x} pt, {y} pt on page {pg}; give a point over a line of text, or `pos`, a position such as {}",
+                super::POS_FORM
+            ))
+        })?
     } else {
         return Err(CmdError::Params(format!(
             "caret.set: give `pos`, a position such as {}, or `page`, `x` and `y` (a point on a page, in points)",
@@ -456,7 +461,7 @@ fn select_text(s: &mut Session, v: &Value) -> CmdResult {
     let needle = p::req_str(v, "text")?;
     let n = p::u64(v, "occurrence").unwrap_or(1).max(1) as usize;
     if needle.is_empty() {
-        return Err(CmdError::Params("`text` is empty".into()));
+        return Err(CmdError::Params("select.text: `text` is the text to find and select, such as \"Sales\"; got an empty one".into()));
     }
     let mut count = 0;
     let story = super::story_param(s, v);

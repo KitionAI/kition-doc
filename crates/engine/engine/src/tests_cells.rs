@@ -20,7 +20,7 @@ fn table() -> Session {
     run(&mut s, "text.newParagraph", json!({}));
     run(&mut s, "text.insert", json!({"text": "After"}));
     run(&mut s, "caret.set", json!({"pos": at(&[1], 0)}));
-    run(&mut s, "table.insert", json!({"rows": 3, "cols": 3}));
+    run(&mut s, "table.insert", json!({"rows": 3, "columns": 3}));
     for r in 0..3u32 {
         for c in 0..3u32 {
             run(&mut s, "caret.set", json!({"pos": at(&[1, r, c, 0], 0)}));

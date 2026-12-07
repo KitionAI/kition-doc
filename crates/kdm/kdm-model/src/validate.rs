@@ -38,7 +38,8 @@ pub(crate) fn validate(tx: &mut Tx<'_>, _changed: &BTreeSet<ObjectId>) -> KdmRes
         wrote |= clean_dangling(tx, &root, field)?;
     }
     // A thread listing a deleted comment, or one twice.
-    for (ty, field) in [("Table", "cols"), ("Table", "rows"), ("Row", "cells"), ("Cell", "blocks"), ("Part", "blocks"), ("CommentThread", "comments")]
+    for (ty, field) in
+        [("Table", "columns"), ("Table", "rows"), ("Row", "cells"), ("Cell", "blocks"), ("Part", "blocks"), ("CommentThread", "comments")]
     {
         for object in tx.objects_of_type(ty) {
             wrote |= clean_dangling(tx, &object, field)?;

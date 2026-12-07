@@ -132,7 +132,7 @@ fn a_commenter_comments_but_cannot_edit_and_writes_only_comments() {
         ("text.insert", json!({ "text": "x" })),
         ("format.bold", json!({})),
         ("text.newParagraph", json!({})),
-        ("table.insert", json!({ "rows": 1, "cols": 1 })),
+        ("table.insert", json!({ "rows": 1, "columns": 1 })),
         ("change.track", json!({})),
     ] {
         let error = b.run(id, &params).err().unwrap_or_else(|| panic!("{id} ran"));

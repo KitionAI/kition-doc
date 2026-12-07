@@ -16,7 +16,7 @@ fn set_author(s: &mut Session, v: &Value) -> CmdResult {
     let name: String = p::req_str(v, "name")?.trim().chars().filter(|c| !c.is_control()).take(MAX_AUTHOR_CHARS).collect();
     let name = name.trim_end();
     if name.is_empty() {
-        return Err(CmdError::Params("`name` must not be blank".into()));
+        return Err(CmdError::Params("file.setAuthor: `name` is the author of new changes, such as \"Mei Chen\"; got a blank one".into()));
     }
     s.author = name.to_string();
     let mut r = sel_result(s)?;
@@ -571,7 +571,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                             .collect()
                     })
                     .collect();
-                blocks.push(json!({"index": i, "kind": "table", "rows": t.rows.len(), "cols": t.cols(), "style": t.props.style, "cells": cells}));
+                blocks.push(json!({"index": i, "kind": "table", "rows": t.rows.len(), "columns": t.cols(), "style": t.props.style, "cells": cells}));
             }
         }
     }
@@ -596,7 +596,11 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
 fn paragraph(s: &mut Session, v: &Value) -> CmdResult {
     let path: Vec<u32> = serde_json::from_value(v.get("path").cloned().unwrap_or(json!([0]))).map_err(|e| CmdError::Params(e.to_string()))?;
     let story = super::story_param(s, v);
-    let p = s.doc.para(story, &kition_doc_doc::Path(path)).ok_or_else(|| CmdError::Params("no paragraph there".into()))?;
+    let p = s.doc.para(story, &kition_doc_doc::Path(path)).ok_or_else(|| {
+        CmdError::Params(
+            "file.paragraph: `path` names no paragraph; give a paragraph's path counted from 0, such as [0], or [3, 0, 1, 0] in a table cell".into(),
+        )
+    })?;
     let resolved = s.doc.styles.resolve_para(&p.props);
     // Runs are counted in Unicode scalar values, as positions are.
     let mut paragraph = serde_json::to_value(p).unwrap_or(Value::Null);

@@ -152,7 +152,7 @@ async fn a_cell_addressed_by_path_follows_its_table() {
     for moved in [true, false] {
         let mut doc = document();
         doc.execute("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 0 } })).unwrap();
-        doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+        doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
         doc.execute(
             "select.range",
             json!({ "anchor": { "story": "body", "path": [4, 0, 1, 0], "off": 0 }, "focus": { "story": "body", "path": [4, 0, 1, 0], "off": 0 } }),

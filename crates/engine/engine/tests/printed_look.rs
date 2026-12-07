@@ -113,7 +113,7 @@ fn glyph_color(s: &mut Session, text: &str) -> Rgb {
 #[test]
 fn automatic_text_is_white_on_dark_cell_and_paragraph_shading() {
     let mut s = Session::new(Document::new());
-    run(&mut s, "table.insert", json!({ "rows": 1, "cols": 2 }));
+    run(&mut s, "table.insert", json!({ "rows": 1, "columns": 2 }));
     run(&mut s, "table.shading", json!({ "color": {"rgb": "#0D5C63"} }));
     run(&mut s, "text.insert", json!({ "text": "Dark" }));
     run(&mut s, "text.tab", json!({}));

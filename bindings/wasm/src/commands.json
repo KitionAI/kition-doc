@@ -7069,8 +7069,8 @@
  "table.cellAlign": {
   "description": "Sets the text alignment inside the selected table cells (top left to bottom right)."
  },
- "table.cellMargins": {
-  "description": "Sets the default cell margins of the table at the caret in points."
+ "table.cellInsets": {
+  "description": "Sets the default cell insets (the text's distance from the cells' edges, top, left, bottom, right) of the table at the caret, in points."
  },
  "table.columnWidth": {
   "description": "Sets the width in points of the caret cell's column."

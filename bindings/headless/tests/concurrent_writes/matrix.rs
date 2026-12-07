@@ -147,7 +147,7 @@ fn base(tracked: bool) -> Base {
     let caret = |b: usize, off: usize| json!({ "anchor": { "block": b, "off": off }, "focus": { "block": b, "off": off } });
     doc.execute("select.range", caret(4, TEXTS[4].len())).unwrap();
     doc.execute("text.newParagraph", json!({})).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     for (r, c) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
         let at = json!({ "story": "body", "path": [5, r, c, 0], "off": 0 });
         doc.execute("select.range", json!({ "anchor": at, "focus": at })).unwrap();

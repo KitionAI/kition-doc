@@ -392,7 +392,7 @@ fn caret_formatting_picked_in_a_footer_stays_there() {
 #[test]
 fn tab_between_table_cells_is_no_undo_step() {
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0, 0, 0, 0], "off": 0}}));
     let start = s.undo_depth();
     typ(&mut s, "1\t2\t3");

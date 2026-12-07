@@ -215,7 +215,7 @@ impl DocKit {
             }
             81..85 => {
                 self.caret(doc, pos)?;
-                ("table", self.run(doc, "table.insert", json!({ "rows": 2, "cols": 2 })))
+                ("table", self.run(doc, "table.insert", json!({ "rows": 2, "columns": 2 })))
             }
             85..90 => {
                 let focus = span(rng);

@@ -173,7 +173,11 @@ fn state(s: &Session) -> CmdResult {
 
 /// Pick up a pen, optionally changing its colour and thickness.
 fn pen(s: &mut Session, v: &Value, tool: InkTool) -> CmdResult {
-    let color = p::str(v, "color").map(|c| Rgb::parse(c).ok_or_else(|| CmdError::Params("`color` is RRGGBB".into()))).transpose()?;
+    let color = p::str(v, "color")
+        .map(|c| {
+            Rgb::parse(c).ok_or_else(|| CmdError::Params(format!("`color` is the pen's colour as six hex digits, such as \"C00000\"; got `{c}`")))
+        })
+        .transpose()?;
     let set = s.view.draw.settings_mut(tool);
     if let Some(c) = color {
         set.color = c;

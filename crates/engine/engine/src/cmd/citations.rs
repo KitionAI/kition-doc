@@ -242,7 +242,7 @@ fn citation(s: &mut Session, v: &Value) -> CmdResult {
         Some(t) => t.to_string(),
         None => match v.get("source") {
             Some(_) => s.doc.sources.last().map(|x| x.tag.clone()).unwrap_or_default(),
-            None => return Err(CmdError::Params("give `tag` or `source`".into())),
+            None => return Err(CmdError::Params("citation.insert: give `tag`, a source's tag as citation.sources lists it, or `source`, a new source such as {\"author\": \"Chen, Mei\", \"title\": \"Shared Spaces\", \"year\": \"2021\"}".into())),
         },
     };
     let src = s.doc.sources.iter().find(|x| x.tag == tag).cloned().ok_or_else(|| CmdError::Params(format!("no source `{tag}`")))?;

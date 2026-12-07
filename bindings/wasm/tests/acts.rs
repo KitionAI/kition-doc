@@ -25,7 +25,7 @@ fn fixture() -> Vec<u8> {
     doc.execute("select.range", json!({ "anchor": { "block": 3, "off": 0 }, "focus": { "block": 3, "off": 9 } })).unwrap();
     doc.execute("format.bold", json!({})).unwrap();
     doc.execute("select.range", json!({ "anchor": { "block": 5, "off": 0 }, "focus": { "block": 5, "off": 0 } })).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     doc.save(None).unwrap()
 }
 

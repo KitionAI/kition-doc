@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("page.insertCover", "Cover Page", "Insert › Pages", cover_page).params(r#"{"title"?: string, "subtitle"?: string, "author"?: string, "date"?: string}"#),
-        CommandSpec::new("table.insert", "Table", "Insert › Tables", table).params(r#"{"rows": n, "cols": n, "style"?: string}"#),
+        CommandSpec::new("table.insert", "Table", "Insert › Tables", table).params(r#"{"rows": n, "columns": n, "style"?: string}"#),
         CommandSpec::new("image.insert", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "alt"?: string}"#),
         CommandSpec::new("shape.insert", "Shapes", "Insert › Illustrations", shape)
             .params(r##"{"kind"?: "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|textBox", "preset"?: DrawingML preset name, "width"?: pt, "height"?: pt, "fill"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "stroke"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}}"##),
@@ -139,7 +139,7 @@ fn insert_block_at_caret(s: &mut Session, block: Block) -> Result<Path, CmdError
 
 fn table(s: &mut Session, v: &Value) -> CmdResult {
     let rows = p::u64(v, "rows").unwrap_or(2).clamp(1, 1000) as usize;
-    let cols = p::u64(v, "cols").unwrap_or(2).clamp(1, 63) as usize;
+    let cols = p::u64(v, "columns").unwrap_or(2).clamp(1, 63) as usize;
     let width = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
     let mut t = Table::new(rows, cols, width);
     if let Some(st) = p::str(v, "style") {
@@ -594,7 +594,7 @@ pub fn format_date(fmt: &str) -> String {
 fn symbol(s: &mut Session, v: &Value) -> CmdResult {
     let c = p::req_str(v, "char")?;
     if c.is_empty() || c.chars().count() > 64 {
-        return Err(CmdError::Params("char: 1–64 characters".into()));
+        return Err(CmdError::Params(format!("symbol.insert: `char` is 1 to 64 characters, such as \"©\" or \"→\"; got {}", c.chars().count())));
     }
     if v.get("font").is_some() {
         return Err(CmdError::Params("symbol.insert: the symbol's font family is `fontFamily`, not `font`".into()));

@@ -324,7 +324,7 @@ fn tables_with_merges_round_trip() {
         c.props.vertical_align = VAlign::Bottom;
         c.props.text_direction = TextDirection::Up;
         c.props.no_wrap = true;
-        c.props.margins = Some([2.0, 3.0, 4.0, 5.0]);
+        c.props.insets = Some([2.0, 3.0, 4.0, 5.0]);
         c.props.width = None;
         c.props.width_pct = Some(40.0);
         c.props.borders =

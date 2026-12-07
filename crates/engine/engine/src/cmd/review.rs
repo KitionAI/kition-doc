@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     .unwrap_or_default(),
             };
             if w.is_empty() {
-                return Err(CmdError::Params("no word".into()));
+                return Err(CmdError::Params("spelling.addToDictionary: no word to add: give `word`, such as \"Kition\", or put the caret on a word marked misspelled".into()));
             }
             kition_doc_proof::add_word(&w);
             s.relayout();
@@ -1044,10 +1044,12 @@ fn named_thread(s: &Session, v: &Value, at_caret: bool) -> Result<u32, CmdError>
     let id = match v.get("id").filter(|id| !id.is_null()) {
         Some(_) => comment_param(s, v, "id")?,
         None if at_caret => comment_at_caret(s).ok_or_else(|| CmdError::Params("no comment here: give `id`".into()))?,
-        None => return Err(CmdError::Params("`id` required".into())),
+        None => {
+            return Err(CmdError::Params("`id` is required: the comment's id as comment.list answers it (`toolId`), or its number `c<n>`".into()));
+        }
     };
     if !s.doc.comments.contains_key(&id) {
-        return Err(CmdError::Params("`id`: no such comment".into()));
+        return Err(CmdError::Params("`id` names no comment of the document; comment.list lists them (`toolId`)".into()));
     }
     Ok(thread_root(s, id))
 }
@@ -1069,7 +1071,12 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("`comment` is not in this thread".into()));
     }
     let text = body(v)?;
-    let part = s.doc.comments.get(&id).map(|c| c.part).ok_or_else(|| CmdError::Params("`comment`: no such comment".into()))?;
+    let part = s
+        .doc
+        .comments
+        .get(&id)
+        .map(|c| c.part)
+        .ok_or_else(|| CmdError::Params("`comment` names no comment of the document; comment.list lists them (`toolId`)".into()))?;
     s.doc.set_story(StoryRef::Part(part), comment_blocks(&text))?;
     Ok(json!({ "id": thread_key(root), "comment": thread_key(id) }))
 }
@@ -1116,7 +1123,9 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
 /// `comment.move`: the thread's range moved to `anchor`.
 fn move_thread(s: &mut Session, v: &Value) -> CmdResult {
     let root = named_thread(s, v, false)?;
-    let Some((a, b)) = anchored_range(s, v)? else { return Err(CmdError::Params("`anchor` required".into())) };
+    let Some((a, b)) = anchored_range(s, v)? else {
+        return Err(CmdError::Params("comment.move: `anchor` is required, the range to move the thread to: {\"ids\": [<paragraph id>], \"range\"?: {\"start\": n, \"end\": n}, \"quote\"?: string} as comment.anchor answers it".into()));
+    };
     if a.story != b.story || b < a {
         return Err(CmdError::Params("`anchor`: the range must run forward in one story".into()));
     }

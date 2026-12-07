@@ -58,7 +58,7 @@ fn current_table_style(s: &Session) -> Option<String> {
 fn build_new(s: &Session, v: &Value) -> Result<Style, CmdError> {
     let name = p::req_str(v, "name")?.trim().to_string();
     if name.is_empty() {
-        return Err(CmdError::Params("name is empty".into()));
+        return Err(CmdError::Params("table.newStyle: `name` is the new table style's name, such as \"Price List\"; got an empty one".into()));
     }
     if s.doc.styles.find(&name).is_some() {
         return Err(CmdError::Failed(format!("a style named `{name}` already exists")));
@@ -311,7 +311,10 @@ const REGION_KEYS: [&str; 9] = ["borders", "borderColor", "borderWidth", "fill",
 /// One region's shortcuts: borders, fill and character formatting.
 fn region(r: &Value, fill: &mut Option<Color>, chr: &mut CharProps, borders: &mut Option<Borders>) -> Result<(), CmdError> {
     let Some(given) = r.as_object() else {
-        return Err(CmdError::Params("a region is an object".into()));
+        return Err(CmdError::Params(format!(
+            "a region is an object of {}, such as {{\"fill\": {{\"rgb\": \"#DDEBF7\"}}, \"bold\": true}}; got {r}",
+            REGION_KEYS.join(", ")
+        )));
     };
     if let Some(key) = given.keys().find(|k| !REGION_KEYS.contains(&k.as_str())) {
         return Err(CmdError::Params(format!("a region has no `{key}`: its members are {}", REGION_KEYS.join(", "))));

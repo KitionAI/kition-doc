@@ -421,7 +421,7 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
     match command {
         "table.style" => Some(vec!["table.props.style"]),
         "table.look" => Some(vec!["table.props.look"]),
-        "table.cellMargins" => Some(vec!["table.props.cellMargins"]),
+        "table.cellInsets" => Some(vec!["table.props.cellInsets"]),
         "table.properties" => {
             if ["rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "verticalAlign"]
                 .iter()

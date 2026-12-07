@@ -619,7 +619,7 @@ fn tcpr_inner(w: &mut W, c: &CellProps) {
     if c.no_wrap {
         w.empty("w:noWrap", &[]);
     }
-    if let Some(m) = &c.margins {
+    if let Some(m) = &c.insets {
         margins(w, "w:tcMar", m);
     }
     if c.text_direction.is_turned() {

@@ -178,7 +178,7 @@ impl DocDocument {
         // Inserting a row or a reply must acquire the existing owner.
         for child in diff.created.iter().chain(&diff.deleted) {
             if let Some(place) = &child.at {
-                if matches!(child.ty.as_str(), "Row" | "Col" | "Cell" | "Comment") {
+                if matches!(child.ty.as_str(), "Row" | "Column" | "Cell" | "Comment") {
                     owners.edit(&place.parent, &mut scopes);
                 } else if child.ty == "Block" {
                     scopes.extend(owners.stories.get(&place.parent).cloned());

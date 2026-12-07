@@ -240,7 +240,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let csv = p::str(v, "csv").unwrap_or("A,B,C\n1,2,3\n4,5,6");
             let rows = super::mailings::parse_csv(csv);
             let cols = rows.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 63);
-            s.run("table.insert", &json!({"rows": rows.len().max(1), "cols": cols, "style": "GridTable1Light"}))?;
+            s.run("table.insert", &json!({"rows": rows.len().max(1), "columns": cols, "style": "GridTable1Light"}))?;
             let Some((tp, _, _)) = s.sel.focus.path.cell() else { return sel_result(s) };
             let t = s.doc.table_mut(s.sel.focus.story, &tp)?;
             for (r, row) in rows.iter().enumerate() {
@@ -280,7 +280,7 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(json!({"header": sect.header, "footer": sect.footer}))
         })
         .params(r#"{"header"?: pt, "footer"?: pt}"#),
-        CommandSpec::new("table.cellMargins", "Cell Margins", "Table Layout › Alignment", |s, v| {
+        CommandSpec::new("table.cellInsets", "Cell Margins", "Table Layout › Alignment", |s, v| {
             let Some((tp, _, _)) = s.sel.focus.path.cell() else { return Err(CmdError::Disabled("not in a table".into())) };
             let m = [
                 p::f32(v, "top").unwrap_or(0.0),
@@ -853,7 +853,9 @@ fn quick_parts(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(name) = p::str(v, "save") {
         let (a, b) = s.sel.ordered();
         if a == b {
-            return Err(CmdError::Params("select the content to save".into()));
+            return Err(CmdError::Params(format!(
+                "autoText.insert: `save` keeps the selection as the entry `{name}`, and nothing is selected; select the text first (select.text or select.range), then save"
+            )));
         }
         let frag = s.doc.copy_range(&a, &b);
         s.building_blocks.insert(name.to_string(), frag);

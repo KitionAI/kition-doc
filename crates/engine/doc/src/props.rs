@@ -1216,7 +1216,7 @@ pub struct TableProps {
     pub indent: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
-    /// Default cell margins (top, left, bottom, right), points.
+    /// Default cell insets, the text's distance from the cell's edges (top, left, bottom, right), points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_margins: Option<[f32; 4]>,
     /// Spacing between cells (`w:tblCellSpacing`, as stored: half the gap between cells), points.
@@ -1355,9 +1355,9 @@ pub struct CellProps {
     /// overrides a table style's alignment, so it is written back while `verticalAlign` is top.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vertical_align_set: bool,
-    /// Cell margins override (top, left, bottom, right), points.
+    /// The cell's insets, its text's distance from its edges (top, left, bottom, right), points.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub margins: Option<[f32; 4]>,
+    pub insets: Option<[f32; 4]>,
     /// Which way the cell's text runs.
     pub text_direction: TextDirection,
     pub no_wrap: bool,

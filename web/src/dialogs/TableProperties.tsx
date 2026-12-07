@@ -8,13 +8,13 @@ import { DialogShell, Row, numberOf, shown } from './Shell'
  * may break across pages and repeats as a header; its column's width; its cell's vertical
  * alignment; and the table's cell margins. It starts from the table as it is (`table.properties`
  * with no settings answers them and changes nothing). OK runs one `table.properties` with what was
- * changed, and one `table.cellMargins` when the margins were (a step each).
+ * changed, and one `table.cellInsets` when the margins were (a step each).
  */
 type Current = {
   align?: string
   indent?: number
   columnWidth?: number | null
-  cellMargins?: [number, number, number, number] | null
+  cellInsets?: [number, number, number, number] | null
   row?: { height?: number | null; heightRule?: string; header?: boolean; cantSplit?: boolean } | null
   cell?: { verticalAlign?: string } | null
 }
@@ -28,7 +28,7 @@ export function TableProperties() {
     let stale = false
     void query<Current>('table.properties', {}).then((now) => {
       if (stale) return
-      const margins = now?.cellMargins ?? [0, 5.4, 0, 5.4]
+      const margins = now?.cellInsets ?? [0, 5.4, 0, 5.4]
       const values: Fields = {
         align: now?.align ?? 'left',
         indent: shown(now?.indent ?? 0),
@@ -77,7 +77,7 @@ export function TableProperties() {
     const marginsChanged = (['top', 'left', 'bottom', 'right'] as const).some((side) => fields[side] !== start[side])
     if (marginsChanged && margins.every((value) => value != null)) {
       const [top, left, bottom, right] = margins
-      if ((await run('table.cellMargins', { top, left, bottom, right })) == null) return false
+      if ((await run('table.cellInsets', { top, left, bottom, right })) == null) return false
     }
     return true
   }

@@ -172,7 +172,7 @@ fn restore_is_exact_at_the_undo_limit() {
         let mut s = build();
         let snap = s.edit_snapshot();
         for _ in 0..n {
-            run(&mut s, "table.insert", json!({"rows": 1, "cols": 1}));
+            run(&mut s, "table.insert", json!({"rows": 1, "columns": 1}));
         }
         assert_eq!(s.undo_label(), Some("Table"));
         assert_eq!(s.undo_depth(), 500);
@@ -184,7 +184,7 @@ fn restore_is_exact_at_the_undo_limit() {
     let mut s = build();
     let snap = s.edit_snapshot();
     assert!(s.run("paragraph.align", &json!({"value": "bogus"})).is_err());
-    run(&mut s, "table.insert", json!({"rows": 1, "cols": 1}));
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 1}));
     s.restore(snap);
     assert_eq!(walk(&mut s), expected, "a failed command between snapshot and restore");
     // An automatic change recorded after the fact (`push_undo`) at the limit counts its eviction.
@@ -694,7 +694,7 @@ fn clipboard_pane_is_capped_and_rejects_bad_indexes() {
 #[test]
 fn tables_commands() {
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 3}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 3}));
     assert!(s.sel.focus.path.cell().is_some());
     run(&mut s, "text.insert", json!({"text": "A1"}));
     run(&mut s, "text.tab", json!({}));
@@ -714,7 +714,7 @@ fn tables_commands() {
 #[test]
 fn autofit_contents_sizes_columns_to_their_text() {
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 3}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 3}));
     let grid = |s: &Session| s.doc.body.iter().find_map(|b| b.as_table()).unwrap().grid.clone();
     let before = grid(&s);
     run(&mut s, "text.insert", json!({"text": "A"}));
@@ -740,7 +740,7 @@ fn autofit_contents_sizes_columns_to_their_text() {
     // Short text only: every column gets just what its text needs.
     s.doc = kition_doc_doc::Document::new();
     s.sel = crate::Selection::caret(Pos::body(0, 0));
-    run(&mut s, "table.insert", json!({"rows": 1, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 2}));
     run(&mut s, "text.insert", json!({"text": "Name"}));
     run(&mut s, "text.tab", json!({}));
     run(&mut s, "text.insert", json!({"text": "Quantity"}));
@@ -761,7 +761,7 @@ fn autofit_contents_sizes_columns_to_their_text() {
 fn cell_size_boxes_set_row_height_and_column_width() {
     use kition_doc_doc::props::HeightRule;
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     run(&mut s, "table.autofit", json!({"mode": "window"}));
     let t0 = s.doc.body.iter().find_map(|b| b.as_table()).unwrap().clone();
     run(&mut s, "table.columnWidth", json!({"width": 100.0}));
@@ -788,7 +788,7 @@ fn cell_size_boxes_set_row_height_and_column_width() {
 fn table_properties_apply_in_one_step() {
     use kition_doc_doc::props::{Align, HeightRule, VAlign};
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     let t0 = s.doc.body.iter().find_map(|b| b.as_table()).unwrap().clone();
     run(
         &mut s,
@@ -824,7 +824,7 @@ fn table_properties_apply_in_one_step() {
 fn table_text_direction_cycles_and_turns_the_text() {
     use kition_doc_doc::props::TextDirection;
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 1, "cols": 3}));
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 3}));
     run(&mut s, "text.insert", json!({"text": "Turned"}));
     let dirs = |s: &Session| -> Vec<TextDirection> {
         s.doc.body.iter().find_map(|b| b.as_table()).unwrap().rows[0].cells.iter().map(|c| c.props.text_direction).collect()
@@ -872,7 +872,7 @@ fn table_border_presets_mask_the_sides_they_clear() {
     // sides they clear; without it those sides inherit the style's grid and every
     // preset renders like "all".
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     // Distinct vertical/horizontal rule positions on page 0.
     let rule_pos = |s: &mut Session| {
         let (mut vx, mut hy) = (Vec::new(), Vec::new());
@@ -1386,7 +1386,7 @@ fn text_box_insert_puts_the_caret_inside() {
 #[test]
 fn text_box_in_a_table_cell_shows_its_text() {
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 1, "cols": 1}));
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 1}));
     assert!(s.sel.focus.path.0.len() > 1);
     let id = run(&mut s, "textBox.insert", json!({}))["story"].as_u64().unwrap() as u32;
     // The caret goes into the box, and typing shows there (it has a caret position).
@@ -2231,7 +2231,7 @@ fn advanced_find_lists_and_highlights_matches() {
 fn custom_table_style_applies_modifies_and_saves() {
     use kition_doc_doc::{Color, Rgb, StyleKind};
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 3, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 3, "columns": 2}));
     run(&mut s, "text.insert", json!({"text": "Head"}));
     run(&mut s, "table.look", json!({"headerRow": true, "bandedRows": true}));
     let (tp, _, _) = s.sel.focus.path.cell().unwrap();
@@ -2667,7 +2667,7 @@ fn deleting_a_style_falls_back_to_its_base_and_undoes() {
 fn deleting_a_table_style_from_manage_styles_uses_table_style_deletion() {
     use kition_doc_doc::Rgb;
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     let (tp, _, _) = s.sel.focus.path.cell().unwrap();
     run(&mut s, "table.newStyle", json!({"name": "Base", "headerRow": {"fill": {"rgb": "#C00000"}}}));
     run(&mut s, "table.newStyle", json!({"name": "Child", "basedOn": "Base", "apply": false}));
@@ -2710,7 +2710,7 @@ fn style_visibility_round_trips_through_docx() {
 fn custom_table_style_column_and_total_regions() {
     use kition_doc_doc::Rgb;
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 3, "cols": 4}));
+    run(&mut s, "table.insert", json!({"rows": 3, "columns": 4}));
     run(
         &mut s,
         "table.look",
@@ -2757,7 +2757,7 @@ fn custom_table_style_column_and_total_regions() {
 fn delete_table_style_falls_back_and_undoes() {
     use kition_doc_doc::Rgb;
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     let (tp, _, _) = s.sel.focus.path.cell().unwrap();
     run(&mut s, "table.newStyle", json!({"name": "Base", "headerRow": {"fill": {"rgb": "#C00000"}}}));
     run(&mut s, "table.newStyle", json!({"name": "Child", "basedOn": "Base", "apply": false, "wholeTable": {"bold": true}}));
@@ -2785,7 +2785,7 @@ fn delete_table_style_falls_back_and_undoes() {
 #[test]
 fn builtin_table_styles_marked_custom_in_a_docx_cant_be_deleted() {
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 1, "cols": 1}));
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 1}));
     for st in s.doc.styles.styles.iter_mut() {
         st.builtin = false;
     }
@@ -2802,7 +2802,7 @@ fn builtin_table_styles_marked_custom_in_a_docx_cant_be_deleted() {
 #[test]
 fn deleting_the_last_cell_column_never_leaves_a_table_without_rows() {
     let mut s = s();
-    run(&mut s, "table.insert", json!({"rows": 1, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 2}));
     run(&mut s, "table.deleteCells", json!({}));
     run(&mut s, "table.deleteColumn", json!({}));
     for b in s.doc.body.iter() {
@@ -2928,7 +2928,7 @@ fn goto_paragraph_takes_the_inspect_index() {
         run(&mut a, "text.insert", json!({"text": text}));
         run(&mut a, "text.newParagraph", json!({}));
     }
-    run(&mut a, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut a, "table.insert", json!({"rows": 2, "columns": 2}));
     run(&mut a, "caret.docEnd", json!({}));
     run(&mut a, "text.insert", json!({"text": "Last"}));
     let blocks = run(&mut a, "file.inspect", json!({}))["blocks"].clone();
@@ -3054,7 +3054,7 @@ fn toc_entries_show_heading_numbers() {
 #[test]
 fn table_formulas_take_references_arithmetic_and_pictures() {
     let mut a = s();
-    run(&mut a, "table.insert", json!({"rows": 5, "cols": 2}));
+    run(&mut a, "table.insert", json!({"rows": 5, "columns": 2}));
     for text in ["Item", "Amount", "Repairs", "£360.50", "Delivery", "£1,200", "Subtotal"] {
         run(&mut a, "text.insert", json!({"text": text}));
         run(&mut a, "text.tab", json!({}));
@@ -3194,9 +3194,9 @@ fn a_cell_command_across_two_tables_acts_on_the_focus_cell() {
     let mut s = s();
     run(&mut s, "file.setText", json!({"text": "a\nb\nc"}));
     run(&mut s, "select.range", json!({"anchor": {"block": 2, "off": 0}, "focus": {"block": 2, "off": 0}}));
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 0}}));
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     let tables: Vec<usize> =
         s.doc.body.iter().enumerate().filter(|(_, b)| matches!(&***b, kition_doc_doc::Block::Table(_))).map(|(i, _)| i).collect();
     assert_eq!(tables.len(), 2);

@@ -360,7 +360,7 @@ Table Layout|Cell Size|Distribute Rows|table.distributeRows
 Table Layout|Cell Size|Distribute Columns|table.distributeColumns
 Table Layout|Alignment|Alignment|table.cellAlign
 Table Layout|Alignment|Text Direction|table.textDirection
-Table Layout|Alignment|Cell Margins|table.cellMargins
+Table Layout|Alignment|Cell Margins|table.cellInsets
 Table Layout|Data|Sort|table.sort
 Table Layout|Data|Repeat Header Rows|table.repeatHeader
 Table Layout|Data|Convert to Text|table.toText

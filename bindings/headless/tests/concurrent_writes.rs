@@ -21,6 +21,8 @@ mod independent;
 mod matrix;
 #[path = "concurrent_writes/outside.rs"]
 mod outside;
+#[path = "concurrent_writes/read_set_back.rs"]
+mod read_set_back;
 #[path = "concurrent_writes/saved.rs"]
 mod saved;
 #[path = "concurrent_writes/sdk_adoption.rs"]

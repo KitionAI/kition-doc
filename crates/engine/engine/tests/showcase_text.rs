@@ -59,7 +59,7 @@ fn a_footnote_leaves_the_caret_after_its_reference() {
 #[test]
 fn table_borders_apply_to_the_selected_cells() {
     let mut s = session();
-    run(&mut s, "table.insert", json!({"rows": 3, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 3, "columns": 2}));
     run(&mut s, "table.borders", json!({"kind": "none"}));
     // A border on one cell (the caret's second-row cell, selected).
     run(&mut s, "text.tab", json!({}));
@@ -93,7 +93,7 @@ fn table_borders_apply_to_the_selected_cells() {
 #[test]
 fn row_height_sets_every_selected_row() {
     let mut s = session();
-    run(&mut s, "table.insert", json!({"rows": 3, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 3, "columns": 2}));
     run(&mut s, "table.selectTable", json!({}));
     run(&mut s, "table.rowHeight", json!({"height": 30, "rule": "exact"}));
     let heights: Vec<Option<f32>> = table(&s).rows.iter().map(|r| r.props.height).collect();
@@ -147,7 +147,7 @@ fn an_underscore_leader_is_one_line() {
 #[test]
 fn vertical_cell_text_keeps_chinese_upright() {
     let mut s = session();
-    run(&mut s, "table.insert", json!({"rows": 1, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 1, "columns": 2}));
     run(&mut s, "text.insert", json!({"text": "竖排文字 AB"}));
     run(&mut s, "table.textDirection", json!({"value": "down"}));
     let layout = s.layout();

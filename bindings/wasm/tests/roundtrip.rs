@@ -242,7 +242,7 @@ fn tables_survive_save_and_reopen() {
     let mut doc = new_document();
     exec(&mut doc, "text.insert", json!({ "text": "Prices" }));
     exec(&mut doc, "text.newParagraph", json!({}));
-    exec(&mut doc, "table.insert", json!({ "rows": 2, "cols": 2 }));
+    exec(&mut doc, "table.insert", json!({ "rows": 2, "columns": 2 }));
     let table =
         exec(&mut doc, "file.inspect", json!({}))["blocks"].as_array().unwrap().iter().position(|block| block["kind"] == json!("table")).unwrap();
     for (row, col, text) in [(0, 0, "Item"), (0, 1, "Price"), (1, 0, "Tea"), (1, 1, "3.50")] {
@@ -261,7 +261,7 @@ fn tables_survive_save_and_reopen() {
     exec(&mut doc, "format.bold", json!({}));
     let inspect = exec(&mut doc, "file.inspect", json!({}));
     let block = &inspect["blocks"][table];
-    assert_eq!((block["rows"].clone(), block["cols"].clone()), (json!(3), json!(3)), "{block}");
+    assert_eq!((block["rows"].clone(), block["columns"].clone()), (json!(3), json!(3)), "{block}");
     assert_eq!(block["cells"][0], json!(["Item", "Price", "Note"]), "{block}");
     assert_eq!(block["cells"][1], json!(["Tea", "3.50", ""]), "{block}");
     assert_eq!(block["cells"][2], json!(["Coffee", "", ""]), "{block}");

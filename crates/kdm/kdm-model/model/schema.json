@@ -446,11 +446,11 @@
       "batchOps": { "*": { "direct": true } },
       "fields": {
         "props": { "kind": "json", "optional": true, "type": "TableProps" },
-        "cols": { "kind": "list", "of": "Col" },
+        "columns": { "kind": "list", "of": "Column" },
         "rows": { "kind": "list", "of": "Row" }
       }
     },
-    "Col": { "batchOps": { "*": { "direct": true } }, "fields": { "width": { "kind": "number" } } },
+    "Column": { "batchOps": { "*": { "direct": true } }, "fields": { "width": { "kind": "number" } } },
     "Row": {
       "batchOps": { "*": { "direct": true } },
       "toolId": { "field": "id" },
@@ -953,14 +953,14 @@
         "align": { "values": ["left", "center", "right", "justify", "distribute"], "optional": true },
         "indent": { "kind": "number", "unit": "pt", "optional": true },
         "borders": { "type": "Borders", "optional": true },
-        "cellMargins": {
+        "cellInsets": {
           "tuple": [
             { "kind": "number", "unit": "pt" },
             { "kind": "number", "unit": "pt" },
             { "kind": "number", "unit": "pt" },
             { "kind": "number", "unit": "pt" }
           ],
-          "description": "The cells' margins, `[top, left, bottom, right]`.",
+          "description": "The cells' insets, their text's distance from their edges, `[top, left, bottom, right]`.",
           "optional": true
         },
         "cellSpacing": { "kind": "number", "unit": "pt", "optional": true },
@@ -1076,14 +1076,14 @@
         "borders": { "type": "Borders", "optional": true },
         "verticalAlign": { "values": ["top", "center", "bottom"] },
         "verticalAlignSet": { "const": true, "description": "The `.docx` set `verticalAlign` top explicitly, which overrides a table style.", "optional": true },
-        "margins": {
+        "insets": {
           "tuple": [
             { "kind": "number", "unit": "pt" },
             { "kind": "number", "unit": "pt" },
             { "kind": "number", "unit": "pt" },
             { "kind": "number", "unit": "pt" }
           ],
-          "description": "The cell's margins, `[top, left, bottom, right]`.",
+          "description": "The cell's insets, its text's distance from its edges, `[top, left, bottom, right]`.",
           "optional": true
         },
         "textDirection": { "values": ["horizontal", "down", "up"] },
@@ -1583,7 +1583,7 @@
       "members": {
         "borders": { "type": "Borders", "optional": true },
         "fill": { "type": "kdm.Color", "optional": true },
-        "cellMargins": {
+        "cellInsets": {
           "tuple": [
             { "kind": "number", "unit": "pt" },
             { "kind": "number", "unit": "pt" },

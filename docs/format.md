@@ -420,7 +420,7 @@ tool id `` + `id`.
 | --- | --- | --- | --- |
 | `parts` | map | entries are the members of [`office.Chart`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officechart) | The chart, one entry per member of the shared chart. |
 
-### `Col`
+### `Column`
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -564,7 +564,7 @@ tool id `` + `id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `cols` | list | `Col` |  |
+| `columns` | list | `Column` |  |
 | `props` | json | [`TableProps`](#tableprops) | optional |
 | `rows` | list | `Row` |  |
 
@@ -656,7 +656,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `verticalAlign` | one of `top`, `center`, `bottom` |  | required |  |
 | `verticalAlignSet` | `true` |  |  | The `.docx` set `verticalAlign` top explicitly, which overrides a table style. |
-| `margins` | [number, number, number, number] |  |  | The cell's margins, `[top, left, bottom, right]`. |
+| `insets` | [number, number, number, number] |  |  | The cell's insets, its text's distance from its edges, `[top, left, bottom, right]`. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  | required |  |
 | `noWrap` | boolean |  | required |  |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
@@ -1420,7 +1420,7 @@ A table's properties.
 | `align` | one of `left`, `center`, `right`, `justify`, `distribute` |  |  |  |
 | `indent` | number | points |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
-| `cellMargins` | [number, number, number, number] |  |  | The cells' margins, `[top, left, bottom, right]`. |
+| `cellInsets` | [number, number, number, number] |  |  | The cells' insets, their text's distance from their edges, `[top, left, bottom, right]`. |
 | `cellSpacing` | number | points |  |  |
 | `fixed` | boolean |  | required | Fixed column widths. |
 | `look` | [`TableLook`](#tablelook) |  | required |  |
@@ -1438,7 +1438,7 @@ A table style's look of the table and of its header, banded, first and last colu
 | --- | --- | --- | --- | --- |
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `fill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
-| `cellMargins` | [number, number, number, number] |  |  | `[top, left, bottom, right]`. |
+| `cellInsets` | [number, number, number, number] |  |  | `[top, left, bottom, right]`. |
 | `headerFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `headerChr` | [`CharProps`](#charprops) |  | required |  |
 | `headerBorders` | [`Borders`](#borders) |  |  |  |

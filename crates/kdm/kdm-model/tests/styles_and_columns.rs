@@ -49,7 +49,7 @@ fn the_replica_holds_each_style_and_each_column_on_its_own() {
     assert!(defaults["defaultChr"].is_object() && defaults["defaultPara"].is_object(), "{defaults}");
     let tables = replica.objects_of_type("Table");
     assert_eq!(tables.len(), 1);
-    let cols = replica.list(&tables[0], "cols").unwrap_or_else(|e| panic!("{e}"));
+    let cols = replica.list(&tables[0], "columns").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(cols.len(), 3, "one Col per grid column");
     for col in &cols {
         assert_eq!(replica.get(col, "width").ok().and_then(|w| w.as_f64()), Some(100.0));
@@ -84,7 +84,7 @@ fn cols(a: &Session) -> Vec<(kition_kit::kdm::ObjectId, Option<f64>)> {
     let replica = a.replica();
     let tables = replica.objects_of_type("Table");
     assert_eq!(tables.len(), 1);
-    let cols = replica.list(&tables[0], "cols").unwrap_or_else(|e| panic!("{e}"));
+    let cols = replica.list(&tables[0], "columns").unwrap_or_else(|e| panic!("{e}"));
     cols.into_iter().map(|col| (col.clone(), replica.get(&col, "width").ok().and_then(|w| w.as_f64()))).collect()
 }
 

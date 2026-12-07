@@ -79,7 +79,7 @@ fn everything() -> Document {
         let cell = &mut row.cells[0].props;
         cell.width_pct = Some(30.0);
         cell.shading = Some(Rgb(0xEE, 0xEE, 0xEE).into());
-        cell.margins = Some([1.0, 2.0, 1.0, 2.0]);
+        cell.insets = Some([1.0, 2.0, 1.0, 2.0]);
         cell.borders = Some(Borders { bottom: Some(Border::single(2.0)), ..Default::default() });
     }
 
@@ -328,7 +328,7 @@ fn the_whole_content_has_camel_case_members_and_no_null() {
         }
     }
     // The document reached every kind of object the schema has.
-    for ty in ["Document", "Block", "Inline", "Chart", "Table", "Col", "Row", "Cell", "Part", "CommentThread", "Comment", "Revision", "Media"] {
+    for ty in ["Document", "Block", "Inline", "Chart", "Table", "Column", "Row", "Cell", "Part", "CommentThread", "Comment", "Revision", "Media"] {
         assert!(types.contains(ty), "no {ty} object: {types:?}");
     }
     found.sort();

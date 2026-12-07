@@ -108,12 +108,12 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - `doc_query { "select": "root" }` returns the whole object model: `body` (block ids), `styles`
   (one entry per style, keyed by style id), `styleDefaults` (the document's default character and
   paragraph formatting), `settings` (theme fonts), `lastSection` (page size and margins in points).
-  It is large; ask for the objects you need. A table's columns are its `cols` (each a `width` in
+  It is large; ask for the objects you need. A table's columns are its `columns` (each a `width` in
   points).
 - New paragraph at the caret: [`text.newParagraph`](/kits/doc/commands/text.newParagraph/).
 - Text at the caret: [`text.insert`](/kits/doc/commands/text.insert/) `{ "text": "..." }`.
 - Bold the selection: [`format.bold`](/kits/doc/commands/format.bold/).
-- Table at the caret: [`table.insert`](/kits/doc/commands/table.insert/) `{ "rows": 2, "cols": 2 }`.
+- Table at the caret: [`table.insert`](/kits/doc/commands/table.insert/) `{ "rows": 2, "columns": 2 }`.
 
 ## Example 1: bold a word and add a sentence
 
@@ -144,7 +144,7 @@ doc_run {
   "steps": [
     { "command": "select.range", "params": { "anchor": { "block": 2, "off": 34 }, "focus": { "block": 2, "off": 34 } } },
     { "command": "text.newParagraph", "params": {} },
-    { "command": "table.insert", "params": { "rows": 2, "cols": 2 } },
+    { "command": "table.insert", "params": { "rows": 2, "columns": 2 } },
     { "command": "select.range", "params": { "anchor": { "story": "body", "path": [3, 0, 0, 0], "off": 0 }, "focus": { "story": "body", "path": [3, 0, 0, 0], "off": 0 } } },
     { "command": "text.insert", "params": { "text": "Region" } },
     { "command": "select.range", "params": { "anchor": { "story": "body", "path": [3, 0, 1, 0], "off": 0 }, "focus": { "story": "body", "path": [3, 0, 1, 0], "off": 0 } } },

@@ -448,7 +448,7 @@ fn page_down_goes_a_screen_keeping_the_place_across() {
 #[test]
 fn tab_between_cells_is_no_undo_step() {
     let mut doc = DocDocument::create("Table.docx", 0, 0).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [0, 0, 0, 0], "off": 0 } })).unwrap();
     let depth = |doc: &DocDocument| doc.session.borrow().undo_depth();
     let start = depth(&doc);
@@ -854,7 +854,7 @@ fn a_right_click_selects_a_picture_and_knows_a_table() {
     assert_eq!(answer["at"], json!([middle.0, middle.1]));
     // A table's cell: the caret goes in, and the menu knows it.
     doc.execute("caret.docStart", json!({})).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     let cell = {
         let caret = doc.inspect().unwrap()["caret"].clone();
         (caret["x"].as_f64().unwrap() + 2.0, caret["top"].as_f64().unwrap() + caret["height"].as_f64().unwrap() / 2.0)
@@ -1055,7 +1055,7 @@ fn table_doc() -> DocDocument {
     doc.execute("text.newParagraph", json!({})).unwrap();
     KitTools::text(&mut doc, "After", 1.0).unwrap();
     doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [1], "off": 0 } })).unwrap();
-    doc.execute("table.insert", json!({ "rows": 3, "cols": 3 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 3, "columns": 3 })).unwrap();
     for r in 0..3u32 {
         for c in 0..3u32 {
             doc.execute("caret.set", json!({ "pos": { "story": "body", "path": [1, r, c, 0], "off": 0 } })).unwrap();
@@ -1117,7 +1117,7 @@ fn a_drag_across_cells_selects_a_block_of_cells() {
     doc.pointer(&event(PointerAction::Up, (b2.0 + b2.2) / 2.0, (b2.1 + b2.3) / 2.0, false)).unwrap();
     let cells = doc.inspect().unwrap()["cells"].clone();
     assert_eq!(cells["rows"], json!([0, 1]), "{cells}");
-    assert_eq!(cells["cols"], json!([0, 1]));
+    assert_eq!(cells["columns"], json!([0, 1]));
     assert_eq!(cells["count"], json!(4), "C1 is not in it");
     assert_eq!(highlights(&doc), 4, "each cell shaded whole");
     assert_eq!(doc.revision(), revision, "selecting is no edit");
@@ -1164,7 +1164,7 @@ fn rows_the_handle_and_the_keys_on_a_table() {
     doc.text_tool.clock = Some(7000.0);
     click(&mut doc, (b1.0 + b1.2) / 2.0, b1.1 - 3.0, false);
     let cells = doc.inspect().unwrap()["cells"].clone();
-    assert_eq!((cells["rows"].clone(), cells["cols"].clone()), (json!([0, 2]), json!([1, 1])), "{cells}");
+    assert_eq!((cells["rows"].clone(), cells["columns"].clone()), (json!([0, 2]), json!([1, 1])), "{cells}");
     // The handle shows while the caret is in the table, and selects it.
     let a1 = cell_box(&doc, 0, 0);
     let handle = (a1.0 - 6.0, a1.1 - 6.0);
@@ -1276,7 +1276,7 @@ fn shift_right_from_a_cells_end_grows_by_cells() {
     doc.key("ArrowRight", shift, 1.0).unwrap();
     assert_eq!(selected(&doc), "A1", "the cell first");
     doc.key("ArrowRight", shift, 1.0).unwrap();
-    assert_eq!(doc.inspect().unwrap()["cells"]["cols"], json!([0, 1]));
+    assert_eq!(doc.inspect().unwrap()["cells"]["columns"], json!([0, 1]));
 }
 
 /// The dialogs the engine's commands ask for (`ui_requests`) reach the editor as the tool's
@@ -1347,7 +1347,7 @@ fn show_marks_draws_the_marks_while_editing() {
 #[test]
 fn reading_table_properties_is_no_edit() {
     let mut doc = DocDocument::open("Letter.docx", &fixture()).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     doc.mark_saved();
     let steps = doc.session.borrow().kdm_undo_steps().len();
     let answer = doc.execute("table.properties", json!({})).unwrap();
@@ -2042,7 +2042,7 @@ fn live_editing_leases_follow_a_frames_owning_story() {
 #[test]
 fn live_editing_leases_follow_table_ownership_without_locking_cell_text() {
     let mut doc = DocDocument::create("Shared.docx", 612, 792).unwrap();
-    doc.execute("table.insert", json!({ "rows": 2, "cols": 2 })).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
     assert!(doc.command_scopes("text.insert", json!({ "text": "A" })).unwrap().is_empty());
     let structure = doc.command_scopes("table.insertRowBelow", json!({})).unwrap();
     assert_eq!(structure.len(), 1, "{structure:?}");

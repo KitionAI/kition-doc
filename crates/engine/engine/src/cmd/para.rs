@@ -371,7 +371,7 @@ fn apply_styles(s: &mut Session, v: &Value) -> CmdResult {
             Ok(json!({"pane": true}))
         }
         Some(Value::String(name)) if !name.trim().is_empty() => s.run("paragraph.style", &json!({"style": name})),
-        Some(Value::String(_)) => Err(CmdError::Params("`style` must not be empty".into())),
+        Some(Value::String(_)) => Err(CmdError::Params("`style` is a style's name or id, such as \"Heading 1\"; got an empty one".into())),
         Some(_) => Err(CmdError::Params("`style` must be a string (name or id)".into())),
     }
 }
@@ -573,7 +573,11 @@ pub fn border_style(v: &Value) -> Result<BorderStyle, CmdError> {
 
 /// A `sides` object: exactly the sides it names, each `{"style", "width", "color"}`.
 pub fn border_sides(v: &Value, space_tb: f32, space_lr: f32) -> Result<Borders, CmdError> {
-    let obj = v.as_object().ok_or_else(|| CmdError::Params("`sides` is an object".into()))?;
+    let obj = v.as_object().ok_or_else(|| {
+        CmdError::Params(format!(
+            "`sides` is an object of the sides to set, such as {{\"top\": {{\"style\": \"single\", \"width\": 0.5}}, \"bottom\": null}}; got {v}"
+        ))
+    })?;
     let side = |k: &str, space: f32| -> Result<Option<Border>, CmdError> {
         let Some(x) = obj.get(k).filter(|x| x.is_object()) else { return Ok(None) };
         let style = border_style(x)?;
@@ -664,7 +668,7 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 fn create_style(s: &mut Session, v: &Value) -> CmdResult {
     let name = p::req_str(v, "name")?.trim().to_string();
     if name.is_empty() {
-        return Err(CmdError::Params("name is empty".into()));
+        return Err(CmdError::Params("style.add: `name` is the new style's name, such as \"Quote Box\"; got an empty one".into()));
     }
     if s.doc.styles.find(&name).is_some() {
         return Err(CmdError::Failed(format!("a style named `{name}` already exists")));
@@ -929,7 +933,11 @@ fn dialog(s: &mut Session, v: &Value) -> CmdResult {
         None => s.sel.focus.path.clone(),
     };
     let story = if v.get("path").is_some() { super::story_param(s, v) } else { s.sel.focus.story };
-    let p = s.doc.para(story, &path).ok_or_else(|| CmdError::Params("no paragraph there".into()))?;
+    let p = s.doc.para(story, &path).ok_or_else(|| {
+        CmdError::Params(format!(
+            "paragraph.dialog: `path` {path} names no paragraph; give a paragraph's path counted from 0, such as [0], or [3, 0, 1, 0] in a table cell"
+        ))
+    })?;
     // `props`: what the paragraph sets itself, which `paragraph.set` takes back unchanged;
     // `effective`: that over its style, as it is laid out (read only).
     let props = serde_json::to_value(&p.props).unwrap_or(Value::Null);

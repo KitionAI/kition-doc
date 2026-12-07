@@ -451,7 +451,7 @@ impl Reader<'_> {
 
     fn table(&mut self, object: ObjectId, depth: usize) -> KdmResult<(Table, TableIds)> {
         let mut t = Table { props: from(self.translated(&object, "props")?)?, grid: Vec::new(), rows: Vec::new(), wrap: Vec::new() };
-        let cols = self.live(&object, "cols")?;
+        let cols = self.live(&object, "columns")?;
         for col in &cols {
             // A width a merge left unreadable reads as 0 (the layout sizes such a column).
             t.grid.push(self.replica.get(col, "width")?.as_f64().map_or(0.0, |w| w as f32));

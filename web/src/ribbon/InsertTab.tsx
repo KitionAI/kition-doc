@@ -59,7 +59,7 @@ export function InsertTab() {
 
       <RibbonGroup label={p('Tables')} icon={Table}>
         <RibbonMenu icon={Table} label={p('Table')} size="large" disabled={!enabled('table.insert')} testId={`${testId}-table`}>
-          <TableSizePicker onPick={(rows, cols) => void run('table.insert', { rows, cols })} label={(rows, columns) => (rows ? t('tableSize', { rows, columns }) : t('insertTable'))} />
+          <TableSizePicker onPick={(rows, cols) => void run('table.insert', { rows, columns: cols })} label={(rows, columns) => (rows ? t('tableSize', { rows, columns }) : t('insertTable'))} />
           <MenuSeparator />
           <CommandItem command="table.fromText" label={p('Convert Text to Table…')} />
           <CommandItem command="table.quick" params={{ kind: 'tabular' }} label={p('Tabular List')} />

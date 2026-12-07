@@ -535,7 +535,7 @@ impl Writer<'_, '_> {
         }
         let ty = self.tx.object_type(object)?;
         let lists: &[&str] = match ty.as_str() {
-            "Table" => &["cols", "rows"],
+            "Table" => &["columns", "rows"],
             "Row" => &["cells"],
             "Cell" | "Part" => &["blocks"],
             _ => &[],
@@ -1110,7 +1110,7 @@ impl Writer<'_, '_> {
                     self.set(object, "width", width)?;
                     cols.push(object.clone());
                 }
-                None => cols.push(self.create("Col", vec![("width", width)])?),
+                None => cols.push(self.create("Column", vec![("width", width)])?),
             }
         }
         for (i, object) in old.iter().enumerate() {
@@ -1120,7 +1120,7 @@ impl Writer<'_, '_> {
             }
         }
         if cols.as_slice() != old {
-            self.wrote |= sync_list(self.tx, table, "cols", &cols)? > 0;
+            self.wrote |= sync_list(self.tx, table, "columns", &cols)? > 0;
         }
         Ok(cols)
     }

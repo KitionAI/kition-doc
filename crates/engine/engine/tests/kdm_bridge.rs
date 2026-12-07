@@ -33,7 +33,7 @@ fn new_session() -> Session {
         run(&mut s, "text.insert", json!({ "text": t }));
     }
     run(&mut s, "text.newParagraph", json!({}));
-    run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
     run(&mut s, "caret.docStart", json!({}));
     s
 }
@@ -454,7 +454,7 @@ fn random_command(s: &mut Session, rng: &mut Rng, picture: &str) -> String {
         }
         12 => (["format.bold", "format.italic"][rng.below(2)], json!({})),
         13 => (["paragraph.bullets", "paragraph.numbering"][rng.below(2)], json!({})),
-        14 => ("table.insert", json!({"rows": 1 + rng.below(2), "cols": 1 + rng.below(2)})),
+        14 => ("table.insert", json!({"rows": 1 + rng.below(2), "columns": 1 + rng.below(2)})),
         15 => {
             if let Some(t) = s.doc.body.iter().position(|b| matches!(**b, Block::Table(_))) {
                 let at = serde_json::to_value(Pos::new(StoryRef::Body, Path(vec![t as u32, 0, 0, 0]), 0)).unwrap();
