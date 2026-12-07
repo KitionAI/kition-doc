@@ -268,7 +268,12 @@ fn paste_clip(s: &mut Session, f: Fragment) -> CmdResult {
 
 fn paste_clip_item(s: &mut Session, v: &Value) -> CmdResult {
     let i = clip_index(s, v)?;
-    let f = s.clip_history.items.get(i).map(|x| x.fragment.clone()).ok_or_else(|| CmdError::Params("no such clipboard item".into()))?;
+    let f = s
+        .clip_history
+        .items
+        .get(i)
+        .map(|x| x.fragment.clone())
+        .ok_or_else(|| CmdError::Params(format!("no clipboard item {i}; edit.clipboardItems lists them, 0 the newest")))?;
     paste_clip(s, f)
 }
 
@@ -308,7 +313,12 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
         .syntax(syntax::Config::new().case_insensitive(!f.match_case))
         .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))
         .build(&pat)
-        .map_err(|e| CmdError::Params(format!("bad pattern: {e}")))?;
+        .map_err(|e| {
+            CmdError::Params(format!(
+                "`text` `{}` is not a regular expression ({e}); write one such as \"colou?r\" or \"[0-9]+\", or leave `regex` off to find the text as it is",
+                f.query
+            ))
+        })?;
     // An object's anchor (U+FFFC: a picture, a shape, an equation) is matched only by a pattern
     // that names it (otherwise `.+` would replace a paragraph's equation with the text).
     let names_objects = f.query.contains('\u{FFFC}') || f.query.to_ascii_lowercase().contains("fffc");

@@ -886,7 +886,7 @@ fn layout_paragraphs(
         LayoutRead::Caret => id(b.story, &b.path).into_iter().collect(),
     };
     let moving = matches!(command, "drawing.connect" | "drawing.group" | "arrange.group")
-        || (command == "drawing.transform" && ["dx", "dy", "x", "y"].iter().any(|key| params.get(*key).is_some()))
+        || (command == "drawing.transform" && ["/dx", "/dy", "/frame/x", "/frame/y"].iter().any(|at| params.pointer(at).is_some()))
         || (command == "arrange.bounds" && ["/frame/x", "/frame/y"].iter().any(|at| params.pointer(at).is_some()))
         || (matches!(command, "arrange.ungroup" | "drawing.ungroup")
             && doc.numbered().iter().any(|(pos, o)| id(pos.story, &pos.path).is_some_and(|id| out.contains(&id)) && !o.is_floating()));

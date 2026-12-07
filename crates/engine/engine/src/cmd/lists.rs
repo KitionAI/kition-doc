@@ -184,7 +184,8 @@ fn default_level(i: usize) -> Level {
 fn get(s: &mut Session, v: &Value) -> CmdResult {
     let num =
         p::u64(v, "num").map(|n| n.min(u32::MAX as u64) as u32).or_else(|| caret_list(s)).ok_or_else(|| CmdError::Failed("not in a list".into()))?;
-    let levels = levels_of(s, num).ok_or_else(|| CmdError::Params("no such list".into()))?;
+    let levels = levels_of(s, num)
+        .ok_or_else(|| CmdError::Params(format!("no list {num}; `num` is a list's number, as list.get answers at a list paragraph")))?;
     Ok(json!({"num": num, "levels": levels.iter().map(level_json).collect::<Vec<_>>()}))
 }
 
@@ -192,7 +193,8 @@ fn define(s: &mut Session, v: &Value) -> CmdResult {
     let given = v.get("levels").and_then(Value::as_array).ok_or_else(|| CmdError::Params("`levels` (array) is required".into()))?;
     let target = p::u64(v, "num").map(|n| n.min(u32::MAX as u64) as u32);
     let base = match target {
-        Some(n) => levels_of(s, n).ok_or_else(|| CmdError::Params("no such list".into()))?,
+        Some(n) => levels_of(s, n)
+            .ok_or_else(|| CmdError::Params(format!("no list {n}; `num` is a list's number, as list.get answers at a list paragraph")))?,
         None => (0..LEVELS).map(default_level).collect(),
     };
     let levels: Vec<Level> = base
@@ -207,7 +209,12 @@ fn define(s: &mut Session, v: &Value) -> CmdResult {
     let num = match target {
         Some(n) => {
             // Change the list in place: every list sharing its definition follows.
-            let aid = s.doc.numbering.num(n).map(|x| x.abstract_id).ok_or_else(|| CmdError::Params("no such list".into()))?;
+            let aid = s
+                .doc
+                .numbering
+                .num(n)
+                .map(|x| x.abstract_id)
+                .ok_or_else(|| CmdError::Params(format!("no list {n}; `num` is a list's number, as list.get answers at a list paragraph")))?;
             if let Some(a) = s.doc.numbering.abstracts.iter_mut().find(|a| a.id == aid) {
                 a.levels = levels.clone();
                 if name.is_some() {

@@ -116,7 +116,12 @@ pub fn specs() -> Vec<CommandSpec> {
                 }
             }
             if let Some(i) = p::u64(v, "restore") {
-                let (_, _, d) = s.versions.get(i as usize).cloned().ok_or_else(|| CmdError::Params("no such version".into()))?;
+                let (_, _, d) = s.versions.get(i as usize).cloned().ok_or_else(|| {
+                    CmdError::Params(format!(
+                        "no version {i}; `restore` is an index from 0 into the {} saved versions the command lists",
+                        s.versions.len()
+                    ))
+                })?;
                 s.checkpoint("Restore Version");
                 s.doc = d;
                 s.touch();

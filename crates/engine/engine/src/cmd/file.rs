@@ -185,7 +185,7 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     };
     let password = p::str(v, "password");
     let (doc, encrypted) = if let Some(data) = p::str(v, "data") {
-        let bytes = super::insert::base64_decode(data).ok_or_else(|| CmdError::Params("bad base64".into()))?;
+        let bytes = super::insert::base64_decode(data).ok_or_else(|| super::insert::not_base64("file.open", data))?;
         crate::io::open_bytes_with(path, &bytes, password).map_err(CmdError::Failed)?
     } else {
         crate::io::open_path_with(std::path::Path::new(path), password).map_err(CmdError::Failed)?

@@ -302,7 +302,7 @@ fn insert_structure(s: &mut Session, v: &Value) -> CmdResult {
 fn insert_symbol(s: &mut Session, v: &Value) -> CmdResult {
     let c = p::req_str(v, "char")?.to_string();
     if c.is_empty() {
-        return Err(CmdError::Params("empty char".into()));
+        return Err(CmdError::Params("equation.insertSymbol: `char` is the symbol to insert, such as \"α\" or \"≤\"; got an empty string".into()));
     }
     let Some(m) = s.math.clone() else {
         return insert_nodes_as_equation(s, parse_linear(&c), &json!({}));

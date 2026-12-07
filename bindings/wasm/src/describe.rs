@@ -31,7 +31,7 @@ pub const NO_OUTPUT: &[(&str, &str)] = &[];
 /// Fills each command's description, output schema, and typed parameters from the table.
 pub fn describe(commands: &mut [KitCommand]) {
     let table = table();
-    for command in commands {
+    for command in commands.iter_mut() {
         let Some(entry) = table.get(&command.id) else { continue };
         command.description.clone_from(&entry.description);
         if entry.output.is_some() {
@@ -41,6 +41,21 @@ pub fn describe(commands: &mut [KitCommand]) {
             for (name, node) in &entry.params {
                 schema.insert(name.clone(), node.clone());
             }
+        }
+    }
+    // The commands on the selected object also take it by its id.
+    for command in commands.iter_mut().filter(|command| kition_doc_engine::cmd::objects::TAKES_IDS.contains(&command.id.as_str())) {
+        let ids = serde_json::json!({
+            "type": "array",
+            "items": { "oneOf": [{ "type": "string" }, { "type": "integer" }] },
+            "description": "the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object"
+        });
+        match command.schema.as_mut() {
+            Some(Value::Object(schema)) => {
+                schema.insert("ids".to_owned(), ids);
+            }
+            Some(_) => {}
+            None => command.schema = Some(serde_json::json!({ "ids": ids })),
         }
     }
 }

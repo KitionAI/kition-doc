@@ -3372,3 +3372,59 @@ fn a_bad_position_says_how_to_write_one() {
     // The end itself is a place.
     run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 7}}));
 }
+
+/// `arrange.*` and `image.*` act on the objects their `ids` name, whatever is selected; the
+/// selection is only the default.
+#[test]
+fn arrange_and_image_commands_take_the_object_from_ids() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Two shapes: "}));
+    let first = run(&mut s, "shape.insert", json!({"kind": "rectangle", "width": 60, "height": 40}))["id"].as_str().unwrap().to_string();
+    run(&mut s, "caret.docEnd", json!({}));
+    let second = run(&mut s, "shape.insert", json!({"kind": "ellipse", "width": 60, "height": 40}))["id"].as_str().unwrap().to_string();
+    // The caret is in the text, the first shape not selected.
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 0}}));
+    run(&mut s, "arrange.rotation", json!({"ids": [first], "rotation": 30}));
+    let rotation = |s: &mut Session, id: &str| {
+        let described = run(s, "drawing.describe", json!({}));
+        let object = described["objects"].as_array().unwrap().iter().find(|o| o["id"] == json!(id)).cloned().unwrap();
+        object["frame"]["rotation"].as_f64().unwrap_or(0.0)
+    };
+    assert_eq!(rotation(&mut s, &first), 30.0);
+    assert_eq!(rotation(&mut s, &second), 0.0, "the other shape is untouched");
+    // With the first one selected, `ids` still names the object: the second turns.
+    run(&mut s, "arrange.rotation", json!({"ids": [second], "rotation": 90}));
+    assert_eq!((rotation(&mut s, &first), rotation(&mut s, &second)), (30.0, 90.0));
+    // A number is an id too; an id no object has is refused, naming it.
+    run(&mut s, "arrange.rotation", json!({"ids": [first.parse::<u64>().unwrap()], "rotation": 45}));
+    assert_eq!(rotation(&mut s, &first), 45.0);
+    let error = s.run("arrange.rotation", &json!({"ids": ["999"], "rotation": 10})).unwrap_err().to_string();
+    assert!(error.contains("no object has the id \"999\"") && error.contains("drawing.describe"), "{error}");
+}
+
+/// Commands take only the plain words, not a file format's spellings, and the error lists them.
+#[test]
+fn commands_refuse_file_format_spellings() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Text"}));
+    let error = s.run("paragraph.align", &json!({"value": "both"})).unwrap_err().to_string();
+    assert!(error.contains("left, center, right, justify, distribute, start, end") && error.contains("`both`"), "{error}");
+    run(&mut s, "paragraph.align", json!({"value": "justify"}));
+}
+
+/// A refused value says what was received and how to write it, with an example.
+#[test]
+fn refusals_say_what_came_and_how_to_write_it() {
+    let mut s = s();
+    let error = |s: &mut Session, id: &str, params: serde_json::Value| s.run(id, &params).unwrap_err().to_string();
+    let data = error(&mut s, "image.insert", json!({"data": "not*base64!"}));
+    assert!(data.contains("got 11 characters starting `not*base64!`") && data.contains("iVBORw0KGgo"), "{data}");
+    let url = error(&mut s, "link.insert", json!({"url": ""}));
+    assert!(url.contains("https://example.com/page") && url.contains("got 0 bytes"), "{url}");
+    let field = error(&mut s, "field.insert", json!({"instr": " "}));
+    assert!(field.contains("\"PAGE\"") && field.contains("got 0 bytes"), "{field}");
+    let pattern = error(&mut s, "edit.find", json!({"text": "(", "regex": true}));
+    assert!(pattern.contains("`(` is not a regular expression") && pattern.contains("colou?r"), "{pattern}");
+    let list = error(&mut s, "list.get", json!({"num": 99}));
+    assert!(list.contains("no list 99") && list.contains("list.get"), "{list}");
+}

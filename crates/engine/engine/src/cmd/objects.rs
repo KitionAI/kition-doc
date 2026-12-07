@@ -174,7 +174,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("image.reset", "Reset Picture", "Picture Format › Adjust", reset).when(has_picture),
         CommandSpec::new("image.change", "Change Picture", "Picture Format › Adjust", |s, v| {
             let bytes = if let Some(d) = p::str(v, "data") {
-                super::insert::base64_decode(d).ok_or_else(|| CmdError::Params("bad base64".into()))?
+                super::insert::base64_decode(d).ok_or_else(|| super::insert::not_base64("image.change", d))?
             } else if let Some(path) = p::str(v, "path") {
                 // Through the host in a hosted session, by its path in the workspace (KHP A29).
                 crate::disk::read_lent(path).map_err(CmdError::Failed)?
@@ -236,8 +236,8 @@ pub fn specs() -> Vec<CommandSpec> {
             // rotated object's angle reverses too.
             let by = match p::str(v, "direction").unwrap_or("right") {
                 "left" => Spin::new(270.0, false, false),
-                "flipHorizontal" | "flipH" => Spin::new(0.0, true, false),
-                "flipVertical" | "flipV" => Spin::new(0.0, false, true),
+                "flipHorizontal" => Spin::new(0.0, true, false),
+                "flipVertical" => Spin::new(0.0, false, true),
                 "right" => Spin::new(90.0, false, false),
                 other => return Err(CmdError::Params(format!("arrange.rotate: `direction` is one of right, left, flipHorizontal, flipVertical; got `{other}`"))),
             };
@@ -424,6 +424,64 @@ pub fn object_selection(s: &Session) -> Option<(Pos, &InlineObject)> {
 }
 
 /// The first picture/shape in the selection, or just before a collapsed caret.
+/// The `arrange.*` and `image.*` commands that act on the selected object and also take `ids`,
+/// the objects by the ids `drawing.describe` lists (as the `drawing.*` commands take them).
+pub const TAKES_IDS: &[&str] = &[
+    "arrange.align",
+    "arrange.bounds",
+    "arrange.bringForward",
+    "arrange.group",
+    "arrange.nudge",
+    "arrange.position",
+    "arrange.rotate",
+    "arrange.rotation",
+    "arrange.sendBackward",
+    "arrange.ungroup",
+    "arrange.wrap",
+    "image.altText",
+    "image.border",
+    "image.change",
+    "image.color",
+    "image.compress",
+    "image.corrections",
+    "image.crop",
+    "image.effects",
+    "image.removeBackground",
+    "image.reset",
+    "image.size",
+    "image.style",
+    "image.transparency",
+];
+
+/// For a command of [`TAKES_IDS`] given `ids`: those objects become the selection (the first
+/// one selected, the others added as with Shift), so the command acts on them and not on what
+/// was selected. Refuses an id no object has, naming it.
+pub fn select_ids(s: &mut Session, command: &str, ids: &Value) -> Result<(), CmdError> {
+    let form = r#"`ids` is a list of object ids as drawing.describe lists them, such as ["5"] or [5, 6]"#;
+    let list = ids.as_array().filter(|l| !l.is_empty()).ok_or_else(|| CmdError::Params(format!("{command}: {form}; got {ids}")))?;
+    let numbered = s.doc.numbered();
+    let mut found = Vec::new();
+    for id in list.iter().take(1000) {
+        let uid = match id {
+            Value::String(t) => t.parse::<u32>().ok(),
+            Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+            _ => None,
+        };
+        let pos = uid
+            .filter(|uid| *uid > 0)
+            .and_then(|uid| numbered.iter().find(|(_, o)| o.tool_uid() == Some(uid)))
+            .map(|(pos, _)| pos.clone())
+            .ok_or_else(|| CmdError::Params(format!("{command}: no object has the id {id}; {form}")))?;
+        if !found.contains(&pos) {
+            found.push(pos);
+        }
+    }
+    let Some(first) = found.first().cloned() else { return Err(CmdError::Params(format!("{command}: {form}; got {ids}"))) };
+    s.sel = Selection { anchor: first.clone(), focus: Pos { off: first.off + kition_doc_doc::para::OBJ.len_utf8(), ..first } };
+    s.also_selected = found.into_iter().skip(1).collect();
+    Ok(())
+}
+
 pub fn selected(s: &Session) -> Option<(Pos, InlineObject)> {
     selected_all(s, 1).into_iter().next()
 }

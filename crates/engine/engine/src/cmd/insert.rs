@@ -155,6 +155,16 @@ fn table(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// Minimal base64 (standard alphabet, padding optional, whitespace ignored).
+/// Why `data` of `command` is refused: not base64. Says what it got (its length and start) and
+/// how to write it.
+pub fn not_base64(command: &str, data: &str) -> CmdError {
+    let start: String = data.chars().take(12).collect();
+    CmdError::Params(format!(
+        "{command}: `data` is not base64 (got {} characters starting `{start}`); give the file's bytes in standard base64, such as \"iVBORw0KGgoAAAANSUhEUg...\" for a PNG",
+        data.chars().count()
+    ))
+}
+
 pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let mut buf = 0u32;
@@ -199,7 +209,7 @@ pub fn base64_encode(b: &[u8]) -> String {
 
 fn picture(s: &mut Session, v: &Value) -> CmdResult {
     let bytes = if let Some(d) = p::str(v, "data") {
-        base64_decode(d).ok_or_else(|| CmdError::Params("bad base64 data".into()))?
+        base64_decode(d).ok_or_else(|| not_base64("image.insert", d))?
     } else if let Some(path) = p::str(v, "path") {
         // Through the host in a hosted session, by its path in the workspace (KHP A29).
         crate::disk::read_lent(path).map_err(CmdError::Failed)?
@@ -334,7 +344,10 @@ fn link(s: &mut Session, v: &Value) -> CmdResult {
         return sel_result(s);
     };
     if url.is_empty() || url.len() > 4096 {
-        return Err(CmdError::Params("bad url".into()));
+        return Err(CmdError::Params(format!(
+            "link.insert: `url` is a web or mail address of 1 to 4096 bytes, such as \"https://example.com/page\" or \"mailto:someone@example.com\"; got {} bytes",
+            url.len()
+        )));
     }
     let style = Some("Hyperlink".to_string());
     if s.sel.is_collapsed() {
@@ -612,7 +625,10 @@ fn symbol(s: &mut Session, v: &Value) -> CmdResult {
 fn field(s: &mut Session, v: &Value) -> CmdResult {
     let instr = p::req_str(v, "instr")?.trim().to_string();
     if instr.is_empty() || instr.len() > 4096 {
-        return Err(CmdError::Params("bad field code".into()));
+        return Err(CmdError::Params(format!(
+            "field.insert: `instr` is a field code of 1 to 4096 bytes, such as \"PAGE\", \"NUMPAGES\" or \"REF intro \\h\"; got {} bytes",
+            instr.len()
+        )));
     }
     let result = p::str(v, "result").unwrap_or("").to_string();
     let props = s.typing_props();

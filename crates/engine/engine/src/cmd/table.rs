@@ -492,9 +492,9 @@ fn with_cells(s: &mut Session, f: impl Fn(&mut kition_doc_doc::Cell)) -> CmdResu
 fn text_direction(s: &mut Session, v: &Value) -> CmdResult {
     let (tp, r, c) = cell(s)?;
     let dir = match p::str(v, "value") {
-        Some("horizontal" | "lrTb") => TextDirection::Horizontal,
-        Some("down" | "tbRl") => TextDirection::Down,
-        Some("up" | "btLr") => TextDirection::Up,
+        Some("horizontal") => TextDirection::Horizontal,
+        Some("down") => TextDirection::Down,
+        Some("up") => TextDirection::Up,
         Some(x) => return Err(CmdError::Params(format!("table.textDirection: `value` is one of horizontal, down, up; got `{x}`"))),
         None => {
             let t = s.doc.table(s.sel.focus.story, &tp).ok_or_else(|| CmdError::Disabled("the cursor isn't in a table".into()))?;

@@ -1063,6 +1063,12 @@ impl Session {
         {
             gate(id).map_err(CmdError::Disabled)?;
         }
+        // The object a command acts on comes from its `ids` when given; the selection otherwise.
+        if crate::cmd::objects::TAKES_IDS.contains(&id)
+            && let Some(ids) = params.get("ids").filter(|ids| !ids.is_null())
+        {
+            crate::cmd::objects::select_ids(self, id, ids)?;
+        }
         if let Some(why) = (spec.enabled)(self) {
             return Err(CmdError::Disabled(format!("{id}: {why}")));
         }

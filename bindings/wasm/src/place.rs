@@ -603,6 +603,30 @@ impl DocDocument {
     }
 
     pub(crate) fn under_call(&self, command: &str, params: &Value) -> Result<Option<Under>, String> {
+        // A command given `ids` acts on those objects, not on the selection: what it rests on is
+        // read with them selected, as the command will select them, and the selection put back.
+        if kition_doc_engine::cmd::objects::TAKES_IDS.contains(&command)
+            && let Some(ids) = params.get("ids").filter(|ids| !ids.is_null())
+        {
+            let saved = {
+                let mut session = self.session.borrow_mut();
+                let saved = (session.sel.clone(), session.also_selected.clone());
+                kition_doc_engine::cmd::objects::select_ids(&mut session, command, ids).map_err(|error| error.to_string())?;
+                saved
+            };
+            // The step sets the selection itself: it does not rest on the one the call started with.
+            self.pass.selection_set.set(true);
+            let answer = self.under_selected(command, params);
+            {
+                let mut session = self.session.borrow_mut();
+                (session.sel, session.also_selected) = saved;
+            }
+            return answer;
+        }
+        self.under_selected(command, params)
+    }
+
+    fn under_selected(&self, command: &str, params: &Value) -> Result<Option<Under>, String> {
         let mut answer = self.under_answer(command, params)?;
         // What the command's family rests on besides (`family`).
         let mut more = answer.take().unwrap_or_default();

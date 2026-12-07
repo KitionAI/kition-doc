@@ -182,6 +182,10 @@ cells' theme font; that is expected.
   `strikethrough` as `none`/`single`/`double`, `color`, …), which `format.set` takes back
   unchanged as its `props`, and in `effective` what the text looks like once its styles resolve
   (read only: `effective.bold` is whether the selection is bold, from a style or not). Ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%).
+- **Objects by id:** the `arrange.*` and `image.*` commands act on the selected object, or on the
+  objects their `ids` name (the ids `drawing.describe` lists, as `drawing.*` take them):
+  `{ "command": "arrange.rotation", "params": { "ids": ["5"], "rotation": 30 } }`. Give `ids`
+  rather than selecting first. `arrange.bounds` takes `frame: {x, y, width, height}` in points.
 - **Styles or direct formatting:** for a heading, apply the style (search `heading style`) rather
   than bold and a larger size; tables of contents and navigation read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no

@@ -21,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 "left" => Align::Left,
                 "center" => Align::Center,
                 "right" => Align::Right,
-                "justify" | "both" => Align::Justify,
+                "justify" => Align::Justify,
                 "distribute" => Align::Distribute,
                 // Logical edges, whatever the paragraph's direction.
                 "start" => return fmt(s, &|p| p.align = Some(Align::Left)),
@@ -721,7 +721,7 @@ fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
         .map_err(|e| CmdError::Params(e.to_string()))?;
     let next = p::str(v, "next").map(str::to_string);
     let name = p::str(v, "name").map(str::to_string);
-    let st = s.doc.styles.get_mut(&id).ok_or_else(|| CmdError::Params("no such style".into()))?;
+    let st = s.doc.styles.get_mut(&id).ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
     if let Some(c) = chr {
         st.chr.overlay(&c);
     }

@@ -123,7 +123,8 @@ fn build_modified(s: &Session, v: &Value) -> Result<Style, CmdError> {
         }
         None => None,
     };
-    let mut st = s.doc.styles.get(&id).cloned().ok_or_else(|| CmdError::Params("no such style".into()))?;
+    let mut st =
+        s.doc.styles.get(&id).cloned().ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
     if let Some(n) = rename {
         st.name = n;
     }
@@ -170,7 +171,8 @@ fn delete_style(s: &mut Session, v: &Value) -> CmdResult {
 /// [`delete_style`].
 pub fn delete(s: &mut Session, id: &str) -> CmdResult {
     let id = id.to_string();
-    let st = s.doc.styles.get(&id).cloned().ok_or_else(|| CmdError::Params("no such style".into()))?;
+    let st =
+        s.doc.styles.get(&id).cloned().ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
     if st.kind != StyleKind::Table {
         return Err(CmdError::Params(format!("`{}` isn't a table style", st.name)));
     }

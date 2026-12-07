@@ -1649,7 +1649,7 @@ fn reading_geometry(doc: &mut DocDocument, names: &BTreeMap<String, String>, com
     let explicit_page =
         params.get("page").or_else(|| params.get("placement").and_then(|p| p.get("page"))).and_then(Value::as_u64).map(|p| p as usize);
     let moves = matches!(command, "drawing.connect" | "drawing.group" | "arrange.group")
-        || (command == "drawing.transform" && ["dx", "dy", "x", "y"].iter().any(|key| params.get(*key).is_some()))
+        || (command == "drawing.transform" && ["/dx", "/dy", "/frame/x", "/frame/y"].iter().any(|at| params.pointer(at).is_some()))
         || (command == "arrange.bounds" && params.pointer("/frame/x").is_some() && params.pointer("/frame/y").is_some())
         || (command == "arrange.ungroup" && source.contains("note=inline group"));
     let page_query = matches!(command, "table.draw" | "table.eraser" | "ink.stroke" | "ink.erase" | "drawing.ink")
