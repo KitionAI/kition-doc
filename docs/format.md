@@ -245,8 +245,8 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `evenOddHeaders` | boolean |  | required | Even and odd pages have their own headers and footers. |
 | `mirrorMargins` | boolean |  | required |  |
 | `autoHyphenation` | boolean |  | required |  |
-| `pageColor` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
-| `watermark` | object: `text`, `font`, `color`, `diagonal`, `semitransparent` |  |  | A text watermark. |
+| `pageColor` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `watermark` | object: `text`, `fontFamily`, `color`, `diagonal`, `semitransparent` |  |  | A text watermark. |
 | `footnoteFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `endnoteFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `protection` | string |  |  | The editing restriction a `.docx` gave (`readOnly`, `comments`, `trackedChanges`, `forms`). |
@@ -264,8 +264,8 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `text` | string |  | required |  |
-| `font` | string |  | required |  |
-| `color` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  | required |  |
+| `fontFamily` | string |  | required |  |
+| `color` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  | required |  |
 | `diagonal` | boolean |  | required |  |
 | `semitransparent` | boolean |  | required |  |
 
@@ -359,7 +359,7 @@ tool id `` + `id`.
 | `border` | after | [`Border`](#border) |  |
 | `caps` | after | one of `none`, `small`, `all` |  |
 | `capsKept` | after | [`CapsKept`](#capskept) |  |
-| `color` | after | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |
+| `color` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
 | `colorKept` | after | [`ColorKept`](#colorkept) |  |
 | `control` | none | [`ControlMarks`](#controlmarks) |  |
 | `cs` | after | boolean |  |
@@ -370,13 +370,15 @@ tool id `` + `id`.
 | `extra` | after | object |  |
 | `fitText` | after | [`FitText`](#fittext) |  |
 | `fmtChange` | none | [`CharChange`](#charchange) |  |
-| `font` | after | string |  |
-| `fontCs` | after | string |  |
-| `fontEa` | after | string |  |
+| `fontFamily` | after | string |  |
+| `fontFamilyComplexScript` | after | string |  |
+| `fontFamilyEastAsian` | after | string |  |
 | `fontHint` | after | string |  |
+| `fontSize` | after | number | points |
+| `fontSizeComplexScript` | after | number | points |
 | `fontTheme` | after | [`ThemeFonts`](#themefonts) |  |
 | `hidden` | after | boolean |  |
-| `highlight` | after | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |
+| `highlight` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
 | `highlightKept` | after | `"none"` |  |
 | `hollow` | after | boolean |  |
 | `ins` | none | [`ObjectRef`](#objectref) |  |
@@ -393,19 +395,17 @@ tool id `` + `id`.
 | `rtl` | after | boolean |  |
 | `scale` | after | number | fraction |
 | `sdt` | none | array of [`Wrapper`](#wrapper) |  |
-| `shading` | after | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |
+| `shading` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
 | `shadingKept` | after | [`ColorKept`](#colorkept) |  |
 | `shadow` | after | boolean |  |
-| `size` | after | number | points |
-| `sizeCs` | after | number | points |
 | `spacing` | after | number | points |
-| `strike` | after | one of `none`, `single`, `double` |  |
-| `strikeKept` | after | [`StrikeKept`](#strikekept) |  |
+| `strikethrough` | after | one of `none`, `single`, `double` |  |
+| `strikethroughKept` | after | [`StrikeKept`](#strikekept) |  |
 | `style` | after | string |  |
 | `textEffects` | after | string |  |
 | `underline` | after | boolean |  |
-| `underlineColor` | after | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |
-| `underlineStyle` | after | one of `words`, `dbl`, `heavy`, `dotted`, `dottedHeavy`, `dash`, `dashHeavy`, `dashLong`, `dashLongHeavy`, `dotDash`, `dotDashHeavy`, `dotDotDash` and 4 more |  |
+| `underlineColor` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
+| `underlineStyle` | after | one of `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash` and 4 more |  |
 
 ### `Cell`
 
@@ -474,37 +474,30 @@ tool id `` + `uid`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `chart` | ref | `Chart` | optional, owns |
-| `frame` | json | members `w`, `h`, `rot`, `flipH`, `flipV`, `float` | optional, A shape's, text box's, ink drawing's, chart's or diagram's frame: its size and turn, and where it sits. |
-| `look` | map | entries `geometry`, `fill`, `stroke`, `effects`, `warp`, `text`, `story`, `ink` and 3 more | A shape's, text box's or ink drawing's members other than its frame, one entry each. |
+| `connection` | json | [`Connection`](#connection) | optional |
+| `effects` | json | [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects) | optional |
+| `fill` | json | [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) | optional, A shape's, text box's or ink drawing's fill. |
+| `frame` | json | members `width`, `height`, `rotation`, `flipH`, `flipV`, `float` | optional, A shape's, text box's, ink drawing's, chart's or diagram's frame: its size and turn, and where it sits. |
+| `geometry` | json | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) | optional, A shape's, text box's or ink drawing's outline. |
+| `ink` | json | array of [`office.InkStroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeinkstroke) | optional, An ink drawing's strokes, in the frame's points. |
+| `story` | json | [`ObjectRef`](#objectref) | optional, A text box's text: the `Part` that holds it. |
+| `stroke` | json | [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) | optional, A shape's, text box's or ink drawing's outline pen. |
+| `text` | json | [`office.TextBody`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetextbody) | optional, A text box's frame: vertical alignment, insets, wrapping and autofit; its paragraphs are its story. |
 | `uid` | integer |  | optional, read-only |
-| `value` | json | object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `equation`, `opaque`, `shape` and 2 more | optional, The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, the rest `look`); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object). |
+| `value` | json | object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `equation`, `opaque`, `shape` and 2 more | optional, The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, each other member a field of its own: `geometry`, `fill`, `stroke`...); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object). |
+| `vml` | json | [`KeptXml`](#keptxml) | optional, The VML a `.docx` gave beside the drawing. |
+| `warp` | json | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) | optional, The preset a shape's text is warped by. |
 
 `Inline.frame` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `w` | number | points | required |  |
-| `h` | number | points | required |  |
-| `rot` | number | degrees |  |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
+| `rotation` | number | degrees |  | Clockwise, about the centre. |
 | `flipH` | boolean |  |  | Mirrored left to right. |
 | `flipV` | boolean |  |  | Mirrored top to bottom. |
 | `float` | [`Float`](#float) |  | required |  |
-
-`Inline.look` entries:
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `geometry` | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) |  | required |  |
-| `fill` | [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) |  | required |  |
-| `stroke` | [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) |  | required |  |
-| `effects` | [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects) |  |  |  |
-| `warp` | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) |  |  | The preset its text is warped by. |
-| `text` | [`office.TextBody`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetextbody) |  |  | A text box's frame: anchor, insets, wrapping and autofit; its paragraphs are its story. |
-| `story` | [`ObjectRef`](#objectref) |  |  | A text box's text: the `Part` that holds it. |
-| `ink` | array of [`office.InkStroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeinkstroke) |  |  | An ink drawing's strokes, in the frame's points. |
-| `connection` | [`Connection`](#connection) |  |  |  |
-| `vml` | [`KeptXml`](#keptxml) |  |  | The VML a `.docx` gave beside the drawing. |
-| `uid` | integer |  |  | Its tool id. |
 
 `Inline.value` variants:
 
@@ -618,7 +611,7 @@ Told apart by `kind`:
 | --- | --- | --- | --- | --- |
 | `style` | one of `none`, `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wave`, `doubleWave` |  | required |  |
 | `width` | number | points | required | The line width. |
-| `color` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  | Left out: automatic. |
+| `color` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  | Left out: automatic. |
 | `space` | number | points | required | The distance from the text. |
 | `colorKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `color`. |
 
@@ -659,7 +652,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | `widthShare` | number | fraction |  | The width as a share of the table's. |
 | `span` | integer |  | required | The grid columns it spans. |
 | `vmerge` | one of `none`, `restart`, `continue` |  | required | Merged with the cells above and below. |
-| `shading` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `valign` | one of `top`, `center`, `bottom` |  | required |  |
 | `valignSet` | `true` |  |  | The `.docx` set `valign` top explicitly, which overrides a table style. |
@@ -685,19 +678,19 @@ Run properties, each inherited when left out.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `style` | string |  |  | The character style, by its style id. |
-| `font` | string |  |  |  |
-| `size` | number | points |  |  |
+| `fontFamily` | string |  |  |  |
+| `fontSize` | number | points |  |  |
 | `bold` | boolean |  |  |  |
 | `italic` | boolean |  |  |  |
 | `underline` | boolean |  |  |  |
-| `underlineStyle` | one of `words`, `dbl`, `heavy`, `dotted`, `dottedHeavy`, `dash`, `dashHeavy`, `dashLong`, `dashLongHeavy`, `dotDash`, `dotDashHeavy`, `dotDotDash` and 4 more |  |  |  |
-| `underlineColor` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
-| `strike` | one of `none`, `single`, `double` |  |  |  |
-| `strikeKept` | [`StrikeKept`](#strikekept) |  |  |  |
-| `color` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
-| `highlight` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `underlineStyle` | one of `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash` and 4 more |  |  |  |
+| `underlineColor` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `strikethrough` | one of `none`, `single`, `double` |  |  |  |
+| `strikethroughKept` | [`StrikeKept`](#strikekept) |  |  |  |
+| `color` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `highlight` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `highlightKept` | `"none"` |  |  | A highlight turned off (`"none"`), which `highlight` cannot say. |
-| `shading` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  | The shading behind the characters. |
+| `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  | The shading behind the characters. |
 | `border` | [`Border`](#border) |  |  | A border around the characters. |
 | `baseline` | number | fraction |  |  |
 | `caps` | one of `none`, `small`, `all` |  |  | Capitals: `all` capitals, `small` capitals, or `none` (as typed). |
@@ -717,10 +710,10 @@ Run properties, each inherited when left out.
 | `noProof` | boolean |  |  |  |
 | `rtl` | boolean |  |  | Right-to-left text. |
 | `cs` | boolean |  |  | Complex-script text: the complex-script font, size, bold and italic apply. |
-| `fontCs` | string |  |  |  |
-| `fontEa` | string |  |  |  |
+| `fontFamilyComplexScript` | string |  |  |  |
+| `fontFamilyEastAsian` | string |  |  |  |
 | `fontHint` | string |  |  | Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`). |
-| `sizeCs` | number | points |  | The complex-script size. |
+| `fontSizeComplexScript` | number | points |  | The complex-script size. |
 | `boldCs` | boolean |  |  | Complex-script bold. |
 | `italicCs` | boolean |  |  | Complex-script italic. |
 | `langBidi` | string |  |  | The language of right-to-left text, a language tag. |
@@ -877,7 +870,7 @@ Where a drawing object sits: inline with the text or floating, and how text wrap
 | `distTop` | number | points | required | The distance from the text above. |
 | `distBottom` | number | points | required | The distance from the text below. |
 | `effect` | [number, number, number, number] |  | required | Room for effects such as shadows, `[left, top, right, bottom]`. |
-| `rot` | number | degrees |  | Clockwise about its centre. |
+| `rotation` | number | degrees |  | Clockwise about its centre. |
 | `flipH` | boolean |  |  | Mirrored left to right. |
 | `flipV` | boolean |  |  | Mirrored top to bottom. |
 | `z` | integer |  |  | Its place among floating objects, higher on top. |
@@ -900,8 +893,8 @@ A chart or a diagram: its drawing, made from its source, and the source a `.docx
 | --- | --- | --- | --- | --- |
 | `kind` | one of `chart`, `diagram` |  | required |  |
 | `items` | array of [`GraphicItem`](#graphicitem) |  |  | The drawing, in the frame's points; left out for a chart, which is drawn again from its stored chart. |
-| `w` | number | points | `0` |  |
-| `h` | number | points | `0` |  |
+| `width` | number | points | `0` |  |
+| `height` | number | points | `0` |  |
 | `uid` | integer |  |  | Its tool id. |
 | `chart` | [`office.Chart`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officechart) |  |  | A chart in a group: its stored chart (a chart on its own keeps it in its `Chart` object). |
 | `source` | [`KeptXml`](#keptxml) |  |  | The parts a `.docx` gave, written back unchanged. |
@@ -914,10 +907,37 @@ Value: object tagged by `kind`: `shape`, `path`, `text`, `image`.
 
 Told apart by `kind`:
 
-- `shape`: `rect`: [number, number, number, number]; `geometry`: [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) (optional)
+- `shape`: `frame`: object: `x`, `y`, `width`, `height`; `geometry`: [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) (optional)
 - `path`: `segs`: array of [`PathSeg`](#pathseg); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) (optional)
-- `text`: `rect`: [number, number, number, number]; `text`: string; `size`: number; `color`: `#RRGGBB`; `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `font`: string (optional); `prompt`: boolean (optional)
-- `image`: `rect`: [number, number, number, number]; `media`: string
+- `text`: `frame`: object: `x`, `y`, `width`, `height`; `text`: string; `fontSize`: number; `color`: [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor); `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `fontFamily`: string (optional); `prompt`: boolean (optional)
+- `image`: `frame`: object: `x`, `y`, `width`, `height`; `media`: string
+
+`GraphicItem.frame` members (variant `shape`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | number | points | required |  |
+| `y` | number | points | required |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
+
+`GraphicItem.frame` members (variant `text`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | number | points | required |  |
+| `y` | number | points | required |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
+
+`GraphicItem.frame` members (variant `image`):
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `x` | number | points | required |  |
+| `y` | number | points | required |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
 
 ### `GraphicObject`
 
@@ -925,8 +945,8 @@ A chart or a diagram, whole.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `w` | number | points | required |  |
-| `h` | number | points | required |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
 | `alt` | string |  | `""` |  |
 | `float` | [`Float`](#float) |  | required |  |
 | `graphic` | [`Graphic`](#graphic) |  | required |  |
@@ -937,11 +957,11 @@ A group of drawing objects.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `w` | number | points | required |  |
-| `h` | number | points | required |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
 | `float` | [`Float`](#float) |  | required |  |
-| `chW` | number | points | required | The width of the children's space. |
-| `chH` | number | points | required | The height of the children's space. |
+| `childWidth` | number | points | required | The width of the children's space. |
+| `childHeight` | number | points | required | The height of the children's space. |
 | `children` | array of object: `x`, `y`, `obj` |  | required |  |
 | `uid` | integer |  | required | Its tool id; 0 for none. |
 
@@ -970,8 +990,8 @@ A picture.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `media` | string |  | required | The `Media` object that holds its bytes, by its object id; `=` and a key for a picture whose bytes were missing. |
-| `w` | number | points | required |  |
-| `h` | number | points | required |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
 | `alt` | string |  | `""` | Its alternative text. |
 | `float` | [`Float`](#float) |  | required |  |
 | `crop` | [`office.Crop`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecrop) |  |  |  |
@@ -1178,7 +1198,7 @@ Paragraph properties, each inherited when left out.
 | `outlineLevel` | integer |  |  | 0 to 8 for levels 1 to 9; 9 for body text. |
 | `numbering` | [`NumRef`](#numref) |  |  |  |
 | `tabs` | array of [`TabStop`](#tabstop) |  |  |  |
-| `shading` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `suppressHyphens` | boolean |  |  |  |
 | `suppressLineNumbers` | boolean |  |  |  |
@@ -1299,8 +1319,8 @@ A shape, a text box or an ink drawing, whole.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `w` | number | points | required |  |
-| `h` | number | points | required |  |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
 | `float` | [`Float`](#float) |  | required |  |
 | `story` | [`ObjectRef`](#objectref) |  |  | A text box's text: the `Part` that holds it. |
 | `geometry` | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) |  | required |  |
@@ -1316,12 +1336,12 @@ A shape, a text box or an ink drawing, whole.
 
 ### `StrikeKept`
 
-The `.docx` strike toggles where `strike` does not give them back (both set, or one turned off); read only while `strike` is the word they were written beside.
+The `.docx` strikethrough toggles where `strikethrough` does not give them back (both set, or one turned off); read only while `strikethrough` is the word they were written beside.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `strike` | boolean |  |  | `w:strike`. |
-| `doubleStrike` | boolean |  |  | `w:dstrike`. |
+| `single` | boolean |  |  | `w:strike`. |
+| `double` | boolean |  |  | `w:dstrike`. |
 
 ### `StyleValue`
 
@@ -1404,7 +1424,7 @@ A table's properties.
 | `cellSpacing` | number | points |  |  |
 | `fixed` | boolean |  | required | Fixed column widths. |
 | `look` | [`TableLook`](#tablelook) |  | required |  |
-| `shading` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `caption` | string |  |  | The alternative text's title. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
 | `float` | [`TableFloat`](#tablefloat) |  |  |  |
@@ -1417,26 +1437,26 @@ A table style's look of the table and of its header, banded, first and last colu
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `borders` | [`Borders`](#borders) |  |  |  |
-| `fill` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `fill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `cellMargins` | [number, number, number, number] |  |  | `[top, left, bottom, right]`. |
-| `headerFill` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `headerFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `headerChr` | [`CharProps`](#charprops) |  | required |  |
 | `headerBorders` | [`Borders`](#borders) |  |  |  |
-| `bandFill` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `bandFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `bandChr` | [`CharProps`](#charprops) |  | required |  |
 | `bandBorders` | [`Borders`](#borders) |  |  |  |
 | `bandSize` | integer |  |  | The rows or columns in a band. |
 | `firstColChr` | [`CharProps`](#charprops) |  | required |  |
 | `totalChr` | [`CharProps`](#charprops) |  | required |  |
 | `totalBorderTop` | [`Border`](#border) |  |  |  |
-| `firstColFill` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `firstColFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `firstColBorders` | [`Borders`](#borders) |  |  |  |
-| `lastColFill` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `lastColFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `lastColChr` | [`CharProps`](#charprops) |  | required |  |
 | `lastColBorders` | [`Borders`](#borders) |  |  |  |
-| `totalFill` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `totalFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `totalBorders` | [`Borders`](#borders) |  |  |  |
-| `colBandFill` | [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor) |  |  |  |
+| `colBandFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `colBandChr` | [`CharProps`](#charprops) |  | required |  |
 | `colBandBorders` | [`Borders`](#borders) |  |  |  |
 | `fillsKept` | object of [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of the fills, by member name. |
@@ -1475,9 +1495,9 @@ The theme fonts a run names (`majorHAnsi`, `minorEastAsia`, ...) and the fonts t
 | `hAnsi` | string |  |  |  |
 | `eastAsia` | string |  |  |  |
 | `cs` | string |  |  |  |
-| `font` | string |  |  | The Latin font the reference stood for. |
-| `fontEa` | string |  |  | The East Asian font it stood for. |
-| `fontCs` | string |  |  | The complex-script font it stood for. |
+| `fontFamily` | string |  |  | The Latin font the reference stood for. |
+| `fontFamilyEastAsian` | string |  |  | The East Asian font it stood for. |
+| `fontFamilyComplexScript` | string |  |  | The complex-script font it stood for. |
 
 ### `Wrapper`
 
@@ -1493,9 +1513,9 @@ A content control (`w:sdt`) or custom XML element a `.docx` had around the conte
 The shared types this format stores, defined in kition-sdk:
 
 - [`kdm.AssetRef`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmassetref)
+- [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor)
 - [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor)
 - [`office.Chart`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officechart)
-- [`office.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolor)
 - [`office.ColorMap`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecolormap)
 - [`office.Crop`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecrop)
 - [`office.DocProps`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officedocprops)
