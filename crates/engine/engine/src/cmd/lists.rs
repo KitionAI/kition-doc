@@ -58,6 +58,28 @@ pub fn level_json(l: &Level) -> Value {
 
 /// `base` changed by the fields `v` gives.
 pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> {
+    // The members `list.get` answers, and nothing else: a member it does not know is refused
+    // rather than left out.
+    const MEMBERS: [&str; 15] = [
+        "format",
+        "text",
+        "start",
+        "restartAfter",
+        "style",
+        "align",
+        "alignedAt",
+        "indentAt",
+        "follow",
+        "tabAt",
+        "fontFamily",
+        "bold",
+        "italic",
+        "color",
+        "legal",
+    ];
+    if let Some(name) = v.as_object().and_then(|level| level.keys().find(|name| !MEMBERS.contains(&name.as_str()))) {
+        return Err(CmdError::Params(format!("level {}: a level has no member `{name}`; its members are {}", i + 1, MEMBERS.join(", "))));
+    }
     let pt = |k: &str| p::f32(v, k).map(|x| x.clamp(-1584.0, 1584.0));
     if let Some(f) = p::str(v, "format") {
         l.format = NumFormat::parse(f).ok_or_else(|| {
@@ -289,7 +311,7 @@ mod tests {
         }
         s.run("edit.selectAll", &json!({})).unwrap();
         let levels = json!([
-            {"format": "decimal", "text": "%1.", "start": 1, "alignedAt": 0, "indentAt": 18, "follow": "tab", "tabAt": 24, "font": "Arial", "bold": true},
+            {"format": "decimal", "text": "%1.", "start": 1, "alignedAt": 0, "indentAt": 18, "follow": "tab", "tabAt": 24, "fontFamily": "Arial", "bold": true},
             {"format": "decimal", "text": "%1.%2.", "alignedAt": 18, "indentAt": 45, "follow": "space", "restartAfter": 1},
             {"format": "lowerLetter", "text": "%3)", "start": 1, "align": "right", "alignedAt": 54, "indentAt": 72, "follow": "nothing", "restartAfter": 0, "style": "Heading3"},
         ]);
@@ -312,7 +334,7 @@ mod tests {
         let want = s.run("list.get", &json!({"num": num})).unwrap();
         assert_eq!(got["levels"], want["levels"], "every level setting round-trips");
         let l = &got["levels"];
-        assert_eq!((l[0]["tabAt"].as_f64(), l[0]["font"].as_str(), l[0]["bold"].as_bool()), (Some(24.0), Some("Arial"), Some(true)));
+        assert_eq!((l[0]["tabAt"].as_f64(), l[0]["fontFamily"].as_str(), l[0]["bold"].as_bool()), (Some(24.0), Some("Arial"), Some(true)));
         assert_eq!((l[1]["follow"].as_str(), l[1]["alignedAt"].as_f64(), l[1]["indentAt"].as_f64()), (Some("space"), Some(18.0), Some(45.0)));
         assert_eq!((l[2]["restartAfter"].as_u64(), l[2]["align"].as_str(), l[2]["style"].as_str()), (Some(0), Some("right"), Some("Heading3")));
         assert_eq!(l[2]["follow"], "nothing");

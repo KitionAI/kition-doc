@@ -6,9 +6,11 @@
 //! The editor state is the selection (anchor and focus), the drawing objects added to it with
 //! Shift, the caret's pending character formatting, where the caret returns to from a header,
 //! the caret's goal column and the page the caret was last seen on. `on` names paragraphs by
-//! their tool ids (`p` and the `w14:paraId`, as `doc_query` lists them) or a drawing object by
-//! its number: the selection becomes the whole of each named paragraph (from the first one's
-//! start to the last one's end, in one story), or that object. Doc has no parts and no time.
+//! their tool ids (`p` and the `w14:paraId`, as `doc_query` lists them), a drawing object by
+//! its number, or a range of one paragraph's text as `{"para": <id>, "start": n, "end": n}`
+//! (offsets in the paragraph as `select.range` counts a position's `off`): the selection becomes
+//! the whole of each named paragraph (from the first one's start to the last one's end, in one
+//! story), that object, or that range. Doc has no parts and no time.
 use kition_doc_engine::doc::{Document, Pos, StoryRef};
 use kition_doc_engine::{Selection, Session};
 use kition_kit::CallContext;
@@ -39,6 +41,52 @@ pub const EDITOR_STATE: &[&str] = &[
     "/selectsTable",
     "/pasted",
 ];
+
+/// A range of one paragraph's text a step's `on` names: `{"para": <id>, "start": n, "end": n}`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OnRange {
+    /// The paragraph's tool id.
+    pub(crate) id: String,
+    /// Where the range starts and ends in the paragraph, as `select.range` counts a position's `off`.
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+}
+
+/// How a range in `on` is written, for the errors that refuse one.
+const RANGE_FORM: &str = r#"{"para": "<paragraph id as doc_query lists it>", "start": <offset>, "end": <offset>} (offsets in the paragraph as select.range counts `off`, start <= end)"#;
+
+/// The range `value` names, where it is, or why it is no range of the document.
+fn on_range(doc: &Document, value: &Value) -> Result<(OnRange, Pos), String> {
+    let Some(members) = value.as_object() else { return Err(format!("`on` item {value} is not a range: write it as {RANGE_FORM}")) };
+    if let Some(name) = members.keys().find(|name| !matches!(name.as_str(), "para" | "start" | "end")) {
+        return Err(format!("`on` item {value}: a range has no member `{name}`; write it as {RANGE_FORM}"));
+    }
+    let id = members
+        .get("para")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("`on` item {value}: `para` is the paragraph's id; write the range as {RANGE_FORM}"))?;
+    let at = paragraph(doc, id).ok_or_else(|| {
+        format!("`on` item {value}: `{id}` names no paragraph of the document (its id as doc_query lists it, `p` and eight hex digits)")
+    })?;
+    let offset = |name: &str| {
+        members.get(name).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).ok_or_else(|| {
+            format!("`on` item {value}: `{name}` is a whole number from 0, the offset in the paragraph; write the range as {RANGE_FORM}")
+        })
+    };
+    let (start, end) = (offset("start")?, offset("end")?);
+    let text = doc.para_at(&at).map(|p| p.text.as_str()).unwrap_or_default();
+    if start > end || end > text.len() {
+        return Err(format!(
+            "`on` item {value}: `start` {start} and `end` {end} are not a range of paragraph `{id}`, whose text ends at {}; give 0 <= start <= end <= {}",
+            text.len(),
+            text.len()
+        ));
+    }
+    if let Some(name) = [("start", start), ("end", end)].into_iter().find(|(_, off)| !text.is_char_boundary(*off)).map(|(name, _)| name) {
+        return Err(format!("`on` item {value}: `{name}` falls inside a character of paragraph `{id}`; offsets count as select.range's `off` does"));
+    }
+    Ok((OnRange { id: id.to_owned(), start, end }, at))
+}
 
 /// Where paragraph `id` (`p` and eight hex digits) is: its story and path.
 pub(crate) fn paragraph(doc: &Document, id: &str) -> Option<Pos> {
@@ -157,6 +205,7 @@ impl DocDocument {
             }
         }
         self.context_on.clear();
+        self.context_range = None;
         self.context_named = false;
         self.selection_active = selection_active;
         if !self.planning {
@@ -194,12 +243,33 @@ impl DocDocument {
             return Err("invalid_params: a Doc document has no time".into());
         }
         self.context_on.clear();
+        self.context_range = None;
         self.context_named = false;
         if context.on.is_empty() {
             return Ok(());
         }
         // Everything is checked before anything changes.
         let doc = self.session.borrow().doc.clone();
+        if context.on.iter().any(Value::is_object) {
+            // A range of one paragraph: selected as `select.range` from `start` to `end` would.
+            let [value] = context.on.as_slice() else {
+                return Err(format!(
+                    "invalid_params: `on` names a range of a paragraph with other items; give a range alone in a step's `on`: {RANGE_FORM}"
+                ));
+            };
+            let (range, at) = on_range(&doc, value).map_err(|e| format!("invalid_params: {e}"))?;
+            self.context_on = vec![range.id.clone()];
+            self.context_named = true;
+            let selection = Selection { anchor: Pos { off: range.start, ..at.clone() }, focus: Pos { off: range.end, ..at } };
+            self.context_range = Some(range);
+            let mut session = self.session();
+            session.math = None;
+            session.column = None;
+            session.column_mode = false;
+            session.sel = selection;
+            session.also_selected.clear();
+            return Ok(());
+        }
         let mut paragraphs: Vec<Pos> = Vec::new();
         let mut objects: Vec<Pos> = Vec::new();
         for id in &context.on {
@@ -214,7 +284,7 @@ impl DocDocument {
                 Some(pos) => objects.push(pos),
                 None => {
                     return Err(format!(
-                        "invalid_params: `{id}` names no paragraph (its id as doc_query lists it, `p` and eight hex digits) and no drawing object of the document"
+                        "invalid_params: `{id}` names no paragraph (its id as doc_query lists it, `p` and eight hex digits), no drawing object of the document and no range of a paragraph ({RANGE_FORM})"
                     ));
                 }
             }

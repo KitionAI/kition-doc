@@ -386,6 +386,25 @@ impl DocDocument {
     /// names no paragraph exactly now (a path into a table that is no longer there).
     fn held(&self, command: &str, params: &Value, under: Option<&mut Under>) -> Option<Vec<Held>> {
         let asking = under.is_some();
+        if let Some(range) = self.range_on(command) {
+            // A step whose `on` names a range of a paragraph: that range, held as a step after
+            // `select.range` with the paragraph's id holds it.
+            let session = self.session.borrow();
+            let doc = &session.doc;
+            let Some(at) = paragraph(doc, &range.id) else {
+                if let Some(under) = under {
+                    under.objects.push(json!(range.id));
+                }
+                return Some(vec![Held { id: range.id.clone(), start: 0, end: 0, hold: Hold::Range }]);
+            };
+            let text = doc.para_at(&at).map(|p| p.text.as_str()).unwrap_or_default();
+            if let Some(under) = under {
+                under.objects.push(json!(range.id));
+                place_premises(doc, None, &at, false, &range.id, under);
+            }
+            let end = if range.end > text.len() { usize::MAX } else { char_index(text, range.end) };
+            return Some(vec![Held { id: range.id.clone(), start: char_index(text, range.start), end, hold: Hold::Range }]);
+        }
         if !self.context_on.is_empty() && positions(command).is_empty() && matches!(on_family(command), Some(OnFamily::Characters)) {
             return Some(self.context_on.iter().map(|id| Held { id: id.clone(), start: 0, end: 0, hold: Hold::Formats }).collect());
         }
@@ -575,6 +594,13 @@ impl DocDocument {
         }
     }
 
+    /// The range of a paragraph a step's `on` names, for a command that acts on it as on a range
+    /// `select.range` selected: any command naming no position of its own but a paragraph
+    /// command, which acts on the whole paragraph (its properties).
+    fn range_on(&self, command: &str) -> Option<&crate::context::OnRange> {
+        self.context_range.as_ref().filter(|_| positions(command).is_empty() && !matches!(on_family(command), Some(OnFamily::Paragraph)))
+    }
+
     pub(crate) fn under_call(&self, command: &str, params: &Value) -> Result<Option<Under>, String> {
         let mut answer = self.under_answer(command, params)?;
         // What the command's family rests on besides (`family`).
@@ -637,6 +663,7 @@ impl DocDocument {
         // place never matters. Other commands keep the SDK default (all of each).
         if !self.context_on.is_empty()
             && positions(command).is_empty()
+            && self.range_on(command).is_none()
             && let Some(family) = on_family(command)
         {
             match family {

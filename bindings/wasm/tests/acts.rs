@@ -92,6 +92,70 @@ fn on_selects_the_named_paragraphs_whole() {
     assert!(doc.set_context(&CallContext { on: vec![], part: Some(json!({ "page": 2 })), time: None }).is_err());
 }
 
+/// `on` naming a range of one paragraph (`{para, start, end}`) acts on that range as a step after
+/// `select.range` does: bolding half a paragraph that way leaves the document as selecting the half
+/// and bolding it does, and the selection the call started with is put back.
+#[test]
+fn on_with_a_range_of_a_paragraph_acts_as_after_select_range() {
+    let bytes = fixture();
+    let ids = body_ids(&open(&bytes));
+    // Paragraph 7 is "Paragraph 7 says something …": `start` 12 to `end` 16 is "says".
+    let range = json!({ "para": ids[7], "start": 12, "end": 16 });
+    let mut by_on = open(&bytes);
+    by_on.restore_editor_state(&state(sel(2, 1, 4), 0)).unwrap();
+    let before = by_on.editor_state();
+    by_on.set_context(&CallContext { on: vec![range.clone()], part: None, time: None }).unwrap();
+    assert_eq!(by_on.execute("file.selection", json!({})).unwrap()["anchor"]["off"], 12);
+    let on_outcome = outcome(&mut by_on, "format.bold", &json!({}));
+    by_on.restore_editor_state(&before).unwrap();
+    assert_eq!(by_on.editor_state()["positions"], before["positions"], "the selection is put back");
+    let mut by_select = open(&bytes);
+    by_select.execute("select.range", json!({ "anchor": { "block": 7, "off": 12 }, "focus": { "block": 7, "off": 16 } })).unwrap();
+    assert_eq!(on_outcome, outcome(&mut by_select, "format.bold", &json!({})));
+    assert_ne!(on_outcome.1, outcome(&mut open(&bytes), "file.selection", &json!({})).1, "the range was bolded");
+    // Setting and putting back a range changes nothing in the document either.
+    let mut doc = open(&bytes);
+    kition_kit::testing::check_context(&mut doc, &CallContext { on: vec![range], part: None, time: None }, EDITOR_STATE).unwrap();
+}
+
+/// What a step with a range in `on` rests on names the range's paragraph, by id: the concurrent
+/// write check holds its text before and inside the range, as after `select.range`.
+#[test]
+fn on_with_a_range_rests_on_its_paragraph() {
+    let bytes = fixture();
+    let mut doc = open(&bytes);
+    let ids = body_ids(&doc);
+    doc.set_context(&CallContext { on: vec![json!({ "para": ids[7], "start": 12, "end": 16 })], part: None, time: None }).unwrap();
+    let under = doc.under("format.bold", &json!({})).unwrap().expect("a range in `on` is a place the step rests on");
+    assert_eq!(under.objects, vec![json!(ids[7])], "{under:?}");
+    assert!(under.premises.iter().any(|premise| premise.id == json!(ids[7])), "{under:?}");
+    assert_eq!(under.covers.as_ref().map(|covers| covers.fields.clone()), Some(vec!["text".to_owned()]), "{under:?}");
+    // Not the formats of the whole paragraph, as a paragraph id in `on` holds them.
+    assert!(under.content.is_empty(), "{under:?}");
+    // A paragraph command with a range acts on (and rests on) the paragraph's properties.
+    let under = doc.under("format.alignCenter", &json!({})).unwrap().unwrap_or_default();
+    assert!(under.premises.iter().any(|premise| premise.id == json!(ids[7]) && premise.fields == Some(vec!["para".to_owned()])), "{under:?}");
+}
+
+/// A range in `on` that is not one is refused, saying how to write it.
+#[test]
+fn on_refuses_a_range_that_is_not_one() {
+    let bytes = fixture();
+    let mut doc = open(&bytes);
+    let ids = body_ids(&doc);
+    let refused = |doc: &mut DocDocument, on: Vec<Value>| doc.set_context(&CallContext { on, part: None, time: None }).unwrap_err();
+    let past_end = refused(&mut doc, vec![json!({ "para": ids[7], "start": 12, "end": 9999 })]);
+    assert!(past_end.contains("`end` 9999") && past_end.contains("start <= end"), "{past_end}");
+    let backwards = refused(&mut doc, vec![json!({ "para": ids[7], "start": 16, "end": 12 })]);
+    assert!(backwards.contains("start <= end"), "{backwards}");
+    let unknown = refused(&mut doc, vec![json!({ "para": "pFFFFFFF0", "start": 0, "end": 1 })]);
+    assert!(unknown.contains("names no paragraph"), "{unknown}");
+    let member = refused(&mut doc, vec![json!({ "para": ids[7], "from": 0, "end": 1 })]);
+    assert!(member.contains("no member `from`") && member.contains("\"start\""), "{member}");
+    let mixed = refused(&mut doc, vec![json!({ "para": ids[7], "start": 0, "end": 1 }), json!(ids[8])]);
+    assert!(mixed.contains("alone"), "{mixed}");
+}
+
 #[test]
 fn no_command_depends_on_the_page_the_caret_was_last_seen_on() {
     // A test cannot set an environment variable in its own process (that is `unsafe`), so it runs

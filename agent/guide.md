@@ -71,8 +71,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `part:` and what a save keeps of it (`part:header-1-default`: section 1's default header;
   `part:footnote-2`; `part:textbox-7`, the text box of shape 7). A position may name its
   paragraph by id instead of index: `{ "para": "p1A2B3C4D", "off": 5 }`. A step's `on` takes
-  paragraph ids (it selects them whole) or the numbers of drawing objects, pictures and
-  equations.
+  paragraph ids (it selects them whole), the numbers of drawing objects, pictures and
+  equations, or one range of a paragraph's text, `{ "para": "p1A2B3C4D", "start": 6, "end": 11 }`
+  (offsets as a position's `off` counts them): the step acts on that range as it would after
+  `select.range` from `start` to `end`, and the selection is put back afterwards.
 - A paragraph's text is split into **runs** with the same formatting. You never address runs:
   select text, then run a formatting command, and the kit splits runs for you.
 - Headers, footers, footnotes and endnotes are separate **stories** (`parts` in `doc_query`).
@@ -200,7 +202,11 @@ else (`others` says what). What a write rests on:
   by index, unless an earlier step of the run selected.
 - **A step with `on`**: a character command (`format.*`, `font.*`) holds the formats the named
   paragraphs' characters carry (typing in them applies; a word of them bolded refuses); a
-  paragraph command (`paragraph.*`, the alignments) holds their paragraph properties.
+  paragraph command (`paragraph.*`, the alignments) holds their paragraph properties. With a
+  range of a paragraph in `on`, the step holds that range as a step after `select.range` does:
+  the paragraph's text before and inside the range (an edit before it refuses with `relocated`,
+  one inside it with `changed`), not its place; a paragraph command still holds the paragraph's
+  properties.
 - **`paragraph.text`** (by `index`): the paragraph at that index, its characters, and the formatting
   of its last character (the new text takes it). **`paragraph.insert`** (`after`/`before`): the
   paragraph's place and properties, and what Enter reads at its end: whether it is empty, what

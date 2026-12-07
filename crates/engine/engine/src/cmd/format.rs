@@ -125,10 +125,16 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("format.clear", "Clear All Formatting", "Home › Font", clear),
         CommandSpec::new("format.resetChar", "Reset Character Formatting", "Home › Font", reset_char).key("Mod+Space"),
         CommandSpec::new("format.spacing", "Character Spacing", "Home › Font › Font › Advanced", |s, v| {
-            let x = p::req_f32(v, "points")?.clamp(-100.0, 100.0);
+            let x = p::f32(v, "spacing")
+                .ok_or_else(|| {
+                    CmdError::Params(
+                        "format.spacing: `spacing` (number) is required: the space added between the characters, in points (negative condenses them), -100 to 100".into(),
+                    )
+                })?
+                .clamp(-100.0, 100.0);
             apply(s, &|c| c.spacing = Some(x))
         })
-        .params(r#"{"points": number}"#),
+        .params(r#"{"spacing": pt (added between the characters; negative condenses)}"#),
         CommandSpec::new("format.scale", "Character Scale", "Home › Font › Font › Advanced", |s, v| {
             // A fraction (1 is unchanged), as `scale` is stored; the model keeps percent.
             let x = (p::req_f32(v, "scale")? * 100.0).clamp(1.0, 600.0);
@@ -136,10 +142,16 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"scale": number (a fraction: 1 is unchanged, 0.01 to 6)}"#),
         CommandSpec::new("format.position", "Character Position", "Home › Font › Font › Advanced", |s, v| {
-            let x = p::req_f32(v, "points")?.clamp(-1584.0, 1584.0);
+            let x = p::f32(v, "position")
+                .ok_or_else(|| {
+                    CmdError::Params(
+                        "format.position: `position` (number) is required: how far the characters are raised from the baseline, in points (negative lowers them), -1584 to 1584".into(),
+                    )
+                })?
+                .clamp(-1584.0, 1584.0);
             apply(s, &|c| c.position = Some(x))
         })
-        .params(r#"{"points": number}"#),
+        .params(r#"{"position": pt (raised from the baseline; negative lowers)}"#),
         CommandSpec::new("format.charStyle", "Apply Character Style", "Home › Styles", char_style).params(r#"{"style": string}"#),
         CommandSpec::new("format.set", "Set Character Formatting", "Home › Font › Font", set).params(r#"{"props": CharProps}"#),
         CommandSpec::new("format.fontDialog", "Font Dialog", "Home › Font", |s, _| {

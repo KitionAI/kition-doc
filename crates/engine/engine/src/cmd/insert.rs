@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("field.insertDateTime", "Date & Time", "Insert › Text", date_time).params(r#"{"format"?: "M/d/yyyy", "update"?: bool}"#),
-        CommandSpec::new("symbol.insert", "Symbol", "Insert › Symbols", symbol).params(r#"{"char": string, "font"?: family (the symbol's own font)}"#),
+        CommandSpec::new("symbol.insert", "Symbol", "Insert › Symbols", symbol).params(r#"{"char": string, "fontFamily"?: string (the symbol's own font family)}"#),
         CommandSpec::new("field.insert", "Field", "Insert › Text › Quick Parts", field).key("Mod+F9").params(r#"{"instr": string, "result"?: string}"#),
         CommandSpec::new("dropCap.set", "Drop Cap", "Insert › Text", |s, v| {
             let lines = p::u64(v, "lines").unwrap_or(3).min(10) as u8;
@@ -572,13 +572,20 @@ fn symbol(s: &mut Session, v: &Value) -> CmdResult {
     if c.is_empty() || c.chars().count() > 64 {
         return Err(CmdError::Params("char: 1–64 characters".into()));
     }
-    let font = p::str(v, "font").map(str::trim).filter(|f| !f.is_empty());
+    if v.get("font").is_some() {
+        return Err(CmdError::Params("symbol.insert: the symbol's font family is `fontFamily`, not `font`".into()));
+    }
+    let font = match v.get("fontFamily") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(f)) => Some(f.trim()).filter(|f| !f.is_empty()),
+        Some(other) => return Err(CmdError::Params(format!("symbol.insert: `fontFamily` is a font family name (a string), not {other}"))),
+    };
     let Some(font) = font else {
         type_text(s, c)?;
         return sel_result(s);
     };
     if font.len() > 256 {
-        return Err(CmdError::Params("font: a family name".into()));
+        return Err(CmdError::Params(format!("symbol.insert: `fontFamily` is a font family name, at most 256 bytes; got {} bytes", font.len())));
     }
     let base = s.typing_props();
     let mut props = base.clone();
@@ -690,7 +697,7 @@ mod tests {
     fn symbol_takes_its_own_font() {
         let mut s = Session::new(kition_doc_doc::Document::from_text("ab"));
         s.run("caret.docEnd", &json!({})).unwrap();
-        s.run("symbol.insert", &json!({"char": "\u{2665}", "font": "DejaVu Sans"})).unwrap();
+        s.run("symbol.insert", &json!({"char": "\u{2665}", "fontFamily": "DejaVu Sans"})).unwrap();
         s.run("text.insert", &json!({"text": "c"})).unwrap();
         let p = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap();
         assert_eq!(p.text, "ab\u{2665}c");

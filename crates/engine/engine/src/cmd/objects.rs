@@ -328,7 +328,10 @@ pub fn specs() -> Vec<CommandSpec> {
                 None => None,
                 Some("solid") => Some(None),
                 Some(d) => Some(Some(Dash::Preset(
-                    DashPreset::parse(d).ok_or_else(|| CmdError::Params(format!("shape.outline: unknown dash `{d}`")))?,
+                    DashPreset::parse(d).ok_or_else(|| {
+                        let names: Vec<&str> = DashPreset::ALL.iter().map(|d| d.name()).collect();
+                        CmdError::Params(format!("shape.outline: `dash` is one of {}; got `{d}`", names.join(", ")))
+                    })?,
                 ))),
             };
             with_obj(s, |o| {
@@ -356,7 +359,7 @@ pub fn specs() -> Vec<CommandSpec> {
             })
         })
         .params(
-            r#"{"color": color | null, "width"?: pt, "dash"?: "solid"|"dot"|"dash"|"lgDash"|"dashDot"|"lgDashDot"|"lgDashDotDot"|"sysDash"|"sysDot"|"sysDashDot"|"sysDashDotDot"}  (a color is RRGGBB, #RRGGBB, a theme slot or the shared colour object; null is no outline)"#,
+            r#"{"color": color | null, "width"?: pt, "dash"?: "solid"|"dot"|"dash"|"longDash"|"dashDot"|"longDashDot"|"longDashDotDot"|"shortDash"|"shortDot"|"shortDashDot"|"shortDashDotDot"}  (a color is RRGGBB, #RRGGBB, a theme slot or the shared colour object; null is no outline)"#,
         )
         .when(has_shape),
         CommandSpec::new("shape.effects", "Shape Effects", "Shape Format › Shape Styles", shape_effects)

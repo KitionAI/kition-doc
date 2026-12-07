@@ -114,6 +114,10 @@ pub struct DocDocument {
     /// The paragraphs (their tool ids) a step's `on` selected, while the call context is set:
     /// what `under` rests a step with `on` on. Cleared when the state is put back.
     context_on: Vec<String>,
+    /// The part of one paragraph a step's `on` selected (`{para, start, end}`): its tool id and
+    /// the range's offsets (as `select.range` counts them). The step then rests on that range of
+    /// the paragraph, as a step after `select.range` does.
+    context_range: Option<context::OnRange>,
     context_named: bool,
     /// What the guard's questions about one run's steps found so far (see [`place::Pass`]).
     pass: place::Pass,
@@ -241,6 +245,7 @@ impl DocDocument {
             platform: kition_doc_engine::Platform::Default,
             editing: false,
             context_on: Vec::new(),
+            context_range: None,
             context_named: false,
             copied: std::cell::Cell::new(false),
             pass: place::Pass::default(),

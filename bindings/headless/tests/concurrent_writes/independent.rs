@@ -523,9 +523,9 @@ async fn direct_character_assignments_do_not_hold_the_paragraph_style() {
             ),
             ("format.fontSize", json!({ "fontSize": 18 }), json!({ "fontSize": 24 }), "fontSize", json!(18.0)),
             ("format.highlight", json!({ "color": "yellow" }), json!({ "color": "blue" }), "highlight", json!({ "rgb": "#FFFF00" })),
-            ("format.spacing", json!({ "points": 1 }), json!({ "points": 2 }), "spacing", json!(1.0)),
+            ("format.spacing", json!({ "spacing": 1 }), json!({ "spacing": 2 }), "spacing", json!(1.0)),
             ("format.scale", json!({ "scale": 1.5 }), json!({ "scale": 1.25 }), "scale", json!(1.5)),
-            ("format.position", json!({ "points": 3 }), json!({ "points": 4 }), "position", json!(3.0)),
+            ("format.position", json!({ "position": 3 }), json!({ "position": 4 }), "position", json!(3.0)),
             ("format.set", json!({ "props": { "bold": true } }), json!({ "props": { "bold": false } }), "bold", json!(true)),
         ] {
             for necessary in [false, true] {

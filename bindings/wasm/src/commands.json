@@ -3818,7 +3818,7 @@
   "description": "Toggles the outline text effect on the selection."
  },
  "format.position": {
-  "description": "Raises or lowers the selected characters from the baseline by points."
+  "description": "Raises or lowers the selected characters from the baseline: `position`, in points (negative lowers), as format.state reads it."
  },
  "format.resetChar": {
   "description": "Removes the selection's own character formatting (or the formatting picked at the caret), keeping the paragraph's style and paragraph formatting (Ctrl+Space)."
@@ -3864,7 +3864,7 @@
   "description": "Toggles small capitals on the selection."
  },
  "format.spacing": {
-  "description": "Expands or condenses the spacing between the selected characters by points."
+  "description": "Expands or condenses the spacing between the selected characters: `spacing`, the points added between them (negative condenses), as format.state reads it."
  },
  "format.state": {
   "description": "Answers the formatting at the selection in two parts. props holds the character properties set on the text itself, under their stored names and in their stored values (only those every selected character sets to one value), which format.set takes back unchanged as its props; mixed names the properties the selected characters set differently. effective is what the text looks like once its styles resolve, read only (null where the selection mixes values; bold, italic, underline… true only when every character has them), with the paragraph's style and alignment; on Chinese, Japanese or Korean text (eastAsian) the Font box shows the East Asian font (fontFamilyEastAsian), and fontFamilyShown names the family that draws the shown font when this engine has no face of that name.",
