@@ -921,7 +921,7 @@ fn style_xml(w: &mut W, st: &Style) {
         w.close("w:rPr");
     }
     if let Some(t) = &st.table {
-        if t.borders.is_some() || t.cell_margins.is_some() || t.band_size.is_some() {
+        if t.borders.is_some() || t.cell_insets.is_some() || t.band_size.is_some() {
             w.open("w:tblPr", &[]);
             if let Some(n) = t.band_size {
                 w.val("w:tblStyleRowBandSize", &n.clamp(1, 1000).to_string());
@@ -929,7 +929,7 @@ fn style_xml(w: &mut W, st: &Style) {
             if let Some(b) = &t.borders {
                 props::borders(w, "w:tblBorders", b, Some("w:insideH"), &[]);
             }
-            if let Some(m) = &t.cell_margins {
+            if let Some(m) = &t.cell_insets {
                 props::margins(w, "w:tblCellMar", m);
             }
             w.close("w:tblPr");

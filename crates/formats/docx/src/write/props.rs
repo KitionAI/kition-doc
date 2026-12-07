@@ -544,7 +544,7 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
     }
-    if let Some(m) = &t.cell_margins {
+    if let Some(m) = &t.cell_insets {
         margins(w, "w:tblCellMar", m);
     }
     let look = look_attrs(&t.look);

@@ -1218,7 +1218,7 @@ pub struct TableProps {
     pub borders: Option<Borders>,
     /// Default cell insets, the text's distance from the cell's edges (top, left, bottom, right), points.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cell_margins: Option<[f32; 4]>,
+    pub cell_insets: Option<[f32; 4]>,
     /// Spacing between cells (`w:tblCellSpacing`, as stored: half the gap between cells), points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell_spacing: Option<f32>,

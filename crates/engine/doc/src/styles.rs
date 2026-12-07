@@ -58,7 +58,7 @@ pub struct TableStyleParts {
     pub fill: Option<Color>,
     /// Cell margins, points: [top, left, bottom, right] (`w:tblCellMar`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cell_margins: Option<[f32; 4]>,
+    pub cell_insets: Option<[f32; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header_fill: Option<Color>,
     pub header_chr: CharProps,
@@ -130,7 +130,7 @@ impl TableStyleParts {
             self.fill.clone_from(&patch.fill);
             kept(&mut self.fills_kept, &patch.fills_kept, "fill");
         }
-        self.cell_margins = patch.cell_margins.or(self.cell_margins);
+        self.cell_insets = patch.cell_insets.or(self.cell_insets);
         if patch.header_fill.is_some() {
             self.header_fill.clone_from(&patch.header_fill);
             kept(&mut self.fills_kept, &patch.fills_kept, "headerFill");

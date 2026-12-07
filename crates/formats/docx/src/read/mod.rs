@@ -661,7 +661,7 @@ impl Reader<'_> {
                     t.fills_kept.insert("fill".into(), k);
                 }
             }
-            t.cell_margins = tp.child("w:tblCellMar").map(props::margins);
+            t.cell_insets = tp.child("w:tblCellMar").map(props::margins);
             t.band_size = tp.child_val("w:tblStyleRowBandSize").and_then(u32_of).filter(|n| *n > 0).map(|n| n.min(1000));
         }
         for c in s.children("w:tblStylePr").take(64) {

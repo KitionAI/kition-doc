@@ -376,18 +376,18 @@ fn table_style_whole_table_shading_and_margins() {
     let base = d.styles.get("Base").unwrap();
     let parts = base.table.as_ref().unwrap();
     assert_eq!(d.palette().opt(parts.fill.as_ref()), Some(kition_doc_doc::Rgb(0xEE, 0xEE, 0xEE)));
-    assert_eq!(parts.cell_margins, Some([1.0, 14.4, 0.0, 14.4]));
+    assert_eq!(parts.cell_insets, Some([1.0, 14.4, 0.0, 14.4]));
     let whole = d.styles.get("Whole").unwrap();
     assert_eq!(whole.para.align, Some(Align::Center));
     assert_eq!(whole.chr.bold, Some(true));
     assert_eq!(d.palette().opt(whole.chr.color.as_ref()), Some(kition_doc_doc::Rgb(0x1F, 0x4E, 0x79)));
     assert_eq!(d.palette().opt(whole.table.as_ref().unwrap().fill.as_ref()), Some(kition_doc_doc::Rgb(0xDD, 0xEB, 0xF7)));
-    assert_eq!(whole.table.as_ref().unwrap().cell_margins, None);
+    assert_eq!(whole.table.as_ref().unwrap().cell_insets, None);
     let merged = d.styles.table_style("Whole").unwrap();
     assert_eq!(merged.para.space_after, Some(0.0), "from Base");
     assert_eq!(merged.para.align, Some(Align::Center));
     assert_eq!(d.palette().opt(merged.parts.fill.as_ref()), Some(kition_doc_doc::Rgb(0xDD, 0xEB, 0xF7)));
-    assert_eq!(merged.parts.cell_margins, Some([1.0, 14.4, 0.0, 14.4]), "from Base");
+    assert_eq!(merged.parts.cell_insets, Some([1.0, 14.4, 0.0, 14.4]), "from Base");
 }
 
 /// Word starts every note with a `w:footnoteRef` / `w:endnoteRef` mark: the note's own number.

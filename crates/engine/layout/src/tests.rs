@@ -2835,7 +2835,7 @@ fn at_least_rows_add_cell_margins_and_border_bands() {
     let mut t = Table::new(2, 1, 200.0);
     t.props.borders =
         Some(Borders { top: line.clone(), left: line.clone(), bottom: line.clone(), right: line.clone(), between: line.clone(), inside_v: line });
-    t.props.cell_margins = Some([5.0, 5.4, 5.0, 5.4]);
+    t.props.cell_insets = Some([5.0, 5.4, 5.0, 5.4]);
     for (r, text) in t.rows.iter_mut().zip(["one", "two"]) {
         r.props.height = Some(30.0);
         r.props.height_rule = HeightRule::AtLeast;

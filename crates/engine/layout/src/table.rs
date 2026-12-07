@@ -83,7 +83,7 @@ fn table_style(ctx: &Ctx, t: &Table) -> Option<TableStyleProps> {
 
 /// The table's default cell margins: its own, else its style's, else the defaults.
 fn default_margins(t: &Table, style: Option<&TableStyleProps>) -> [f32; 4] {
-    t.props.cell_margins.or(style.and_then(|s| s.parts.cell_margins)).unwrap_or(DEFAULT_MARGINS)
+    t.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(DEFAULT_MARGINS)
 }
 
 /// The most paragraphs [`measure_table_columns`] lays out: a huge table is measured by its first

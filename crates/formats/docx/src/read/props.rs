@@ -456,7 +456,7 @@ impl PropCtx {
                     (t.shading, t.shading_kept) = self.shading(k);
                 }
                 "w:tblLayout" => t.fixed = k.attr("w:type") == Some("fixed"),
-                "w:tblCellMar" => t.cell_margins = Some(margins(k)),
+                "w:tblCellMar" => t.cell_insets = Some(margins(k)),
                 "w:tblLook" => t.look = look(k),
                 "w:tblpPr" => t.float = Some(table_float(k)),
                 "w:tblOverlap" => {

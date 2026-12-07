@@ -22,7 +22,7 @@ fn fixture(filler: f32, text: &str) -> (Document, kition_doc_doc::Table) {
     heading.props.keep_next = Some(true);
     doc.body = vec![kition_doc_doc::para_block(paragraph("Filler", filler)), kition_doc_doc::para_block(heading)];
     let mut table = kition_doc_doc::Table::new(1, 1, 400.0);
-    table.props.cell_margins = Some([0.0; 4]);
+    table.props.cell_insets = Some([0.0; 4]);
     table.rows[0].cells[0].blocks = vec![kition_doc_doc::para_block(paragraph(text, 20.0))];
     (doc, table)
 }

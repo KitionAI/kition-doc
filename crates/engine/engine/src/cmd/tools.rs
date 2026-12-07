@@ -290,7 +290,7 @@ pub fn specs() -> Vec<CommandSpec> {
             ]
             .map(|x| x.clamp(0.0, 144.0));
             let story = s.sel.focus.story;
-            s.doc.table_mut(story, &tp)?.props.cell_margins = Some(m);
+            s.doc.table_mut(story, &tp)?.props.cell_insets = Some(m);
             for path in s.doc.para_paths(story).into_iter().filter(|p| p.0.starts_with(&tp.0) && p.0.len() > tp.0.len()) {
                 s.doc.para_mut(story, &path)?.touch();
             }

@@ -630,7 +630,7 @@ fn every_stored_value() -> Document {
         t.props.fmt_change = PropChange::boxed(2, TableProps::default());
         t.props.shading = Some(Rgb(0xF0, 0xF0, 0xF0).into());
         t.props.shading_kept = Some(kept("F0F0F0"));
-        t.props.cell_margins = Some([0.0, 5.4, 0.0, 5.4]);
+        t.props.cell_insets = Some([0.0, 5.4, 0.0, 5.4]);
         t.props.cell_spacing = Some(1.0);
         t.wrap = vec![Wrapper { id: 9, xml: "<w:customXml/>".into() }];
         let row = &mut t.rows[1];
@@ -665,7 +665,7 @@ fn every_stored_value() -> Document {
             header_fill: Some(Rgb(0x15, 0x60, 0x82).into()),
             header_chr: CharProps { bold: Some(true), ..Default::default() },
             band_size: Some(1),
-            cell_margins: Some([0.0, 5.4, 0.0, 5.4]),
+            cell_insets: Some([0.0, 5.4, 0.0, 5.4]),
             fills_kept: [("headerFill".to_owned(), kept("156082"))].into_iter().collect(),
             ..Default::default()
         }),

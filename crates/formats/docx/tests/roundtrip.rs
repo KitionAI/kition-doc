@@ -301,7 +301,7 @@ fn tables_with_merges_round_trip() {
     t.props.align = Some(Align::Center);
     t.props.indent = Some(5.0);
     t.props.borders = Some(Borders::all(Border::single(0.5)));
-    t.props.cell_margins = Some([1.0, 5.4, 1.0, 5.4]);
+    t.props.cell_insets = Some([1.0, 5.4, 1.0, 5.4]);
     t.props.fixed = true;
     t.props.look = TableLook { header_row: true, total_row: true, banded_rows: false, first_column: false, last_column: true, banded_columns: true };
     t.props.shading = Some(Rgb(1, 1, 1).into());
@@ -661,7 +661,7 @@ fn table_style_formatting_round_trips() {
     let parts = TableStyleParts {
         borders: Some(Borders { top: Some(Border::single(1.0)), ..Default::default() }),
         fill: Some(Rgb(0xDD, 0xEB, 0xF7).into()),
-        cell_margins: Some([1.0, 14.4, 0.0, 14.4]),
+        cell_insets: Some([1.0, 14.4, 0.0, 14.4]),
         header_chr: CharProps { italic: Some(true), ..Default::default() },
         header_fill: Some(Rgb(0xFF, 0xFF, 0).into()),
         header_borders: Some(Borders::all(Border::single(1.5))),
