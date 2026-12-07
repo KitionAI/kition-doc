@@ -74,8 +74,8 @@ fn font_commands_reach_persian_text() {
     let mut s = session("کتاب خوب", true);
     run(&mut s, "edit.selectAll", json!({}));
     run(&mut s, "format.bold", json!({}));
-    run(&mut s, "format.fontSize", json!({"size": 18}));
-    run(&mut s, "format.fontName", json!({"name": "Vazirmatn"}));
+    run(&mut s, "format.fontSize", json!({"fontSize": 18}));
+    run(&mut s, "format.fontName", json!({"fontFamily": "Vazirmatn"}));
     let p = s.doc.para(StoryRef::Body, &kition_doc_doc::Path::top(0)).unwrap();
     let c = p.props_of_char(0).clone();
     let rc = s.doc.styles.resolve_char(None, &c).complex();

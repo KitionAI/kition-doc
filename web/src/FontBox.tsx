@@ -26,11 +26,11 @@ export function FontBox({ format, testId = 'doc-font', width = 104 }: { format: 
   const readOnly = useReadOnly()
   const { fonts, load } = useFontList()
   const disabled = readOnly || !enabled('format.fontName')
-  const current = (format.eastAsian ? format.fontEa : format.font) ?? ''
+  const current = (format.eastAsian ? format.fontFamilyEastAsian : format.fontFamily) ?? ''
   const apply = (name: string) => {
     const clean = name.trim()
     if (!clean) return
-    void run('format.fontName', { name: clean }).finally(() => focusText())
+    void run('format.fontName', { fontFamily: clean }).finally(() => focusText())
   }
   const options: ComboInputOption[] = []
   const groupTestIds: Record<string, string> = {}
@@ -55,8 +55,8 @@ export function FontBox({ format, testId = 'doc-font', width = 104 }: { format: 
     <span
       className="doc-combo"
       // The face that draws the font here, when it is not the font's own: in the tooltip, not beside the name.
-      title={format.fontShown ? t('fontShownWith', { name: format.fontShown }) : undefined}
-      data-font-shown={format.fontShown || undefined}
+      title={format.fontFamilyShown ? t('fontShownWith', { name: format.fontFamilyShown }) : undefined}
+      data-font-shown={format.fontFamilyShown || undefined}
       data-testid={`${testId}-box`}
       // The document's fonts change with it: load the current list as it opens (the arrow, or Down/Up in the box).
       onPointerDown={(event) => {

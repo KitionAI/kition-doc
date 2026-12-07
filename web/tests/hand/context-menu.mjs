@@ -105,7 +105,7 @@ const list = [
       { command: 'text.newParagraph', params: {} },
       { command: 'table.insert', params: { rows: 2, cols: 2 } },
     ])
-    const tableAt = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).findIndex((block) => block.type === 'table')
+    const tableAt = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).findIndex((block) => block.kind === 'table')
     await e.until(async () => (await tableAt()) >= 0)
     const index = await tableAt()
     const rows = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? [])[index]?.rows

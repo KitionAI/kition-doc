@@ -45,7 +45,7 @@ fn paragraph_paths(inspect: &Value) -> Vec<Vec<usize>> {
     let mut paths = Vec::new();
     for block in inspect["blocks"].as_array().into_iter().flatten() {
         let index = usize::try_from(block["index"].as_u64().unwrap()).unwrap();
-        match block["type"].as_str() {
+        match block["kind"].as_str() {
             Some("paragraph") => paths.push(vec![index]),
             Some("table") => {
                 for (row, cells) in block["cells"].as_array().into_iter().flatten().enumerate() {
@@ -128,8 +128,8 @@ fn character_formatting_survives_save_and_reopen() {
         ("italic", "format.italic", json!({})),
         ("under", "format.underline", json!({})),
         ("strike", "format.strikethrough", json!({})),
-        ("big", "format.fontSize", json!({ "size": 20 })),
-        ("serif", "format.fontName", json!({ "name": "Georgia" })),
+        ("big", "format.fontSize", json!({ "fontSize": 20 })),
+        ("serif", "format.fontName", json!({ "fontFamily": "Georgia" })),
         ("marked", "format.highlight", json!({ "color": "yellow" })),
         ("sup", "format.superscript", json!({})),
         ("red", "format.color", json!({ "color": "C00000" })),
@@ -244,7 +244,7 @@ fn tables_survive_save_and_reopen() {
     exec(&mut doc, "text.newParagraph", json!({}));
     exec(&mut doc, "table.insert", json!({ "rows": 2, "cols": 2 }));
     let table =
-        exec(&mut doc, "file.inspect", json!({}))["blocks"].as_array().unwrap().iter().position(|block| block["type"] == json!("table")).unwrap();
+        exec(&mut doc, "file.inspect", json!({}))["blocks"].as_array().unwrap().iter().position(|block| block["kind"] == json!("table")).unwrap();
     for (row, col, text) in [(0, 0, "Item"), (0, 1, "Price"), (1, 0, "Tea"), (1, 1, "3.50")] {
         caret(&mut doc, &[table, row, col, 0], 0);
         exec(&mut doc, "text.insert", json!({ "text": text }));

@@ -34,7 +34,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
   const format: FormatState = reads.format ?? {}
   const view: ViewState = reads.view ?? {}
   const styles = (reads.styles ?? []).filter((style) => style.quick && style.kind === 'paragraph')
-  const size = format.size ?? null
+  const size = format.fontSize ?? null
 
   return (
     <>
@@ -76,7 +76,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
             <CommandButton command="format.bold" icon={Bold} size="icon" pressed={format.bold} label={p('Bold')} title={p('Bold')} />
             <CommandButton command="format.italic" icon={Italic} size="icon" pressed={format.italic} label={p('Italic')} title={p('Italic')} />
             <CommandButton command="format.underline" icon={Underline} size="icon" pressed={format.underline} label={p('Underline')} title={p('Underline')} />
-            <CommandButton command="format.strikethrough" icon={Strikethrough} size="icon" pressed={format.strike} label={p('Strikethrough')} title={p('Strikethrough')} />
+            <CommandButton command="format.strikethrough" icon={Strikethrough} size="icon" pressed={format.strikethrough === 'single'} label={p('Strikethrough')} title={p('Strikethrough')} />
             <CommandButton command="format.subscript" icon={Subscript} size="icon" pressed={format.subscript} label={p('Subscript')} title={p('Subscript')} />
             <CommandButton command="format.superscript" icon={Superscript} size="icon" pressed={format.superscript} label={p('Superscript')} title={p('Superscript')} />
             <CommandButton command="format.border" icon={SquareDashed} size="icon" pressed={format.border} label={p('Character Border')} title={p('Character Border')} />

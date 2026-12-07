@@ -161,7 +161,7 @@ pub fn specs() -> Vec<CommandSpec> {
             s.ui_requests.push(json!({"open": "manageStyles"}));
             Ok(list)
         })
-        .params(r#"{"sort"?: "recommended|alphabetical"} → [{id, name, type: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format}]"#)
+        .params(r#"{"sort"?: "recommended|alphabetical"} → [{id, name, kind: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format}]"#)
         .pure(),
         CommandSpec::new("style.setVisibility", "Show or Hide Style", "Home › Styles", set_visibility)
             .params(r#"{"style": string, "gallery"?: bool (Styles gallery, w:qFormat), "hidden"?: bool (hidden from style lists, w:semiHidden)}"#),
@@ -853,7 +853,7 @@ pub fn manage_list(s: &Session, alphabetical: bool) -> Value {
                 json!({
                     "id": st.id,
                     "name": st.name,
-                    "type": ty,
+                    "kind": ty,
                     "builtIn": st.builtin || (st.kind == StyleKind::Table && super::table_style::is_builtin_table_style(st)),
                     "inGallery": st.quick && !st.hidden && st.kind != StyleKind::Table,
                     "hidden": st.hidden,
@@ -866,39 +866,35 @@ pub fn manage_list(s: &Session, alphabetical: bool) -> Value {
     )
 }
 
-/// The formatting a style sets itself (not what it inherits), for its description.
+/// The formatting a style sets itself (not what it inherits), for its description: the stored
+/// members of its character and paragraph properties, under their stored names and in their
+/// stored values (what `style.set` takes back as `chr` and `para`).
 fn own_format(st: &Style) -> Value {
-    let mut f = serde_json::Map::new();
     let c = &st.chr;
-    if let Some(x) = &c.font {
-        f.insert("font".into(), json!(x));
-    }
-    if let Some(x) = c.size {
-        f.insert("size".into(), json!(x));
-    }
-    for (k, v) in [("bold", c.bold), ("italic", c.italic), ("caps", c.caps.all), ("smallCaps", c.caps.small)] {
-        if let Some(b) = v {
-            f.insert(k.into(), json!(b));
-        }
-    }
-    if let Some(c) = c.color.as_ref().filter(|c| !c.is_auto()) {
-        f.insert("color".into(), kition_doc_doc::color::color_json(c));
-    }
+    let chr = kition_doc_doc::CharProps {
+        font: c.font.clone(),
+        size: c.size,
+        bold: c.bold,
+        italic: c.italic,
+        caps: c.caps,
+        color: c.color.clone().filter(|c| !c.is_auto()),
+        ..kition_doc_doc::CharProps::default()
+    };
     let pp = &st.para;
-    if let Some(a) = pp.align {
-        f.insert("align".into(), json!(a));
-    }
-    if let Some(x) = pp.space_before {
-        f.insert("spaceBefore".into(), json!(x));
-    }
-    if let Some(x) = pp.space_after {
-        f.insert("spaceAfter".into(), json!(x));
-    }
-    if let Some(x) = pp.indent_left {
-        f.insert("indentLeft".into(), json!(x));
-    }
-    if let Some(LineSpacing::Multiple(m)) = pp.line_spacing {
-        f.insert("lineSpacing".into(), json!(m));
+    let para = ParaProps {
+        align: pp.align,
+        space_before: pp.space_before,
+        space_after: pp.space_after,
+        indent_left: pp.indent_left,
+        line_spacing: pp.line_spacing.filter(|l| matches!(l, LineSpacing::Multiple(_))),
+        ..ParaProps::default()
+    };
+    let mut f = match serde_json::to_value(&chr) {
+        Ok(Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    if let Ok(Value::Object(m)) = serde_json::to_value(&para) {
+        f.extend(m);
     }
     Value::Object(f)
 }

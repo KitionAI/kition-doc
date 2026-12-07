@@ -43,17 +43,17 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("view.navigationPane", "Navigation Pane", "View › Show", |s, v| toggle(s, v, |x| &mut x.nav_pane)).pure(),
         CommandSpec::new("view.zoom", "Zoom", "View › Zoom", zoom)
-            .params(r#"{"percent"?: number (10-500), "fit"?: "pageWidth" | "onePage" | "multiplePages"}"#)
+            .params(r#"{"zoom"?: ratio (0.1 to 5; 1 is 100%), "fit"?: "pageWidth" | "onePage" | "multiplePages"} → {zoom, fit}"#)
             .pure(),
-        CommandSpec::new("view.zoomToActual", "100%", "View › Zoom", |s, _| zoom(s, &json!({"percent": 100}))).pure(),
+        CommandSpec::new("view.zoomToActual", "100%", "View › Zoom", |s, _| zoom(s, &json!({"zoom": 1}))).pure(),
         CommandSpec::new("view.zoomIn", "Zoom In", "View › Zoom", |s, _| {
             let z = ((s.view.zoom * 10.0).round() / 10.0 + 0.1).min(5.0);
-            zoom(s, &json!({"percent": z * 100.0}))
+            zoom(s, &json!({"zoom": z}))
         })
         .pure(),
         CommandSpec::new("view.zoomOut", "Zoom Out", "View › Zoom", |s, _| {
             let z = ((s.view.zoom * 10.0).round() / 10.0 - 0.1).max(0.1);
-            zoom(s, &json!({"percent": z * 100.0}))
+            zoom(s, &json!({"zoom": z}))
         })
         .pure(),
         CommandSpec::new("view.zoomToFit", "One Page", "View › Zoom", |s, _| zoom(s, &json!({"fit": "onePage"}))).pure(),
@@ -88,16 +88,17 @@ fn mode(s: &mut Session, m: ViewMode, read: bool) -> CmdResult {
 fn zoom(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(f) = p::str(v, "fit") {
         if !["pageWidth", "onePage", "multiplePages", "textWidth"].contains(&f) {
-            return Err(CmdError::Params("`fit` is pageWidth, onePage or multiplePages".into()));
+            return Err(CmdError::Params(format!("view.zoom: `fit` is pageWidth, onePage or multiplePages; got `{f}`")));
         }
         s.view.fit = f.to_owned();
         s.view.multi_page = f == "multiplePages";
-    } else if let Some(x) = v.get("percent").filter(|x| !x.is_null()) {
-        let pct = x.as_f64().ok_or_else(|| CmdError::Params("`percent` is a number".into()))? as f32;
-        if !(10.0..=500.0).contains(&pct) {
-            return Err(CmdError::Params("zoom must be 10–500%".into()));
+    } else if let Some(x) = v.get("zoom").filter(|x| !x.is_null()) {
+        let ratio = x.as_f64().ok_or_else(|| CmdError::Params(format!("view.zoom: `zoom` is a ratio from 0.1 to 5 (1 is 100%); got {x}")))?;
+        // A ten-thousandth of slack, so a ratio read back from the f32 zoom is taken again.
+        if !(0.1 - 1e-4..=5.0 + 1e-4).contains(&ratio) {
+            return Err(CmdError::Params(format!("view.zoom: `zoom` is a ratio from 0.1 to 5 (1 is 100%); got {ratio}")));
         }
-        s.view.zoom = pct / 100.0;
+        s.view.zoom = (ratio as f32).clamp(0.1, 5.0);
         s.view.fit.clear();
         s.view.multi_page = false;
     } else {

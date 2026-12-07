@@ -8,7 +8,7 @@ intent: >-
   times; file.properties reads the facts and the metadata without changing the document and
   changes the metadata only with `set`; file.render answers a page as a picture; edit.find answers
   the matches and the one shown, a new query from the selection's start, the same one on, and
-  `backward` the one before; view.zoom takes `percent`; a comment thread's anchor is one structure
+  `backward` the one before; view.zoom takes `zoom`, a ratio (1 is 100%); a comment thread's anchor is one structure
   (ids, field, range, page as a string, quote) and comment.move gives it another place.
 layer: gate
 dimension: function

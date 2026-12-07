@@ -38,7 +38,7 @@ export function ParagraphDialog() {
       const focus = selection?.focus
       const paragraph = focus?.path ? await query<{ resolved?: Resolved }>('file.paragraph', { path: focus.path, ...(focus.story ? { story: focus.story } : {}) }) : null
       if (stale) return
-      const at = format?.size ?? 12
+      const at = format?.fontSize ?? 12
       const p = paragraph?.resolved ?? {}
       const unit: Unit = chinese ? 'char' : 'pt'
       const inUnit = (points: number, which: Unit) => shown(which === 'char' ? points / at : which === 'cm' ? points / CM : points)

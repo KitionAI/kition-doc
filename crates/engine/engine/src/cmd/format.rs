@@ -96,8 +96,8 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("format.shadow", "Shadow", "Home › Font › Text Effects", |s, v| toggle(s, v, |r| r.shadow, |c, on| c.shadow = Some(on))),
         CommandSpec::new("format.emboss", "Emboss", "Home › Font › Font", |s, v| toggle(s, v, |r| r.emboss, |c, on| c.emboss = Some(on))),
         CommandSpec::new("format.engrave", "Engrave", "Home › Font › Font", |s, v| toggle(s, v, |r| r.engrave, |c, on| c.engrave = Some(on))),
-        CommandSpec::new("format.fontName", "Font", "Home › Font", font).key("Mod+Shift+F").params(r#"{"name": string}"#),
-        CommandSpec::new("format.fontSize", "Font Size", "Home › Font", size).key("Mod+Shift+P").params(r#"{"size": number}"#),
+        CommandSpec::new("format.fontName", "Font", "Home › Font", font).key("Mod+Shift+F").params(r#"{"fontFamily": string}"#),
+        CommandSpec::new("format.fontSize", "Font Size", "Home › Font", size).key("Mod+Shift+P").params(r#"{"fontSize": pt}"#),
         // ⌘] and ⌘[ go through the size list as ⌘⇧> and ⌘⇧< do; one point at a time
         // has no key.
         CommandSpec::new("format.increaseFontSize", "Increase Font Size", "Home › Font", |s, _| step_size(s, 1))
@@ -295,9 +295,9 @@ fn underline(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn font(s: &mut Session, v: &Value) -> CmdResult {
-    let name = p::req_str(v, "name")?.trim().to_string();
+    let name = p::req_str(v, "fontFamily")?.trim().to_string();
     if name.is_empty() || name.len() > 128 {
-        return Err(CmdError::Params("bad font name".into()));
+        return Err(CmdError::Params(format!("format.fontName: `fontFamily` is a font family name of 1 to 128 bytes; got `{name}`")));
     }
     // The font applies to Persian/Arabic text in the selection too (its complex-script font), and
     // a Chinese, Japanese or Korean font to its East Asian text too.
@@ -312,9 +312,9 @@ fn font(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn size(s: &mut Session, v: &Value) -> CmdResult {
-    let sz = p::req_f32(v, "size")?;
+    let sz = p::req_f32(v, "fontSize")?;
     if !(1.0..=1638.0).contains(&sz) {
-        return Err(CmdError::Params("size must be between 1 and 1638".into()));
+        return Err(CmdError::Params(format!("format.fontSize: `fontSize` is a size in points from 1 to 1638; got {sz}")));
     }
     // Sizes round to half points.
     let sz = (sz * 2.0).round() / 2.0;
@@ -537,16 +537,18 @@ pub fn state(s: &Session) -> Value {
     // drawing it here when it is not that family (no pretending it is there).
     let shown_name = if east_asian { font_ea.clone() } else { same(&|r| json!(r.font)) };
     let shown = shown_name.as_str().and_then(|name| kition_doc_fonts::word::shown_family(name, east_asian));
+    // The stored names and words (a run's `fontFamily`, `fontSize`, `strikethrough`), so a value
+    // read here is one `format.set` takes back.
     json!({
-        "font": same(&|r| json!(r.font)),
-        "fontEa": font_ea,
+        "fontFamily": same(&|r| json!(r.font)),
+        "fontFamilyEastAsian": font_ea,
         "eastAsian": east_asian,
-        "fontShown": shown,
-        "size": same(&|r| json!(r.size)),
+        "fontFamilyShown": shown,
+        "fontSize": same(&|r| json!(r.size)),
         "bold": all.iter().all(|r| r.bold),
         "italic": all.iter().all(|r| r.italic),
         "underline": all.iter().all(|r| r.underline != Underline::None),
-        "strike": all.iter().all(|r| r.strike),
+        "strikethrough": same(&|r| json!(if r.double_strike { "double" } else if r.strike { "single" } else { "none" })),
         "border": all.iter().all(|r| r.border.is_some()),
         "subscript": all.iter().all(|r| r.vert_align == VertAlign::Subscript),
         "superscript": all.iter().all(|r| r.vert_align == VertAlign::Superscript),

@@ -24,7 +24,7 @@ export function SizeBox({ size, chinese, testId = 'doc-size' }: { size: number |
       if (text.trim()) toast('error', t('fontSizeBad'))
       return
     }
-    void run('format.fontSize', { size: points }).finally(() => focusText())
+    void run('format.fontSize', { fontSize: points }).finally(() => focusText())
   }
   // A row's value is the name the box shows for it, so the row equal to the box is the checked one.
   const options: ComboInputOption[] = [

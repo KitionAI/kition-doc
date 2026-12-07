@@ -64,7 +64,7 @@ fn colours_take_rrggbb() {
 fn caret_formatting_stays_in_its_story() {
     let mut s = session();
     run(&mut s, "footer.insert", json!({"text": "Footer words"}));
-    run(&mut s, "format.fontSize", json!({"size": 9}));
+    run(&mut s, "format.fontSize", json!({"fontSize": 9}));
     run(&mut s, "header.close", json!({}));
     run(&mut s, "text.insert", json!({"text": "Body"}));
     assert_eq!(body_char(&s, 0, 0).size, None, "the footer's size leaked into the body");

@@ -137,8 +137,8 @@ fn find_counts_the_matches_and_goes_back_and_on() {
 #[test]
 fn zoom_takes_a_percentage() {
     let mut s = Session::new(Document::new());
-    assert_eq!(run(&mut s, "view.zoom", json!({ "percent": 150 }))["zoom"], 1.5);
-    assert!(s.run("view.zoom", &json!({ "percent": 900 })).is_err());
+    assert_eq!(run(&mut s, "view.zoom", json!({ "zoom": 1.5 }))["zoom"], 1.5);
+    assert!(s.run("view.zoom", &json!({ "zoom": 9 })).is_err());
     run(&mut s, "view.zoomToActual", json!({}));
     assert_eq!(s.view.zoom, 1.0);
     run(&mut s, "view.zoomToFit", json!({}));

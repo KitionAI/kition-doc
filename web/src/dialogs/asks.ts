@@ -115,7 +115,7 @@ export const OWN_WINDOWS: Record<string, { open: (context: AskContext) => void; 
   'arrange.wrap': { open: (c) => c.layoutOptions(), fills: ['wrap'] },
   // Advanced Find: the editor frame's find bar (Find and Replace open it themselves).
   'edit.advancedFind': { open: (c) => c.find(false), fills: ['text', 'highlight'] },
-  'view.zoom': { open: (c) => c.zoom(), fills: ['percent', 'fit'] },
+  'view.zoom': { open: (c) => c.zoom(), fills: ['zoom', 'fit'] },
 }
 
 /**

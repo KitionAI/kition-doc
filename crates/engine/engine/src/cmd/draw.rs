@@ -293,7 +293,10 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
         *float = Float { wrap, ..Default::default() };
     }
     let at = place(s, &layout, obj, page, (fx, fy), first[1])?;
-    Ok(json!({"pos": pos_json(&at), "page": page, "rect": [fx, fy, fw, fh]}))
+    // The new stroke's tool id (as `drawing.describe` names it) and its frame on the page.
+    s.doc.assign_object_ids();
+    let id = s.doc.para_at(&at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::object_uid).map(|uid| uid.to_string());
+    Ok(json!({"id": id, "pos": pos_json(&at), "page": page, "frame": {"x": fx, "y": fy, "width": fw, "height": fh}}))
 }
 
 /// Insert floating `obj` with its top-left at `(x, y)` on `page`, anchored to the body paragraph
@@ -357,7 +360,8 @@ mod tests {
         let r = s
             .run("ink.stroke", &json!({"page": 0, "points": [[100, 90], [150, 120], [f64::NAN, 3], [200, 95]], "color": "C00000", "width": 2}))
             .unwrap();
-        let [x, y] = [r["rect"][0].as_f64().unwrap() as f32, r["rect"][1].as_f64().unwrap() as f32];
+        let [x, y] = [r["frame"]["x"].as_f64().unwrap() as f32, r["frame"]["y"].as_f64().unwrap() as f32];
+        assert!(r["id"].as_str().is_some_and(|id| id.parse::<u32>().is_ok_and(|n| n > 0)), "the stroke's id: {r}");
         assert_eq!((x, y), (99.0, 89.0), "the points' bounds, grown by half the width");
         let objs = ink(&s);
         let [o @ InlineObject::Shape { float, .. }] = objs.as_slice() else { panic!("one stroke: {objs:?}") };

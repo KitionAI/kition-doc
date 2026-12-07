@@ -377,8 +377,8 @@ fn export_file(s: &mut Session, v: &Value) -> CmdResult {
             let (png, width, height) = png_bytes(s, page, scale, None)?;
             let mut answer = file_answer("png", "image/png", png)?;
             if let Some(o) = answer.as_object_mut() {
-                o.insert("width".into(), json!(width));
-                o.insert("height".into(), json!(height));
+                o.insert("pixelWidth".into(), json!(width));
+                o.insert("pixelHeight".into(), json!(height));
             }
             Ok(answer)
         }
@@ -429,8 +429,8 @@ fn render_file(s: &mut Session, v: &Value) -> CmdResult {
     let mut answer = file_answer("png", "image/png", png)?;
     if let Some(o) = answer.as_object_mut() {
         o.insert("page".into(), json!(page + 1));
-        o.insert("width".into(), json!(width));
-        o.insert("height".into(), json!(height));
+        o.insert("pixelWidth".into(), json!(width));
+        o.insert("pixelHeight".into(), json!(height));
     }
     Ok(answer)
 }
@@ -532,7 +532,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
         match &**b {
             Block::Para(p) => {
                 let style = p.props.style.clone().unwrap_or_else(|| "Normal".into());
-                let mut o = json!({"index": i, "type": "paragraph", "style": style, "len": p.len()});
+                let mut o = json!({"index": i, "kind": "paragraph", "style": style, "len": p.len()});
                 if with_text {
                     o["text"] = json!(p.plain_text());
                 }
@@ -570,7 +570,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                             .collect()
                     })
                     .collect();
-                blocks.push(json!({"index": i, "type": "table", "rows": t.rows.len(), "cols": t.cols(), "style": t.props.style, "cells": cells}));
+                blocks.push(json!({"index": i, "kind": "table", "rows": t.rows.len(), "cols": t.cols(), "style": t.props.style, "cells": cells}));
             }
         }
     }
@@ -607,9 +607,9 @@ fn layout_summary(s: &mut Session, _: &Value) -> CmdResult {
         .iter()
         .map(|p| {
             let lines: usize = p.items.iter().map(|it| if let kition_doc_layout::Placed::Lines { l0, l1, .. } = it { l1 - l0 } else { 0 }).sum();
-            json!({"number": p.number, "w": p.w, "h": p.h, "section": p.section, "lines": lines, "firstBlock": p.first_block, "header": p.header_story, "footer": p.footer_story})
+            json!({"number": p.number, "width": p.w, "height": p.h, "section": p.section, "lines": lines, "firstBlock": p.first_block, "header": p.header_story, "footer": p.footer_story})
         })
         .collect();
-    let caret = l.caret_on(&s.sel.focus, s.page_hint).map(|c| json!({"page": c.page, "x": c.x, "y": c.top, "h": c.height}));
-    Ok(json!({"pages": pages, "caret": caret, "ms": l.ms}))
+    let caret = l.caret_on(&s.sel.focus, s.page_hint).map(|c| json!({"page": c.page, "x": c.x, "y": c.top, "height": c.height}));
+    Ok(json!({"pages": pages, "caret": caret, "duration": l.ms.round() as i64}))
 }

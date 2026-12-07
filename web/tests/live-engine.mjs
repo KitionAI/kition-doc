@@ -113,7 +113,7 @@ try {
   run(first, 'caret.docEnd')
   run(first, 'text.newParagraph')
   run(first, 'table.insert', { rows: 2, cols: 1 })
-  const table = run(first, 'file.inspect', { text: true }).blocks.findIndex(b => b.kind === 'table' || b.type === 'table')
+  const table = run(first, 'file.inspect', { text: true }).blocks.findIndex(b => b.kind === 'table')
   assert(table >= 0, 'inserted table is in the body')
   const cell = (doc, row, off = 0) => run(doc, 'caret.set', { pos: { story: 'body', path: [table, row, 0, 0], off } })
   cell(first, 0)

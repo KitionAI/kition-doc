@@ -1291,7 +1291,7 @@ fn failed_command_leaves_document_unchanged() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "keep"}));
     let before = text(&s);
-    assert!(s.run("format.fontSize", &json!({"size": -3})).is_err());
+    assert!(s.run("format.fontSize", &json!({"fontSize": -3})).is_err());
     assert!(s.run("no.such", &json!({})).is_err());
     assert!(s.run("text.insert", &json!({})).is_err());
     assert_eq!(text(&s), before);
@@ -1331,7 +1331,7 @@ fn inspect_reports_structure() {
     let mut s = Session::new(crate::sample::sample_document());
     let r = run(&mut s, "file.inspect", json!({}));
     assert!(r["pages"].as_u64().unwrap() >= 1);
-    assert!(r["blocks"].as_array().unwrap().iter().any(|b| b["type"] == "table"));
+    assert!(r["blocks"].as_array().unwrap().iter().any(|b| b["kind"] == "table"));
     let f = run(&mut s, "format.state", json!({}));
     assert_eq!(f["styleName"], "Title");
 }
@@ -2110,7 +2110,7 @@ fn style_inspector_reports_and_clears_levels() {
     assert_eq!(cdirect, &vec![json!({"prop": "bold", "value": true})]);
 
     // Formatting that matches the style isn't a difference (Heading 1 is 20 pt).
-    run(&mut s, "format.fontSize", json!({"size": 20}));
+    run(&mut s, "format.fontSize", json!({"fontSize": 20}));
     let r = run(&mut s, "style.inspect", json!({}));
     assert_eq!(r["character"]["direct"].as_array().unwrap().len(), 1, "{r}");
 
@@ -2211,7 +2211,7 @@ fn custom_table_style_applies_modifies_and_saves() {
         &mut s,
         "table.newStyle",
         json!({"name": "Thesis Table", "basedOn": "Table Grid",
-            "wholeTable": {"size": 10},
+            "wholeTable": {"fontSize": 10},
             "headerRow": {"fill": "1F3864", "bold": true, "color": "FFFFFF", "borders": true},
             "bandedRows": {"fill": "EEEEEE", "italic": true}}),
     );
@@ -2591,14 +2591,14 @@ fn manage_styles_lists_paragraph_character_linked_and_table_styles() {
     let list = run(&mut s, "style.manage", json!({"sort": "alphabetical"}));
     let list = list.as_array().unwrap();
     let find = |name: &str| list.iter().find(|x| x["name"] == name).unwrap_or_else(|| panic!("{name} listed"));
-    assert_eq!(find("Normal")["type"], "paragraph");
+    assert_eq!(find("Normal")["kind"], "paragraph");
     assert_eq!(find("Normal")["builtIn"], true);
     assert_eq!(find("Normal")["inGallery"], true);
-    assert_eq!(find("Heading 1")["type"], "linked");
+    assert_eq!(find("Heading 1")["kind"], "linked");
     assert_eq!(find("Heading 1")["basedOn"], "Normal");
-    assert!(find("Heading 1")["format"]["size"].is_number(), "description formatting");
-    assert_eq!(find("Table Grid")["type"], "table");
-    assert!(list.iter().any(|x| x["type"] == "character"));
+    assert!(find("Heading 1")["format"]["fontSize"].is_number(), "description formatting");
+    assert_eq!(find("Table Grid")["kind"], "table");
+    assert!(list.iter().any(|x| x["kind"] == "character"));
     // The character half of a linked pair is listed once, as the linked style.
     assert!(!list.iter().any(|x| x["id"] == "Heading1Char"));
     let names: Vec<String> = list.iter().map(|x| x["name"].as_str().unwrap().to_lowercase()).collect();
@@ -2827,9 +2827,10 @@ fn a_new_document_reports_no_character_toggles_on() {
     let mut reopened = Session::new(crate::io::open_bytes("new.docx", &bytes).unwrap());
     for s in [&mut fresh, &mut reopened] {
         let f = run(s, "format.state", json!({}));
-        for toggle in ["bold", "italic", "underline", "strike", "border", "subscript", "superscript"] {
+        for toggle in ["bold", "italic", "underline", "border", "subscript", "superscript"] {
             assert_eq!(f[toggle], false, "{toggle}: {f}");
         }
+        assert_eq!(f["strikethrough"], "none", "{f}");
         assert_eq!(f["styleName"], "Normal");
     }
 }
@@ -2909,7 +2910,7 @@ fn goto_paragraph_takes_the_inspect_index() {
         assert_eq!(a.sel.focus.path.0, vec![i as u32], "{text}");
         assert_eq!(a.doc.para_at(&a.sel.focus).unwrap().plain_text(), text);
     }
-    let table = blocks.as_array().unwrap().iter().find(|b| b["type"] == "table").map(|b| b["index"].as_u64().unwrap()).unwrap();
+    let table = blocks.as_array().unwrap().iter().find(|b| b["kind"] == "table").map(|b| b["index"].as_u64().unwrap()).unwrap();
     run(&mut a, "edit.goto", json!({"paragraph": table}));
     assert!(a.sel.focus.path.cell().is_some(), "a table's index goes into its first cell");
     assert_eq!(a.sel.focus.path.0.first(), Some(&(table as u32)));

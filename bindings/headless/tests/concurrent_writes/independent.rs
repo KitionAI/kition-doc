@@ -514,8 +514,14 @@ async fn direct_character_assignments_do_not_hold_the_paragraph_style() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, peer, field, value) in [
-            ("format.fontName", json!({ "name": "Liberation Serif" }), json!({ "name": "Liberation Mono" }), "font", json!("Liberation Serif")),
-            ("format.fontSize", json!({ "size": 18 }), json!({ "size": 24 }), "size", json!(18.0)),
+            (
+                "format.fontName",
+                json!({ "fontFamily": "Liberation Serif" }),
+                json!({ "fontFamily": "Liberation Mono" }),
+                "fontFamily",
+                json!("Liberation Serif"),
+            ),
+            ("format.fontSize", json!({ "fontSize": 18 }), json!({ "fontSize": 24 }), "fontSize", json!(18.0)),
             ("format.highlight", json!({ "color": "yellow" }), json!({ "color": "blue" }), "highlight", json!({ "rgb": "#FFFF00" })),
             ("format.spacing", json!({ "points": 1 }), json!({ "points": 2 }), "spacing", json!(1.0)),
             ("format.scale", json!({ "scale": 1.5 }), json!({ "scale": 1.25 }), "scale", json!(1.5)),

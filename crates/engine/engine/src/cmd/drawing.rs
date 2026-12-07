@@ -51,14 +51,14 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"ids": [id], "order": "front"|"back"|"forward"|"backward"} (floating objects; an inline one has no place in the stack)"#),
         // Insert › Chart: `drawing.insert` of a chart of a type, with its data when given.
         CommandSpec::new("chart.insert", "Chart", "Insert › Illustrations", |s, v| insert(s, &chart_insert(v)?))
-            .params(r#"{"type"?: "column"|"stackedColumn"|"percentColumn"|"bar"|"stackedBar"|"percentBar"|"line"|"lineMarkers"|"stackedLine"|"area"|"stackedArea"|"pie"|"doughnut"|"scatter"|"radar", "title"?: text|null, "categories"?, "series"?: [{name, values, color?}], "legend"?, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "width"?: pt, "height"?: pt} (in line at the caret, which stays after it; without data, Word's sample data)"#),
+            .params(r#"{"kind"?: "column"|"stackedColumn"|"percentColumn"|"bar"|"stackedBar"|"percentBar"|"line"|"lineMarkers"|"stackedLine"|"area"|"stackedArea"|"pie"|"doughnut"|"scatter"|"radar", "title"?: text|null, "categories"?, "series"?: [{name, values, color?}], "legend"?, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "width"?: pt, "height"?: pt} (in line at the caret, which stays after it; without data, Word's sample data)"#),
         CommandSpec::new("drawing.chart", "Change Chart", "", |s, v| apply(s, "drawing.chart", v)).params(
             r#"{"id", "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "categories"?, "series"?: [{name, values, color?}]}"#,
         ),
     ]
 }
 
-/// `chart.insert`'s parameters as `drawing.insert`'s: `type` is the chart's kind, `width` and
+/// `chart.insert`'s parameters as `drawing.insert`'s: `kind` is the chart's kind, `width` and
 /// `height` its frame, and the rest its description (`drawing.chart`'s members).
 fn chart_insert(v: &Value) -> Result<Value, CmdError> {
     let mut chart = match v {
@@ -66,7 +66,10 @@ fn chart_insert(v: &Value) -> Result<Value, CmdError> {
         Value::Null => serde_json::Map::new(),
         _ => return Err(CmdError::Params("chart.insert: parameters are an object".into())),
     };
-    let kind = chart.remove("type").or_else(|| chart.remove("kind")).unwrap_or_else(|| json!("column"));
+    if chart.contains_key("type") {
+        return Err(CmdError::Params("chart.insert: the chart's kind is `kind` (column, bar, line, pie…), not `type`".into()));
+    }
+    let kind = chart.remove("kind").unwrap_or_else(|| json!("column"));
     chart.insert("kind".into(), kind);
     let (w, h) = (chart.remove("width"), chart.remove("height"));
     let mut out = json!({ "kind": "chart", "chart": chart });

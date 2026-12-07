@@ -61,10 +61,10 @@ const list = [
     await size.fill('13')
     await e.kit.getByTestId('doc-font-dialog-ok').click()
     await gone(e, 'doc-font-dialog')
-    assert(await e.until(async () => (await e.read('format.state'))?.size === 13), 'the selection is 13 pt')
+    assert(await e.until(async () => (await e.read('format.state'))?.fontSize === 13), 'the selection is 13 pt')
     assert.equal((await e.selection())?.text, 'beta', 'the selection stays')
     await e.page.keyboard.press('ControlOrMeta+z')
-    assert(await e.until(async () => (await e.read('format.state'))?.size === 12), 'one undo step takes it back')
+    assert(await e.until(async () => (await e.read('format.state'))?.fontSize === 12), 'one undo step takes it back')
   }],
   ['font-dialog-chinese-size', async (e) => {
     await plain(e)
@@ -76,7 +76,7 @@ const list = [
     await e.kit.getByTestId('doc-font-dialog-ea').fill('黑体')
     await e.kit.getByTestId('doc-font-dialog-ok').click()
     await gone(e, 'doc-font-dialog')
-    assert(await e.until(async () => (await e.read('format.state'))?.size === 15), `小三 is 15 pt (${JSON.stringify(await e.read('format.state'))}, ${await dialog(e, 'doc-font-dialog').count()})`)
+    assert(await e.until(async () => (await e.read('format.state'))?.fontSize === 15), `小三 is 15 pt (${JSON.stringify(await e.read('format.state'))}, ${await dialog(e, 'doc-font-dialog').count()})`)
     const runs = (await e.paragraph(0))?.paragraph?.runs ?? []
     assert(JSON.stringify(runs).includes('黑体'), `the Chinese font is the selection's (${JSON.stringify(runs).slice(0, 300)})`)
     // Escape drops a dialog with nothing changed.

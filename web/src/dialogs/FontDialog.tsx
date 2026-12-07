@@ -14,9 +14,9 @@ import { DialogShell, Row, numberOf } from './Shell'
  * from the selection's formatting; OK runs one `format.set` with only what was changed (one undo
  * step); a field left as it was keeps each character's own value.
  */
-const UNDERLINES = ['none', 'single', 'double', 'thick', 'dotted', 'dash', 'wave', 'words'] as const
-/** The shared `underlineStyle` of each underline other than none and single. */
-const UNDERLINE_STYLES: Record<string, string | undefined> = { double: 'dbl', thick: 'heavy', dotted: 'dotted', dash: 'dash', wave: 'wavy', words: 'words' }
+const UNDERLINES = ['none', 'single', 'double', 'thick', 'dotted', 'dashed', 'wavy', 'words'] as const
+/** The stored `underlineStyle` of each underline other than none and single: its own word. */
+const UNDERLINE_STYLES: Record<string, string | undefined> = { double: 'double', thick: 'thick', dotted: 'dotted', dashed: 'dashed', wavy: 'wavy', words: 'words' }
 const STYLES = ['regular', 'italic', 'bold', 'boldItalic'] as const
 type Style = (typeof STYLES)[number]
 
@@ -40,12 +40,12 @@ export function FontDialog() {
       if (stale) return
       const now: Fields = {
         eastAsia: '',
-        font: format?.font ?? '',
+        font: format?.fontFamily ?? '',
         style: styleOf(format ?? {}),
-        size: format?.size != null ? String(format.size) : '',
+        size: format?.fontSize != null ? String(format.fontSize) : '',
         color: format?.colorShown ?? '',
         underline: format?.underline ? 'single' : 'none',
-        strike: format?.strike === true,
+        strike: format?.strikethrough === 'single',
         superscript: format?.superscript === true,
         subscript: format?.subscript === true,
         spacing: '',
@@ -66,13 +66,13 @@ export function FontDialog() {
   const ok = async () => {
     if (!fields || !start) return false
     const props: Record<string, unknown> = {}
-    if (fields.eastAsia.trim()) props.fontEa = fields.eastAsia.trim()
-    if (fields.font.trim() && fields.font !== start.font) props.font = fields.font.trim()
+    if (fields.eastAsia.trim()) props.fontFamilyEastAsian = fields.eastAsia.trim()
+    if (fields.font.trim() && fields.font !== start.font) props.fontFamily = fields.font.trim()
     if (fields.style !== start.style) {
       props.bold = fields.style === 'bold' || fields.style === 'boldItalic'
       props.italic = fields.style === 'italic' || fields.style === 'boldItalic'
     }
-    if (size != null && fields.size !== start.size) props.size = size
+    if (size != null && fields.size !== start.size) props.fontSize = size
     if (fields.color && fields.color !== start.color) props.color = fields.color
     // The shared run marks' names and values: an underline and its style, a strike word, a baseline shift.
     if (fields.underline !== start.underline) {
@@ -80,7 +80,7 @@ export function FontDialog() {
       const style = UNDERLINE_STYLES[fields.underline]
       if (style) props.underlineStyle = style
     }
-    if (fields.strike !== start.strike) props.strike = fields.strike ? 'single' : 'none'
+    if (fields.strike !== start.strike) props.strikethrough = fields.strike ? 'single' : 'none'
     if (fields.superscript !== start.superscript || fields.subscript !== start.subscript) props.baseline = fields.superscript ? 0.3 : fields.subscript ? -0.25 : 0
     const spacing = numberOf(fields.spacing)
     if (spacing != null) props.spacing = Math.max(-100, Math.min(100, spacing))

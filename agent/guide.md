@@ -45,7 +45,7 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them as
   `content.paragraphs`, each with its `index` (counted from **0**), `style` (`Heading1`, `Normal`,
-  …), `type` (`paragraph` or `table`) and `text`. A table shows as one block with empty `text`;
+  …), `kind` (`paragraph` or `table`) and `text`. A table shows as one block with empty `text`;
   read its cells with `doc_query`.
 - Most editing commands act on the **selection**. Set it with
   [`select.range`](/kits/doc/commands/select.range/):
@@ -162,7 +162,13 @@ cells' theme font; that is expected.
   (`{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, amounts as fractions); `doc_inspect` answers
   the stored form. A theme colour follows the document's theme. Shapes, text boxes and pictures
   store the shared drawing values `drawing.describe` gives (`fill`, `stroke`, `effects`,
-  `geometry`); an effect's opacity is its colour's `alpha`.
+  `geometry`, `text`, and `frame` as `{x, y, width, height, rotation?, flipH?, flipV?}` in points
+  and degrees); an effect's opacity is its colour's `alpha`.
+- **Names:** a command that sets a stored value takes it under the stored name and in the stored
+  form, and a read answers it so: `format.fontName` takes `fontFamily`, `format.fontSize`
+  `fontSize` (points), `format.underline` `style` as stored (`double`, `wavy`, …); `format.state`
+  answers `fontFamily`, `fontSize` and `strikethrough` (`none`, `single`, `double`), which
+  `format.set` takes back in `props`. Ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%).
 - **Styles or direct formatting:** for a heading, apply the style (search `heading style`) rather
   than bold and a larger size; tables of contents and navigation read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no
@@ -245,7 +251,7 @@ whose handlers read the same things; it is not always one namespace):
 | `change`, `spelling`, `comment.next`, `comment.previous`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Next and Previous Comment: the comments; Track Changes and Restrict Editing: the settings |
 | the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`; without `id`, Resolve and Delete act on the thread the selection is in) | the comments |
 | the section commands of `page` (`page.margins`, `page.size`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `arrange.position`, `table.autofit`, `table.fromText`, `table.quick`, `table.draw`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
-| `arrange`, `shape`, `image` on the selected drawing object | the object (`arrange`: where it is and how it wraps; `shape.effects`: its look; the other `shape` commands only that it is there); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
+| `arrange`, `shape`, `image` on the selected drawing object | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text; the other `shape` commands only that it is there); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |
 | `style` | the style it names, else all styles |
 | `edit` | replace: every paragraph's text and properties |

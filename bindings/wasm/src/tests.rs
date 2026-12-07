@@ -1454,7 +1454,7 @@ fn tab_at_the_start_of_a_paragraph_indents_its_first_line() {
     let mut doc = DocDocument::create("Tab.docx", 0, 0).unwrap();
     KitTools::text(&mut doc, "我们一起去公园散步。", 1.0).unwrap();
     doc.execute("edit.selectAll", json!({})).unwrap();
-    doc.execute("format.fontSize", json!({ "size": 12 })).unwrap();
+    doc.execute("format.fontSize", json!({ "fontSize": 12 })).unwrap();
     doc.execute("caret.docStart", json!({})).unwrap();
     let first = |doc: &DocDocument| doc.session.borrow().doc.para_at(&doc.session.borrow().sel.focus).and_then(|p| p.props.indent_first);
     let depth = |doc: &DocDocument| doc.session.borrow().undo_depth();
@@ -1523,14 +1523,18 @@ fn the_font_box_lists_fonts_and_says_what_draws_them() {
     assert_eq!(unique.len(), names.len(), "each font once");
 
     doc.execute("edit.selectAll", json!({})).unwrap();
-    doc.execute("format.fontName", json!({ "name": "宋体" })).unwrap();
-    let state = doc.execute("format.state", json!({})).unwrap();
-    assert_eq!((state["eastAsian"].as_bool(), state["fontEa"].as_str(), state["font"].as_str()), (Some(true), Some("宋体"), Some("宋体")), "{state}");
-    assert!(state["fontShown"].as_str().is_some_and(|name| name != "宋体"), "{state}");
-    doc.execute("format.fontName", json!({ "name": "Arial" })).unwrap();
+    doc.execute("format.fontName", json!({ "fontFamily": "宋体" })).unwrap();
     let state = doc.execute("format.state", json!({})).unwrap();
     assert_eq!(
-        (state["fontEa"].as_str(), state["font"].as_str()),
+        (state["eastAsian"].as_bool(), state["fontFamilyEastAsian"].as_str(), state["fontFamily"].as_str()),
+        (Some(true), Some("宋体"), Some("宋体")),
+        "{state}"
+    );
+    assert!(state["fontShown"].as_str().is_some_and(|name| name != "宋体"), "{state}");
+    doc.execute("format.fontName", json!({ "fontFamily": "Arial" })).unwrap();
+    let state = doc.execute("format.state", json!({})).unwrap();
+    assert_eq!(
+        (state["fontFamilyEastAsian"].as_str(), state["fontFamily"].as_str()),
         (Some("宋体"), Some("Arial")),
         "a Western font leaves the Chinese text's: {state}"
     );

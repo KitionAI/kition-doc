@@ -59,7 +59,7 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("file.render", "target", "a page, counted from 1: no object"),
     ("comment.reply", "name", "the author's display name, written into the reply"),
     ("file.setAuthor", "name", "the author of new tracked changes: a session setting"),
-    ("format.fontName", "name", "a font family name, no object"),
+    ("format.fontName", "fontFamily", "a font family name, no object"),
     ("format.fontDialog", "name", "a font family name, no object"),
     ("symbol.insert", "font", "the symbol's font family name, no object"),
     ("theme.set", "name", "a built-in theme of the gallery, no object of the document"),

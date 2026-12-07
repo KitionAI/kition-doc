@@ -1285,7 +1285,7 @@ mod tests {
         s.run("change.track", &json!({"value": true})).unwrap();
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 6}, "focus": {"block": 0, "off": 11}})).unwrap();
         s.run("format.bold", &json!({})).unwrap();
-        s.run("format.fontSize", &json!({"size": 14})).unwrap();
+        s.run("format.fontSize", &json!({"fontSize": 14})).unwrap();
         s.run("format.alignCenter", &json!({})).unwrap();
         s
     }
@@ -1314,7 +1314,7 @@ mod tests {
         // Formatting changed back is no change any more.
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 6}, "focus": {"block": 0, "off": 11}})).unwrap();
         s.run("format.set", &json!({"props": {"bold": false}})).unwrap();
-        s.run("format.fontSize", &json!({"size": 11})).unwrap();
+        s.run("format.fontSize", &json!({"fontSize": 11})).unwrap();
         assert!(body_para(&s).props_of_char(6).fmt_change.is_some(), "explicit Not Bold and 11 pt differ from inherited");
     }
 

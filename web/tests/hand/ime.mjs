@@ -283,7 +283,7 @@ const chromiumOnly = [
     await paragraphsOf(e, 2)
     await e.agent([{ command: 'caret.docEnd', params: {} }, { command: 'table.insert', params: { rows: 2, cols: 2 } }])
     let table = -1
-    await e.until(async () => (table = ((await e.ask('file.inspect', {})).blocks ?? []).findIndex((block) => block.type === 'table')) >= 0)
+    await e.until(async () => (table = ((await e.ask('file.inspect', {})).blocks ?? []).findIndex((block) => block.kind === 'table')) >= 0)
     assert(table >= 0, 'a table')
     await e.setup('caret.set', { pos: { story: 'body', path: [table, 0, 1, 0], off: 0 } })
     await e.wait(400)

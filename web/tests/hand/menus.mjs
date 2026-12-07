@@ -74,7 +74,7 @@ const list = [
   }],
   ['table-from-the-ribbon', async (e) => {
     await caretIn(e, 2)
-    const tables = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).filter((block) => block.type === 'table')
+    const tables = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).filter((block) => block.kind === 'table')
     const before = (await tables()).length
     const menu = await openMenu(e, 'insert', 'doc-table')
     await menu.getByTestId('kui-table-3x3').click()

@@ -117,18 +117,20 @@ export type StoredColor =
 
 /** `format.state`: the formatting at the selection. */
 export type FormatState = {
-  font?: string
+  fontFamily?: string
   /** The East Asian font (Chinese, Japanese, Korean text), when the selection has one. */
-  fontEa?: string | null
-  /** Whether the text at the selection is Chinese (the Font box shows `fontEa` then). */
+  fontFamilyEastAsian?: string | null
+  /** Whether the text at the selection is Chinese (the Font box shows `fontFamilyEastAsian` then). */
   eastAsian?: boolean
   /** The family drawing the shown font when there is no face of that name. */
-  fontShown?: string | null
-  size?: number | null
+  fontFamilyShown?: string | null
+  /** Points. */
+  fontSize?: number | null
   bold?: boolean
   italic?: boolean
   underline?: boolean
-  strike?: boolean
+  /** `none`, `single` or `double`; `null` when the selection mixes them. */
+  strikethrough?: 'none' | 'single' | 'double' | null
   subscript?: boolean
   superscript?: boolean
   border?: boolean

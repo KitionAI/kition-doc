@@ -65,7 +65,7 @@ fn has_shape(s: &Session) -> Option<&'static str> {
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("image.size", "Size", "Picture Format › Size", size).params(r#"{"width"?: pt, "height"?: pt, "lockAspect"?: bool, "scale"?: percent}"#).when(has_movable),
+        CommandSpec::new("image.size", "Size", "Picture Format › Size", size).params(r#"{"width"?: pt, "height"?: pt, "lockAspect"?: bool, "scale"?: ratio (1 keeps the size)}"#).when(has_movable),
         CommandSpec::new("image.crop", "Crop", "Picture Format › Size", |s, v| {
             let c = [p::f32(v, "left"), p::f32(v, "top"), p::f32(v, "right"), p::f32(v, "bottom")]
                 .map(|x| kition_doc_doc::drawing::quant::fraction(f64::from(x.unwrap_or(0.0).clamp(0.0, 0.45))));
@@ -145,16 +145,19 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"effect": "blur|sharpen|invert|posterize|pixelate"}"#)
         .when(has_picture),
         CommandSpec::new("image.transparency", "Transparency", "Picture Format › Adjust", |s, v| {
-            let t = p::f32(v, "percent").unwrap_or(50.0).clamp(0.0, 100.0);
+            let opacity = p::f32(v, "opacity").unwrap_or(0.5);
+            if !(0.0..=1.0).contains(&opacity) {
+                return Err(CmdError::Params(format!("image.transparency: `opacity` is a ratio from 0 (clear) to 1 (as it is); got {opacity}")));
+            }
             adjust(s, move |img| {
                 let mut rgba = img.to_rgba8();
                 for px in rgba.pixels_mut() {
-                    px.0[3] = (px.0[3] as f32 * (1.0 - t / 100.0)) as u8;
+                    px.0[3] = (px.0[3] as f32 * opacity) as u8;
                 }
                 image::DynamicImage::ImageRgba8(rgba)
             })
         })
-        .params(r#"{"percent": 0..100}"#)
+        .params(r#"{"opacity"?: ratio (0 to 1; the picture's pixels' opacity is multiplied by it; 0.5 by default)}"#)
         .when(has_picture),
         CommandSpec::new("image.removeBackground", "Remove Background", "Picture Format › Adjust", |s, v| {
             let tol = p::f32(v, "tolerance").unwrap_or(30.0).clamp(0.0, 255.0);
@@ -732,8 +735,11 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
     let lock = p::bool(v, "lockAspect").unwrap_or(true);
     let (mut w, mut h) = (w0, h0);
     if let Some(sc) = p::f32(v, "scale") {
-        w *= sc / 100.0;
-        h *= sc / 100.0;
+        if !(sc > 0.0 && sc <= 100.0) {
+            return Err(CmdError::Params(format!("image.size: `scale` is a ratio above 0 (1 keeps the size, 0.5 halves it); got {sc}")));
+        }
+        w *= sc;
+        h *= sc;
     }
     match (p::f32(v, "width"), p::f32(v, "height")) {
         (Some(nw), Some(nh)) => {

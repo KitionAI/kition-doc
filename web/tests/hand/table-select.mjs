@@ -106,14 +106,14 @@ const list = [
     await e.until(async () => (await cells(e))?.whole === 'table')
     await e.page.keyboard.press('Backspace')
     await e.until(async () => (await cell(e, 2, 2)) === '')
-    assert.equal((await e.details()).blocks?.[1]?.type, 'table', 'Backspace keeps the table, empty')
+    assert.equal((await e.details()).blocks?.[1]?.kind, 'table', 'Backspace keeps the table, empty')
     await e.page.keyboard.press('ControlOrMeta+z')
     await e.until(async () => (await cell(e, 2, 2)) === 'C3')
     await e.page.mouse.click(handle.x, handle.y)
     await e.until(async () => (await cells(e))?.whole === 'table')
     await e.page.keyboard.press('Delete')
-    await e.until(async () => (await e.details()).blocks?.[1]?.type !== 'table')
-    assert.deepEqual((await e.details()).blocks.map((b) => b.type), ['paragraph', 'paragraph'], 'Delete removes it')
+    await e.until(async () => (await e.details()).blocks?.[1]?.kind !== 'table')
+    assert.deepEqual((await e.details()).blocks.map((b) => b.kind), ['paragraph', 'paragraph'], 'Delete removes it')
   }],
   ['backspace-after-table', async (e) => {
     await table(e)

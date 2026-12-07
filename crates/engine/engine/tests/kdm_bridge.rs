@@ -248,7 +248,7 @@ fn selection_only_commands_write_nothing() {
         ("edit.selectAll", json!({})),
         ("caret.docStart", json!({})),
         ("select.word", json!({})),
-        ("view.zoom", json!({"percent": 150})),
+        ("view.zoom", json!({"zoom": 1.5})),
         ("edit.copy", json!({})),
     ] {
         let _ = a.run(id, &params);

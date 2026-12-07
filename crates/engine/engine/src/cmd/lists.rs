@@ -18,7 +18,7 @@ pub const LEVELS: usize = 9;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("list.define", "Define New Multilevel List", "Home › Paragraph › Multilevel List", define).params(
-            r##"{"levels": [{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|bullet|none|chineseCounting|chineseCountingThousand|chineseLegalSimplified|decimalEnclosedCircle|decimalEnclosedCircleChinese|ideographDigital" (other formats are refused), "text"?: "%1.%2." (%n = level n's number; the bullet character for bullet), "start"?: n, "restartAfter"?: 0-8 (0 = never; omit = the level above), "style"?: paragraph style linked to the level | null, "align"?: "left|center|right", "alignedAt"?: pt, "indentAt"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null, "font"?: string | null, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null, "legal"?: bool}, …] (index = level, up to 9; fields left out keep the base list's), "num"?: list id to change in place (default: a new list), "apply"?: bool (default true: number the selected paragraphs), "name"?: string}"##,
+            r##"{"levels": [{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|bullet|none|chineseCounting|chineseCountingThousand|chineseLegalSimplified|decimalEnclosedCircle|decimalEnclosedCircleChinese|ideographDigital" (other formats are refused), "text"?: "%1.%2." (%n = level n's number; the bullet character for bullet), "start"?: n, "restartAfter"?: 0-8 (0 = never; omit = the level above), "style"?: paragraph style linked to the level | null, "align"?: "left|center|right", "alignedAt"?: pt, "indentAt"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null, "fontFamily"?: string | null, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null, "legal"?: bool}, …] (index = level, up to 9; fields left out keep the base list's), "num"?: list id to change in place (default: a new list), "apply"?: bool (default true: number the selected paragraphs), "name"?: string}"##,
         ),
         CommandSpec::new("list.get", "List Definition", "Home › Paragraph › Multilevel List", get)
             .params(r#"{"num"?: list id (default: the caret's list)} → {"num", "levels": [as list.define]}"#)
@@ -48,7 +48,7 @@ pub fn level_json(l: &Level) -> Value {
             LevelSuffix::Nothing => "nothing",
         },
         "tabAt": l.tab,
-        "font": l.chr.font,
+        "fontFamily": l.chr.font,
         "bold": l.chr.bold.unwrap_or(false),
         "italic": l.chr.italic.unwrap_or(false),
         "color": color,
@@ -92,9 +92,10 @@ pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> 
     }
     if let Some(a) = p::str(v, "align") {
         l.align = match a {
+            "left" => Align::Left,
             "center" => Align::Center,
             "right" => Align::Right,
-            _ => Align::Left,
+            _ => return Err(CmdError::Params(format!("level {}: `align` is one of left, center, right; got `{a}`", i + 1))),
         };
     }
     let aligned = pt("alignedAt").unwrap_or(l.indent - l.hanging);
@@ -104,9 +105,10 @@ pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> 
     l.hanging = l.indent - aligned;
     if let Some(f) = p::str(v, "follow") {
         l.suffix = match f {
+            "tab" => LevelSuffix::Tab,
             "space" => LevelSuffix::Space,
             "nothing" => LevelSuffix::Nothing,
-            _ => LevelSuffix::Tab,
+            _ => return Err(CmdError::Params(format!("level {}: `follow` is one of tab, space, nothing; got `{f}`", i + 1))),
         };
     }
     match v.get("tabAt") {
@@ -114,7 +116,7 @@ pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> 
         Some(_) => l.tab = pt("tabAt").or(l.tab),
         None => {}
     }
-    match v.get("font") {
+    match v.get("fontFamily") {
         Some(Value::Null) => l.chr.font = None,
         Some(Value::String(s)) => l.chr.font = Some(s.chars().take(64).collect()).filter(|s: &String| !s.trim().is_empty()),
         _ => {}

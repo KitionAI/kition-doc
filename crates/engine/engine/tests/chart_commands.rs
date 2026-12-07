@@ -28,7 +28,7 @@ fn insert_chart_takes_its_data() {
         .run(
             "chart.insert",
             &json!({
-                "type": "pie",
+                "kind": "pie",
                 "title": "Spending",
                 "categories": ["Food", "Rent", "Van"],
                 "series": [{ "name": "Share", "values": [60, 25, 15] }],
@@ -57,7 +57,7 @@ fn insert_chart_takes_its_data() {
 #[test]
 fn the_paragraph_after_an_inserted_chart_keeps_the_chart() {
     for (command, params) in
-        [("chart.insert", json!({ "type": "column" })), ("drawing.insert", json!({ "kind": "chart", "chart": { "kind": "bar" } }))]
+        [("chart.insert", json!({ "kind": "column" })), ("drawing.insert", json!({ "kind": "chart", "chart": { "kind": "bar" } }))]
     {
         let mut s = session();
         s.run(command, &params).unwrap();
@@ -72,7 +72,7 @@ fn the_paragraph_after_an_inserted_chart_keeps_the_chart() {
 #[test]
 fn a_chart_takes_alt_text_that_is_saved() {
     let mut s = session();
-    s.run("chart.insert", &json!({ "type": "doughnut" })).unwrap();
+    s.run("chart.insert", &json!({ "kind": "doughnut" })).unwrap();
     s.run("image.altText", &json!({ "text": "Doughnut chart of spending: food 46%, rent 18%" })).unwrap();
     let alt = |doc: &Document| match charts(doc).first() {
         Some(InlineObject::Graphic { alt, .. }) => alt.clone(),

@@ -134,7 +134,7 @@ const list = [
     const grid = kit.getByTestId('kui-table-3x3')
     if (!(await e.until(() => grid.isVisible(), 30))) c.stuck('the ribbon\'s table grid was empty')
     else await button(grid)
-    const tableAt = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).findIndex((block) => block.type === 'table')
+    const tableAt = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).findIndex((block) => block.kind === 'table')
     if (!(await e.until(async () => (await tableAt()) >= 0, 30))) c.stuck('no table was inserted')
     const cells = ['Item', 'Qty', 'Cost', 'Train', '2', '180', 'Hotel', '2', '240']
     for (const [index, text] of cells.entries()) {
@@ -164,7 +164,7 @@ const list = [
     // The saved file.
     const saved = await reopen(bytes, 'task.docx')
     try {
-      const paragraphs = saved.blocks.filter((block) => block.type === 'paragraph')
+      const paragraphs = saved.blocks.filter((block) => block.kind === 'paragraph')
       assert.equal(saved.blocks[0].text, 'Trip report')
       assert.equal(saved.blocks[0].style, 'Heading1', 'the title is Heading 1')
       assert.equal(saved.blocks[1].text, lines[0])
@@ -173,7 +173,7 @@ const list = [
       const items = paragraphs.filter((block) => block.list)
       assert.deepEqual(items.map((block) => block.text), ['Train tickets', 'Two hotel nights', 'Museum passes'], 'three items in a list')
       assert.equal(new Set(items.map((block) => block.list.num)).size, 1, 'one list')
-      const table = saved.blocks.find((block) => block.type === 'table')
+      const table = saved.blocks.find((block) => block.kind === 'table')
       assert(table, 'a table')
       assert.deepEqual([table.rows, table.cols], [3, 3], '3 × 3')
       assert.deepEqual(table.cells, [['Item', 'Qty', 'Cost'], ['Train', '2', '180'], ['Hotel', '', '']], 'filled, less the two undone cells')

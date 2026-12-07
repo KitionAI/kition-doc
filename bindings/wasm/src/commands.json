@@ -2579,13 +2579,13 @@
      "type": "string",
      "description": "The file's bytes, base64"
     },
-    "width": {
+    "pixelWidth": {
      "type": "number",
-     "description": "PNG only: pixels"
+     "description": "PNG only: the picture's width in pixels"
     },
-    "height": {
+    "pixelHeight": {
      "type": "number",
-     "description": "PNG only: pixels"
+     "description": "PNG only: the picture's height in pixels"
     }
    }
   },
@@ -2646,7 +2646,7 @@
           "props": {
            "additionalProperties": true,
            "properties": {
-            "font": {
+            "fontFamily": {
              "type": "string"
             }
            },
@@ -2666,7 +2666,7 @@
        "text": {
         "type": "string"
        },
-       "type": {
+       "kind": {
         "type": "string"
        }
       },
@@ -2908,7 +2908,7 @@
     "caret": {
      "additionalProperties": true,
      "properties": {
-      "h": {
+      "height": {
        "type": "number"
       },
       "page": {
@@ -2923,8 +2923,9 @@
      },
      "type": "object"
     },
-    "ms": {
-     "type": "number"
+    "duration": {
+     "type": "integer",
+     "description": "How long the layout took, in milliseconds"
     },
     "pages": {
      "items": {
@@ -2936,7 +2937,7 @@
        "footer": {
         "type": "json"
        },
-       "h": {
+       "height": {
         "type": "number"
        },
        "header": {
@@ -2951,7 +2952,7 @@
        "section": {
         "type": "number"
        },
-       "w": {
+       "width": {
         "type": "number"
        }
       },
@@ -3034,7 +3035,7 @@
       "mark": {
        "additionalProperties": true,
        "properties": {
-        "font": {
+        "fontFamily": {
          "type": "string"
         }
        },
@@ -3059,7 +3060,7 @@
          "props": {
           "additionalProperties": true,
           "properties": {
-           "font": {
+           "fontFamily": {
             "type": "string"
            }
           },
@@ -3286,11 +3287,13 @@
     "page": {
      "type": "number"
     },
-    "width": {
-     "type": "number"
+    "pixelWidth": {
+     "type": "number",
+     "description": "The picture's width in pixels"
     },
-    "height": {
-     "type": "number"
+    "pixelHeight": {
+     "type": "number",
+     "description": "The picture's height in pixels"
     },
     "data": {
      "type": "string",
@@ -3424,7 +3427,7 @@
        "description": "the text colour as drawn: RRGGBB through the theme, or auto",
        "type": "json"
       },
-      "font": {
+      "fontFamily": {
        "type": "string"
       },
       "highlight": {
@@ -3433,11 +3436,12 @@
       "italic": {
        "type": "boolean"
       },
-      "size": {
+      "fontSize": {
        "type": "number"
       },
-      "strike": {
-       "type": "boolean"
+      "strikethrough": {
+       "type": "json",
+       "description": "none, single or double; null when the selection mixes them"
       },
       "style": {
        "type": "string"
@@ -3780,10 +3784,10 @@
   }
  },
  "format.fontName": {
-  "description": "Sets the font family of the selection; a Chinese, Japanese or Korean font (宋体, SimSun, Microsoft YaHei…) sets its East Asian text's font too."
+  "description": "Sets the font family (`fontFamily`) of the selection; a Chinese, Japanese or Korean font (宋体, SimSun, Microsoft YaHei…) sets its East Asian text's font too."
  },
  "format.fontSize": {
-  "description": "Sets the font size in points of the selection."
+  "description": "Sets the font size (`fontSize`, points) of the selection."
  },
  "format.hidden": {
   "description": "Toggles hidden text on the selection; hidden text does not show or print unless marks are shown."
@@ -3856,7 +3860,7 @@
   "description": "Expands or condenses the spacing between the selected characters by points."
  },
  "format.state": {
-  "description": "Answers the character and paragraph formatting at the selection (font, size, bold, italic, style, alignment…), as the ribbon shows it; on Chinese, Japanese or Korean text (`eastAsian`) the Font box shows the East Asian font (`fontEa`), and `fontShown` names the family that draws the shown font when this engine has no face of that name.",
+  "description": "Answers the character and paragraph formatting at the selection (fontFamily, fontSize, bold, italic, strikethrough, style, alignment…) under the names a run stores them, as the ribbon shows it; on Chinese, Japanese or Korean text (`eastAsian`) the Font box shows the East Asian font (`fontFamilyEastAsian`), and `fontFamilyShown` names the family that draws the shown font when this engine has no face of that name.",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -3877,13 +3881,13 @@
     "eastAsian": {
      "type": "boolean"
     },
-    "font": {
+    "fontFamily": {
      "type": "string"
     },
-    "fontEa": {
+    "fontFamilyEastAsian": {
      "type": "string"
     },
-    "fontShown": {
+    "fontFamilyShown": {
      "type": "json"
     },
     "highlight": {
@@ -3892,11 +3896,12 @@
     "italic": {
      "type": "boolean"
     },
-    "size": {
+    "fontSize": {
      "type": "number"
     },
-    "strike": {
-     "type": "boolean"
+    "strikethrough": {
+     "type": "json",
+     "description": "none, single or double; null when the selection mixes them"
     },
     "style": {
      "type": "string"
@@ -3927,7 +3932,7 @@
   "description": "Toggles superscript on the selection."
  },
  "format.underline": {
-  "description": "Sets underline on the selection with a style (single, double, thick, dotted, wave, words…); without value it toggles."
+  "description": "Sets underline on the selection with a style (single, words, double, thick, dotted, dashed, dotDash, dotDotDash, wavy, wavyDouble); without value it toggles."
  },
  "format.wordUnderline": {
   "description": "Toggles underlining of words only (not the spaces) on the selection."
@@ -4152,13 +4157,13 @@
   "description": "Removes every adjustment from the selected picture."
  },
  "image.size": {
-  "description": "Sets the selected picture's width and height in points or a scale percentage, keeping the aspect ratio when asked."
+  "description": "Sets the selected picture's width and height in points or scales it by a ratio (`scale`, 1 keeps the size), keeping the aspect ratio when asked."
  },
  "image.style": {
   "description": "Applies a picture style (simple frame, thick frame, rounded, soft edge, shadow) to the selected picture."
  },
  "image.transparency": {
-  "description": "Sets the selected picture's transparency from 0 to 100 percent."
+  "description": "Multiplies the selected picture's pixels' opacity by `opacity`, a ratio from 0 (clear) to 1 (as it is)."
  },
  "index.insert": {
   "description": "Inserts an index of the marked entries at the caret."
@@ -4572,7 +4577,7 @@
        "follow": {
         "type": "string"
        },
-       "font": {
+       "fontFamily": {
         "type": "string"
        },
        "format": {
@@ -6839,7 +6844,7 @@
   }
  },
  "style.manage": {
-  "description": "Lists the document's styles with their id, name, type and whether they show in the gallery, sorted as recommended or alphabetically.",
+  "description": "Lists the document's styles with their id, name, kind (paragraph, character, linked, table) and whether they show in the gallery, sorted as recommended or alphabetically.",
   "output": {
    "items": {
     "additionalProperties": true,
@@ -6868,7 +6873,7 @@
      "priority": {
       "type": "json"
      },
-     "type": {
+     "kind": {
       "type": "string"
      }
     },
@@ -7099,13 +7104,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7167,13 +7172,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7235,13 +7240,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7303,13 +7308,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7371,13 +7376,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7439,13 +7444,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7512,13 +7517,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7770,13 +7775,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7838,13 +7843,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7906,13 +7911,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -7974,13 +7979,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -8042,13 +8047,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -8110,13 +8115,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -8183,13 +8188,13 @@
        }
       ]
      },
-     "font": {
+     "fontFamily": {
       "type": "string"
      },
      "italic": {
       "type": "boolean"
      },
-     "size": {
+     "fontSize": {
       "description": "points",
       "type": "number"
      }
@@ -8981,7 +8986,7 @@
   }
  },
  "view.zoom": {
-  "description": "Sets the editor zoom to a percentage (10 to 500), or fits page width, one page or multiple pages.",
+  "description": "Sets the editor zoom to a ratio (0.1 to 5; 1 is 100%), or fits page width, one page or multiple pages.",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -8995,11 +9000,11 @@
    "type": "object"
   },
   "params": {
-   "percent": {
+   "zoom": {
     "type": "number",
-    "minimum": 10,
-    "maximum": 500,
-    "description": "The zoom in percent, from 10 to 500."
+    "minimum": 0.1,
+    "maximum": 5,
+    "description": "The zoom as a ratio, from 0.1 to 5 (1 is 100%)."
    },
    "fit": {
     "type": "string",
@@ -9008,7 +9013,7 @@
      "onePage",
      "multiplePages"
     ],
-    "description": "Fit the page width, one page or multiple pages instead of a percentage."
+    "description": "Fit the page width, one page or multiple pages instead of a zoom ratio."
    }
   }
  },

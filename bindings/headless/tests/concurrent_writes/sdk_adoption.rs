@@ -75,7 +75,8 @@ async fn an_outside_rotation_reports_the_inline_frame_change() {
     assert!(told, "{others}");
     assert!(
         others["changed"].as_array().unwrap().iter().any(|change| {
-            change["type"] == "Inline" && change["edits"].as_array().unwrap().iter().any(|edit| edit["field"] == "frame.rot" && edit["after"] == 45)
+            change["type"] == "Inline"
+                && change["edits"].as_array().unwrap().iter().any(|edit| edit["field"] == "frame.rotation" && edit["after"] == 45)
         }),
         "{others}"
     );

@@ -234,7 +234,7 @@ export function FloatingBar({ view, anchor, caret, element, onClipboard, onHide 
           <BarButton icon={Copy} label={p('Copy')} disabled={!enabled('edit.copy')} onClick={() => onClipboard('copy')} testId="doc-mini-copy" />
           <BarButton icon={ClipboardPaste} label={p('Paste')} disabled={!enabled('edit.paste')} onClick={() => onClipboard('paste')} testId="doc-mini-paste" />
           <FontBox format={format} testId="doc-mini-font" width={96} />
-          <SizeBox size={format.size ?? null} chinese={chinese} testId="doc-mini-size" />
+          <SizeBox size={format.fontSize ?? null} chinese={chinese} testId="doc-mini-size" />
           {command('format.increaseFontSize', AArrowUp, 'Increase Font Size')}
           {command('format.decreaseFontSize', AArrowDown, 'Decrease Font Size')}
         </div>

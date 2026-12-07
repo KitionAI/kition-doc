@@ -24,7 +24,7 @@ macro_rules! style_params {
             "{",
             $head,
             r#", "basedOn"?: string, "wholeTable"?: Region, "headerRow"?: Region, "lastRow"?: Region (total row), "firstColumn"?: Region, "lastColumn"?: Region, "bandedRows"?: Region, "bandedColumns"?: Region, "bandSize"?: n (rows per band), "para"?: ParaProps, "apply"?: bool}"#,
-            r##" where Region = {"borders"?: bool | null (true: single lines, false: none, null: inherit), "borderColor"?: Color, "borderWidth"?: pt, "fill"?: Color | null, "bold"?: bool, "italic"?: bool, "color"?: Color | null, "size"?: pt, "font"?: string}, Color = "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods"?: [["lumMod", 0.75]]}"##
+            r##" where Region = {"borders"?: bool | null (true: single lines, false: none, null: inherit), "borderColor"?: Color, "borderWidth"?: pt, "fill"?: Color | null, "bold"?: bool, "italic"?: bool, "color"?: Color | null, "fontSize"?: pt, "fontFamily"?: string}, Color = "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods"?: [["lumMod", 0.75]]}"##
         )
     };
 }
@@ -303,10 +303,16 @@ fn edit(st: &mut Style, v: &Value) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// The members a region takes.
+const REGION_KEYS: [&str; 9] = ["borders", "borderColor", "borderWidth", "fill", "bold", "italic", "color", "fontSize", "fontFamily"];
+
 /// One region's shortcuts: borders, fill and character formatting.
 fn region(r: &Value, fill: &mut Option<Color>, chr: &mut CharProps, borders: &mut Option<Borders>) -> Result<(), CmdError> {
-    if !r.is_object() {
+    let Some(given) = r.as_object() else {
         return Err(CmdError::Params("a region is an object".into()));
+    };
+    if let Some(key) = given.keys().find(|k| !REGION_KEYS.contains(&k.as_str())) {
+        return Err(CmdError::Params(format!("a region has no `{key}`: its members are {}", REGION_KEYS.join(", "))));
     }
     let color = |k: &str| -> Result<Option<Color>, CmdError> { Ok(p::color(r, k)?.filter(|c| !c.is_auto())) };
     if r.get("fill").is_some() {
@@ -324,11 +330,11 @@ fn region(r: &Value, fill: &mut Option<Color>, chr: &mut CharProps, borders: &mu
         chr.italic = Some(b);
         chr.italic_cs = Some(b);
     }
-    if let Some(sz) = p::f32(r, "size") {
+    if let Some(sz) = p::f32(r, "fontSize") {
         chr.size = Some(sz.clamp(1.0, 1638.0));
         chr.size_cs = chr.size;
     }
-    if let Some(f) = p::str(r, "font").map(str::trim).filter(|f| !f.is_empty()) {
+    if let Some(f) = p::str(r, "fontFamily").map(str::trim).filter(|f| !f.is_empty()) {
         chr.font = Some(f.to_string());
     }
     match r.get("borders") {

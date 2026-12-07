@@ -281,12 +281,12 @@ impl DocDocument {
             .map(|(index, block)| match &**block {
                 kition_doc_engine::doc::Block::Para(p) => {
                     let text: String = p.text.chars().filter(|c| *c != kition_doc_engine::doc::para::OBJ).take(200).collect();
-                    json!({ "index": index, "id": p.props.para_id.map(|v| format!("p{v:08X}")), "type": "paragraph", "text": text })
+                    json!({ "index": index, "id": p.props.para_id.map(|v| format!("p{v:08X}")), "kind": "paragraph", "text": text })
                 }
                 kition_doc_engine::doc::Block::Table(t) => json!({
                     "index": index,
                     "id": t.rows.first().and_then(|r| r.props.para_id).map(|v| format!("t{v:08X}")),
-                    "type": "table",
+                    "kind": "table",
                     "rows": t.rows.len(),
                 }),
             })
