@@ -579,7 +579,8 @@ fn registers(
     out.insert("id".into(), if c.durable_id.is_empty() { Value::Null } else { json!(c.durable_id) });
     out.insert("author".into(), json!(author));
     out.insert("name".into(), if c.author.is_empty() { Value::Null } else { json!(c.author) });
-    out.insert("created".into(), json!(created));
+    // When it was made: left out when the file gave no date.
+    out.insert("created".into(), if created.is_empty() { Value::Null } else { json!(created) });
     out.insert("initials".into(), if c.initials.is_empty() { Value::Null } else { json!(c.initials) });
     out.insert("props".into(), if props.is_empty() { Value::Null } else { Value::Object(props) });
     Ok(out)
@@ -801,7 +802,7 @@ pub(crate) fn read(
         .objects_of_type(COMMENT)
         .into_iter()
         .filter(|o| !listed.contains(o) && !seen.contains(o))
-        .filter_map(|o| Some((replica.get(&o, "created").ok()?.as_str()?.to_owned(), o)))
+        .map(|o| (replica.get(&o, "created").ok().and_then(|c| c.as_str().map(str::to_owned)).unwrap_or_default(), o))
         .collect();
     orphans.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.as_str().cmp(b.1.as_str())));
     for (_, orphan) in orphans {

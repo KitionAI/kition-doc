@@ -434,7 +434,7 @@ tool id `comment:` + `id`.
 | --- | --- | --- | --- |
 | `author` | string |  |  |
 | `body` | text | plain text |  |
-| `created` | string |  |  |
+| `created` | string |  | optional |
 | `id` | string |  | optional, read-only |
 | `initials` | string |  | optional |
 | `name` | string |  | optional |

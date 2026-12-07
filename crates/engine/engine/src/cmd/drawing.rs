@@ -1380,7 +1380,7 @@ mod tests {
             s.run("drawing.insert", &json!({ "kind": "textBox", "frame": frame(300), "text": "Box" })).unwrap()["id"].as_str().unwrap().to_string();
         s.run("select.collapse", &json!({ "end": true })).unwrap();
         let red = s
-            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": frame(500), "paragraphs": [{ "align": "left", "runs": [{ "text": "Red", "color": "#C00000" }] }] }))
+            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": frame(500), "text": { "paragraphs": [{ "align": "left", "runs": [{ "text": "Red", "color": "#C00000" }] }] } }))
             .unwrap()["id"]
             .as_str()
             .unwrap()

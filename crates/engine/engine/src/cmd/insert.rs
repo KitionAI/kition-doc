@@ -94,7 +94,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let mut params = json!({
                 "kind": "textBox",
                 "frame": { "width": 360, "height": 72 },
-                "paragraphs": [{ "align": "center", "runs": runs }],
+                "text": { "paragraphs": [{ "align": "center", "runs": runs }] },
                 "fill": { "none": true },
                 "stroke": { "none": true },
             });

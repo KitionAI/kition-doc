@@ -509,7 +509,7 @@
         "author": { "kind": "string" },
         "name": { "kind": "string", "optional": true },
         "body": { "kind": "text" },
-        "created": { "kind": "string" },
+        "created": { "kind": "string", "optional": true },
         "initials": { "kind": "string", "optional": true },
         "props": {
           "kind": "json",
