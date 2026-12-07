@@ -49,7 +49,7 @@
 //! an abstract list, which have no object) and translated back on read (`refs`).
 //!
 //! **Repair.** [`KitModel::validate`] clears what a merge left dangling (`validate`); what
-//! only a read can see in a text field (an anchor whose comment or note is gone, a mark naming a
+//! only a read can see in a text field (an anchor whose note is gone, a mark naming a
 //! deleted revision) [`DocSession`] writes back in a `system` transaction after each import,
 //! undo or redo and when it opens a replica (`repair`).
 #![forbid(unsafe_code)]

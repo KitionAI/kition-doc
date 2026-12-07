@@ -124,11 +124,7 @@ fn clear_refs(v: &mut Value, tx: &Tx<'_>, nums: &HashSet<String>) -> bool {
     walk(v, &mut |kind, value| {
         // Loads expose durable tool names inside JSON. Resolve only the typed
         // reference slots this kit owns before checking for dangling references.
-        let named = match kind {
-            Ref::Part => Some(("Part", "part:")),
-            Ref::Comment => Some(("Comment", "comment:")),
-            _ => None,
-        };
+        let named = (kind == Ref::Part).then_some(("Part", "part:"));
         let resolved = named.and_then(|(ty, prefix)| {
             let name = value.as_str()?.strip_prefix(prefix)?;
             let mut matches = tx.objects_of_type(ty).into_iter().filter(|id| tx.get(id, "id").ok().as_ref().and_then(Value::as_str) == Some(name));
@@ -148,10 +144,9 @@ fn clear_refs(v: &mut Value, tx: &Tx<'_>, nums: &HashSet<String>) -> bool {
     cleared
 }
 
-/// Whether an inline object is a note reference or comment anchor naming a deleted part or
-/// comment.
+/// Whether an inline object is a note reference naming a deleted part.
 fn dangling_anchor(o: &Value, tx: &Tx<'_>) -> bool {
-    matches!(o.get("kind").and_then(Value::as_str), Some("noteRef" | "commentStart" | "commentEnd")) && o.get("id").is_some_and(|id| gone(tx, id))
+    o.get("kind").and_then(Value::as_str) == Some("noteRef") && o.get("id").is_some_and(|id| gone(tx, id))
 }
 
 /// Lists an empty paragraph at the end of `owner.field` if it holds no block (or, `trailing`, ends

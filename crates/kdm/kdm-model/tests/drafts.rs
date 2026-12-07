@@ -1,7 +1,7 @@
 //! Drafts merged into a document through `KitSession<DocModel>` (data model 6.6, D1 to D9): lists
 //! an agent's draft and the person make meanwhile are both kept and a restart shares its list's
 //! definition; and the repair after a merge (`validate`) clears what the merged state left behind:
-//! a note reference to a part the draft deleted, a comment anchor naming a comment that is gone, a
+//! a note reference to a part the draft deleted, a note reference naming a part that is gone, a
 //! body left without paragraphs, and an object a draft listed twice.
 
 mod common;
@@ -107,20 +107,21 @@ fn a_note_reference_to_a_part_the_draft_deleted_goes() {
 }
 
 #[test]
-fn a_comment_anchor_naming_a_comment_that_is_gone_goes() {
+fn a_note_reference_naming_a_part_that_is_gone_goes() {
     let blobs = SharedBlobs::default();
     let mut a = first(&rich(), &blobs);
     let (mut d, base) = draft(&a, 2, &blobs);
-    // An agent's draft writes an inline object as a comment anchor naming no comment.
+    // An agent's draft writes an inline object as a note reference naming no part.
     let inline = d
         .replica()
         .objects_of_type("Inline")
         .into_iter()
         .find(|o| d.replica().get(o, "value").ok().and_then(|v| v.get("kind").cloned()) == Some(json!("noteRef")))
         .unwrap_or_else(|| panic!("the note reference's inline object"));
+    let mut value = d.replica().get(&inline, "value").unwrap_or_else(|e| panic!("{e}"));
+    value["id"] = json!("gone-part");
     let target = inline.clone();
-    d.record(&agent(), move |tx| Ok(tx.set(&target, "value", json!({"kind": "commentStart", "id": "gone-comment"}))?))
-        .unwrap_or_else(|e| panic!("record: {e}"));
+    d.record(&agent(), move |tx| Ok(tx.set(&target, "value", value.clone())?)).unwrap_or_else(|e| panic!("record: {e}"));
     merge(&mut a, &d, &base, &agent());
     assert!(!a.replica().exists(&inline), "the repair deletes the anchor");
     assert_clean(&a);

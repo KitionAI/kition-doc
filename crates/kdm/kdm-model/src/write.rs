@@ -294,8 +294,6 @@ impl Writer<'_, '_> {
 
         self.objects = Objects {
             parts: parts.iter().map(|(id, p)| (*id, p.object.as_str().to_owned())).collect(),
-            // Comment anchors are not in the content (`comments`).
-            comments: Default::default(),
             revisions: revisions.iter().map(|o| o.as_str().to_owned()).collect(),
             nums: nums.iter().map(|(id, uuid)| (*id, uuid.clone())).collect(),
             media: media.iter().map(|(key, o)| (key.clone(), o.as_str().to_owned())).collect(),

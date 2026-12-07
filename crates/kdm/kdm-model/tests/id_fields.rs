@@ -31,7 +31,8 @@ const HANDLED: &[&str] = &[
     "lib.rs: part: u32",
     // refs::walk: `ins`/`del`, `rev` of `fmtChange`/`numChange`, `num` of `numbering`,
     // `default`/`first`/`even` of `headers`/`footers`, `story` of a shape, `id` of a note
-    // reference or comment anchor, `media` of a picture (inline, or in a chart or diagram).
+    // reference, `media` of a picture (inline, or in a chart or diagram). A comment anchor's `id`
+    // is never stored (its range is the thread's `anchor`, M23).
     "props.rs: ins: Option<u32>",
     "props.rs: del: Option<u32>",
     "props.rs: rev: u32",

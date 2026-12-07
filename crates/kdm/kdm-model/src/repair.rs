@@ -1,7 +1,7 @@
 //! The text repair: what the reader drops or clears in a paragraph's text field, written to the
 //! replica instead of waiting for the paragraph's next write:
 //!
-//! - a U+FFFC anchor whose `Inline` object is gone (a merge deleted its comment or note, or the
+//! - a U+FFFC anchor whose `Inline` object is gone (a merge deleted its note, or the
 //!   repair of the merged state, `validate`, deleted a note reference naming a deleted
 //!   part) is deleted (a split anchor, `pieces`, names no `Inline` object and stays);
 //! - a reference in a run's marks to an object that is gone (an `ins`/`del` or `fmtChange`

@@ -477,7 +477,7 @@ tool id `` + `uid`.
 | `frame` | json | members `w`, `h`, `rot`, `flipH`, `flipV`, `float` | optional, A shape's, text box's, ink drawing's, chart's or diagram's frame: its size and turn, and where it sits. |
 | `look` | map | entries `geometry`, `fill`, `stroke`, `effects`, `warp`, `text`, `story`, `ink` and 3 more | A shape's, text box's or ink drawing's members other than its frame, one entry each. |
 | `uid` | integer |  | optional, read-only |
-| `value` | json | object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `commentStart`, `commentEnd`, `equation` and 4 more | optional, The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, the rest `look`); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object). |
+| `value` | json | object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `equation`, `opaque`, `shape` and 2 more | optional, The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, the rest `look`); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object). |
 
 `Inline.frame` members:
 
@@ -518,8 +518,6 @@ Told apart by `kind`:
 - `noteRef`: [`NoteRefObject`](#noterefobject)
 - `bookmarkStart`: `name`: string
 - `bookmarkEnd`: `name`: string
-- `commentStart`: `id`: [`ObjectRef`](#objectref)
-- `commentEnd`: `id`: [`ObjectRef`](#objectref)
 - `equation`: [`EquationObject`](#equationobject)
 - `opaque`: [`OpaqueObject`](#opaqueobject)
 - `shape`: no further members
@@ -988,7 +986,7 @@ A picture.
 
 An object in a paragraph's text, whole, told apart by `kind`.
 
-Value: object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `commentStart`, `commentEnd`, `equation` and 4 more.
+Value: object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `equation`, `opaque`, `shape` and 2 more.
 
 Told apart by `kind`:
 
@@ -1001,8 +999,6 @@ Told apart by `kind`:
 - `noteRef`: [`NoteRefObject`](#noterefobject)
 - `bookmarkStart`: `name`: string
 - `bookmarkEnd`: `name`: string
-- `commentStart`: `id`: [`ObjectRef`](#objectref)
-- `commentEnd`: `id`: [`ObjectRef`](#objectref)
 - `equation`: [`EquationObject`](#equationobject)
 - `opaque`: [`OpaqueObject`](#opaqueobject)
 - `shape`: [`ShapeObject`](#shapeobject)

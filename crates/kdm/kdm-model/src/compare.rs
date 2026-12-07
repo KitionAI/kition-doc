@@ -176,14 +176,13 @@ fn renumbered(doc: &Document) -> KdmResult<Document> {
             let Some(n) = local_number(value) else { return Fix::Keep };
             let map = match kind {
                 Ref::Part => &parts,
-                Ref::Comment => &comments,
                 Ref::Num => &nums,
                 Ref::Revision | Ref::Media => return Fix::Keep,
             };
             map.get(&n).map_or(Fix::Keep, |k| Fix::Set(Value::from(*k)))
         });
     };
-    let mapped = Mapper { remap: &remap };
+    let mapped = Mapper { remap: &remap, comments: &comments };
 
     let mut out = doc.clone();
     out.body = mapped.blocks(&doc.body, 0)?;
@@ -257,6 +256,8 @@ fn renumber_abstracts(numbering: &mut Numbering) {
 
 struct Mapper<'f> {
     remap: &'f dyn Fn(&mut Value),
+    /// The view's comment anchors (never stored, so no reference `walk` knows) renumbered.
+    comments: &'f HashMap<u32, u32>,
 }
 
 impl Mapper<'_> {
@@ -279,6 +280,11 @@ impl Mapper<'_> {
                         (self.remap)(&mut v);
                         // Runs merged: the text form keeps no boundary between equal runs.
                         let mut p = para_from(&v)?;
+                        for o in &mut p.objects {
+                            if let InlineObject::CommentStart { id } | InlineObject::CommentEnd { id } = o {
+                                *id = self.comments.get(id).copied().unwrap_or(*id);
+                            }
+                        }
                         p.normalize();
                         Block::Para(p)
                     }

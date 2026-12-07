@@ -451,7 +451,7 @@ mod tests {
         let ids = [ObjectId::from_string("i1"), ObjectId::from_string("i2")];
         let runs = para_runs(&p, &ids, &Objects::default()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(runs.iter().filter(|r| r.attributes.contains_key(OBJECT_MARK)).count(), 2);
-        let (text, back, objects) = para_parts(&runs, &Locals::default(), &mut |id| (id == "i1").then_some(InlineObject::CommentEnd { id: 1 }));
+        let (text, back, objects) = para_parts(&runs, &Locals::default(), &mut |id| (id == "i1").then_some(InlineObject::FieldEnd));
         assert_eq!(text, format!("a{OBJ}b"), "the anchor without an object is dropped");
         assert_eq!(back.iter().map(|r| r.len).sum::<usize>(), text.len());
         assert_eq!(objects.len(), 1);

@@ -10,18 +10,18 @@
 //! - part ids at `default` / `first` / `even` of a `headers` or `footers` object (a section's
 //!   headers and footers), at `id` of a `{"kind": "noteRef"}` object and at `story` of a
 //!   `{"kind": "shape"}` or `{"kind": "textBox"}` object (a text box);
-//! - a comment id at `id` of a `{"kind": "commentStart"}` or `{"kind": "commentEnd"}` object;
 //! - a media key at `media` of a `{"kind": "image"}` object (a picture, or a picture in a chart).
 //!
 //! Comments (`part`, `parent`) and lists (`Num::id`) are translated explicitly by their writers and
-//! readers.
+//! readers. The content holds no comment anchor (KitModel M23): a comment's range is its thread's
+//! `anchor`, never an inline object.
 //!
 //! A written id names its object as a JSON string; a number that names nothing (a file's dangling
 //! reference) stays the number it was. Media keys are strings already: one that names no media is
 //! written as `"=<key>"` (object ids never start with `=`). A string whose object the reader does
 //! not hold (deleted by a merge, not yet repaired) reads as "none": `null` where the field is
 //! optional (a whole tracked change or list reference where the id is required), `0` for a note
-//! anchor, [`NO_COMMENT`] for a comment anchor (comment ids start at 0), `""` for a media key.
+//! anchor, `""` for a media key.
 
 use std::collections::HashMap;
 
@@ -35,16 +35,12 @@ use crate::{KdmResult, kdm_err};
 
 const MAX_DEPTH: usize = 200;
 
-/// The comment id a comment anchor naming a comment the reader does not hold reads as.
-pub(crate) const NO_COMMENT: u32 = u32::MAX;
-
 /// Prefix of a media key that names no media.
 pub(crate) const UNRESOLVED_MEDIA: &str = "=";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ref {
     Part,
-    Comment,
     Revision,
     Num,
     Media,
@@ -119,7 +115,6 @@ fn walk_at(value: &mut Value, f: &mut dyn FnMut(Ref, &Value) -> Fix, depth: usiz
                         }
                     }
                     ("id", Some("noteRef")) if scalar(child) => apply(child, f(Ref::Part, child), Value::from(0)),
-                    ("id", Some("commentStart" | "commentEnd")) if scalar(child) => apply(child, f(Ref::Comment, child), Value::from(NO_COMMENT)),
                     ("media", Some("image")) if child.is_string() => apply(child, f(Ref::Media, child), Value::from("")),
                     ("story", Some("shape" | "textBox")) if scalar(child) => apply(child, f(Ref::Part, child), Value::Null),
                     _ => walk_at(child, f, depth + 1),
@@ -146,7 +141,6 @@ pub(crate) fn local_number(value: &Value) -> Option<u32> {
 #[derive(Default)]
 pub(crate) struct Objects {
     pub parts: HashMap<u32, String>,
-    pub comments: HashMap<u32, String>,
     pub revisions: Vec<String>,
     pub nums: HashMap<u32, String>,
     pub media: HashMap<String, String>,
@@ -165,7 +159,6 @@ impl Objects {
             let Some(n) = local_number(v) else { return Fix::Keep };
             let object = match kind {
                 Ref::Part => self.parts.get(&n),
-                Ref::Comment => self.comments.get(&n),
                 Ref::Revision => usize::try_from(n).ok().and_then(|i| self.revisions.get(i)),
                 Ref::Num => self.nums.get(&n),
                 Ref::Media => None,
@@ -203,7 +196,6 @@ impl Locals {
             }
             let local = match kind {
                 Ref::Part => self.parts.get(s),
-                Ref::Comment => self.comments.get(s),
                 Ref::Revision => self.revisions.get(s),
                 Ref::Num => self.nums.get(s),
                 Ref::Media => None,

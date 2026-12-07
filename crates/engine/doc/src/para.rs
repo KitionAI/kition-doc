@@ -436,9 +436,13 @@ pub enum InlineObject {
     BookmarkEnd {
         name: String,
     },
+    /// The start of a comment's range in the view (`Document::comments`' key). Never stored as
+    /// content: a stored document keeps a comment's range in its thread's `anchor` (KitModel M23),
+    /// and the view places these from it on every read.
     CommentStart {
         id: u32,
     },
+    /// The end of a comment's range in the view, as [`InlineObject::CommentStart`].
     CommentEnd {
         id: u32,
     },
