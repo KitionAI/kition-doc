@@ -3380,14 +3380,17 @@ fn arrange_and_image_commands_take_the_object_from_ids() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "Two shapes: "}));
     let first = run(&mut s, "shape.insert", json!({"kind": "rectangle", "width": 60, "height": 40}))["id"].as_str().unwrap().to_string();
-    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "select.collapse", json!({"end": true}));
+    run(&mut s, "text.insert", json!({"text": " and "}));
     let second = run(&mut s, "shape.insert", json!({"kind": "ellipse", "width": 60, "height": 40}))["id"].as_str().unwrap().to_string();
     // The caret is in the text, the first shape not selected.
     run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 0}}));
+    assert_eq!(run(&mut s, "drawing.describe", json!({}))["objects"].as_array().map(Vec::len), Some(2));
     run(&mut s, "arrange.rotation", json!({"ids": [first], "rotation": 30}));
     let rotation = |s: &mut Session, id: &str| {
-        let described = run(s, "drawing.describe", json!({}));
-        let object = described["objects"].as_array().unwrap().iter().find(|o| o["id"] == json!(id)).cloned().unwrap();
+        let described = run(s, "drawing.describe", json!({"ids": [id]}));
+        let object =
+            described["objects"].as_array().unwrap().iter().find(|o| o["id"] == json!(id)).cloned().unwrap_or_else(|| panic!("{id}: {described}"));
         object["frame"]["rotation"].as_f64().unwrap_or(0.0)
     };
     assert_eq!(rotation(&mut s, &first), 30.0);

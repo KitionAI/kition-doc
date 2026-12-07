@@ -153,6 +153,11 @@ pub fn declare(command: &mut KitCommand) {
             command.objects = &["from", "to"];
             command.object_types = &[("from", &["Inline"]), ("to", &["Inline"])];
         }
+        // The commands on the selected object also take it by `ids` (`Session::run_command`).
+        _ if kition_doc_engine::cmd::objects::TAKES_IDS.contains(&id) => {
+            command.objects = &["ids"];
+            command.object_types = &[("ids", &["Inline"])];
+        }
         _ => {}
     }
 }
