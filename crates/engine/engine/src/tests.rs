@@ -911,7 +911,7 @@ fn page_setup_and_breaks() {
     let mut s = s();
     run(&mut s, "page.orientation", json!({"value": "landscape"}));
     assert!(s.doc.last_section.landscape);
-    run(&mut s, "page.size", json!({"name": "A4"}));
+    run(&mut s, "page.size", json!({"name": "a4"}));
     assert!((s.doc.last_section.page_w - 841.89).abs() < 0.1);
     run(&mut s, "page.margins", json!({"preset": "narrow"}));
     assert_eq!(s.doc.last_section.margin_left, 36.0);

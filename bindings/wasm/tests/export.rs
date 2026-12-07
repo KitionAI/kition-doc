@@ -42,11 +42,11 @@ fn exports_one_page_as_a_png_at_a_scale() {
     assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert_eq!((answer["mime"].as_str(), answer["extension"].as_str()), (Some("image/png"), Some("png")));
     // A Letter page at 1 pixel per point.
-    assert_eq!((answer["width"].as_u64(), answer["height"].as_u64()), (Some(612), Some(792)));
+    assert_eq!((answer["pixelWidth"].as_u64(), answer["pixelHeight"].as_u64()), (Some(612), Some(792)));
     let decoded = image::load_from_memory(&png).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (612, 792));
     let double = doc.execute("file.export", json!({ "format": "png" })).unwrap();
-    assert_eq!(double["width"].as_u64(), Some(1224), "2 pixels per point by default");
+    assert_eq!(double["pixelWidth"].as_u64(), Some(1224), "2 pixels per point by default");
 }
 
 #[test]

@@ -555,6 +555,9 @@ fn char_style(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn set(s: &mut Session, v: &Value) -> CmdResult {
+    if let Some(props) = v.get("props") {
+        p::char_names(props, "props")?;
+    }
     let props: CharProps =
         serde_json::from_value(p::colors_as_stored(v.get("props").cloned().unwrap_or(Value::Null))?).map_err(|e| CmdError::Params(e.to_string()))?;
     apply(s, &|c| c.overlay(&props))

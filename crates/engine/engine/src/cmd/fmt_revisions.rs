@@ -1,5 +1,5 @@
 //! Tracked formatting changes: recording them while Track Changes is on, describing them
-//! ("Formatted: Bold, Size: 14 pt") and accepting or rejecting them.
+//! ("Formatted: Bold, Font size: 14") and accepting or rejecting them.
 //!
 //! Recording isn't done by each formatting command: after any command that edits the document,
 //! [`record`] compares the paragraphs it changed with the document before it. Where a paragraph
@@ -216,7 +216,7 @@ pub fn section_diff(s: &SectionProps) -> Vec<Value> {
     s.fmt_change.as_ref().map(|ch| diff(&strip(&ch.old), &strip(s))).unwrap_or_default()
 }
 
-/// "Formatted: Bold, Not italic, Size: 14" — the change in plain English, for agents.
+/// "Formatted: Bold, Not italic, Font size: 14" — the change in plain English, for agents.
 pub fn describe(props: &[Value]) -> String {
     let items: Vec<String> = props
         .iter()

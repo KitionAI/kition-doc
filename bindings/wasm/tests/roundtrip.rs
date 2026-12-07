@@ -145,7 +145,7 @@ fn character_formatting_survives_save_and_reopen() {
     assert_eq!(props("italic")["italic"], json!(true));
     assert!(props("under")["underline"].is_string() || props("under")["underline"] == json!(true), "{details}");
     assert!(props("strike").to_string().contains("strike"), "{details}");
-    assert_eq!(props("big")["size"], json!(20.0));
+    assert_eq!(props("big")["fontSize"], json!(20.0));
     assert!(props("serif").to_string().contains("Georgia"), "{details}");
     assert_eq!(props("marked")["highlight"], json!({ "rgb": "#FFFF00" }), "{details}");
     assert_eq!(props("sup")["baseline"], json!(0.3), "{details}");

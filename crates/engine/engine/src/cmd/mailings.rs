@@ -131,7 +131,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"path"?: string (save the merged document), "from"?: n, "to"?: n}"#)
             .when(has_recipients),
         CommandSpec::new("mailMerge.envelopes", "Envelopes", "Mailings › Create", envelopes)
-            .params(r#"{"delivery": string, "return"?: string, "size"?: "Envelope #10|Envelope DL"}"#),
+            .params(r#"{"delivery": string, "return"?: string, "size"?: "envelope10|envelopeDl" (as page.size names them; default envelope10)}"#),
         CommandSpec::new("mailMerge.labels", "Labels", "Mailings › Create", labels)
             .params(r#"{"text"?: string, "rows"?: n, "cols"?: n, "fromRecipients"?: bool}"#),
     ]
@@ -497,9 +497,10 @@ fn envelopes(s: &mut Session, v: &Value) -> CmdResult {
         if s.merge.rows.is_empty() { "Recipient Name\nStreet Address\nCity, ST 00000".into() } else { address_block(s, s.merge.record) }
     });
     let ret = p::str(v, "return").unwrap_or("").to_string();
-    let (w, h) = match p::str(v, "size").unwrap_or("Envelope #10") {
-        "Envelope DL" => (623.6, 311.8),
-        _ => (684.0, 297.0),
+    let (w, h) = match p::str(v, "size").unwrap_or("envelope10") {
+        "envelope10" => (684.0, 297.0),
+        "envelopeDl" => (623.6, 311.8),
+        other => return Err(CmdError::Params(format!("mailMerge.envelopes: `size` is envelope10 or envelopeDl; got `{other}`"))),
     };
     let mut d = Document::new();
     d.last_section = SectionProps {

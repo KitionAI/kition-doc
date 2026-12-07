@@ -231,6 +231,24 @@ pub mod p {
             ))),
         }
     }
+    /// Character members under the names they had before the stored names, with those names.
+    const OLD_CHAR_NAMES: &[(&str, &str)] = &[
+        ("size", "fontSize"),
+        ("sizeCs", "fontSizeComplexScript"),
+        ("font", "fontFamily"),
+        ("fontEa", "fontFamilyEastAsian"),
+        ("fontCs", "fontFamilyComplexScript"),
+        ("strike", "strikethrough"),
+    ];
+
+    /// A character props object (`format.set`'s `props`, `style.set`'s `chr`) that gives a member
+    /// under an old name is refused with the stored name, instead of leaving it out.
+    pub fn char_names(v: &Value, k: &str) -> Result<(), CmdError> {
+        match v.as_object().and_then(|props| OLD_CHAR_NAMES.iter().find(|(old, _)| props.contains_key(*old))) {
+            Some((old, new)) => Err(CmdError::Params(format!("`{k}`: the character member is `{new}`, not `{old}`"))),
+            None => Ok(()),
+        }
+    }
     /// The members of a props object (`format.set`, `paragraph.set`, `style.set`, page
     /// settings) that hold a colour.
     const COLOR_MEMBERS: &[&str] = &["color", "shading", "underlineColor", "pageColor"];

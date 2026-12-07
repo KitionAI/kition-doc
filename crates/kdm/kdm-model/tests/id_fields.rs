@@ -43,7 +43,7 @@ const HANDLED: &[&str] = &[
     "para.rs: story: Option<u32>",
     "para.rs: id: u32",
     "para.rs: media: String",
-    "graphic.rs: Image { rect: [f32; 4], media: String }",
+    "graphic.rs: media: String",
     // Not ids: counts, sizes, numbers shown, settings, layout caches.
     "lib.rs: open: Vec<u32>",
     "lib.rs: nested: usize",

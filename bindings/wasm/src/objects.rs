@@ -524,7 +524,7 @@ impl DocDocument {
                     self.session().run("drawing.transform", &json!({ "ids": [drag.uid.to_string()], "frame": f }))
                 } else if matches!(drag.gesture, Gesture::Rotate { .. }) {
                     // A picture turned by its handle: its angle (one step).
-                    self.session().run("arrange.rotation", &json!({ "degrees": f.rotation }))
+                    self.session().run("arrange.rotation", &json!({ "rotation": f.rotation }))
                 } else if moved && !drag.inline {
                     self.session().run("arrange.bounds", &json!({ "x": f.x, "y": f.y, "width": f.width, "height": f.height, "page": drag.page }))
                 } else {
@@ -1142,7 +1142,7 @@ mod tests {
         assert_eq!(cursor(&mut doc, (x + w / 2.0, y + h / 2.0)), "move");
         assert!(cursor(&mut doc, (x + w / 2.0, y - super::kition_office_core_offset())).contains("svg"), "the turning arrow on the rotation handle");
         // Turned a quarter, the corner's arrow turns with it.
-        doc.execute("arrange.rotation", json!({ "degrees": 90 })).unwrap();
+        doc.execute("arrange.rotation", json!({ "rotation": 90 })).unwrap();
         let (hit, _, _) = doc.selected_object().unwrap();
         let (pts, _) = kition_office_core::edit::box_handles(&super::frame_of(&hit));
         let area = DocDocument::areas(&doc.layout())[hit.page];

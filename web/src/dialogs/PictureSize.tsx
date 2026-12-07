@@ -59,7 +59,7 @@ export function PictureSize() {
     const resized = !size || Math.abs(w - size[0]) > 0.05 || Math.abs(h - size[1]) > 0.05
     const turn = turned != null && degrees != null && Math.abs(degrees - turned) > 0.05
     if (resized && (await run('image.size', { width: w, height: h, lockAspect: false })) == null) return false
-    if (turn && (await run('arrange.rotation', { degrees })) == null) return false
+    if (turn && (await run('arrange.rotation', { rotation: degrees })) == null) return false
     return true
   }
   return (

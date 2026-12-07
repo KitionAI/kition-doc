@@ -1723,11 +1723,11 @@ mod tests {
         let before = items(&s);
         s.run(
             "drawing.chart",
-            &json!({ "id": id, "yAxis": { "min": 0, "max": 8, "major": 4 }, "dataLabels": true, "dataLabelPosition": "t", "seriesFormat": [{ "index": 0, "marker": "square", "smooth": true }] }),
+            &json!({ "id": id, "yAxis": { "min": 0, "max": 8, "major": 4 }, "dataLabels": true, "dataLabelPosition": "top", "seriesFormat": [{ "index": 0, "marker": "square", "smooth": true }] }),
         )
         .unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
-        assert_eq!((c.y_axis.max, c.y_axis.major, c.data_label_position.as_deref()), (Some(8.0), Some(4.0), Some("t")));
+        assert_eq!((c.y_axis.max, c.y_axis.major, c.data_label_position.as_deref()), (Some(8.0), Some(4.0), Some("top")));
         assert_eq!((c.series[0].marker.as_deref(), c.series[0].smooth), (Some("square"), true));
         // Drawn again from the change: its labels and its fixed ticks show.
         let after = items(&s);

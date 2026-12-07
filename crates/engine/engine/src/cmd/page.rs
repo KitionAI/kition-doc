@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"value": "portrait|landscape"}"#),
         CommandSpec::new("page.size", "Size", "Layout › Page Setup", size).params(
-            r#"{"name"?: "Letter|Legal|A4|…" (keeps the orientation), "width"?: pt, "height"?: pt (as given: wider than tall is landscape)}"#,
+            r#"{"name"?: "letter|legal|executive|a3|a4|a5|b4Jis|b5Jis|tabloid|statement|envelope10|envelopeDl" (keeps the orientation), "width"?: pt, "height"?: pt (as given: wider than tall is landscape)}"#,
         ),
         CommandSpec::new("page.columns", "Columns", "Layout › Page Setup", columns)
             .params(
@@ -173,10 +173,10 @@ fn margins(s: &mut Session, v: &Value) -> CmdResult {
 
 fn size(s: &mut Session, v: &Value) -> CmdResult {
     let (w, h) = if let Some(n) = p::str(v, "name") {
-        let (_, w, h) = kition_doc_geom::PAPER_SIZES
-            .iter()
-            .find(|(name, _, _)| name.eq_ignore_ascii_case(n))
-            .ok_or_else(|| CmdError::Params(format!("unknown paper `{n}`")))?;
+        let (_, w, h) = kition_doc_geom::PAPER_SIZES.iter().find(|(name, _, _)| *name == n).ok_or_else(|| {
+            let names: Vec<&str> = kition_doc_geom::PAPER_SIZES.iter().map(|(name, _, _)| *name).collect();
+            CmdError::Params(format!("page.size: `name` is one of {}; got `{n}`", names.join(", ")))
+        })?;
         (*w, *h)
     } else {
         (p::req_f32(v, "width")?, p::req_f32(v, "height")?)

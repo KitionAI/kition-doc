@@ -21,7 +21,7 @@ async fn a_selected_shape_holds_its_frame_without_other_shapes_in_the_paragraph(
         let basis = f.basis().await;
         f.colleague(&[("drawing.transform", json!({ "ids": [ids[usize::from(!same)]], "rotateBy": 45 }))]);
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        let answer = f.run(Some(basis), json!([{ "on": [ids[0]], "command": "arrange.rotation", "params": { "degrees": 90 } }])).await;
+        let answer = f.run(Some(basis), json!([{ "on": [ids[0]], "command": "arrange.rotation", "params": { "rotation": 90 } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
@@ -48,7 +48,7 @@ async fn a_shape_named_by_id_does_not_hold_its_paragraph_index() {
             f.colleague(&[("paragraph.insert", json!({ "before": 0, "text": "Peer paragraph" }))]);
         }
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        let answer = f.run(Some(basis), json!([{ "on": [ids[0]], "command": "arrange.rotation", "params": { "degrees": 90 } }])).await;
+        let answer = f.run(Some(basis), json!([{ "on": [ids[0]], "command": "arrange.rotation", "params": { "rotation": 90 } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);

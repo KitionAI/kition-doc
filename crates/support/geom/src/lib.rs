@@ -254,20 +254,21 @@ impl Spin {
     }
 }
 
-/// Standard paper sizes (the Layout › Size gallery), in points (portrait).
+/// Standard paper sizes (the Layout › Size gallery) by the names `page.size` takes, in points
+/// (portrait).
 pub const PAPER_SIZES: &[(&str, f32, f32)] = &[
-    ("Letter", 612.0, 792.0),
-    ("Legal", 612.0, 1008.0),
-    ("Executive", 522.0, 756.0),
-    ("A3", 841.89, 1190.55),
-    ("A4", 595.28, 841.89),
-    ("A5", 419.53, 595.28),
-    ("B4 (JIS)", 728.5, 1031.8),
-    ("B5 (JIS)", 515.9, 728.5),
-    ("Tabloid", 792.0, 1224.0),
-    ("Statement", 396.0, 612.0),
-    ("Envelope #10", 297.0, 684.0),
-    ("Envelope DL", 311.8, 623.6),
+    ("letter", 612.0, 792.0),
+    ("legal", 612.0, 1008.0),
+    ("executive", 522.0, 756.0),
+    ("a3", 841.89, 1190.55),
+    ("a4", 595.28, 841.89),
+    ("a5", 419.53, 595.28),
+    ("b4Jis", 728.5, 1031.8),
+    ("b5Jis", 515.9, 728.5),
+    ("tabloid", 792.0, 1224.0),
+    ("statement", 396.0, 612.0),
+    ("envelope10", 297.0, 684.0),
+    ("envelopeDl", 311.8, 623.6),
 ];
 
 /// The paper size whose dimensions match (either orientation, within half a point).
@@ -328,8 +329,8 @@ mod tests {
 
     #[test]
     fn paper_names() {
-        assert_eq!(paper_name(612.0, 792.0), Some("Letter"));
-        assert_eq!(paper_name(792.0, 612.0), Some("Letter"));
+        assert_eq!(paper_name(612.0, 792.0), Some("letter"));
+        assert_eq!(paper_name(792.0, 612.0), Some("letter"));
         assert_eq!(paper_name(100.0, 100.0), None);
     }
 }

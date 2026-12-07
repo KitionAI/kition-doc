@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
         CommandSpec::new("caption.insert", "Insert Caption", "References › Captions", caption)
-            .params(r#"{"label"?: "Figure|Table|Equation", "text"?: string}"#),
+            .params(r#"{"label"?: string (the caption's label, written before its number: Figure, Table, Equation…; default Figure), "text"?: string}"#),
         CommandSpec::new("field.updateAll", "Update Field", "References", |s, _| {
             update_fields(s)?;
             sel_result(s)

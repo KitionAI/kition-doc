@@ -181,6 +181,7 @@ schema says which.
 | `kind` | `box`, `none` | `page.borders` |
 | `kind` | `letters`, `emails`, `envelopes`, `labels`, `directory`, `normal` | `mailMerge.start` |
 | `kind` | `shape`, `textBox`, `chart` | `drawing.insert` |
+| `name` | `letter`, `legal`, `executive`, `a3`, `a4`, `a5`, `b4Jis`, `b5Jis`, `tabloid`, `statement`, `envelope10`, `envelopeDl` | `page.size` |
 | `mode` | `sentence`, `lower`, `upper`, `title`, `toggle` | `format.changeCase` |
 | `mode` | `contents`, `window`, `fixed` | `table.autofit` |
 | `mode` | `grayscale`, `sepia`, `washout`, `blackAndWhite`, `saturation`, `tint` | `image.color` |

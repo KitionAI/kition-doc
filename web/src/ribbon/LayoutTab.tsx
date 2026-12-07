@@ -11,7 +11,16 @@ const MARGINS: Array<[string, string]> = [
   ['Office 2003 Default', 'office2003'],
 ]
 
-const SIZES = ['Letter', 'Legal', 'Executive', 'A3', 'A4', 'A5', 'B5']
+/** The Size gallery: the paper names `page.size` takes, and what the gallery shows. */
+const SIZES: ReadonlyArray<readonly [string, string]> = [
+  ['letter', 'Letter'],
+  ['legal', 'Legal'],
+  ['executive', 'Executive'],
+  ['a3', 'A3'],
+  ['a4', 'A4'],
+  ['a5', 'A5'],
+  ['b5Jis', 'B5 (JIS)'],
+]
 
 const BREAKS: Array<[string, string]> = [
   ['Page', 'page'],
@@ -68,8 +77,8 @@ export function LayoutTab() {
           <CommandItem command="page.orientation" params={{ value: 'landscape' }} label={p('Landscape')} />
         </RibbonMenu>
         <RibbonMenu icon={Scaling} label={p('Size')} size="large" testId="doc-page-size">
-          {SIZES.map((name) => (
-            <CommandItem key={name} command="page.size" params={{ name }} label={name} />
+          {SIZES.map(([name, label]) => (
+            <CommandItem key={name} command="page.size" params={{ name }} label={label} />
           ))}
         </RibbonMenu>
         <RibbonMenu icon={Columns2} label={p('Columns')} size="large" testId="doc-columns">

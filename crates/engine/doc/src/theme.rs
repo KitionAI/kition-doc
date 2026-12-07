@@ -68,6 +68,9 @@ fn retheme_blocks(blocks: &mut Blocks, theme: &Theme) -> bool {
     changed
 }
 
+/// The stored name of a run's or style's Latin font (`CharProps::font`).
+const FONT_FAMILY: &str = "fontFamily";
+
 /// Nesting deeper than any document the reader accepts.
 const MAX_DEPTH: usize = 256;
 
@@ -94,7 +97,8 @@ fn walk(v: &mut Value, theme: &Theme, depth: usize) -> bool {
 fn retheme_fonts(map: &mut Map<String, Value>, theme: &Theme) -> bool {
     let Some(Ok(mut ft)) = map.get(FONT_THEME).map(|v| serde_json::from_value::<ThemeFonts>(v.clone())) else { return false };
     let Some(slot) = ft.ascii.clone().or_else(|| ft.h_ansi.clone()) else { return false };
-    let font = map.get("font").and_then(Value::as_str).map(str::to_string);
+    // The run's or style's Latin font, under its stored name.
+    let font = map.get(FONT_FAMILY).and_then(Value::as_str).map(str::to_string);
     if font != ft.font {
         return false;
     }
@@ -103,8 +107,8 @@ fn retheme_fonts(map: &mut Map<String, Value>, theme: &Theme) -> bool {
         return false;
     }
     match &new {
-        Some(f) => map.insert("font".into(), Value::String(f.clone())),
-        None => map.remove("font"),
+        Some(f) => map.insert(FONT_FAMILY.into(), Value::String(f.clone())),
+        None => map.remove(FONT_FAMILY),
     };
     ft.font = new;
     match serde_json::to_value(&ft) {

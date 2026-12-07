@@ -220,14 +220,17 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"direction": "right|left|flipVertical|flipHorizontal"}  (turns 90° or mirrors the selected picture, shape or text box; its pixels are kept)"#)
         .when(has_movable),
         CommandSpec::new("arrange.rotation", "Rotation", "Layout › Arrange", |s, v| {
-            let deg = p::req_f32(v, "degrees")?;
+            if v.get("degrees").is_some() {
+                return Err(CmdError::Params("arrange.rotation: the angle is `rotation` (degrees, clockwise), not `degrees`".into()));
+            }
+            let deg = p::f32(v, "rotation").ok_or_else(|| CmdError::Params("arrange.rotation: `rotation` (number) is required: the angle in degrees, clockwise".into()))?;
             let (fh, fv) = (p::bool(v, "flipH"), p::bool(v, "flipV"));
             with_float(s, |f| {
                 let cur = f.spin();
                 f.set_spin(Spin::new(deg, fh.unwrap_or(cur.flip_h), fv.unwrap_or(cur.flip_v)));
             })
         })
-        .params(r#"{"degrees": number, "flipH"?: bool, "flipV"?: bool}  (the exact angle, clockwise, of the selected picture, shape or text box; normalised to 0–360)"#)
+        .params(r#"{"rotation": deg, "flipH"?: bool, "flipV"?: bool}  (the exact angle, clockwise, of the selected picture, shape or text box; normalised to 0–360)"#)
         .when(has_movable),
         CommandSpec::new("arrange.wrap", "Wrap Text", "Layout › Arrange", |s, v| {
             let wrap: Wrap = serde_json::from_value(v.get("wrap").cloned().unwrap_or(json!("square"))).map_err(|e| CmdError::Params(e.to_string()))?;
@@ -1272,16 +1275,16 @@ mod tests {
         // A flip mirrors the page view: the angle reverses.
         s.run("arrange.rotate", &json!({"direction": "flipHorizontal"})).unwrap();
         assert_eq!(spin(&s), kition_doc_geom::Spin::new(90.0, true, false));
-        s.run("arrange.rotation", &json!({"degrees": -30.0})).unwrap();
+        s.run("arrange.rotation", &json!({"rotation": -30.0})).unwrap();
         assert_eq!(spin(&s), kition_doc_geom::Spin::new(330.0, true, false));
-        assert!(s.run("arrange.rotation", &json!({"degrees": "NaN"})).is_err());
+        assert!(s.run("arrange.rotation", &json!({"rotation": "NaN"})).is_err());
         assert!(s.run("arrange.rotate", &json!({"direction": "sideways"})).is_err());
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(spin(&s), kition_doc_geom::Spin::new(90.0, true, false));
         // Shapes and text boxes turn too.
         s.run("select.collapse", &json!({"end": true})).unwrap();
         s.run("shape.insert", &json!({"kind": "textBox"})).unwrap();
-        s.run("arrange.rotation", &json!({"degrees": 45})).unwrap();
+        s.run("arrange.rotation", &json!({"rotation": 45})).unwrap();
         assert_eq!(spin(&s).deg, 45.0);
     }
 

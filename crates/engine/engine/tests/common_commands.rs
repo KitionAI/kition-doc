@@ -54,7 +54,7 @@ fn export_takes_pages_and_refuses_what_does_not_apply_to_the_format() {
     assert!(two.len() < whole.len(), "two pages of three make a smaller file");
     let png = run(&mut s, "file.export", json!({ "format": "png", "pages": "3", "scale": 1 }));
     assert!(bytes(&png).starts_with(b"\x89PNG"));
-    assert_eq!((png["width"].as_u64(), png["height"].as_u64()), (Some(612), Some(792)), "a Letter page at 1 pixel per point");
+    assert_eq!((png["pixelWidth"].as_u64(), png["pixelHeight"].as_u64()), (Some(612), Some(792)), "a Letter page at 1 pixel per point");
     // Without `pages`, a PNG is the page the caret is on.
     run(&mut s, "caret.docStart", json!({}));
     let first = run(&mut s, "file.export", json!({ "format": "png", "scale": 1 }));

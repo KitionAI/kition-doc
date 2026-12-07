@@ -1867,7 +1867,7 @@ async fn a_drawing_move_rests_on_its_laid_out_frame() {
     let uid = shape["id"].as_str().unwrap().parse::<u32>().unwrap();
     let bytes = doc.save(None).unwrap();
     let before = doc.execute("drawing.describe", json!({ "ids": [uid] })).unwrap();
-    doc.execute("style.set", json!({ "style": "Normal", "chr": { "size": 30 } })).unwrap();
+    doc.execute("style.set", json!({ "style": "Normal", "chr": { "fontSize": 30 } })).unwrap();
     let after = doc.execute("drawing.describe", json!({ "ids": [uid] })).unwrap();
     assert_ne!(before, after, "the style change must move the inline frame");
     let mut failures = Vec::new();
@@ -1876,7 +1876,7 @@ async fn a_drawing_move_rests_on_its_laid_out_frame() {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
             let style = if relevant { "Normal" } else { "Title" };
-            let steps = [("style.set", json!({ "style": style, "chr": { "size": 30 } }))];
+            let steps = [("style.set", json!({ "style": style, "chr": { "fontSize": 30 } }))];
             if outside {
                 f.colleague(&steps);
             } else {
@@ -3027,8 +3027,14 @@ async fn absolute_character_operations_hold_assigned_fields() {
         for (command, params, peer, path, value) in [
             ("format.bold", json!({ "value": true }), json!({ "bold": false }), "/runs/0/props/bold", json!(true)),
             ("format.italic", json!({ "value": true }), json!({ "italic": false }), "/runs/0/props/italic", json!(true)),
-            ("format.strikethrough", json!({ "value": true }), json!({ "strike": "none" }), "/runs/0/props/strike", json!("single")),
-            ("format.doubleStrikethrough", json!({ "value": true }), json!({ "strike": "none" }), "/runs/0/props/strike", json!("double")),
+            ("format.strikethrough", json!({ "value": true }), json!({ "strikethrough": "none" }), "/runs/0/props/strikethrough", json!("single")),
+            (
+                "format.doubleStrikethrough",
+                json!({ "value": true }),
+                json!({ "strikethrough": "none" }),
+                "/runs/0/props/strikethrough",
+                json!("double"),
+            ),
             ("format.allCaps", json!({ "value": true }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("all")),
             ("format.smallCaps", json!({ "value": true }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("small")),
             ("format.hidden", json!({ "value": true }), json!({ "hidden": false }), "/runs/0/props/hidden", json!(true)),
@@ -3201,8 +3207,8 @@ async fn shape_frames_do_not_hold_appearance() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, path, value) in [
-            ("arrange.rotate", json!({ "direction": "right" }), "/float/rot", json!(90.0)),
-            ("arrange.rotation", json!({ "degrees": 30 }), "/float/rot", json!(30.0)),
+            ("arrange.rotate", json!({ "direction": "right" }), "/float/rotation", json!(90.0)),
+            ("arrange.rotation", json!({ "rotation": 30 }), "/float/rotation", json!(30.0)),
             ("arrange.wrap", json!({ "wrap": "behindText" }), "/float/wrap", json!("behindText")),
         ] {
             for necessary in [false, true] {
@@ -3823,7 +3829,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                     match command {
                         "image.altText" => assert_eq!(target["alt"], "Agent description"),
                         "image.crop" => assert_eq!(target["crop"][0], json!(0.1)),
-                        "image.size" => assert_eq!(target["w"].as_f64(), Some(100.0)),
+                        "image.size" => assert_eq!(target["width"].as_f64(), Some(100.0)),
                         _ => assert_eq!(target["crop"], Value::Null, "no crop is left out"),
                     }
                     let p = saved.execute("file.paragraph", json!({ "path": [3] })).unwrap()["paragraph"].clone();

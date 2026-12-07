@@ -216,6 +216,8 @@ fn an_old_name_or_an_unknown_word_is_refused_with_the_right_one() {
     refused(&mut s, "format.fontSize", json!({ "fontSize": 0 }), &["fontSize", "1638"]);
     refused(&mut s, "list.define", json!({ "levels": [{ "follow": "tabs" }] }), &["follow", "tab, space, nothing", "tabs"]);
     refused(&mut s, "list.define", json!({ "levels": [{ "font": "Arial" }] }), &["font", "fontFamily"]);
+    refused(&mut s, "format.set", json!({ "props": { "size": 14 } }), &["size", "fontSize"]);
+    refused(&mut s, "style.set", json!({ "style": "Normal", "chr": { "strike": "single" } }), &["strike", "strikethrough"]);
     refused(&mut s, "format.color", json!({ "color": "C00000" }), &["C00000", r##"{"rgb":"#C00000"}"##]);
     refused(&mut s, "paragraph.shading", json!({ "color": "accent1" }), &["accent1", r#"{"theme":"accent1"}"#]);
     refused(&mut s, "format.set", json!({ "props": { "shading": "FFFF00" } }), &["shading", r##"{"rgb":"#FFFF00"}"##]);

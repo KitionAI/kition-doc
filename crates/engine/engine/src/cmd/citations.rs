@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             generated_list(s, &format!("TOC \\c \"{label}\""), "")?;
             sel_result(s)
         })
-        .params(r#"{"label"?: "Figure|Table|Equation"}"#),
+        .params(r#"{"label"?: string (the captions' label: Figure, Table, Equation…; default Figure)}"#),
         CommandSpec::new("tableOfFigures.update", "Update Table", "References › Captions", |s, _| {
             update_generated(s)?;
             sel_result(s)

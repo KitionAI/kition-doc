@@ -45,7 +45,7 @@ fn where_is(s: &mut Session, text: &str) -> (usize, f32) {
 #[test]
 fn a_partial_page_setup_changes_only_the_fields_it_names() {
     let mut s = session();
-    run(&mut s, "page.size", json!({ "name": "A4" }));
+    run(&mut s, "page.size", json!({ "name": "a4" }));
     let set = run(&mut s, "page.pageSetup", json!({ "section": { "marginLeft": 90, "valign": "center" } }));
     assert_eq!(set["marginLeft"], 90.0);
     assert_eq!(set["valign"], "center");
@@ -66,7 +66,7 @@ fn a_size_wider_than_tall_is_landscape() {
     assert_eq!((set["pageW"].as_f64(), set["pageH"].as_f64(), set["landscape"].as_bool()), (Some(360.0), Some(504.0), Some(false)));
     // A named paper keeps the orientation the section has.
     run(&mut s, "page.orientation", json!({ "value": "landscape" }));
-    let set = run(&mut s, "page.size", json!({ "name": "A5" }));
+    let set = run(&mut s, "page.size", json!({ "name": "a5" }));
     assert!(set["landscape"].as_bool().unwrap() && set["pageW"].as_f64() > set["pageH"].as_f64(), "{set}");
 }
 

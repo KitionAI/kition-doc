@@ -66,7 +66,7 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("theme.colors", "name", "a built-in colour set of the gallery"),
     ("theme.effects", "name", "a built-in effects set of the gallery"),
     ("theme.styleSet", "name", "a built-in style set of the gallery"),
-    ("page.size", "name", "a paper size name (Letter, A4)"),
+    ("page.size", "name", "a paper size name (letter, a4)"),
     ("list.define", "name", "the new list's name"),
     ("bookmark.insert", "name", "the new bookmark's name, made at the selection"),
     ("field.insertDocProperty", "name", "a document property by its name (Title, Author): a member of the root's `core` register"),

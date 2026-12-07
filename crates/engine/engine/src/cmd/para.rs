@@ -702,6 +702,9 @@ fn create_style(s: &mut Session, v: &Value) -> CmdResult {
 
 fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     let id = style_id(s, p::req_str(v, "style")?)?;
+    if let Some(chr) = v.get("chr") {
+        p::char_names(chr, "chr")?;
+    }
     let chr: Option<kition_doc_doc::CharProps> = v
         .get("chr")
         .map(|c| p::colors_as_stored(c.clone()))

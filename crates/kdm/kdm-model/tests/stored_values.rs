@@ -849,16 +849,16 @@ fn the_schema_declares_the_shared_marks_and_chart_members() {
     let schema: Value = serde_json::from_str(include_str!("../model/schema.json")).unwrap_or_else(|e| panic!("{e}"));
     let marks = &schema["types"]["Block"]["fields"]["text"]["marks"];
     let shared = [
-        "font",
-        "fontEa",
-        "fontCs",
-        "size",
+        "fontFamily",
+        "fontFamilyEastAsian",
+        "fontFamilyComplexScript",
+        "fontSize",
         "bold",
         "italic",
         "underline",
         "underlineStyle",
         "underlineColor",
-        "strike",
+        "strikethrough",
         "baseline",
         "caps",
         "spacing",
