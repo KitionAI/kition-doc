@@ -101,7 +101,7 @@ const list = [
   ['table-insert-row', async (e) => {
     await twoParagraphs(e)
     await e.agent([
-      { command: 'caret.set', params: { pos: { story: 'body', path: [1], off: Buffer.byteLength(SECOND) } } },
+      { command: 'caret.set', params: { pos: { story: 'body', path: [1], off: [...SECOND].length } } },
       { command: 'text.newParagraph', params: {} },
       { command: 'table.insert', params: { rows: 2, cols: 2 } },
     ])
@@ -129,7 +129,7 @@ const list = [
   ['picture-delete', async (e) => {
     await twoParagraphs(e)
     // The agent is given no pictures by path; the editor inserts one as data (setup).
-    await e.setup('caret.set', { pos: { story: 'body', path: [1], off: Buffer.byteLength(SECOND) } })
+    await e.setup('caret.set', { pos: { story: 'body', path: [1], off: [...SECOND].length } })
     await e.setup('text.newParagraph')
     await e.setup('image.insert', { data: PNG, width: 60 })
     await e.until(async () => (await e.paragraphs()).length === 3)

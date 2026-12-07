@@ -118,7 +118,7 @@ fn skip_citations(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn status(s: &mut Session, _: &Value) -> CmdResult {
-    Ok(s.read_aloud.status())
+    Ok(s.read_aloud.status(&s.doc))
 }
 
 /// Move the caret to just after the citation it's in or before (a run of adjacent citations

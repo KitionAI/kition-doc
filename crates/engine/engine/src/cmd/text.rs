@@ -522,7 +522,7 @@ fn delete_word_fwd(s: &mut Session, v: &Value) -> CmdResult {
 /// one step; the text is selected where it lands. A place inside the selection is refused, as is
 /// one in another story; a selection must not cross a table's edge.
 fn move_text(s: &mut Session, v: &Value) -> CmdResult {
-    let to = v.get("to").and_then(super::parse_pos).ok_or_else(|| CmdError::Params("`to` (a position) is required".into()))?;
+    let to = v.get("to").and_then(|pv| super::parse_pos(&s.doc, pv)).ok_or_else(|| CmdError::Params("`to` (a position) is required".into()))?;
     let to = s.doc.clamp(&to);
     let copy = p::bool(v, "copy").unwrap_or(false);
     let (a, b) = s.sel.ordered();

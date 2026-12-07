@@ -240,7 +240,7 @@ fn erase(s: &mut Session, v: &Value) -> CmdResult {
             at.off = at.off.saturating_sub(len).max(pos.off);
         }
     }
-    Ok(json!({"erased": pos_json(&pos)}))
+    Ok(json!({"erased": pos_json(&s.doc, &pos)}))
 }
 
 /// Draw an ink stroke through page points.
@@ -293,7 +293,7 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
     // The new stroke's tool id (as `drawing.describe` names it) and its frame on the page.
     s.doc.assign_object_ids();
     let id = s.doc.para_at(&at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::object_uid).map(|uid| uid.to_string());
-    Ok(json!({"id": id, "pos": pos_json(&at), "page": page, "frame": {"x": fx, "y": fy, "width": fw, "height": fh}}))
+    Ok(json!({"id": id, "pos": pos_json(&s.doc, &at), "page": page, "frame": {"x": fx, "y": fy, "width": fw, "height": fh}}))
 }
 
 /// Insert floating `obj` with its top-left at `(x, y)` on `page`, anchored to the body paragraph

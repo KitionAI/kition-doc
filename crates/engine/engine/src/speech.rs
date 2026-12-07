@@ -59,8 +59,8 @@ pub struct Utterance {
 }
 
 impl Utterance {
-    pub fn to_json(&self) -> Value {
-        json!({"text": self.text, "start": crate::cmd::pos_json(&self.start), "end": crate::cmd::pos_json(&self.end)})
+    pub fn to_json(&self, doc: &Document) -> Value {
+        json!({"text": self.text, "start": crate::cmd::pos_json(doc, &self.start), "end": crate::cmd::pos_json(doc, &self.end)})
     }
 }
 
@@ -390,7 +390,7 @@ impl ReadAloud {
         lock(&self.shared.0).error.clone()
     }
 
-    pub fn status(&self) -> Value {
+    pub fn status(&self, doc: &Document) -> Value {
         let s = lock(&self.shared.0);
         let current = if s.state == State::Stopped { None } else { s.queue.get(s.index) };
         json!({
@@ -400,7 +400,7 @@ impl ReadAloud {
             "count": s.queue.len(),
             "rate": s.rate,
             "skipCitations": self.skip_citations,
-            "current": current.map(Utterance::to_json),
+            "current": current.map(|u| u.to_json(doc)),
             "error": s.error,
         })
     }

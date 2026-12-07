@@ -10,7 +10,7 @@ import type { DocInfo } from '../doc'
  * OK runs one `image.size` when the size changed and one `arrange.rotation` when the angle did
  * (both changed: two undo steps).
  */
-type Listed = { pos?: { path?: number[]; off?: number }; size?: [number, number] }
+type Listed = { pos?: { path?: number[]; off?: number }; width?: number; height?: number }
 type Ends = { anchor?: { path?: number[]; off?: number }; focus?: { path?: number[]; off?: number } }
 
 const same = (a?: { path?: number[]; off?: number }, b?: { path?: number[]; off?: number }) => !!a && !!b && a.off === b.off && JSON.stringify(a.path) === JSON.stringify(b.path)
@@ -31,7 +31,7 @@ export function PictureSize() {
       const objects = (await query<Listed[]>('arrange.selectionPane')) ?? []
       if (stale) return
       const found = objects.find((object) => same(object.pos, ends?.anchor) || same(object.pos, ends?.focus))
-      const now = found?.size ?? null
+      const now: [number, number] | null = found?.width != null && found.height != null ? [found.width, found.height] : null
       setSize(now)
       setWidth(shown(now?.[0] ?? null, 1))
       setHeight(shown(now?.[1] ?? null, 1))

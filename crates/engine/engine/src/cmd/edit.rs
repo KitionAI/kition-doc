@@ -375,7 +375,7 @@ fn found(s: &Session, selected: bool) -> Value {
         "count": count,
         "current": current,
         "index": current.saturating_sub(1),
-        "matches": s.find.results.iter().take(200).map(|(a, b)| json!({"start": pos_json(a), "end": pos_json(b)})).collect::<Vec<_>>(),
+        "matches": s.find.results.iter().take(200).map(|(a, b)| json!({"start": pos_json(&s.doc, a), "end": pos_json(&s.doc, b)})).collect::<Vec<_>>(),
     })
 }
 
@@ -439,7 +439,7 @@ fn advanced_find(s: &mut Session, v: &Value) -> CmdResult {
         s.find.highlights = None;
     }
     let n = found.len();
-    let matches: Vec<Value> = found.iter().take(200).map(|(a, b)| json!({"start": pos_json(a), "end": pos_json(b)})).collect();
+    let matches: Vec<Value> = found.iter().take(200).map(|(a, b)| json!({"start": pos_json(&s.doc, a), "end": pos_json(&s.doc, b)})).collect();
     s.find.current = 0;
     s.find.results = found;
     Ok(json!({"count": n, "matches": matches, "highlight": s.find.highlight}))

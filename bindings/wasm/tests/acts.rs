@@ -156,6 +156,32 @@ fn on_refuses_a_range_that_is_not_one() {
     assert!(mixed.contains("alone"), "{mixed}");
 }
 
+/// Offsets in `on` and in `select.range` count Unicode scalar values, not UTF-8 bytes: a range of
+/// CJK text and an emoji selects the same characters either way, and the selection reads back in
+/// the same counts.
+#[test]
+fn on_and_select_range_count_unicode_scalar_values() {
+    let mut made = DocDocument::create("a.docx", 612, 792).unwrap();
+    // 日本語 (3 bytes each), 😀 (4 bytes), then ASCII.
+    made.execute("text.insert", json!({ "text": "日本語😀 and more" })).unwrap();
+    let bytes = made.save(None).unwrap();
+    let mut doc = open(&bytes);
+    let id = body_ids(&doc)[0].clone();
+    doc.set_context(&CallContext { on: vec![json!({ "para": id, "start": 2, "end": 4 })], part: None, time: None }).unwrap();
+    let selection = doc.execute("file.selection", json!({})).unwrap();
+    assert_eq!(selection["text"], json!("語😀"), "{selection}");
+    assert_eq!((selection["anchor"]["off"].clone(), selection["focus"]["off"].clone()), (json!(2), json!(4)), "{selection}");
+    let mut by_select = open(&bytes);
+    let answer = by_select.execute("select.range", json!({ "anchor": { "block": 0, "off": 2 }, "focus": { "block": 0, "off": 4 } })).unwrap();
+    assert_eq!((answer["anchor"]["off"].clone(), answer["focus"]["off"].clone()), (json!(2), json!(4)), "{answer}");
+    assert_eq!(by_select.execute("file.selection", json!({})).unwrap()["text"], json!("語😀"));
+    // The paragraph is 13 characters long: an `end` past them is refused, in characters.
+    let refused = doc.set_context(&CallContext { on: vec![json!({ "para": id, "start": 0, "end": 14 })], part: None, time: None }).unwrap_err();
+    assert!(refused.contains("ends at 13"), "{refused}");
+    doc.set_context(&CallContext { on: vec![json!({ "para": id, "start": 0, "end": 13 })], part: None, time: None }).unwrap();
+    assert_eq!(doc.execute("file.selection", json!({})).unwrap()["text"], json!("日本語😀 and more"));
+}
+
 #[test]
 fn no_command_depends_on_the_page_the_caret_was_last_seen_on() {
     // A test cannot set an environment variable in its own process (that is `unsafe`), so it runs

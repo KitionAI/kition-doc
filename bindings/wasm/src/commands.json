@@ -679,7 +679,7 @@
     "description": "a position as file.selection answers",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -718,7 +718,7 @@
     "description": "where the range the selection grows from starts (with `unit` and `extend`)",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -757,7 +757,7 @@
     "description": "where the range the selection grows from ends (with `unit` and `extend`)",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -1223,7 +1223,7 @@
   }
  },
  "citation.style": {
-  "description": "Sets the citation and bibliography style (APA, MLA, Chicago, IEEE)."
+  "description": "Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`."
  },
  "comment.add": {
   "description": "Starts a comment thread with its first comment on the selection (or the word at the caret), or on an anchor; answers the thread id.",
@@ -5879,7 +5879,7 @@
     "description": "a position as file.selection answers (or {\"block\", \"off\"?} in the body)",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -6019,7 +6019,7 @@
     "description": "a position as file.selection answers",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -6040,7 +6040,7 @@
     "description": "a position as file.selection answers",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -6288,7 +6288,7 @@
     "description": "a position as file.selection answers",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -6309,7 +6309,7 @@
     "description": "a position as file.selection answers",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -6553,7 +6553,7 @@
   }
  },
  "shape.insert": {
-  "description": "Inserts a floating shape (rectangle, ellipse, triangle, arrow, star…) at the caret with a size, fill and text.",
+  "description": "Inserts a floating shape (rectangle, ellipse, triangle, arrow, star…) at the caret with a size, fill and text; answers its id (as drawing.describe names it) and the selection.",
   "params": {
    "fill": {
     "additionalProperties": true,
@@ -6732,7 +6732,7 @@
     "description": "a position as file.selection answers (or {\"block\", \"off\"?} in the body)",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -8487,7 +8487,7 @@
     "description": "where the text goes, a position as file.selection answers",
     "properties": {
      "off": {
-      "description": "character offset in the paragraph",
+      "description": "offset in the paragraph in characters (Unicode scalar values, not bytes)",
       "type": "integer"
      },
      "path": {
@@ -8542,7 +8542,7 @@
   "description": "Inserts a tab at the caret; in a list item it demotes the item one level, in a table it moves to the next cell."
  },
  "textBox.insert": {
-  "description": "Inserts a floating text box at the caret with text and a size."
+  "description": "Inserts a floating text box at the caret with text and a size; answers its id (as drawing.describe names it) and the number of its text's story, where the caret goes."
  },
  "theme.colors": {
   "description": "Steps the theme's colour palette to the next one."

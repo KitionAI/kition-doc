@@ -165,7 +165,8 @@ impl DocDocument {
     /// The caret to `pos`, shown on `page` (a header repeats on every page).
     fn caret_to(&mut self, page: usize, pos: &Pos) -> Result<(), String> {
         self.session().page_hint = page;
-        self.session().run("caret.set", &json!({ "pos": kition_doc_engine::cmd::pos_json(pos) })).map(|_| ()).map_err(|error| error.to_string())
+        let params = json!({ "pos": self.pos_value(pos) });
+        self.session().run("caret.set", &params).map(|_| ()).map_err(|error| error.to_string())
     }
 
     /// The link of the character under page point (`x`, `y`) of `page`, whose nearest place in its

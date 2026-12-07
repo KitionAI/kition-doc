@@ -335,7 +335,7 @@ fn page(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
 fn set(s: &mut Session, v: &Value) -> CmdResult {
     let ext = extend(v);
     let to = if let Some(pv) = v.get("pos") {
-        parse_pos(pv).ok_or_else(|| CmdError::Params("bad `pos`".into()))?
+        parse_pos(&s.doc, pv).ok_or_else(|| CmdError::Params("bad `pos`".into()))?
     } else if let (Some(pg), Some(x), Some(y)) = (p::u64(v, "page"), p::f32(v, "x"), p::f32(v, "y")) {
         let story = super::story_param(s, v);
         let l = s.layout();
@@ -358,7 +358,7 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     }
     // The unit the gesture started with stays selected: the selection runs from its far side to
     // the far side of the unit at `pos`.
-    let pos_of = |name: &str| v.get(name).map(|pv| parse_pos(pv).ok_or_else(|| CmdError::Params(format!("bad `{name}`")))).transpose();
+    let pos_of = |name: &str| v.get(name).map(|pv| parse_pos(&s.doc, pv).ok_or_else(|| CmdError::Params(format!("bad `{name}`")))).transpose();
     let start = pos_of("start")?.map(|p| s.doc.clamp(&p)).unwrap_or_else(|| s.sel.anchor.clone());
     let end = pos_of("end")?.map(|p| s.doc.clamp(&p)).unwrap_or_else(|| start.clone());
     let (start, end) = if start <= end { (start, end) } else { (end, start) };
@@ -404,8 +404,8 @@ fn select_all(s: &mut Session, _: &Value) -> CmdResult {
 }
 
 fn select_range(s: &mut Session, v: &Value) -> CmdResult {
-    let a = v.get("anchor").and_then(parse_pos).ok_or_else(|| CmdError::Params("bad `anchor`".into()))?;
-    let b = v.get("focus").and_then(parse_pos).ok_or_else(|| CmdError::Params("bad `focus`".into()))?;
+    let a = v.get("anchor").and_then(|pv| parse_pos(&s.doc, pv)).ok_or_else(|| CmdError::Params("bad `anchor`".into()))?;
+    let b = v.get("focus").and_then(|pv| parse_pos(&s.doc, pv)).ok_or_else(|| CmdError::Params("bad `focus`".into()))?;
     s.sel = Selection { anchor: s.doc.clamp(&a), focus: s.doc.clamp(&b) };
     sel_result(s)
 }

@@ -506,7 +506,8 @@ impl DocDocument {
                         to.as_ref().is_none_or(|to| *to >= a && *to <= b)
                     };
                     if let Some(to) = to.filter(|_| !onto_itself) {
-                        self.session().run("text.move", &json!({ "to": kition_doc_engine::cmd::pos_json(&to) })).map_err(|e| e.to_string())?;
+                        let params = json!({ "to": self.pos_value(&to) });
+                        self.session().run("text.move", &params).map_err(|e| e.to_string())?;
                     }
                     return Ok(true);
                 }

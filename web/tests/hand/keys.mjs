@@ -14,7 +14,7 @@ const caretAt = async (e, index, off = 0) => {
   await e.setup('caret.set', { pos: { story: 'body', path: [index], off } })
   await e.wait(200)
 }
-/** Where the selection starts: paragraph and byte offset. */
+/** Where the selection starts: paragraph and offset (in characters). */
 const startOf = async (e) => {
   const { anchor, focus, text } = await e.selection()
   const first = [anchor, focus].sort((a, b) => a.path[0] - b.path[0] || a.off - b.off)[0]

@@ -78,22 +78,28 @@ pub fn registry() -> Registry {
 }
 
 /// Parse a position from JSON (`{"story":"body","path":[0],"off":3}` or `{"block":0,"off":3}`).
-pub fn parse_pos(v: &Value) -> Option<Pos> {
-    if let Ok(p) = serde_json::from_value::<Pos>(v.clone()) {
-        return Some(p);
-    }
-    let block = v.get("block")?.as_u64()? as usize;
-    let off = v.get("off").and_then(Value::as_u64).unwrap_or(0) as usize;
-    Some(Pos::body(block, off))
+/// `off` counts Unicode scalar values into the paragraph's text; the position answered holds
+/// the byte offset the document keeps.
+pub fn parse_pos(doc: &kition_doc_doc::Document, v: &Value) -> Option<Pos> {
+    let pos = match serde_json::from_value::<Pos>(v.clone()) {
+        Ok(p) => p,
+        Err(_) => {
+            let block = v.get("block")?.as_u64()? as usize;
+            let off = v.get("off").and_then(Value::as_u64).unwrap_or(0) as usize;
+            Pos::body(block, off)
+        }
+    };
+    Some(doc.pos_from_scalars(pos))
 }
 
-pub fn pos_json(p: &Pos) -> Value {
-    serde_json::to_value(p).unwrap_or(Value::Null)
+/// A position as commands and readouts give it: `off` in Unicode scalar values, not bytes.
+pub fn pos_json(doc: &kition_doc_doc::Document, p: &Pos) -> Value {
+    serde_json::to_value(doc.pos_to_scalars(p)).unwrap_or(Value::Null)
 }
 
 /// The standard result: the selection after the command.
 pub fn sel_result(s: &Session) -> CmdResult {
-    Ok(json!({"anchor": pos_json(&s.sel.anchor), "focus": pos_json(&s.sel.focus)}))
+    Ok(json!({"anchor": pos_json(&s.doc, &s.sel.anchor), "focus": pos_json(&s.doc, &s.sel.focus)}))
 }
 
 /// Delete the selection (respecting track changes); returns the collapsed position.

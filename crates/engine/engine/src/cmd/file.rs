@@ -110,10 +110,11 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// The length of body paragraph `i`, or why there is none.
+/// The length of body paragraph `i` in Unicode scalar values (as positions count), or why there
+/// is none.
 fn para_len(s: &Session, i: usize) -> Result<usize, CmdError> {
     match s.doc.body.get(i).map(|b| &**b) {
-        Some(Block::Para(p)) => Ok(p.len()),
+        Some(Block::Para(p)) => Ok(p.scalar_len()),
         Some(_) => Err(CmdError::Params(format!("block {i} is a table, not a paragraph"))),
         None => Err(CmdError::Params(format!("no paragraph {i} (the document has {} blocks)", s.doc.body.len()))),
     }
@@ -532,7 +533,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
         match &**b {
             Block::Para(p) => {
                 let style = p.props.style.clone().unwrap_or_else(|| "Normal".into());
-                let mut o = json!({"index": i, "kind": "paragraph", "style": style, "len": p.len()});
+                let mut o = json!({"index": i, "kind": "paragraph", "style": style, "len": p.scalar_len()});
                 if with_text {
                     o["text"] = json!(p.plain_text());
                 }
@@ -545,7 +546,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                 let runs: Vec<Value> = p
                     .run_ranges()
                     .filter(|(_, c)| !c.is_empty())
-                    .map(|(r, c)| json!({"start": r.start, "end": r.end, "props": c}))
+                    .map(|(r, c)| json!({"start": p.scalar_of_byte(r.start), "end": p.scalar_of_byte(r.end), "props": c}))
                     .take(50)
                     .collect();
                 if !runs.is_empty() {
@@ -580,7 +581,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({
         "blocks": blocks,
         "parts": parts,
-        "selection": {"anchor": pos_json(&s.sel.anchor), "focus": pos_json(&s.sel.focus), "text": s.selected_text()},
+        "selection": {"anchor": pos_json(&s.doc, &s.sel.anchor), "focus": pos_json(&s.doc, &s.sel.focus), "text": s.selected_text()},
         "pages": l.pages.len(),
         "words": s.doc.word_count(),
         "sections": s.doc.sections().iter().map(|(end, sp)| json!({"endBlock": end, "props": sp})).collect::<Vec<_>>(),
@@ -597,7 +598,14 @@ fn paragraph(s: &mut Session, v: &Value) -> CmdResult {
     let story = super::story_param(s, v);
     let p = s.doc.para(story, &kition_doc_doc::Path(path)).ok_or_else(|| CmdError::Params("no paragraph there".into()))?;
     let resolved = s.doc.styles.resolve_para(&p.props);
-    Ok(json!({"paragraph": p, "resolved": resolved}))
+    // Runs are counted in Unicode scalar values, as positions are.
+    let mut paragraph = serde_json::to_value(p).unwrap_or(Value::Null);
+    if let Some(runs) = paragraph.get_mut("runs").and_then(Value::as_array_mut) {
+        for (run, (range, _)) in runs.iter_mut().zip(p.run_ranges()) {
+            run["len"] = json!(p.scalar_of_byte(range.end).saturating_sub(p.scalar_of_byte(range.start)));
+        }
+    }
+    Ok(json!({"paragraph": paragraph, "resolved": resolved}))
 }
 
 fn layout_summary(s: &mut Session, _: &Value) -> CmdResult {

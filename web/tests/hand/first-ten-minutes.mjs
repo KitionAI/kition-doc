@@ -7,8 +7,6 @@ import assert from 'node:assert/strict'
 import { asCount, makeDocument, open, segments } from './harness.mjs'
 
 const at = (path, off = 0) => ({ story: 'body', path, off })
-/** Byte offset of character `ch` of `text`. */
-const bytes = (text, ch) => Buffer.from([...text].slice(0, ch).join(''), 'utf8').length
 const LONG = 'The harbour office opens at seven and the first ferry leaves at a quarter past. Tickets are sold at the green window, and anyone carrying a bicycle pays a little more.'
 /** A 1×1 PNG, 160 × 100 pt once sized. */
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -195,7 +193,7 @@ const list = [
     await e.setup('caret.docEnd')
     await e.wait(400)
     await clicks(e, point)
-    assert(await e.until(async () => (await range(e)).from === `1/${bytes(LONG, 4)}`), `the click puts the caret at that character: ${JSON.stringify(await range(e))}`)
+    assert(await e.until(async () => (await range(e)).from === `1/4`), `the click puts the caret at that character: ${JSON.stringify(await range(e))}`)
     await e.page.keyboard.type('Q')
     assert(await e.until(async () => (await text(e, 1)) === `The Qharbour${LONG.slice(11)}`), 'typing goes in there')
     // Right of a short line: the end of that line.

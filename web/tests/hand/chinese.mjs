@@ -11,8 +11,6 @@ import { open, segments } from './harness.mjs'
 
 const PARK = '我们一起去公园散步的时候很开心。'
 const at = (path, off = 0) => ({ story: 'body', path, off })
-/** Byte offset of character `ch` of `text`. */
-const bytes = (text, ch) => Buffer.from([...text].slice(0, ch).join(''), 'utf8').length
 
 /** Setup (the agent's): one 12 pt paragraph of Chinese in place of the sample's text. */
 async function park(e) {
@@ -61,8 +59,9 @@ const list = [
       await e.wait(120)
       offs.push((await e.selection())?.focus?.off)
     }
-    assert.equal(offs[0], bytes(PARK, 2), `Alt+→ once: after 我们 (${offs})`)
-    const chars = [0, ...offs].map((off) => [...Buffer.from(PARK, 'utf8').subarray(0, off).toString('utf8')].length)
+    assert.equal(offs[0], 2, `Alt+→ once: after 我们 (${offs})`)
+    // Offsets count characters (Unicode scalar values).
+    const chars = [0, ...offs]
     for (let index = 1; index < chars.length; index += 1) {
       const went = chars[index] - chars[index - 1]
       assert(went >= 1 && went <= 4, `each Alt+→ goes one word, not the sentence (${chars})`)
@@ -73,7 +72,7 @@ const list = [
   }],
   ['font-box', async (e) => {
     await park(e)
-    await e.setup('select.range', { anchor: at([0]), focus: at([0], bytes(PARK, 15)) })
+    await e.setup('select.range', { anchor: at([0]), focus: at([0], 15) })
     const box = e.kit.getByTestId('doc-font')
     await box.click()
     await e.page.keyboard.press('ControlOrMeta+a')
@@ -105,7 +104,7 @@ const list = [
   }],
   ['size-box', async (e) => {
     await park(e)
-    await e.setup('select.range', { anchor: at([0]), focus: at([0], bytes(PARK, 4)) })
+    await e.setup('select.range', { anchor: at([0]), focus: at([0], 4) })
     await e.setup('format.fontSize', { size: 20 })
     const box = e.kit.getByTestId('doc-size')
     await e.kit.getByTestId('doc-size-arrow').click()
@@ -137,7 +136,7 @@ const list = [
     assert(await e.until(async () => ((await e.paragraph(0))?.resolved?.indentFirst ?? 0) === 0), 'Backspace takes the indent away')
     assert.equal((await e.paragraphs())[0], PARK, 'and deletes nothing')
     // Inside the text Tab is a tab character.
-    await e.setup('caret.set', { pos: at([0], bytes(PARK, 2)) })
+    await e.setup('caret.set', { pos: at([0], 2) })
     await e.page.keyboard.press('Tab')
     assert(await e.until(async () => (await e.paragraphs())[0] === `我们\t${PARK.slice(2)}`), 'Tab inside the text: a tab character')
   }],

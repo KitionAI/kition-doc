@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
 /// Result: the corners, each block row's text and whether column mode is on.
 fn result(s: &Session) -> CmdResult {
     let rows: Vec<String> = s.column_segments().map(|segs| segs.iter().map(|(a, b)| row_text(s, a, b)).collect()).unwrap_or_default();
-    Ok(json!({"anchor": pos_json(&s.sel.anchor), "focus": pos_json(&s.sel.focus), "rows": rows, "columnMode": s.column_mode}))
+    Ok(json!({"anchor": pos_json(&s.doc, &s.sel.anchor), "focus": pos_json(&s.doc, &s.sel.focus), "rows": rows, "columnMode": s.column_mode}))
 }
 
 fn row_text(s: &Session, a: &Pos, b: &Pos) -> String {
@@ -50,8 +50,8 @@ fn point(v: &Value, name: &str) -> Result<(usize, f32, f32), CmdError> {
 
 fn select_column(s: &mut Session, v: &Value) -> CmdResult {
     if let (Some(av), Some(fv)) = (v.get("anchor"), v.get("focus")) {
-        let a = parse_pos(av).ok_or_else(|| CmdError::Params("bad `anchor`".into()))?;
-        let b = parse_pos(fv).ok_or_else(|| CmdError::Params("bad `focus`".into()))?;
+        let a = parse_pos(&s.doc, av).ok_or_else(|| CmdError::Params("bad `anchor`".into()))?;
+        let b = parse_pos(&s.doc, fv).ok_or_else(|| CmdError::Params("bad `focus`".into()))?;
         let (a, b) = (s.doc.clamp(&a), s.doc.clamp(&b));
         if a.story != b.story {
             return Err(CmdError::Params("`anchor` and `focus` must be in the same story".into()));

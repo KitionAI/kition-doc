@@ -55,7 +55,7 @@ impl DocDocument {
                     if !selected {
                         self.session().also_selected.clear();
                         let end = Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() };
-                        let params = json!({ "anchor": kition_doc_engine::cmd::pos_json(&pos), "focus": kition_doc_engine::cmd::pos_json(&end) });
+                        let params = json!({ "anchor": self.pos_value(&pos), "focus": self.pos_value(&end) });
                         self.session().run("select.range", &params).map_err(|error| error.to_string())?;
                     }
                     self.session().page_hint = page;
@@ -70,9 +70,8 @@ impl DocDocument {
                         self.session().page_hint = page;
                         if !keep {
                             self.session().also_selected.clear();
-                            self.session()
-                                .run("caret.set", &json!({ "pos": kition_doc_engine::cmd::pos_json(&pos) }))
-                                .map_err(|error| error.to_string())?;
+                            let params = json!({ "pos": self.pos_value(&pos) });
+                            self.session().run("caret.set", &params).map_err(|error| error.to_string())?;
                         }
                         if bar.is_none() {
                             pressed = Some(pos);
@@ -100,9 +99,8 @@ impl DocDocument {
             let at = pressed.clone().or_else(|| point.is_none().then(|| session.sel.focus.clone()));
             match at {
                 Some(at) => {
-                    let answer = session
-                        .run("spelling.suggestions", &json!({ "pos": kition_doc_engine::cmd::pos_json(&at) }))
-                        .map_err(|error| error.to_string())?;
+                    let params = json!({ "pos": kition_doc_engine::cmd::pos_json(&session.doc, &at) });
+                    let answer = session.run("spelling.suggestions", &params).map_err(|error| error.to_string())?;
                     issue(answer)
                 }
                 None => Value::Null,

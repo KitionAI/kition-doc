@@ -59,7 +59,7 @@ async function copyBoldBravo(e) {
   await e.until(async () => (await e.read('format.state'))?.effective?.bold === true)
   await e.page.keyboard.press('ControlOrMeta+c')
   await e.wait(300)
-  await e.setup('caret.set', { pos: { story: 'body', path: [1], off: Buffer.byteLength(SECOND) } })
+  await e.setup('caret.set', { pos: { story: 'body', path: [1], off: [...SECOND].length } })
   await e.wait(300)
 }
 

@@ -260,7 +260,7 @@ pub struct Session {
     /// Quick Parts / AutoText entries.
     pub building_blocks: std::collections::BTreeMap<String, Fragment>,
     pub autosave: bool,
-    /// Citation style: APA, MLA, Chicago, IEEE.
+    /// Citation style: `apa`, `mla`, `chicago` or `ieee` (`cmd::citations::STYLES`).
     pub bib_style: String,
     /// Mail merge data source and preview.
     pub merge: crate::cmd::mailings::MergeState,
@@ -475,7 +475,7 @@ impl Session {
             versions: Vec::new(),
             building_blocks: Default::default(),
             autosave: true,
-            bib_style: "APA".into(),
+            bib_style: "apa".into(),
             merge: Default::default(),
             ui_requests: Vec::new(),
             math: None,

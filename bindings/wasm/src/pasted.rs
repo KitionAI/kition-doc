@@ -104,7 +104,7 @@ impl DocDocument {
         if mode_of(command, &params).is_none() {
             return Err(format!("invalid_params: `{command}` is not a paste"));
         }
-        let ends = json!({ "anchor": kition_doc_engine::cmd::pos_json(&paste.from), "focus": kition_doc_engine::cmd::pos_json(&paste.after.focus) });
+        let ends = json!({ "anchor": self.pos_value(&paste.from), "focus": self.pos_value(&paste.after.focus) });
         self.session().run("select.range", &ends).map_err(|error| error.to_string())?;
         self.session().run("text.delete", &json!({})).map_err(|error| error.to_string())?;
         self.session().join_next_undo();
@@ -133,8 +133,8 @@ impl DocDocument {
             "top": area.y + f64::from(caret.top),
             "height": f64::from(caret.height),
             "mode": paste.mode,
-            "from": kition_doc_engine::cmd::pos_json(&paste.from),
-            "to": kition_doc_engine::cmd::pos_json(&paste.after.focus),
+            "from": kition_doc_engine::cmd::pos_json(&session.doc, &paste.from),
+            "to": kition_doc_engine::cmd::pos_json(&session.doc, &paste.after.focus),
         })
     }
 }

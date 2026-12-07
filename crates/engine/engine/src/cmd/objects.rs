@@ -608,7 +608,7 @@ fn bounds(s: &mut Session, v: &Value) -> CmdResult {
     };
     s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() } };
     let o = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).cloned();
-    Ok(json!({"object": serde_json::to_value(o).unwrap_or(Value::Null), "pos": super::pos_json(&pos)}))
+    Ok(json!({"object": serde_json::to_value(o).unwrap_or(Value::Null), "pos": super::pos_json(&s.doc, &pos)}))
 }
 
 /// Put the object at `pos` with its top-left at (x, y) on `page` (default: where it is), as a
@@ -985,7 +985,7 @@ pub fn picked_objects(s: &Session) -> Vec<Pos> {
 fn object_ref(s: &Session, v: &Value) -> Result<Pos, CmdError> {
     let pos = match v.as_u64() {
         Some(n) => all_objects(s).into_iter().nth(usize::try_from(n).unwrap_or(usize::MAX)).map(|(p, _)| p),
-        None => super::parse_pos(v),
+        None => super::parse_pos(&s.doc, v),
     };
     pos.filter(|p| p.story == StoryRef::Body && s.doc.para_at(p).and_then(|q| q.object_at(p.off)).is_some_and(InlineObject::is_drawing))
         .ok_or_else(|| CmdError::Params("no picture or shape there".into()))
@@ -1024,7 +1024,7 @@ fn add_object(s: &mut Session, v: &Value) -> CmdResult {
             }
         }
     }
-    Ok(json!({"selected": picked_objects(s).iter().map(super::pos_json).collect::<Vec<_>>()}))
+    Ok(json!({"selected": picked_objects(s).iter().map(|p| super::pos_json(&s.doc, p)).collect::<Vec<_>>()}))
 }
 
 /// Group the selected objects (Layout › Arrange › Group): one floating group object, anchored
@@ -1095,7 +1095,7 @@ fn group(s: &mut Session, _: &Value) -> CmdResult {
     s.also_selected.clear();
     s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + len, ..pos.clone() } };
     let o = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).cloned();
-    Ok(json!({"object": serde_json::to_value(o).unwrap_or(Value::Null), "pos": super::pos_json(&pos)}))
+    Ok(json!({"object": serde_json::to_value(o).unwrap_or(Value::Null), "pos": super::pos_json(&s.doc, &pos)}))
 }
 
 /// Split the selected group back into its pictures and shapes (Layout › Arrange › Ungroup), in
@@ -1173,7 +1173,8 @@ fn objects_list(s: &mut Session, _: &Value) -> CmdResult {
                     InlineObject::Group { .. } => ("group", format!("Group {}", i + 1)),
                     _ => ("object", format!("Object {}", i + 1)),
                 };
-                json!({"index": i, "kind": kind, "name": name, "pos": super::pos_json(&pos), "size": obj_size(&o)})
+                let (width, height) = obj_size(&o);
+                json!({"index": i, "kind": kind, "name": name, "pos": super::pos_json(&s.doc, &pos), "width": width, "height": height})
             })
             .collect(),
     ))
@@ -1378,6 +1379,7 @@ mod tests {
         let list = s.run("arrange.selectionPane", &json!({})).unwrap();
         assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
         assert_eq!(list[0]["kind"], "group");
+        assert!(list[0]["width"].is_number() && list[0]["height"].is_number() && list[0].get("size").is_none(), "{list}");
         assert!(s.also_selected.is_empty());
         assert!(near(rect_of(&mut s, &pos), [100.0, 150.0, 260.0, 90.0]), "{:?}", rect_of(&mut s, &pos));
 

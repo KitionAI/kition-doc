@@ -3268,3 +3268,59 @@ fn text_move_moves_or_copies_the_selection_in_one_step() {
     assert!(s.run("text.move", &json!({"to": {"block": 1, "off": 3}})).is_err());
     assert_eq!(text(&s), "alpha beta gamma\nsecond line\nthird");
 }
+
+/// Positions count Unicode scalar values, not UTF-8 bytes: in commands (`select.range`,
+/// `caret.set`), in what they answer, in `edit.find`'s matches and in `file.inspect`.
+#[test]
+fn text_positions_count_unicode_scalar_values() {
+    let mut s = s();
+    // 日本語 (3 bytes each), 😀 (4 bytes), then ASCII.
+    run(&mut s, "text.insert", json!({"text": "日本語😀 ok"}));
+    let answer = run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 3}, "focus": {"block": 0, "off": 4}}));
+    assert_eq!(s.selected_text(), "😀");
+    assert_eq!((answer["anchor"]["off"].clone(), answer["focus"]["off"].clone()), (json!(3), json!(4)), "{answer}");
+    // The answer goes back to select.range unchanged and selects the same text.
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 0}}));
+    run(&mut s, "select.range", json!({"anchor": answer["anchor"], "focus": answer["focus"]}));
+    assert_eq!(s.selected_text(), "😀");
+    let answer = run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 1}}));
+    assert_eq!(answer["focus"]["off"], json!(1));
+    assert_eq!(s.sel.focus.off, "日".len(), "the document keeps the byte offset");
+    let found = run(&mut s, "edit.find", json!({"text": "ok"}));
+    let first = &found["matches"][0];
+    assert_eq!((first["start"]["off"].clone(), first["end"]["off"].clone()), (json!(5), json!(7)), "{found}");
+    run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 3}}));
+    run(&mut s, "format.bold", json!({}));
+    let inspect = run(&mut s, "file.inspect", json!({}));
+    let block = &inspect["blocks"][0];
+    assert_eq!(block["len"], json!(7), "{block}");
+    assert_eq!((block["runs"][0]["start"].clone(), block["runs"][0]["end"].clone()), (json!(0), json!(3)), "{block}");
+    assert_eq!(inspect["selection"]["focus"]["off"], json!(3), "{inspect}");
+    let paragraph = run(&mut s, "file.paragraph", json!({"path": [0]}));
+    assert_eq!(paragraph["paragraph"]["runs"][0]["len"], json!(3), "{paragraph}");
+    // `paragraph.text` replaces the whole text whatever it holds.
+    run(&mut s, "paragraph.text", json!({"index": 0, "text": "新しい文 😀"}));
+    assert_eq!(text(&s), "新しい文 😀");
+}
+
+/// `shape.insert` and `textBox.insert` answer the new object's id, the one `drawing.describe`
+/// lists and the `drawing.*` commands take.
+#[test]
+fn shape_and_text_box_insert_answer_the_new_object_id() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Before "}));
+    let shape = run(&mut s, "shape.insert", json!({"kind": "ellipse", "width": 60, "height": 40}));
+    let shape = shape["id"].as_str().unwrap_or_else(|| panic!("{shape}")).to_string();
+    run(&mut s, "caret.docEnd", json!({}));
+    let text_box = run(&mut s, "textBox.insert", json!({"text": "Inside"}));
+    let text_box = text_box["id"].as_str().unwrap_or_else(|| panic!("{text_box}")).to_string();
+    assert_ne!(shape, text_box);
+    let described = run(&mut s, "drawing.describe", json!({}));
+    let ids: Vec<&str> = described["objects"].as_array().unwrap().iter().filter_map(|o| o["id"].as_str()).collect();
+    assert!(ids.contains(&shape.as_str()) && ids.contains(&text_box.as_str()), "{described}");
+    // The id goes to a drawing command as it was answered.
+    run(&mut s, "drawing.delete", json!({"ids": [shape]}));
+    let described = run(&mut s, "drawing.describe", json!({}));
+    let ids: Vec<&str> = described["objects"].as_array().unwrap().iter().filter_map(|o| o["id"].as_str()).collect();
+    assert_eq!(ids, [text_box.as_str()], "{described}");
+}

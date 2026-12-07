@@ -608,7 +608,7 @@ fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
             .map(|c| {
                 let rev = c.rev.and_then(|r| s.doc.revisions.get(r as usize));
                 let mut v = json!({
-                    "kind": c.kind, "start": pos_json(&c.a), "end": pos_json(&c.b),
+                    "kind": c.kind, "start": pos_json(&s.doc, &c.a), "end": pos_json(&s.doc, &c.b),
                     "text": s.doc.copy_range(&c.a, &c.b).plain_text(),
                     "author": rev.map(|r| r.author.clone()), "date": rev.map(|r| r.date.clone()),
                 });
@@ -681,7 +681,7 @@ fn issue_at(s: &Session, at: &Pos) -> Option<(Pos, Pos, kition_doc_proof::Issue)
 fn issue_json(s: &Session, a: &Pos, b: &Pos, i: &kition_doc_proof::Issue) -> Value {
     let word = s.doc.para_at(a).and_then(|p| p.text.get(a.off..b.off)).unwrap_or("").to_string();
     let sugg = if i.kind == kition_doc_proof::IssueKind::Spelling { kition_doc_proof::suggest(&word, 6) } else { i.suggestions.clone() };
-    json!({"start": pos_json(a), "end": pos_json(b), "text": word, "kind": if i.kind == kition_doc_proof::IssueKind::Spelling { "spelling" } else { "grammar" }, "message": i.message, "suggestions": sugg})
+    json!({"start": pos_json(&s.doc, a), "end": pos_json(&s.doc, b), "text": word, "kind": if i.kind == kition_doc_proof::IssueKind::Spelling { "spelling" } else { "grammar" }, "message": i.message, "suggestions": sugg})
 }
 
 /// F7: select the next issue after the caret and return it with suggestions.
@@ -719,7 +719,7 @@ fn all_issues(s: &mut Session, _: &Value) -> CmdResult {
 }
 
 fn suggestions(s: &mut Session, v: &Value) -> CmdResult {
-    let at = v.get("pos").and_then(super::parse_pos).unwrap_or_else(|| s.sel.focus.clone());
+    let at = v.get("pos").and_then(|pv| super::parse_pos(&s.doc, pv)).unwrap_or_else(|| s.sel.focus.clone());
     match issue_at(s, &at) {
         Some((a, b, i)) => Ok(issue_json(s, &a, &b, &i)),
         None => Ok(Value::Null),

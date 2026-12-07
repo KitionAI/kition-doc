@@ -853,6 +853,28 @@ impl Paragraph {
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
+    /// The text's length in Unicode scalar values, the unit commands and readouts count positions in.
+    pub fn scalar_len(&self) -> usize {
+        self.text.chars().count()
+    }
+    /// The byte offset of the position `n` Unicode scalar values into the text (how commands
+    /// write a position). Past the end: the text's length plus the scalar values beyond it, so a
+    /// position past the end stays past it.
+    pub fn byte_of_scalar(&self, n: usize) -> usize {
+        match self.text.char_indices().nth(n) {
+            Some((at, _)) => at,
+            None => self.text.len() + n.saturating_sub(self.scalar_len()),
+        }
+    }
+    /// The number of Unicode scalar values before byte offset `off` (how readouts give a
+    /// position). An offset inside a character counts that character; past the end: the scalar
+    /// count plus the bytes beyond it.
+    pub fn scalar_of_byte(&self, off: usize) -> usize {
+        if off >= self.text.len() {
+            return self.scalar_len() + (off - self.text.len());
+        }
+        self.text.char_indices().take_while(|(at, _)| *at < off).count()
+    }
     /// The text with objects removed or replaced by their text (fields → result).
     pub fn plain_text(&self) -> String {
         let mut out = String::with_capacity(self.text.len());

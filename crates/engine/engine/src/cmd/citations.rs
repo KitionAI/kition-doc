@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
-pub const STYLES: [&str; 4] = ["APA", "MLA", "Chicago", "IEEE"];
+/// The citation styles, by the word the commands take and answer (shown in capitals by the editor).
+pub const STYLES: [&str; 4] = ["apa", "mla", "chicago", "ieee"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -17,15 +18,18 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"add"?: Source, "remove"?: tag} → list"#),
         CommandSpec::new("citation.insert", "Insert Citation", "References › Citations & Bibliography", citation).params(r#"{"tag"?: string, "source"?: Source (added if new), "pages"?: string}"#),
         CommandSpec::new("citation.style", "Style", "References › Citations & Bibliography", |s, v| {
-            let st = p::str(v, "style").unwrap_or("APA");
-            let st = STYLES.iter().find(|x| x.eq_ignore_ascii_case(st)).ok_or_else(|| CmdError::Params(format!("style must be one of {STYLES:?}")))?;
+            let st = p::str(v, "style").unwrap_or("apa");
+            let st = STYLES
+                .iter()
+                .find(|x| **x == st)
+                .ok_or_else(|| CmdError::Params(format!("citation.style: `style` is one of {}; got `{st}`", STYLES.join(", "))))?;
             s.bib_style = st.to_string();
             update_citations(s)?;
             Ok(json!({"style": s.bib_style}))
         })
-        .params(r#"{"style": "APA|MLA|Chicago|IEEE"}"#),
+        .params(r#"{"style": "apa|mla|chicago|ieee"}"#),
         CommandSpec::new("bibliography.insert", "Bibliography", "References › Citations & Bibliography", |s, v| {
-            let title = p::str(v, "title").unwrap_or(if s.bib_style == "MLA" { "Works Cited" } else { "References" }).to_string();
+            let title = p::str(v, "title").unwrap_or(if s.bib_style == "mla" { "Works Cited" } else { "References" }).to_string();
             generated_list(s, "BIBLIOGRAPHY", &title)?;
             sel_result(s)
         })
@@ -120,25 +124,25 @@ pub fn cite(src: &Source, style: &str, n: usize, pages: &str) -> String {
     let who = match lasts.len() {
         0 => src.title.clone(),
         1 => lasts.first().copied().unwrap_or("").to_string(),
-        2 => format!("{} {} {}", lasts.first().copied().unwrap_or(""), if style == "APA" { "&" } else { "and" }, lasts.get(1).copied().unwrap_or("")),
+        2 => format!("{} {} {}", lasts.first().copied().unwrap_or(""), if style == "apa" { "&" } else { "and" }, lasts.get(1).copied().unwrap_or("")),
         _ => format!("{} et al.", lasts.first().copied().unwrap_or("")),
     };
     match style {
-        "MLA" => {
+        "mla" => {
             if pages.is_empty() {
                 format!("({who})")
             } else {
                 format!("({who} {pages})")
             }
         }
-        "Chicago" => {
+        "chicago" => {
             if pages.is_empty() {
                 format!("({who} {})", src.year)
             } else {
                 format!("({who} {}, {pages})", src.year)
             }
         }
-        "IEEE" => format!("[{n}]"),
+        "ieee" => format!("[{n}]"),
         _ => {
             if pages.is_empty() {
                 format!("({who}, {})", src.year)
@@ -166,7 +170,7 @@ pub fn entry(src: &Source, style: &str, n: usize) -> String {
     };
     let url = if src.url.is_empty() { String::new() } else { format!(" {}", src.url) };
     match style {
-        "MLA" => {
+        "mla" => {
             let names = match au.len() {
                 0 => String::new(),
                 1 => au.first().map(|(l, f)| format!("{l}, {f}. ")).unwrap_or_default(),
@@ -175,7 +179,7 @@ pub fn entry(src: &Source, style: &str, n: usize) -> String {
             let container = if journal.is_empty() { src.publisher.clone() } else { journal };
             format!("{names}\u{201C}{}.\u{201D} {container}, {year}.{url}", src.title)
         }
-        "Chicago" => {
+        "chicago" => {
             let names = au
                 .iter()
                 .enumerate()
@@ -185,7 +189,7 @@ pub fn entry(src: &Source, style: &str, n: usize) -> String {
             let rest = if journal.is_empty() { pubinfo } else { journal };
             format!("{names}. {year}. {}. {rest}.{url}", src.title)
         }
-        "IEEE" => {
+        "ieee" => {
             let names = au.iter().map(|(l, f)| format!("{} {l}", initials(f))).collect::<Vec<_>>().join(", ");
             let rest = if journal.is_empty() { pubinfo } else { journal };
             format!("[{n}] {names}, \u{201C}{},\u{201D} {rest}, {year}.{url}", src.title)
@@ -389,10 +393,10 @@ fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             .collect();
         let mut srcs: Vec<(usize, Source)> =
             s.doc.sources.iter().cloned().enumerate().filter(|(_, x)| cited.is_empty() || cited.contains(&x.tag)).collect();
-        if style != "IEEE" {
+        if style != "ieee" {
             srcs.sort_by_key(|(_, x)| authors(&x.author).first().map(|a| a.0.to_lowercase()).unwrap_or_else(|| x.title.to_lowercase()));
         }
-        return srcs.into_iter().map(|(i, x)| (entry(&x, &style, i + 1), style != "IEEE")).collect();
+        return srcs.into_iter().map(|(i, x)| (entry(&x, &style, i + 1), style != "ieee")).collect();
     }
     // Collect marks with positions.
     let mut marks: Vec<(String, Pos)> = Vec::new();
@@ -600,11 +604,22 @@ mod tests {
         s.run("bibliography.insert", &json!({})).unwrap();
         let t = s.doc.plain_text(StoryRef::Body);
         assert!(t.contains("Rivera, A., & Chen, M. (2021). Shared Spaces. Harbor Books."), "{t}");
-        s.run("citation.style", &json!({"style": "MLA"})).unwrap();
+        s.run("citation.style", &json!({"style": "mla"})).unwrap();
         let t = s.doc.plain_text(StoryRef::Body);
         assert!(t.contains("(Rivera and Chen)"), "{t}");
-        s.run("citation.style", &json!({"style": "IEEE"})).unwrap();
+        let out = s.run("citation.style", &json!({"style": "ieee"})).unwrap();
+        assert_eq!(out, json!({"style": "ieee"}));
         assert!(s.doc.plain_text(StoryRef::Body).contains("[1]"));
+    }
+
+    #[test]
+    fn citation_style_takes_only_the_words() {
+        let mut s = Session::new(kition_doc_doc::Document::new());
+        for old in ["APA", "MLA", "Chicago", "IEEE", "Harvard"] {
+            let err = s.run("citation.style", &json!({"style": old})).unwrap_err().to_string();
+            assert!(err.contains("apa, mla, chicago, ieee") && err.contains(&format!("`{old}`")), "{err}");
+        }
+        assert_eq!(s.bib_style, "apa");
     }
 
     #[test]

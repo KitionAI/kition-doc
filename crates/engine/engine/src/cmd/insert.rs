@@ -294,8 +294,18 @@ fn shape(s: &mut Session, v: &Value) -> CmdResult {
         *float = Float { wrap: Wrap::Inline, ..Default::default() };
     }
     let end = s.doc.insert_object(&at, obj, &props)?;
+    let id = new_object_id(s, &at);
     s.sel = Selection { anchor: at, focus: end };
-    sel_result(s)
+    let mut answer = sel_result(s)?;
+    answer["id"] = json!(id);
+    Ok(answer)
+}
+
+/// The tool id (as `drawing.describe` names it and the `drawing.*` commands take it) of the
+/// drawing object just inserted at `at`.
+fn new_object_id(s: &mut Session, at: &Pos) -> Option<String> {
+    s.doc.assign_object_ids();
+    s.doc.para_at(at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::object_uid).map(|uid| uid.to_string())
 }
 
 fn text_box(s: &mut Session, v: &Value) -> CmdResult {
@@ -312,9 +322,10 @@ fn text_box(s: &mut Session, v: &Value) -> CmdResult {
         *story = Some(id);
     }
     s.doc.insert_object(&at, obj, &props)?;
+    let object = new_object_id(s, &at);
     // Type straight into the new box.
     s.sel = Selection::caret(s.doc.end_of(StoryRef::Part(id)));
-    Ok(json!({"story": id}))
+    Ok(json!({"id": object, "story": id}))
 }
 
 fn link(s: &mut Session, v: &Value) -> CmdResult {

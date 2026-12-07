@@ -8,7 +8,8 @@
 //! the caret's goal column and the page the caret was last seen on. `on` names paragraphs by
 //! their tool ids (`p` and the `w14:paraId`, as `doc_query` lists them), a drawing object by
 //! its number, or a range of one paragraph's text as `{"para": <id>, "start": n, "end": n}`
-//! (offsets in the paragraph as `select.range` counts a position's `off`): the selection becomes
+//! (offsets in Unicode scalar values into the paragraph's text, as `select.range` counts a
+//! position's `off`): the selection becomes
 //! the whole of each named paragraph (from the first one's start to the last one's end, in one
 //! story), that object, or that range. Doc has no parts and no time.
 use kition_doc_engine::doc::{Document, Pos, StoryRef};
@@ -47,13 +48,14 @@ pub const EDITOR_STATE: &[&str] = &[
 pub(crate) struct OnRange {
     /// The paragraph's tool id.
     pub(crate) id: String,
-    /// Where the range starts and ends in the paragraph, as `select.range` counts a position's `off`.
+    /// Where the range starts and ends in the paragraph, as byte offsets into its text (`on`
+    /// writes them in Unicode scalar values, as `select.range` counts a position's `off`).
     pub(crate) start: usize,
     pub(crate) end: usize,
 }
 
 /// How a range in `on` is written, for the errors that refuse one.
-const RANGE_FORM: &str = r#"{"para": "<paragraph id as doc_query lists it>", "start": <offset>, "end": <offset>} (offsets in the paragraph as select.range counts `off`, start <= end)"#;
+const RANGE_FORM: &str = r#"{"para": "<paragraph id as doc_query lists it>", "start": <offset>, "end": <offset>} (offsets in Unicode scalar values into the paragraph's text, as select.range counts `off`, start <= end)"#;
 
 /// The range `value` names, where it is, or why it is no range of the document.
 fn on_range(doc: &Document, value: &Value) -> Result<(OnRange, Pos), String> {
@@ -74,17 +76,15 @@ fn on_range(doc: &Document, value: &Value) -> Result<(OnRange, Pos), String> {
         })
     };
     let (start, end) = (offset("start")?, offset("end")?);
-    let text = doc.para_at(&at).map(|p| p.text.as_str()).unwrap_or_default();
-    if start > end || end > text.len() {
+    let Some(para) = doc.para_at(&at) else { return Err(format!("`on` item {value}: `{id}` names no paragraph of the document")) };
+    let len = para.scalar_len();
+    if start > end || end > len {
         return Err(format!(
-            "`on` item {value}: `start` {start} and `end` {end} are not a range of paragraph `{id}`, whose text ends at {}; give 0 <= start <= end <= {}",
-            text.len(),
-            text.len()
+            "`on` item {value}: `start` {start} and `end` {end} are not a range of paragraph `{id}`, whose text ends at {len}; give 0 <= start <= end <= {len}"
         ));
     }
-    if let Some(name) = [("start", start), ("end", end)].into_iter().find(|(_, off)| !text.is_char_boundary(*off)).map(|(name, _)| name) {
-        return Err(format!("`on` item {value}: `{name}` falls inside a character of paragraph `{id}`; offsets count as select.range's `off` does"));
-    }
+    // Offsets count Unicode scalar values; the range keeps the paragraph's byte offsets.
+    let (start, end) = (para.byte_of_scalar(start), para.byte_of_scalar(end));
     Ok((OnRange { id: id.to_owned(), start, end }, at))
 }
 
@@ -127,7 +127,7 @@ impl DocDocument {
                 "object": active.then(|| session.doc.para_at(pos).and_then(|p| p.object_at(pos.off)).and_then(|object| object.tool_uid())).flatten(),
             })
         };
-        let selected = |pos: &Pos| json!({ "target": identity(pos), "off": pos.off });
+        let selected = |pos: &Pos| json!({ "target": identity(pos), "off": session.doc.pos_to_scalars(pos).off });
         json!({
             "selection": { "anchor": selected(&session.sel.anchor), "focus": selected(&session.sel.focus) },
             "positions": session.sel,

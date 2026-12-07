@@ -136,10 +136,6 @@ impl TextTool {
     }
 }
 
-fn pos_value(pos: &Pos) -> Value {
-    kition_doc_engine::cmd::pos_json(pos)
-}
-
 impl DocDocument {
     /// The text tool's pointer event (see the module docs), after the objects have declined it.
     pub(crate) fn text_pointer(&mut self, event: &ToolPointer, layout: &DocLayout, areas: &[PageArea]) -> Result<(), String> {
@@ -192,7 +188,7 @@ impl DocDocument {
                 if unit == Unit::All {
                     self.run_tool("edit.selectAll", &json!({}))?;
                 } else {
-                    let mut params = json!({ "pos": pos_value(&pos), "extend": mods.shift });
+                    let mut params = json!({ "pos": self.pos_value(&pos), "extend": mods.shift });
                     if let Some(name) = unit.param() {
                         params["unit"] = json!(name);
                     }
@@ -215,11 +211,10 @@ impl DocDocument {
                     match unit.param() {
                         None if pos == self.session.borrow().sel.focus => {}
                         None => {
-                            self.run_tool("caret.set", &json!({ "pos": pos_value(&pos), "extend": true }))?;
+                            self.run_tool("caret.set", &json!({ "pos": self.pos_value(&pos), "extend": true }))?;
                         }
                         Some(name) => {
-                            let params =
-                                json!({ "pos": pos_value(&pos), "extend": true, "unit": name, "start": pos_value(&start), "end": pos_value(&end) });
+                            let params = json!({ "pos": self.pos_value(&pos), "extend": true, "unit": name, "start": self.pos_value(&start), "end": self.pos_value(&end) });
                             self.run_tool("caret.set", &params)?;
                         }
                     }
@@ -243,7 +238,7 @@ impl DocDocument {
                 }
                 Some(Gesture::Text { press, moved: false, .. }) => {
                     // Let go where it was pressed: the caret goes there (as a click off the selection).
-                    self.run_tool("caret.set", &json!({ "pos": pos_value(&press) }))?;
+                    self.run_tool("caret.set", &json!({ "pos": self.pos_value(&press) }))?;
                 }
                 Some(Gesture::Text { moved: true, .. }) => {
                     let Some(to) = layout.hit(page, x, y, story) else { return Ok(()) };
@@ -256,7 +251,7 @@ impl DocDocument {
                     // (Alt moves too), read as it is let go.
                     if !inside {
                         self.session().page_hint = page;
-                        self.run_tool("text.move", &json!({ "to": pos_value(&to), "copy": event.mods.command }))?;
+                        self.run_tool("text.move", &json!({ "to": self.pos_value(&to), "copy": event.mods.command }))?;
                     }
                 }
                 Some(Gesture::Cross { page, x, y }) => self.cross_flow(page, x, y)?,
@@ -273,7 +268,7 @@ impl DocDocument {
                 let Some(story) = self.press_story(layout, page, x, y) else { return Ok(()) };
                 if let Some(pos) = layout.hit(page, x, y, story) {
                     self.session().page_hint = page;
-                    self.run_tool("caret.set", &json!({ "pos": pos_value(&pos), "unit": "word" }))?;
+                    self.run_tool("caret.set", &json!({ "pos": self.pos_value(&pos), "unit": "word" }))?;
                 }
             }
             PointerAction::Move => {}

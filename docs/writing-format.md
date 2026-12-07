@@ -111,8 +111,13 @@ Most editing commands act on the **selection**. Set it with `select.range`:
 ```
 
 - `block` is the 0-based index of a body paragraph, as `doc_inspect` lists it.
-- `off` is a **byte offset** into the paragraph's text (UTF-8), from 0. The end of a paragraph is
-  its text's byte length. A caret is a selection whose `anchor` equals its `focus`.
+- `off` counts **characters** (Unicode scalar values, not UTF-8 bytes) into the paragraph's text,
+  from 0: `日本語😀` is 4 long. The end of a paragraph is its text's length in characters. Every
+  position and offset a command takes or answers (`edit.find`'s matches, `file.inspect`'s runs, a
+  step's `on`) counts so. A caret is a selection whose `anchor` equals its `focus`.
+- A step's `on` takes paragraph ids (it selects them whole) and the numbers of drawing objects,
+  pictures and equations. For a range inside a paragraph, put a `select.range` step just before
+  the command in the same `doc_run` call.
 - Inside a table, or in another story, give the full path:
   `{ "story": "body", "path": [table, row, cell, paragraph], "off": n }`, all 0-based.
   `{ "path": [...] }` without `story` is refused.
@@ -195,7 +200,7 @@ schema says which.
 | `preset` | `straightConnector1`, `bentConnector3`, `curvedConnector3` | `drawing.connect` |
 | `style` | `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble` | `page.borders`, `paragraph.borders` |
 | `style` | `single`, `words`, `double`, `thick`, `dotted`, `dashed`, `dotDash`, `dotDotDash`, `wavy`, `wavyDouble` | `format.underline` |
-| `style` | `APA`, `MLA`, `Chicago`, `IEEE` | `citation.style` |
+| `style` | `apa`, `mla`, `chicago`, `ieee` | `citation.style` |
 | `style` | `simpleFrame`, `thickFrame`, `rounded`, `softEdge`, `shadow` | `image.style` |
 | `template` | `blank`, `sample`, `letter`, `resume`, `report` | `file.new` |
 | `kind` | `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, `radar` | `chart.insert` |

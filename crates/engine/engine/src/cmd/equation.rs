@@ -595,7 +595,7 @@ fn get(s: &mut Session, _: &Value) -> CmdResult {
         "linearForm": math.linear,
         "editing": s.math.is_some(),
         "pos": s.math.as_ref().map(|m| serde_json::to_value(&m.pos).unwrap_or(Value::Null)),
-        "at": super::pos_json(&at),
+        "at": super::pos_json(&s.doc, &at),
     }))
 }
 

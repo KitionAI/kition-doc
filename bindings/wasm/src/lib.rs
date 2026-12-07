@@ -340,6 +340,11 @@ impl DocDocument {
         self.session.borrow_mut()
     }
 
+    /// `pos` as a command takes it: its offset in Unicode scalar values of the document now.
+    pub(crate) fn pos_value(&self, pos: &kition_doc_engine::doc::Pos) -> Value {
+        kition_doc_engine::cmd::pos_json(&self.session.borrow().doc, pos)
+    }
+
     fn layout(&self) -> Arc<DocLayout> {
         self.session().layout()
     }

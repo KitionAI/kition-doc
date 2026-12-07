@@ -10,9 +10,7 @@ import { open, segments } from './harness.mjs'
 
 /** Setup: the person's caret at character `ch` of body paragraph `index`. */
 const caretAt = async (e, index, ch = 0) => {
-  const text = (await e.paragraph(index))?.paragraph?.text ?? ''
-  const off = Buffer.from([...text].slice(0, ch).join(''), 'utf8').length
-  await e.setup('caret.set', { pos: { story: 'body', path: [index], off } })
+  await e.setup('caret.set', { pos: { story: 'body', path: [index], off: ch } })
   await e.wait(200)
 }
 /** Selects `count` characters to the right with Shift+→ (a person's keys). */
@@ -82,7 +80,7 @@ const list = [
     await caretAt(e, 3, end)
     await e.page.keyboard.press('ControlOrMeta+v')
     await e.until(async () => [...(await e.paragraph(3)).paragraph.text].length > end)
-    await e.setup('select.range', { anchor: { story: 'body', path: [3], off: Buffer.from((await e.paragraph(3)).paragraph.text, 'utf8').length - 2 }, focus: { story: 'body', path: [3], off: Buffer.from((await e.paragraph(3)).paragraph.text, 'utf8').length - 1 } })
+    await e.setup('select.range', { anchor: { story: 'body', path: [3], off: [...(await e.paragraph(3)).paragraph.text].length - 2 }, focus: { story: 'body', path: [3], off: [...(await e.paragraph(3)).paragraph.text].length - 1 } })
     await e.until(async () => (await e.read('format.state'))?.effective?.bold === true, 30)
     assert.equal((await e.read('format.state'))?.effective?.bold, true, 'a bold word copied inside the document pastes bold')
     await undoTo(e, start)

@@ -55,8 +55,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   ```
 
 - `block` is the index of a body paragraph, counted from 0, as `doc_inspect` lists it.
-- `off` is a **byte offset** into the paragraph's text (UTF-8), counted from 0. The end of a
-  paragraph is its text's byte length. A caret is a selection whose `anchor` equals its `focus`.
+- `off` counts **characters** (Unicode scalar values, not UTF-8 bytes) into the paragraph's
+  text, from 0: `日本語😀` is 4 long. The end of a paragraph is its text's length in characters.
+  Every position and offset a command takes or answers counts so. A caret is a selection whose
+  `anchor` equals its `focus`.
 - Inside a table, or in another story, give the full path:
   `{ "story": "body", "path": [table, row, cell, paragraph], "off": n }`, every position counted
   from 0. `{ "path": [...] }` without `story` is refused.
@@ -71,10 +73,16 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `part:` and what a save keeps of it (`part:header-1-default`: section 1's default header;
   `part:footnote-2`; `part:textbox-7`, the text box of shape 7). A position may name its
   paragraph by id instead of index: `{ "para": "p1A2B3C4D", "off": 5 }`. A step's `on` takes
-  paragraph ids (it selects them whole), the numbers of drawing objects, pictures and
-  equations, or one range of a paragraph's text, `{ "para": "p1A2B3C4D", "start": 6, "end": 11 }`
-  (offsets as a position's `off` counts them): the step acts on that range as it would after
-  `select.range` from `start` to `end`, and the selection is put back afterwards.
+  paragraph ids (it selects them whole) and the numbers of drawing objects, pictures and
+  equations; the selection is put back afterwards. For a range inside a paragraph, put a
+  `select.range` step just before the command in the same `doc_run` call:
+
+  ```json
+  [
+    { "command": "select.range", "params": { "anchor": { "para": "p1A2B3C4D", "off": 6 }, "focus": { "para": "p1A2B3C4D", "off": 11 } } },
+    { "command": "format.bold", "params": {} }
+  ]
+  ```
 - A paragraph's text is split into **runs** with the same formatting. You never address runs:
   select text, then run a formatting command, and the kit splits runs for you.
 - Headers, footers, footnotes and endnotes are separate **stories** (`parts` in `doc_query`).
@@ -202,11 +210,7 @@ else (`others` says what). What a write rests on:
   by index, unless an earlier step of the run selected.
 - **A step with `on`**: a character command (`format.*`, `font.*`) holds the formats the named
   paragraphs' characters carry (typing in them applies; a word of them bolded refuses); a
-  paragraph command (`paragraph.*`, the alignments) holds their paragraph properties. With a
-  range of a paragraph in `on`, the step holds that range as a step after `select.range` does:
-  the paragraph's text before and inside the range (an edit before it refuses with `relocated`,
-  one inside it with `changed`), not its place; a paragraph command still holds the paragraph's
-  properties.
+  paragraph command (`paragraph.*`, the alignments) holds their paragraph properties.
 - **`paragraph.text`** (by `index`): the paragraph at that index, its characters, and the formatting
   of its last character (the new text takes it). **`paragraph.insert`** (`after`/`before`): the
   paragraph's place and properties, and what Enter reads at its end: whether it is empty, what

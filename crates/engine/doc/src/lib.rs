@@ -746,6 +746,23 @@ impl Document {
     }
 
     /// Clamp a position into the document (valid path, char boundary).
+    /// `p` with its offset read as Unicode scalar values (how commands write positions), as the
+    /// byte offset the document keeps. A position naming no paragraph is kept as it is.
+    pub fn pos_from_scalars(&self, p: Pos) -> Pos {
+        match self.para_at(&p) {
+            Some(para) => Pos { off: para.byte_of_scalar(p.off), ..p },
+            None => p,
+        }
+    }
+
+    /// `p` with its byte offset counted in Unicode scalar values, as readouts give positions.
+    pub fn pos_to_scalars(&self, p: &Pos) -> Pos {
+        match self.para_at(p) {
+            Some(para) => Pos { off: para.scalar_of_byte(p.off), ..p.clone() },
+            None => p.clone(),
+        }
+    }
+
     pub fn clamp(&self, p: &Pos) -> Pos {
         if let Some(para) = self.para_at(p) {
             return Pos { story: p.story, path: p.path.clone(), off: para.clamp(p.off) };

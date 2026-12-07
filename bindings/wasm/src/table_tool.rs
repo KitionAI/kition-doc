@@ -228,7 +228,8 @@ impl DocDocument {
         };
         let Some(start) = start else { return Ok(()) };
         let run = |session: &mut Session, command: &str, params: &Value| session.run(command, params).map(|_| ()).map_err(|e| e.to_string());
-        run(&mut self.session(), "caret.set", &json!({ "pos": kition_doc_engine::cmd::pos_json(&start) }))?;
+        let caret = json!({ "pos": self.pos_value(&start) });
+        run(&mut self.session(), "caret.set", &caret)?;
         let done = run(&mut self.session(), command, params);
         // The border moved; the text did not, so the selection is still where it was.
         let mut session = self.session();
@@ -238,7 +239,7 @@ impl DocDocument {
             run(
                 &mut session,
                 "select.range",
-                &json!({ "anchor": kition_doc_engine::cmd::pos_json(&saved.anchor), "focus": kition_doc_engine::cmd::pos_json(&saved.focus) }),
+                &json!({ "anchor": kition_doc_engine::cmd::pos_json(&doc, &saved.anchor), "focus": kition_doc_engine::cmd::pos_json(&doc, &saved.focus) }),
             )?;
         }
         done
@@ -291,10 +292,12 @@ impl DocDocument {
         if self.session.borrow().sel == (Selection { anchor: anchor.clone(), focus: focus.clone() }) {
             return Ok(());
         }
-        let pos = kition_doc_engine::cmd::pos_json;
+        let anchor = self.pos_value(&anchor);
         let mut session = self.session();
-        session.run("caret.set", &json!({ "pos": pos(&anchor) })).map_err(|e| e.to_string())?;
-        session.run("caret.set", &json!({ "pos": pos(&focus), "extend": true })).map_err(|e| e.to_string())?;
+        session.run("caret.set", &json!({ "pos": anchor })).map_err(|e| e.to_string())?;
+        // The focus as the document stands after the anchor was set (the selection only moved).
+        let focus = kition_doc_engine::cmd::pos_json(&session.doc, &focus);
+        session.run("caret.set", &json!({ "pos": focus, "extend": true })).map_err(|e| e.to_string())?;
         Ok(())
     }
 

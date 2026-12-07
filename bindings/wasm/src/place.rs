@@ -5,8 +5,8 @@
 //!
 //! **Text by position** (`select.range`, `caret.set`, `select.column`, `spelling.suggestions`,
 //! `equation.edit`): a position names a paragraph (by its body index, by a path of indexes into a
-//! table cell or a story, or by its id) and a byte offset in it. A later step of the run acts on
-//! that place through the selection. The write rests on:
+//! table cell or a story, or by its id) and an offset in it, in Unicode scalar values. A later
+//! step of the run acts on that place through the selection. The write rests on:
 //! - the paragraph being the one the address named: by index, its place in its list
 //!   (`positions: ["body"]` or `["blocks"]`; a table's place in the body and a row's in its table
 //!   for a cell path, and the row's `cells`), by id nothing about its place;
@@ -46,14 +46,15 @@ fn positions(command: &str) -> &'static [&'static str] {
 }
 
 /// A position as a command reads it: `{block, off}`, `{story, path, off}`, or
-/// `{para: <id>, off}`, the paragraph by its tool id.
+/// `{para: <id>, off}`, the paragraph by its tool id; `off` counts Unicode scalar values, and the
+/// position answered holds the byte offset the document keeps.
 pub(crate) fn parse(doc: &Document, value: &Value) -> Option<(Pos, bool)> {
     if let Some(id) = value.get("para").and_then(Value::as_str) {
         let at = paragraph(doc, id)?;
         let off = value.get("off").and_then(Value::as_u64).and_then(|off| usize::try_from(off).ok()).unwrap_or(0);
-        return Some((Pos { off, ..at }, false));
+        return Some((doc.pos_from_scalars(Pos { off, ..at }), false));
     }
-    kition_doc_engine::cmd::parse_pos(value).map(|pos| (pos, true))
+    kition_doc_engine::cmd::parse_pos(doc, value).map(|pos| (pos, true))
 }
 
 /// Rewrites every `{para: <id>, off}` position of `params` into the `{story, path, off}` the
@@ -65,7 +66,7 @@ pub(crate) fn resolve(doc: &Document, command: &str, params: &mut Value) {
             continue;
         }
         if let Some((pos, _)) = parse(doc, value) {
-            *value = kition_doc_engine::cmd::pos_json(&pos);
+            *value = kition_doc_engine::cmd::pos_json(doc, &pos);
         }
     }
 }

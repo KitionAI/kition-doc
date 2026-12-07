@@ -49,20 +49,20 @@ fn paragraphs(document: &Document) -> Vec<(usize, String)> {
     document.body.iter().enumerate().filter_map(|(index, block)| block.as_para().map(|para| (index, para.text.clone()))).collect()
 }
 
-/// Character `at` of the paragraphs joined by `\n`, as a body position `{block, off}` (bytes).
+/// Character `at` of the paragraphs joined by `\n`, as a body position `{block, off}` (`off` in
+/// Unicode scalar values, as commands count it).
 fn position(document: &Document, at: usize) -> Value {
     let paras = paragraphs(document);
     let mut rest = at;
     for (block, text) in &paras {
         let count = text.chars().count();
         if rest <= count {
-            let off = text.char_indices().nth(rest).map_or(text.len(), |(off, _)| off);
-            return json!({ "block": block, "off": off });
+            return json!({ "block": block, "off": rest });
         }
         rest -= count + 1;
     }
     let (block, text) = paras.last().cloned().unwrap_or((0, String::new()));
-    json!({ "block": block, "off": text.len() })
+    json!({ "block": block, "off": text.chars().count() })
 }
 
 /// Blobs as `DocDocument::blobs` encodes them: `(64-character hex hash, u64 LE length, bytes) * N`.

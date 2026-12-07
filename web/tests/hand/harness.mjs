@@ -276,12 +276,8 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
    * there through the editor's own `caret.set`, and the caret the canvas then draws is read back,
    * so it holds at any zoom and scroll. Null while that place is out of view.
    */
-  const textPoint = async (index, ch = 0) => {
-    const text = (await paragraph(index))?.paragraph?.text ?? ''
-    const off = Buffer.from([...text].slice(0, ch).join(''), 'utf8').length
-    return pathPoint([index], off)
-  }
-  /** As `textPoint`, for the paragraph at `path` (a table cell's: `[block, row, cell, 0]`), byte `off`. */
+  const textPoint = async (index, ch = 0) => pathPoint([index], ch)
+  /** As `textPoint`, for the paragraph at `path` (a table cell's: `[block, row, cell, 0]`), character `off`. */
   const pathPoint = async (path, off = 0) => {
     await setup('caret.set', { pos: { story: 'body', path, off } })
     // The caret drawn there, not the one drawn before the canvas showed the new place: it is where
