@@ -2252,7 +2252,7 @@ fn picture_colour_adjustments_are_read_and_saved() {
         ImageAdjust { brightness: 0.7, contrast: -0.7, ..Default::default() },
         ImageAdjust { grayscale: true, ..Default::default() },
         ImageAdjust { bi_level: Some(0.5), ..Default::default() },
-        ImageAdjust { alpha: 0.4, ..Default::default() },
+        ImageAdjust { opacity: 0.4, ..Default::default() },
     ];
     assert_eq!(adjusts(&d), want);
     let saved = kition_doc_docx::write(&d).unwrap();

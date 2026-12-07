@@ -200,7 +200,7 @@ fn chart() -> InlineObject {
     use kition_office_core::stored::{Axis, AxisKind, AxisPos, BarType, Chart, ChartKept, ErrorBars, Series};
     let series = Series {
         fill: Some(Fill::Solid(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1))),
-        line: Line { width: Some(1.5), ..Line::default() },
+        stroke: Line { width: Some(1.5), ..Line::default() },
         kind: Some(ChartKind::StackedLine),
         error_bars: Some(ErrorBars { kind: "fixedVal".into(), value: Some(0.5), ..ErrorBars::default() }),
         more_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(5.0), bar_type: BarType::Plus, ..ErrorBars::default() }],

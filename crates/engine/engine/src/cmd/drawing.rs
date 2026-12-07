@@ -1534,7 +1534,7 @@ mod tests {
         let o = obj(&mut s, &id);
         let t = o.text.clone().unwrap();
         assert_eq!(
-            (o.kind, t.text().as_str(), t.paragraphs[0].runs[0].size, t.paragraphs[0].runs[0].bold),
+            (o.kind, t.text().as_str(), t.paragraphs[0].runs[0].font_size, t.paragraphs[0].runs[0].bold),
             (dm::ObjectKind::TextBox, "Kition", Some(36.0), Some(true))
         );
         assert_eq!((t.warp.unwrap().preset.as_str(), o.fill, o.stroke.map(|st| st.none)), ("textWave1", Some(dm::Fill::None), Some(true)));

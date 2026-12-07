@@ -7,7 +7,7 @@ use kition_doc_doc::{Document, InlineObject, Paragraph, para_block};
 
 fn shape(closed: bool) -> InlineObject {
     let d = if closed { "M 0 30 L 20 0 L 40 30 Z" } else { "M 0 30 L 20 0 L 40 30" };
-    let path = CustomPath { w: 40.0, h: 30.0, d: d.into(), filled: true, stroked: true, shade: None };
+    let path = CustomPath { width: 40.0, height: 30.0, d: d.into(), filled: true, stroked: true, shade: None };
     let mut o = InlineObject::new_shape(DrawingKind::Shape, Geom::Custom { paths: vec![path], source: None }, 40.0, 30.0);
     if let InlineObject::Shape { fill, stroke, .. } = &mut o {
         *fill = if closed { Fill::Solid(Rgb(50, 90, 130).into()) } else { Fill::None };

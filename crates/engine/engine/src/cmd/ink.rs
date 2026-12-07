@@ -61,7 +61,12 @@ fn ink_ids(s: &Session) -> Vec<u32> {
 fn current_pen(s: &Session) -> InkStroke {
     let tool = s.view.draw.mode.pen().unwrap_or(InkTool::Pen);
     let set = s.view.draw.settings(tool);
-    InkStroke { tool, color: Some(dm::Color::rgb(dm::Rgb(set.color.0, set.color.1, set.color.2))), width: f64::from(set.width), points: Vec::new() }
+    InkStroke {
+        tool,
+        color: Some(dm::Color::rgb(kition_kdm::color::Rgb(set.color.0, set.color.1, set.color.2))),
+        width: f64::from(set.width),
+        points: Vec::new(),
+    }
 }
 
 fn add(s: &mut Session, v: &Value) -> CmdResult {
@@ -176,7 +181,7 @@ mod tests {
             "{:?}",
             st.points
         );
-        assert_eq!(st.color, Some(dm::Color::rgb(dm::Rgb(0xC0, 0, 0))));
+        assert_eq!(st.color, Some(dm::Color::rgb(kition_kdm::color::Rgb(0xC0, 0, 0))));
         assert_eq!(objects.iter().filter(|o| o.ink.as_ref().unwrap()[0].tool == InkTool::Highlighter).count(), 1);
         // Ink keeps its pen's look.
         let e = s.run("drawing.format", &json!({ "ids": [pen.id], "fill": { "color": "#00FF00" } })).unwrap_err();
