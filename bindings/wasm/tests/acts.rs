@@ -215,7 +215,7 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("caret.set", json!({ "pos": { "story": "body", "path": [2], "off": 3 } })),
         ("file.text", json!({})),
         ("file.paragraph", json!({ "path": [3] })),
-        ("page.color", json!({ "color": "FFEECC" })),
+        ("page.color", json!({ "color": {"rgb": "#FFEECC"} })),
         ("page.watermark", json!({ "text": "DRAFT" })),
         ("theme.effects", json!({})),
         ("theme.paragraphSpacing", json!({ "value": "double" })),

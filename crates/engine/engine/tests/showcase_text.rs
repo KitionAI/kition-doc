@@ -72,7 +72,7 @@ fn table_borders_apply_to_the_selected_cells() {
     run(&mut s, "select.collapse", json!({}));
     run(&mut s, "caret.docStart", json!({}));
     run(&mut s, "table.selectRow", json!({}));
-    run(&mut s, "table.borders", json!({"kind": "bottom", "width": 1, "color": "0D5C63"}));
+    run(&mut s, "table.borders", json!({"kind": "bottom", "width": 1, "color": {"rgb": "#0D5C63"}}));
     let t = table(&s);
     for c in &t.rows[0].cells {
         let b = c.props.borders.clone().and_then(|b| b.bottom).expect("a bottom border on the header row");

@@ -153,7 +153,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
         CommandSpec::new("ink.stroke", "Draw Ink", "Draw › Pens", stroke).params(
-            r#"{"page": n, "points": [[x, y], …] (page points, at most 5000), "tool"?: "pen|pencil|highlighter", "color"?: "RRGGBB", "width"?: pt}"#,
+            r##"{"page": n, "points": [[x, y], …] (page points, at most 5000), "tool"?: "pen|pencil|highlighter", "color"?: {"rgb": "#RRGGBB"}, "width"?: pt}"##,
         ),
         CommandSpec::new("ink.erase", "Erase Ink", "Draw › Tools", erase).params(r#"{"page": n, "x": pt, "y": pt}"#),
         CommandSpec::new("ink.hide", "Hide Ink", "Review › Ink", |s, v| {
@@ -251,10 +251,7 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
         None => s.view.draw.mode.pen().unwrap_or(InkTool::Pen),
     };
     let set = s.view.draw.settings(tool);
-    let color = match p::str(v, "color") {
-        Some(c) => Rgb::parse(c).ok_or_else(|| CmdError::Params("`color` is RRGGBB".into()))?,
-        None => set.color,
-    };
+    let color = p::rgb(v, "color").map_err(|e| CmdError::Params(format!("ink.stroke: {e}")))?.unwrap_or(set.color);
     let width = p::f32(v, "width").unwrap_or(set.width).clamp(MIN_WIDTH, MAX_WIDTH);
     let pg = layout.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {page}")))?;
     let (pw, ph) = (pg.w.max(1.0), pg.h.clamp(1.0, 1e5));
@@ -358,7 +355,10 @@ mod tests {
         let mut s = session();
         let text = s.doc.plain_text(StoryRef::Body);
         let r = s
-            .run("ink.stroke", &json!({"page": 0, "points": [[100, 90], [150, 120], [f64::NAN, 3], [200, 95]], "color": "C00000", "width": 2}))
+            .run(
+                "ink.stroke",
+                &json!({"page": 0, "points": [[100, 90], [150, 120], [f64::NAN, 3], [200, 95]], "color": {"rgb": "#C00000"}, "width": 2}),
+            )
             .unwrap();
         let [x, y] = [r["frame"]["x"].as_f64().unwrap() as f32, r["frame"]["y"].as_f64().unwrap() as f32];
         assert!(r["id"].as_str().is_some_and(|id| id.parse::<u32>().is_ok_and(|n| n > 0)), "the stroke's id: {r}");

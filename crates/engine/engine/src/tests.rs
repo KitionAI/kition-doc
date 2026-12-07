@@ -2212,8 +2212,8 @@ fn custom_table_style_applies_modifies_and_saves() {
         "table.newStyle",
         json!({"name": "Thesis Table", "basedOn": "Table Grid",
             "wholeTable": {"fontSize": 10},
-            "headerRow": {"fill": "1F3864", "bold": true, "color": "FFFFFF", "borders": true},
-            "bandedRows": {"fill": "EEEEEE", "italic": true}}),
+            "headerRow": {"fill": {"rgb": "#1F3864"}, "bold": true, "color": {"rgb": "#FFFFFF"}, "borders": true},
+            "bandedRows": {"fill": {"rgb": "#EEEEEE"}, "italic": true}}),
     );
     let id = r["id"].as_str().unwrap().to_string();
     let table_style = |s: &Session| s.doc.table(StoryRef::Body, &tp).unwrap().props.style.clone();
@@ -2243,7 +2243,7 @@ fn custom_table_style_applies_modifies_and_saves() {
     assert_eq!(rc.color, Color::from(Rgb::WHITE));
 
     // Modify the current table's style: the table follows.
-    run(&mut s, "table.setStyle", json!({"headerRow": {"fill": "C00000", "bold": false}, "bandSize": 2}));
+    run(&mut s, "table.setStyle", json!({"headerRow": {"fill": {"rgb": "#C00000"}, "bold": false}, "bandSize": 2}));
     assert_eq!(fills(&mut s, Rgb(0x1F, 0x38, 0x64)), 0);
     assert_eq!(fills(&mut s, Rgb(0xC0, 0, 0)), 2);
     assert_eq!(fills(&mut s, Rgb(0xEE, 0xEE, 0xEE)), 4, "two rows per band");
@@ -2458,7 +2458,7 @@ fn para_tabs_default_only_undoes() {
 fn border_sides_apply_exactly() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "Boxed"}));
-    let side = json!({"style": "double", "width": 1.5, "color": "C00000"});
+    let side = json!({"style": "double", "width": 1.5, "color": {"rgb": "#C00000"}});
     run(&mut s, "paragraph.borders", json!({"sides": {"top": side, "bottom": side, "left": side, "right": side}}));
     let b = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.borders.clone()).unwrap();
     for x in [b.top, b.bottom, b.left, b.right] {
@@ -2536,7 +2536,7 @@ fn shape_effects_apply_and_undo() {
         o => panic!("{o:?}"),
     };
     assert!(kition_doc_doc::effects::is_none(&effects(&s).0));
-    run(&mut s, "shape.effects", json!({"shadow": "offsetBottomRight", "glow": {"color": "FF0000", "size": 8}, "softEdge": 5}));
+    run(&mut s, "shape.effects", json!({"shadow": "offsetBottomRight", "glow": {"color": {"rgb": "#FF0000"}, "size": 8}, "softEdge": 5}));
     let (e, extent) = effects(&s);
     assert_eq!(e.shadow, shadow_preset("offsetBottomRight"));
     // The glow's colour with the default glow's opacity (40%).
@@ -2550,7 +2550,7 @@ fn shape_effects_apply_and_undo() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(effects(&s).0.glow.map(|g| g.size), Some(8.0));
     // Hostile numbers.
-    run(&mut s, "shape.effects", json!({"shadow": {"blur": 1e30, "distance": -5, "angle": 1e20, "transparency": 400}, "softEdge": -3}));
+    run(&mut s, "shape.effects", json!({"shadow": {"blur": 1e30, "distance": -5, "angle": 1e20, "opacity": -3}, "softEdge": -3}));
     let (e, _) = effects(&s);
     let sh = e.shadow.unwrap();
     assert!(sh.blur == f64::from(MAX_BLUR) && sh.distance == 0.0 && (0.0..360.0).contains(&sh.angle) && sh.color.alpha == Some(0.0), "{sh:?}");
@@ -2640,7 +2640,7 @@ fn deleting_a_table_style_from_manage_styles_uses_table_style_deletion() {
     let mut s = s();
     run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
     let (tp, _, _) = s.sel.focus.path.cell().unwrap();
-    run(&mut s, "table.newStyle", json!({"name": "Base", "headerRow": {"fill": "C00000"}}));
+    run(&mut s, "table.newStyle", json!({"name": "Base", "headerRow": {"fill": {"rgb": "#C00000"}}}));
     run(&mut s, "table.newStyle", json!({"name": "Child", "basedOn": "Base", "apply": false}));
     let r = run(&mut s, "style.delete", json!({"style": "Base"}));
     assert_eq!((r["deleted"][0].as_str(), r["restyled"].as_u64()), (Some("Base"), Some(1)));
@@ -2691,10 +2691,10 @@ fn custom_table_style_column_and_total_regions() {
         &mut s,
         "table.newStyle",
         json!({"name": "Ledger",
-            "firstColumn": {"fill": "112233", "bold": true},
-            "lastColumn": {"fill": "445566"},
-            "lastRow": {"fill": "778899", "borders": true},
-            "bandedColumns": {"fill": "ABCDEF"}}),
+            "firstColumn": {"fill": {"rgb": "#112233"}, "bold": true},
+            "lastColumn": {"fill": {"rgb": "#445566"}},
+            "lastRow": {"fill": {"rgb": "#778899"}, "borders": true},
+            "bandedColumns": {"fill": {"rgb": "#ABCDEF"}}}),
     );
     let id = r["id"].as_str().unwrap().to_string();
     let fills = |s: &mut Session, c: Rgb| {
@@ -2730,7 +2730,7 @@ fn delete_table_style_falls_back_and_undoes() {
     let mut s = s();
     run(&mut s, "table.insert", json!({"rows": 2, "cols": 2}));
     let (tp, _, _) = s.sel.focus.path.cell().unwrap();
-    run(&mut s, "table.newStyle", json!({"name": "Base", "headerRow": {"fill": "C00000"}}));
+    run(&mut s, "table.newStyle", json!({"name": "Base", "headerRow": {"fill": {"rgb": "#C00000"}}}));
     run(&mut s, "table.newStyle", json!({"name": "Child", "basedOn": "Base", "apply": false, "wholeTable": {"bold": true}}));
     let style = |s: &Session| s.doc.table(StoryRef::Body, &tp).unwrap().props.style.clone();
     assert_eq!(style(&s).as_deref(), Some("Base"));
@@ -3178,7 +3178,7 @@ fn a_cell_command_across_two_tables_acts_on_the_focus_cell() {
         "select.range",
         json!({"anchor": {"story": "body", "path": [second, 1, 1, 0], "off": 0}, "focus": {"story": "body", "path": [first, 0, 0, 0], "off": 0}}),
     );
-    run(&mut s, "table.shading", json!({"color": "FF0000"}));
+    run(&mut s, "table.shading", json!({"color": {"rgb": "#FF0000"}}));
     let shaded = |s: &Session, t: usize| -> Vec<bool> {
         let kition_doc_doc::Block::Table(table) = &*s.doc.body[t] else { return Vec::new() };
         table.rows.iter().flat_map(|r| r.cells.iter().map(|c| c.props.shading.is_some())).collect()

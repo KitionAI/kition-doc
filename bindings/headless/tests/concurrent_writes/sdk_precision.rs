@@ -118,7 +118,7 @@ async fn watermark_holds_its_settings_without_the_caret_paragraph() {
         let f = Fixture::new(Guard::Premise);
         let basis = f.basis().await;
         if same {
-            f.colleague(&[("page.color", json!({ "color": "EECCAA" }))]);
+            f.colleague(&[("page.color", json!({ "color": {"rgb": "#EECCAA"} }))]);
         } else {
             f.colleague(&[
                 ("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 5 } })),

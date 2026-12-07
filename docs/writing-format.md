@@ -197,21 +197,20 @@ schema says which.
 | `style` | `APA`, `MLA`, `Chicago`, `IEEE` | `citation.style` |
 | `style` | `simpleFrame`, `thickFrame`, `rounded`, `softEdge`, `shadow` | `image.style` |
 | `template` | `blank`, `sample`, `letter`, `resume`, `report` | `file.new` |
-| `type` | `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, `radar` | `chart.insert` |
+| `kind` | `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, `radar` | `chart.insert` |
 | `valign` | `top`, `center`, `bottom` | `table.properties` |
 
-**Colours.** `format.color` takes only the colour a document stores, the shared colour
-(`kdm.Color`: `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [["lumMod", 0.75]]}`,
-`{"auto": true}`). The other colour parameters (`format.shading`, `paragraph.shading`,
-`table.shading`, `page.color`, border and table-style colours, `color` and `shading` in
-`format.set`, `paragraph.set` and `style.set`) take it too, or a short text form of it:
-
-| Given | Stored |
-| --- | --- |
-| `"C00000"`, `"#C00000"` | `{"rgb": "#C00000"}` |
-| `"auto"` (text colour only) | `{"auto": true}` |
-| `"accent1"`, `"tx1"` (or `"text1"`) | `{"theme": "accent1"}`, `{"theme": "tx1"}` |
-| `{"theme": "accent1", "mods": [["lumMod", 0.75]]}` | the same |
+**Colours.** Every colour parameter takes only the colour a document stores, the shared colour
+(`kdm.Color`): `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, or
+`{"auto": true}` (the automatic colour: for text, black or white against its background; for
+shading, borders and the page, none). That is `format.color`, `format.shading`,
+`paragraph.shading`, `table.shading`, `page.color`, `page.watermark`, border and table-style
+colours, `shape.fill`, `shape.outline`, `shape.insert`, `shape.effects`, `ink.stroke`,
+`image.border`, the revision mark colours of `change.options`, and `color`, `shading` and
+`underlineColor` in `format.set`, `paragraph.set` and `style.set`. Text such as `"C00000"` or
+`"accent1"` is refused, and the error names the object to write (`{"rgb": "#C00000"}`,
+`{"theme": "accent1"}`). `null` leaves no colour. The shared drawing commands (`drawing.insert`,
+`drawing.format`, `drawing.ink`) take the shared colour too.
 
 A theme colour follows the document's theme: `theme.set` and `theme.colors` change what it shows
 without changing it. The amounts of `mods` are fractions (`0.75` is 75%); `["lumMod", 0.6],

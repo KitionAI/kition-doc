@@ -1,7 +1,8 @@
 //! A value a read answers goes back unchanged to the command that writes it, and the document
 //! does not change: `format.state`'s character values to `format.set`, `drawing.describe`'s frame
 //! to `drawing.transform`, `list.get`'s levels to `list.define`, `view.zoom`'s answer to
-//! `view.zoom`. A command that makes an object answers its id; a parameter given under an old
+//! `view.zoom`, `paragraph.dialog`'s props to `paragraph.set`, `page.section` to `page.pageSetup`,
+//! `change.options` to itself, and the colours reads answer to the colour commands. A command that makes an object answers its id; a parameter given under an old
 //! name or with a word the command does not know is refused with the right name or words.
 
 use kition_doc_engine::Session;
@@ -129,6 +130,74 @@ fn commands_that_make_an_object_answer_its_id() {
     assert_eq!(described["objects"].as_array().map(Vec::len), Some(1), "{described}");
 }
 
+/// `paragraph.dialog` answers what the paragraph sets itself apart from what its style gives it:
+/// `props` goes back to `paragraph.set` unchanged, `effective` is read only.
+#[test]
+fn paragraph_dialog_props_go_back_to_paragraph_set_unchanged() {
+    let mut s = session();
+    run(&mut s, "paragraph.style", json!({ "style": "Heading1" }));
+    run(&mut s, "paragraph.set", json!({ "props": { "align": "center", "indentLeft": 18, "shading": { "rgb": "#FFEECC" } } }));
+    let dialog = run(&mut s, "paragraph.dialog", json!({}));
+    assert_eq!((&dialog["props"]["align"], &dialog["props"]["indentLeft"]), (&json!("center"), &json!(18.0)), "{dialog}");
+    assert_eq!(dialog["props"]["shading"], json!({ "rgb": "#FFEECC" }), "{dialog}");
+    assert!(dialog["props"].get("keepNext").is_none(), "Heading 1's keep with next is its style's, not the paragraph's: {dialog}");
+    assert_eq!(dialog["effective"]["keepNext"], json!(true), "{dialog}");
+    let before = body(&s);
+    run(&mut s, "paragraph.set", json!({ "props": dialog["props"] }));
+    assert_eq!(body(&s), before, "writing back what the paragraph sets changes nothing");
+    assert_eq!(run(&mut s, "paragraph.dialog", json!({})), dialog);
+}
+
+/// `page.section`'s answer goes back to `page.pageSetup` unchanged.
+#[test]
+fn page_section_goes_back_to_page_setup_unchanged() {
+    let mut s = session();
+    run(&mut s, "page.pageSetup", json!({ "section": { "marginLeft": 54, "landscape": true, "titlePage": true } }));
+    let section = run(&mut s, "page.section", json!({}));
+    assert_eq!((&section["marginLeft"], &section["landscape"]), (&json!(54.0), &json!(true)), "{section}");
+    let before = (body(&s), serde_json::to_value(&s.doc.last_section).unwrap());
+    run(&mut s, "page.pageSetup", json!({ "section": section }));
+    assert_eq!(
+        (body(&s), serde_json::to_value(&s.doc.last_section).unwrap()),
+        before,
+        "the section page.section read, written back, changes nothing"
+    );
+    assert_eq!(run(&mut s, "page.section", json!({})), section);
+}
+
+/// The Track Changes Options `change.options` answers, colours included, go back to it
+/// unchanged.
+#[test]
+fn change_options_go_back_to_change_options_unchanged() {
+    let mut s = session();
+    let set =
+        run(&mut s, "change.options", json!({ "insertColor": { "rgb": "#00AA00" }, "changedLinesColor": { "auto": true }, "deleteMark": "hidden" }));
+    assert_eq!((&set["insertColor"], &set["deleteColor"]), (&json!({ "rgb": "#00AA00" }), &json!({ "auto": true })), "{set}");
+    assert_eq!(run(&mut s, "change.options", set.clone()), set);
+    assert_eq!(run(&mut s, "change.options", json!({})), set);
+}
+
+/// A shape's colours `drawing.describe` reads go back to `shape.fill` and `shape.outline`
+/// unchanged, and the colour `format.state` reads to `format.color`.
+#[test]
+fn read_colours_go_back_to_the_colour_commands_unchanged() {
+    let mut s = session();
+    run(&mut s, "format.color", json!({ "color": { "theme": "accent2", "mods": [["lumMod", 0.5]] } }));
+    let colour = run(&mut s, "format.state", json!({}))["props"]["color"].clone();
+    let before = body(&s);
+    run(&mut s, "format.color", json!({ "color": colour }));
+    assert_eq!(body(&s), before);
+    run(&mut s, "shape.insert", json!({ "kind": "ellipse", "fill": { "rgb": "#204080" }, "stroke": { "theme": "accent1" } }));
+    let described = run(&mut s, "drawing.describe", json!({}));
+    let shape = &described["objects"][0];
+    assert_eq!(shape["fill"]["color"], json!({ "rgb": "#204080" }), "{described}");
+    let before = body(&s);
+    run(&mut s, "shape.fill", json!({ "color": shape["fill"]["color"] }));
+    assert_eq!(shape["stroke"]["color"], json!({ "theme": "accent1" }), "{described}");
+    run(&mut s, "shape.outline", json!({ "color": shape["stroke"]["color"] }));
+    assert_eq!(body(&s), before, "the colours drawing.describe read, written back, change nothing");
+}
+
 /// The error of a refused parameter, which must name each of `words`.
 fn refused(s: &mut Session, id: &str, params: Value, words: &[&str]) {
     let error = s.run(id, &params).expect_err(id).to_string();
@@ -146,6 +215,17 @@ fn an_old_name_or_an_unknown_word_is_refused_with_the_right_one() {
     refused(&mut s, "view.zoom", json!({ "zoom": 150 }), &["zoom", "0.1", "5"]);
     refused(&mut s, "format.fontSize", json!({ "fontSize": 0 }), &["fontSize", "1638"]);
     refused(&mut s, "list.define", json!({ "levels": [{ "follow": "tabs" }] }), &["follow", "tab, space, nothing", "tabs"]);
+    refused(&mut s, "list.define", json!({ "levels": [{ "font": "Arial" }] }), &["font", "fontFamily"]);
+    refused(&mut s, "format.color", json!({ "color": "C00000" }), &["C00000", r##"{"rgb":"#C00000"}"##]);
+    refused(&mut s, "paragraph.shading", json!({ "color": "accent1" }), &["accent1", r#"{"theme":"accent1"}"#]);
+    refused(&mut s, "format.set", json!({ "props": { "shading": "FFFF00" } }), &["shading", r##"{"rgb":"#FFFF00"}"##]);
+    refused(&mut s, "format.spacing", json!({ "points": 2 }), &["spacing", "points"]);
+    refused(&mut s, "format.position", json!({ "points": 2 }), &["position", "points"]);
+    refused(&mut s, "symbol.insert", json!({ "char": "x", "font": "Symbol" }), &["fontFamily", "font"]);
+    run(&mut s, "shape.insert", json!({ "kind": "rectangle" }));
+    refused(&mut s, "shape.outline", json!({ "color": null, "dash": "lgDash" }), &["dash", "lgDash", "longDash"]);
+    refused(&mut s, "shape.fill", json!({ "color": "#204080" }), &[r##"{"rgb":"#204080"}"##]);
+    refused(&mut s, "shape.effects", json!({ "glow": { "size": 4, "transparency": 50 } }), &["opacity", "transparency"]);
 }
 
 /// The conformance document `basic.docx` reads back with the sizes it was written with: its

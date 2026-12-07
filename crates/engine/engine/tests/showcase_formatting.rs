@@ -23,16 +23,16 @@ fn body_char(s: &Session, i: usize, off: usize) -> kition_doc_engine::doc::CharP
 /// Colours are taken as `RRGGBB` (beside the shared colour, which `format.color` alone takes) in `format.set`,
 /// `style.set` and `paragraph.set`, borders included; they are stored as the shared colour.
 #[test]
-fn colours_take_rrggbb() {
+fn colours_take_the_shared_colour() {
     let mut s = session();
     run(&mut s, "text.insert", json!({"text": "Red words here"}));
     run(&mut s, "select.text", json!({"text": "Red"}));
-    run(&mut s, "format.set", json!({"props": {"color": "C00000", "shading": "#FFFF00", "underlineColor": "0000ff"}}));
+    run(&mut s, "format.set", json!({"props": {"color": {"rgb": "#C00000"}, "shading": {"rgb": "#FFFF00"}, "underlineColor": {"rgb": "#0000FF"}}}));
     let c = body_char(&s, 0, 0);
     assert_eq!(c.color, Some(Rgb(0xC0, 0, 0).into()));
     assert_eq!(c.shading, Some(Rgb(0xFF, 0xFF, 0).into()));
     assert_eq!(c.underline_color, Some(Rgb(0, 0, 0xFF).into()));
-    run(&mut s, "format.set", json!({"props": {"color": "auto"}}));
+    run(&mut s, "format.set", json!({"props": {"color": {"auto": true}}}));
     assert_eq!(body_char(&s, 0, 0).color, Some(Color::auto()));
     // The form the document reports (`file.paragraph`) is taken back as it is.
     let reported = run(&mut s, "file.paragraph", json!({"path": [0]}));
@@ -43,17 +43,17 @@ fn colours_take_rrggbb() {
     run(
         &mut s,
         "style.set",
-        json!({"style": "Normal", "chr": {"color": "112233"}, "para": {"shading": "EEEEEE", "borders": {"bottom": {"style": "single", "width": 1, "color": "FF0000"}}}}),
+        json!({"style": "Normal", "chr": {"color": {"rgb": "#112233"}}, "para": {"shading": {"rgb": "#EEEEEE"}, "borders": {"bottom": {"style": "single", "width": 1, "color": {"rgb": "#FF0000"}}}}}),
     );
     let normal = s.doc.styles.get("Normal").expect("Normal");
     assert_eq!(normal.chr.color, Some(Rgb(0x11, 0x22, 0x33).into()));
     assert_eq!(normal.para.shading, Some(Rgb(0xEE, 0xEE, 0xEE).into()));
     assert_eq!(normal.para.borders.clone().and_then(|b| b.bottom).and_then(|b| b.color), Some(Rgb(0xFF, 0, 0).into()));
 
-    run(&mut s, "paragraph.set", json!({"props": {"shading": "00FF00"}}));
+    run(&mut s, "paragraph.set", json!({"props": {"shading": {"rgb": "#00FF00"}}}));
     assert_eq!(s.doc.para(StoryRef::Body, &Path::top(0)).and_then(|p| p.props.shading.clone()), Some(Rgb(0, 0xFF, 0).into()));
 
-    // A colour that isn't one is refused with a message that says what a colour is.
+    // A colour that isn't one (text included) is refused with a message that says what a colour is.
     let err = s.run("format.set", &json!({"props": {"color": "red"}})).expect_err("not a colour").to_string();
     assert!(err.contains("RRGGBB"), "{err}");
 }

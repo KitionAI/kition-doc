@@ -206,55 +206,65 @@ pub mod p {
         v.get("value")
     }
     /// A colour parameter: the shared colour's JSON (`{"rgb":"#C00000"}`,
-    /// `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`) or text (`RRGGBB`,
-    /// `#RRGGBB`, `auto`, a theme slot name such as `accent1`). `None` when left out, `null`,
-    /// empty or `none`; anything else that is not a colour is refused.
+    /// `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`), as it is stored and as
+    /// reads answer it. `None` when left out or `null`; anything else that is not a colour object
+    /// (text such as `C00000` included) is refused, saying how to write it.
     pub fn color(v: &Value, k: &str) -> Result<Option<kition_doc_doc::Color>, CmdError> {
         match v.get(k) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) if s.trim().is_empty() || s.trim().eq_ignore_ascii_case("none") => Ok(None),
             Some(x) => kition_doc_doc::color::color_param(x).map(Some).map_err(|e| CmdError::Params(format!("`{k}`: {e}"))),
+        }
+    }
+    /// A required colour parameter ([`color`]).
+    pub fn req_color(v: &Value, k: &str) -> Result<kition_doc_doc::Color, CmdError> {
+        color(v, k)?.ok_or_else(|| CmdError::Params(format!("`{k}` is required, a colour: {}", kition_doc_doc::color::COLOR_FORMS)))
+    }
+    /// A colour parameter that takes an opaque RGB colour only (a pen's ink, a picture's
+    /// border, the colours of revision marks): the shared colour `{"rgb": "#RRGGBB"}`.
+    pub fn rgb(v: &Value, k: &str) -> Result<Option<kition_doc_doc::Rgb>, CmdError> {
+        let Some(c) = color(v, k)? else { return Ok(None) };
+        match (&c.base, c.alpha, c.mods.is_empty()) {
+            (kition_doc_doc::color::ColorBase::Rgb(rgb), None, true) => Ok(Some(kition_doc_doc::Rgb::from(*rgb))),
+            _ => Err(CmdError::Params(format!(
+                "`{k}` is an opaque RGB colour, {{\"rgb\": \"#RRGGBB\"}}; got {}",
+                kition_doc_doc::color::color_json(&c)
+            ))),
         }
     }
     /// The members of a props object (`format.set`, `paragraph.set`, `style.set`, page
     /// settings) that hold a colour.
     const COLOR_MEMBERS: &[&str] = &["color", "shading", "underlineColor", "pageColor"];
 
-    /// `v` with every colour member given as text (`RRGGBB`, `#RRGGBB`, `auto`, a theme slot
-    /// name) written as the shared colour, so a props object reads with the stored types' own
-    /// deserialisers. A colour given as text that is not one is refused, saying what a colour is.
-    pub fn colors_as_stored(mut v: Value) -> Result<Value, CmdError> {
-        fn walk(v: &mut Value, depth: usize) -> Result<(), CmdError> {
+    /// `v` with every colour member checked to be the shared colour, so a props object reads with
+    /// the stored types' own deserialisers; a colour given as text is refused, saying which
+    /// object to write.
+    pub fn colors_as_stored(v: Value) -> Result<Value, CmdError> {
+        fn walk(v: &Value, depth: usize) -> Result<(), CmdError> {
             if depth > 32 {
                 return Ok(());
             }
             match v {
                 Value::Object(map) => {
-                    for (k, x) in map.iter_mut() {
-                        if COLOR_MEMBERS.contains(&k.as_str())
-                            && let Value::String(text) = x
-                        {
-                            let c = kition_doc_doc::color::color_param(&Value::String(text.clone()))
-                                .map_err(|e| CmdError::Params(format!("`{k}`: {e}")))?;
-                            *x = serde_json::to_value(c).map_err(|e| CmdError::Failed(e.to_string()))?;
+                    for (k, x) in map {
+                        if COLOR_MEMBERS.contains(&k.as_str()) && x.is_string() {
+                            kition_doc_doc::color::color_param(x).map_err(|e| CmdError::Params(format!("`{k}`: {e}")))?;
                         } else {
                             walk(x, depth + 1)?;
                         }
                     }
                     Ok(())
                 }
-                Value::Array(items) => items.iter_mut().try_for_each(|x| walk(x, depth + 1)),
+                Value::Array(items) => items.iter().try_for_each(|x| walk(x, depth + 1)),
                 _ => Ok(()),
             }
         }
-        walk(&mut v, 0)?;
+        walk(&v, 0)?;
         Ok(v)
     }
-    /// A fill or line colour parameter ([`color`]), as the shading, border and page colour
-    /// commands have always taken it: the automatic colour, and a value that is not a colour, are
-    /// none.
+    /// A fill or line colour parameter ([`color`]) of the shading, border and page colour
+    /// commands: the automatic colour is none.
     pub fn fill(v: &Value, k: &str) -> Result<Option<kition_doc_doc::Color>, CmdError> {
-        Ok(color(v, k).ok().flatten().filter(|c| !c.is_auto()))
+        Ok(color(v, k)?.filter(|c| !c.is_auto()))
     }
 }
 

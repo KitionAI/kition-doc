@@ -87,7 +87,7 @@ fn add(s: &mut Session, v: &Value) -> CmdResult {
             None => kition_doc_doc::drawing::ink_default_color(st.tool),
         };
         let points: Vec<Value> = st.points.iter().map(|p| json!([p[0], p[1]])).collect();
-        calls.push(json!({ "page": page, "tool": kition_doc_doc::drawing::ink_tool_name(st.tool), "color": format!("{:02X}{:02X}{:02X}", color.0, color.1, color.2), "width": st.width, "points": points }));
+        calls.push(json!({ "page": page, "tool": kition_doc_doc::drawing::ink_tool_name(st.tool), "color": { "rgb": format!("#{:02X}{:02X}{:02X}", color.0, color.1, color.2) }, "width": st.width, "points": points }));
     }
     let before = ink_ids(s);
     for call in calls {

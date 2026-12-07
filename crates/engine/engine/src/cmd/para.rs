@@ -115,9 +115,9 @@ pub fn specs() -> Vec<CommandSpec> {
                 p.shading_kept = None;
             })
         })
-        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
+        .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("paragraph.borders", "Borders", "Home › Paragraph", borders).params(
-            r#"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null}: exactly these sides (others off), instead of `kind`"#,
+            r##"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}} | null}: exactly these sides (others off), instead of `kind`"##,
         ),
         CommandSpec::new("paragraph.sort", "Sort", "Home › Paragraph", sort).params(r#"{"descending"?: bool}"#),
         CommandSpec::new("paragraph.keepNext", "Keep with Next", "Home › Paragraph › Line and Page Breaks", |s, v| tog(s, v, |p| p.keep_next, |p, b| p.keep_next = Some(b))),
@@ -146,7 +146,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"props": ParaProps}"#),
         CommandSpec::new("paragraph.dialog", "Paragraph Settings", "Home › Paragraph", dialog)
             .key("Mod+Alt+M")
-            .params(r#"{"path"?: [n] (default: the caret's paragraph), "story"?: Story} → {"props": the paragraph's formatting as paragraph.set takes it, "direct": its own (not inherited) settings, "anchor", "focus"}"#)
+            .params(r#"{"path"?: [n] (default: the caret's paragraph), "story"?: Story} → {"props": the paragraph's own settings as paragraph.set takes them, "effective": its formatting over its style (read only), "anchor", "focus"}"#)
             .pure(),
         CommandSpec::new("style.add", "Create a Style", "Home › Styles", create_style).params(r#"{"name": string, "basedOn"?: string, "fromSelection"?: bool}"#),
         CommandSpec::new("style.set", "Modify Style", "Home › Styles", modify_style).params(r#"{"style": string, "chr"?: CharProps, "para"?: ParaProps, "name"?: string, "next"?: string}"#),
@@ -927,11 +927,13 @@ fn dialog(s: &mut Session, v: &Value) -> CmdResult {
     };
     let story = if v.get("path").is_some() { super::story_param(s, v) } else { s.sel.focus.story };
     let p = s.doc.para(story, &path).ok_or_else(|| CmdError::Params("no paragraph there".into()))?;
-    let props = serde_json::to_value(s.doc.styles.resolve_para(&p.props)).unwrap_or(Value::Null);
-    let direct = serde_json::to_value(&p.props).unwrap_or(Value::Null);
+    // `props`: what the paragraph sets itself, which `paragraph.set` takes back unchanged;
+    // `effective`: that over its style, as it is laid out (read only).
+    let props = serde_json::to_value(&p.props).unwrap_or(Value::Null);
+    let effective = serde_json::to_value(s.doc.styles.resolve_para(&p.props)).unwrap_or(Value::Null);
     s.ui_requests.push(json!({"open": "paragraph"}));
     let mut out = sel_result(s)?;
     out["props"] = props;
-    out["direct"] = direct;
+    out["effective"] = effective;
     Ok(out)
 }

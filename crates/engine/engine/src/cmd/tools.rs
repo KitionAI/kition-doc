@@ -291,7 +291,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("table.borderPainter", "Border Painter", "Table Design › Borders", |s, v| {
             s.run(
                 "table.borders",
-                &json!({"kind": p::str(v, "kind").unwrap_or("all"), "width": p::f32(v, "width").unwrap_or(0.5), "color": p::str(v, "color")}),
+                &json!({"kind": p::str(v, "kind").unwrap_or("all"), "width": p::f32(v, "width").unwrap_or(0.5), "color": v.get("color").cloned().unwrap_or(Value::Null)}),
             )
         }),
         CommandSpec::new("paragraph.setNumberingValue", "Set Numbering Value", "Home › Paragraph › Numbering", |s, v| {

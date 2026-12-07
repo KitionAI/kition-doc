@@ -306,26 +306,30 @@ impl ColorKept {
     }
 }
 
+/// How a colour is written in a command, for the errors that refuse one.
+pub const COLOR_FORMS: &str = r##"{"rgb": "#RRGGBB"}, {"theme": "accent1"} (with "mods", e.g. [["lumMod", 0.75]]) or {"auto": true}"##;
+
 /// A colour given in a command: the shared colour's JSON (`{"rgb":"#C00000"}`,
-/// `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`), or as text `RRGGBB`,
-/// `#RRGGBB`, `auto` or a theme slot name (`accent1`, `text1`).
+/// `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`), as it is stored and as reads
+/// answer it. Text (`C00000`, `accent1`) is refused, naming the colour object to write instead.
 pub fn color_param(v: &serde_json::Value) -> Result<Color, String> {
     match v {
-        serde_json::Value::String(s) => {
-            let s = s.trim();
-            if s.eq_ignore_ascii_case("auto") {
-                return Ok(Color::auto());
-            }
-            if let Some(rgb) = Rgb::parse(s) {
-                return Ok(rgb.into());
-            }
-            match slot_from_ooxml(s) {
-                Some(slot) => Ok(Color::theme(slot)),
-                None => Err(format!("`{s}` is not a colour: give RRGGBB, auto, a theme slot (accent1) or {{\"rgb\":\"#RRGGBB\"}}")),
-            }
-        }
-        other => serde_json::from_value::<Color>(other.clone()).map_err(|e| format!("not a colour: {e}")),
+        serde_json::Value::String(text) => Err(match text_color(text) {
+            Some(c) => format!("a colour is an object, not the text `{text}`: write it as {}", color_json(&c)),
+            None => format!("a colour is an object, not the text `{text}`: {COLOR_FORMS}"),
+        }),
+        other => serde_json::from_value::<Color>(other.clone()).map_err(|e| format!("{other} is not a colour ({e}); a colour is {COLOR_FORMS}")),
     }
+}
+
+/// The colour a text spelling would have been (`RRGGBB`, `#RRGGBB`, `auto`, a theme slot name),
+/// only to say in an error how to write it.
+fn text_color(text: &str) -> Option<Color> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case("auto") {
+        return Some(Color::auto());
+    }
+    Rgb::parse(text).map(Color::from).or_else(|| slot_from_ooxml(text).map(Color::theme))
 }
 
 /// How `inspect` and `format.state` answer a colour: the shared colour's JSON.
@@ -413,17 +417,26 @@ mod tests {
     }
 
     #[test]
-    fn command_colours_take_the_shared_json_and_text() {
-        assert_eq!(color_param(&serde_json::json!("C00000")), Ok(Color::from(Rgb(0xC0, 0, 0))));
-        assert_eq!(color_param(&serde_json::json!("#c00000")), Ok(Color::from(Rgb(0xC0, 0, 0))));
-        assert_eq!(color_param(&serde_json::json!("auto")), Ok(Color::auto()));
-        assert_eq!(color_param(&serde_json::json!("accent1")), Ok(Color::theme(SchemeSlot::Accent1)));
-        assert_eq!(color_param(&serde_json::json!("text1")), Ok(Color::theme(SchemeSlot::Text1)));
+    fn command_colours_take_the_shared_json_only() {
+        assert_eq!(color_param(&serde_json::json!({"rgb": "#C00000"})), Ok(Color::from(Rgb(0xC0, 0, 0))));
+        assert_eq!(color_param(&serde_json::json!({"auto": true})), Ok(Color::auto()));
+        assert_eq!(color_param(&serde_json::json!({"theme": "accent1"})), Ok(Color::theme(SchemeSlot::Accent1)));
         assert_eq!(
             color_param(&serde_json::json!({"theme": "accent2", "mods": [["lumMod", 0.75]]})),
             Ok(Color::theme(SchemeSlot::Accent2).with(ColorMod::LumMod(75_000)))
         );
-        assert!(color_param(&serde_json::json!("red-ish")).is_err());
+        // Text is refused, saying which object to write.
+        for (text, colour) in [
+            ("C00000", Color::from(Rgb(0xC0, 0, 0))),
+            ("#c00000", Color::from(Rgb(0xC0, 0, 0))),
+            ("auto", Color::auto()),
+            ("accent1", Color::theme(SchemeSlot::Accent1)),
+            ("text1", Color::theme(SchemeSlot::Text1)),
+        ] {
+            let error = color_param(&serde_json::json!(text)).unwrap_err();
+            assert!(error.contains(&color_json(&colour).to_string()), "{text}: {error}");
+        }
+        assert!(color_param(&serde_json::json!("red-ish")).unwrap_err().contains(COLOR_FORMS));
         assert!(color_param(&serde_json::json!({"theme": "accent2", "mods": [["lumMod", 75000]]})).is_err());
     }
 }

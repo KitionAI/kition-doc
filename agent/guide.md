@@ -162,11 +162,11 @@ cells' theme font; that is expected.
   failing step and send the whole run again.
 - **Colours:** give the stored form, the shared colour: `{"rgb": "#C00000"}`,
   `{"theme": "accent1", "mods": [["lumMod", 0.75]]}` (amounts as fractions) or, for text,
-  `{"auto": true}`; `doc_inspect` and `format.state` answer it so. `format.color` takes only this
-  form. A theme colour follows the document's theme. Shapes, text boxes and pictures
+  `{"auto": true}`; `doc_inspect` and `format.state` answer it so. Every colour parameter takes
+  only this form (text such as `"C00000"` is refused, naming the object to write). A theme colour follows the document's theme. Shapes, text boxes and pictures
   store the shared drawing values `drawing.describe` gives (`fill`, `stroke`, `effects`,
   `geometry`, `text`, and `frame` as `{x, y, width, height, rotation?, flipH?, flipV?}` in points
-  and degrees); an effect's opacity is its colour's `alpha`.
+  and degrees); an effect's opacity is its colour's `alpha` (`shape.effects` sets it with `opacity`, 0 to 1).
 - **Names:** a command that sets a stored value takes it under the stored name and in the stored
   form, and a read answers it so: `format.fontName` takes `fontFamily`, `format.fontSize`
   `fontSize` (points), `format.underline` `style` as stored (`double`, `wavy`, …). `format.state`

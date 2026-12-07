@@ -198,11 +198,11 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"style": "simpleFrame|thickFrame|rounded|softEdge|shadow"}"#)
         .when(has_picture),
         CommandSpec::new("image.border", "Picture Border", "Picture Format › Picture Styles", |s, v| {
-            let c = p::str(v, "color").and_then(Rgb::parse).unwrap_or(Rgb::BLACK);
+            let c = p::rgb(v, "color").map_err(|e| CmdError::Params(format!("image.border: {e}")))?.unwrap_or(Rgb::BLACK);
             let w = p::u64(v, "width").unwrap_or(4).clamp(1, 200) as u32;
             adjust(s, move |img| frame(img, w, [c.0, c.1, c.2, 255]))
         })
-        .params(r#"{"color"?: "RRGGBB", "width"?: px}"#)
+        .params(r##"{"color"?: {"rgb": "#RRGGBB"}, "width"?: px}"##)
         .when(has_picture),
         CommandSpec::new("arrange.rotate", "Rotate", "Layout › Arrange", |s, v| {
             // Turns and flips are the object's angle and mirroring (DrawingML `a:xfrm`): the
@@ -317,7 +317,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 }
             })
         })
-        .params(r#"{"color": color | null}  (a color is RRGGBB, #RRGGBB, a theme slot such as accent1, or {"rgb"|"theme", "alpha"?, "mods"?}; null is no fill)"#)
+        .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}  (the shared colour, with "alpha"? and "mods"?; null is no fill)"##)
         .when(has_shape),
         CommandSpec::new("shape.outline", "Shape Outline", "Shape Format › Shape Styles", |s, v| {
             use kition_doc_doc::drawing::{Dash, DashPreset, Fill};
@@ -359,12 +359,12 @@ pub fn specs() -> Vec<CommandSpec> {
             })
         })
         .params(
-            r#"{"color": color | null, "width"?: pt, "dash"?: "solid"|"dot"|"dash"|"longDash"|"dashDot"|"longDashDot"|"longDashDotDot"|"shortDash"|"shortDot"|"shortDashDot"|"shortDashDotDot"}  (a color is RRGGBB, #RRGGBB, a theme slot or the shared colour object; null is no outline)"#,
+            r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null, "width"?: pt, "dash"?: "solid"|"dot"|"dash"|"longDash"|"dashDot"|"longDashDot"|"longDashDotDot"|"shortDash"|"shortDot"|"shortDashDot"|"shortDashDotDot"}  (the shared colour, with "alpha"? and "mods"?; null is no outline)"##,
         )
         .when(has_shape),
         CommandSpec::new("shape.effects", "Shape Effects", "Shape Format › Shape Styles", shape_effects)
             .params(
-                r#"{"shadow"?: preset|{"preset"?, "color"?: color, "transparency"?: %, "blur"?: pt, "distance"?: pt, "angle"?: deg}|null, "glow"?: pt|{"color"?: color, "size"?: pt, "transparency"?: %}|null, "softEdge"?: pt|null}  (a color's opacity is its alpha; transparency, a percentage, sets it)  (shadow presets: offsetBottomRight, offsetBottom, offsetBottomLeft, offsetRight, offsetCenter, offsetLeft, offsetTopRight, offsetTop, offsetTopLeft; an omitted key is left as it is; applies to every shape in the selection)"#,
+                r#"{"shadow"?: preset|{"preset"?, "color"?: Color, "opacity"?: ratio, "blur"?: pt, "distance"?: pt, "angle"?: deg}|null, "glow"?: pt|{"color"?: Color, "size"?: pt, "opacity"?: ratio}|null, "softEdge"?: pt|null}  (a colour is the shared colour; `opacity`, 0 to 1, sets its alpha)  (shadow presets: offsetBottomRight, offsetBottom, offsetBottomLeft, offsetRight, offsetCenter, offsetLeft, offsetTopRight, offsetTop, offsetTopLeft; an omitted key is left as it is; applies to every shape in the selection)"#,
             )
             .when(has_shape),
         CommandSpec::new("shape.change", "Change Shape", "Shape Format › Insert Shapes", |s, v| {
@@ -445,8 +445,8 @@ fn shape_color(v: &Value, cmd: &str) -> Result<Option<kition_doc_doc::Color>, Cm
 fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
     use kition_doc_doc::drawing::{Effects, Glow, Shadow, quant};
     use kition_doc_doc::effects::{default_glow, default_shadow, sanitized, shadow_preset};
-    // An effect's colour: its own (the shared colour, its opacity its `alpha`), with a
-    // `transparency` percentage setting the opacity.
+    // An effect's colour: its own (the shared colour, its opacity its `alpha`), with `opacity`
+    // (a ratio, 0 to 1) setting it.
     let color = |o: &Value, dflt: &kition_doc_doc::Color| -> Result<kition_doc_doc::Color, CmdError> {
         // A colour without an opacity of its own takes the effect's.
         let c = match o.get("color").filter(|c| !c.is_null()) {
@@ -459,9 +459,17 @@ fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
             }
             None => dflt.clone(),
         };
-        Ok(match p::f32(o, "transparency") {
-            Some(t) => c.with_alpha(1.0 - f64::from(if t.is_finite() { t.clamp(0.0, 100.0) } else { 0.0 }) / 100.0),
-            None => c,
+        if o.get("transparency").is_some() {
+            return Err(CmdError::Params(
+                "shape.effects: an effect's opacity is `opacity`, a ratio from 0 (clear) to 1 (opaque), not `transparency`".into(),
+            ));
+        }
+        Ok(match o.get("opacity") {
+            None | Some(Value::Null) => c,
+            Some(x) => match x.as_f64().filter(|t| t.is_finite()) {
+                Some(t) => c.with_alpha(t.clamp(0.0, 1.0)),
+                None => return Err(CmdError::Params(format!("shape.effects: `opacity` is a ratio from 0 (clear) to 1 (opaque); got {x}"))),
+            },
         })
     };
     let num = |o: &Value, key: &str, dflt: f64| p::f32(o, key).map_or(dflt, f64::from);

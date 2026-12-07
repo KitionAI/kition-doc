@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("change.options", "Track Changes Options", "Review › Tracking", tracking_options)
             .params(
-                r#"{"comments"?: bool, "ink"?: bool, "insertionsDeletions"?: bool, "formatting"?: bool, "balloons"?: "revisions|inline|commentsAndFormatting", "insertMark"?: "underline|doubleUnderline|bold|italic|strikethrough|colorOnly|none", "insertColor"?: "byAuthor" | "RRGGBB", "deleteMark"?: "strikethrough|doubleStrikethrough|hidden|caret|hash|underline|colorOnly", "deleteColor"?: "byAuthor" | "RRGGBB", "changedLines"?: "outside|left|right|none", "changedLinesColor"?: "auto" | "RRGGBB", "trackFormatting"?: bool} → the options (omit all to read them)"#,
+                r##"{"comments"?: bool, "ink"?: bool, "insertionsDeletions"?: bool, "formatting"?: bool, "balloons"?: "revisions|inline|commentsAndFormatting", "insertMark"?: "underline|doubleUnderline|bold|italic|strikethrough|colorOnly|none", "insertColor"?: {"auto": true} (the author's) | {"rgb": "#RRGGBB"}, "deleteMark"?: "strikethrough|doubleStrikethrough|hidden|caret|hash|underline|colorOnly", "deleteColor"?: {"auto": true} (the author's) | {"rgb": "#RRGGBB"}, "changedLines"?: "outside|left|right|none", "changedLinesColor"?: {"auto": true} | {"rgb": "#RRGGBB"}, "trackFormatting"?: bool} → the options (omit all to read them)"##,
             )
             .pure(),
         CommandSpec::new("file.wordCount", "Word Count", "Review › Proofing", word_count).params(r#"{"includeTextBoxes"?: bool}"#).pure(),
@@ -777,11 +777,13 @@ fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
     use kition_doc_doc::Rgb;
     use kition_doc_layout::display::{BalloonMode, ChangeBar, DeleteMark, InsertMark};
     let mut m = s.prefs.markup.clone();
-    let color = |k: &str, auto: &str, cur: Option<Rgb>| -> Result<Option<Rgb>, CmdError> {
-        match p::str(v, k) {
+    // A mark's colour: the shared colour, `{"auto": true}` for the automatic one (the author's
+    // colour for insertions and deletions), else an opaque `{"rgb": "#RRGGBB"}`.
+    let color = |k: &str, cur: Option<Rgb>| -> Result<Option<Rgb>, CmdError> {
+        match p::color(v, k).map_err(|e| CmdError::Params(format!("change.options: {e}")))? {
             None => Ok(cur),
-            Some(c) if c == auto => Ok(None),
-            Some(c) => Rgb::parse(c).map(Some).ok_or_else(|| CmdError::Params(format!("`{k}`: \"{auto}\" or RRGGBB"))),
+            Some(c) if c.is_auto() => Ok(None),
+            Some(_) => p::rgb(v, k).map_err(|e| CmdError::Params(format!("change.options: {e}; or {{\"auto\": true}}"))),
         }
     };
     let pick = |k: &str| p::str(v, k);
@@ -808,9 +810,9 @@ fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(x) = pick("changedLines") {
         m.changed_lines = ChangeBar::parse(x).ok_or_else(|| CmdError::Params("unknown `changedLines`".into()))?;
     }
-    m.insert_color = color("insertColor", "byAuthor", m.insert_color)?;
-    m.delete_color = color("deleteColor", "byAuthor", m.delete_color)?;
-    m.changed_lines_color = color("changedLinesColor", "auto", m.changed_lines_color)?;
+    m.insert_color = color("insertColor", m.insert_color)?;
+    m.delete_color = color("deleteColor", m.delete_color)?;
+    m.changed_lines_color = color("changedLinesColor", m.changed_lines_color)?;
     if m != s.prefs.markup {
         s.prefs.markup = m;
         // Hidden deletions leave the layout.
@@ -821,7 +823,8 @@ fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
 
 /// The Track Changes Options as `change.options` takes them.
 pub fn tracking_json(m: &kition_doc_layout::display::MarkupOptions) -> Value {
-    let hex = |c: Option<kition_doc_doc::Rgb>, auto: &str| c.map(|c| c.hex()).unwrap_or_else(|| auto.to_string());
+    // The shared colour, as `change.options` takes it: the automatic colour when none is set.
+    let hex = |c: Option<kition_doc_doc::Rgb>| c.map_or_else(|| json!({ "auto": true }), |c| json!({ "rgb": format!("#{}", c.hex()) }));
     json!({
         "comments": m.comments,
         "ink": m.ink,
@@ -829,11 +832,11 @@ pub fn tracking_json(m: &kition_doc_layout::display::MarkupOptions) -> Value {
         "formatting": m.formatting,
         "balloons": m.balloons.name(),
         "insertMark": m.insert_mark.name(),
-        "insertColor": hex(m.insert_color, "byAuthor"),
+        "insertColor": hex(m.insert_color),
         "deleteMark": m.delete_mark.name(),
-        "deleteColor": hex(m.delete_color, "byAuthor"),
+        "deleteColor": hex(m.delete_color),
         "changedLines": m.changed_lines.name(),
-        "changedLinesColor": hex(m.changed_lines_color, "auto"),
+        "changedLinesColor": hex(m.changed_lines_color),
         "trackFormatting": m.track_formatting,
     })
 }
@@ -1252,10 +1255,10 @@ mod tests {
         let r = s
             .run(
                 "change.options",
-                &json!({"insertMark": "bold", "insertColor": "00AA00", "deleteMark": "hidden", "changedLines": "none", "balloons": "inline"}),
+                &json!({"insertMark": "bold", "insertColor": {"rgb": "#00AA00"}, "deleteMark": "hidden", "changedLines": "none", "balloons": "inline"}),
             )
             .unwrap();
-        assert_eq!((r["insertMark"].as_str(), r["deleteColor"].as_str(), r["balloons"].as_str()), (Some("bold"), Some("byAuthor"), Some("inline")));
+        assert_eq!((r["insertMark"].as_str(), &r["deleteColor"], r["balloons"].as_str()), (Some("bold"), &json!({"auto": true}), Some("inline")));
         let (d, _) = draws(&mut s);
         assert!(lines(&d).is_empty(), "no underline, no strikethrough, no bar: {:?}", lines(&d));
         assert!(glyph_colors(&d).contains(&(kition_doc_doc::Rgb(0, 0xAA, 0), true)), "a bold green insertion");
@@ -1264,7 +1267,7 @@ mod tests {
 
         // Unknown choices are refused; reading changes nothing.
         assert!(s.run("change.options", &json!({"deleteMark": "sparkles"})).is_err());
-        assert_eq!(s.run("change.options", &json!({})).unwrap()["insertColor"], "00AA00");
+        assert_eq!(s.run("change.options", &json!({})).unwrap()["insertColor"], json!({"rgb": "#00AA00"}));
     }
 
     fn body_para(s: &Session) -> &kition_doc_doc::Paragraph {

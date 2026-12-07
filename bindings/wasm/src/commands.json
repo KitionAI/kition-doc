@@ -1009,13 +1009,17 @@
      "type": "string"
     },
     "changedLinesColor": {
-     "type": "string"
+     "additionalProperties": true,
+     "description": "the shared colour: {\"rgb\": \"#RRGGBB\"}, or {\"auto\": true} for the automatic colour",
+     "type": "object"
     },
     "comments": {
      "type": "boolean"
     },
     "deleteColor": {
-     "type": "string"
+     "additionalProperties": true,
+     "description": "the shared colour: {\"rgb\": \"#RRGGBB\"}, or {\"auto\": true} for the automatic colour",
+     "type": "object"
     },
     "deleteMark": {
      "type": "string"
@@ -1027,7 +1031,9 @@
      "type": "boolean"
     },
     "insertColor": {
-     "type": "string"
+     "additionalProperties": true,
+     "description": "the shared colour: {\"rgb\": \"#RRGGBB\"}, or {\"auto\": true} for the automatic colour",
+     "type": "object"
     },
     "insertMark": {
      "type": "string"
@@ -1040,6 +1046,23 @@
     }
    },
    "type": "object"
+  },
+  "params": {
+   "insertColor": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"}, or {\"auto\": true} for the automatic one (the author's)",
+    "type": "object"
+   },
+   "deleteColor": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"}, or {\"auto\": true} for the automatic one (the author's)",
+    "type": "object"
+   },
+   "changedLinesColor": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"}, or {\"auto\": true} for the automatic one",
+    "type": "object"
+   }
   }
  },
  "change.previous": {
@@ -3831,23 +3854,19 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, underline, color…); colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}, color also {\"auto\": true}), or \"RRGGBB\", a theme slot (\"accent1\")",
+    "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, underline, color…); colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}, color also {\"auto\": true})",
     "type": "object"
    }
   }
  },
  "format.shading": {
-  "description": "Sets the background shading of the selected characters (RRGGBB, a theme slot or the stored colour), or removes it with null.",
+  "description": "Sets the background shading of the selected characters (the shared colour), or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
-      "type": "string"
-     },
-     {
       "additionalProperties": true,
-      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -4151,7 +4170,14 @@
   "description": "Sets the alternative text of the selected picture."
  },
  "image.border": {
-  "description": "Sets the border colour and width of the selected picture."
+  "description": "Sets the border colour and width of the selected picture.",
+  "params": {
+   "color": {
+    "additionalProperties": true,
+    "description": "an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+    "type": "object"
+   }
+  }
  },
  "image.change": {
   "description": "Replaces the selected picture's image from a path or base64 data, keeping its size and position.",
@@ -4572,7 +4598,14 @@
   }
  },
  "ink.stroke": {
-  "description": "Draws one ink stroke through points on a page (page points, at most 5000) with a tool, colour and width."
+  "description": "Draws one ink stroke through points on a page (page points, at most 5000) with a tool, colour and width.",
+  "params": {
+   "color": {
+    "additionalProperties": true,
+    "description": "an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+    "type": "object"
+   }
+  }
  },
  "link.insert": {
   "description": "Turns the selection into a hyperlink to a URL, or inserts linked text at the caret."
@@ -4897,23 +4930,26 @@
   "description": "Inserts the contents of a file as an object at the caret."
  },
  "page.borders": {
-  "description": "Puts a border around every page (box with width, colour and line style), or removes it."
+  "description": "Puts a border around every page (box with width, colour and line style), or removes it.",
+  "params": {
+   "color": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "type": "object"
+   }
+  }
  },
  "page.break": {
   "description": "Inserts a page, column or text-wrapping break, or a section break (next page, continuous, even or odd page), at the caret."
  },
  "page.color": {
-  "description": "Sets the page background colour (RRGGBB, a theme slot or the stored colour), or removes it with null.",
+  "description": "Sets the page background colour (the shared colour), or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
-      "type": "string"
-     },
-     {
       "additionalProperties": true,
-      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -5093,7 +5129,14 @@
   "description": "Sets the current section's vertical alignment of text on its pages: top, center or bottom."
  },
  "page.watermark": {
-  "description": "Adds a text watermark (diagonal or horizontal, with colour) behind every page, or removes it."
+  "description": "Adds a text watermark (diagonal or horizontal, with colour) behind every page, or removes it.",
+  "params": {
+   "color": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "type": "object"
+   }
+  }
  },
  "pageNumber.insert": {
   "description": "Inserts a page number field at the top or bottom of the page or at the caret, aligned left, centre or right (at the caret: the caret's paragraph, when align is given), optionally as Page x of y."
@@ -5119,8 +5162,9 @@
       "description": "the bottom border",
       "properties": {
        "color": {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        "style": {
         "type": "string"
@@ -5137,8 +5181,9 @@
       "description": "the left border",
       "properties": {
        "color": {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        "style": {
         "type": "string"
@@ -5155,8 +5200,9 @@
       "description": "the right border",
       "properties": {
        "color": {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        "style": {
         "type": "string"
@@ -5173,8 +5219,9 @@
       "description": "the top border",
       "properties": {
        "color": {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        "style": {
         "type": "string"
@@ -5187,6 +5234,11 @@
       "type": "object"
      }
     },
+    "type": "object"
+   },
+   "color": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
     "type": "object"
    }
   }
@@ -5207,7 +5259,7 @@
   "description": "Defines a number format (decimal, Roman, letters), number text and start, and applies it to the selected list."
  },
  "paragraph.dialog": {
-  "description": "Answers a paragraph's formatting as the Paragraph dialog shows it: the caret's paragraph, or the one at path. props is in the form paragraph.set takes; direct holds only the paragraph's own settings.",
+  "description": "Answers a paragraph's formatting as the Paragraph dialog shows it: the caret's paragraph, or the one at path. props holds the paragraph's own settings, in the form paragraph.set takes back unchanged; effective holds them over its style, as laid out (read only).",
   "output": {
    "type": "object",
    "additionalProperties": true,
@@ -5216,7 +5268,7 @@
      "type": "object",
      "additionalProperties": true
     },
-    "direct": {
+    "effective": {
      "type": "object",
      "additionalProperties": true
     },
@@ -5345,7 +5397,7 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\", a theme slot or the stored colour ({\"rgb\": \"#C00000\"})",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"
    }
   }
@@ -5354,17 +5406,13 @@
   "description": "Sets the number of the list item at the caret, renumbering the items after it."
  },
  "paragraph.shading": {
-  "description": "Sets the background shading of the selected paragraphs (RRGGBB, a theme slot or the stored colour), or removes it with null.",
+  "description": "Sets the background shading of the selected paragraphs (the shared colour), or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
-      "type": "string"
-     },
-     {
       "additionalProperties": true,
-      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -6435,7 +6483,7 @@
      },
      {
       "additionalProperties": true,
-      "description": "{color? (RRGGBB, a theme slot or the stored colour, its alpha the opacity), size? (pt), transparency? (%)}",
+      "description": "{color? (the shared colour; its alpha the opacity), size? (pt), opacity? (0 to 1)}",
       "type": "object"
      },
      {
@@ -6455,7 +6503,7 @@
      },
      {
       "additionalProperties": true,
-      "description": "{preset?, color? (RRGGBB, a theme slot or the stored colour, its alpha the opacity), transparency? (%), blur? (pt), distance? (pt), angle? (deg)}",
+      "description": "{preset?, color? (the shared colour; its alpha the opacity), opacity? (0 to 1), blur? (pt), distance? (pt), angle? (deg)}",
       "type": "object"
      },
      {
@@ -6477,18 +6525,14 @@
   }
  },
  "shape.fill": {
-  "description": "Sets the selected shape's fill colour (RRGGBB, a theme slot or the stored colour), or removes the fill with null.",
+  "description": "Sets the selected shape's fill colour (the shared colour), or removes the fill with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
-      "type": "string"
-     },
-     {
-      "description": "the stored colour: {\"rgb\": \"#RRGGBB\", \"alpha\"?: 0..1} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
-      "type": "object",
-      "additionalProperties": true
+      "additionalProperties": true,
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "type": "object"
      },
      {
       "type": "null"
@@ -6498,21 +6542,29 @@
   }
  },
  "shape.insert": {
-  "description": "Inserts a floating shape (rectangle, ellipse, triangle, arrow, star…) at the caret with a size, fill and text."
+  "description": "Inserts a floating shape (rectangle, ellipse, triangle, arrow, star…) at the caret with a size, fill and text.",
+  "params": {
+   "fill": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "type": "object"
+   },
+   "stroke": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "type": "object"
+   }
+  }
  },
  "shape.outline": {
-  "description": "Sets the selected shape's outline colour (RRGGBB, a theme slot or the stored colour), width and dash, or removes it with null.",
+  "description": "Sets the selected shape's outline colour (the shared colour), width and dash, or removes it with null.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
-      "type": "string"
-     },
-     {
-      "description": "the stored colour: {\"rgb\": \"#RRGGBB\", \"alpha\"?: 0..1} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
-      "type": "object",
-      "additionalProperties": true
+      "additionalProperties": true,
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "type": "object"
      },
      {
       "type": "null"
@@ -6968,12 +7020,12 @@
   "params": {
    "chr": {
     "additionalProperties": true,
-    "description": "character properties as format.state answers them (font, size, bold, italic, color…); colours are \"RRGGBB\", a theme slot (\"accent1\") or the stored colour ({\"rgb\": \"#C00000\"}; color also \"auto\")",
+    "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, color…); colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}; color also {\"auto\": true})",
     "type": "object"
    },
    "para": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\", a theme slot or the stored colour ({\"rgb\": \"#C00000\"})",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"
    }
   }
@@ -6994,7 +7046,14 @@
   "description": "Toggles the border painter tool in the editor."
  },
  "table.borders": {
-  "description": "Applies borders (all, outside, inside, none, a single side) to the selected cells' edges, with width and colour; with the whole table selected, or only a caret in it, to the table."
+  "description": "Applies borders (all, outside, inside, none, a single side) to the selected cells' edges, with width and colour; with the whole table selected, or only a caret in it, to the table.",
+  "params": {
+   "color": {
+    "additionalProperties": true,
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "type": "object"
+   }
+  }
  },
  "table.cellAlign": {
   "description": "Sets the text alignment inside the selected table cells (top left to bottom right)."
@@ -7095,8 +7154,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7121,8 +7181,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7132,8 +7193,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7163,8 +7225,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7189,8 +7252,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7200,8 +7264,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7231,8 +7296,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7257,8 +7323,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7268,8 +7335,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7299,8 +7367,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7325,8 +7394,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7336,8 +7406,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7367,8 +7438,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7393,8 +7465,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7404,8 +7477,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7435,8 +7509,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7461,8 +7536,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7472,8 +7548,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7495,7 +7572,7 @@
    },
    "para": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colors) are \"RRGGBB\", a theme slot or the stored colour ({\"rgb\": \"#C00000\"}); a paragraph style that sets a property itself (Normal included) wins over the table style's",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"
    },
    "wholeTable": {
@@ -7508,8 +7585,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7534,8 +7612,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7545,8 +7624,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7766,8 +7846,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7792,8 +7873,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7803,8 +7885,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7834,8 +7917,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7860,8 +7944,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7871,8 +7956,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7902,8 +7988,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7928,8 +8015,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7939,8 +8027,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7970,8 +8059,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -7996,8 +8086,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8007,8 +8098,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8038,8 +8130,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8064,8 +8157,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8075,8 +8169,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8106,8 +8201,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8132,8 +8228,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8143,8 +8240,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8166,7 +8264,7 @@
    },
    "para": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…)",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"
    },
    "wholeTable": {
@@ -8179,8 +8277,9 @@
      "borderColor": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8205,8 +8304,9 @@
      "color": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8216,8 +8316,9 @@
      "fill": {
       "oneOf": [
        {
-        "description": "RRGGBB",
-        "type": "string"
+        "additionalProperties": true,
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "type": "object"
        },
        {
         "type": "null"
@@ -8240,17 +8341,13 @@
   }
  },
  "table.shading": {
-  "description": "Sets the shading of the selected table cells (RRGGBB, a theme slot or the stored colour), or removes it.",
+  "description": "Sets the shading of the selected table cells (the shared colour), or removes it.",
   "params": {
    "color": {
     "oneOf": [
      {
-      "description": "RRGGBB, #RRGGBB or a theme slot (accent1)",
-      "type": "string"
-     },
-     {
       "additionalProperties": true,
-      "description": "the stored colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]}",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {

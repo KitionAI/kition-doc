@@ -114,17 +114,17 @@ fn glyph_color(s: &mut Session, text: &str) -> Rgb {
 fn automatic_text_is_white_on_dark_cell_and_paragraph_shading() {
     let mut s = Session::new(Document::new());
     run(&mut s, "table.insert", json!({ "rows": 1, "cols": 2 }));
-    run(&mut s, "table.shading", json!({ "color": "0D5C63" }));
+    run(&mut s, "table.shading", json!({ "color": {"rgb": "#0D5C63"} }));
     run(&mut s, "text.insert", json!({ "text": "Dark" }));
     run(&mut s, "text.tab", json!({}));
-    run(&mut s, "table.shading", json!({ "color": "F3E9E2" }));
+    run(&mut s, "table.shading", json!({ "color": {"rgb": "#F3E9E2"} }));
     run(&mut s, "text.insert", json!({ "text": "Light" }));
     assert_eq!(glyph_color(&mut s, "Dark"), Rgb::WHITE, "automatic text on a dark cell");
     assert_eq!(glyph_color(&mut s, "Light"), Rgb::BLACK, "automatic text on a light cell");
     // A colour of its own stays as it is.
     run(&mut s, "caret.docEnd", json!({}));
     run(&mut s, "text.newParagraph", json!({}));
-    run(&mut s, "paragraph.shading", json!({ "color": "1F1F1F" }));
+    run(&mut s, "paragraph.shading", json!({ "color": {"rgb": "#1F1F1F"} }));
     run(&mut s, "text.insert", json!({ "text": "Shaded paragraph" }));
     assert_eq!(glyph_color(&mut s, "Shaded"), Rgb::WHITE, "automatic text on a dark paragraph shading");
 }

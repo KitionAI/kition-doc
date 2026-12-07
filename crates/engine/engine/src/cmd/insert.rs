@@ -27,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("table.insert", "Table", "Insert › Tables", table).params(r#"{"rows": n, "cols": n, "style"?: string}"#),
         CommandSpec::new("image.insert", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "alt"?: string}"#),
         CommandSpec::new("shape.insert", "Shapes", "Insert › Illustrations", shape)
-            .params(r#"{"kind"?: "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|textBox", "preset"?: DrawingML preset name, "width"?: pt, "height"?: pt, "fill"?: color, "stroke"?: color}"#),
+            .params(r##"{"kind"?: "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|textBox", "preset"?: DrawingML preset name, "width"?: pt, "height"?: pt, "fill"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "stroke"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}}"##),
         CommandSpec::new("textBox.insert", "Text Box", "Insert › Text", text_box)
             .params(r#"{"text"?: string, "width"?: pt, "height"?: pt}"#)
             .when(|s| {
@@ -278,7 +278,7 @@ fn shape(s: &mut Session, v: &Value) -> CmdResult {
     let line = preset == "line";
     let w = p::f32(v, "width").unwrap_or(108.0).clamp(4.0, 2000.0);
     let h = p::f32(v, "height").unwrap_or(if line { 1.0 } else { 72.0 }).clamp(1.0, 2000.0);
-    let paint = |key: &str| v.get(key).filter(|c| !c.is_null()).map(kition_doc_doc::color::color_param).transpose().map_err(CmdError::Params);
+    let paint = |key: &str| p::color(v, key).map_err(|e| CmdError::Params(format!("shape.insert: {e}")));
     let fill = match paint("fill")? {
         Some(c) => Fill::Solid(c),
         None if line => Fill::None,

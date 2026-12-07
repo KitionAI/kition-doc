@@ -622,8 +622,12 @@ fn frame_of(s: &mut Session, pos: &Pos, w: f32, h: f32, float: &Float) -> (Xfrm,
 pub(super) fn rgb_of(c: &dm::Color, property: &str) -> Result<Rgb, DrawingError> {
     match &c.base {
         dm::ColorBase::Rgb { rgb } if c.mods.is_empty() && c.alpha.is_none_or(|a| a >= 1.0) => Ok(Rgb(rgb.0, rgb.1, rgb.2)),
-        dm::ColorBase::Rgb { .. } => Err(DrawingError::unsupported(property, "Word shapes take an opaque RGB colour without transforms")),
-        dm::ColorBase::Theme { .. } => Err(DrawingError::unsupported(property, "Word shapes take an RGB colour, not a theme colour")),
+        dm::ColorBase::Rgb { .. } => {
+            Err(DrawingError::unsupported(property, "a shape of a .docx document takes an opaque RGB colour without transforms"))
+        }
+        dm::ColorBase::Theme { .. } => {
+            Err(DrawingError::unsupported(property, "a shape of a .docx document takes an RGB colour, not a theme colour"))
+        }
     }
 }
 

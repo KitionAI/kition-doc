@@ -69,14 +69,14 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("theme.paragraphSpacing", "Paragraph Spacing", "Design › Document Formatting", para_spacing)
             .params(r#"{"value": "default|none|compact|tight|open|relaxed|double"}"#),
         CommandSpec::new("page.watermark", "Watermark", "Design › Page Background", watermark)
-            .params(r##"{"text"?: string, "remove"?: bool, "diagonal"?: bool, "color"?: "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"}}"##),
+            .params(r##"{"text"?: string, "remove"?: bool, "diagonal"?: bool, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}}"##),
         CommandSpec::new("page.color", "Page Color", "Design › Page Background", |s, v| {
             s.doc.settings.page_color = p::fill(v, "color")?;
             sel_result(s)
         })
-        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
+        .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("page.borders", "Page Borders", "Design › Page Background", page_borders).params(
-            r#"{"kind"?: "box|none", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document"}"#,
+            r##"{"kind"?: "box|none", "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wavy|wavyDouble", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document"}"##,
         ),
         CommandSpec::new("theme.setDefault", "Set as Default", "Design › Document Formatting", |s, _| {
             s.status = "These settings will be used for new documents.".into();

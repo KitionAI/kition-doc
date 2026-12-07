@@ -135,14 +135,14 @@ async fn the_page_colour_rests_on_the_settings_only() {
         ("text.newParagraph", json!({})),
         ("text.insert", json!({ "text": "Added" })),
     ]);
-    f.run(Some(basis), json!([{ "command": "page.color", "params": { "color": "FFEECC" } }])).await.unwrap();
+    f.run(Some(basis), json!([{ "command": "page.color", "params": { "color": {"rgb": "#FFEECC"} } }])).await.unwrap();
     assert_eq!(f.texts()[4], "Added");
     f.close().await;
 
     let f = Fixture::new(Guard::Premise);
     let basis = f.basis().await;
-    f.colleague(&[("page.color", json!({ "color": "CCEEFF" }))]);
-    let error = f.run(Some(basis), json!([{ "command": "page.color", "params": { "color": "FFEECC" } }])).await.unwrap_err();
+    f.colleague(&[("page.color", json!({ "color": {"rgb": "#CCEEFF"} }))]);
+    let error = f.run(Some(basis), json!([{ "command": "page.color", "params": { "color": {"rgb": "#FFEECC"} } }])).await.unwrap_err();
     conflict(&error, "changed");
     f.close().await;
 }
@@ -351,7 +351,7 @@ async fn metadata_writes_do_not_hold_the_unused_selection() {
         for (command, agent, peer) in [
             ("style.set", json!({ "style": "Heading1", "name": "Agent heading" }), json!({ "style": "Heading1", "name": "Peer heading" })),
             ("style.addToGallery", json!({ "style": "Heading1", "value": true }), json!({ "style": "Heading1", "value": false })),
-            ("page.color", json!({ "color": "FFEECC" }), json!({ "color": "CCEEFF" })),
+            ("page.color", json!({ "color": {"rgb": "#FFEECC"} }), json!({ "color": {"rgb": "#CCEEFF"} })),
         ] {
             for necessary in [false, true] {
                 let f = Fixture::new(Guard::Premise);
@@ -2254,9 +2254,9 @@ async fn typing_under_tracking_rests_on_the_revisions() {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
         if outside {
-            f.colleague(&[("page.color", json!({ "color": "CCEEFF" }))]);
+            f.colleague(&[("page.color", json!({ "color": {"rgb": "#CCEEFF"} }))]);
         } else {
-            same_server(&f, &[("page.color", json!({ "color": "CCEEFF" }))]).await;
+            same_server(&f, &[("page.color", json!({ "color": {"rgb": "#CCEEFF"} }))]).await;
         }
         f.run(Some(basis), json!([by_index(4, 0, 0), { "command": "text.insert", "params": { "text": "New " } }])).await.unwrap();
         assert!(f.texts()[4].starts_with("New "), "outside {outside}: {:?}", f.texts());
@@ -2315,7 +2315,7 @@ async fn a_table_rests_on_the_page_it_is_as_wide_as() {
 
         let f = Fixture::new(Guard::Premise);
         let basis = f.basis().await;
-        let colour = ("page.color", json!({ "color": "CCEEFF" }));
+        let colour = ("page.color", json!({ "color": {"rgb": "#CCEEFF"} }));
         if outside {
             f.colleague(&[colour]);
         } else {
@@ -2538,7 +2538,7 @@ async fn a_picture_command_rests_on_the_picture_by_its_number() {
                 &f,
                 &[
                     ("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 3 } })),
-                    ("image.border", json!({ "color": "00FF00", "width": 2 })),
+                    ("image.border", json!({ "color": {"rgb": "#00FF00"}, "width": 2 })),
                 ],
             )
             .await;
@@ -2781,7 +2781,7 @@ async fn columns_for_the_whole_document_rest_on_every_section_break() {
 #[tokio::test]
 async fn a_stroke_at_a_point_rests_on_the_layout_of_its_page() {
     let write = json!([{ "command": "ink.stroke", "params": {
-        "page": 0, "points": [[100, 150], [200, 150]], "tool": "pen", "color": "C00000", "width": 2
+        "page": 0, "points": [[100, 150], [200, 150]], "tool": "pen", "color": {"rgb": "#C00000"}, "width": 2
     } }]);
     let long = "Long words ".repeat(60);
     for outside in [false, true] {
@@ -3054,7 +3054,13 @@ async fn absolute_character_operations_hold_assigned_fields() {
             ),
             ("format.doubleUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("double")),
             ("format.wordUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("words")),
-            ("format.color", json!({ "color": { "auto": true } }), json!({ "color": "123456" }), "/runs/0/props/color", json!({ "auto": true })),
+            (
+                "format.color",
+                json!({ "color": { "auto": true } }),
+                json!({ "color": {"rgb": "#123456"} }),
+                "/runs/0/props/color",
+                json!({ "auto": true }),
+            ),
             ("format.shading", json!({ "color": null }), json!({ "shading": { "rgb": "#0C2238" } }), "/runs/0/props/shading", Value::Null),
             ("format.resetChar", json!({}), json!({ "bold": true }), "/runs/0/props/bold", Value::Null),
             ("format.clear", json!({}), json!({}), "/props/indentLeft", Value::Null),
@@ -3865,7 +3871,7 @@ async fn table_style_definitions_do_not_hold_the_caret_table() {
                         if command == "table.newStyle" {
                             json!({ "name": name, "apply": false })
                         } else {
-                            json!({ "style": name, "wholeTable": { "fill": "112233" } })
+                            json!({ "style": name, "wholeTable": { "fill": {"rgb": "#112233"} } })
                         },
                     )]
                 } else {
@@ -3878,9 +3884,9 @@ async fn table_style_definitions_do_not_hold_the_caret_table() {
                 }
                 let before = std::fs::read(f.root.join(FILE)).unwrap();
                 let params = if command == "table.newStyle" {
-                    json!({ "name": name, "apply": false, "wholeTable": { "fill": "123456" } })
+                    json!({ "name": name, "apply": false, "wholeTable": { "fill": {"rgb": "#123456"} } })
                 } else {
-                    json!({ "style": name, "wholeTable": { "fill": "123456" } })
+                    json!({ "style": name, "wholeTable": { "fill": {"rgb": "#123456"} } })
                 };
                 let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
                 if necessary {

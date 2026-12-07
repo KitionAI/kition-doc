@@ -70,9 +70,9 @@ pub fn specs() -> Vec<CommandSpec> {
                 cl.props.shading_kept = None;
             })
         })
-        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##)),
+        .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##)),
         t(CommandSpec::new("table.borders", "Borders", "Table Design › Borders", borders)
-            .params(r#"{"kind": "all|outside|inside|none|top|bottom|left|right", "width"?: pt, "color"?: "RRGGBB"} (the selected cells' edges; the table's with the whole table selected or a caret in it)"#)),
+            .params(r##"{"kind": "all|outside|inside|none|top|bottom|left|right", "width"?: pt, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}} (the selected cells' edges; the table's with the whole table selected or a caret in it)"##)),
         t(CommandSpec::new("table.cellAlign", "Alignment", "Table Layout › Alignment", |s, v| {
             let (h, va) = match p::str(v, "value").unwrap_or("topLeft") {
                 "topLeft" => (Align::Left, VAlign::Top),

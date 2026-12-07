@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 x.shading_kept = None;
             })
         })
-        .params(r##"{"color": "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
+        .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null}"##),
         CommandSpec::new("format.changeCase", "Change Case", "Home › Font", change_case)
             .key("Shift+F3")
             .params(r#"{"mode"?: "sentence|lower|upper|title|toggle"}"#),
@@ -395,21 +395,9 @@ fn nudge_size(s: &mut Session, d: f32) -> CmdResult {
 }
 
 /// The shared colour (`kdm.Color`) `format.color` takes, as it is stored and as `format.state`
-/// answers it: the text forms other commands still take are refused, saying how to write them.
+/// answers it.
 fn color(s: &mut Session, v: &Value) -> CmdResult {
-    const FORMS: &str = r##"{"rgb": "#C00000"}, {"theme": "accent1"} (with "mods", e.g. [["lumMod", 0.75]]) or {"auto": true}"##;
-    let c = match v.get("color") {
-        None | Some(Value::Null) => return Err(CmdError::Params(format!("format.color: `color` is required, a colour: {FORMS}"))),
-        Some(Value::String(text)) => {
-            let hint = match kition_doc_doc::color::color_param(&Value::String(text.clone())) {
-                Ok(c) => format!("write it as {}", color_json(&c)),
-                Err(_) => format!("a colour is {FORMS}"),
-            };
-            return Err(CmdError::Params(format!("format.color: `color` is a colour object, not the text `{text}`; {hint}")));
-        }
-        Some(x) => serde_json::from_value::<kition_doc_doc::Color>(x.clone())
-            .map_err(|e| CmdError::Params(format!("format.color: `color` {x} is not a colour ({e}); a colour is {FORMS}")))?,
-    };
+    let c = p::req_color(v, "color").map_err(|e| CmdError::Params(format!("format.color: {e}")))?;
     apply(s, &|x| {
         x.color = Some(c.clone());
         x.color_kept = None;
