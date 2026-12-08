@@ -7240,7 +7240,7 @@
   "description": "Converts the selected text, separated by tabs or commas, into a table."
  },
  "table.insert": {
-  "description": "Inserts a table with the given rows and columns at the caret, optionally with a table style; the caret moves into its first cell."
+  "description": "Inserts a table with the given rows and columns at the caret, optionally with a table style; the caret moves into its first cell. Answers the new table's id and its path."
  },
  "table.insertColumnLeft": {
   "description": "Inserts a column to the left of the caret's column in its table."

@@ -123,3 +123,16 @@ async fn structured_values_go_back_through_set_unchanged() {
     assert_eq!(f.texts(), texts);
     f.close().await;
 }
+
+/// `table.insert` answers the new table's tool id, the id a query lists for its block.
+#[tokio::test]
+async fn a_new_table_answers_its_tool_id() {
+    let f = Fixture::with(Guard::Premise, &bytes());
+    let ran = f.run(None, json!([{ "command": "table.insert", "params": { "rows": 2, "columns": 3 } }])).await.unwrap();
+    let id = ran["completed"][0]["result"]["id"].clone();
+    assert!(id.is_string(), "table.insert: {ran}");
+    let body = f.call("query", json!({ "follow": "body", "fields": ["id", "kind"] })).await.unwrap();
+    let tables: Vec<Value> = body["objects"].as_array().unwrap().iter().filter(|b| b["fields"]["kind"] == "table").map(|b| b["id"].clone()).collect();
+    assert!(tables.contains(&id), "{id} among {tables:?}");
+    f.close().await;
+}

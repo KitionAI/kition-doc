@@ -151,7 +151,17 @@ fn table(s: &mut Session, v: &Value) -> CmdResult {
     let mut first = path.0.clone();
     first.extend([0, 0, 0]);
     s.sel = Selection::caret(Pos { story, path: Path(first), off: 0 });
-    Ok(json!({"table": path.0}))
+    // The new table's tool id (`t` and its first row's `w14:paraId`, as queries and `set` name
+    // it): a session that keeps tool ids numbers the new rows now, as it would after the command.
+    if s.stable_ids {
+        s.doc.ensure_para_ids();
+    }
+    let id = s.doc.table(story, &path).and_then(|t| t.rows.first()).and_then(|r| r.props.para_id).map(|v| format!("t{v:08X}"));
+    let mut answer = json!({"table": path.0});
+    if let Some(id) = id {
+        answer["id"] = json!(id);
+    }
+    Ok(answer)
 }
 
 /// Minimal base64 (standard alphabet, padding optional, whitespace ignored).
