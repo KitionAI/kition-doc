@@ -103,7 +103,7 @@ const list = [
     await e.agent([
       { command: 'caret.set', params: { pos: { story: 'body', path: [1], off: [...SECOND].length } } },
       { command: 'text.newParagraph', params: {} },
-      { command: 'table.insert', params: { rows: 2, cols: 2 } },
+      { command: 'table.insert', params: { rows: 2, columns: 2 } },
     ])
     const tableAt = async () => ((await e.ask('file.inspect', { text: true })).blocks ?? []).findIndex((block) => block.kind === 'table')
     await e.until(async () => (await tableAt()) >= 0)
@@ -134,7 +134,7 @@ const list = [
     await e.setup('image.insert', { data: PNG, width: 60 })
     await e.until(async () => (await e.paragraphs()).length === 3)
     // Where the picture is: the caret just after it, on its line.
-    await e.setup('caret.set', { pos: { story: 'body', path: [2], off: 3 } })
+    await e.setup('caret.set', { pos: { story: 'body', path: [2], off: 1 } })
     await e.wait(300)
     const caret = await e.caretRect()
     const on = await e.toScreen(caret.x - 20, caret.top + caret.height / 2)

@@ -16,7 +16,7 @@ async function table(e) {
     { command: 'text.newParagraph', params: {} },
     { command: 'text.insert', params: { text: 'After' } },
     { command: 'select.range', params: { anchor: at([1]), focus: at([1]) } },
-    { command: 'table.insert', params: { rows: 3, cols: 3 } },
+    { command: 'table.insert', params: { rows: 3, columns: 3 } },
   ]
   for (let r = 0; r < 3; r += 1) {
     for (let c = 0; c < 3; c += 1) {

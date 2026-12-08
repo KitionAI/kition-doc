@@ -20,7 +20,7 @@ async function plain(e) {
     { command: 'text.newParagraph', params: {} },
     { command: 'text.insert', params: { text: 'second paragraph here' } },
     { command: 'edit.selectAll', params: {} },
-    { command: 'format.set', params: { props: { size: 12 } } },
+    { command: 'format.set', params: { props: { fontSize: 12 } } },
     { command: 'paragraph.set', params: { props: { indentFirst: 0, indentLeft: 0, align: 'left' } } },
   ])
   await e.until(async () => (await e.paragraphs()).join('|') === 'alpha beta gamma|second paragraph here')
@@ -30,7 +30,7 @@ async function plain(e) {
   // And its 12 pt: the size can arrive after the text, and a size the person sets before it would be overwritten.
   const twelve = async (index) => {
     const runs = (await e.read('file.paragraph', { path: [index] }))?.paragraph?.runs ?? []
-    return runs.length > 0 && runs.every((run) => run?.props?.size === 12)
+    return runs.length > 0 && runs.every((run) => run?.props?.fontSize === 12)
   }
   assert(await e.until(async () => (await twelve(0)) && (await twelve(1))), "setup: the agent's 12 pt reaches the person's session")
   await e.wait(200)
@@ -206,7 +206,7 @@ const list = [
   }],
   ['table-design-menus', async (e) => {
     await plain(e)
-    await e.agent([{ command: 'select.range', params: { anchor: at([1], 0), focus: at([1], 0) } }, { command: 'table.insert', params: { rows: 2, cols: 2 } }])
+    await e.agent([{ command: 'select.range', params: { anchor: at([1], 0), focus: at([1], 0) } }, { command: 'table.insert', params: { rows: 2, columns: 2 } }])
     await e.until(async () => (await e.ask('file.paragraph', { path: [1, 0, 0, 0] }))?.paragraph != null)
     await e.setup('caret.set', { pos: at([1, 0, 0, 0]) })
     await e.until(async () => (await e.kit.getByTestId('ribbon-tab-tableDesign').count()) > 0)
@@ -280,7 +280,7 @@ const list = [
   }],
   ['table-properties', async (e) => {
     await plain(e)
-    await e.agent([{ command: 'select.range', params: { anchor: at([1], 0), focus: at([1], 0) } }, { command: 'table.insert', params: { rows: 2, cols: 2 } }])
+    await e.agent([{ command: 'select.range', params: { anchor: at([1], 0), focus: at([1], 0) } }, { command: 'table.insert', params: { rows: 2, columns: 2 } }])
     await e.until(async () => (await e.ask('file.paragraph', { path: [1, 0, 0, 0] }))?.paragraph != null)
     const point = await e.pathPoint([1, 0, 0, 0])
     await e.page.mouse.click(point.x, point.y, { button: 'right' })

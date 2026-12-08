@@ -66,7 +66,7 @@ try {
   await e.page.evaluate(() => window.devHost.setPeers([], []))
   await e.setup('caret.docEnd')
   await e.setup('text.newParagraph')
-  await e.setup('table.insert', { rows: 2, cols: 2 })
+  await e.setup('table.insert', { rows: 2, columns: 2 })
   await e.setup('table.insertRowBelow')
   const scope = await e.frame().evaluate(() => window.docGrants.findLast(s => s.startsWith('table:')))
   assert(scope, 'inserting a row leases the table by identity')

@@ -41,7 +41,7 @@ async function barBeside(e, at) {
   return { x: left.x, y: at.y }
 }
 /** Byte length of paragraph `index`'s text. */
-const lengthOf = async (e, index) => Buffer.from((await e.paragraph(index)).paragraph.text, 'utf8').length
+const lengthOf = async (e, index) => [...(await e.paragraph(index)).paragraph.text].length
 
 const list = [
   ['triple-click', async (e) => {

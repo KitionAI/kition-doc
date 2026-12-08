@@ -19,7 +19,7 @@ async function table(e) {
     { command: 'text.newParagraph', params: {} },
     { command: 'text.insert', params: { text: 'After' } },
     { command: 'select.range', params: { anchor: at([1]), focus: at([1]) } },
-    { command: 'table.insert', params: { rows: 3, cols: 3 } },
+    { command: 'table.insert', params: { rows: 3, columns: 3 } },
   ]
   for (let r = 0; r < 3; r += 1) {
     for (let c = 0; c < 3; c += 1) {
@@ -61,7 +61,7 @@ const list = [
     await drag(e, a1, b2)
     await e.until(async () => (await cells(e))?.count === 4)
     const block = await cells(e)
-    assert.deepEqual([block.rows, block.cols, block.count], [[0, 1], [0, 1], 4], `2x2 cells, C1 not among them: ${JSON.stringify(block)}`)
+    assert.deepEqual([block.rows, block.columns, block.count], [[0, 1], [0, 1], 4], `2x2 cells, C1 not among them: ${JSON.stringify(block)}`)
     const shown = await e.view()
     const wide = (await e.fillsDrawn()).filter((f) => f.x1 - f.x0 > 100 * shown.zoom && f.y1 - f.y0 > 8)
     assert(wide.length >= 4, `each cell shaded whole, not its text (${JSON.stringify(wide)})`)

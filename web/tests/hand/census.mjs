@@ -44,7 +44,7 @@ async function census(e) {
     { command: 'text.newParagraph', params: {} },
     { command: 'text.insert', params: { text: 'after' } },
     { command: 'select.range', params: { anchor: at([3]), focus: at([3]) } },
-    { command: 'table.insert', params: { rows: 2, cols: 2 } },
+    { command: 'table.insert', params: { rows: 2, columns: 2 } },
     { command: 'select.range', params: { anchor: at([3, 0, 0, 0]), focus: at([3, 0, 0, 0]) } },
     { command: 'text.insert', params: { text: 'b', raw: true } },
     { command: 'select.range', params: { anchor: at([3, 1, 0, 0]), focus: at([3, 1, 0, 0]) } },
@@ -54,7 +54,7 @@ async function census(e) {
   // A picture is the person's to insert (an agent gives none by data in a hosted session).
   await e.setup('caret.set', { pos: at([2]) })
   await e.setup('image.insert', { data: PNG })
-  await e.setup('select.range', { anchor: at([2]), focus: at([2], 3) })
+  await e.setup('select.range', { anchor: at([2]), focus: at([2], 1) })
   await e.setup('image.size', { width: 120, height: 80, lockAspect: false })
 }
 /** The census's document and view as at the start. */
@@ -68,7 +68,7 @@ async function reset(e) {
 const PLACES = {
   body: (e) => e.setup('caret.set', { pos: at([0], 3) }),
   table: (e) => e.setup('caret.set', { pos: at([3, 0, 0, 0]) }),
-  picture: (e) => e.setup('select.range', { anchor: at([2]), focus: at([2], 3) }),
+  picture: (e) => e.setup('select.range', { anchor: at([2]), focus: at([2], 1) }),
 }
 const TABS = [
   ['home', 'body'],

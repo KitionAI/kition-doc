@@ -41,7 +41,7 @@ await segments('viewer', [
   ['menus', async (e) => {
     await fixture(e, (run) => {
       run('text.newParagraph')
-      run('table.insert', { rows: 2, cols: 2 })
+      run('table.insert', { rows: 2, columns: 2 })
     })
     await e.page.evaluate(() => window.devHost.configure({ hide: ['tab:*'] }))
     assert.ok(await e.until(async () => (await e.kit.getByTestId('ribbon-tab-review').count()) === 0))
@@ -119,11 +119,11 @@ await segments('viewer', [
     await fixture(e, (run) => {
       run('text.newParagraph')
       run('image.insert', { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' })
-      run('select.range', { anchor: at([1]), focus: at([1], 3) })
+      run('select.range', { anchor: at([1]), focus: at([1], 1) })
       run('image.size', { width: 60, height: 45, lockAspect: false })
       run('caret.docEnd')
       run('text.newParagraph')
-      run('table.insert', { rows: 2, cols: 2 })
+      run('table.insert', { rows: 2, columns: 2 })
     })
     const first = await point(e, [2, 0, 0, 0])
     const col = await point(e, [2, 0, 1, 0])
@@ -132,7 +132,7 @@ await segments('viewer', [
     assert.equal(await e.cursor(), 'text')
     await drag(e, border, { x: border.x + 38, y: first.y })
     assert.deepEqual(await point(e, [2, 0, 1, 0]), col, 'the border stays in place')
-    await e.setup('select.range', { anchor: at([1]), focus: at([1], 3) })
+    await e.setup('select.range', { anchor: at([1]), focus: at([1], 1) })
     const picture = (await e.details()).picture
     const middle = await e.toScreen(picture.x + picture.width / 2, picture.y + picture.height / 2)
     assert.deepEqual(await menuAt(e, middle), [copy, all])

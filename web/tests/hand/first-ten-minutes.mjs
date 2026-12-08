@@ -102,7 +102,7 @@ async function boldAt(e, index, ch) {
 /** Setup: a 3 × 3 table A1..C3 between "Before" and "After" (block 1). */
 async function table(e) {
   await fresh(e, ['Before', 'After'])
-  const commands = [{ command: 'select.range', params: { anchor: at([1]), focus: at([1]) } }, { command: 'table.insert', params: { rows: 3, cols: 3 } }]
+  const commands = [{ command: 'select.range', params: { anchor: at([1]), focus: at([1]) } }, { command: 'table.insert', params: { rows: 3, columns: 3 } }]
   for (let r = 0; r < 3; r += 1) {
     for (let c = 0; c < 3; c += 1) {
       commands.push({ command: 'select.range', params: { anchor: at([1, r, c, 0]), focus: at([1, r, c, 0]) } })
@@ -127,14 +127,14 @@ async function pictureBox(e) {
 }
 const pictureOf = async (e, index) => {
   const o = (await e.paragraph(index))?.paragraph?.objects?.[0]
-  return o ? { w: o.w, h: o.h, wrap: o.float?.wrap ?? 'inline', x: o.float?.x ?? null } : null
+  return o ? { w: o.width, h: o.height, wrap: o.float?.wrap ?? 'inline', x: o.float?.x ?? null } : null
 }
 /** Setup: a picture (160 × 100 pt) inline after "Picture: " in paragraph 1, the caret elsewhere; the person then clicks it. */
 async function picture(e) {
   await fresh(e, ['A first paragraph.', 'Picture: ', `The third paragraph. ${LONG}`, LONG])
   await e.setup('caret.set', { pos: at([1], 9) })
   await e.setup('image.insert', { data: PNG })
-  await e.setup('select.range', { anchor: at([1], 9), focus: at([1], 12) })
+  await e.setup('select.range', { anchor: at([1], 9), focus: at([1], 10) })
   await e.setup('image.size', { width: 160, height: 100, lockAspect: false })
   const box = await pictureBox(e)
   await e.setup('caret.set', { pos: at([0]) })
@@ -559,8 +559,8 @@ const list = [
     const grid = e.kit.getByTestId('kui-table-3x3')
     assert(await e.until(() => shown(grid), 30), 'the ribbon\'s table grid shows its cells')
     await grid.click()
-    assert(await e.until(async () => (await tableOf(e))?.type === 'table'), 'a 3 × 3 table')
-    assert.deepEqual([(await tableOf(e)).rows, (await tableOf(e)).cols], [3, 3])
+    assert(await e.until(async () => (await tableOf(e))?.kind === 'table'), 'a 3 × 3 table')
+    assert.deepEqual([(await tableOf(e)).rows, (await tableOf(e)).columns], [3, 3])
     for (const [index, word] of ['A1', 'B1', 'C1', 'A2', 'B2', 'C2', 'A3', 'B3', 'C3'].entries()) {
       await e.page.keyboard.type(word)
       if (index < 8) await press(e, 'Tab', 120)
@@ -578,7 +578,7 @@ const list = [
   }],
   ['drag-a-column-line-merge', async (e) => {
     await table(e)
-    const before = (await tableOf(e)).cols
+    const before = (await tableOf(e)).columns
     const width = async () => {
       const a = (await e.pathPoint([1, 0, 0, 0], 0)) && (await e.caretRect()).x
       const b = (await e.pathPoint([1, 0, 1, 0], 0)) && (await e.caretRect()).x
@@ -636,7 +636,7 @@ const list = [
       await clicks(e, await e.textPoint(1, 9))
       await press(e, 'ControlOrMeta+v', 500)
       assert(await e.until(async () => (await pictureOf(e, 1)) != null, 40), 'a pasted picture goes in at the caret')
-      await e.setup('select.range', { anchor: at([1], 9), focus: at([1], 12) })
+      await e.setup('select.range', { anchor: at([1], 9), focus: at([1], 10) })
       await e.setup('image.size', { width: 160, height: 100, lockAspect: false })
       const placed = await pictureBox(e)
       await e.setup('caret.set', { pos: at([0]) })
@@ -678,7 +678,7 @@ const list = [
     const shapes = async () => (await e.ask('drawing.describe')).objects ?? []
     assert(await e.until(async () => (await shapes()).length === 1, 40), 'the shape is drawn where it was dragged')
     const frame = (await shapes())[0].frame
-    assert(Math.abs(frame.w - 160) < 4 && Math.abs(frame.h - 90) < 4, `its size is the drag's (${JSON.stringify(frame)})`)
+    assert(Math.abs(frame.width - 160) < 4 && Math.abs(frame.height - 90) < 4, `its size is the drag's (${JSON.stringify(frame)})`)
     // A text box takes typing once clicked into.
     await e.setup('caret.set', { pos: at([1]) })
     await e.setup('textBox.insert', { text: 'Boxed', width: 200, height: 80 })

@@ -19,7 +19,7 @@ async function park(e) {
     { command: 'text.delete', params: {} },
     { command: 'text.insert', params: { text: PARK } },
     { command: 'edit.selectAll', params: {} },
-    { command: 'format.fontSize', params: { size: 12 } },
+    { command: 'format.fontSize', params: { fontSize: 12 } },
     { command: 'select.range', params: { anchor: at([0]), focus: at([0]) } },
   ])
   await e.until(async () => (await e.paragraphs())[0] === PARK)
@@ -105,7 +105,7 @@ const list = [
   ['size-box', async (e) => {
     await park(e)
     await e.setup('select.range', { anchor: at([0]), focus: at([0], 4) })
-    await e.setup('format.fontSize', { size: 20 })
+    await e.setup('format.fontSize', { fontSize: 20 })
     const box = e.kit.getByTestId('doc-size')
     await e.kit.getByTestId('doc-size-arrow').click()
     const item = e.kit.getByTestId('doc-size-item-小四')

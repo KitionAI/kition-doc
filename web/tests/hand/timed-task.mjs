@@ -175,7 +175,7 @@ const list = [
       assert.equal(new Set(items.map((block) => block.list.num)).size, 1, 'one list')
       const table = saved.blocks.find((block) => block.kind === 'table')
       assert(table, 'a table')
-      assert.deepEqual([table.rows, table.cols], [3, 3], '3 × 3')
+      assert.deepEqual([table.rows, table.columns], [3, 3], '3 × 3')
       assert.deepEqual(table.cells, [['Item', 'Qty', 'Cost'], ['Train', '2', '180'], ['Hotel', '', '']], 'filled, less the two undone cells')
     } finally {
       saved.free()

@@ -71,7 +71,7 @@ const list = [
     const from = async () => {
       const at = await focus(e)
       const text = (await e.paragraph(at.path[0])).paragraph.text
-      return Buffer.from(text, 'utf8').subarray(at.off).toString('utf8')
+      return [...text].slice(at.off).join('')
     }
     assert((await from()).startsWith('Page 2'), `Cmd+Page Down goes to the start of the next page's first line (${JSON.stringify(await from())})`)
     await e.page.keyboard.press('Meta+PageUp')

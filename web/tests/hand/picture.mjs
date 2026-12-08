@@ -26,7 +26,7 @@ async function document(e) {
   await e.until(async () => (await e.paragraphs()).length === 3)
   await e.setup('caret.set', { pos: at([1], 7) })
   await e.setup('image.insert', { data: PNG })
-  await e.setup('select.range', { anchor: at([1], 7), focus: at([1], 10) })
+  await e.setup('select.range', { anchor: at([1], 7), focus: at([1], 8) })
   await e.setup('image.size', { width: 160, height: 100, lockAspect: false })
   await e.setup('caret.set', { pos: at([0]) })
   await e.until(async () => (await e.details()).picture == null)
@@ -35,7 +35,7 @@ async function document(e) {
 /** The picture of paragraph `index` (its size and wrapping), or null. */
 async function objectOf(e, index) {
   const o = (await e.paragraph(index))?.paragraph?.objects?.[0]
-  return o ? { w: o.w, h: o.h, wrap: o.float?.wrap ?? 'inline' } : null
+  return o ? { w: o.width, h: o.height, wrap: o.float?.wrap ?? 'inline' } : null
 }
 
 /** The selected picture's box on the screen: its corners and middle. */
@@ -50,8 +50,8 @@ async function box(e) {
 
 /** Selects the picture with a click on its middle (the agent's caret first, off it). */
 async function selectByHand(e) {
-  await e.setup('caret.set', { pos: at([1], 10) })
-  await e.setup('select.range', { anchor: at([1], 7), focus: at([1], 10) })
+  await e.setup('caret.set', { pos: at([1], 8) })
+  await e.setup('select.range', { anchor: at([1], 7), focus: at([1], 8) })
   const b = await box(e)
   await e.setup('caret.set', { pos: at([0]) })
   await e.until(async () => (await e.details()).picture == null)
@@ -199,7 +199,7 @@ const list = [
     assert(await e.until(() => rotation.isVisible(), 30))
     await rotation.fill('30')
     await e.kit.getByTestId('doc-picture-size-ok').click()
-    const angle = async () => (await e.paragraph(1))?.paragraph?.objects?.[0]?.float?.rot ?? 0
+    const angle = async () => (await e.paragraph(1))?.paragraph?.objects?.[0]?.float?.rotation ?? 0
     assert(await e.until(async () => (await angle()) === 30, 40), `turned: ${await angle()}`)
     assert.deepEqual([(await objectOf(e, 1)).w, (await objectOf(e, 1)).h], [200, 125], 'the size as it was')
   }],
@@ -210,7 +210,7 @@ const list = [
     assert(await e.until(async () => (await activeTab(e)) === 'pictureFormat', 40), `selecting it shows its tab: ${await activeTab(e)}`)
     // A click in the text lets it go: the tab it came from.
     const text = await e.textPoint(0, 4)
-    await e.setup('select.range', { anchor: at([1], 7), focus: at([1], 10) })
+    await e.setup('select.range', { anchor: at([1], 7), focus: at([1], 8) })
     await e.page.mouse.click(text.x, text.y)
     assert(await e.until(async () => (await activeTab(e)) === 'insert', 40), `back to Insert: ${await activeTab(e)}`)
     // Selected again on another tab, a double click shows its tab.
@@ -227,7 +227,7 @@ const list = [
     // The caret just after the picture, by a click on its line's end.
     await e.page.mouse.click(b.x1 + 30, b.y1 - 4)
     await e.until(async () => (await e.details()).picture == null, 30)
-    await e.setup('caret.set', { pos: at([1], 10) })
+    await e.setup('caret.set', { pos: at([1], 8) })
     await e.page.keyboard.press('Backspace')
     assert(await e.until(async () => (await e.details()).picture != null, 30), 'the first Backspace selects it')
     assert(await objectOf(e, 1), 'and keeps it')

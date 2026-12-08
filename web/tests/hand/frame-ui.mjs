@@ -109,7 +109,7 @@ const list = [
     await closeMenus(e)
     // A picture selected: the whole group.
     await e.setup('image.insert', { data: PNG })
-    await e.setup('select.range', { anchor: at([1]), focus: at([1], 3) })
+    await e.setup('select.range', { anchor: at([1]), focus: at([1], 1) })
     assert(await e.until(async () => (await e.read('file.selection'))?.text != null), 'the picture is selected')
     await e.kit.getByTestId('ribbon-tab-layout').click()
     assert(await e.until(async () => (await buttons.count()) > 4), `a picture selected: the group's buttons (${await buttons.count()})`)

@@ -259,7 +259,7 @@ list.push(
   }],
   ['tab-is-not-undo-step', async (e) => {
     await paragraphsOf(e, 2)
-    await e.agent([{ command: 'caret.docEnd', params: {} }, { command: 'text.newParagraph', params: {} }, { command: 'table.insert', params: { rows: 3, cols: 3 } }])
+    await e.agent([{ command: 'caret.docEnd', params: {} }, { command: 'text.newParagraph', params: {} }, { command: 'table.insert', params: { rows: 3, columns: 3 } }])
     const tableAt = async () => ((await e.ask('file.inspect', {})).blocks ?? []).findIndex((block) => block.kind === 'table')
     await e.until(async () => (await tableAt()) >= 0)
     const index = await tableAt()

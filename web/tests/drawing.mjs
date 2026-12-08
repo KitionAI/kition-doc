@@ -208,13 +208,13 @@ try {
   await kit.getByRole('menuitem', { name: 'Star', exact: true }).click()
   await until(async () => (await shapes())[0].geometry.preset === 'star5', 'Change Shape')
   await kit.getByTestId('doc-drawing-rotate').click()
-  await until(async () => (await shapes())[0].frame.rot === 90, 'Rotate Right 90°')
+  await until(async () => (await shapes())[0].frame.rotation === 90, 'Rotate Right 90°')
   // The person's Undo (an agent's undo takes back the agent's own steps).
   await kit.getByTestId('doc-undo').click()
   await page.waitForTimeout(800)
-  await until(async () => ((await shapes())[0].frame.rot ?? 0) === 0, 'undo takes the turn back')
+  await until(async () => ((await shapes())[0].frame.rotation ?? 0) === 0, 'undo takes the turn back')
   await kit.getByTestId('doc-redo').click()
-  await until(async () => (await shapes())[0].frame.rot === 90, 'redo puts it back')
+  await until(async () => (await shapes())[0].frame.rotation === 90, 'redo puts it back')
   console.log('PASS fill, outline, change shape and rotate from Shape Format, with undo')
 
   // Text into the shape (its own text box story), by command as an agent sets it.
@@ -241,7 +241,7 @@ try {
   await until(async () => (await shapes()).length === 1 && (await shapes())[0].geometry.preset === 'star5', 'the shape reopens')
   const reopened = (await shapes())[0]
   assert.equal(reopened.id, before.id, 'the same id')
-  assert.ok(Math.abs(reopened.frame.x - before.frame.x) < 1 && reopened.frame.rot === 90, 'the frame survives')
+  assert.ok(Math.abs(reopened.frame.x - before.frame.x) < 1 && reopened.frame.rotation === 90, 'the frame survives')
   assert.equal(reopened.text.paragraphs[0].runs[0].text, 'Plan 计划')
   await run('drawing.transform', { ids: [reopened.id], dx: -30 })
   await until(async () => Math.abs((await shapes())[0].frame.x - (reopened.frame.x - 30)) < 1, 'the reopened shape moves again')
