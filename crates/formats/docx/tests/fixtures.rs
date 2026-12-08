@@ -1016,10 +1016,10 @@ fn a_series_with_three_sets_of_error_bars_stores_them_all_and_is_written_back_as
     let s = &g.chart.as_deref().unwrap_or_else(|| panic!("a stored chart")).series[0];
     let brief = |e: &kition_office_core::stored::ErrorBars| (e.kind.clone(), e.value, e.bar_type);
     use kition_office_core::stored::BarType;
-    assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedVal".to_string(), Some(1.0), BarType::Both)));
+    assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedValue".to_string(), Some(1.0), BarType::Both)));
     assert_eq!(
         s.more_error_bars.iter().map(brief).collect::<Vec<_>>(),
-        [("percentage".to_string(), Some(5.0), BarType::Plus), ("stdDev".to_string(), Some(2.0), BarType::Both)]
+        [("percentage".to_string(), Some(5.0), BarType::Plus), ("standardDeviation".to_string(), Some(2.0), BarType::Both)]
     );
     assert!(s.x_error_bars.is_none() && s.more_x_error_bars.is_empty());
     assert_eq!(s.all_error_bars().count(), 3);

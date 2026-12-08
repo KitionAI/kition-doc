@@ -46,13 +46,15 @@ const MAX_SERIES: usize = kition_office_core::chart::MAX_SERIES;
 /// Most points of a series read.
 const MAX_POINTS: usize = kition_office_core::chart::MAX_POINTS;
 
-/// Chart part `xml` as the stored chart; `None` when the codec cannot read it.
+/// Chart part `xml` as the stored chart (its trendline and error-bar kinds in words); `None` when
+/// the codec cannot read it.
 pub fn stored_chart(xml: &str) -> Option<Chart> {
     let spec = codec::read(xml).ok()?;
     let mut chart = Chart::try_from(&spec).ok().or_else(|| Chart::try_from(&ChartSpec { data_label_position: None, ..spec.clone() }).ok())?;
     if let Ok(space) = crate::xml::parse(xml.as_bytes()) {
         more(&mut chart, &space);
     }
+    crate::chart_words::stored_words(&mut chart);
     Some(chart)
 }
 
@@ -507,7 +509,7 @@ mod tests {
         let spec = ChartSpec::sample(ChartKind::Column);
         let part = codec::write(&spec);
         let chart = stored_chart(&part).unwrap_or_else(|| panic!("read"));
-        assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&part).ok());
+        assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(&part).ok());
         // The axes in full: a category axis at the bottom and a value axis at the left.
         let kinds: Vec<(AxisKind, AxisPos)> = chart.axes.iter().map(|a| (a.kind, a.position)).collect();
         assert_eq!(kinds, vec![(AxisKind::Category, AxisPos::Bottom), (AxisKind::Value, AxisPos::Left)], "{:?}", chart.axes);
@@ -518,7 +520,7 @@ mod tests {
     fn what_the_description_has_no_member_for_is_read_into_the_stored_members() {
         let xml = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:roundedCorners val="0"/><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>Sales</c:v></c:tx><c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="4472C4"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></c:spPr><c:invertIfNegative val="0"/><c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></c:spPr></c:dPt><c:dLbls><c:showVal val="1"/><c:showCatName val="1"/></c:dLbls><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val></c:ser><c:gapWidth val="150"/><c:overlap val="-10"/><c:axId val="7"/><c:axId val="8"/></c:barChart><c:catAx><c:axId val="7"/><c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="8"/></c:catAx><c:valAx><c:axId val="8"/><c:scaling><c:orientation val="minMax"/><c:max val="10"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="7"/><c:crossBetween val="between"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#;
         let chart = stored_chart(xml).unwrap_or_else(|| panic!("read"));
-        assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(xml).ok());
+        assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(xml).ok());
         let s = &chart.series[0];
         assert!(matches!(s.fill, Some(Fill::Gradient(_))), "{:?}", s.fill);
         assert_eq!((s.index, s.points.len(), s.points[0].index, s.axes.clone()), (Some(0), 1, 1, vec![7, 8]));
@@ -543,7 +545,7 @@ mod tests {
         let chart = |ty: &str, grouping: &str| {
             let xml = part(&format!(r#"<c:{ty}><c:grouping val="{grouping}"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:{ty}>"#));
             let chart = stored_chart(&xml).unwrap_or_else(|| panic!("read {xml}"));
-            assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&xml).ok(), "{xml}");
+            assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(&xml).ok(), "{xml}");
             chart
         };
         let area = chart("areaChart", "percentStacked");
@@ -577,16 +579,16 @@ mod tests {
             .replace("SETS", &sets);
         let xml = part(&format!(r#"<c:scatterChart><c:scatterStyle val="lineMarker"/>{ser}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>"#));
         let chart = stored_chart(&xml).unwrap_or_else(|| panic!("read"));
-        assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&xml).ok());
+        assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(&xml).ok());
         let s = &chart.series[0];
         let brief = |e: &ErrorBars| (e.kind.clone(), e.value, e.bar_type);
-        assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedVal".into(), Some(1.0), BarType::Both)));
+        assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedValue".into(), Some(1.0), BarType::Both)));
         assert_eq!(
             s.more_error_bars.iter().map(brief).collect::<Vec<_>>(),
-            [("percentage".into(), Some(5.0), BarType::Plus), ("stdDev".into(), Some(2.0), BarType::Both)]
+            [("percentage".into(), Some(5.0), BarType::Plus), ("standardDeviation".into(), Some(2.0), BarType::Both)]
         );
-        assert_eq!(s.x_error_bars.as_ref().map(brief), Some(("stdErr".into(), Some(1.0), BarType::Both)));
-        assert_eq!(s.more_x_error_bars.iter().map(brief).collect::<Vec<_>>(), [("fixedVal".into(), Some(2.0), BarType::Minus)]);
+        assert_eq!(s.x_error_bars.as_ref().map(brief), Some(("standardError".into(), Some(1.0), BarType::Both)));
+        assert_eq!(s.more_x_error_bars.iter().map(brief).collect::<Vec<_>>(), [("fixedValue".into(), Some(2.0), BarType::Minus)]);
         assert_eq!(s.all_error_bars().count(), 5);
     }
 }

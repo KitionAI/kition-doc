@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("chart.insert", "Chart", "Insert › Illustrations", |s, v| insert(s, &chart_insert(v)?))
             .params(r#"{"kind"?: "column"|"stackedColumn"|"percentColumn"|"bar"|"stackedBar"|"percentBar"|"line"|"lineMarkers"|"stackedLine"|"area"|"stackedArea"|"pie"|"doughnut"|"scatter"|"radar", "title"?: text|null, "categories"?, "series"?: [{name, values, color?}], "legend"?, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "width"?: pt, "height"?: pt} (in line at the caret, which stays after it; without data, two sample series over three categories)"#),
         CommandSpec::new("drawing.chart", "Change Chart", "", |s, v| apply(s, "drawing.chart", v)).params(
-            r#"{"id", "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "categories"?, "series"?: [{name, values, color?}]}"#,
+            r#"{"id", "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "categories"?, "series"?: [{name, values, color?}], "seriesFormat"?: [{index, color?, lineWidth?, marker?, smooth?, kind?, secondary?, trendline?: "linear"|"exponential"|"logarithmic"|"polynomial"|"power"|"movingAverage"|{kind, order?, period?, forward?, backward?}|null, errorBars?: "fixedValue"|"percentage"|"standardDeviation"|"standardError"|{kind, value?}|null}]}"#,
         ),
     ]
 }
@@ -133,7 +133,7 @@ fn uid_of(o: &InlineObject) -> u32 {
 
 /// A chart's description: what its stored chart describes, else what its part says.
 fn chart_spec(s: &Session, g: &Graphic) -> Option<ChartSpec> {
-    match g.chart.as_deref().map(ChartSpec::try_from) {
+    match g.chart.as_deref().map(kition_doc_docx::chart_words::chart_spec) {
         Some(Ok(spec)) => Some(spec),
         _ => codec::read(&kition_doc_docx::chart_part(&s.doc, g)?).ok(),
     }
@@ -226,6 +226,10 @@ fn describe(s: &mut Session, v: &Value) -> CmdResult {
         objects.push(to_drawing(s, &pos, &o));
     }
     let mut out = json!({ "objects": objects });
+    // A chart's trendline and error-bar kinds read as words, as they are stored.
+    for chart in out["objects"].as_array_mut().into_iter().flatten().filter_map(|o| o.get_mut("chart")) {
+        kition_doc_docx::chart_words::described_words(chart);
+    }
     if objects.len() > 1 {
         out["selection"] = dm::describe_many(&objects);
     }
@@ -634,6 +638,12 @@ pub(super) fn rgb_of(c: &dm::Color, property: &str) -> Result<Rgb, DrawingError>
 }
 
 fn insert(s: &mut Session, v: &Value) -> CmdResult {
+    // A chart's trendline and error-bar kinds are taken as words.
+    let mut taken = v.clone();
+    if let Some(chart) = taken.get_mut("chart") {
+        kition_doc_docx::chart_words::taken_codes(chart, "chart.").map_err(|e| CmdError::Params(format!("drawing.insert: {e}")))?;
+    }
+    let v = &taken;
     let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", v).map_err(|e| fail("drawing.insert", e))? else {
         return Err(CmdError::Params("drawing.insert: not an insert".into()));
     };
@@ -777,7 +787,12 @@ fn set_wrap(s: &mut Session, uid: u32, wrap: Wrap) -> Result<(), CmdError> {
 }
 
 fn apply(s: &mut Session, cmd: &str, v: &Value) -> CmdResult {
-    let op = DrawingOp::parse(cmd, v).map_err(|e| fail(cmd, e))?;
+    // A chart's trendline and error-bar kinds are taken as words.
+    let mut taken = v.clone();
+    if cmd == "drawing.chart" {
+        kition_doc_docx::chart_words::taken_codes(&mut taken, "").map_err(|e| CmdError::Params(format!("{cmd}: {e}")))?;
+    }
+    let op = DrawingOp::parse(cmd, &taken).map_err(|e| fail(cmd, e))?;
     let ids: Vec<u32> = op
         .ids()
         .iter()
@@ -1854,10 +1869,16 @@ mod tests {
                 .count()
         };
         let before = strokes(&s);
-        let change = json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": "linear", "errorBars": { "kind": "fixedVal", "value": 0.5 } }] });
+        let change =
+            json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": "linear", "errorBars": { "kind": "fixedValue", "value": 0.5 } }] });
         s.run("drawing.chart", &change).unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
         assert_eq!((c.series[0].trendline.as_ref().unwrap().kind.as_str(), c.series[0].error_bars.as_ref().unwrap().value), ("linear", Some(0.5)));
+        // The kinds read as the words taken, and a file's code is refused with the words.
+        assert_eq!(c.series[0].error_bars.as_ref().unwrap().kind, "fixedValue");
+        let old = json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": "movingAvg" }] });
+        let e = s.run("drawing.chart", &old).unwrap_err().to_string();
+        assert!(e.contains("movingAverage") && e.contains("got `movingAvg`"), "{e}");
         // One trendline and four error bars are drawn.
         assert_eq!(strokes(&s), before + 5);
         let bytes = kition_doc_docx::write(&s.doc).unwrap();

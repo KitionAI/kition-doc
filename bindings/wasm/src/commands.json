@@ -1629,6 +1629,14 @@
      }
     ]
    },
+   "seriesFormat": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "description": "Each series' look by its index: {index, color?, lineWidth?, marker?, smooth?, kind?, secondary?, trendline?, errorBars?}. trendline: linear, exponential, logarithmic, polynomial, power or movingAverage, or {kind, order?, period?, forward?, backward?}; errorBars: fixedValue, percentage (5 is 5%), standardDeviation or standardError, or {kind, value?}; null removes either."
+   },
    "title": {
     "oneOf": [
      {
@@ -9252,6 +9260,7 @@
   "params": {
    "zoom": {
     "type": "number",
+    "unit": "ratio",
     "minimum": 0.1,
     "maximum": 5,
     "description": "The zoom as a ratio, from 0.1 to 5 (1: the page at its actual size)."

@@ -1098,7 +1098,7 @@ fn chart_base(doc: &kition_doc_doc::Document, g: &kition_doc_doc::graphic::Graph
 /// What stored chart `g` describes, when that is not what its part `base` says: the description
 /// its part is patched to. `None` when the part says it (a chart left alone).
 fn chart_change(g: &kition_doc_doc::graphic::Graphic, base: &str) -> Option<kition_office_core::chart::ChartSpec> {
-    let spec = kition_office_core::chart::ChartSpec::try_from(g.chart.as_deref()?).ok()?;
+    let spec = crate::chart_words::chart_spec(g.chart.as_deref()?).ok()?;
     (kition_office_core::chart::codec::read(base).ok().as_ref() != Some(&spec)).then_some(spec)
 }
 

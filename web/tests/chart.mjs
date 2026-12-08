@@ -65,8 +65,8 @@ try {
   await kit.getByTestId('doc-chart-trendline-linear').click()
   await until(async () => (await chart()).series.every((s) => s.trendline?.kind === 'linear'), 'a linear trendline')
   await kit.getByTestId('doc-chart-error-bars').click()
-  await kit.getByTestId('doc-chart-error-bars-stdErr').click()
-  await until(async () => (await chart()).series.every((s) => s.errorBars?.kind === 'stdErr'), 'standard error bars')
+  await kit.getByTestId('doc-chart-error-bars-standardError').click()
+  await until(async () => (await chart()).series.every((s) => s.errorBars?.kind === 'standardError'), 'standard error bars')
   console.log('PASS a trendline and error bars from Chart Elements')
   // Format Series: the second series becomes a column on the secondary axis.
   await kit.getByTestId('doc-chart-format-series').click()

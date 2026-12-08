@@ -202,7 +202,7 @@ fn chart() -> InlineObject {
         fill: Some(Fill::Solid(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1))),
         stroke: Line { width: Some(1.5), ..Line::default() },
         kind: Some(ChartKind::StackedLine),
-        error_bars: Some(ErrorBars { kind: "fixedVal".into(), value: Some(0.5), ..ErrorBars::default() }),
+        error_bars: Some(ErrorBars { kind: "fixedValue".into(), value: Some(0.5), ..ErrorBars::default() }),
         more_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(5.0), bar_type: BarType::Plus, ..ErrorBars::default() }],
         index: Some(0),
         axes: vec![1, 2],
@@ -537,7 +537,7 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
                 "categories": ["Q1", "Q2"],
                 "series": [{
                     "name":"North","values":[1,2.5],"color":{"theme":"accent1"},"lineWidth":1.5,"kind":"stackedLine",
-                    "errorBars":{"kind":"fixedVal","value":0.5},"moreErrorBars":[{"kind":"percentage","value":5,"barType":"plus"}],
+                    "errorBars":{"kind":"fixedValue","value":0.5},"moreErrorBars":[{"kind":"percentage","value":5,"barType":"plus"}],
                     "axes":[1,2],"index":0
                 }],
                 "legend": "bottom",
