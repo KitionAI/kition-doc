@@ -434,7 +434,7 @@ async fn paragraph_formatting_does_not_hold_character_formatting() {
             ("format.alignLeft", json!({}), "align", json!("left"), json!({ "align": "right" })),
             ("format.alignRight", json!({}), "align", json!("right"), json!({ "align": "center" })),
             ("format.justify", json!({}), "align", json!("justify"), json!({ "align": "center" })),
-            ("paragraph.distribute", json!({}), "align", json!("distribute"), json!({ "align": "center" })),
+            ("paragraph.distribute", json!({}), "justifyBy", json!("character"), json!({ "align": "center" })),
             ("paragraph.spacing", json!({ "before": 6, "after": 0 }), "spaceBefore", json!(6.0), json!({ "spaceBefore": 24 })),
             ("paragraph.addSpaceBefore", json!({}), "spaceBefore", json!(12.0), json!({ "spaceBefore": 24 })),
             ("paragraph.removeSpaceAfter", json!({}), "spaceAfter", json!(0.0), json!({ "spaceAfter": 24 })),
@@ -471,6 +471,14 @@ async fn paragraph_formatting_does_not_hold_character_formatting() {
                     let paragraph = f.disk().execute("file.paragraph", json!({ "path": [0] })).unwrap()["paragraph"].clone();
                     assert_eq!(paragraph["runs"][0]["props"]["bold"], true, "{command}: {paragraph}");
                     assert_eq!(paragraph["props"][field], value, "{command}: {paragraph}");
+                    if command == "paragraph.distribute" {
+                        // Distributed: justified, every line spread by character, the last one too.
+                        assert_eq!(
+                            (&paragraph["props"]["align"], &paragraph["props"]["alignLast"]),
+                            (&json!("justify"), &json!("justify")),
+                            "{command}: {paragraph}"
+                        );
+                    }
                 }
                 f.close().await;
             }
