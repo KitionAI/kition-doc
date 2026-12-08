@@ -498,9 +498,9 @@ fn page_number(s: &mut Session, v: &Value) -> CmdResult {
         } else {
             end = s.doc.insert_object(&end, field, &props)?;
         }
-        if let Some(a) = p::str(v, "align") {
+        if p::str(v, "align").is_some() {
             let para = s.doc.para_mut(end.story, &end.path)?;
-            para.props.align = Some(align_of(a));
+            para.props.align = Some(align);
             para.touch();
         }
         s.sel = Selection::caret(end);
