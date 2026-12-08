@@ -1064,7 +1064,7 @@ A list level.
 | `start` | integer |  | required |  |
 | `format` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `text` | string |  | required | The number's text, `%1` for this level's number (`%1.`), or the bullet. |
-| `align` | one of `left`, `center`, `right`, `justify`, `distribute` |  | required |  |
+| `align` | one of `left`, `center`, `right`, `justify` |  | required |  |
 | `indent` | number | points | required |  |
 | `hanging` | number | points | required |  |
 | `suffix` | one of `tab`, `space`, `nothing` |  | required | What follows the number. |
@@ -1175,7 +1175,9 @@ Paragraph properties, each inherited when left out.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `style` | string |  |  | The paragraph style, by its style id. |
-| `align` | one of `left`, `center`, `right`, `justify`, `distribute` |  |  |  |
+| `align` | one of `left`, `center`, `right`, `justify` |  |  | The alignment; `alignLast` and `justifyBy` go with it: a paragraph that sets `align` inherits neither of them. |
+| `alignLast` | one of `left`, `center`, `right`, `justify` |  |  | A justified paragraph's last line, and a line before a break; left out: the start edge. |
+| `justifyBy` | one of `space`, `character`, `kashida` |  |  | How a justified paragraph's lines are spread: between words (the default), between characters, or with kashida. |
 | `indentLeft` | number | points |  |  |
 | `indentRight` | number | points |  |  |
 | `indentFirst` | number | points |  | The first line's indent; negative for a hanging indent. |
@@ -1413,7 +1415,7 @@ A table's properties.
 | `style` | string |  |  | The table style, by its style id. |
 | `width` | number | points |  |  |
 | `widthShare` | number | fraction |  | The width as a share of the text area's. |
-| `align` | one of `left`, `center`, `right`, `justify`, `distribute` |  |  |  |
+| `align` | one of `left`, `center`, `right`, `justify` |  |  |  |
 | `indent` | number | points |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `cellInsets` | [number, number, number, number] |  |  | The cells' insets, their text's distance from their edges, `[top, left, bottom, right]`. |
