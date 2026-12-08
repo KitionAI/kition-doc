@@ -49,7 +49,7 @@ impl Palette {
     pub fn new(theme: &Theme, map: &ColorMap) -> Palette {
         let mut scheme = [Rgb::BLACK; 12];
         for (out, slot) in scheme.iter_mut().zip(SchemeSlot::SCHEME) {
-            *out = theme.colors.get(slot).map_or(Rgb::BLACK, Rgb::from);
+            *out = theme.colors.rgb(slot).map_or(Rgb::BLACK, Rgb::from);
         }
         Palette { scheme, map: *map }
     }
@@ -411,7 +411,7 @@ mod tests {
         let red = Color::from(Rgb(0xC0, 0, 0));
         assert_eq!(ColorKept::val(Some(&kept), &red, &p).as_deref(), Some("C00000"));
         let mut other = crate::default_theme();
-        other.colors.set(SchemeSlot::Accent1, kition_kdm::color::Rgb(0x80, 0, 0));
+        other.colors.set(SchemeSlot::Accent1, Color::rgb(kition_kdm::color::Rgb(0x80, 0, 0)));
         let p2 = Palette::new(&other, &ColorMap::default());
         assert_eq!(ColorKept::val(Some(&kept), &c, &p2).as_deref(), Some("600000"));
     }

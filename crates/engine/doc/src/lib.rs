@@ -444,7 +444,7 @@ pub use kition_office_core::stored::{ColorMap, DocProps, PropValue, Theme};
 pub fn default_theme() -> Theme {
     let mut theme = Theme { name: "Classic".into(), ..Default::default() };
     for (slot, c) in SchemeSlot::SCHEME.iter().zip(THEME_COLORS) {
-        theme.colors.set(*slot, c.into());
+        theme.colors.set(*slot, kition_kdm::color::Color::rgb(c.into()));
     }
     theme.fonts.major.latin = styles::HEADING_FONT.into();
     theme.fonts.minor.latin = styles::BODY_FONT.into();
@@ -454,7 +454,7 @@ pub fn default_theme() -> Theme {
 impl Document {
     /// The theme's twelve colours, in scheme order (dk1 lt1 dk2 lt2 accent1..6 hlink folHlink).
     pub fn theme_colors(&self) -> Vec<Rgb> {
-        SchemeSlot::SCHEME.iter().map(|slot| self.theme.colors.get(*slot).map_or(Rgb::BLACK, Rgb::from)).collect()
+        SchemeSlot::SCHEME.iter().map(|slot| self.theme.colors.rgb(*slot).map_or(Rgb::BLACK, Rgb::from)).collect()
     }
     /// The theme colours this document's colours resolve against (its theme and colour map).
     pub fn palette(&self) -> Palette {
@@ -463,7 +463,7 @@ impl Document {
     /// Sets the theme colour at `index` in scheme order.
     pub fn set_theme_color(&mut self, index: usize, c: Rgb) {
         if let Some(slot) = SchemeSlot::SCHEME.get(index) {
-            self.theme.colors.set(*slot, c.into());
+            self.theme.colors.set(*slot, kition_kdm::color::Color::rgb(c.into()));
         }
     }
     /// The theme's heading (major) Latin font.

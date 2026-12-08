@@ -1154,11 +1154,14 @@ pub(crate) fn generated_theme(theme: &kition_doc_doc::Theme) -> Vec<u8> {
     w.open("a:clrScheme", &[("name", name)]);
     for slot in SchemeSlot::SCHEME {
         let n = kition_office_core::drawingml::scheme_slot_ooxml(slot);
-        let c = theme.colors.get(slot).map_or(kition_doc_doc::Rgb::BLACK, kition_doc_doc::Rgb::from);
+        let c = theme.colors.rgb(slot).map_or(kition_doc_doc::Rgb::BLACK, kition_doc_doc::Rgb::from);
         w.open(&format!("a:{n}"), &[]);
-        match theme.system_color(slot) {
-            Some(sys) => w.empty("a:sysClr", &[("val", &sys.name), ("lastClr", &c.hex())]),
-            None => w.empty("a:srgbClr", &[("val", &c.hex())]),
+        // A system colour is written as one, with the value it had (it then reads back as written).
+        match theme.colors.get(slot).map(|c| &c.base) {
+            Some(kition_kdm::color::ColorBase::System { name, last }) => {
+                w.empty("a:sysClr", &[("val", name), ("lastClr", &kition_doc_doc::Rgb::from(*last).hex())])
+            }
+            _ => w.empty("a:srgbClr", &[("val", &c.hex())]),
         }
         w.close(&format!("a:{n}"));
     }

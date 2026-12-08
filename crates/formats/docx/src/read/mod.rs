@@ -292,7 +292,6 @@ fn color_map(el: &El) -> kition_doc_doc::ColorMap {
 /// on `theme` (what it doesn't say stays as it was).
 pub(crate) fn apply_theme(t: &El, theme: &mut kition_doc_doc::Theme) {
     use kition_kdm::color::SchemeSlot;
-    use kition_office_core::stored::SystemColor;
     if let Some(n) = t.attr("name").filter(|n| !n.is_empty()) {
         theme.name = n.to_string();
     }
@@ -301,14 +300,11 @@ pub(crate) fn apply_theme(t: &El, theme: &mut kition_doc_doc::Theme) {
         for slot in SchemeSlot::SCHEME {
             let Some(c) = cs.child(&format!("a:{}", kition_office_core::drawingml::scheme_slot_ooxml(slot))) else { continue };
             if let Some(rgb) = c.child("a:srgbClr").and_then(|x| x.attr("val")).and_then(Rgb::parse) {
-                theme.colors.set(slot, rgb.into());
-                theme.system_colors.retain(|s| s.slot != slot);
+                theme.colors.set(slot, kition_kdm::color::Color::rgb(rgb.into()));
             } else if let Some(sys) = c.child("a:sysClr")
                 && let Some(last) = sys.attr("lastClr").and_then(Rgb::parse)
             {
-                theme.colors.set(slot, last.into());
-                theme.system_colors.retain(|s| s.slot != slot);
-                theme.system_colors.push(SystemColor { slot, name: sys.attr("val").unwrap_or("windowText").to_string(), last: last.into() });
+                theme.colors.set(slot, kition_kdm::color::Color::system(sys.attr("val").unwrap_or("windowText"), last.into()));
             }
         }
     }
