@@ -470,12 +470,15 @@ fn edit_hf(s: &mut Session, header: bool) -> CmdResult {
 
 fn page_number(s: &mut Session, v: &Value) -> CmdResult {
     let position = p::str(v, "position").unwrap_or("bottom");
-    let align_of = |a: &str| match a {
+    if !["top", "bottom", "current"].contains(&position) {
+        return Err(CmdError::Params(format!("pageNumber.insert: `position` is one of top, bottom, current; got `{position}`")));
+    }
+    let align = match p::str(v, "align").unwrap_or("center") {
         "left" => Align::Left,
         "right" => Align::Right,
-        _ => Align::Center,
+        "center" => Align::Center,
+        other => return Err(CmdError::Params(format!("pageNumber.insert: `align` is one of left, center, right; got `{other}`"))),
     };
-    let align = align_of(p::str(v, "align").unwrap_or("center"));
     let x_of_y = p::str(v, "format").is_some_and(|f| f.contains("of"));
     let field = InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() };
     if position == "current" {

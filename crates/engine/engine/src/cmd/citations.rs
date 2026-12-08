@@ -485,6 +485,9 @@ fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     let find = |ts: Vec<(String, Pos)>| ts.into_iter().find(|(t, _)| t == target || t.starts_with(target));
     let (text, pos) = find(targets).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
     let show = p::str(v, "show").unwrap_or("text");
+    if !["text", "page", "number", "aboveBelow"].contains(&show) {
+        return Err(CmdError::Params(format!("crossReference.insert: `show` is one of text, page, number, aboveBelow; got `{show}`")));
+    }
     let page = page_of(s, &pos);
     let result = match show {
         "page" => page.to_string(),

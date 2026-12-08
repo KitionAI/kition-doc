@@ -303,6 +303,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("arrange.sendBackward", "Send Backward", "Layout › Arrange", |s, _| with_float(s, |f| f.wrap = Wrap::BehindText)).when(has_movable),
         CommandSpec::new("arrange.align", "Align", "Layout › Arrange", |s, v| {
             let h = p::str(v, "value").unwrap_or("center").to_string();
+            if !["left", "center", "right"].contains(&h.as_str()) {
+                return Err(CmdError::Params(format!("arrange.align: `value` is one of left, center, right; got `{h}`")));
+            }
             let tw = super::page::sect(s).text_width();
             let w = selected(s).map(|(_, o)| obj_size(&o).0).unwrap_or(72.0);
             with_float(s, |f| {

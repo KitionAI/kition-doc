@@ -171,7 +171,8 @@ fn new(s: &mut Session, v: &Value) -> CmdResult {
         "letter" => crate::sample::letter(),
         "resume" => crate::sample::resume(),
         "report" => crate::sample::report(),
-        _ => Document::new(),
+        "blank" => Document::new(),
+        other => return Err(CmdError::Params(format!("file.new: `template` is one of blank, sample, letter, resume, report; got `{other}`"))),
     };
     s.set_document(doc);
     s.path = None;

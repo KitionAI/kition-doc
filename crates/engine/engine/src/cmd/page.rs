@@ -16,7 +16,8 @@ pub fn specs() -> Vec<CommandSpec> {
             let land = match p::str(v, "value") {
                 Some("landscape") => true,
                 Some("portrait") => false,
-                _ => !sect(s).landscape,
+                Some(other) => return Err(CmdError::Params(format!("page.orientation: `value` is portrait or landscape; got `{other}`"))),
+                None => !sect(s).landscape,
             };
             with_sect(s, |x| x.set_landscape(land))
         })
@@ -32,6 +33,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"kind": "page|column|textWrapping|nextPage|continuous|evenPage|oddPage"}"#),
         CommandSpec::new("page.lineNumbers", "Line Numbers", "Layout › Page Setup", |s, v| {
             let mode = p::str(v, "value").unwrap_or("continuous");
+            if !["none", "continuous", "restartPage", "restartSection"].contains(&mode) {
+                return Err(CmdError::Params(format!("page.lineNumbers: `value` is one of none, continuous, restartPage, restartSection; got `{mode}`")));
+            }
             with_sect(s, |x| {
                 x.line_numbers = match mode {
                     "none" => None,

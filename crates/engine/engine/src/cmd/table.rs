@@ -884,7 +884,8 @@ fn to_text(s: &mut Session, v: &Value) -> CmdResult {
     let sep = match p::str(v, "separator").unwrap_or("tab") {
         "comma" => ",",
         "paragraph" => "\n",
-        _ => "\t",
+        "tab" => "\t",
+        other => return Err(CmdError::Params(format!("table.toText: `separator` is one of tab, comma, paragraph; got `{other}`"))),
     };
     let story = s.sel.focus.story;
     let t = s.doc.table(story, &tp).cloned().ok_or_else(|| CmdError::Failed("no table".into()))?;
