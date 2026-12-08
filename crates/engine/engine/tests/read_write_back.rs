@@ -224,6 +224,9 @@ fn an_old_name_or_an_unknown_word_is_refused_with_the_right_one() {
     refused(&mut s, "format.spacing", json!({ "points": 2 }), &["spacing", "points"]);
     refused(&mut s, "format.position", json!({ "points": 2 }), &["position", "points"]);
     refused(&mut s, "symbol.insert", json!({ "char": "x", "font": "Symbol" }), &["fontFamily", "font"]);
+    refused(&mut s, "view.zoom", json!({ "percent": 150 }), &["zoom", "percent"]);
+    refused(&mut s, "table.insert", json!({ "rows": 2, "cols": 3 }), &["columns", "cols"]);
+    refused(&mut s, "mailMerge.labels", json!({ "cols": 2 }), &["columns", "cols"]);
     run(&mut s, "shape.insert", json!({ "kind": "rectangle" }));
     refused(&mut s, "shape.outline", json!({ "color": null, "dash": "lgDash" }), &["dash", "lgDash", "longDash"]);
     refused(&mut s, "shape.fill", json!({ "color": "#204080" }), &[r##"{"rgb":"#204080"}"##]);
@@ -238,7 +241,7 @@ fn the_conformance_documents_sizes_read_back() {
     let bytes = include_bytes!("../../../../conformance/basic.docx");
     let mut s = Session::new(kition_doc_engine::io::open_bytes("basic.docx", bytes).unwrap());
     for (block, size) in [(0, 20.0), (1, 12.0), (2, 12.0)] {
-        let len = s.doc.body[block].as_para().map(|p| p.text.len()).unwrap();
+        let len = s.doc.body[block].as_para().map(|p| p.scalar_len()).unwrap();
         run(&mut s, "select.range", json!({ "anchor": Pos::body(block, 0), "focus": Pos::body(block, len) }));
         let state = run(&mut s, "format.state", json!({}));
         assert_eq!(state["effective"]["fontSize"], json!(size), "block {block}: {state}");

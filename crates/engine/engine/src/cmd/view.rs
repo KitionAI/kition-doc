@@ -86,6 +86,9 @@ fn mode(s: &mut Session, m: ViewMode, read: bool) -> CmdResult {
 /// `view.zoom`: a percentage, or a fit (`pageWidth`, `onePage`, `multiplePages`); neither asks the
 /// editor for its zoom choices.
 fn zoom(s: &mut Session, v: &Value) -> CmdResult {
+    if v.get("percent").is_some() {
+        return Err(CmdError::Params("view.zoom: the zoom is `zoom`, a ratio from 0.1 to 5 (1 is 100%, 1.5 is 150%), not `percent`".into()));
+    }
     if let Some(f) = p::str(v, "fit") {
         if !["pageWidth", "onePage", "multiplePages", "textWidth"].contains(&f) {
             return Err(CmdError::Params(format!("view.zoom: `fit` is pageWidth, onePage or multiplePages; got `{f}`")));

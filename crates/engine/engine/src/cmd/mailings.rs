@@ -534,6 +534,9 @@ fn envelopes(s: &mut Session, v: &Value) -> CmdResult {
 
 fn labels(s: &mut Session, v: &Value) -> CmdResult {
     // A 3 × 10 sheet of 2.625" × 1" labels on Letter (a common layout).
+    if v.get("cols").is_some() {
+        return Err(CmdError::Params("mailMerge.labels: the number of columns is `columns`, not `cols`: {\"rows\": 10, \"columns\": 3}".into()));
+    }
     let rows = p::u64(v, "rows").unwrap_or(10).clamp(1, 40) as usize;
     let cols = p::u64(v, "columns").unwrap_or(3).clamp(1, 10) as usize;
     let from_rec = p::bool(v, "fromRecipients").unwrap_or(!s.merge.rows.is_empty() && p::str(v, "text").is_none());

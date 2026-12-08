@@ -145,6 +145,11 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"effect": "blur|sharpen|invert|posterize|pixelate"}"#)
         .when(has_picture),
         CommandSpec::new("image.transparency", "Transparency", "Picture Format › Adjust", |s, v| {
+            if v.get("percent").is_some() {
+                return Err(CmdError::Params(
+                    "image.transparency: the amount is `opacity`, a ratio from 0 (clear) to 1 (as it is), not `percent`: {\"opacity\": 0.7}".into(),
+                ));
+            }
             let opacity = p::f32(v, "opacity").unwrap_or(0.5);
             if !(0.0..=1.0).contains(&opacity) {
                 return Err(CmdError::Params(format!("image.transparency: `opacity` is a ratio from 0 (clear) to 1 (as it is); got {opacity}")));

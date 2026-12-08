@@ -138,6 +138,9 @@ fn insert_block_at_caret(s: &mut Session, block: Block) -> Result<Path, CmdError
 }
 
 fn table(s: &mut Session, v: &Value) -> CmdResult {
+    if v.get("cols").is_some() {
+        return Err(CmdError::Params("table.insert: the number of columns is `columns`, not `cols`: {\"rows\": 2, \"columns\": 3}".into()));
+    }
     let rows = p::u64(v, "rows").unwrap_or(2).clamp(1, 1000) as usize;
     let cols = p::u64(v, "columns").unwrap_or(2).clamp(1, 63) as usize;
     let width = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
