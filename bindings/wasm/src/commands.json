@@ -1417,8 +1417,7 @@
    "anchor": {
     "type": "object",
     "additionalProperties": true,
-    "description": "The new place, as comment.anchor answers one.",
-    "required": true
+    "description": "The new place, as comment.anchor answers one."
    }
   }
  },
@@ -3143,16 +3142,30 @@
        "type": "boolean"
       },
       "lineSpacing": {
-       "additionalProperties": true,
-       "properties": {
-        "kind": {
-         "type": "string"
-        },
-        "value": {
+       "description": "a number of lines (1 is single), {\"points\": n} (exactly n pt) or {\"atLeast\": n} (at least n pt)",
+       "oneOf": [
+        {
          "type": "number"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "points": {
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        {
+         "additionalProperties": false,
+         "properties": {
+          "atLeast": {
+           "type": "number"
+          }
+         },
+         "type": "object"
         }
-       },
-       "type": "object"
+       ]
       },
       "numbering": {
        "type": "json"
@@ -5423,7 +5436,35 @@
   "description": "Toggles keep-with-next on the selected paragraphs so they stay on the page with the following one."
  },
  "paragraph.lineSpacing": {
-  "description": "Sets the line spacing of the selected paragraphs as a multiple, as at least some points, or as exactly some points."
+  "description": "Sets the line spacing of the selected paragraphs: a number of lines, exactly some points ({\"points\": n}) or at least some points ({\"atLeast\": n}).",
+  "params": {
+   "value": {
+    "description": "a number of lines (1 is single), {\"points\": n} (exactly n pt) or {\"atLeast\": n} (at least n pt)",
+    "oneOf": [
+     {
+      "type": "number"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "points": {
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "atLeast": {
+        "type": "number"
+       }
+      },
+      "type": "object"
+     }
+    ]
+   }
+  }
  },
  "paragraph.listLevel": {
   "description": "Sets the list level (0 to 8) of the selected list paragraphs.",

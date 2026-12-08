@@ -100,11 +100,7 @@ fn kept_heading(columns: bool) -> (Session, usize) {
     if columns {
         run(&mut s, "page.columns", json!({ "count": 2, "space": 12 }));
     }
-    run(
-        &mut s,
-        "style.set",
-        json!({ "style": "Normal", "para": { "spaceBefore": 0, "spaceAfter": 0, "lineSpacing": { "kind": "exactly", "value": 20 } } }),
-    );
+    run(&mut s, "style.set", json!({ "style": "Normal", "para": { "spaceBefore": 0, "spaceAfter": 0, "lineSpacing": { "points": 20 } } }));
     // 11 filler lines of 20 pt (220 pt of the 260 pt column), then the heading (20 pt): one
     // body line would fit below it, two would not.
     let filler: Vec<String> = (1..=11).map(|i| format!("Filler {i}")).collect();

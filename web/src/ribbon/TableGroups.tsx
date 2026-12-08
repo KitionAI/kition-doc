@@ -12,7 +12,7 @@ export const TABLE_DESIGN_OWN = ['table.shading', 'table.borders']
 export const TABLE_LAYOUT_OWN = ['table.cellAlign']
 
 const BORDERS = ['all', 'outside', 'inside', 'none', 'top', 'bottom', 'left', 'right'] as const
-const ALIGNS = ['topLeft', 'topCenter', 'topRight', 'centerLeft', 'center', 'centerRight', 'bottomLeft', 'bottomCenter', 'bottomRight'] as const
+const ALIGNS = ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight'] as const
 
 export function TableDesignGroups() {
   const { enabled, t, phrase: p } = useKitEditor()

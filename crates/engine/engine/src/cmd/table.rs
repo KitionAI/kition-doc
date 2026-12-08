@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
+/// The nine points of a box, as their words, for an error.
+pub(crate) const NINE_POINTS: &str = "topLeft, top, topRight, left, center, right, bottomLeft, bottom, bottomRight";
+
 fn in_table(s: &Session) -> Option<&'static str> {
     if s.sel.focus.path.cell().is_some() { None } else { Some("the cursor isn't in a table") }
 }
@@ -76,15 +79,15 @@ pub fn specs() -> Vec<CommandSpec> {
         t(CommandSpec::new("table.cellAlign", "Alignment", "Table Layout › Alignment", |s, v| {
             let (h, va) = match p::str(v, "value").unwrap_or("topLeft") {
                 "topLeft" => (Align::Left, VAlign::Top),
-                "topCenter" => (Align::Center, VAlign::Top),
+                "top" => (Align::Center, VAlign::Top),
                 "topRight" => (Align::Right, VAlign::Top),
-                "centerLeft" => (Align::Left, VAlign::Center),
+                "left" => (Align::Left, VAlign::Center),
                 "center" => (Align::Center, VAlign::Center),
-                "centerRight" => (Align::Right, VAlign::Center),
+                "right" => (Align::Right, VAlign::Center),
                 "bottomLeft" => (Align::Left, VAlign::Bottom),
-                "bottomCenter" => (Align::Center, VAlign::Bottom),
+                "bottom" => (Align::Center, VAlign::Bottom),
                 "bottomRight" => (Align::Right, VAlign::Bottom),
-                x => return Err(CmdError::Params(format!("table.cellAlign: `value` is one of topLeft, topCenter, topRight, centerLeft, center, centerRight, bottomLeft, bottomCenter, bottomRight; got `{x}`"))),
+                x => return Err(CmdError::Params(format!("table.cellAlign: `value` is one of {NINE_POINTS}; got `{x}`"))),
             };
             with_cells(s, |cl| {
                 cl.props.vertical_align = va;
@@ -96,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 }
             })
         })
-        .params(r#"{"value": "topLeft|topCenter|…|bottomRight"}"#)),
+        .params(r#"{"value": "topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight"}"#)),
         t(CommandSpec::new("table.textDirection", "Text Direction", "Table Layout › Alignment", text_direction)
             .params(r#"{"value"?: "horizontal|down|up"} (default: the next direction after the caret cell's)"#)),
         t(CommandSpec::new("table.autofit", "AutoFit", "Table Layout › Cell Size", autofit).params(r#"{"mode": "contents|window|fixed", "column"?: n} (`column` with contents: only that grid column fits its text, the others keep their laid-out widths)"#)),

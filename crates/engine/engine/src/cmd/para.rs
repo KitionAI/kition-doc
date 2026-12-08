@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"left"?: pt, "right"?: pt, "firstLine"?: pt (negative = hanging)}"#),
         CommandSpec::new("paragraph.lineSpacing", "Line and Paragraph Spacing", "Home › Paragraph", line_spacing)
-            .params(r#"{"value": number (multiple) } | {"atLeast": pt} | {"exactly": pt}"#),
+            .params(r#"{"value": number (lines; 1 is single) | {"points": pt} (exactly) | {"atLeast": pt}}"#),
         CommandSpec::new("paragraph.single", "Single Spacing", "Home › Paragraph › Line Spacing", |s, _| ls(s, LineSpacing::Multiple(1.0))).key("Mod+1"),
         CommandSpec::new("paragraph.double", "Double Spacing", "Home › Paragraph › Line Spacing", |s, _| ls(s, LineSpacing::Multiple(2.0))).key("Mod+2"),
         CommandSpec::new("paragraph.oneAndHalf", "1.5 Line Spacing", "Home › Paragraph › Line Spacing", |s, _| ls(s, LineSpacing::Multiple(1.5))).key("Mod+5"),
@@ -347,12 +347,18 @@ fn ls(s: &mut Session, l: LineSpacing) -> CmdResult {
 }
 
 fn line_spacing(s: &mut Session, v: &Value) -> CmdResult {
-    let l = if let Some(x) = p::f32(v, "atLeast") {
-        LineSpacing::AtLeast(x.clamp(0.0, 1584.0))
-    } else if let Some(x) = p::f32(v, "exactly") {
-        LineSpacing::Exactly(x.clamp(0.7, 1584.0))
-    } else {
-        LineSpacing::Multiple(p::req_f32(v, "value")?.clamp(0.06, 132.0))
+    if let Some(old) = ["atLeast", "exactly"].into_iter().find(|k| v.get(*k).is_some()) {
+        return Err(CmdError::Params(format!(
+            "paragraph.lineSpacing: `{old}` is written inside `value` ({{\"value\": {{\"{}\": n}}}}); {}",
+            if old == "exactly" { "points" } else { "atLeast" },
+            LineSpacing::FORMS
+        )));
+    }
+    let given = v.get("value").ok_or_else(|| CmdError::Params(format!("paragraph.lineSpacing: `value` is required; {}", LineSpacing::FORMS)))?;
+    let l = match LineSpacing::from_value(given).map_err(|e| CmdError::Params(format!("paragraph.lineSpacing: `value`: {e}")))? {
+        LineSpacing::AtLeast(x) => LineSpacing::AtLeast(x.clamp(0.0, 1584.0)),
+        LineSpacing::Exactly(x) => LineSpacing::Exactly(x.clamp(0.7, 1584.0)),
+        LineSpacing::Multiple(x) => LineSpacing::Multiple(x.clamp(0.06, 132.0)),
     };
     ls(s, l)
 }

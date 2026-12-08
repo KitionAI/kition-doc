@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("equation.move", "Move in Equation", "Equation", move_caret)
             .pure()
             .when(editing)
-            .params(r#"{"dir": "left|right|up|down|home|end|next|prev"}"#),
+            .params(r#"{"direction": "left|right|up|down|home|end|next|previous"}"#),
         CommandSpec::new("equation.backspace", "Delete Back in Equation", "Equation", |s, _| delete(s, true)).when(editing),
         CommandSpec::new("equation.delete", "Delete in Equation", "Equation", |s, _| delete(s, false)).when(editing),
         CommandSpec::new("equation.enter", "Enter in Equation", "Equation", enter).when(editing),
@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("equation.display", "Change to Display", "Equation", set_display).when(near_equation).params(r#"{"value"?: bool}"#),
         CommandSpec::new("equation.justify", "Justification", "Equation", justify)
             .when(near_equation)
-            .params(r#"{"jc": "centerGroup|center|left|right"}"#),
+            .params(r#"{"align": "centerGroup|center|left|right"}"#),
         CommandSpec::new("equation.number", "Equation Number", "Equation", number).when(near_equation).params(r#"{"value"?: bool}"#),
         CommandSpec::new("equation.set", "Set Equation", "Equation", set).when(near_equation).params(r#"{"linear"?: string, "latex"?: string}"#),
         CommandSpec::new("equation.get", "Equation Info", "Equation", get).pure().when(near_equation),
@@ -361,7 +361,10 @@ fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
     }
     let m = current(s)?;
     let nodes = nodes_of(s, &m.at).ok_or_else(|| CmdError::Failed("no equation there".into()))?;
-    let dir = p::str(v, "dir").unwrap_or("right");
+    if v.get("dir").is_some() {
+        return Err(CmdError::Params("equation.move: the parameter is `direction`, not `dir`".into()));
+    }
+    let dir = p::str(v, "direction").unwrap_or("right");
     let next = match dir {
         "left" => me::move_left(&nodes, &m.pos),
         "right" => me::move_right(&nodes, &m.pos),
@@ -369,8 +372,12 @@ fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
         "down" => Some(me::move_vertical(&nodes, &m.pos, false).unwrap_or(m.pos.clone())),
         "home" => Some(me::home_end(&nodes, &m.pos, false)),
         "end" => Some(me::home_end(&nodes, &m.pos, true)),
-        "next" | "prev" => Some(me::next_placeholder(&nodes, &m.pos, dir == "prev").unwrap_or(m.pos.clone())),
-        other => return Err(CmdError::Params(format!("equation.move: `dir` is one of left, right, up, down, home, end, next, prev; got `{other}`"))),
+        "next" | "previous" => Some(me::next_placeholder(&nodes, &m.pos, dir == "previous").unwrap_or(m.pos.clone())),
+        other => {
+            return Err(CmdError::Params(format!(
+                "equation.move: `direction` is one of left, right, up, down, home, end, next, previous; got `{other}`"
+            )));
+        }
     };
     match next {
         Some(p) => {
@@ -519,11 +526,15 @@ fn set_display(s: &mut Session, v: &Value) -> CmdResult {
 
 fn justify(s: &mut Session, v: &Value) -> CmdResult {
     let at = equation_at_caret(s).ok_or_else(|| CmdError::Disabled("no equation at the caret".into()))?;
-    let jc = match p::str(v, "jc").unwrap_or("centerGroup") {
+    if v.get("jc").is_some() {
+        return Err(CmdError::Params("equation.justify: the parameter is `align`, not `jc`".into()));
+    }
+    let jc = match p::str(v, "align").unwrap_or("centerGroup") {
         "left" => MathJc::Left,
         "right" => MathJc::Right,
         "center" => MathJc::Center,
-        _ => MathJc::CenterGroup,
+        "centerGroup" => MathJc::CenterGroup,
+        x => return Err(CmdError::Params(format!("equation.justify: `align` is one of centerGroup, center, left, right; got `{x}`"))),
     };
     with_eq(s, &at, |math, display| {
         math.jc = jc;
@@ -697,15 +708,15 @@ mod tests {
         let mut s = session();
         s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
         s.run("equation.type", &json!({"text": "1"})).unwrap();
-        s.run("equation.move", &json!({"dir": "down"})).unwrap();
+        s.run("equation.move", &json!({"direction": "down"})).unwrap();
         s.run("equation.insertSymbol", &json!({"char": "π"})).unwrap();
         assert_eq!(linear(&s), "1/π");
-        s.run("equation.move", &json!({"dir": "right"})).unwrap();
+        s.run("equation.move", &json!({"direction": "right"})).unwrap();
         s.run("equation.insertStructure", &json!({"id": "nary.sumLimits"})).unwrap();
         s.run("equation.type", &json!({"text": "k=1"})).unwrap();
-        s.run("equation.move", &json!({"dir": "next"})).unwrap();
+        s.run("equation.move", &json!({"direction": "next"})).unwrap();
         s.run("equation.type", &json!({"text": "n"})).unwrap();
-        s.run("equation.move", &json!({"dir": "next"})).unwrap();
+        s.run("equation.move", &json!({"direction": "next"})).unwrap();
         s.run("equation.type", &json!({"text": "k"})).unwrap();
         assert_eq!(linear(&s), "1/π∑_(k=1)^n▒k");
         let r = s.run("equation.get", &json!({})).unwrap();
@@ -715,7 +726,7 @@ mod tests {
             if s.math.is_none() {
                 break;
             }
-            let _ = s.run("equation.move", &json!({"dir": "right"}));
+            let _ = s.run("equation.move", &json!({"direction": "right"}));
         }
         assert!(s.math.is_none());
     }

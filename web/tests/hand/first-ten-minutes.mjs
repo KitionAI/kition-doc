@@ -427,7 +427,7 @@ const list = [
     await e.kit.getByTestId('doc-paragraph-dialog-at').fill('1.5')
     await e.kit.getByTestId('doc-paragraph-dialog-ok').click()
     assert(await e.until(async () => (await e.paragraph(0)).resolved?.indentFirst === 24), `2 characters of 12 pt: 24 pt (${(await e.paragraph(0)).resolved?.indentFirst})`)
-    assert(Math.abs((await e.paragraph(0)).resolved.lineSpacing.value - 1.5) < 0.01, `1.5 lines (${JSON.stringify((await e.paragraph(0)).resolved.lineSpacing)})`)
+    assert(Math.abs((await e.paragraph(0)).resolved.lineSpacing - 1.5) < 0.01, `1.5 lines (${JSON.stringify((await e.paragraph(0)).resolved.lineSpacing)})`)
     // Tab at the start of a paragraph: its first line indents, no tab goes in.
     await clicks(e, await e.textPoint(1, 0))
     await press(e, 'Tab')

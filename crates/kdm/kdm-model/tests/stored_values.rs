@@ -344,8 +344,8 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     let para = replica.get(&ids.body[0].object, "para").unwrap_or_else(|e| panic!("para: {e}"));
     // Lines, not hundredths of a line.
     assert_eq!(para["props"]["spaceBeforeLines"].as_f64(), Some(0.5), "{para}");
-    assert_eq!(para["props"]["lineSpacing"]["kind"], "exactly", "{para}");
-    assert_eq!(para["props"]["lineSpacing"]["value"].as_f64(), Some(14.0), "{para}");
+    assert_eq!(para["props"]["lineSpacing"]["points"].as_f64(), Some(14.0), "{para}");
+    assert_eq!(para["props"]["lineSpacing"].as_object().map(|o| o.len()), Some(1), "{para}");
     // A fraction, not a percentage.
     let runs = replica.text_delta(&ids.body[0].object, "text").unwrap_or_else(|e| panic!("text: {e}"));
     assert_eq!(runs[0].attributes.get("scale").and_then(Value::as_f64), Some(0.8), "{runs:?}");

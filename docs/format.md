@@ -49,8 +49,8 @@ run properties (`mark`) and, for the last paragraph of a section, that section's
 
 ```json
 { "$type": "Block", "kind": "para", "id": "1A2B3C4D",
-  "para": { "props": { "style": "Heading1", "spaceAfter": 6, "lineSpacing": { "kind": "multiple", "value": 1.15 } },
-            "mark": { "font": "Aptos" } },
+  "para": { "props": { "style": "Heading1", "spaceAfter": 6, "lineSpacing": 1.15 },
+            "mark": { "fontFamily": "Aptos" } },
   "text": [{ "insert": "Quarterly ", "attributes": { "bold": true } }, { "insert": "report" }] }
 ```
 
@@ -1086,13 +1086,9 @@ A list level.
 
 ### `LineSpacing`
 
-Value: object tagged by `kind`: `multiple`, `atLeast`, `exactly`.
+A multiple of the line, the number itself (1.15; 1 is single), exactly so many points `{points}`, or at least so many `{atLeast}`.
 
-Told apart by `kind`:
-
-- `multiple`: `value`: number
-- `atLeast`: `value`: number
-- `exactly`: `value`: number
+Value: number, or object that is one of `points`, `atLeast`.
 
 ### `ListValue`
 

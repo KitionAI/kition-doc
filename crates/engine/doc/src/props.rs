@@ -755,9 +755,9 @@ impl Align {
     }
 }
 
-/// Line spacing rule.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "kind", content = "value")]
+/// Line spacing: a multiple of the line, written as the number itself (`1.15`; 1 is single),
+/// exactly so many points, `{"points": n}`, or at least so many, `{"atLeast": n}`.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LineSpacing {
     /// Multiple of single spacing (1.0 = single, 1.15, 1.5, 2.0 = double).
     Multiple(f32),
@@ -765,6 +765,54 @@ pub enum LineSpacing {
     AtLeast(f32),
     /// Exactly this many points.
     Exactly(f32),
+}
+
+impl LineSpacing {
+    /// The forms a line spacing is written in, for an error.
+    pub const FORMS: &'static str =
+        "a line spacing is a number of lines (1.15; 1 is single), {\"points\": n} (exactly n pt) or {\"atLeast\": n} (at least n pt)";
+
+    /// The line spacing `v` writes, or why it is none.
+    pub fn from_value(v: &serde_json::Value) -> Result<LineSpacing, String> {
+        use serde_json::Value;
+        let number = |n: &Value| n.as_f64().map(|n| n as f32).filter(|n| n.is_finite());
+        let refused = || format!("{}, not {v}", Self::FORMS);
+        match v {
+            Value::Number(_) => number(v).map(LineSpacing::Multiple).ok_or_else(refused),
+            Value::Object(members) if members.len() == 1 => match members.iter().next() {
+                Some((key, n)) if key == "points" => number(n).map(LineSpacing::Exactly).ok_or_else(refused),
+                Some((key, n)) if key == "atLeast" => number(n).map(LineSpacing::AtLeast).ok_or_else(refused),
+                _ => Err(refused()),
+            },
+            _ => Err(refused()),
+        }
+    }
+
+    /// The line spacing as it is written ([`LineSpacing::from_value`]).
+    pub fn to_value(self) -> serde_json::Value {
+        serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
+    }
+}
+
+impl Serialize for LineSpacing {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap as _;
+        let (key, n) = match *self {
+            LineSpacing::Multiple(n) => return s.serialize_f32(n),
+            LineSpacing::Exactly(n) => ("points", n),
+            LineSpacing::AtLeast(n) => ("atLeast", n),
+        };
+        let mut map = s.serialize_map(Some(1))?;
+        map.serialize_entry(key, &n)?;
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for LineSpacing {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        LineSpacing::from_value(&serde_json::Value::deserialize(d)?).map_err(D::Error::custom)
+    }
 }
 
 impl Default for LineSpacing {

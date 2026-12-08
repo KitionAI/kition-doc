@@ -260,8 +260,9 @@ fn picture(s: &mut Session, v: &Value) -> CmdResult {
         uid: 0,
     };
     let end = s.doc.insert_object(&at, obj, &props)?;
+    let id = new_object_id(s, &at);
     s.sel = Selection { anchor: at, focus: end };
-    Ok(json!({"media": key, "width": w, "height": h}))
+    Ok(json!({"id": id, "media": key, "width": w, "height": h}))
 }
 
 /// The preset `shape.insert` and `shape.change` take: `preset` (a DrawingML preset the catalog

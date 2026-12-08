@@ -196,7 +196,8 @@ schema says which.
 | `preset` | `blank`, `blankThree`, `pageNumber` | `footer.insert` |
 | `preset` | `normal`, `narrow`, `moderate`, `wide`, `mirrored`, `office2003` | `page.margins` |
 | `preset` | `left`, `right` | `page.columns` |
-| `preset` | `topLeft`, `topCenter`, `topRight`, `middleLeft`, `middleCenter`, `middleRight`, `bottomLeft`, `bottomCenter`, `bottomRight` | `arrange.position` |
+| `preset` | `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` | `arrange.position` |
+| `value` | `topLeft`, `top`, `topRight`, `left`, `center`, `right`, `bottomLeft`, `bottom`, `bottomRight` | `table.cellAlign` |
 | `preset` | `straightConnector1`, `bentConnector3`, `curvedConnector3` | `drawing.connect` |
 | `style` | `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble` | `page.borders`, `paragraph.borders` |
 | `style` | `single`, `words`, `double`, `thick`, `dotted`, `dashed`, `dotDash`, `dotDotDash`, `wavy`, `wavyDouble` | `format.underline` |

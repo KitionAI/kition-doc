@@ -69,8 +69,9 @@ replica's content is written. The headless kit answers `file.identity` and `file
 
 The values inside the content (the `json` registers, map entries and run marks) follow the KDM
 value rules: member names in lower camel case, words as lower camel case strings, a value of
-several shapes as an object whose `kind` names the shape (`{"kind": "image", …}`,
-`{"kind": "exactly", "value": 14}`), no `null` (an unset member is left out), pairs of different
+several shapes as an object whose `kind` names the shape (`{"kind": "image", …}`; a line
+spacing is the shared spacing's forms instead: a number of lines, `{"points": 14}` or
+`{"atLeast": 14}`), no `null` (an unset member is left out), pairs of different
 meanings as objects (`{"level", "start"}`, a connector end `{"id", "site"}`, a column
 `{"width", "spaceAfter"}`). A number the model keeps in single precision is stored at that
 precision (`1.15`). The theme is kition-office-core's shared `stored::Theme` in the root register

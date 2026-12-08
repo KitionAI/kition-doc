@@ -265,7 +265,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"wrap": "inline|square|tight|through|topAndBottom|behindText|inFrontOfText"}"#)
         .when(has_movable),
         CommandSpec::new("arrange.position", "Position", "Layout › Arrange", |s, v| {
-            let preset = p::str(v, "preset").unwrap_or("middleCenter").to_string();
+            let preset = p::str(v, "preset").unwrap_or("center").to_string();
+            if !super::table::NINE_POINTS.split(", ").any(|w| w == preset) {
+                return Err(CmdError::Params(format!("arrange.position: `preset` is one of {}; got `{preset}`", super::table::NINE_POINTS)));
+            }
             let (x, y) = (p::f32(v, "x"), p::f32(v, "y"));
             let sect = super::page::sect(s);
             let size = selected(s).map(|(_, o)| obj_size(&o)).unwrap_or((72.0, 72.0));
@@ -277,13 +280,19 @@ pub fn specs() -> Vec<CommandSpec> {
                 f.v_rel = kition_doc_doc::para::Anchor::Margin;
                 (f.h_align, f.v_align) = (None, None);
                 let (tw, th) = (sect.text_width(), sect.text_height());
-                let col = if preset.ends_with("Left") { 0.0 } else if preset.ends_with("Right") { tw - size.0 } else { (tw - size.0) / 2.0 };
+                let col = if preset.ends_with("Left") || preset == "left" {
+                    0.0
+                } else if preset.ends_with("Right") || preset == "right" {
+                    tw - size.0
+                } else {
+                    (tw - size.0) / 2.0
+                };
                 let row = if preset.starts_with("top") { 0.0 } else if preset.starts_with("bottom") { th - size.1 } else { (th - size.1) / 2.0 };
                 f.x = x.unwrap_or(col);
                 f.y = y.unwrap_or(row);
             })
         })
-        .params(r#"{"preset"?: "topLeft|topCenter|topRight|middleLeft|middleCenter|middleRight|bottomLeft|bottomCenter|bottomRight", "x"?: pt, "y"?: pt}"#)
+        .params(r#"{"preset"?: "topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight", "x"?: pt, "y"?: pt}"#)
         .when(has_movable),
         CommandSpec::new("arrange.bringForward", "Bring Forward", "Layout › Arrange", |s, _| with_float(s, |f| f.wrap = Wrap::InFrontOfText)).when(has_movable),
         CommandSpec::new("arrange.sendBackward", "Send Backward", "Layout › Arrange", |s, _| with_float(s, |f| f.wrap = Wrap::BehindText)).when(has_movable),

@@ -119,7 +119,7 @@ fn a_drop_cap_stays_on_its_paragraph() {
 /// line's capitals to the last dropped line's baseline.
 #[test]
 fn a_drop_cap_spans_its_lines_at_any_spacing() {
-    for spacing in [json!({"kind": "multiple", "value": 1.0}), json!({"kind": "multiple", "value": 1.5}), json!({"kind": "exactly", "value": 24})] {
+    for spacing in [json!(1.0), json!(1.5), json!({"points": 24})] {
         let mut s = session();
         run(&mut s, "text.insert", json!({"text": "Every line of this paragraph wraps around a large first letter. ".repeat(8)}));
         run(&mut s, "paragraph.set", json!({"props": {"lineSpacing": spacing.clone(), "spaceAfter": 0, "spaceBefore": 0}}));

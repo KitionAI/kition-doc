@@ -778,12 +778,17 @@
       }
     },
     "LineSpacing": {
-      "tag": "kind",
-      "variants": {
-        "multiple": { "members": { "value": { "kind": "number", "description": "Lines (1 is single)." } } },
-        "atLeast": { "members": { "value": { "kind": "number", "unit": "pt" } } },
-        "exactly": { "members": { "value": { "kind": "number", "unit": "pt" } } }
-      }
+      "description": "A multiple of the line, the number itself (1.15; 1 is single), exactly so many points `{points}`, or at least so many `{atLeast}`.",
+      "oneOf": [
+        { "kind": "number", "description": "Lines (1 is single)." },
+        {
+          "kind": "object",
+          "variants": {
+            "points": { "members": { "points": { "kind": "number", "unit": "pt", "description": "Exactly this height." } } },
+            "atLeast": { "members": { "atLeast": { "kind": "number", "unit": "pt", "description": "At least this height." } } }
+          }
+        }
+      ]
     },
     "NumChange": {
       "description": "A tracked change of a paragraph's list numbering, kept for the `.docx`.",

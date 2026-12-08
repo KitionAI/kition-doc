@@ -177,7 +177,7 @@ fn paragraph_formatting_survives_save_and_reopen() {
     let third = resolved(&mut doc, 2);
     assert_eq!(third["align"], json!("justify"), "{third}");
     assert!(third["indentLeft"].as_f64().unwrap() > 0.0, "{third}");
-    assert_eq!(third["lineSpacing"]["value"].as_f64().map(|value| (value * 100.0).round()), Some(150.0), "{third}");
+    assert_eq!(third["lineSpacing"].as_f64().map(|value| (value * 100.0).round()), Some(150.0), "{third}");
     assert_survives_save_and_reopen(&mut doc);
 }
 

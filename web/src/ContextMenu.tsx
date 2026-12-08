@@ -42,7 +42,7 @@ const NUMBERING: Array<[string, string]> = [
   ['i. ii. iii.', 'lowerRoman'],
 ]
 const WRAPS = ['inline', 'square', 'tight', 'through', 'topAndBottom', 'behindText', 'inFrontOfText'] as const
-const ALIGNS = ['topLeft', 'topCenter', 'topRight', 'centerLeft', 'center', 'centerRight', 'bottomLeft', 'bottomCenter', 'bottomRight'] as const
+const ALIGNS = ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight'] as const
 
 export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
   menu: OpenMenu | null

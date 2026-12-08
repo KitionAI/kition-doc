@@ -95,7 +95,7 @@
    ]
   ],
   "params": {
-   "dir": "left"
+   "direction": "left"
   }
  },
  "equation.get": {

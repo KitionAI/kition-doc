@@ -164,10 +164,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Parameters whose names read like files but are not: ids, property paths, directions,
-    /// folders of the kit's own panels, in-memory data.
-    const NOT_FILES: &[(&str, &str)] =
-        &[("equation.move", "dir"), ("file.paragraph", "path"), ("paragraph.dialog", "path"), ("drawing.erase", "path")];
+    /// Parameters whose names read like files but are not: ids, property paths, folders of the
+    /// kit's own panels, in-memory data.
+    const NOT_FILES: &[(&str, &str)] = &[("file.paragraph", "path"), ("paragraph.dialog", "path"), ("drawing.erase", "path")];
 
     #[test]
     fn every_file_parameter_is_declared() {

@@ -76,9 +76,9 @@ fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fra
 
 #[test]
 fn line_spacing_names_its_kind() {
-    stored(&LineSpacing::Exactly(14.0), r#"{"kind":"exactly","value":14.0}"#);
-    stored(&LineSpacing::Multiple(1.5), r#"{"kind":"multiple","value":1.5}"#);
-    stored(&LineSpacing::AtLeast(12.0), r#"{"kind":"atLeast","value":12.0}"#);
+    stored(&LineSpacing::Exactly(14.0), r#"{"points":14.0}"#);
+    stored(&LineSpacing::Multiple(1.5), r#"1.5"#);
+    stored(&LineSpacing::AtLeast(12.0), r#"{"atLeast":12.0}"#);
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn character_scale_is_a_fraction_and_spacing_in_lines_is_lines() {
     stored(&CharProps { scale: Some(150.0), bold: Some(true), ..Default::default() }, r#"{"bold":true,"scale":1.5}"#);
     let para =
         ParaProps { space_before_lines: Some(150), space_after_lines: Some(0), line_spacing: Some(LineSpacing::Multiple(1.5)), ..Default::default() };
-    stored(&para, r#"{"spaceBeforeLines":1.5,"spaceAfterLines":0.0,"lineSpacing":{"kind":"multiple","value":1.5}}"#);
+    stored(&para, r#"{"spaceBeforeLines":1.5,"spaceAfterLines":0.0,"lineSpacing":1.5}"#);
 }
 
 #[test]

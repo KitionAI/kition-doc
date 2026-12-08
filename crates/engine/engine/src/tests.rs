@@ -818,6 +818,34 @@ fn table_properties_apply_in_one_step() {
     assert!(s.run("table.properties", &json!({"cell": {"verticalAlign": "middle"}})).is_err());
 }
 
+/// Line spacing is a number of lines, `{"points": n}` (exactly) or `{"atLeast": n}`, in
+/// `paragraph.lineSpacing` as in a paragraph's stored and resolved properties; the old forms are
+/// refused with the three.
+#[test]
+fn line_spacing_takes_and_reads_its_three_forms() {
+    use kition_doc_doc::props::LineSpacing;
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Spaced"}));
+    let spacing = |s: &Session| s.doc.body.iter().find_map(|b| b.as_para()).and_then(|p| p.props.line_spacing);
+    for (value, stored, read) in [
+        (json!(1.5), LineSpacing::Multiple(1.5), json!(1.5)),
+        (json!({"points": 18}), LineSpacing::Exactly(18.0), json!({"points": 18.0})),
+        (json!({"atLeast": 14}), LineSpacing::AtLeast(14.0), json!({"atLeast": 14.0})),
+    ] {
+        run(&mut s, "paragraph.lineSpacing", json!({ "value": value.clone() }));
+        assert_eq!(spacing(&s), Some(stored), "{value}");
+        assert_eq!(serde_json::to_value(stored).unwrap(), read, "stored as written");
+        run(&mut s, "paragraph.set", json!({"props": {"lineSpacing": read}}));
+        assert_eq!(spacing(&s), Some(stored), "written back as read");
+    }
+    for old in [json!({"exactly": 12}), json!({"atLeast": 12})] {
+        let e = s.run("paragraph.lineSpacing", &old).unwrap_err().to_string();
+        assert!(e.contains("points") && e.contains("atLeast") && e.contains("value"), "{e}");
+    }
+    let e = s.run("paragraph.set", &json!({"props": {"lineSpacing": {"kind": "exactly", "value": 12}}})).unwrap_err().to_string();
+    assert!(e.contains("points") && e.contains("atLeast"), "{e}");
+}
+
 /// What `table.properties` answers goes back to it unchanged: no change, no undo step, and the
 /// same answer again. The flat settings it took before are refused with where they are now.
 #[test]
