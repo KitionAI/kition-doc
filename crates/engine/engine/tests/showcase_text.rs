@@ -38,7 +38,9 @@ fn a_footnote_leaves_the_caret_after_its_reference() {
     let p = body(&s, 1);
     let after = p.text.find(" in summer").expect("typed after the reference");
     assert_eq!(p.props_of_char(after).style, None, "text after the reference isn't in its style");
-    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [1], "off": after}}));
+    // `off` counts characters: the reference is one.
+    let off = p.text[..after].chars().count();
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [1], "off": off}}));
     run(&mut s, "text.newParagraph", json!({}));
     run(&mut s, "text.insert", json!({"text": "Next"}));
     let next = body(&s, 2);

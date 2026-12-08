@@ -387,7 +387,7 @@ impl KitAdapter for DocKit {
                 self.run(doc, "text.backspace", json!({}))?;
             }
             Script::InsertBlob { seed } => {
-                let end = paragraphs(&document).first().map_or(0, |(_, text)| text.len());
+                let end = paragraphs(&document).first().map_or(0, |(_, text)| text.chars().count());
                 self.caret(doc, json!({ "block": first, "off": end }))?;
                 self.run(doc, "image.insert", json!({ "data": picture(*seed), "width": 40 }))?;
             }

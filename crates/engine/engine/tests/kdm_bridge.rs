@@ -411,15 +411,16 @@ impl Rng {
     }
 }
 
-/// A random place in a body paragraph (start, end or middle), or `None` if the block is a table.
+/// A random place in a body paragraph (start, end or middle), or `None` if the block is a table;
+/// `off` in characters, as commands count it.
 fn random_pos(s: &Session, rng: &mut Rng) -> Option<(usize, usize)> {
     let block = rng.below(s.doc.body.len());
     let p = s.doc.para_at(&Pos::body(block, 0))?;
-    let len = p.text.len();
+    let len = p.scalar_len();
     let off = match rng.below(3) {
         0 => 0,
         1 => len,
-        _ => p.clamp(rng.below(len + 1)),
+        _ => rng.below(len + 1),
     };
     Some((block, off))
 }

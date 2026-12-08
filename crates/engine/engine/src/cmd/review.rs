@@ -1217,7 +1217,8 @@ mod tests {
         assert_eq!(s.doc.comments.len(), 1);
         assert!(!s.doc.comments.values().any(|c| c.resolved));
         // The commented word selected whole (the focus at its end), and the caret inside it.
-        let focus = s.doc.para_at(&s.sel.focus).map(|p| p.text.find("words").map_or(0, |i| i + 5)).unwrap_or(0);
+        // `off` counts characters: the comment's start mark before "words" is one.
+        let focus = s.doc.para_at(&s.sel.focus).map(|p| p.text.find("words").map_or(0, |i| p.text[..i].chars().count() + 5)).unwrap_or(0);
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": focus}})).unwrap();
         s.run("comment.resolve", &json!({})).unwrap();
         assert!(s.doc.comments.values().all(|c| c.resolved));
