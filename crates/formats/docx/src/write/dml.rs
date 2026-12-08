@@ -113,7 +113,7 @@ fn gradient(w: &mut W, g: &Gradient) {
     };
     match g.path {
         Some(path) => {
-            w.open("a:path", &[("path", path.name())]);
+            w.open("a:path", &[("path", path.ooxml())]);
             rect(w, "a:fillToRect", &g.focus);
             w.close("a:path");
         }

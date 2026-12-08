@@ -171,7 +171,7 @@ fn gradient(g: &El) -> Option<Gradient> {
         out.scaled = bool_attr(lin, "scaled").unwrap_or(false);
     }
     if let Some(p) = g.child("a:path") {
-        out.path = Some(p.attr("path").and_then(GradientPath::parse).unwrap_or(GradientPath::Circle));
+        out.path = Some(p.attr("path").and_then(GradientPath::from_ooxml).unwrap_or(GradientPath::Circle));
         out.focus = p.child("a:fillToRect").map_or([0.0; 4], rect);
     }
     out.tile_rect = g.child("a:tileRect").map(rect).filter(|r| *r != [0.0; 4]);

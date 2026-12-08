@@ -8,8 +8,8 @@ use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, Glow, InkTool, L
 use kition_doc_doc::numbering::ListKind;
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, NoteKind, Wrap};
 use kition_doc_doc::props::{
-    Align, Border, BorderStyle, Borders, CharProps, HeightRule, Highlight, LineSpacing, NumRef, ParaProps, Rgb, RowProps, TabAlign, TabLeader,
-    TabStop, TableLook, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
+    Align, AlignLast, Border, BorderStyle, Borders, CharProps, HeightRule, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb, RowProps,
+    TabAlign, TabLeader, TabStop, TableLook, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
 };
 
 /// What the file cached beside a theme colour, kept as it was read: `val`, and the colour the
@@ -163,6 +163,8 @@ fn every_para_prop_round_trips() {
     let pp = ParaProps {
         style: Some("Heading1".into()),
         align: Some(Align::Justify),
+        align_last: None,
+        justify_by: None,
         indent_left: Some(36.0),
         indent_right: Some(18.0),
         indent_first: Some(-18.0),
@@ -221,7 +223,8 @@ fn every_para_prop_round_trips() {
     let variants = [
         ParaProps { line_spacing: Some(LineSpacing::AtLeast(14.0)), indent_first: Some(24.0), align: Some(Align::Center), ..Default::default() },
         ParaProps { line_spacing: Some(LineSpacing::Exactly(20.0)), align: Some(Align::Right), ..Default::default() },
-        ParaProps { align: Some(Align::Distribute), ..Default::default() },
+        ParaProps { align: Some(Align::Justify), align_last: Some(AlignLast::Justify), justify_by: Some(JustifyBy::Character), ..Default::default() },
+        ParaProps { align: Some(Align::Justify), justify_by: Some(JustifyBy::Kashida), ..Default::default() },
         ParaProps { kinsoku: Some(true), word_wrap: Some(true), auto_space_dn: Some(false), ..Default::default() },
         ParaProps::default(),
     ];

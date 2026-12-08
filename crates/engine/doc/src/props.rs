@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::{Color, ColorKept};
 
+/// A justified paragraph's last line and the means of justifying: the shared paragraph words.
+pub use kition_office_core::stored::{ALIGN_LAST_WORDS, AlignLast, JUSTIFY_BY_WORDS, JustifyBy};
+
 /// An sRGB colour. It is written as `[r, g, b]` and read from that or from `"RRGGBB"` /
 /// `"#RRGGBB"`, the form commands document and `format.state` answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Default)]
@@ -731,6 +734,10 @@ impl CharProps {
     }
 }
 
+/// An alignment: `justify` spreads every line but the last to both edges; a paragraph's
+/// `alignLast` and `justifyBy` say how its last line is aligned and how the lines are spread
+/// (every line spread by character: `{"align": "justify", "alignLast": "justify", "justifyBy":
+/// "character"}`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Align {
@@ -739,7 +746,6 @@ pub enum Align {
     Center,
     Right,
     Justify,
-    Distribute,
 }
 
 impl Align {
@@ -1052,8 +1058,16 @@ pub struct ParaProps {
     /// Paragraph style id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// The alignment; `alignLast` and `justifyBy` go with it (a paragraph that sets `align`
+    /// inherits neither of them).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
+    /// A justified paragraph's last line (and a line before a break); left out: the start edge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align_last: Option<AlignLast>,
+    /// How a justified paragraph's lines are spread; left out: `space`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub justify_by: Option<JustifyBy>,
     /// Left indent, points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent_left: Option<f32>,
@@ -1166,7 +1180,14 @@ pub struct ParaProps {
 
 impl ParaProps {
     pub fn overlay(&mut self, patch: &ParaProps) {
-        overlay_fields!(self, patch; style, align, indent_left, indent_right, indent_first, space_before, space_after,
+        // `align`, `alignLast` and `justifyBy` are one setting: a patch that sets `align` sets
+        // all three.
+        if patch.align.is_some() {
+            self.align = patch.align;
+            self.align_last = patch.align_last;
+            self.justify_by = patch.justify_by;
+        }
+        overlay_fields!(self, patch; style, align_last, justify_by, indent_left, indent_right, indent_first, space_before, space_after,
             space_before_lines, space_after_lines, space_before_auto, space_after_auto, line_spacing,
             contextual_spacing, keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, tabs, shading, borders,
             suppress_hyphens, suppress_line_numbers, bidi, drop_cap, drop_cap_space, kinsoku, word_wrap, overflow_punct, top_line_punct, auto_space_de, auto_space_dn,
@@ -1178,6 +1199,13 @@ impl ParaProps {
     pub fn overlaid(mut self, patch: &ParaProps) -> ParaProps {
         self.overlay(patch);
         self
+    }
+    /// Sets the alignment alone: the last line and the means of justifying go back to their
+    /// defaults.
+    pub fn set_align(&mut self, align: Align) {
+        self.align = Some(align);
+        self.align_last = None;
+        self.justify_by = None;
     }
     pub fn is_empty(&self) -> bool {
         *self == ParaProps::default()

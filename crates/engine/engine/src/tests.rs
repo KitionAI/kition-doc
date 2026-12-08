@@ -3479,8 +3479,45 @@ fn commands_refuse_file_format_spellings() {
     let mut s = s();
     run(&mut s, "text.insert", json!({"text": "Text"}));
     let error = s.run("paragraph.align", &json!({"value": "both"})).unwrap_err().to_string();
-    assert!(error.contains("left, center, right, justify, distribute, start, end") && error.contains("`both`"), "{error}");
+    assert!(error.contains("left, center, right, justify, start, end") && error.contains("`both`"), "{error}");
     run(&mut s, "paragraph.align", json!({"value": "justify"}));
+}
+
+/// A paragraph's alignment is `align`, `alignLast` and `justifyBy`: the Distributed button and
+/// `paragraph.align` store the three, a plain alignment takes the other two away, and the file
+/// keeps them.
+#[test]
+fn paragraph_alignment_is_align_align_last_and_justify_by() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Text"}));
+    let own = |s: &Session| {
+        let p = &s.doc.para_at(&s.sel.focus).unwrap().props;
+        serde_json::json!({"align": p.align, "alignLast": p.align_last, "justifyBy": p.justify_by})
+    };
+    run(&mut s, "paragraph.distribute", json!({}));
+    assert_eq!(own(&s), json!({"align": "justify", "alignLast": "justify", "justifyBy": "character"}));
+    run(&mut s, "format.justify", json!({}));
+    assert_eq!(own(&s), json!({"align": "justify", "alignLast": null, "justifyBy": null}));
+    run(&mut s, "paragraph.align", json!({"value": "justify", "alignLast": "center", "justifyBy": "kashida"}));
+    assert_eq!(own(&s), json!({"align": "justify", "alignLast": "center", "justifyBy": "kashida"}));
+    run(&mut s, "paragraph.set", json!({"props": {"align": "center"}}));
+    assert_eq!(own(&s), json!({"align": "center", "alignLast": null, "justifyBy": null}));
+    run(&mut s, "paragraph.set", json!({"props": {"align": "justify", "alignLast": "justify", "justifyBy": "character"}}));
+    let bytes = kition_doc_docx::write(&s.doc).unwrap();
+    let back = Session::new(kition_doc_docx::read(&bytes).unwrap());
+    let p = &back.doc.para_at(&Pos::body(0, 0)).unwrap().props;
+    assert_eq!(
+        (p.align, p.align_last, p.justify_by),
+        (
+            Some(kition_doc_doc::props::Align::Justify),
+            Some(kition_doc_doc::props::AlignLast::Justify),
+            Some(kition_doc_doc::props::JustifyBy::Character)
+        )
+    );
+    let error = s.run("paragraph.align", &json!({"value": "center", "justifyBy": "character"})).unwrap_err().to_string();
+    assert!(error.contains("`alignLast` and `justifyBy` go only with"), "{error}");
+    let error = s.run("paragraph.align", &json!({"value": "justify", "justifyBy": "distribute"})).unwrap_err().to_string();
+    assert!(error.contains("space (the default), character, kashida") && error.contains("`distribute`"), "{error}");
 }
 
 /// A refused value says what was received and how to write it, with an example.

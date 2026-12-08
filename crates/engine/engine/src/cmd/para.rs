@@ -1,7 +1,10 @@
 //! Paragraph formatting, lists and styles (Home › Paragraph, Home › Styles).
 
 use kition_doc_doc::numbering::ListKind;
-use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, LineSpacing, NumRef, ParaProps, TabAlign, TabLeader, TabStop};
+use kition_doc_doc::props::{
+    ALIGN_LAST_WORDS, Align, AlignLast, Border, BorderStyle, Borders, JUSTIFY_BY_WORDS, JustifyBy, LineSpacing, NumRef, ParaProps, TabAlign,
+    TabLeader, TabStop,
+};
 use kition_doc_doc::styles::{Style, StyleKind};
 use kition_doc_doc::{Block, Pos};
 use serde_json::{Value, json};
@@ -11,27 +14,47 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("format.alignLeft", "Align Left", "Home › Paragraph", |s, _| align(s, Align::Left)).key("Mod+L"),
-        CommandSpec::new("format.alignCenter", "Center", "Home › Paragraph", |s, _| align(s, Align::Center)).key("Mod+E"),
-        CommandSpec::new("format.alignRight", "Align Right", "Home › Paragraph", |s, _| align(s, Align::Right)).key("Mod+R"),
-        CommandSpec::new("format.justify", "Justify", "Home › Paragraph", |s, _| align(s, Align::Justify)).key("Mod+J"),
-        CommandSpec::new("paragraph.distribute", "Distributed", "Home › Paragraph", |s, _| align(s, Align::Distribute)).key("Mod+Shift+J"),
+        CommandSpec::new("format.alignLeft", "Align Left", "Home › Paragraph", |s, _| align(s, (Align::Left, None, None))).key("Mod+L"),
+        CommandSpec::new("format.alignCenter", "Center", "Home › Paragraph", |s, _| align(s, (Align::Center, None, None))).key("Mod+E"),
+        CommandSpec::new("format.alignRight", "Align Right", "Home › Paragraph", |s, _| align(s, (Align::Right, None, None))).key("Mod+R"),
+        CommandSpec::new("format.justify", "Justify", "Home › Paragraph", |s, _| align(s, (Align::Justify, None, None))).key("Mod+J"),
+        CommandSpec::new("paragraph.distribute", "Distributed", "Home › Paragraph", |s, _| align(s, DISTRIBUTED)).key("Mod+Shift+J"),
         CommandSpec::new("paragraph.align", "Alignment", "Home › Paragraph", |s, v| {
-            let a = match p::req_str(v, "value")? {
+            let value = p::req_str(v, "value")?;
+            let last = match p::str(v, "alignLast") {
+                Some(w) => Some(AlignLast::parse(w).ok_or_else(|| CmdError::Params(format!("paragraph.align: {ALIGN_LAST_WORDS}; got `{w}`")))?),
+                None => None,
+            };
+            let by = match p::str(v, "justifyBy") {
+                Some(w) => Some(JustifyBy::parse(w).ok_or_else(|| CmdError::Params(format!("paragraph.align: {JUSTIFY_BY_WORDS}; got `{w}`")))?),
+                None => None,
+            };
+            if (last.is_some() || by.is_some()) && value != "justify" {
+                return Err(CmdError::Params(format!(
+                    "paragraph.align: `alignLast` and `justifyBy` go only with `\"value\": \"justify\"`; got `\"value\": \"{value}\"`"
+                )));
+            }
+            let a = match value {
                 "left" => Align::Left,
                 "center" => Align::Center,
                 "right" => Align::Right,
                 "justify" => Align::Justify,
-                "distribute" => Align::Distribute,
                 // Logical edges, whatever the paragraph's direction.
-                "start" => return fmt(s, &|p| p.align = Some(Align::Left)),
-                "end" => return fmt(s, &|p| p.align = Some(Align::Right)),
-                x => return Err(CmdError::Params(format!("paragraph.align: `value` is one of left, center, right, justify, distribute, start, end; got `{x}`"))),
+                "start" => return fmt(s, &|p| p.set_align(Align::Left)),
+                "end" => return fmt(s, &|p| p.set_align(Align::Right)),
+                x => {
+                    return Err(CmdError::Params(format!(
+                        "paragraph.align: `value` is one of left, center, right, justify, start, end (every line spread by character, the last one too: \
+                         {{\"value\": \"justify\", \"alignLast\": \"justify\", \"justifyBy\": \"character\"}}); got `{x}`"
+                    )));
+                }
             };
             // An explicit value sets it (no toggling back to the start edge like the buttons).
-            set_align(s, a)
+            set_align(s, (a, last, by))
         })
-        .params(r#"{"value": "left|center|right|justify|distribute (as seen on the page) | start|end (reading direction)"}"#),
+        .params(
+            r#"{"value": "left|center|right|justify (as seen on the page) | start|end (reading direction)", "alignLast"?: "left|center|right|justify (a justified paragraph's last line)", "justifyBy"?: "space|character|kashida"}"#,
+        ),
         CommandSpec::new("paragraph.rtl", "Right-to-Left Text Direction", "Home › Paragraph", |s, v| direction(s, v, true))
             .params(r#"{"value"?: bool (false = left to right)}"#),
         CommandSpec::new("paragraph.ltr", "Left-to-Right Text Direction", "Home › Paragraph", |s, v| direction(s, v, false))
@@ -231,22 +254,39 @@ fn point_spacing(s: &mut Session, before: Option<f32>, after: Option<f32>) -> Cm
 
 /// `a` is the alignment as seen on the page (the buttons): in a right-to-left paragraph
 /// Align Left is its end edge.
-fn align(s: &mut Session, a: Align) -> CmdResult {
+fn align(s: &mut Session, a: Alignment) -> CmdResult {
     let r = cur(s);
     // Clicking the active alignment again returns to the start edge.
-    let logical = a.visual(r.bidi);
-    let target = if r.align == logical && logical != Align::Left { None } else { Some(a) };
+    let logical = (a.0.visual(r.bidi), a.1, a.2);
+    let now = (r.align, r.align_last, Some(r.justify_by).filter(|by| *by != JustifyBy::Space));
+    let target = if now == logical && logical != (Align::Left, None, None) { (Align::Left, None, None) } else { a };
     let focus_rtl = r.bidi;
     fmt(s, &|p| {
         let rtl = p.bidi.unwrap_or(focus_rtl);
-        p.align = Some(target.map_or(Align::Left, |a| a.visual(rtl)));
+        put_align(p, target, rtl)
     })
 }
 
+/// An alignment as a paragraph stores it: `align`, `alignLast` and `justifyBy`.
+type Alignment = (Align, Option<AlignLast>, Option<JustifyBy>);
+
+/// Distributed: every line spread by character, the last one too.
+const DISTRIBUTED: Alignment = (Align::Justify, Some(AlignLast::Justify), Some(JustifyBy::Character));
+
+/// Writes the alignment `a`, as seen on the page, in a paragraph of the direction `rtl`.
+fn put_align(p: &mut ParaProps, a: Alignment, rtl: bool) {
+    p.set_align(a.0.visual(rtl));
+    p.align_last = a.1;
+    p.justify_by = a.2;
+}
+
 /// Set the alignment as seen on the page in every selected paragraph, in its own direction.
-fn set_align(s: &mut Session, a: Align) -> CmdResult {
+fn set_align(s: &mut Session, a: Alignment) -> CmdResult {
     let focus_rtl = cur(s).bidi;
-    fmt(s, &|p| p.align = Some(a.visual(p.bidi.unwrap_or(focus_rtl))))
+    fmt(s, &|p| {
+        let rtl = p.bidi.unwrap_or(focus_rtl);
+        put_align(p, a, rtl)
+    })
 }
 
 /// Paragraph reading order (the Right-to-Left / Left-to-Right Text Direction buttons). Only

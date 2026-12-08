@@ -544,14 +544,14 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
             };
             runs.push(Run::with(&text, props));
         }
-        let align = p.props.align.and_then(|a| match a {
-            kition_doc_doc::props::Align::Left => Some(Align::Left),
-            kition_doc_doc::props::Align::Center => Some(Align::Center),
-            kition_doc_doc::props::Align::Right => Some(Align::Right),
-            kition_doc_doc::props::Align::Justify => Some(Align::Justify),
-            _ => None,
+        let align = p.props.align.map(|a| match a {
+            kition_doc_doc::props::Align::Left => Align::Left,
+            kition_doc_doc::props::Align::Center => Align::Center,
+            kition_doc_doc::props::Align::Right => Align::Right,
+            kition_doc_doc::props::Align::Justify => Align::Justify,
         });
-        paragraphs.push(Paragraph { props: ParaProps { align, ..ParaProps::default() }, runs, ..Paragraph::default() });
+        let props = ParaProps { align, align_last: p.props.align_last, justify_by: p.props.justify_by, ..ParaProps::default() };
+        paragraphs.push(Paragraph { props, runs, ..Paragraph::default() });
     }
     paragraphs
 }
@@ -591,12 +591,15 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
             para.runs.push(kition_doc_doc::para::Run { len: text.len(), props });
             para.text.push_str(&text);
         }
+        // `auto` is the paragraph direction's start: the document's `left`.
         para.props.align = p.align.map(|a| match a {
-            dm::Align::Left => kition_doc_doc::props::Align::Left,
+            dm::Align::Auto | dm::Align::Left => kition_doc_doc::props::Align::Left,
             dm::Align::Center => kition_doc_doc::props::Align::Center,
             dm::Align::Right => kition_doc_doc::props::Align::Right,
             dm::Align::Justify => kition_doc_doc::props::Align::Justify,
         });
+        para.props.align_last = p.align_last;
+        para.props.justify_by = p.justify_by;
         para.normalize();
         blocks.push(para_block(para));
     }
@@ -1287,6 +1290,43 @@ mod tests {
         s.run("drawing.format", &json!({ "ids": [id], "effects": { "glow": { "color": { "theme": "accent1" }, "size": 4 } } })).unwrap();
         let glow = obj(&mut s, &id).effects.and_then(|e| e.glow).unwrap();
         assert_eq!(glow.color.base, dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1));
+    }
+
+    #[test]
+    fn shape_text_alignment_reads_back_as_written() {
+        let mut s = session();
+        let id = s
+            .run(
+                "drawing.insert",
+                &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "width": 240, "height": 120 }, "text": "x" }),
+            )
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let paragraphs = json!([
+            { "align": "justify", "alignLast": "justify", "justifyBy": "character", "runs": [{ "text": "spread" }] },
+            { "align": "justify", "justifyBy": "kashida", "runs": [{ "text": "kashida" }] },
+            { "align": "right", "runs": [{ "text": "end" }] }
+        ]);
+        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": paragraphs } })).unwrap();
+        let read = |s: &mut Session| {
+            let t = obj(s, &id).text.unwrap();
+            t.paragraphs.iter().map(|p| (p.align, p.align_last, p.justify_by)).collect::<Vec<_>>()
+        };
+        let want = vec![
+            (Some(dm::Align::Justify), Some(dm::AlignLast::Justify), Some(dm::JustifyBy::Character)),
+            (Some(dm::Align::Justify), None, Some(dm::JustifyBy::Kashida)),
+            (Some(dm::Align::Right), None, None),
+        ];
+        assert_eq!(read(&mut s), want);
+        // The description written back changes nothing, and a saved file keeps it.
+        let described = serde_json::to_value(obj(&mut s, &id).text.unwrap()).unwrap();
+        s.run("drawing.text", &json!({ "id": id, "text": described })).unwrap();
+        assert_eq!(read(&mut s), want);
+        let bytes = kition_doc_docx::write(&s.doc).unwrap();
+        let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
+        assert_eq!(read(&mut back), want);
     }
 
     #[test]

@@ -801,7 +801,21 @@
       "description": "Paragraph properties, each inherited when left out.",
       "members": {
         "style": { "kind": "string", "description": "The paragraph style, by its style id.", "optional": true },
-        "align": { "values": ["left", "center", "right", "justify", "distribute"], "optional": true },
+        "align": {
+          "values": ["left", "center", "right", "justify"],
+          "description": "The alignment; `alignLast` and `justifyBy` go with it: a paragraph that sets `align` inherits neither of them.",
+          "optional": true
+        },
+        "alignLast": {
+          "values": ["left", "center", "right", "justify"],
+          "description": "A justified paragraph's last line, and a line before a break; left out: the start edge.",
+          "optional": true
+        },
+        "justifyBy": {
+          "values": ["space", "character", "kashida"],
+          "description": "How a justified paragraph's lines are spread: between words (the default), between characters, or with kashida.",
+          "optional": true
+        },
         "indentLeft": { "kind": "number", "unit": "pt", "optional": true },
         "indentRight": { "kind": "number", "unit": "pt", "optional": true },
         "indentFirst": { "kind": "number", "unit": "pt", "description": "The first line's indent; negative for a hanging indent.", "optional": true },
@@ -955,7 +969,7 @@
         "style": { "kind": "string", "description": "The table style, by its style id.", "optional": true },
         "width": { "kind": "number", "unit": "pt", "optional": true },
         "widthShare": { "kind": "number", "unit": "ratio", "description": "The width as a share of the text area's.", "optional": true },
-        "align": { "values": ["left", "center", "right", "justify", "distribute"], "optional": true },
+        "align": { "values": ["left", "center", "right", "justify"], "optional": true },
         "indent": { "kind": "number", "unit": "pt", "optional": true },
         "borders": { "type": "Borders", "optional": true },
         "cellInsets": {
@@ -1529,7 +1543,7 @@
           ]
         },
         "text": { "kind": "string", "description": "The number's text, `%1` for this level's number (`%1.`), or the bullet." },
-        "align": { "values": ["left", "center", "right", "justify", "distribute"] },
+        "align": { "values": ["left", "center", "right", "justify"] },
         "indent": { "kind": "number", "unit": "pt" },
         "hanging": { "kind": "number", "unit": "pt" },
         "suffix": { "values": ["tab", "space", "nothing"], "description": "What follows the number." },

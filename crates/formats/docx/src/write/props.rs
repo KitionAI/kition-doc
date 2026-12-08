@@ -4,8 +4,8 @@ use std::cell::RefCell;
 
 use kition_doc_doc::color::{Color, ColorBase, ColorKept, Palette, slot_ooxml, theme_bytes};
 use kition_doc_doc::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, LineSpacing, ParaProps, RowProps, TabAlign, TabLeader,
-    TableFloat, TableLook, TableProps, VAlign, VMerge, VertAlign,
+    Align, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, JustifyBy, LineSpacing, ParaProps, RowProps, TabAlign,
+    TabLeader, TableFloat, TableLook, TableProps, VAlign, VMerge, VertAlign,
 };
 
 use crate::units::{n, twips};
@@ -221,8 +221,19 @@ pub fn align_val(a: Align) -> &'static str {
         Align::Center => "center",
         Align::Right => "right",
         Align::Justify => "both",
-        Align::Distribute => "distribute",
     }
+}
+
+/// A paragraph's `w:jc`: `distribute` for lines spread by character, `mediumKashida` for kashida.
+/// `w:jc` has no other last-line alignment: a justified paragraph's `alignLast` is written only
+/// with character spacing.
+pub fn paragraph_align_val(p: &ParaProps) -> Option<&'static str> {
+    let a = p.align?;
+    Some(match (a, p.justify_by) {
+        (Align::Justify, Some(JustifyBy::Character)) => "distribute",
+        (Align::Justify, Some(JustifyBy::Kashida)) => "mediumKashida",
+        _ => align_val(a),
+    })
 }
 
 fn border_el(w: &mut W, name: &str, b: &Border) {
@@ -451,8 +462,8 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
         w.empty("w:ind", &a);
     }
     toggle(w, "w:contextualSpacing", p.contextual_spacing);
-    if let Some(a) = p.align {
-        w.val("w:jc", align_val(a));
+    if let Some(jc) = paragraph_align_val(p) {
+        w.val("w:jc", jc);
     }
     if let Some(t) = &p.text_alignment {
         w.val("w:textAlignment", t);
@@ -527,7 +538,7 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
         w.empty("w:tblW", &[("w:w", "0"), ("w:type", "auto")]);
     }
     if let Some(a) = t.align {
-        w.val("w:jc", align_val(if a == Align::Justify || a == Align::Distribute { Align::Left } else { a }));
+        w.val("w:jc", align_val(if a == Align::Justify { Align::Left } else { a }));
     }
     if let Some(s) = t.cell_spacing.filter(|s| s.is_finite() && *s > 0.0) {
         w.empty("w:tblCellSpacing", &[("w:w", &twips(s)), ("w:type", "dxa")]);

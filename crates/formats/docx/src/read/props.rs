@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use kition_doc_doc::color::{Color, ColorKept, Palette, SchemeSlot, slot_from_ooxml, theme_color};
 use kition_doc_doc::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, LineSpacing, NumRef, ParaProps, Rgb, RowProps, TabAlign,
-    TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
+    Align, AlignLast, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb,
+    RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
 };
 use kition_doc_doc::section::{Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
 
@@ -265,7 +265,11 @@ impl PropCtx {
                         p.indent_first = Some(v);
                     }
                 }
-                "w:jc" => p.align = k.attr("w:val").map(align),
+                "w:jc" => {
+                    if let Some(v) = k.attr("w:val") {
+                        (p.align, p.align_last, p.justify_by) = paragraph_align(v);
+                    }
+                }
                 "w:outlineLvl" => p.outline_level = k.attr("w:val").and_then(u32_of).map(|v| v.min(9) as u8),
                 "w:rPr" => mark = self.rpr(k),
                 _ => {}
@@ -275,13 +279,23 @@ impl PropCtx {
     }
 }
 
+/// A table's or a list level's `w:jc` / `w:lvlJc`.
 pub fn align(v: &str) -> Align {
     match v {
         "center" => Align::Center,
         "right" | "end" => Align::Right,
-        "both" | "justify" | "lowKashida" | "mediumKashida" | "highKashida" => Align::Justify,
-        "distribute" | "thaiDistribute" => Align::Distribute,
+        "both" | "justify" | "lowKashida" | "mediumKashida" | "highKashida" | "distribute" | "thaiDistribute" => Align::Justify,
         _ => Align::Left,
+    }
+}
+
+/// A paragraph's `w:jc` as its `align`, `alignLast` and `justifyBy`: `distribute` spreads every
+/// line by character, the last one too; the kashida values justify with kashida.
+pub fn paragraph_align(v: &str) -> (Option<Align>, Option<AlignLast>, Option<JustifyBy>) {
+    match v {
+        "distribute" | "thaiDistribute" => (Some(Align::Justify), Some(AlignLast::Justify), Some(JustifyBy::Character)),
+        "lowKashida" | "mediumKashida" | "highKashida" => (Some(Align::Justify), None, Some(JustifyBy::Kashida)),
+        _ => (Some(align(v)), None, None),
     }
 }
 

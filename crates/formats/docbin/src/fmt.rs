@@ -195,13 +195,18 @@ pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
     };
     match prl.op {
         P_JC | P_JC80 => {
-            p.align = match prl.operand.first().copied().unwrap_or(0) {
-                1 => Some(Align::Center),
-                2 => Some(Align::Right),
-                3 => Some(Align::Justify),
-                4 => Some(Align::Distribute),
-                _ => Some(Align::Left),
+            let align = match prl.operand.first().copied().unwrap_or(0) {
+                1 => Align::Center,
+                2 => Align::Right,
+                3 | 4 => Align::Justify,
+                _ => Align::Left,
             };
+            p.set_align(align);
+            // Distributed: every line spread by character, the last one too.
+            if prl.operand.first() == Some(&4) {
+                p.align_last = Some(kition_doc_doc::props::AlignLast::Justify);
+                p.justify_by = Some(kition_doc_doc::props::JustifyBy::Character);
+            }
         }
         P_DXA_LEFT | P_DXA_LEFT80 => {
             if let Some(v) = s16(prl) {

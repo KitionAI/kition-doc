@@ -4,7 +4,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::color::Color;
-use crate::props::{Align, Border, Borders, CharProps, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, Underline, VertAlign};
+use crate::props::{
+    Align, AlignLast, Border, Borders, CharProps, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, Underline, VertAlign,
+};
 use crate::styles::{StyleKind, StyleSheet};
 
 mod font_slots;
@@ -153,6 +155,11 @@ impl ResolvedChar {
 pub struct ResolvedPara {
     pub style: String,
     pub align: Align,
+    /// A justified paragraph's last line; `None`: the start edge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align_last: Option<AlignLast>,
+    #[serde(default)]
+    pub justify_by: JustifyBy,
     pub indent_left: f32,
     pub indent_right: f32,
     pub indent_first: f32,
@@ -212,6 +219,8 @@ impl ResolvedPara {
         ResolvedPara {
             style: style.to_string(),
             align: p.align.unwrap_or_default(),
+            align_last: p.align_last,
+            justify_by: p.justify_by.unwrap_or_default(),
             indent_left: clampi(p.indent_left),
             indent_right: clampi(p.indent_right),
             indent_first: clampi(p.indent_first),

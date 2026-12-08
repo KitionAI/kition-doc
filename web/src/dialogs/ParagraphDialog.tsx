@@ -11,7 +11,9 @@ import { DialogShell, Row, numberOf, shown } from './Shell'
  * the file. It starts from the caret's paragraph; OK runs one `paragraph.set` on the selected
  * paragraphs with what was changed (one undo step).
  */
+/** The dialog's choices; `distribute` is stored as justify with every line spread by character. */
 const ALIGNS = ['left', 'center', 'right', 'justify', 'distribute'] as const
+const DISTRIBUTED = { align: 'justify', alignLast: 'justify', justifyBy: 'character' }
 const UNITS = ['char', 'pt', 'cm'] as const
 type Unit = (typeof UNITS)[number]
 const SPECIALS = ['none', 'firstLine', 'hanging'] as const
@@ -19,7 +21,7 @@ type Special = (typeof SPECIALS)[number]
 const RULES = ['single', 'oneAndHalf', 'double', 'multiple', 'atLeast', 'exactly'] as const
 type Rule = (typeof RULES)[number]
 
-type Resolved = { align?: string; indentLeft?: number; indentRight?: number; indentFirst?: number; spaceBefore?: number; spaceAfter?: number; lineSpacing?: LineSpacing }
+type Resolved = { align?: string; alignLast?: string; justifyBy?: string; indentLeft?: number; indentRight?: number; indentFirst?: number; spaceBefore?: number; spaceAfter?: number; lineSpacing?: LineSpacing }
 /** A line spacing as stored: lines (1 is single), exactly `points`, or `atLeast` so many points. */
 type LineSpacing = number | { points: number } | { atLeast: number }
 type Fields = { align: string; left: string; right: string; leftUnit: Unit; rightUnit: Unit; special: Special; by: string; byUnit: Unit; before: string; after: string; rule: Rule; at: string }
@@ -51,7 +53,7 @@ export function ParagraphDialog() {
       const value = typeof line === 'number' ? line : 'points' in line ? line.points : line.atLeast
       const rule: Rule = multiple ? (value === 1 ? 'single' : value === 1.5 ? 'oneAndHalf' : value === 2 ? 'double' : 'multiple') : 'atLeast' in line ? 'atLeast' : 'exactly'
       const now: Fields = {
-        align: p.align ?? 'left',
+        align: p.align === 'justify' && p.alignLast === 'justify' && p.justifyBy === 'character' ? 'distribute' : (p.align ?? 'left'),
         left: inUnit(p.indentLeft ?? 0, unit),
         right: inUnit(p.indentRight ?? 0, unit),
         leftUnit: unit,
@@ -83,7 +85,7 @@ export function ParagraphDialog() {
   const ok = async () => {
     if (!fields || !start) return false
     const props: Record<string, unknown> = {}
-    if (fields.align !== start.align) props.align = fields.align
+    if (fields.align !== start.align) Object.assign(props, fields.align === 'distribute' ? DISTRIBUTED : { align: fields.align })
     if (fields.left !== start.left || fields.leftUnit !== start.leftUnit) {
       const value = points(fields.left || '0', fields.leftUnit)
       if (value != null) props.indentLeft = value

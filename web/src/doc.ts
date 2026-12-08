@@ -154,7 +154,7 @@ export type FormatState = {
   color?: StoredColor | null
   /** The text colour as shown: `RRGGBB` resolved through the document's theme, or `auto`. */
   colorShown?: string | null
-  /** The caret's paragraph's alignment (`left`, `center`, `right`, `justify`, `distribute`). */
+  /** The caret's paragraph's alignment (`left`, `center`, `right`, `justify`). */
   align?: string | null
 }
 

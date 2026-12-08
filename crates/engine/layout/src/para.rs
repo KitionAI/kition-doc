@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kition_doc_doc::numbering::{Level, LevelSuffix};
 use kition_doc_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, SOFT_HYPHEN};
-use kition_doc_doc::props::{Align, CharProps, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
+use kition_doc_doc::props::{Align, AlignLast, CharProps, JustifyBy, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
 use kition_doc_doc::resolve::{ResolvedChar, ResolvedPara};
 use kition_doc_doc::{Document, Paragraph, Run};
 use kition_doc_fonts::FaceRef;
@@ -1477,7 +1477,8 @@ fn break_lines(
     let first_left = rp.indent_left + rp.indent_first;
     // Compatibility mode 15 fits more text on a justified line by shrinking its
     // spaces, up to MAX_SPACE_SHRINK of their width; never on lines with tabs.
-    let shrink_spaces = rp.align == Align::Justify && env.doc.settings.compat_mode >= kition_doc_doc::COMPAT_MODE_CURRENT;
+    let shrink_spaces =
+        rp.align == Align::Justify && rp.justify_by != JustifyBy::Character && env.doc.settings.compat_mode >= kition_doc_doc::COMPAT_MODE_CURRENT;
     let hanging_at = if rp.indent_first < 0.0 { Some(rp.indent_left) } else { None };
     let n = pl.clusters.len();
     // A right-to-left paragraph is laid out from its start edge, as if mirrored: indents, tabs,
@@ -1974,12 +1975,20 @@ fn break_lines(
         let last_tab = (c0..c1).rev().find(|k| pl.clusters.get(*k).is_some_and(|c| c.kind == ClKind::Tab));
         let align_from = last_tab.map(|k| k + 1).unwrap_or(c0);
         let display = pl.displays.iter().find(|(ci, _)| *ci >= c0 && *ci < c1).map(|d| d.1);
+        // A justified paragraph's last line (and a line before a break) is aligned as `alignLast`
+        // says, or spread with the others when it is `justify`.
+        let last_line = rp.align == Align::Justify && end != LineEnd::Wrap;
         let shift = match (display, rp.align) {
             (Some(MathJc::Left), _) => 0.0,
             (Some(MathJc::Right), _) => slack,
             (Some(_), _) => slack / 2.0,
             (None, Align::Center) => slack / 2.0,
             (None, Align::Right) => slack,
+            (None, Align::Justify) if last_line => match rp.align_last {
+                Some(AlignLast::Center) => slack / 2.0,
+                Some(AlignLast::Right) => slack,
+                _ => 0.0,
+            },
             _ => 0.0,
         };
         if shift > 0.0 && slack > 0.0 {
@@ -1987,7 +1996,8 @@ fn break_lines(
                 *v += shift;
             }
         }
-        let justify = display.is_none() && ((rp.align == Align::Justify && end == LineEnd::Wrap) || rp.align == Align::Distribute);
+        let justify = display.is_none() && rp.align == Align::Justify && (!last_line || rp.align_last == Some(AlignLast::Justify));
+        let by_character = rp.justify_by == JustifyBy::Character;
         // A line that only fits with shrunk spaces is shrunk, the last line of the paragraph too.
         let shrink = display.is_none() && shrink_spaces && slack < 0.0 && last_tab.is_none();
         if shrink {
@@ -2001,8 +2011,8 @@ fn break_lines(
                         && xs.get(k - c0).copied().unwrap_or(f32::MAX) < content_end - 0.01
                 })
                 .collect();
-            if rp.align == Align::Distribute || spaces.is_empty() {
-                if rp.align == Align::Distribute {
+            if by_character || spaces.is_empty() {
+                if by_character {
                     if (align_from..c1).any(|k| fit.contains(k)) {
                         let boundaries: Vec<usize> = (align_from..c1.saturating_sub(1)).filter(|k| !fit.internal_after(*k)).collect();
                         if !boundaries.is_empty() {
