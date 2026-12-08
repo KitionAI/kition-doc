@@ -423,9 +423,9 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
         "table.look" => Some(vec!["table.props.look"]),
         "table.cellInsets" => Some(vec!["table.props.cellInsets"]),
         "table.properties" => {
-            if ["rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "verticalAlign"]
-                .iter()
-                .any(|key| params.get(*key).is_some())
+            // The caret's row, cell and column, and the table's other members, take the wider
+            // declaration.
+            if params.as_object().is_some_and(|members| members.keys().any(|key| !["align", "indent", "width", "widthShare"].contains(&key.as_str())))
             {
                 return None;
             }

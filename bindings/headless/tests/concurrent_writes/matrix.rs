@@ -205,7 +205,7 @@ fn write(form: usize, ids: &[(Value, Value)], base: &Base) -> Value {
         }
         5 => json!([{ "command": "text.insert", "params": { "text": "X" } }]),
         6 => json!([by_index(2, 0, 0), { "command": "paragraph.style", "params": { "style": "Heading1" } }]),
-        7 => json!([{ "command": "drawing.format", "params": { "ids": [base.uid], "fill": "#FF0000" } }]),
+        7 => json!([{ "command": "drawing.format", "params": { "ids": [base.uid], "fill": { "color": { "rgb": "#FF0000" } } } }]),
         _ => json!([{ "command": "comment.reply", "params": { "id": base.thread, "body": "Reply" } }]),
     }
 }

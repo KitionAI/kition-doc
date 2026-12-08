@@ -263,10 +263,8 @@ pub fn ink_tool(name: &str) -> Option<InkTool> {
 /// An ink stroke's colour as Doc draws it: its own, else its tool's.
 pub fn ink_rgb(s: &InkStroke) -> Rgb {
     match &s.color {
-        Some(c) => match &c.base {
-            kition_office_core::model::ColorBase::Rgb { rgb } => Rgb::from(*rgb),
-            kition_office_core::model::ColorBase::Theme { .. } => ink_default_color(s.tool),
-        },
+        // A theme slot has no value of its own here: the tool's colour.
+        Some(c) => kition_office_core::display::base_rgb(c, &|_| None).map_or_else(|| ink_default_color(s.tool), Rgb::from),
         None => ink_default_color(s.tool),
     }
 }

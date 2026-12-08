@@ -297,10 +297,7 @@ impl DocDocument {
         match drag {
             InkDrag::Pen { gesture, zoom, .. } => {
                 let s = gesture.preview();
-                let rgb = s.color.as_ref().and_then(|c| match &c.base {
-                    kition_office_core::model::ColorBase::Rgb { rgb } => Some(*rgb),
-                    _ => None,
-                });
+                let rgb = s.color.as_ref().and_then(|c| kition_office_core::display::base_rgb(c, &|_| None));
                 let (r, g, b) = rgb.map_or((0, 0, 0), |c| (c.0, c.1, c.2));
                 let alpha = (s.tool.alpha() * 255.0).round() as u8;
                 let mut pts = s.path().into_iter();
@@ -782,7 +779,7 @@ mod tests {
                 .filter(|o| o.kind == kition_office_core::model::ObjectKind::Ink)
                 .collect()
         };
-        doc.execute("ink.pen", json!({ "color": "C00000", "width": 3 })).unwrap();
+        doc.execute("ink.pen", json!({ "color": { "rgb": "#C00000" }, "width": 3 })).unwrap();
         doc.pointer(&ev(PointerAction::Down, on_page(&doc, 120.0, 140.0))).unwrap();
         for i in 1..=10 {
             let r = doc.pointer(&ev(PointerAction::Drag, on_page(&doc, 120.0 + f64::from(i) * 10.0, 140.0))).unwrap();

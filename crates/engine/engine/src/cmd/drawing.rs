@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("drawing.transform", "Transform Drawing Objects", "", |s, v| apply(s, "drawing.transform", v))
             .params(r#"{"ids": [id], "frame"? | "dx"?, "dy"?, "rotateBy"?, "flipH"?, "flipV"?}"#),
         CommandSpec::new("drawing.format", "Format Drawing Objects", "", |s, v| apply(s, "drawing.format", v)).params(r#"{"ids": [id], "fill"?, "stroke"?, "geometry"?}"#),
-        CommandSpec::new("drawing.text", "Set Drawing Object Text", "", |s, v| apply(s, "drawing.text", v)).params(r#"{"id", "text"? | "paragraphs"?}"#),
+        CommandSpec::new("drawing.text", "Set Drawing Object Text", "", |s, v| apply(s, "drawing.text", v)).params(r#"{"id", "text"?: string | {"paragraphs", "verticalAlign"?, "insets"?, …}, "warp"?}"#),
         CommandSpec::new("drawing.reconnect", "Reconnect Connector", "", |s, v| apply(s, "drawing.reconnect", v))
             .params(r#"{"id", "end": "start" | "end", "to"?: id, "site"?: n, "point"?: [x, y]}"#),
         CommandSpec::new("drawing.connect", "Connect Drawing Objects", "", connect)
@@ -497,7 +497,7 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
     s.sel = Selection::caret(s.sel.focus.clone());
     let r = insert(
         s,
-        &json!({ "geometry": { "preset": c.preset }, "frame": frame, "placement": { "page": page }, "fill": { "none": true }, "stroke": { "color": "#4472C4", "width": 1.5 } }),
+        &json!({ "geometry": { "preset": c.preset }, "frame": frame, "placement": { "page": page }, "fill": { "none": true }, "stroke": { "color": { "rgb": "#4472C4" }, "width": 1.5 } }),
     )?;
     let uid: u32 = r
         .get("id")
@@ -580,7 +580,7 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
                 color: r
                     .color
                     .as_ref()
-                    .map(kition_doc_doc::Color::try_from)
+                    .map(kition_office_core::stored::stored_colour)
                     .transpose()
                     .map_err(|e| DrawingError::unsupported("text.color", &e.0))?,
                 ..CharProps::default()
@@ -621,13 +621,12 @@ fn frame_of(s: &mut Session, pos: &Pos, w: f32, h: f32, float: &Float) -> (Xfrm,
 
 pub(super) fn rgb_of(c: &dm::Color, property: &str) -> Result<Rgb, DrawingError> {
     match &c.base {
-        dm::ColorBase::Rgb { rgb } if c.mods.is_empty() && c.alpha.is_none_or(|a| a >= 1.0) => Ok(Rgb(rgb.0, rgb.1, rgb.2)),
-        dm::ColorBase::Rgb { .. } => {
+        dm::ColorBase::Rgb(rgb) if c.mods.is_empty() && c.alpha.is_none_or(|a| a >= 1.0) => Ok(Rgb(rgb.0, rgb.1, rgb.2)),
+        dm::ColorBase::Rgb(_) => {
             Err(DrawingError::unsupported(property, "a shape of a .docx document takes an opaque RGB colour without transforms"))
         }
-        dm::ColorBase::Theme { .. } => {
-            Err(DrawingError::unsupported(property, "a shape of a .docx document takes an RGB colour, not a theme colour"))
-        }
+        dm::ColorBase::Theme(_) => Err(DrawingError::unsupported(property, "a shape of a .docx document takes an RGB colour, not a theme colour")),
+        _ => Err(DrawingError::unsupported(property, "a shape of a .docx document takes an RGB colour (`{\"rgb\": \"#RRGGBB\"}`)")),
     }
 }
 
@@ -1205,7 +1204,12 @@ mod tests {
         // Moving the group carries its members; a member is changed through its group.
         s.run("drawing.transform", &json!({ "ids": [g], "dx": 40 })).unwrap();
         assert!((obj(&mut s, &b).frame.x - 340.0).abs() < 0.5);
-        assert!(s.run("drawing.format", &json!({ "ids": [g], "fill": { "color": "#FF0000" } })).unwrap_err().to_string().contains("unsupported"));
+        assert!(
+            s.run("drawing.format", &json!({ "ids": [g], "fill": { "color": { "rgb": "#FF0000" } } }))
+                .unwrap_err()
+                .to_string()
+                .contains("unsupported")
+        );
         assert!(s.run("drawing.transform", &json!({ "ids": [a], "dx": 5 })).unwrap_err().to_string().contains("unsupported"));
         assert!(s.run("drawing.group", &json!({ "ids": [c] })).is_err());
         assert!(s.run("drawing.ungroup", &json!({ "ids": [c] })).unwrap_err().to_string().contains("unsupported"));
@@ -1231,26 +1235,26 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        let gradient = json!({ "gradient": { "stops": [{ "pos": 0, "color": "#204080" }, { "pos": 1, "color": "#C7CFDF" }], "angle": 90 } });
+        let gradient = json!({ "gradient": { "stops": [{ "pos": 0, "color": { "rgb": "#204080" } }, { "pos": 1, "color": { "rgb": "#C7CFDF" } }], "angle": 90 } });
         s.run("drawing.format", &json!({ "ids": [id], "fill": gradient })).unwrap();
         let expected: dm::Fill = serde_json::from_value(gradient).unwrap();
         assert_eq!(obj(&mut s, &id).fill.as_ref(), Some(&expected));
-        let radial = json!({ "gradient": { "stops": [{ "pos": 0, "color": "#FFFFFF" }, { "pos": 1, "color": "#000000" }], "path": "circle" } });
+        let radial = json!({ "gradient": { "stops": [{ "pos": 0, "color": { "rgb": "#FFFFFF" } }, { "pos": 1, "color": { "rgb": "#000000" } }], "path": "circle" } });
         s.run("drawing.format", &json!({ "ids": [id], "fill": radial })).unwrap();
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(obj(&mut s, &id).fill.as_ref(), Some(&expected));
         // A theme colour is kept as the theme colour (the stored colour is the shared one); undo
         // puts the gradient back. A solid fill replaces the gradient.
-        s.run("drawing.format", &json!({ "ids": [id], "fill": { "gradient": { "stops": [{ "pos": 0, "color": { "theme": "accent1" } }, { "pos": 1, "color": "#000000" }] } } }))
+        s.run("drawing.format", &json!({ "ids": [id], "fill": { "gradient": { "stops": [{ "pos": 0, "color": { "theme": "accent1" } }, { "pos": 1, "color": { "rgb": "#000000" } }] } } }))
             .unwrap();
         assert!(
-            matches!(obj(&mut s, &id).fill, Some(dm::Fill::Gradient(g)) if g.stops[0].color.base == dm::ColorBase::Theme { theme: "accent1".into() })
+            matches!(obj(&mut s, &id).fill, Some(dm::Fill::Gradient(g)) if g.stops[0].color.base == dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1))
         );
         s.run("edit.undo", &json!({})).unwrap();
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         assert_eq!(obj(&mut back, &id).fill, Some(expected));
-        s.run("drawing.format", &json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap();
+        s.run("drawing.format", &json!({ "ids": [id], "fill": { "color": { "rgb": "#FF0000" } } })).unwrap();
         assert_eq!(obj(&mut s, &id).fill, Some(dm::Fill::Solid(dm::Color::rgb(kition_kdm::color::Rgb(255, 0, 0)))));
     }
 
@@ -1282,7 +1286,7 @@ mod tests {
         // A glow in a theme colour is kept as the theme colour.
         s.run("drawing.format", &json!({ "ids": [id], "effects": { "glow": { "color": { "theme": "accent1" }, "size": 4 } } })).unwrap();
         let glow = obj(&mut s, &id).effects.and_then(|e| e.glow).unwrap();
-        assert_eq!(glow.color.base, dm::ColorBase::Theme { theme: "accent1".into() });
+        assert_eq!(glow.color.base, dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1));
     }
 
     #[test]
@@ -1298,10 +1302,10 @@ mod tests {
             .unwrap()
             .to_string();
         let paragraphs = json!([
-            { "align": "center", "runs": [{ "text": "Q3 " }, { "text": "results", "bold": true, "fontSize": 18, "color": "#C00000" }] },
+            { "align": "center", "runs": [{ "text": "Q3 " }, { "text": "results", "bold": true, "fontSize": 18, "color": { "rgb": "#C00000" } }] },
             { "runs": [{ "text": "up 12%", "italic": true, "underline": true, "fontFamily": "Arial" }] }
         ]);
-        s.run("drawing.text", &json!({ "id": id, "paragraphs": paragraphs })).unwrap();
+        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": paragraphs } })).unwrap();
         let t = obj(&mut s, &id).text.unwrap();
         assert_eq!(t.paragraphs.len(), 2);
         assert_eq!(t.paragraphs[0].align, Some(dm::Align::Center));
@@ -1324,9 +1328,10 @@ mod tests {
             (Some(dm::Align::Center), Some(true), Some(true))
         );
         // A run takes a theme colour too: it is stored as the shared colour.
-        s.run("drawing.text", &json!({ "id": id, "paragraphs": [{ "runs": [{ "text": "a", "color": { "theme": "accent1" } }] }] })).unwrap();
+        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": { "theme": "accent1" } }] }] } }))
+            .unwrap();
         let run = &obj(&mut s, &id).text.unwrap().paragraphs[0].runs[0];
-        assert_eq!(run.color.as_ref().map(|c| c.base.clone()), Some(dm::ColorBase::Theme { theme: "accent1".into() }));
+        assert_eq!(run.color.as_ref().map(|c| c.base.clone()), Some(dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1)));
     }
 
     #[test]
@@ -1380,7 +1385,7 @@ mod tests {
             s.run("drawing.insert", &json!({ "kind": "textBox", "frame": frame(300), "text": "Box" })).unwrap()["id"].as_str().unwrap().to_string();
         s.run("select.collapse", &json!({ "end": true })).unwrap();
         let red = s
-            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": frame(500), "text": { "paragraphs": [{ "align": "left", "runs": [{ "text": "Red", "color": "#C00000" }] }] } }))
+            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": frame(500), "text": { "paragraphs": [{ "align": "left", "runs": [{ "text": "Red", "color": { "rgb": "#C00000" } }] }] } }))
             .unwrap()["id"]
             .as_str()
             .unwrap()
@@ -1414,7 +1419,7 @@ mod tests {
         // The frame changes and the words stay.
         s.run(
             "drawing.text",
-            &json!({ "id": id, "paragraphs": [{ "runs": [{ "text": "Bottom" }] }], "text": { "verticalAlign": "bottom", "insets": [0, 0, 0, 0] } }),
+            &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "Bottom" }] }], "verticalAlign": "bottom", "insets": [0, 0, 0, 0] } }),
         )
         .unwrap();
         assert_eq!(body(&mut s, &id), (dm::VerticalAlign::Bottom, [0.0; 4], "Bottom".to_string()));
@@ -1446,7 +1451,8 @@ mod tests {
         let d = draws(&s);
         assert!(glyphs(&d) == 0 && d.iter().any(|d| matches!(d, Draw::Path { segs, .. } if segs.len() > 50)));
         // A new warp keeps the words and their formatting.
-        s.run("drawing.text", &json!({ "id": id, "paragraphs": [{ "runs": [{ "text": "Art ", "bold": true }, { "text": "text" }] }] })).unwrap();
+        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "Art ", "bold": true }, { "text": "text" }] }] } }))
+            .unwrap();
         s.run("drawing.text", &json!({ "id": id, "warp": { "preset": "textWave1", "adjust": { "adj1": 15000 } } })).unwrap();
         let t = obj(&mut s, &id).text.unwrap();
         assert_eq!((t.text().as_str(), t.paragraphs[0].runs[0].bold, t.warp.as_ref().unwrap().adjust["adj1"]), ("Art text", Some(true), 15000.0));
@@ -1562,7 +1568,7 @@ mod tests {
     fn insert_edit_undo_save_and_reopen() {
         let mut s = session();
         let id = s
-            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "width": 150, "height": 80 }, "fill": { "color": "#5645D4" }, "stroke": { "color": "#000000", "width": 2 } }))
+            .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 200, "y": 300, "width": 150, "height": 80 }, "fill": { "color": { "rgb": "#5645D4" } }, "stroke": { "color": { "rgb": "#000000" }, "width": 2 } }))
             .unwrap()["id"]
             .as_str()
             .unwrap()
@@ -1636,7 +1642,7 @@ mod tests {
         assert_eq!(obj(&mut s, &id).frame.width, 300.0);
         let e = s.run("drawing.transform", &json!({ "ids": [id], "rotateBy": 90 })).unwrap_err();
         assert!(e.to_string().contains("unsupported"), "{e}");
-        let e = s.run("drawing.format", &json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap_err();
+        let e = s.run("drawing.format", &json!({ "ids": [id], "fill": { "color": { "rgb": "#FF0000" } } })).unwrap_err();
         assert!(e.to_string().contains("unsupported"), "{e}");
         let before = obj(&mut s, &id).chart.unwrap();
 
@@ -1863,8 +1869,8 @@ mod tests {
         assert_eq!((o.kind, o.placement.kind), (dm::ObjectKind::TextBox, dm::PlacementKind::Inline));
         assert_eq!(o.text.unwrap().text(), "Inside");
         // A theme colour is kept as the theme colour (a shape's fill is the shared colour).
-        s.run("drawing.format", &json!({ "ids": [tb], "fill": { "color": "accent1" } })).unwrap();
-        assert!(matches!(obj(&mut s, &tb).fill, Some(dm::Fill::Solid(c)) if c.base == dm::ColorBase::Theme { theme: "accent1".into() }));
+        s.run("drawing.format", &json!({ "ids": [tb], "fill": { "color": { "theme": "accent1" } } })).unwrap();
+        assert!(matches!(obj(&mut s, &tb).fill, Some(dm::Fill::Solid(c)) if c.base == dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1)));
         let before = s.doc.clone();
         let e = s.run("drawing.transform", &json!({ "ids": [tb, "999"], "dx": 1 })).unwrap_err();
         assert!(e.to_string().contains("not-found"), "{e}");

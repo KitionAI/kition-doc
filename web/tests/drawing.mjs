@@ -64,24 +64,24 @@ try {
   await until(async () => (await shapes()).length === 1, 'the oval is drawn')
   let [shape] = await shapes()
   assert.equal(shape.geometry.preset, 'ellipse')
-  assert.ok(Math.abs(shape.frame.x - 200) < 3 && Math.abs(shape.frame.w - 160) < 3, `the oval is where it was drawn: ${JSON.stringify(shape.frame)}`)
+  assert.ok(Math.abs(shape.frame.x - 200) < 3 && Math.abs(shape.frame.width - 160) < 3, `the oval is where it was drawn: ${JSON.stringify(shape.frame)}`)
   console.log('PASS draw a shape chosen in the shared controls')
 
   // Drag it, then its bottom-right handle; each is one step.
   shape = (await shapes())[0]
   let f = shape.frame
-  await drag(to, [f.x + f.w / 2, f.y + f.h / 2], [60, 40])
+  await drag(to, [f.x + f.width / 2, f.y + f.height / 2], [60, 40])
   await until(async () => Math.abs((await shapes())[0].frame.x - (f.x + 60)) < 3 && Math.abs((await shapes())[0].frame.y - (f.y + 40)) < 3, 'dragging moves the shape')
   f = (await shapes())[0].frame
-  await drag(to, [f.x + f.w, f.y + f.h], [40, 20])
-  await until(async () => Math.abs((await shapes())[0].frame.w - (f.w + 40)) < 3, 'the handle resizes the shape')
+  await drag(to, [f.x + f.width, f.y + f.height], [40, 20])
+  await until(async () => Math.abs((await shapes())[0].frame.width - (f.width + 40)) < 3, 'the handle resizes the shape')
   console.log('PASS move and resize with the pointer')
 
   // A rounded rectangle's yellow adjust handle rounds its corners more, in one step.
   await run('drawing.format', { ids: [(await shapes())[0].id], geometry: { preset: 'roundRect' } })
   await until(async () => (await shapes())[0].geometry.preset === 'roundRect', 'a rounded rectangle')
   f = (await shapes())[0].frame
-  const side = Math.min(f.w, f.h)
+  const side = Math.min(f.width, f.height)
   const adjust = async () => (await shapes())[0].geometry.adjust?.adj ?? 16667
   await drag(to, [f.x + side * 0.16667, f.y], [20, 0])
   await until(async () => Math.abs((await adjust()) - (16667 + (20 / side) * 100000)) < 1500, 'the adjust handle rounds the corners')
@@ -98,7 +98,7 @@ try {
   const first = (await shapes())[0].id
   // (With the first one selected, an insert would take its place.)
   await run('caret.docStart')
-  const { id: second } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, w: 80, h: 50 } })
+  const { id: second } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, width: 80, height: 50 } })
   const stack = async () => {
     // A click in the text away from the shapes leaves none selected.
     const away = to(0, 90, 280)
@@ -126,11 +126,11 @@ try {
     await page.mouse.click(away.x, away.y)
     return (await run('drawing.describe')).objects
   }
-  const { id: other } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, w: 80, h: 50 } })
+  const { id: other } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, width: 80, height: 50 } })
   await until(async () => (await all()).length === 2, 'a second shape')
   const centreOf = async (id) => {
     const f = (await run('drawing.describe', { ids: [id] })).objects[0].frame
-    return to(0, f.x + f.w / 2, f.y + f.h / 2)
+    return to(0, f.x + f.width / 2, f.y + f.height / 2)
   }
   const p1 = await centreOf(other)
   await page.mouse.click(p1.x, p1.y)
@@ -164,7 +164,7 @@ try {
 
   // Connect: two shapes selected, Connect joins them with a connector glued to both.
   await run('caret.docStart')
-  const { id: target } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, w: 80, h: 50 } })
+  const { id: target } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, width: 80, height: 50 } })
   const k1 = await centreOf(target)
   await page.mouse.click(k1.x, k1.y)
   const k2 = await centreOf(first)
@@ -183,7 +183,7 @@ try {
 
   // Select the first again, as the steps below expect.
   const back = (await run('drawing.describe', { ids: [first] })).objects[0].frame
-  const centre = to(0, back.x + back.w / 2, back.y + back.h / 2)
+  const centre = to(0, back.x + back.width / 2, back.y + back.height / 2)
   await page.mouse.click(centre.x, centre.y)
 
   // The shared Shape Format controls.

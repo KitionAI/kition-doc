@@ -142,12 +142,12 @@ await segments('viewer', [
     assert.deepEqual(await e.circlesDrawn(), [], 'no object resize handles')
 
     await fixture(e, (run) => {
-      run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 160, y: 240, w: 80, h: 50 } })
+      run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 160, y: 240, width: 80, height: 50 } })
     })
     const shape = async () => (await e.ask('drawing.describe')).objects[0].frame
     const before = await shape()
     const page = (await e.details()).pages[0].area
-    const center = await e.toScreen(page.x + before.x + before.w / 2, page.y + before.y + before.h / 2)
+    const center = await e.toScreen(page.x + before.x + before.width / 2, page.y + before.y + before.height / 2)
     assert.deepEqual(await menuAt(e, center), [copy, all])
     await e.page.keyboard.press('Escape')
     assert.equal(await e.kit.getByTestId('ribbon-tab-shapeFormat').count(), 0)

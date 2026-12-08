@@ -86,7 +86,7 @@ pub(crate) fn fill(w: &mut W, f: &Fill) {
         }
         Fill::Gradient(g) => gradient(w, g),
         Fill::Pattern(p) => {
-            w.open("a:pattFill", &[("prst", p.preset.as_str())]);
+            w.open("a:pattFill", &[("prst", kition_office_core::drawingml::pattern_preset_ooxml(&p.preset).unwrap_or("pct5"))]);
             w.open("a:fgClr", &[]);
             color(w, &p.fg);
             w.close("a:fgClr");

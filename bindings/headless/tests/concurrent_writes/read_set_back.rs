@@ -60,11 +60,8 @@ async fn back(f: &Fixture, ask: Value, fields: &[&str], map_fields: &[&str]) -> 
                 let before = f.basis().await;
                 match f.call("batch", json!({ "ops": [op.clone()] })).await {
                     Err(error) => problems.push(format!("{op}: {error}")),
-                    // The value written is the one read: no change, no new revision. A comment
-                    // thread's anchor and a comment's thread are read with tool ids that `set`
-                    // stores as written, not as the object ids they stand for: the values read back
-                    // the same (checked below), but the write counts as a change.
-                    Ok(answer) if f.basis().await != before && !tool_ids_inside(&op) => {
+                    // The value written is the one read: no change, no new revision.
+                    Ok(answer) if f.basis().await != before => {
                         problems.push(format!("{op} changed the document: {answer}"));
                     }
                     Ok(_) => {}
@@ -77,12 +74,6 @@ async fn back(f: &Fixture, ask: Value, fields: &[&str], map_fields: &[&str]) -> 
         problems.push(format!("{ask}: read {} then {}", read["objects"], again["objects"]));
     }
     problems
-}
-
-/// Whether `op` writes a json value holding objects by tool id (see `back`).
-fn tool_ids_inside(op: &Value) -> bool {
-    let target = op["target"].as_str().unwrap_or_default();
-    (target.starts_with("thread:") && op["field"] == "anchor") || (target.starts_with("comment:") && op["field"] == "props")
 }
 
 #[tokio::test]

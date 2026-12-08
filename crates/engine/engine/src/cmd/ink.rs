@@ -163,7 +163,7 @@ mod tests {
             .run(
                 "drawing.ink",
                 &json!({ "placement": { "page": 0 }, "strokes": [
-                    { "points": [[100, 100], [200, 100]], "color": "#C00000", "width": 2 },
+                    { "points": [[100, 100], [200, 100]], "color": { "rgb": "#C00000" }, "width": 2 },
                     { "tool": "highlighter", "points": [[100, 160], [200, 160]] },
                 ] }),
             )
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(st.color, Some(dm::Color::rgb(kition_kdm::color::Rgb(0xC0, 0, 0))));
         assert_eq!(objects.iter().filter(|o| o.ink.as_ref().unwrap()[0].tool == InkTool::Highlighter).count(), 1);
         // Ink keeps its pen's look.
-        let e = s.run("drawing.format", &json!({ "ids": [pen.id], "fill": { "color": "#00FF00" } })).unwrap_err();
+        let e = s.run("drawing.format", &json!({ "ids": [pen.id], "fill": { "color": { "rgb": "#00FF00" } } })).unwrap_err();
         assert!(e.to_string().contains("unsupported"), "{e}");
 
         // The eraser takes the stroke its path crosses, and only it, in one step.

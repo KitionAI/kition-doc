@@ -61,17 +61,21 @@ export function TableProperties() {
       const value = clamp(numberOf(fields.indent), -1584, 1584)
       if (value != null) params.indent = value
     }
+    // The caret's row and cell, in the shape `table.properties` answers them.
+    const row: Record<string, unknown> = {}
     if (fields.height !== start.height || fields.rule !== start.rule) {
-      params.rowHeight = fields.height.trim() === '' ? null : clamp(numberOf(fields.height), 1, 1584)
-      params.rowHeightRule = fields.rule
+      const height = fields.height.trim() === '' ? null : clamp(numberOf(fields.height), 1, 1584)
+      row.height = height
+      row.heightRule = height == null ? 'auto' : fields.rule
     }
-    if (fields.header !== start.header) params.headerRow = fields.header
-    if (fields.allowBreak !== start.allowBreak) params.allowBreak = fields.allowBreak
+    if (fields.header !== start.header) row.header = fields.header
+    if (fields.allowBreak !== start.allowBreak) row.cantSplit = !fields.allowBreak
+    if (Object.keys(row).length) params.row = row
     if (fields.column !== start.column) {
       const value = clamp(numberOf(fields.column), 1, 1584)
       if (value != null) params.columnWidth = value
     }
-    if (fields.verticalAlign !== start.verticalAlign) params.verticalAlign = fields.verticalAlign
+    if (fields.verticalAlign !== start.verticalAlign) params.cell = { verticalAlign: fields.verticalAlign }
     if (Object.keys(params).length && (await run('table.properties', params)) == null) return false
     const margins = (['top', 'left', 'bottom', 'right'] as const).map((side) => clamp(numberOf(fields[side]), 0, 144))
     const marginsChanged = (['top', 'left', 'bottom', 'right'] as const).some((side) => fields[side] !== start[side])

@@ -367,7 +367,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 // Ink's pen is its stroke's: its colour and width.
                 if let InlineObject::Shape { kind: kition_doc_doc::drawing::DrawingKind::Ink, ink, .. } = o {
                     for st in ink.iter_mut() {
-                        if let Some(color) = c.as_ref().and_then(|c| kition_office_core::model::Color::try_from(c).ok()) {
+                        if let Some(color) = c.as_ref().and_then(|c| kition_office_core::stored::described_colour(c).ok()) {
                             st.color = Some(color);
                         }
                         if let Some(w) = w {

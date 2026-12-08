@@ -182,9 +182,10 @@ pub fn specs() -> Vec<CommandSpec> {
         t(CommandSpec::new("table.properties", "Properties", "Table Layout › Table", properties)
             // Without settings it only answers the current ones (the Table Properties dialog's
             // start): no undo step, no unsaved change.
-            .moves_only_when(|_, v| !PROPERTY_KEYS.iter().any(|k| v.get(*k).is_some()))
+            // and a value written as it was read changes nothing either.
+            .moves_only_when(|s, v| property_changes(s, v).is_ok_and(|c| c.is_empty()))
             .params(
-            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "rowHeight"?: pt|null, "rowHeightRule"?: "atLeast|exact", "allowBreak"?: bool, "headerRow"?: bool, "columnWidth"?: pt, "cellWidth"?: pt|null, "verticalAlign"?: "top|center|bottom"} (row, column and cell settings apply to the caret's; without settings it returns the current ones)"#,
+            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "cellInsets"?: [top, left, bottom, right], …the table's other members as read, "row"?: {"height"?: pt|null, "heightRule"?: "auto|atLeast|exact", "header"?: bool, "cantSplit"?: bool, …}, "cell"?: {"width"?: pt|null, "verticalAlign"?: "top|center|bottom", …}, "columnWidth"?: pt} (what it answers without settings; row, column and cell are the caret's)"#,
         )),
         CommandSpec::new("table.fromText", "Convert Text to Table", "Insert › Tables", from_text).params(r#"{"separator"?: "tab|comma"}"#),
         CommandSpec::new("table.quick", "Quick Tables", "Insert › Tables", quick_table).params(r#"{"kind"?: "calendar|tabular|matrix"}"#),
@@ -342,15 +343,188 @@ fn set_column_width(t: &mut Table, r: usize, c: usize, w: f32) {
     }
 }
 
-/// The settings `table.properties` takes; with none of them it answers the current ones.
-const PROPERTY_KEYS: [&str; 11] =
-    ["align", "width", "widthShare", "indent", "rowHeight", "rowHeightRule", "allowBreak", "headerRow", "columnWidth", "cellWidth", "verticalAlign"];
+/// The table members `table.properties` reads and takes (the stored table properties), beside
+/// `row`, `cell` and `columnWidth`.
+const TABLE_MEMBERS: [&str; 15] = [
+    "style",
+    "width",
+    "widthShare",
+    "align",
+    "indent",
+    "borders",
+    "cellInsets",
+    "cellSpacing",
+    "fixed",
+    "look",
+    "shading",
+    "caption",
+    "shadingKept",
+    "float",
+    "fmtChange",
+];
 
-/// Table Properties: table, row, column and cell settings in one undoable step. Row, column and
-/// cell settings apply to the caret's. Without any setting it returns the current values.
+/// The flat settings `table.properties` took before it took what it reads, and where each is now.
+const FLAT_SETTINGS: [(&str, &str); 6] = [
+    ("rowHeight", "\"row\": {\"height\": pt | null}"),
+    ("rowHeightRule", "\"row\": {\"heightRule\": \"auto|atLeast|exact\"}"),
+    ("allowBreak", "\"row\": {\"cantSplit\": bool} (the opposite)"),
+    ("headerRow", "\"row\": {\"header\": bool}"),
+    ("cellWidth", "\"cell\": {\"width\": pt | null}"),
+    ("verticalAlign", "\"cell\": {\"verticalAlign\": \"top|center|bottom\"}"),
+];
+
+/// What `table.properties` with `v` changes in the caret's table: its properties, the caret's
+/// row's and cell's, and the width of the caret's grid column. A member given with the value it
+/// has (a readout written back) changes nothing.
+#[derive(Default)]
+struct PropertyChanges {
+    table: Option<kition_doc_doc::props::TableProps>,
+    /// The table members `table` changes.
+    table_members: Vec<String>,
+    row: Option<kition_doc_doc::props::RowProps>,
+    cell: Option<kition_doc_doc::props::CellProps>,
+    column_width: Option<f32>,
+}
+
+impl PropertyChanges {
+    fn is_empty(&self) -> bool {
+        self.table.is_none() && self.row.is_none() && self.cell.is_none() && self.column_width.is_none()
+    }
+}
+
+/// `current` with the members of `given` that differ from it written over it (`null` takes a
+/// member out), or `None` when every member given is as it is. Answers the names of the members
+/// changed too.
+fn patched(current: &Value, given: &serde_json::Map<String, Value>) -> Option<(Value, Vec<String>)> {
+    let mut out = current.as_object().cloned().unwrap_or_default();
+    let mut changed = Vec::new();
+    for (key, value) in given {
+        if out.get(key).unwrap_or(&Value::Null) == value {
+            continue;
+        }
+        if value.is_null() {
+            out.remove(key);
+        } else {
+            out.insert(key.clone(), value.clone());
+        }
+        changed.push(key.clone());
+    }
+    (!changed.is_empty()).then_some((Value::Object(out), changed))
+}
+
+/// A size `name` that was changed: finite, and kept between `lo` and `hi`.
+fn size_in(name: &str, value: Option<f32>, lo: f32, hi: f32) -> Result<Option<f32>, CmdError> {
+    match value {
+        Some(v) if !v.is_finite() => Err(CmdError::Params(format!("table.properties: `{name}` is a number of points; got {v}"))),
+        v => Ok(v.map(|v| v.clamp(lo, hi))),
+    }
+}
+
+fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError> {
+    use kition_doc_doc::props::{CellProps, RowProps, TableProps};
+    let shape = r#"it takes what it reads: the table's members, "row": {…}, "cell": {…}, "columnWidth""#;
+    let Some(params) = v.as_object() else { return Ok(PropertyChanges::default()) };
+    if let Some((old, new)) = FLAT_SETTINGS.iter().find(|(old, _)| params.contains_key(*old)) {
+        return Err(CmdError::Params(format!("table.properties: `{old}` is {new} ({shape})")));
+    }
+    if let Some(key) = params.keys().find(|k| !TABLE_MEMBERS.contains(&k.as_str()) && !["row", "cell", "columnWidth"].contains(&k.as_str())) {
+        return Err(CmdError::Params(format!(
+            "table.properties: no member `{key}`; {shape}, where the table's members are {}",
+            TABLE_MEMBERS.join(", ")
+        )));
+    }
+    if params.is_empty() {
+        return Ok(PropertyChanges::default());
+    }
+    let (tp, r, c) = cell(s)?;
+    let t = s.doc.table(s.sel.focus.story, &tp).ok_or_else(|| CmdError::Disabled("the cursor isn't in a table".into()))?;
+    let bad = |what: &str, e: serde_json::Error| CmdError::Params(format!("table.properties: {what}: {e}"));
+    let mut changes = PropertyChanges::default();
+    // The table.
+    let given: serde_json::Map<String, Value> =
+        params.iter().filter(|(k, _)| TABLE_MEMBERS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let current = serde_json::to_value(&t.props).unwrap_or(Value::Null);
+    if let Some((value, changed)) = patched(&current, &given) {
+        let mut props: TableProps = serde_json::from_value(value).map_err(|e| bad("the table's members", e))?;
+        changes.table_members.clone_from(&changed);
+        let changed = |k: &str| changed.iter().any(|c| c == k);
+        if changed("width") {
+            props.width = size_in("width", props.width, 6.0, 1584.0)?;
+            // A new width replaces the share of the text column, unless that changes too.
+            if !changed("widthShare") {
+                props.width_pct = None;
+            }
+        }
+        if changed("widthShare") {
+            props.width_pct = size_in("widthShare", props.width_pct, 1.0, 100.0)?;
+        }
+        if changed("indent") {
+            props.indent = size_in("indent", props.indent, -1584.0, 1584.0)?;
+        }
+        changes.table = Some(props);
+    }
+    // The caret's row and cell.
+    let object = |name: &str| -> Result<Option<&serde_json::Map<String, Value>>, CmdError> {
+        match params.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Object(members)) => Ok(Some(members)),
+            Some(other) => Err(CmdError::Params(format!("table.properties: `{name}` is an object, as `table.properties` reads it; got {other}"))),
+        }
+    };
+    let row = t.rows.get(r);
+    if let (Some(given), Some(row)) = (object("row")?, row)
+        && let Some((value, changed)) = patched(&serde_json::to_value(&row.props).unwrap_or(Value::Null), given)
+    {
+        let mut props: RowProps = serde_json::from_value(value).map_err(|e| bad("`row`", e))?;
+        if changed.iter().any(|k| k == "height") {
+            props.height = size_in("row.height", props.height, 1.0, 1584.0)?;
+            if !changed.iter().any(|k| k == "heightRule") {
+                props.height_rule = match (props.height, props.height_rule) {
+                    (None, _) => HeightRule::Auto,
+                    (Some(_), HeightRule::Auto) => HeightRule::AtLeast,
+                    (Some(_), rule) => rule,
+                };
+            }
+        }
+        changes.row = Some(props);
+    }
+    if let (Some(given), Some(cl)) = (object("cell")?, row.and_then(|row| row.cells.get(c)))
+        && let Some((value, changed)) = patched(&serde_json::to_value(&cl.props).unwrap_or(Value::Null), given)
+    {
+        if let Some(k) = changed.iter().find(|k| *k == "span" || *k == "vmerge") {
+            return Err(CmdError::Params(format!(
+                "table.properties: `cell.{k}` is how the cells are merged: use table.merge or table.split (give it as read, or leave it out)"
+            )));
+        }
+        let mut props: CellProps = serde_json::from_value(value).map_err(|e| bad("`cell`", e))?;
+        if changed.iter().any(|k| k == "width") {
+            props.width = size_in("cell.width", props.width, 6.0, 1584.0)?;
+        }
+        changes.cell = Some(props);
+    }
+    match params.get("columnWidth") {
+        None | Some(Value::Null) => {}
+        Some(w) => {
+            let w = w
+                .as_f64()
+                .map(|w| w as f32)
+                .filter(|w| w.is_finite())
+                .ok_or_else(|| CmdError::Params(format!("table.properties: `columnWidth` is the caret's column's width in points; got {w}")))?;
+            if t.grid.get(t.grid_col(r, c)).is_none_or(|now| json!(now) != json!(w)) {
+                changes.column_width = Some(w.clamp(6.0, 1584.0));
+            }
+        }
+    }
+    Ok(changes)
+}
+
+/// Table Properties: what it reads (the table's properties, the caret's `row`, `cell` and
+/// `columnWidth`) is what it takes, in one undoable step; a value written as it was read changes
+/// nothing. Without any setting it answers the current values.
 fn properties(s: &mut Session, v: &Value) -> CmdResult {
     let (tp, r, c) = cell(s)?;
-    if !PROPERTY_KEYS.iter().any(|k| v.get(*k).is_some()) {
+    let changes = property_changes(s, v)?;
+    if changes.is_empty() {
         let t = s.doc.table(s.sel.focus.story, &tp).cloned().unwrap_or_default();
         let mut out = serde_json::to_value(&t.props).unwrap_or(Value::Null);
         let row = t.rows.get(r);
@@ -362,81 +536,24 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
         }
         return Ok(out);
     }
-    let align = match p::str(v, "align") {
-        None => None,
-        Some("left") => Some(Align::Left),
-        Some("center") => Some(Align::Center),
-        Some("right") => Some(Align::Right),
-        Some(x) => return Err(CmdError::Params(format!("`align` is one of left, center, right; got `{x}`"))),
-    };
-    let rule = match p::str(v, "rowHeightRule") {
-        None => None,
-        Some("atLeast") => Some(HeightRule::AtLeast),
-        Some("exact") => Some(HeightRule::Exact),
-        Some(x) => return Err(CmdError::Params(format!("`rowHeightRule` is one of atLeast, exact; got `{x}`"))),
-    };
-    let vertical_align = match p::str(v, "verticalAlign") {
-        None => None,
-        Some("top") => Some(VAlign::Top),
-        Some("center") => Some(VAlign::Center),
-        Some("bottom") => Some(VAlign::Bottom),
-        Some(x) => return Err(CmdError::Params(format!("`verticalAlign` is one of top, center, bottom; got `{x}`"))),
-    };
-    // `null` clears a preferred size (automatic); a number sets it.
-    let size = |k: &str, lo: f32, hi: f32| -> Option<Option<f32>> {
-        match v.get(k)? {
-            Value::Null => Some(None),
-            x => x.as_f64().map(|f| f as f32).filter(|f| f.is_finite()).map(|f| Some(f.clamp(lo, hi))),
-        }
-    };
-    let width = size("width", 6.0, 1584.0);
-    // A fraction, as `widthShare` is stored; the model keeps percent.
-    let width_pct = p::f32(v, "widthShare").map(|x| (x * 100.0).clamp(1.0, 100.0));
-    let indent = p::f32(v, "indent").map(|x| x.clamp(-1584.0, 1584.0));
-    let row_height = size("rowHeight", 1.0, 1584.0);
-    let allow_break = p::bool(v, "allowBreak");
-    let header = p::bool(v, "headerRow");
-    let column_width = p::f32(v, "columnWidth").map(|x| x.clamp(6.0, 1584.0));
-    let cell_width = size("cellWidth", 6.0, 1584.0);
     with_table(s, |t| {
-        if let Some(a) = align {
-            t.props.align = Some(a);
+        // A column's width takes the table's preferred width away, unless the same call sets it.
+        if let Some(w) = changes.column_width {
+            set_column_width(t, r, c, w);
         }
-        if let Some(i) = indent {
-            t.props.indent = Some(i);
-        }
-        if let Some(cw) = column_width {
-            set_column_width(t, r, c, cw);
-        }
-        if let Some(w) = width {
-            t.props.width = w;
-            t.props.width_pct = None;
-        }
-        if let Some(pct) = width_pct {
-            t.props.width_pct = Some(pct);
+        if let Some(props) = &changes.table {
+            let (width, share) = (t.props.width, t.props.width_pct);
+            t.props = props.clone();
+            if changes.column_width.is_some() && !changes.table_members.iter().any(|k| k == "width" || k == "widthShare") {
+                (t.props.width, t.props.width_pct) = (width, share);
+            }
         }
         if let Some(row) = t.rows.get_mut(r) {
-            if let Some(h) = row_height {
-                row.props.height = h;
-                row.props.height_rule = if h.is_some() { rule.unwrap_or(HeightRule::AtLeast) } else { HeightRule::Auto };
-            } else if let Some(rule) = rule
-                && row.props.height.is_some()
-            {
-                row.props.height_rule = rule;
+            if let Some(props) = &changes.row {
+                row.props = props.clone();
             }
-            if let Some(b) = allow_break {
-                row.props.cant_split = !b;
-            }
-            if let Some(h) = header {
-                row.props.header = h;
-            }
-            if let Some(cl) = row.cells.get_mut(c) {
-                if let Some(w) = cell_width {
-                    cl.props.width = w;
-                }
-                if let Some(va) = vertical_align {
-                    cl.props.vertical_align = va;
-                }
+            if let (Some(props), Some(cl)) = (&changes.cell, row.cells.get_mut(c)) {
+                cl.props = props.clone();
             }
         }
     })

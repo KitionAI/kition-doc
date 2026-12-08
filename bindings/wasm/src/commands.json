@@ -4259,10 +4259,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4277,10 +4281,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4292,10 +4300,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4328,10 +4340,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4352,10 +4368,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4367,10 +4387,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4391,10 +4415,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4415,10 +4443,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4430,10 +4462,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4454,10 +4490,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4478,10 +4518,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4493,10 +4537,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4517,10 +4565,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4535,10 +4587,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4550,10 +4606,14 @@
      "additionalProperties": true,
      "properties": {
       "color": {
-       "items": {
-        "type": "number"
+       "additionalProperties": true,
+       "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+       "properties": {
+        "rgb": {
+         "type": "string"
+        }
        },
-       "type": "array"
+       "type": "object"
       },
       "width": {
        "type": "number"
@@ -4596,7 +4656,14 @@
    "additionalProperties": true,
    "properties": {
     "color": {
-     "type": "string"
+     "additionalProperties": true,
+     "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+     "properties": {
+      "rgb": {
+       "type": "string"
+      }
+     },
+     "type": "object"
     },
     "tool": {
      "type": "string"
@@ -7660,32 +7727,8 @@
   }
  },
  "table.properties": {
-  "description": "Sets the properties of the table at the caret: alignment, width, indent, row and cell options.",
+  "description": "Sets the properties of the table at the caret, its row, its cell and its column, in the shape it answers them without settings.",
   "params": {
-   "cellWidth": {
-    "description": "the caret cell's preferred width in points; null clears it (automatic)",
-    "oneOf": [
-     {
-      "description": "the caret cell's preferred width in points",
-      "type": "number"
-     },
-     {
-      "type": "null"
-     }
-    ]
-   },
-   "rowHeight": {
-    "description": "the row height in points; null clears it (automatic)",
-    "oneOf": [
-     {
-      "description": "the row height in points",
-      "type": "number"
-     },
-     {
-      "type": "null"
-     }
-    ]
-   },
    "width": {
     "description": "the table's preferred width in points; null clears it (automatic)",
     "oneOf": [
@@ -7697,6 +7740,16 @@
       "type": "null"
      }
     ]
+   },
+   "row": {
+    "additionalProperties": true,
+    "description": "the caret's row, as read: height (points, null for automatic), heightRule (auto, atLeast, exact), header, cantSplit",
+    "type": "object"
+   },
+   "cell": {
+    "additionalProperties": true,
+    "description": "the caret's cell, as read: width (points, null for automatic), verticalAlign (top, center, bottom)",
+    "type": "object"
    }
   }
  },
@@ -8985,10 +9038,14 @@
        "additionalProperties": true,
        "properties": {
         "color": {
-         "items": {
-          "type": "number"
+         "additionalProperties": true,
+         "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+         "properties": {
+          "rgb": {
+           "type": "string"
+          }
          },
-         "type": "array"
+         "type": "object"
         },
         "width": {
          "type": "number"
@@ -9003,10 +9060,14 @@
        "additionalProperties": true,
        "properties": {
         "color": {
-         "items": {
-          "type": "number"
+         "additionalProperties": true,
+         "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+         "properties": {
+          "rgb": {
+           "type": "string"
+          }
          },
-         "type": "array"
+         "type": "object"
         },
         "width": {
          "type": "number"
@@ -9018,10 +9079,14 @@
        "additionalProperties": true,
        "properties": {
         "color": {
-         "items": {
-          "type": "number"
+         "additionalProperties": true,
+         "description": "the pen's colour, an opaque colour: {\"rgb\": \"#RRGGBB\"}",
+         "properties": {
+          "rgb": {
+           "type": "string"
+          }
          },
-         "type": "array"
+         "type": "object"
         },
         "width": {
          "type": "number"

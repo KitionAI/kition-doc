@@ -45,6 +45,8 @@ impl DrawMode {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PenSettings {
+    /// Read and written as the shared colour object, `{"rgb": "#RRGGBB"}`.
+    #[serde(with = "pen_colour")]
     pub color: Rgb,
     /// Points.
     pub width: f32,
@@ -149,7 +151,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 DrawMode::Pen(t) => (kition_doc_doc::drawing::ink_tool_name(t), Some(s.view.draw.settings(t))),
             };
             let set = set.unwrap_or_else(|| s.view.draw.settings(InkTool::Pen));
-            Ok(json!({ "tool": tool, "color": format!("#{:02X}{:02X}{:02X}", set.color.0, set.color.1, set.color.2), "width": set.width }))
+            Ok(json!({ "tool": tool, "color": pen_colour::object(set.color), "width": set.width }))
         })
         .pure(),
         CommandSpec::new("ink.stroke", "Draw Ink", "Draw › Pens", stroke).params(
@@ -165,7 +167,31 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-const PEN_PARAMS: &str = r#"{"color"?: "RRGGBB", "width"?: pt}"#;
+const PEN_PARAMS: &str = r##"{"color"?: {"rgb": "#RRGGBB"}, "width"?: pt}"##;
+
+/// A pen's colour as the shared colour object, `{"rgb": "#RRGGBB"}` (as `ink.state` reads it and
+/// `ink.pen` takes it).
+mod pen_colour {
+    use kition_doc_doc::props::Rgb;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::{Value, json};
+
+    pub fn object(c: Rgb) -> Value {
+        json!({ "rgb": format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2) })
+    }
+
+    pub fn serialize<S: Serializer>(c: &Rgb, s: S) -> Result<S::Ok, S::Error> {
+        object(*c).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Rgb, D::Error> {
+        use serde::de::Error as _;
+        let v = Value::deserialize(d)?;
+        crate::p::rgb(&json!({ "color": v }), "color")
+            .map_err(|e| D::Error::custom(e.to_string()))?
+            .ok_or_else(|| D::Error::custom("a pen has a colour"))
+    }
+}
 
 fn state(s: &Session) -> CmdResult {
     serde_json::to_value(&s.view.draw).map_err(|e| CmdError::Failed(e.to_string()))
@@ -173,11 +199,7 @@ fn state(s: &Session) -> CmdResult {
 
 /// Pick up a pen, optionally changing its colour and thickness.
 fn pen(s: &mut Session, v: &Value, tool: InkTool) -> CmdResult {
-    let color = p::str(v, "color")
-        .map(|c| {
-            Rgb::parse(c).ok_or_else(|| CmdError::Params(format!("`color` is the pen's colour as six hex digits, such as \"C00000\"; got `{c}`")))
-        })
-        .transpose()?;
+    let color = p::rgb(v, "color")?;
     let set = s.view.draw.settings_mut(tool);
     if let Some(c) = color {
         set.color = c;
@@ -381,7 +403,7 @@ mod tests {
         assert!(ink(&s).is_empty());
         assert_eq!(s.doc.plain_text(StoryRef::Body), text);
         // A highlighter goes behind the text, translucent.
-        s.run("ink.highlighter", &json!({"color": "00FF00"})).unwrap();
+        s.run("ink.highlighter", &json!({"color": {"rgb": "#00FF00"}})).unwrap();
         s.run("ink.stroke", &json!({"page": 0, "points": [[80, 80]]})).unwrap();
         let objs = ink(&s);
         let [o @ InlineObject::Shape { float, .. }] = objs.as_slice() else { panic!() };

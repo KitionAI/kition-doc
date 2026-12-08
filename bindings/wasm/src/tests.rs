@@ -2033,7 +2033,7 @@ fn live_editing_leases_follow_a_frames_owning_story() {
     doc.execute("header.edit", json!({})).unwrap();
     let id = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" } })).unwrap()["id"].clone();
     let version = doc.version().unwrap();
-    let scopes = doc.command_scopes("drawing.format", json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap();
+    let scopes = doc.command_scopes("drawing.format", json!({ "ids": [id], "fill": { "color": { "rgb": "#FF0000" } } })).unwrap();
     assert!(scopes.iter().any(|s| s.starts_with("frame:")), "{scopes:?}");
     assert!(scopes.iter().any(|s| s.starts_with("part:")), "editing a frame inside a held header checks its owner: {scopes:?}");
     assert_eq!(doc.version().unwrap(), version, "planning the change leaves the real document alone");
@@ -2048,7 +2048,7 @@ fn live_editing_leases_follow_table_ownership_without_locking_cell_text() {
     assert_eq!(structure.len(), 1, "{structure:?}");
     assert!(structure[0].starts_with("table:"));
     let id = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" } })).unwrap()["id"].clone();
-    let scopes = doc.command_scopes("drawing.format", json!({ "ids": [id], "fill": { "color": "#FF0000" } })).unwrap();
+    let scopes = doc.command_scopes("drawing.format", json!({ "ids": [id], "fill": { "color": { "rgb": "#FF0000" } } })).unwrap();
     let frame = scopes.iter().find(|s| s.starts_with("frame:")).unwrap();
     let deletion = doc.command_scopes("table.deleteTable", json!({})).unwrap();
     assert!(deletion.contains(frame) && deletion.contains(&structure[0]), "removing the table checks its frame too: {deletion:?}");

@@ -730,8 +730,11 @@ fn section_in_paragraph(bytes: &[u8], first: bool, nested: bool) -> Vec<u8> {
 async fn formatting_and_replacing_drawing_text_rest_on_the_frame_they_validate() {
     let (bytes, uid, _) = with_shape();
     for command in ["drawing.format", "drawing.text"] {
-        let params =
-            if command == "drawing.format" { json!({ "ids": [uid], "fill": { "color": "#FF0000" } }) } else { json!({ "id": uid, "text": "Hi" }) };
+        let params = if command == "drawing.format" {
+            json!({ "ids": [uid], "fill": { "color": { "rgb": "#FF0000" } } })
+        } else {
+            json!({ "id": uid, "text": "Hi" })
+        };
         let mut probe = DocDocument::open(FILE, &bytes).unwrap();
         probe.execute("page.pageSetup", json!({ "section": { "marginLeft": 200000 } })).unwrap();
         assert!(probe.execute(command, params.clone()).is_err(), "hostile section must make the observed frame invalid");
@@ -1817,7 +1820,7 @@ async fn an_eraser_rests_on_the_ink_geometry_even_when_a_hit_disappears() {
         .execute(
             "drawing.ink",
             json!({ "placement": { "page": 0 }, "strokes": [{
-        "tool": "pen", "color": "C00000", "width": 60, "points": [[100, 100], [200, 100]]
+        "tool": "pen", "color": { "rgb": "#C00000" }, "width": 60, "points": [[100, 100], [200, 100]]
     }] }),
         )
         .unwrap();
@@ -1936,8 +1939,9 @@ async fn named_drawings_rest_on_their_anchor_text() {
             } else {
                 same_server(&f, &steps).await;
             }
-            let result =
-                f.run(Some(basis), json!([{ "command": "drawing.format", "params": { "ids": [ids[0]], "fill": { "color": "#FF0000" } } }])).await;
+            let result = f
+                .run(Some(basis), json!([{ "command": "drawing.format", "params": { "ids": [ids[0]], "fill": { "color": { "rgb": "#FF0000" } } } }]))
+                .await;
             if relevant {
                 match result {
                     Ok(_) => failures.push(format!("drawing formatted after anchor offsets changed; outside={outside}")),
@@ -3152,7 +3156,7 @@ async fn table_properties_hold_the_table_fields_they_use() {
                     1 => vec![
                         ("caret.set", json!({ "pos": { "story": "body", "path": [table, 0, 1, 0], "off": 0 } })),
                         ("text.insert", json!({ "text": "Peer " })),
-                        ("table.properties", json!({ "rowHeight": 40 })),
+                        ("table.properties", json!({ "row": { "height": 40 } })),
                     ],
                     3 => vec![("caret.set", json!({ "pos": at })), ("table.deleteTable", json!({}))],
                     4 => vec![("page.insertCover", json!({ "title": "Peer before table" }))],
@@ -3215,7 +3219,7 @@ async fn shape_frames_do_not_hold_appearance() {
                 let f = Fixture::with(Guard::Premise, &bytes);
                 let basis = f.basis().await;
                 let steps = if !necessary {
-                    vec![("drawing.format", json!({ "ids": [uid], "fill": { "color": "#123456" } }))]
+                    vec![("drawing.format", json!({ "ids": [uid], "fill": { "color": { "rgb": "#123456" } } }))]
                 } else if command == "arrange.wrap" {
                     vec![("select.range", select_shape(block)["params"].clone()), (command, json!({ "wrap": "inFrontOfText" }))]
                 } else {

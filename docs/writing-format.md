@@ -204,7 +204,8 @@ schema says which.
 | `style` | `simpleFrame`, `thickFrame`, `rounded`, `softEdge`, `shadow` | `image.style` |
 | `template` | `blank`, `sample`, `letter`, `resume`, `report` | `file.new` |
 | `kind` | `column`, `stackedColumn`, `percentColumn`, `bar`, `stackedBar`, `percentBar`, `line`, `lineMarkers`, `stackedLine`, `area`, `stackedArea`, `pie`, `doughnut`, `scatter`, `radar` | `chart.insert` |
-| `verticalAlign` | `top`, `center`, `bottom` | `table.properties` |
+| `cell.verticalAlign` | `top`, `center`, `bottom` | `table.properties` |
+| `row.heightRule` | `auto`, `atLeast`, `exact` | `table.properties` |
 
 **Colours.** Every colour parameter takes only the colour a document stores, the shared colour
 (`kdm.Color`): `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, or
@@ -216,7 +217,11 @@ colours, `shape.fill`, `shape.outline`, `shape.insert`, `shape.effects`, `ink.st
 `underlineColor` in `format.set`, `paragraph.set` and `style.set`. Text such as `"C00000"` or
 `"accent1"` is refused, and the error names the object to write (`{"rgb": "#C00000"}`,
 `{"theme": "accent1"}`). `null` leaves no colour. The shared drawing commands (`drawing.insert`,
-`drawing.format`, `drawing.ink`) take the shared colour too.
+`drawing.format`, `drawing.ink`) take the shared colour too, and so do the pens (`ink.pen`,
+`ink.pencil`, `ink.highlighter`), whose colour `ink.state` answers the same way.
+
+`table.properties` takes what it answers without settings: the table's stored properties, the
+caret's `row` and `cell`, and `columnWidth`. Written back unchanged, that answer changes nothing.
 
 A theme colour follows the document's theme: `theme.set` and `theme.colors` change what it shows
 without changing it. The amounts of `mods` are fractions (`0.75` is 75%); `["lumMod", 0.6],

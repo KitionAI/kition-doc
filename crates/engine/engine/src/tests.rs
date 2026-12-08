@@ -793,8 +793,8 @@ fn table_properties_apply_in_one_step() {
     run(
         &mut s,
         "table.properties",
-        json!({"align": "center", "indent": 18.0, "width": 300.0, "rowHeight": 40.0, "rowHeightRule": "exact", "allowBreak": false,
-               "headerRow": true, "columnWidth": 120.0, "cellWidth": 110.0, "verticalAlign": "bottom"}),
+        json!({"align": "center", "indent": 18.0, "width": 300.0, "row": {"height": 40.0, "heightRule": "exact", "cantSplit": true,
+               "header": true}, "columnWidth": 120.0, "cell": {"width": 110.0, "verticalAlign": "bottom"}}),
     );
     let t = s.doc.body.iter().find_map(|b| b.as_table()).unwrap();
     assert_eq!((t.props.align, t.props.indent, t.props.width), (Some(Align::Center), Some(18.0), Some(300.0)));
@@ -813,9 +813,49 @@ fn table_properties_apply_in_one_step() {
     assert_eq!(state["columnWidth"], 120.0);
     assert_eq!(state["cell"]["verticalAlign"], "bottom");
     // Clearing the row height makes it automatic again; bad values are refused.
-    run(&mut s, "table.properties", json!({"rowHeight": null}));
+    run(&mut s, "table.properties", json!({"row": {"height": null}}));
     assert_eq!(s.doc.body.iter().find_map(|b| b.as_table()).unwrap().rows[0].props.height_rule, HeightRule::Auto);
-    assert!(s.run("table.properties", &json!({"verticalAlign": "middle"})).is_err());
+    assert!(s.run("table.properties", &json!({"cell": {"verticalAlign": "middle"}})).is_err());
+}
+
+/// What `table.properties` answers goes back to it unchanged: no change, no undo step, and the
+/// same answer again. The flat settings it took before are refused with where they are now.
+#[test]
+fn table_properties_take_what_they_read() {
+    let mut s = s();
+    run(&mut s, "table.insert", json!({"rows": 2, "columns": 2}));
+    run(
+        &mut s,
+        "table.properties",
+        json!({"align": "center", "indent": 18.0, "widthShare": 0.6, "row": {"height": 40.0, "heightRule": "exact", "header": true},
+               "cell": {"verticalAlign": "bottom"}}),
+    );
+    run(&mut s, "table.cellInsets", json!({"top": 2, "left": 6, "bottom": 2, "right": 6}));
+    let read = run(&mut s, "table.properties", json!({}));
+    let t0 = s.doc.body.iter().find_map(|b| b.as_table()).unwrap().clone();
+    let steps = s.kdm_undo_steps().len();
+    let answer = run(&mut s, "table.properties", read.clone());
+    assert_eq!(answer, read, "written back, it answers what it read");
+    assert_eq!(s.doc.body.iter().find_map(|b| b.as_table()).unwrap(), &t0, "the table is as it was");
+    assert_eq!(s.kdm_undo_steps().len(), steps, "no undo step");
+    assert_eq!(run(&mut s, "table.properties", json!({})), read);
+    // A value read from it, changed, reads back as written.
+    let mut changed = read.clone();
+    changed["row"]["height"] = json!(32.0);
+    changed["cell"]["verticalAlign"] = json!("center");
+    changed["align"] = json!("right");
+    run(&mut s, "table.properties", changed.clone());
+    let again = run(&mut s, "table.properties", json!({}));
+    assert_eq!((again["row"]["height"].clone(), again["row"]["heightRule"].clone()), (json!(32.0), json!("exact")));
+    assert_eq!((again["cell"]["verticalAlign"].clone(), again["align"].clone()), (json!("center"), json!("right")));
+    assert_eq!(again["widthShare"], read["widthShare"]);
+    // The flat settings name where they are now.
+    for (old, now) in [("rowHeight", "row"), ("allowBreak", "cantSplit"), ("cellWidth", "cell"), ("verticalAlign", "cell"), ("headerRow", "header")] {
+        let e = s.run("table.properties", &json!({ old: 10 })).unwrap_err().to_string();
+        assert!(e.contains(old) && e.contains(now), "{old}: {e}");
+    }
+    let e = s.run("table.properties", &json!({"colour": "red"})).unwrap_err().to_string();
+    assert!(e.contains("colour") && e.contains("cellInsets"), "{e}");
 }
 
 /// Table Layout › Text Direction cycles the selected cells' text through horizontal,

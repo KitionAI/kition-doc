@@ -94,7 +94,7 @@ try {
   assert.deepEqual(await undoState(), history)
   await e.page.evaluate(() => window.devHost.setPeers([], []))
   await e.setup('caret.docStart')
-  const { id } = await e.setup('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 80, y: 125, w: 80, h: 50 } })
+  const { id } = await e.setup('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 80, y: 125, width: 80, height: 50 } })
   await e.setup('drawing.transform', { ids: [id], dx: 4 })
   const frameScope = await e.frame().evaluate(() => window.docGrants.findLast(s => s.startsWith('frame:')))
   assert(frameScope)

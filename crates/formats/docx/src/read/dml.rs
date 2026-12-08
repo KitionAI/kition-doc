@@ -132,7 +132,9 @@ pub(crate) fn fill(f: &El) -> Option<Fill> {
         "a:pattFill" => {
             let fg = f.child("a:fgClr").and_then(color).unwrap_or_else(|| Color::rgb(kition_kdm::color::Rgb(0, 0, 0)));
             let bg = f.child("a:bgClr").and_then(color).unwrap_or_else(|| Color::rgb(kition_kdm::color::Rgb(0xFF, 0xFF, 0xFF)));
-            let preset = f.attr("prst").filter(|p| !p.is_empty() && p.len() <= 32 && p.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("pct5");
+            // The preset is stored as its plain word (`percent5` for `pct5`); a code DrawingML
+            // does not define reads as the default, `percent5`.
+            let preset = f.attr("prst").and_then(kition_office_core::drawingml::pattern_preset_from_ooxml).unwrap_or("percent5");
             Fill::Pattern(PatternFill { preset: preset.to_string(), fg, bg })
         }
         "a:gradFill" => {

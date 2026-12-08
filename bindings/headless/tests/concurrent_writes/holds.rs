@@ -214,7 +214,7 @@ async fn a_story_by_part_number_is_refused_when_the_number_names_another() {
 }
 
 fn stroke(y: f64) -> Value {
-    json!({ "tool": "pen", "color": "#000000", "width": 1.0, "points": [[100.0, y], [200.0, y]] })
+    json!({ "tool": "pen", "color": { "rgb": "#000000" }, "width": 1.0, "points": [[100.0, y], [200.0, y]] })
 }
 
 /// An agent's ink names its page and its pen: the caret's page and the editor's current

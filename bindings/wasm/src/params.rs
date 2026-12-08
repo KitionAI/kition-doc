@@ -43,7 +43,7 @@ const EXTRA: &[(&str, &[(&str, Kind)])] = &[
     ("drawing.insert", &[("effects", Kind::Object), ("warp", Kind::Object)]),
     ("drawing.transform", &[("id", Kind::IndexOrName), ("frame", Kind::Object), ("dx", Kind::Number)]),
     ("drawing.format", &[("id", Kind::IndexOrName), ("effects", Kind::Object)]),
-    ("drawing.text", &[("text", Kind::StringOrObject), ("paragraphs", Kind::Array), ("warp", Kind::Object)]),
+    ("drawing.text", &[("text", Kind::StringOrObject), ("warp", Kind::Object)]),
     ("drawing.delete", &[("id", Kind::IndexOrName)]),
     (
         "drawing.chart",
