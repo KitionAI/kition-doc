@@ -86,10 +86,10 @@ const list = [
     // the engine draws it.
     const holder = e.kit.getByTestId('doc-font-box')
     assert(await e.until(async () => (await holder.getAttribute('data-font-shown')) === state.fontFamilyShown), `the box says which face draws it here (${await holder.getAttribute('data-font-shown')})`)
-    assert.equal(await holder.getAttribute('title'), `显示为 ${state.fontShown}`, 'in its tooltip')
+    assert.equal(await holder.getAttribute('title'), `显示为 ${state.fontFamilyShown}`, 'in its tooltip')
     assert.equal(await box.inputValue(), '宋体', 'the box holds the font\'s name alone')
-    assert.equal(await holder.getByText(state.fontShown, { exact: false }).count(), 0, 'nothing beside the name')
-    assert(state.fontShown && state.fontShown !== '宋体', `no face is named 宋体 here (${state.fontShown})`)
+    assert.equal(await holder.getByText(state.fontFamilyShown, { exact: false }).count(), 0, 'nothing beside the name')
+    assert(state.fontFamilyShown && state.fontFamilyShown !== '宋体', `no face is named 宋体 here (${state.fontFamilyShown})`)
     assert(await e.until(async () => (await e.active()) === 'textarea.kui-text-sink'), `the keyboard is back in the text (${await e.active()})`)
     assert.equal((await e.selection())?.text, PARK.slice(0, 15), 'the selection stays')
     // The list: the document's fonts, the Chinese fonts, each with what draws it.
