@@ -153,8 +153,9 @@ doc_run {
 }
 ```
 
-[`table.insert`](/kits/doc/commands/table.insert/) answers `{ "table": [3] }`: the table is block 3,
-and the empty paragraph the caret was in follows it as block 4. Cell paths are
+[`table.insert`](/kits/doc/commands/table.insert/) answers `{ "table": [3], "id": "t…" }`: the table is
+block 3 (`id` is the table's id, as `doc_query` lists its block), and the empty paragraph the
+caret was in follows it as block 4. Cell paths are
 `[3, row, cell, 0]`. Afterwards `doc_check` may report `doc.font-substituted` (info) for the new
 cells' theme font; that is expected.
 

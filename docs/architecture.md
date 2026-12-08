@@ -78,18 +78,18 @@ precision (`1.15`). The theme is kition-office-core's shared `stored::Theme` in 
 `theme` (with the colour map in `colorMap`). A run property that means what one of the shared
 run marks means (`stored::RUN_MARKS` flagged shared, `KitDrawing` 10.8.1) has its name and value,
 in run marks and wherever character properties are stored (styles, list levels, the paragraph
-mark): `underline` (`true`/`false`) with `underlineStyle` (`dbl`, `heavy`, `dotted`, `dash`,
-`dotDash`, `dotDotDash`, `wavy`, `wavyDbl`, `words`), `strike` (`none`, `single`, `double`),
+mark): `underline` (`true`/`false`) with `underlineStyle` (`double`, `thick`, `dotted`, `dashed`,
+`dotDash`, `dotDotDash`, `wavy`, `wavyDouble`, `words`, …), `strikethrough` (`none`, `single`, `double`),
 `caps` (`none`, `small`, `all`; `w:caps` and `w:smallCaps`, all capitals when both are on, as Word
 draws them), `baseline` (0.3 superscript, -0.25 subscript, 0), `highlight` (one of the 16 highlighter colours
 as a colour) and `link` (`{"kind": "url", "url"}`, a web address or `#bookmark`). What the file
-says beyond the shared value is kept beside it (`strikeKept`: both strike toggles when they say
+says beyond the shared value is kept beside it (`strikethroughKept`: both strikethrough toggles when they say
 more than the word; `capsKept`: both capitals toggles, likewise; `highlightKept: "none"` for a highlight turned off), written only then and
 read only while the shared value is the one it was written beside. Doc's own run properties
 (`position` in points, `hollow` for `w:outline`'s hollow letters, `shading`, `border`, …) keep their own
 names. Every colour a person can set (a run's `color`,
 `underlineColor` and `shading`, a border's `color`, paragraph, table, cell and table-style
-shading, the page colour, the watermark) is the shared `stored::Color`: `{"rgb": "#C00000"}`,
+shading, the page colour, the watermark) is the shared colour `kdm.Color` (kition-kdm's `Color`): `{"rgb": "#C00000"}`,
 `{"theme": "accent1", "mods": [["lumMod", 0.74902]]}`, `{"auto": true}` where the document says
 automatic; an unset colour is left out. The model keeps no resolved value beside it: layout, the
 renderer and PDF export resolve a colour through `theme` and `colorMap` where they need pixels
@@ -106,7 +106,7 @@ A drawing object stores kition-office-core's shared drawing types, named as `dra
 names them (`KitDrawing` section 10), so what `drawing.describe` answers is a subset of what is
 stored, member for member (`crates/engine/doc/src/drawing.rs`). A shape's `kind` is `shape`,
 `textBox` or `ink`; its outline is its `geometry` (`stored::Geom`: a DrawingML preset with its
-`adjust` values by guide name, or custom paths, `{w, h, d, filled, stroked}`, with the file's
+`adjust` values by guide name, or custom paths, `{width, height, d, filled, stroked}`, with the file's
 `a:custGeom` kept in `source` while the paths are what it evaluates to); `fill` is
 `stored::Fill` (none, a colour, a gradient, a pattern), `stroke` `stored::Line` (width in points,
 dash, caps, joins, ends) and `effects` `stored::Effects` (a translucent shadow or glow has its
@@ -115,7 +115,7 @@ opacity in its colour's `alpha`). An ink object's `ink` is `KitDrawing`'s stroke
 top-left corner (scaled when the frame is resized). A picture stores `crop` (`[l, t, r, b]`
 fractions), `adjust` (`stored::PictureAdjust`), the `geometry` it is cut to, and its `stroke`
 and `effects`; a chart's or diagram's items have the shared fill and line. A text box's frame
-is `text`, the frame members of the shared text body (`stored::TextBody`: `anchor`, `insets`,
+is `text`, the frame members of the shared text body (`stored::TextBody`: `verticalAlign`, `insets`,
 `wrap`, `autofit`; its `paragraphs` empty, the story being the document's own paragraphs). A
 chart is the shared stored chart (`stored::Chart`, `KitDrawing` 10.9) with its values inline: the
 `.docx` reader fills it from the chart part (the members the description names as the shared
@@ -130,9 +130,10 @@ both ways along the values. In the replica a chart's
 members are the entries of its `Chart` object's `parts` map and its drawing is drawn again on
 every read. In the replica a
 shape's, text box's or ink stroke's `value` register holds only its `kind`, its `frame` register
-its size and turn in the shared frame's members (`w`, `h`, `rot`, `flipH`, `flipV`) beside the
-kit's own placement `float` (wrap, anchors, offsets, distances), and each other member is an
-entry of its `look` map. Shared numbers lie on the grid an Office file holds (`stored::quant`:
+its size and turn in the shared frame's members (`width`, `height`, `rotation`, `flipH`, `flipV`)
+beside the kit's own placement `float` (wrap, anchors, offsets, distances), and each other member
+(`geometry`, `fill`, `stroke`, `effects`, `warp`, `text`, `story`, `ink`, `connection`, `vml`) is
+a field of its own. Shared numbers lie on the grid an Office file holds (`stored::quant`:
 whole EMU, 1/60,000 degree, 1/100,000); the `.docx` reader and writer convert DrawingML's units
 at that boundary, and custom geometry is read with the shared `custgeom` reader (guides and arcs
 evaluated). A theme colour in a fill or line is kept as the theme colour and resolved where it is
@@ -142,7 +143,7 @@ references (`{"asset": "kition-asset:<sha256>", "mime"}`, kept relationships
 angles degrees clockwise, ratios fractions (a character `scale` of `0.9`, a table's or cell's
 `widthShare` of `0.5`). Two numbers keep the word processor's own unit: paragraph spacing given
 in lines (`spaceBeforeLines`, `spaceAfterLines`: `1.5` is one and a half lines of the paragraph's
-grid or 12 pt), and a line spacing `multiple` (`1.15` times single spacing). The model keeps the
+grid or 12 pt), and a line spacing given as a number (`1.15` times single spacing). The model keeps the
 file formats' units internally (percent, hundredths of a line, twentieths of a point) and
 converts where it reads and writes JSON (`crates/engine/doc/src/stored.rs`), so the same value is
 the same JSON in the file, in `inspect` and in commands. A date Kition makes is ISO 8601 UTC; a

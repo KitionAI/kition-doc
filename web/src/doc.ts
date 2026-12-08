@@ -107,7 +107,7 @@ export function describe(info: KitEngineInfo): DocInfo {
   }
 }
 
-/** A colour as a document stores it (the shared Office colour, `KitDrawing` DR7). */
+/** A colour as a document stores it (the shared colour `kdm.Color`; the bases the document uses). */
 export type StoredColor =
   | { rgb: string; alpha?: number; mods?: (string | number)[][] }
   | { theme: string; alpha?: number; mods?: (string | number)[][] }
@@ -148,7 +148,7 @@ export type FormatState = {
   /** The caret's paragraph's style id and name. */
   paragraphStyle?: string
   paragraphStyleName?: string
-  /** The text colour as stored: the shared Office colour (`{"rgb":"#C00000"}`,
+  /** The text colour as stored: the shared colour `kdm.Color` (`{"rgb":"#C00000"}`,
    * `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`); `null` when the selection
    * mixes colours. */
   color?: StoredColor | null

@@ -91,7 +91,7 @@ acts on: `page`, `comment`, `file`; not the ribbon tab it is on):
 
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them as
   `content.paragraphs`, each with its 0-based `index`, `style` (`Heading1`, `Normal`, …),
-  `type` (`paragraph` or `table`) and `text`. A table shows as one block with empty `text`; read its
+  `kind` (`paragraph` or `table`) and `text`. A table shows as one block with empty `text`; read its
   cells with `doc_query`.
 - A paragraph's text is split into **runs** with the same formatting. You never address runs:
   select text, then run a formatting command, and the kit splits runs for you.
@@ -277,8 +277,8 @@ doc_run {
 }
 ```
 
-`table.insert` answers `{ "table": [3] }`: the table is block 3, and the empty paragraph the caret
-was in follows it as block 4. Cell paths are `[3, row, cell, 0]`. Afterwards `doc_check` may report
+`table.insert` answers `{ "table": [3], "id": "t…" }`: the table is block 3 (`id` is the table's id,
+as `doc_query` lists its block), and the empty paragraph the caret was in follows it as block 4. Cell paths are `[3, row, cell, 0]`. Afterwards `doc_check` may report
 `doc.font-substituted` (info) for the new cells' theme font; that is expected.
 
 ## Workflow

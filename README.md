@@ -150,8 +150,8 @@ A real session on a copy of the showcase's quarterly report, abridged:
 ```text
 > doc_inspect {"path":"report.docx","preview":false}
 Opened `report.docx`: 692 × 1688
-{"content":{"paragraphs":[{"index":0,"style":"Title","text":"Third Quarter Report 2026","type":"paragraph"}, …
-  {"index":16,"style":"ListParagraph","text":"The board is asked to approve a third new store, in Castlewick, for opening in spring 2027.","type":"paragraph"}]},
+{"content":{"paragraphs":[{"index":0,"kind":"paragraph","style":"Title","text":"Third Quarter Report 2026"}, …
+  {"index":16,"kind":"paragraph","style":"ListParagraph","text":"The board is asked to approve a third new store, in Castlewick, for opening in spring 2027."}]},
  "details":{…,"words":271},"revision":"dsf1",…}
 
 > doc_run {"path":"report.docx","steps":[
