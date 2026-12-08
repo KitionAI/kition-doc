@@ -108,7 +108,12 @@ export const OWN_WINDOWS: Record<string, { open: (context: AskContext) => void; 
   'paragraph.spacing': { open: (c) => c.dialog('paragraph'), fills: ['before', 'after'] },
   'link.insert': { open: (c) => c.dialog('link'), fills: ['url'] },
   'file.wordCount': { open: (c) => c.dialog('wordCount'), fills: ['includeTextBoxes'] },
-  'table.properties': { open: (c) => c.dialog('tableProperties'), fills: ['align', 'width', 'widthShare', 'indent', 'rowHeight', 'rowHeightRule', 'allowBreak', 'headerRow', 'columnWidth', 'cellWidth', 'verticalAlign'] },
+  // Table Properties takes what it answers: the table's own members, the caret's `row` and `cell`,
+  // and `columnWidth`.
+  'table.properties': {
+    open: (c) => c.dialog('tableProperties'),
+    fills: ['style', 'width', 'widthShare', 'align', 'indent', 'borders', 'cellInsets', 'cellSpacing', 'fixed', 'look', 'shading', 'caption', 'float', 'row', 'cell', 'columnWidth'],
+  },
   'table.cellInsets': { open: (c) => c.dialog('tableProperties'), fills: ['top', 'left', 'bottom', 'right'] },
   'image.size': { open: (c) => c.dialog('pictureSize'), fills: ['width', 'height', 'scale'] },
   // Picture Format's and Layout's Wrap Text: the panel beside the picture.
