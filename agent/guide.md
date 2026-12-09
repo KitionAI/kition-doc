@@ -152,12 +152,17 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 | Headers and footers | `header.insert {"text"}`, `footer.insert {"text"}`, `pageNumber.insert` |
 | Reads | `doc_inspect`, `doc_query`, `format.state`, `paragraph.dialog`, `page.section`, `style.manage`, `drawing.describe`, `comment.list` |
 
-Values are written as they are read: a colour is `{"rgb": "#C00000"}`, `{"theme": "accent1",
-"mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}` or, for text, `{"auto": true}`; a style is its id (`Heading1`);
+Values are written as they are read: a colour is `{"rgb": "#C00000"}` or `{"theme": "accent1",
+"mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}`, and the automatic colour is no colour
+(leave the member out, or `null` to take it out); a style is its id (`Heading1`);
 ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's values are those
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
-`{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees); `placement.page` counts
-pages from 0. Four sides are named: `{"left", "top", "right", "bottom"}` (a table's `cellInsets`).
+`{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees; a turn is
+`drawing.transform {"ids", "rotateBy"}` or `{"ids", "frame": {"rotation"}}`); `placement.page` is the
+page's id (`page:2`), as every page an answer names is. Four sides are named: `{"left", "top",
+"right", "bottom"}` (a table's `cellInsets`, a section's `margins`). A width is points or
+`{"share": 0.5}` (a table's of the text column), a row's height `{"points"}` or `{"atLeast"}`; a
+section's page is `pageSize {"width", "height"}` and `orientation`.
 
 ## Pitfalls
 
