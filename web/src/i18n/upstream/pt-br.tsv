@@ -461,7 +461,6 @@
 	Links	Links
 	Location: {path}	Local: {path}
 	lowercase	minúsculas
-	Macros	Macros
 	Mailings	Correspondências
 	Manage Sources	Gerenciar fontes
 	Many pages	Muitas páginas
@@ -606,7 +605,6 @@
 	Read\nAloud	Ler em\nvoz alta
 	Read\nMode	Modo de\nleitura
 	Recent	Recentes
-	Record Macro	Gravar macro
 	Recover Unsaved Documents	Recuperar documentos não salvos
 	Rectangle	Retângulo
 	Redo	Refazer

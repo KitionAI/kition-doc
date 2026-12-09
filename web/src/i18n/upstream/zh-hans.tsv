@@ -471,7 +471,6 @@
 	Links	链接
 	Location: {path}	位置：{path}
 	lowercase	全部小写
-	Macros	宏
 	Mailings	邮件
 	Manage Sources	管理源
 	Many pages	多页
@@ -617,7 +616,6 @@
 	Read\nAloud	朗读
 	Read\nMode	阅读视图
 	Recent	最近
-	Record Macro	录制宏
 	Recover Unsaved Documents	恢复未保存的文档
 	Rectangle	矩形
 	Redo	恢复

@@ -165,7 +165,7 @@ pages from 0.
 - **Styles or direct formatting:** for a heading, set its style (`paragraph.set {"props":
   {"style": "Heading1"}}`) rather than bold and a larger size; tables of contents read the style.
 - **Files:** the kit works only on the files of its workspace, through the host, and starts no
-  program. Commands that name a file by its path (inside `doc_run`, a macro or a batch too) and
+  program. Commands that name a file by its path (inside `doc_run` or a batch too) and
   Read Aloud are refused; the host opens, saves and exports (`doc_export`). Links a document holds
   (linked pictures, an attached template, a mail merge data source, `INCLUDETEXT` and the other
   fields) are never followed.

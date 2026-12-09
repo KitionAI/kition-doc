@@ -384,7 +384,6 @@
 	Link to Previous	Seo eelmisega
 	Links	Lingid
 	Location: {path}	Asukoht: {path}
-	Macros	Makrod
 	Mailings	Postitused
 	Manage Sources	Halda allikaid
 	Many pages	Mitu lehte
@@ -537,7 +536,6 @@
 	Reads the clipboard's web content and keeps its formatting.	Loeb lõikelaualt veebisisu ja säilitab vorminduse.
 	Reading Highlight	Otsingutulemuste esiletõst
 	Recent	Hiljutised
-	Record Macro	Salvesta makro
 	Recover Unsaved Documents	Taasta salvestamata dokumendid
 	Rectangle	Ristkülik
 	Redo	Tee uuesti

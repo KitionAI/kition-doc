@@ -324,8 +324,6 @@ View|Window|Split|view.split
 View|Window|View Side by Side|view.sideBySide
 View|Window|Synchronous Scrolling|view.syncScroll
 View|Window|Switch Windows|view.switchWindows
-View|Macros|Macros|macro.list
-View|Macros|Record Macro|macro.record
 View|Properties|Properties|file.properties
 Table Design|Table Style Options|Table Style Options|table.look
 Table Design|Table Styles|Table Styles|table.style

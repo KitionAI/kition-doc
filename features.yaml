@@ -1,6 +1,6 @@
 format: 1
 kit: doc
-updated: "2026-12-03"
+updated: "2026-12-09"
 gate_budget_s: 600
 protected: []
 features:
@@ -1010,11 +1010,11 @@ features:
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
   - id: doc.review.proofing
-    title: "Spelling and grammar, word count, thesaurus, language, restrict editing and Read Aloud"
+    title: "Spelling and grammar, AutoCorrect, word count, thesaurus, language, restrict editing and Read Aloud"
     dimension: [function]
     priority: P1
     status: partial
-    commands: [file.wordCount, spelling.check, spelling.issues, spelling.suggestions, spelling.addToDictionary, spelling.ignoreAll, spelling.applySuggestion, spelling.proofing, spelling.thesaurus, ink.hide, file.restrictEditing, spelling.language, spelling.editor, readAloud.open, readAloud.playPause, readAloud.next, readAloud.previous, readAloud.stop, readAloud.speed, readAloud.skipCitations]
+    commands: [file.wordCount, spelling.check, spelling.issues, spelling.suggestions, spelling.addToDictionary, spelling.ignoreAll, spelling.applySuggestion, spelling.proofing, spelling.thesaurus, ink.hide, file.restrictEditing, spelling.language, spelling.editor, readAloud.open, readAloud.playPause, readAloud.next, readAloud.previous, readAloud.stop, readAloud.speed, readAloud.skipCitations, autocorrect.options]
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/draw.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
@@ -1099,16 +1099,6 @@ features:
     status: partial
     commands: [ink.select, ink.shape, ink.eraser, ink.pen, ink.pencil, ink.highlighter, ink.stroke, ink.erase]
     paths: [crates/engine/engine/src/cmd/draw.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs]
-    target: "Word"
-    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    since: "2026-11-17"
-  - id: doc.tools.macros
-    title: "Macros and AutoCorrect options"
-    dimension: [function]
-    priority: P2
-    status: partial
-    commands: [macro.record, macro.list, autocorrect.options]
-    paths: [crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"

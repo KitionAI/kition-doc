@@ -461,7 +461,6 @@
 	Links	連結
 	Location: {path}	位置：{path}
 	lowercase	全部小寫
-	Macros	巨集
 	Mailings	郵件
 	Manage Sources	管理來源
 	Many pages	多頁
@@ -607,7 +606,6 @@
 	Read\nAloud	大聲朗讀
 	Read\nMode	閱讀模式
 	Recent	最近
-	Record Macro	錄製巨集
 	Recover Unsaved Documents	復原未儲存的文件
 	Rectangle	矩形
 	Redo	取消復原

@@ -460,7 +460,6 @@
 	Links	リンク
 	Location: {path}	場所: {path}
 	lowercase	小文字
-	Macros	マクロ
 	Mailings	差し込み文書
 	Manage Sources	資料文献の管理
 	Many pages	複数ページ
@@ -606,7 +605,6 @@
 	Read\nAloud	音声読み上げ
 	Read\nMode	閲覧モード
 	Recent	最近使ったファイル
-	Record Macro	マクロの記録
 	Recover Unsaved Documents	保存されていない文書の回復
 	Rectangle	四角形
 	Redo	やり直し

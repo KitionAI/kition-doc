@@ -61,7 +61,6 @@ acts on: `page`, `comment`, `file`; not the ribbon tab it is on):
 | `ink` | 10 | 2 | 10 | `ink.select`, `ink.shape`, `ink.eraser` |
 | `link` | 2 | 2 | 2 | `link.insert`, `link.remove` |
 | `list` | 2 | 1 | 2 | `list.define`, `list.get` |
-| `macro` | 2 | 0 | 2 | `macro.record`, `macro.list` |
 | `mailMerge` | 17 | 11 | 17 | `mailMerge.start`, `mailMerge.recipients`, `mailMerge.editRecipients` |
 | `object` | 1 | 1 | 1 | `object.insert` |
 | `page` | 20 | 19 | 20 | `page.insertBreak`, `page.insertBlank`, `page.insertCover` |

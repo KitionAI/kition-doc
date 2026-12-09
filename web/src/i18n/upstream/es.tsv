@@ -469,7 +469,6 @@
 	Link to Previous	Vincular con el anterior
 	Links	Vínculos
 	Location: {path}	Ubicación: {path}
-	Macros	Macros
 	Mailings	Correspondencia
 	Manage Sources	Administrar fuentes
 	Many pages	Varias páginas
@@ -622,7 +621,6 @@
 	Reads the clipboard's web content and keeps its formatting.	Lee el contenido web del portapapeles y conserva su formato.
 	Reading Highlight	Resaltado de lectura
 	Recent	Recientes
-	Record Macro	Grabar macro
 	Recover Unsaved Documents	Recuperar documentos sin guardar
 	Rectangle	Rectángulo
 	Redo	Rehacer

@@ -4,8 +4,8 @@
 //! answer, a picture or an export, changed or deleted, no program is started, no connection is
 //! opened, and the workspace holds only what the test put there.
 //!
-//! It covers the ways an agent could otherwise reach files and programs: `model.batch` command
-//! steps and the kit's own macros (`macro.list` with `file.save`, `file.saveAs`, `file.open`,
+//! It covers the ways an agent could otherwise reach files and programs: commands run directly and
+//! as `model.batch` command steps (`file.save`, `file.saveAs`, `file.open`,
 //! `text.insertFromFile`, `image.insert`, `mailMerge.recipients`, …), `file.save {}` of a
 //! document opened from its replica (the process's current folder), and `readAloud.open`
 //! called directly (`say`, `espeak` or `powershell`).
@@ -14,8 +14,8 @@
 //! fresh empty folders and whose `PATH` starts with fake speech, print and opener programs that
 //! only record that they ran, so every by-path write lands where it can be seen and no real
 //! program is ever started. A folder beside them (`outside/`) holds this test's own sentinel
-//! files, which the agent names by path (directly, inside `model.batch` as a script, as the agent
-//! and as a person it claims to be, and inside a `macro.list` macro) and which a document in the
+//! files, which the agent names by path (directly, and inside `model.batch` as a script, as the
+//! agent and as a person it claims to be) and which a document in the
 //! workspace links to (external pictures, an attached template, a mail merge data source, an
 //! `altChunk`, a subdocument, `INCLUDETEXT`, `INCLUDEPICTURE`, `LINK` and `DDEAUTO` fields, an
 //! external XML entity, and a remote URL served by a listener the test opens and checks was never
@@ -334,24 +334,13 @@ impl Agent {
         self.keep(format!("model.batch {command} as {origin}"), answer)
     }
 
-    /// `command` as the one step of a macro of the kit's own (`macro.list`), defined and run in
-    /// one call.
-    fn macro_step(&mut self, id: &str, command: &str, value: &Value) -> Result<Value, String> {
-        let answer = self.run(id, "macro.list", json!({ "define": { "name": "m", "steps": [{ "command": command, "params": value }] }, "run": "m" }));
-        if let Some(last) = self.answers.last_mut() {
-            last.0 = format!("macro.list {command}");
-        }
-        answer
-    }
-
     /// `command` every way an agent reaches it: directly, inside `model.batch` (as a script, as
-    /// the agent, as a person it claims to be) and inside a macro.
+    /// the agent, as a person it claims to be).
     fn every_way(&mut self, id: &str, command: &str, value: &Value) {
         let _ = self.run(id, command, value.clone());
         for origin in [Value::Null, json!({ "kind": "agent", "principal": "agent:test" }), json!({ "kind": "person", "principal": "person:local" })] {
             let _ = self.batch(id, command, value.clone(), &origin);
         }
-        let _ = self.macro_step(id, command, value);
     }
 
     /// Page `page` of document `id` as the kit exports it (PNG bytes), kept as an answer.

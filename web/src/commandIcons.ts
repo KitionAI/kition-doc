@@ -6,7 +6,7 @@
  * (`registerFileMenuIcons`, once the phrases are loaded).
  */
 import { registerCommandIcons, type Phrases } from '@kition/sdk/editor'
-import { FileOutputIcon, FileTextIcon, LayoutTemplateIcon, SettingsIcon, ALargeSmallIcon, ArrowLeftRightIcon, BookmarkIcon, CaseLowerIcon, CaseUpperIcon, ContactIcon, EraserIcon, EyeOffIcon, GaugeIcon, HighlighterIcon, LibraryIcon, LinkIcon, ListChecksIcon, MailIcon, MoveIcon, PackageIcon, PuzzleIcon, QuoteIcon, RepeatIcon, RotateCwIcon, StampIcon, StarIcon, StrikethroughIcon, TerminalIcon, TypeIcon, UnderlineIcon, WandSparklesIcon } from '@kition/tessera/icons/react'
+import { FileOutputIcon, FileTextIcon, LayoutTemplateIcon, SettingsIcon, ALargeSmallIcon, ArrowLeftRightIcon, BookmarkIcon, CaseLowerIcon, CaseUpperIcon, ContactIcon, EraserIcon, EyeOffIcon, GaugeIcon, HighlighterIcon, LibraryIcon, LinkIcon, ListChecksIcon, MailIcon, MoveIcon, PackageIcon, PuzzleIcon, QuoteIcon, RepeatIcon, RotateCwIcon, StampIcon, StarIcon, StrikethroughIcon, TypeIcon, UnderlineIcon, WandSparklesIcon } from '@kition/tessera/icons/react'
 
 registerCommandIcons({
   "arrange.position": MoveIcon,
@@ -29,7 +29,6 @@ registerCommandIcons({
   "format.smallCaps": CaseLowerIcon,
   "index.markEntry": BookmarkIcon,
   "ink.eraser": EraserIcon,
-  "macro.list": TerminalIcon,
   "mailMerge.addressBlock": ContactIcon,
   "mailMerge.envelopes": MailIcon,
   "mailMerge.finish": MailIcon,

@@ -8,7 +8,7 @@ intent: >-
   the document's own name into the current folder), no document, text, template, compared
   document, mail merge data source or picture read by an absolute path, `..`, a `file:` or remote
   URL, and no speech program started by Read Aloud. Anyone but a person passes the session's
-  agent gate at every step a command dispatches (a macro's steps, nested macros, Repeat). The
+  agent gate at every step a command dispatches (a direct call, Repeat). The
   engine and the crates it links reach files, programs and connections only through its door
   (crate::disk) or behind a refusal of hosted sessions.
 layer: gate

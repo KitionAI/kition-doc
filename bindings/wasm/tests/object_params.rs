@@ -70,7 +70,6 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("list.define", "name", "the new list's name"),
     ("bookmark.insert", "name", "the new bookmark's name, made at the selection"),
     ("field.insertDocProperty", "name", "a document property by its name (Title, Author): a member of the root's `core` register"),
-    ("macro.record", "name", "a macro of this session, never in the document"),
     ("edit.goto", "bookmark", "moves the caret only (no edit): navigation an agent's later step reads through the selection"),
     (
         "comment.delete",

@@ -18,7 +18,7 @@
 //! collaborator's edit since) as the document, not the engine's own snapshot. A step the replica
 //! does not hold (`None`: taken before a reset, put back by [`Session::restore`], or past what the
 //! replica still counts) undoes from the engine's snapshot, written as a `system` change. The
-//! selection, the find state, the clipboard, painters, the view, preferences, versions and macros
+//! selection, the find state, the clipboard, painters, the view, preferences and versions
 //! are this person's own: never written; after an import, undo or redo the selection follows its
 //! paragraph and is clamped to what is there.
 //!

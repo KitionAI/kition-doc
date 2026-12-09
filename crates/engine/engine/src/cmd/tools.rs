@@ -1,4 +1,4 @@
-//! Tools and the long tail: Repeat, macros, AutoCorrect, Compare, accessibility checker,
+//! Tools and the long tail: Repeat, AutoCorrect, Compare, accessibility checker,
 //! document inspector, restrict editing, versions, templates, Quick Parts, and more.
 
 use kition_doc_doc::para::InlineObject;
@@ -58,23 +58,6 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .key("F4")
         .pure(),
-        CommandSpec::new("macro.record", "Record Macro", "View › Macros", |s, v| match s.recording.take() {
-            Some((name, steps)) => {
-                let n = steps.len();
-                s.macros.insert(name.clone(), steps);
-                Ok(json!({"recording": false, "saved": name, "steps": n}))
-            }
-            None => {
-                let name = p::str(v, "name").unwrap_or("Macro1").to_string();
-                s.recording = Some((name.clone(), Vec::new()));
-                Ok(json!({"recording": true, "name": name}))
-            }
-        })
-        .params(r#"{"name"?: string} (call again to stop)"#)
-        .pure(),
-        CommandSpec::new("macro.list", "Macros", "View › Macros", macros)
-            .params(r#"{"run"?: name, "define"?: {"name": string, "steps": [{"command", "params"}]}, "delete"?: name}"#)
-            .pure(),
         CommandSpec::new("autocorrect.options", "AutoCorrect Options", "File › Options › Proofing", |s, v| {
             if let Some(b) = p::bool(v, "enabled") {
                 s.autocorrect_on = b;
@@ -408,36 +391,6 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
     ]
-}
-
-fn macros(s: &mut Session, v: &Value) -> CmdResult {
-    if let Some(d) = v.get("define") {
-        let name = d.get("name").and_then(Value::as_str).unwrap_or("Macro").to_string();
-        let steps: Vec<(String, Value)> = d
-            .get("steps")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter().filter_map(|st| Some((st.get("command")?.as_str()?.to_string(), st.get("params").cloned().unwrap_or(json!({}))))).collect()
-            })
-            .unwrap_or_default();
-        s.macros.insert(name, steps);
-    }
-    if let Some(n) = p::str(v, "delete") {
-        s.macros.remove(n);
-    }
-    if let Some(n) = p::str(v, "run") {
-        let steps = s.macros.get(n).cloned().ok_or_else(|| CmdError::Params(format!("no macro `{n}`")))?;
-        for (id, params) in steps.iter().take(10_000) {
-            if id == "macro.list" {
-                continue;
-            }
-            s.run(id, params)?;
-        }
-        return Ok(json!({"ran": n, "steps": steps.len()}));
-    }
-    Ok(Value::Object(
-        s.macros.iter().map(|(k, v)| (k.clone(), json!(v.iter().map(|(c, p)| json!({"command": c, "params": p})).collect::<Vec<_>>()))).collect(),
-    ))
 }
 
 /// Apply AutoCorrect to the word just before the caret (called after typing a space/punctuation):
@@ -927,18 +880,6 @@ mod tests {
         assert!(r["changes"].as_u64().unwrap() >= 2);
         s.run("change.acceptAll", &json!({})).unwrap();
         assert_eq!(s.doc.plain_text(StoryRef::Body), "The dog sat.\nKeep this.\nNew line here.");
-    }
-
-    #[test]
-    fn macros_record_and_run() {
-        let mut s = Session::new(Document::new());
-        s.run("macro.record", &json!({"name": "hi"})).unwrap();
-        s.run("text.insert", &json!({"text": "Hi "})).unwrap();
-        s.run("format.bold", &json!({})).unwrap();
-        s.run("macro.record", &json!({})).unwrap();
-        s.run("macro.list", &json!({"run": "hi"})).unwrap();
-        assert_eq!(s.doc.plain_text(StoryRef::Body), "Hi Hi ");
-        s.run("edit.repeat", &json!({})).unwrap();
     }
 
     #[test]

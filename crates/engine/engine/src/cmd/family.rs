@@ -20,7 +20,7 @@
 //! | `content` | reading and replacing the content: `file.inspect`, `file.text`, `file.paragraph`, `file.selection`, `file.layout`, `file.setText` |
 //! | `file` | the other `file.*` (open, save, export, print, properties, protection) |
 //! | `select` | `select.*` and `edit.selectAll` |
-//! | `tools` | `macro.*`, `autocorrect.*` |
+//! | `tools` | `autocorrect.*` |
 //! | any other | the namespace itself (`edit`, `text`, `table`, `style`, `image`, `ink`, `mailMerge`, `headerFooter`, `equation`, `shape`, …) |
 
 /// The family of command `id` (see the module docs). An id no command has answers its namespace.
@@ -59,7 +59,7 @@ pub fn family(id: &str) -> &str {
             "bibliography" | "caption" | "citation" | "endnote" | "footnote" | "index" | "research" | "tableOfAuthorities" | "tableOfFigures"
             | "toc" => "reference",
             "change" | "spelling" => "review",
-            "macro" | "autocorrect" => "tools",
+            "autocorrect" => "tools",
             other => other,
         },
     }
@@ -94,7 +94,7 @@ mod tests {
             ("image.crop", "image"),
             ("text.insertFromFile", "insert"),
             ("text.insert", "text"),
-            ("macro.record", "tools"),
+            ("autocorrect.options", "tools"),
         ] {
             assert_eq!(family(id), expected, "{id}");
         }

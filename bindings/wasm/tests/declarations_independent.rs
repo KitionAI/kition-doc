@@ -1879,7 +1879,7 @@ fn position_held(object: &str, holds: &Holds, supplied: &BTreeSet<String>) -> bo
 }
 
 /// Editor state the kit saves and restores around a call (`selection`), the editing mode (`mode`),
-/// and session state that is neither (the author, preferences, macro recording, the clipboard,
+/// and session state that is neither (the author, preferences, the clipboard,
 /// undo history): only the first two are another writer's to change between a basis and a write.
 fn state_kind(name: &str) -> Option<&'static str> {
     let name = name.split(['(', ':', '.']).next().unwrap_or_default().trim();

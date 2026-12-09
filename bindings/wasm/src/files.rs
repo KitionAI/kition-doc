@@ -6,8 +6,7 @@
 //! through the host (`kition_doc_engine::Session::for_host`), and starts no program. The kit's own
 //! check ([`refuse_for_agent`]) keeps the commands that name files or start programs from anyone
 //! but a person however the call arrives: directly, as a step of the object model's
-//! `model.batch`, as a step of a macro (`macro.list`) or as a repeat (`edit.repeat`): the engine
-//! asks it before every command it runs.
+//! `model.batch` or as a repeat (`edit.repeat`): the engine asks it before every command it runs.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -132,33 +131,32 @@ mod tests {
         for command in AGENT_EXCLUDED.iter().chain(&["file.save", "file.saveAs", "image.insert", "mailMerge.recipients", "file.open"]) {
             assert!(refuse_for_agent(command).is_err(), "{command}");
         }
-        for command in ["text.insert", "macro.list", "edit.repeat", "file.export", "readAloud.stop"] {
+        for command in ["text.insert", "edit.repeat", "file.export", "readAloud.stop"] {
             assert!(refuse_for_agent(command).is_ok(), "{command}");
         }
         let refused = refuse_for_agent("file.save").err().unwrap_or_default();
         assert!(refused.contains("workspace") && refused.contains("file.export"), "{refused}");
     }
 
-    /// Every step an agent runs passes the gate: directly, in a macro, as a repeat, and nested.
+    /// Every step an agent runs passes the gate: directly and as the repeat of a person's command.
     #[test]
     fn every_step_an_agent_runs_passes_the_gate() {
         let dir = std::env::temp_dir().join(format!("kition-doc-gate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("{error}"));
         let target = dir.join("made.docx").to_string_lossy().into_owned();
+        let notes = dir.join("notes.txt");
+        std::fs::write(&notes, "Lent").unwrap_or_else(|error| panic!("{error}"));
         let mut doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
         let agent = kition_doc_engine::Origin::agent("agent:test");
-        let step = serde_json::json!({ "command": "file.saveAs", "params": { "path": target } });
         assert!(doc.execute_as("file.saveAs", serde_json::json!({ "path": target }), &agent).is_err());
-        let wrapped = serde_json::json!({ "define": { "name": "m", "steps": [step] }, "run": "m" });
-        assert!(doc.execute_as("macro.list", wrapped.clone(), &agent).is_err(), "a macro's step is gated");
-        // A person's macro may export (here, with no host, on the file system); an agent may not
-        // run it again.
-        doc.execute("macro.list", wrapped).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!std::path::Path::new(&target).exists(), "the agent's save wrote nothing");
+        // A person may save (here, with no host, on the file system).
+        doc.execute("file.saveAs", serde_json::json!({ "path": target })).unwrap_or_else(|error| panic!("{error}"));
         assert!(std::path::Path::new(&target).is_file());
-        std::fs::remove_file(&target).unwrap_or_else(|error| panic!("{error}"));
-        assert!(doc.execute_as("macro.list", serde_json::json!({ "run": "m" }), &agent).is_err());
-        assert!(!std::path::Path::new(&target).exists(), "the agent's run of a person's macro wrote nothing");
+        // A person's command that names a file, repeated by an agent, is gated.
+        doc.execute("text.insertFromFile", serde_json::json!({ "path": notes.to_string_lossy() })).unwrap_or_else(|error| panic!("{error}"));
+        assert!(doc.execute_as("edit.repeat", serde_json::json!({}), &agent).is_err(), "a person's command repeated by an agent is gated");
         for kind in [OriginKind::Agent, OriginKind::Extension, OriginKind::System] {
             let origin = kition_doc_engine::Origin::new(kind, "test");
             assert!(doc.execute_as("readAloud.open", serde_json::json!({}), &origin).is_err(), "{kind:?}");

@@ -4862,28 +4862,6 @@
    }
   }
  },
- "macro.list": {
-  "description": "Runs, defines or deletes a macro (a named list of command steps) and answers the macro list.",
-  "output": {
-   "additionalProperties": true,
-   "type": "object"
-  }
- },
- "macro.record": {
-  "description": "Starts recording commands into a named macro; calling it again stops and saves the recording.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "name": {
-     "type": "string"
-    },
-    "recording": {
-     "type": "boolean"
-    }
-   },
-   "type": "object"
-  }
- },
  "mailMerge.addressBlock": {
   "description": "Inserts an address block merge field at the caret."
  },

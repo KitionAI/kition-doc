@@ -250,9 +250,6 @@ pub struct Session {
     /// The mutating command before the running one: AutoFormat on Enter acts only right after
     /// typing ([`Session::typed_just_before`]).
     previous_command: Option<(String, Value)>,
-    /// Macro being recorded: (name, steps).
-    pub recording: Option<(String, Vec<(String, Value)>)>,
-    pub macros: std::collections::BTreeMap<String, Vec<(String, Value)>>,
     pub autocorrect_on: bool,
     pub autocorrect_user: Vec<(String, String)>,
     /// Saved versions: (label, date, document).
@@ -313,7 +310,7 @@ pub struct Session {
     host_files: Option<crate::disk::HostFiles>,
     /// What anyone but a person may not run (an agent, a `model.batch` script or extension, a
     /// host's own change), checked before every command however it arrives: directly, as a
-    /// batch's step, as a step of a macro (`macro.list`) or as a repeat (`edit.repeat`). The
+    /// batch's step or as a repeat (`edit.repeat`). The
     /// kit's own list: commands that name files or start programs.
     pub agent_gate: Option<fn(&str) -> Result<(), String>>,
     /// Every paragraph and table row keeps a unique `w14:paraId`, its tool id
@@ -399,7 +396,6 @@ impl Session {
         fork.originals = self.originals.clone();
         fork.last_command = self.last_command.clone();
         fork.previous_command = self.previous_command.clone();
-        fork.macros = self.macros.clone();
         fork.autocorrect_on = self.autocorrect_on;
         fork.autocorrect_user = self.autocorrect_user.clone();
         fork.versions = self.versions.clone();
@@ -468,8 +464,6 @@ impl Session {
             originals: Default::default(),
             last_command: None,
             previous_command: None,
-            recording: None,
-            macros: Default::default(),
             autocorrect_on: true,
             autocorrect_user: Vec::new(),
             versions: Vec::new(),
@@ -849,7 +843,7 @@ impl Session {
     /// the limit), `redo`, the open typing group, a pending `join_next_undo` and `dirty`. `rev`,
     /// `cache` and `layout` are derived (`restore` bumps `rev`). The other fields are not
     /// covered: a caller that lets the command change them (the view, the find state, the
-    /// clipboard, macros, the file path…) saves and puts them back itself.
+    /// clipboard, the file path…) saves and puts them back itself.
     ///
     /// `restore` is exact when the commands in between only add undo steps (every mutating
     /// command adds at most one; up to [`SNAPSHOT_HEAD`] may push old steps out of a full
@@ -890,8 +884,6 @@ impl Session {
             originals: _,
             last_command: _,
             previous_command: _,
-            recording: _,
-            macros: _,
             autocorrect_on: _,
             autocorrect_user: _,
             versions: _,
@@ -1057,7 +1049,7 @@ impl Session {
         // What the guards below go by (`cmd::family`): a command's namespace does not say it.
         let family = crate::cmd::family::family(id);
         // Anyone but a person passes the kit's gate before every command, nested ones included
-        // (KHP A29, A45): a batch's or a macro's step gets the same check as a direct call.
+        // (KHP A29, A45): a batch's step or a repeat gets the same check as a direct call.
         if let Some(gate) = self.agent_gate
             && self.origin.as_ref().is_some_and(|origin| origin.kind != kdm_model::kition_kit::kdm::OriginKind::Person)
         {
@@ -1094,12 +1086,6 @@ impl Session {
                 "trackedChanges" => self.doc.settings.track_changes = true,
                 _ => {}
             }
-        }
-        // Macro recording and Repeat.
-        let record = !matches!(id, "macro.record" | "macro.list" | "edit.undo" | "edit.redo" | "edit.repeat")
-            && (spec.mutates || family == "caret" || family == "select");
-        if record && let Some((_, steps)) = self.recording.as_mut() {
-            steps.push((id.to_string(), params.clone()));
         }
         if mutates && !matches!(id, "edit.undo" | "edit.redo" | "edit.repeat") {
             self.previous_command = self.last_command.replace((id.to_string(), params.clone()));

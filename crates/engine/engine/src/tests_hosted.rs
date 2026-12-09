@@ -128,13 +128,8 @@ fn every_step_an_agent_runs_passes_the_gate() {
     let mut s = Session::new(Document::from_text("Gated"));
     s.agent_gate = Some(gate);
     let agent = Origin::agent("agent:test");
-    let save = json!({"command": "file.save", "params": {"path": copy}});
-    let wrapped = json!({"define": {"name": "m", "steps": [save]}, "run": "m"});
-    // Directly, in a macro, nested in a macro's macro, and the repeat of a person's command.
+    // Directly, and the repeat of a person's command.
     assert!(s.execute_as("file.save", &json!({"path": copy}), &agent).is_err());
-    assert!(s.execute_as("macro.list", &wrapped, &agent).is_err());
-    let nested = json!({"define": {"name": "outer", "steps": [{"command": "macro.list", "params": wrapped}]}, "run": "outer"});
-    let _ = s.execute_as("macro.list", &nested, &agent);
     s.run("text.insertFromFile", &json!({"path": dir.join("secret.txt").to_string_lossy()})).unwrap();
     assert!(s.execute_as("edit.repeat", &json!({}), &agent).is_err(), "a person's command repeated by an agent is gated");
     for kind in [OriginKind::Extension, OriginKind::System, OriginKind::Import] {
@@ -143,7 +138,7 @@ fn every_step_an_agent_runs_passes_the_gate() {
     }
     assert_eq!(files(&dir), ["page.html", "secret.csv", "secret.png", "secret.txt"]);
     // A person runs what the gate keeps from agents (here, with no host, on the file system).
-    s.execute_as("macro.list", &json!({"run": "m"}), &Origin::person("person:local")).unwrap();
+    s.execute_as("file.save", &json!({"path": copy}), &Origin::person("person:local")).unwrap();
     assert!(Path::new(&copy).is_file());
     std::fs::remove_dir_all(&dir).unwrap();
 }

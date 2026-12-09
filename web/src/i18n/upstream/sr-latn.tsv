@@ -508,7 +508,6 @@
 	Links	Veze
 	Location: {path}	Lokacija: {path}
 	lowercase	malim slovima
-	Macros	Makroi
 	Mailings	Pisma
 	Manage Sources	Upravljaj izvorima
 	Many pages	Više strana
@@ -654,7 +653,6 @@
 	Read\nAloud	Čitanje\nnaglas
 	Read\nMode	Režim\nčitanja
 	Recent	Nedavno
-	Record Macro	Snimi makro
 	Recover Unsaved Documents	Vrati nesačuvane dokumente
 	Rectangle	Pravougaonik
 	Redo	Ponovi

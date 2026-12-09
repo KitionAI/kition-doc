@@ -475,7 +475,6 @@
 	Links	Посилання
 	Location: {path}	Розташування: {path}
 	lowercase	малі літери
-	Macros	Макроси
 	Mailings	Розсилки
 	Manage Sources	Керувати джерелами
 	Many pages	Багато сторінок
@@ -626,7 +625,6 @@
 	Reads the clipboard's web content and keeps its formatting.	Читає вебвміст із буфера обміну та зберігає його форматування.
 	Reading Highlight	Виділення під час читання
 	Recent	Останні
-	Record Macro	Записати макрос
 	Recover Unsaved Documents	Відновити незбережені документи
 	Rectangle	Прямокутник
 	Redo	Повторити
