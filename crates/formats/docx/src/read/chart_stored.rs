@@ -55,8 +55,38 @@ pub fn stored_chart(xml: &str) -> Option<Chart> {
     })?;
     if let Ok(space) = crate::xml::parse(xml.as_bytes()) {
         more(&mut chart, &space);
+        shared_axis_ids(&mut chart);
     }
     Some(chart)
+}
+
+/// Names `c`'s axes as a described chart names them, not by the part's numbers (which stay in the
+/// part): the category (or X) axis 1, the value axis 2, any further axis the next free number;
+/// the axes they cross and the axes each series is plotted against follow.
+fn shared_axis_ids(c: &mut Chart) {
+    let (x, y) = c.main_axes();
+    let mut map: Vec<(u32, u32)> = Vec::with_capacity(c.axes.len());
+    let mut next = 3;
+    for (i, a) in c.axes.iter().enumerate() {
+        let id = if Some(i) == x {
+            1
+        } else if Some(i) == y {
+            2
+        } else {
+            next += 1;
+            next - 1
+        };
+        map.push((a.id, id));
+    }
+    let renamed = |id: u32| map.iter().find(|(from, _)| *from == id).map_or(0, |(_, to)| *to);
+    let crosses: Vec<u32> = c.axes.iter().map(|a| renamed(a.cross_axis)).collect();
+    for ((a, (_, id)), cross) in c.axes.iter_mut().zip(&map).zip(crosses) {
+        a.id = *id;
+        a.cross_axis = cross;
+    }
+    for s in &mut c.series {
+        s.axes = s.axes.iter().map(|id| renamed(*id)).collect();
+    }
 }
 
 fn val<'a>(e: &'a El, name: &str) -> Option<&'a str> {
@@ -511,20 +541,12 @@ mod tests {
     use super::*;
     use kition_office_core::chart::{ChartKind, ChartSpec};
 
-    /// A description without its axes' ids: the stored chart names its axes by the part's ids
-    /// (`drawing.describe` gives them), the codec's description by none.
-    fn without_axis_ids(mut spec: ChartSpec) -> ChartSpec {
-        spec.x_axis.id = 0;
-        spec.y_axis.id = 0;
-        spec
-    }
-
     #[test]
     fn a_chart_part_reads_into_the_stored_chart_and_describes_as_the_codec_reads_it() {
         let spec = ChartSpec::sample(ChartKind::Column);
         let part = codec::write(&spec);
         let chart = stored_chart(&part).unwrap_or_else(|| panic!("read"));
-        assert_eq!(ChartSpec::try_from(&chart).ok().map(without_axis_ids), codec::read(&part).ok());
+        assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&part).ok());
         // The axes in full: a category axis at the bottom and a value axis at the left.
         let kinds: Vec<(AxisKind, AxisPos)> = chart.axes.iter().map(|a| (a.kind, a.position)).collect();
         assert_eq!(kinds, vec![(AxisKind::Category, AxisPos::Bottom), (AxisKind::Value, AxisPos::Left)], "{:?}", chart.axes);
@@ -535,10 +557,12 @@ mod tests {
     fn what_the_description_has_no_member_for_is_read_into_the_stored_members() {
         let xml = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:roundedCorners val="0"/><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>Sales</c:v></c:tx><c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="4472C4"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></c:spPr><c:invertIfNegative val="0"/><c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></c:spPr></c:dPt><c:dLbls><c:showVal val="1"/><c:showCatName val="1"/></c:dLbls><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val></c:ser><c:gapWidth val="150"/><c:overlap val="-10"/><c:axId val="7"/><c:axId val="8"/></c:barChart><c:catAx><c:axId val="7"/><c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="8"/></c:catAx><c:valAx><c:axId val="8"/><c:scaling><c:orientation val="minMax"/><c:max val="10"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="7"/><c:crossBetween val="between"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#;
         let chart = stored_chart(xml).unwrap_or_else(|| panic!("read"));
-        assert_eq!(ChartSpec::try_from(&chart).ok().map(without_axis_ids), codec::read(xml).ok());
+        assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(xml).ok());
         let s = &chart.series[0];
         assert!(matches!(s.fill, Some(Fill::Gradient(_))), "{:?}", s.fill);
-        assert_eq!((s.index, s.points.len(), s.points[0].index, s.axes.clone()), (Some(0), 1, 1, vec![7, 8]));
+        assert_eq!((s.index, s.points.len(), s.points[0].index, s.axes.clone()), (Some(0), 1, 1, vec![1, 2]));
+        // The part's axis numbers (7, 8) stay in the part: the stored axes are 1 and 2, crossing each other.
+        assert_eq!(chart.axes.iter().map(|a| (a.id, a.cross_axis)).collect::<Vec<_>>(), vec![(1, 2), (2, 1)]);
         assert!(s.labels.as_ref().is_some_and(|l| l.value && l.format.category), "{:?}", s.labels);
         assert_eq!((chart.gap_width, chart.overlap), (Some(1.5), Some(-0.1)));
         assert!(chart.axes[0].reversed && chart.axes[1].major_gridlines.is_some() && chart.axes[1].max == Some(10.0), "{:?}", chart.axes);
