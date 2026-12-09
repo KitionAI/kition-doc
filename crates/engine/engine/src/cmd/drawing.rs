@@ -661,6 +661,12 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     if super::objects::selected(s).is_some() {
         s.sel = Selection::caret(s.sel.ordered().1);
     }
+    // A floating object (placed at a point of a page, or wrapped) is anchored, not typed: it
+    // replaces no selected text; its anchor goes at the selection's start.
+    let placed = v.get("frame").is_some_and(|frame| frame.get("x").is_some_and(|x| !x.is_null()) || frame.get("y").is_some_and(|y| !y.is_null()));
+    if (placed || wrap.is_some_and(|wrap| wrap != Wrap::Inline)) && s.sel.anchor != s.sel.focus {
+        s.sel = Selection::caret(s.sel.ordered().0);
+    }
     let has_frame = v.get("frame").is_some();
     let (w, h) = if has_frame {
         (o.frame.width, o.frame.height)
@@ -1140,6 +1146,23 @@ mod tests {
         let mut s = Session::new(Document::new());
         s.run("text.insert", &json!({ "text": "Some text before the shapes. " })).unwrap();
         s
+    }
+
+    /// A floating shape inserted while text is selected is anchored at the selection's start and
+    /// takes no text away; an inline one replaces the selection as typing does.
+    #[test]
+    fn a_floating_object_replaces_no_selected_text() {
+        let mut s = session();
+        let text = |s: &Session| s.doc.para_at(&Pos::body(0, 0)).map(|p| p.plain_text().to_string()).unwrap_or_default();
+        let before = text(&s);
+        for params in [
+            json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "x": 72, "y": 400, "width": 100, "height": 50 }, "placement": { "page": 0 } }),
+            json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "width": 100, "height": 50 }, "placement": { "wrap": "square" } }),
+        ] {
+            s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, 4) };
+            s.run("drawing.insert", &params).unwrap();
+            assert!(text(&s).contains(before.trim()), "{params}: {}", text(&s));
+        }
     }
 
     #[test]
