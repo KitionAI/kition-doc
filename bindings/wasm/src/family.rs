@@ -827,6 +827,17 @@ enum LayoutRead {
     Caret,
 }
 
+/// A `drawing.transform` that turns or flips its objects in place (no `dx`/`dy`, no frame `x`,
+/// `y`, `width` or `height`): it writes each object's rotation and flips only, so it rests on
+/// that object (its frame and rotation), not on its paragraph's layout or index, nor on the other
+/// objects of the paragraph or the document. A document with connectors keeps the broader
+/// premises: a turn reroutes every glued connector from the frames of its ends.
+fn turns_in_place(doc: &Document, command: &str, params: &Value) -> bool {
+    command == "drawing.transform"
+        && !["/dx", "/dy", "/frame/x", "/frame/y", "/frame/width", "/frame/height"].iter().any(|at| params.pointer(at).is_some())
+        && !doc.shapes().iter().any(|(_, o)| matches!(o, kition_doc_engine::doc::InlineObject::Shape { connection: Some(_), .. }))
+}
+
 fn layout_read(command: &str, params: &Value) -> Option<LayoutRead> {
     if command == "arrange.bounds" && !(params.pointer("/frame/x").is_some() && params.pointer("/frame/y").is_some()) {
         return None;
@@ -1178,7 +1189,9 @@ impl DocDocument {
     /// any.
     pub(crate) fn family_premises(&self, command: &str, params: &Value, under: &mut Under) -> bool {
         // The layout a command reads, laid out before the session is borrowed.
-        let mut reads_layout = layout_read(command, params);
+        // A turn or flip in place reads no page layout (`turns_in_place`).
+        let turn = turns_in_place(&self.session.borrow().doc, command, params);
+        let mut reads_layout = layout_read(command, params).filter(|_| !turn);
         let layout = reads_layout.map(|_| self.session.borrow_mut().layout());
         let ink = matches!(command, "drawing.ink" | "drawing.erase" | "ink.stroke" | "ink.erase");
         let ink_hits = if command == "drawing.erase" {
@@ -1240,7 +1253,9 @@ impl DocDocument {
                 } else {
                     &["~objects"]
                 };
-                hold_paragraph(doc, &pos, fields, under);
+                if !turn {
+                    hold_paragraph(doc, &pos, fields, under);
+                }
                 if moves || matches!(command, "drawing.ungroup" | "drawing.connect") {
                     crate::place::hit_premises(doc, &pos, under);
                 }
@@ -1264,7 +1279,7 @@ impl DocDocument {
         ) {
             under.premises.push(Premise::on(ROOT).fields(["~drawingIds"]).positions(Vec::<String>::new()));
         }
-        if matches!(command, "drawing.arrange" | "drawing.connect" | "drawing.reconnect" | "drawing.transform" | "drawing.format")
+        if (matches!(command, "drawing.arrange" | "drawing.connect" | "drawing.reconnect" | "drawing.transform" | "drawing.format") && !turn)
             || (command == "drawing.insert"
                 && params
                     .get("frame")
