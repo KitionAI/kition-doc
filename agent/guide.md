@@ -10,55 +10,51 @@ and exports it to PDF or PNG.
 ## Start here
 
 Doc edits Word documents (`.docx`; `.kdoc` only when asked). The one rule: name each paragraph,
-table and object by the `id` an answer gave (`doc_inspect`'s `details.blocks`, a table's `cells`;
-a creating command answers its id), write values as they are read back, set text with
-`format.set`, paragraphs and styles with `paragraph.set`, draw and add pictures with `drawing.*`. Unsure? Ask
-`doc_commands {"query": "format.set"}` or `doc_query {"describe": "kdm.Color"}`.
+table, page and object by the `id` an answer gave (`para:1F3542F4`, `table:…`, `page:2`, a drawing
+object's `"1"`), and write values as they are read back. Text formatting is `format.set`,
+paragraphs and styles `paragraph.set`, shapes, charts and pictures `drawing.*`. Unsure? Ask
+`doc_commands {"query": "format.set"}` or `doc_query {"describe": "types"}`.
 
 ### The loop
 
-1. `doc_create`, then `doc_inspect` for the first paragraph's id.
-2. `doc_run` with the last `revision` as `basis`. A step acts where the call says: a `select.range`
-   step before it (equal ends are a caret) or `"on": [ids]`. `"as": "x"` names an answer; later
-   steps write `"$x"`.
-3. Look: `doc_inspect {"preview": true}`.
+1. `doc_create`, then `doc_inspect`: `content.paragraphs[].id` names each paragraph.
+2. `doc_run` with the last `revision` as `basis`. A step acts on its `on`: paragraph ids (whole
+   paragraphs) or one range `{"para", "start", "end"}` (equal ends are a caret). An object goes in
+   the command's own `ids`. `"as": "x"` names an answer; later steps write `"$x"`.
+3. Look: `doc_inspect {"preview": true}`; one page: `"target": {"id": "page:2"}`.
 4. `doc_check`, then fix what it names.
 
 ### One document
 
 ```json
 doc_run {"path": "Report.docx", "steps": [
-  {"command": "select.range", "params": {"anchor": {"para": "p1F3542F4", "off": 0}, "focus": {"para": "p1F3542F4", "off": 0}}},
-  {"command": "text.insert", "params": {"text": "Quarterly report"}},
-  {"command": "paragraph.set", "on": ["p1F3542F4"], "params": {"props": {"style": "Heading1"}}},
-  {"command": "paragraph.insert", "as": "intro", "params": {"after": "p1F3542F4", "text": "Sales rose in every region, led by the north."}},
+  {"command": "text.insert", "on": [{"para": "para:1F3542F4", "start": 0, "end": 0}], "params": {"text": "Quarterly report"}},
+  {"command": "paragraph.set", "on": ["para:1F3542F4"], "params": {"props": {"style": "Heading1"}}},
+  {"command": "paragraph.insert", "as": "intro", "params": {"after": "para:1F3542F4", "text": "Sales rose in every region, led by the north."}},
+  {"command": "format.set", "on": [{"para": "$intro", "start": 0, "end": 10}], "params": {"props": {"bold": true, "color": {"rgb": "#1F6F54"}}}},
   {"command": "paragraph.insert", "as": "note", "params": {"after": "$intro", "text": "The table gives the totals."}},
-  {"command": "select.range", "params": {"anchor": {"para": "$intro", "off": 0}, "focus": {"para": "$intro", "off": 10}}},
-  {"command": "format.set", "params": {"props": {"bold": true, "color": {"rgb": "#1F6F54"}}}},
-  {"command": "select.range", "params": {"anchor": {"para": "$note", "off": 27}, "focus": {"para": "$note", "off": 27}}},
-  {"command": "table.insert", "params": {"style": "TableGrid", "cells": [["Region", "Sales"], ["North", "1.2M"]]}},
-  {"command": "select.range", "params": {"anchor": {"para": "$note", "off": 27}, "focus": {"para": "$note", "off": 27}}},
-  {"command": "drawing.insert", "params": {"kind": "shape", "geometry": {"preset": "roundRect"},
-    "frame": {"x": 72, "y": 400, "width": 200, "height": 60}, "placement": {"page": 0, "wrap": "topAndBottom"},
-    "fill": {"color": {"rgb": "#E8F1EC"}}, "text": {"paragraphs": [{"runs": [{"text": "North leads", "bold": true}]}]}}}
+  {"command": "table.insert", "on": [{"para": "$note", "start": 27, "end": 27}], "params": {"style": "TableGrid", "cells": [["Region", "Sales"], ["North", "1.2M"]]}},
+  {"command": "drawing.insert", "on": [{"para": "$note", "start": 0, "end": 0}], "params": {"kind": "shape",
+    "geometry": {"preset": "roundRect"}, "frame": {"width": 200, "height": 60}, "fill": {"color": {"rgb": "#E8F1EC"}},
+    "text": {"paragraphs": [{"runs": [{"text": "North leads", "bold": true}]}]}}}
 ]}
 ```
 
-`p1F3542F4` stands for the id `doc_inspect` gave you.
+`para:1F3542F4` stands for the id `doc_inspect` gave you.
 
 ### When something is wrong
 
 | You see | Do |
 |---|---|
 | `the editor's, not an agent's command: use Y` | Y |
-| `has not named where it acts` | a `select.range` step before it, or `"on": [ids]` |
-| `names its paragraph by id` | `{"para": "p…", "off": n}`, not `block` or `path` |
-| `holds a number`, `expected a string` | ids as answers give them: `["1"]`, `"p…"` |
+| `has not named where it acts` | `"on"` on the step |
+| `names its paragraph by id` | `{"para": "para:…", "off": n}`, not `block` or `path` |
+| `holds a number`, `expected a string` | ids as answers give them: `["1"]`, `"para:…"` |
+| `` `on` names `` a drawing object | the command's `ids` |
+| `names a part by its id alone` | `{"id": "page:2"}` |
 | `` `text` holds a line break `` | `paragraph.insert`, or `page.break {"kind": "textWrapping"}` |
 | `a colour is an object` | `{"rgb": "#C00000"}`, `{"theme": "accent1"}` |
 | `` `style` is the name `` | the id: `Heading1` |
-| `` `props.strikethrough` is true `` | the word read back: `"single"` |
-| `doc.font-substituted` | nothing to do |
 | `conflict` | read `others`; retry with the new `revision` |
 
 ### What the checks ask
@@ -106,18 +102,24 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 ## Names and coordinates
 
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them in
-  `details.blocks`, each with its `id`, `index` (its place, for reading only), `kind`, `style` and
-  `text`; a table also lists its `cells` by row, each cell's first paragraph's `id` and `text`.
-- Every paragraph has a stable **id**, `p` and eight hex digits (its `w14:paraId`, kept in the
-  file), in the body, a table cell, a header, footer or note alike. A table's id is `t` and its
-  first row's; a drawing object's (shape, text box, group, chart) or picture's is its number as a
-  string (`"1"`), as `drawing.describe` lists it; a comment thread's `thread:…` and a comment's
+  `content.paragraphs` (and `details.blocks`), each with its `id`, `index` (its place, for reading
+  only), `kind`, `style` and `text`; `details.blocks` also lists a table's `cells` by row, each
+  cell's first paragraph's `id` and `text`.
+- Every paragraph has a stable **id**, `para:` and eight hex digits (kept in the file), in the
+  body, a table cell, a header, footer or note alike. A table has its own, `table:` and eight hex
+  digits, which stays when rows are added above. A page is `page:` and its number from 1. A
+  drawing object's (shape, text box, group, chart) or picture's id is its number as a string
+  (`"1"`), as `drawing.describe` lists it; a comment thread's `thread:…` and a comment's
   `comment:…`, as `comment.list` answers them. Every receipt, answer and diagnostic names them so.
-- A **position** is `{"para": "p1A2B3C4D", "off": 5}`. `off` counts **characters** (Unicode scalar
-  values, not UTF-8 bytes) from 0: `日本語😀` is 4 long; a paragraph's end is its text's length.
-- A step acts where the call says: a `select.range` step earlier in the same call (equal ends are
-  a caret), or `"on": [ids]`, which selects whole paragraphs (or drawing objects). A command that
-  acts at the caret without either is refused: the editor's caret is not yours.
+- A **part** (`doc_inspect`'s and `doc_run`'s `target`) is named by its id alone:
+  `{"id": "page:2"}`, or a paragraph's or table's id for the page it starts on.
+- A **position** is `{"para": "para:1A2B3C4D", "off": 5}`. `off` counts **characters** (Unicode
+  scalar values, not UTF-8 bytes) from 0: `日本語😀` is 4 long; a paragraph's end is its text's length.
+- A step acts on its `on`: paragraph ids select those paragraphs whole; one range
+  `{"para": "para:…", "start": 0, "end": 5}` selects that text of one paragraph (equal ends are a
+  caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing
+  object or picture is named in the command's `ids`, never in `on`. A command that acts at the
+  caret without either is refused: the editor's caret is not yours.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
@@ -137,15 +139,15 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 
 | To | Use |
 |---|---|
-| Write or replace text | `select.range`, then `text.insert {"text"}`; delete with `text.delete` |
-| Add a paragraph | `paragraph.insert {"after": "p…", "text"}` (answers the new id); split one at the caret with `text.newParagraph` |
+| Write or replace text | `text.insert {"text"}` on a range; delete with `text.delete` |
+| Add a paragraph | `paragraph.insert {"after": "para:…", "text"}` (answers the new id); split one at the caret with `text.newParagraph` |
 | Character formatting | `format.set {"props"}` with the members `format.state` reads in `props` (`bold`, `italic`, `underline`, `strikethrough` and `caps` as words, `fontFamily`, `fontSize`, `color`, `highlight`, …) |
 | Paragraph formatting and style | `paragraph.set {"props"}` with the members `paragraph.dialog` reads in `props` (`style`, `align`, `indentLeft`, `spaceBefore`, `lineSpacing`, `keepNext`, …) |
 | Lists | `paragraph.bullets`, `paragraph.numbering`, or `list.define` with `paragraph.set {"props": {"numbering"}}` |
 | Breaks | `page.break {"kind": "page" \| "column" \| "textWrapping" \| "nextPage" \| …}` |
-| A table | `table.insert {"cells": [[…], …], "style"}`; its rows, cells and look with `table.*` after a `select.range` into a cell |
+| A table | `table.insert {"cells": [[…], …], "style"}`; its rows, cells and options with `table.*` on a cell's paragraph |
 | Shapes, text boxes, charts, pictures | `drawing.insert`, `drawing.transform`, `drawing.format`, `drawing.text`, `drawing.chart`, `drawing.arrange`, `drawing.group`, `drawing.delete`; a picture is `drawing.insert {"kind": "picture", "picture": {"path", "description"}, "frame"}` from an image file of the workspace |
-| A picture's look and alternative text | `image.crop`, `image.border`, `image.effects`, `image.corrections`, `image.altText`, … with `ids` |
+| A picture's look | `image.crop`, `image.border`, `image.effects`, `image.corrections`, … with `ids`; its alternative text `drawing.format {"ids", "picture": {"description"}}` (a chart's: `image.altText {"ids", "text"}`), its size `drawing.transform {"ids", "frame": {"width", "height"}}` |
 | Page setup | `page.pageSetup {"section"}` with the members `page.section` reads |
 | Headers and footers | `header.insert {"text"}`, `footer.insert {"text"}`, `pageNumber.insert` |
 | Reads | `doc_inspect`, `doc_query`, `format.state`, `paragraph.dialog`, `page.section`, `style.manage`, `drawing.describe`, `comment.list` |
@@ -155,7 +157,7 @@ Values are written as they are read: a colour is `{"rgb": "#C00000"}`, `{"theme"
 ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's values are those
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
 `{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees); `placement.page` counts
-pages from 0.
+pages from 0. Four sides are named: `{"left", "top", "right", "bottom"}` (a table's `cellInsets`).
 
 ## Pitfalls
 
@@ -175,12 +177,12 @@ Pass `basis` (the `revision` of your last answer) with every write. The write is
 `conflict` when someone changed what it rests on since, and applies when they changed something
 else (`others` says what). What a write rests on:
 
-- **A position** (`select.range`): the paragraph it names by id, wherever it moved, and its text
+- **A range** (`on`, or `select.range`): the paragraph it names by id, wherever it moved, and its text
   **before and inside** the range, not after it. An edit before the range refuses (`relocated`:
   the offsets name other characters), one inside it refuses (`changed`), one after it applies. A
   range across paragraphs holds the whole text of every paragraph but the last.
-- **A step after a `select.range`** acts on the place that step selected, and holds it.
-- **A step with `on`**: a character command (`format.*`, `font.*`) holds the formats the named
+- **A step after a `select.range`** (a range across paragraphs) acts on the place that step selected, and holds it.
+- **A step with `on`** naming paragraphs: a character command (`format.*`, `font.*`) holds the formats the named
   paragraphs' characters carry (typing in them applies; a word of them bolded refuses); a
   paragraph command (`paragraph.*`, the alignments) holds their paragraph properties.
 - **`paragraph.insert`** (`after`/`before`): the paragraph's properties, and what Enter reads at
@@ -208,7 +210,7 @@ else (`others` says what). What a write rests on:
   part's paragraph list.
 - **The editing mode** (an equation being edited, a column selection) is editor state: it is put
   back after each call, so another agent's or the person's mode is never yours; change an
-  equation with `equation.set {linear}` after a `select.range` onto it. A step with `on` is in no mode.
+  equation with `equation.set {linear}` on a range onto it. A step with `on` is in no mode.
 - **Paragraph and drawing reads**: splits hold the paragraph properties they copy
   and the next style they resolve; joins and sorts hold the complete text they consume. List
   continuation holds neighboring paragraphs and their containing lists. Drawing moves hold
@@ -286,7 +288,7 @@ Where the guard is blind or too strict:
 
 `doc_check` lists what is wrong with the document. Each diagnostic has a stable `code`, a
 `severity` (`error`, `warning` or `info`), a `message`, a `target` (`objectId`: the paragraph's id,
-or the picture's or chart's; `page`, from 1, in the body) and, for some, a `fix`: a command step
+or the picture's or chart's; `part`: the page's id, `page:2`, in the body) and, for some, a `fix`: a command step
 that names the same object. Act on the code, not on the message. A `fix` is a suggestion: run it
 only when it is what the person asked for. Every code the kit reports is on the
 [checks page](/kits/doc/checks/).
