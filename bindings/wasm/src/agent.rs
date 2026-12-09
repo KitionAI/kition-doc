@@ -431,6 +431,11 @@ mod tests {
         assert!(!editor_only().is_empty(), "the manifest declares the editor's commands");
         for (command, instead) in editor_only() {
             assert!(ids.iter().any(|id| id == command), "{command} is no command");
+            // A person's command with no agent counterpart (Read Aloud) says so.
+            if instead.starts_with("nothing") {
+                assert!(crate::files::AGENT_EXCLUDED.contains(&command.as_str()), "{command}: {instead}");
+                continue;
+            }
             let kept = kept_command(instead);
             assert!(kept.starts_with("doc_") || ids.iter().any(|id| id == kept), "{command}: {kept} is no command");
             assert!(withheld(kept).is_none(), "{command}: {kept} is withheld too");

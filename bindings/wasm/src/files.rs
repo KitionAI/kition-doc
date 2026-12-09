@@ -120,14 +120,17 @@ mod tests {
 
     use super::*;
 
-    /// The manifest keeps from agents (`agent.exclude`) what the kit refuses them although it
-    /// names no file (the editor's commands are `agent.editorOnly`, `agent::editor_only`); the kit
-    /// refuses agents every command that names a file, and not the rest.
+    /// The manifest keeps from agents (`agent.editorOnly`, with nothing instead) what the kit
+    /// refuses them although it names no file; the kit refuses agents every command that names a
+    /// file, and not the rest.
     #[test]
     fn the_manifest_excludes_what_the_kit_refuses_agents() {
         let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap_or_default();
-        let excluded: Vec<&str> = manifest["agent"]["exclude"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
-        assert_eq!(excluded, AGENT_EXCLUDED);
+        // The manifest keeps them from agents as the editor's commands, with no command instead.
+        for command in AGENT_EXCLUDED {
+            let instead = manifest["agent"]["editorOnly"][*command].as_str().unwrap_or_default();
+            assert!(instead.starts_with("nothing"), "{command}: {instead}");
+        }
         for command in AGENT_EXCLUDED.iter().chain(&["file.save", "file.saveAs", "image.insert", "mailMerge.recipients", "file.open"]) {
             assert!(refuse_for_agent(command).is_err(), "{command}");
         }

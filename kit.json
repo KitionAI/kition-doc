@@ -124,8 +124,9 @@
     "drafts": true,
     "objectModel": true,
     "layout": true,
-    "exclude": ["readAloud.open", "readAloud.playPause"],
     "editorOnly": {
+      "readAloud.open": "nothing: Read Aloud speaks to the person at the editor (file.export gives the text as data)",
+      "readAloud.playPause": "nothing: Read Aloud speaks to the person at the editor",
       "shape.insert": "drawing.insert {\"kind\": \"shape\", \"geometry\": {\"preset\": \"rect\"}, \"frame\", \"placement\"}",
       "textBox.insert": "drawing.insert {\"kind\": \"textBox\", \"text\": {\"paragraphs\": [...]}}",
       "chart.insert": "drawing.insert {\"kind\": \"chart\", \"chart\": {\"kind\", \"categories\", \"series\"}}",

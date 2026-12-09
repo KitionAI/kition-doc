@@ -477,15 +477,15 @@ tool id `` + `uid`.
 | `effects` | json | [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects) | optional |
 | `fill` | json | [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) | optional, A shape's, text box's or ink drawing's fill. |
 | `frame` | json | members `width`, `height`, `rotation`, `flipH`, `flipV`, `float` | optional, A shape's, text box's, ink drawing's, chart's or diagram's frame: its size and turn, and where it sits. |
-| `geometry` | json | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) | optional, A shape's, text box's or ink drawing's outline. |
+| `geometry` | json | [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry) | optional, A shape's, text box's or ink drawing's outline. |
 | `ink` | json | array of [`office.InkStroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeinkstroke) | optional, An ink drawing's strokes, in the frame's points. |
 | `story` | json | [`ObjectRef`](#objectref) | optional, A text box's text: the `Part` that holds it. |
-| `stroke` | json | [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) | optional, A shape's, text box's or ink drawing's outline pen. |
+| `stroke` | json | [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) | optional, A shape's, text box's or ink drawing's outline pen. |
 | `text` | json | [`office.TextBody`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetextbody) | optional, A text box's frame: vertical alignment, insets, wrapping and autofit; its paragraphs are its story. |
 | `uid` | integer |  | optional, read-only |
 | `value` | json | object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `equation`, `opaque`, `shape` and 2 more | optional, The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, each other member a field of its own: `geometry`, `fill`, `stroke`...); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object). |
 | `vml` | json | [`KeptXml`](#keptxml) | optional, The VML a `.docx` gave beside the drawing. |
-| `warp` | json | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) | optional, The preset a shape's text is warped by. |
+| `warp` | json | [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry) | optional, The preset a shape's text is warped by. |
 
 `Inline.frame` members:
 
@@ -905,8 +905,8 @@ Value: object tagged by `kind`: `shape`, `path`, `text`, `image`.
 
 Told apart by `kind`:
 
-- `shape`: `frame`: object: `x`, `y`, `width`, `height`; `geometry`: [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) (optional)
-- `path`: `segs`: array of [`PathSeg`](#pathseg); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) (optional)
+- `shape`: `frame`: object: `x`, `y`, `width`, `height`; `geometry`: [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) (optional)
+- `path`: `segs`: array of [`PathSeg`](#pathseg); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) (optional)
 - `text`: `frame`: object: `x`, `y`, `width`, `height`; `text`: string; `fontSize`: number; `color`: [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor); `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `fontFamily`: string (optional); `prompt`: boolean (optional)
 - `image`: `frame`: object: `x`, `y`, `width`, `height`; `media`: string
 
@@ -993,9 +993,9 @@ A picture.
 | `alt` | string |  | `""` | Its alternative text. |
 | `float` | [`Float`](#float) |  | required |  |
 | `crop` | [`office.Crop`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecrop) |  |  |  |
-| `adjust` | [`office.PictureAdjust`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officepictureadjust) |  |  |  |
-| `geometry` | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) |  |  | Left out: a rectangle. |
-| `stroke` | [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) |  |  | Its outline. |
+| `adjust` | [`office.Picture.Adjust`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officepictureadjust) |  |  |  |
+| `geometry` | [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry) |  |  | Left out: a rectangle. |
+| `stroke` | [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) |  |  | Its outline. |
 | `effects` | [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects) |  |  |  |
 | `ole` | [`KeptXml`](#keptxml) |  |  | The embedded object the picture shows, kept from a `.docx`. |
 | `uid` | integer |  |  | Its tool id. |
@@ -1319,15 +1319,15 @@ A shape, a text box or an ink drawing, whole.
 | `height` | number | points | required |  |
 | `float` | [`Float`](#float) |  | required |  |
 | `story` | [`ObjectRef`](#objectref) |  |  | A text box's text: the `Part` that holds it. |
-| `geometry` | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) |  | required |  |
+| `geometry` | [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry) |  | required |  |
 | `fill` | [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) |  | required |  |
-| `stroke` | [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline) |  | required |  |
+| `stroke` | [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) |  | required |  |
 | `effects` | [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects) |  |  |  |
 | `ink` | array of [`office.InkStroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeinkstroke) |  |  | An ink drawing's strokes, in the frame's points. |
 | `uid` | integer |  |  | Its tool id. |
 | `vml` | [`KeptXml`](#keptxml) |  |  | The VML a `.docx` gave beside the drawing. |
 | `connection` | [`Connection`](#connection) |  |  |  |
-| `warp` | [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom) |  |  | The preset its text is warped by. |
+| `warp` | [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry) |  |  | The preset its text is warped by. |
 | `text` | [`office.TextBody`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetextbody) |  |  | A text box's frame: anchor, insets, wrapping and autofit; its paragraphs are its story. |
 
 ### `StrikeKept`
@@ -1517,12 +1517,12 @@ The shared types this format stores, defined in kition-sdk:
 - [`office.DocProps`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officedocprops)
 - [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects)
 - [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill)
-- [`office.Geom`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeom)
+- [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry)
 - [`office.Hyperlink`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officehyperlink)
 - [`office.InkStroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeinkstroke)
-- [`office.Line`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeline)
 - [`office.Math`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officemath)
-- [`office.PictureAdjust`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officepictureadjust)
+- [`office.Picture.Adjust`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officepictureadjust)
+- [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke)
 - [`office.TextBody`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetextbody)
 - [`office.Theme`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetheme)
 

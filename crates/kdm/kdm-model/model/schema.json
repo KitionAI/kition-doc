@@ -399,11 +399,11 @@
             "float": { "type": "Float" }
           }
         },
-        "geometry": { "kind": "json", "type": "office.Geom", "description": "A shape's, text box's or ink drawing's outline.", "optional": true },
+        "geometry": { "kind": "json", "type": "office.Geometry", "description": "A shape's, text box's or ink drawing's outline.", "optional": true },
         "fill": { "kind": "json", "type": "office.Fill", "description": "A shape's, text box's or ink drawing's fill.", "optional": true },
-        "stroke": { "kind": "json", "type": "office.Line", "description": "A shape's, text box's or ink drawing's outline pen.", "optional": true },
+        "stroke": { "kind": "json", "type": "office.Stroke", "description": "A shape's, text box's or ink drawing's outline pen.", "optional": true },
         "effects": { "kind": "json", "type": "office.Effects", "optional": true },
-        "warp": { "kind": "json", "type": "office.Geom", "description": "The preset a shape's text is warped by.", "optional": true },
+        "warp": { "kind": "json", "type": "office.Geometry", "description": "The preset a shape's text is warped by.", "optional": true },
         "text": {
           "kind": "json",
           "type": "office.TextBody",
@@ -1209,15 +1209,15 @@
         "height": { "kind": "number", "unit": "pt" },
         "float": { "type": "Float" },
         "story": { "type": "ObjectRef", "description": "A text box's text: the `Part` that holds it.", "optional": true },
-        "geometry": { "type": "office.Geom" },
+        "geometry": { "type": "office.Geometry" },
         "fill": { "type": "office.Fill" },
-        "stroke": { "type": "office.Line" },
+        "stroke": { "type": "office.Stroke" },
         "effects": { "type": "office.Effects", "optional": true },
         "ink": { "items": { "type": "office.InkStroke" }, "description": "An ink drawing's strokes, in the frame's points.", "optional": true },
         "uid": { "kind": "integer", "description": "Its tool id.", "optional": true },
         "vml": { "type": "KeptXml", "description": "The VML a `.docx` gave beside the drawing.", "optional": true },
         "connection": { "type": "Connection", "optional": true },
-        "warp": { "type": "office.Geom", "description": "The preset its text is warped by.", "optional": true },
+        "warp": { "type": "office.Geometry", "description": "The preset its text is warped by.", "optional": true },
         "text": {
           "type": "office.TextBody",
           "description": "A text box's frame: anchor, insets, wrapping and autofit; its paragraphs are its story.",
@@ -1237,9 +1237,9 @@
         "alt": { "kind": "string", "default": "", "description": "Its alternative text." },
         "float": { "type": "Float" },
         "crop": { "type": "office.Crop", "optional": true },
-        "adjust": { "type": "office.PictureAdjust", "optional": true },
-        "geometry": { "type": "office.Geom", "description": "Left out: a rectangle.", "optional": true },
-        "stroke": { "type": "office.Line", "description": "Its outline.", "optional": true },
+        "adjust": { "type": "office.Picture.Adjust", "optional": true },
+        "geometry": { "type": "office.Geometry", "description": "Left out: a rectangle.", "optional": true },
+        "stroke": { "type": "office.Stroke", "description": "Its outline.", "optional": true },
         "effects": { "type": "office.Effects", "optional": true },
         "ole": { "type": "KeptXml", "description": "The embedded object the picture shows, kept from a `.docx`.", "optional": true },
         "uid": { "kind": "integer", "description": "Its tool id.", "optional": true }
@@ -1279,16 +1279,16 @@
                 "height": { "kind": "number", "unit": "pt" }
               },
               "description": "Where it sits in the drawing."            },
-            "geometry": { "type": "office.Geom" },
+            "geometry": { "type": "office.Geometry" },
             "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
-            "stroke": { "type": "office.Line", "description": "Left out: none.", "optional": true }
+            "stroke": { "type": "office.Stroke", "description": "Left out: none.", "optional": true }
           }
         },
         "path": {
           "members": {
             "segs": { "items": { "type": "PathSeg" } },
             "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
-            "stroke": { "type": "office.Line", "description": "Left out: none.", "optional": true }
+            "stroke": { "type": "office.Stroke", "description": "Left out: none.", "optional": true }
           }
         },
         "text": {

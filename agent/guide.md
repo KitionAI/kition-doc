@@ -78,7 +78,6 @@ The kit's prefix is `doc`. Its tools are:
 | `doc_query` | Reads objects of the document's object model by id, or by following fields from the root |
 | `doc_commands` | Finds commands by keywords, each with its parameter schema |
 | `doc_run` | Runs a list of command steps |
-| `doc_batch` | Runs one batch of object-model operations |
 | `doc_check` | What is wrong with the document, as diagnostics |
 | `doc_create` | Makes a new `.docx` document (a `.kdoc`, Kition Doc's own format, only when the person asks for it) |
 | `doc_export` | Writes the document to a new PDF or PNG file |
@@ -188,8 +187,7 @@ else (`others` says what). What a write rests on:
   its end: whether it is empty, what AutoCorrect does to its last word, its last character's
   formatting, its style's `next`.
 - **A style** (`style`, `basedOn`, `next`): that style (a change of another style applies).
-- **`drawing.*` by id**, **`doc_batch`**: what they name, every field of it (a batch `set`: the
-  field it replaces). `drawing.erase` holds the ink strokes its path takes; `drawing.ink` and
+- **`drawing.*` by id**: what they name, every field of it. `drawing.erase` holds the ink strokes its path takes; `drawing.ink` and
   `drawing.erase` need `placement.page`, and `drawing.ink` every stroke's `tool`, `color` and
   `width` (the caret's page and the editor's pen are not yours).
 - **Every write**: whether changes are tracked (`settings.trackChanges`); while they are, the
@@ -219,8 +217,7 @@ else (`others` says what). What a write rests on:
   the current eraser hit set is empty. Mail merge consumes the `mergeSource` external input.
 
 A write by commands stamps the document as a save does (`properties.modified`,
-`properties.lastModifiedBy`, `properties.revision`), and its receipt names that change of `document`; a
-`doc_batch` is not stamped.
+`properties.lastModifiedBy`, `properties.revision`), and its receipt names that change of `document`.
 
 What each family of commands rests on besides what its step names (a family is the commands
 whose handlers read the same things; it is not always one namespace):
