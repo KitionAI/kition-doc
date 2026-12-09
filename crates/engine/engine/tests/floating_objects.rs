@@ -69,7 +69,7 @@ fn drawing_insert_takes_the_wrap_it_is_given() {
     let id = s
         .run(
             "drawing.insert",
-            &json!({ "kind": "textBox", "frame": { "x": 318, "y": 200, "width": 200, "height": 80 }, "placement": { "page": 0, "wrap": "topAndBottom" }, "text": "A pull quote." }),
+            &json!({ "kind": "textBox", "frame": { "x": 318, "y": 200, "width": 200, "height": 80 }, "placement": { "page": "page:1", "wrap": "topAndBottom" }, "text": "A pull quote." }),
         )
         .unwrap()["id"]
         .as_str()
@@ -80,7 +80,7 @@ fn drawing_insert_takes_the_wrap_it_is_given() {
     assert_eq!(d["objects"][0]["frame"]["x"], 318.0, "{d}");
     // Shapes and charts too, behind the text or in front of it.
     let id = s
-        .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 400, "y": 500, "width": 80, "height": 80 }, "placement": { "page": 0, "wrap": "behindText" } }))
+        .run("drawing.insert", &json!({ "geometry": { "preset": "ellipse" }, "frame": { "x": 400, "y": 500, "width": 80, "height": 80 }, "placement": { "page": "page:1", "wrap": "behindText" } }))
         .unwrap()["id"]
         .as_str()
         .unwrap()
@@ -104,7 +104,7 @@ fn dashed_outlines_are_drawn_and_saved() {
     let id = s
         .run(
             "drawing.insert",
-            &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 200, "width": 200, "height": 100 }, "placement": { "page": 0 }, "fill": { "none": true }, "stroke": { "color": { "rgb": "#000000" }, "width": 2, "dash": "dash" } }),
+            &json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 200, "width": 200, "height": 100 }, "placement": { "page": "page:1" }, "fill": { "none": true }, "stroke": { "color": { "rgb": "#000000" }, "width": 2, "dash": "dash" } }),
         )
         .unwrap()["id"]
         .as_str()
@@ -138,7 +138,7 @@ fn describe_without_ids_lists_every_object_unless_some_are_selected() {
     for x in [100, 300] {
         s.run(
             "drawing.insert",
-            &json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": 120, "width": 60, "height": 40 }, "placement": { "page": 0 } }),
+            &json!({ "geometry": { "preset": "rect" }, "frame": { "x": x, "y": 120, "width": 60, "height": 40 }, "placement": { "page": "page:1" } }),
         )
         .unwrap();
     }
@@ -168,7 +168,7 @@ fn an_object_anchored_in_a_later_column_is_placed_in_that_column() {
     s.run("text.insert", &json!({ "text": format!("Long. {WORDS} {WORDS} {WORDS} {WORDS}") })).unwrap();
     s.run(
         "drawing.insert",
-        &json!({ "kind": "textBox", "frame": { "x": 330, "y": 660, "width": 150, "height": 50 }, "placement": { "page": 0 }, "text": "Box" }),
+        &json!({ "kind": "textBox", "frame": { "x": 330, "y": 660, "width": 150, "height": 50 }, "placement": { "page": "page:1" }, "text": "Box" }),
     )
     .unwrap();
     assert_eq!(object_rect(&mut s, 0), [[330.0, 660.0, 150.0, 50.0]]);
@@ -182,7 +182,7 @@ fn text_wraps_around_a_floating_object_in_every_column_it_reaches() {
     // Across the gap between the columns, anchored in the second.
     s.run(
         "drawing.insert",
-        &json!({ "kind": "textBox", "frame": { "x": 200, "y": 300, "width": 212, "height": 96 }, "placement": { "page": 0, "wrap": "topAndBottom" }, "text": "Nobody has ever missed the boat." }),
+        &json!({ "kind": "textBox", "frame": { "x": 200, "y": 300, "width": 212, "height": 96 }, "placement": { "page": "page:1", "wrap": "topAndBottom" }, "text": "Nobody has ever missed the boat." }),
     )
     .unwrap();
     s.run("select.collapse", &json!({ "end": true })).unwrap();

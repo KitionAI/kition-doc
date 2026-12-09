@@ -2868,7 +2868,10 @@
           },
           "type": "object"
          },
-         "footer": {
+         "differentFirstPage": {
+          "type": "boolean"
+         },
+         "footerDistance": {
           "type": "number"
          },
          "footers": {
@@ -2889,7 +2892,7 @@
          "gutter": {
           "type": "number"
          },
-         "header": {
+         "headerDistance": {
           "type": "number"
          },
          "headers": {
@@ -2907,29 +2910,32 @@
           },
           "type": "object"
          },
-         "landscape": {
-          "type": "boolean"
-         },
          "lineNumbers": {
           "type": "json"
          },
-         "marginBottom": {
-          "type": "number"
+         "margins": {
+          "additionalProperties": true,
+          "properties": {
+           "bottom": {
+            "type": "number"
+           },
+           "left": {
+            "type": "number"
+           },
+           "right": {
+            "type": "number"
+           },
+           "top": {
+            "type": "number"
+           }
+          },
+          "type": "object"
          },
-         "marginLeft": {
-          "type": "number"
-         },
-         "marginRight": {
-          "type": "number"
-         },
-         "marginTop": {
-          "type": "number"
+         "orientation": {
+          "type": "string"
          },
          "pageBorders": {
           "type": "json"
-         },
-         "pageHeight": {
-          "type": "number"
          },
          "pageNumberFormat": {
           "type": "string"
@@ -2937,17 +2943,23 @@
          "pageNumberStart": {
           "type": "json"
          },
-         "pageWidth": {
-          "type": "number"
+         "pageSize": {
+          "additionalProperties": true,
+          "properties": {
+           "height": {
+            "type": "number"
+           },
+           "width": {
+            "type": "number"
+           }
+          },
+          "type": "object"
          },
-         "rtl": {
+         "rightToLeft": {
           "type": "boolean"
          },
          "start": {
           "type": "string"
-         },
-         "titlePage": {
-          "type": "boolean"
          },
          "verticalAlign": {
           "type": "string"
@@ -5175,7 +5187,7 @@
   "params": {
    "section": {
     "additionalProperties": true,
-    "description": "the section fields to change, named as page.section answers them (pageWidth, marginLeft, verticalAlign…); fields not given are kept, unknown ones are refused",
+    "description": "the section fields to change, named as page.section answers them (pageSize, orientation, margins, verticalAlign…); fields not given are kept, unknown ones are refused",
     "type": "object"
    }
   }
@@ -5203,7 +5215,10 @@
      },
      "type": "object"
     },
-    "footer": {
+    "differentFirstPage": {
+     "type": "boolean"
+    },
+    "footerDistance": {
      "type": "number"
     },
     "footers": {
@@ -5224,7 +5239,7 @@
     "gutter": {
      "type": "number"
     },
-    "header": {
+    "headerDistance": {
      "type": "number"
     },
     "headers": {
@@ -5242,29 +5257,32 @@
      },
      "type": "object"
     },
-    "landscape": {
-     "type": "boolean"
-    },
     "lineNumbers": {
      "type": "json"
     },
-    "marginBottom": {
-     "type": "number"
+    "margins": {
+     "additionalProperties": true,
+     "properties": {
+      "bottom": {
+       "type": "number"
+      },
+      "left": {
+       "type": "number"
+      },
+      "right": {
+       "type": "number"
+      },
+      "top": {
+       "type": "number"
+      }
+     },
+     "type": "object"
     },
-    "marginLeft": {
-     "type": "number"
-    },
-    "marginRight": {
-     "type": "number"
-    },
-    "marginTop": {
-     "type": "number"
+    "orientation": {
+     "type": "string"
     },
     "pageBorders": {
      "type": "json"
-    },
-    "pageHeight": {
-     "type": "number"
     },
     "pageNumberFormat": {
      "type": "string"
@@ -5272,17 +5290,23 @@
     "pageNumberStart": {
      "type": "json"
     },
-    "pageWidth": {
-     "type": "number"
+    "pageSize": {
+     "additionalProperties": true,
+     "properties": {
+      "height": {
+       "type": "number"
+      },
+      "width": {
+       "type": "number"
+      }
+     },
+     "type": "object"
     },
-    "rtl": {
+    "rightToLeft": {
      "type": "boolean"
     },
     "start": {
      "type": "string"
-    },
-    "titlePage": {
-     "type": "boolean"
     },
     "verticalAlign": {
      "type": "string"
@@ -7875,11 +7899,21 @@
   "description": "Sets the properties of the table at the caret, its row, its cell and its column, in the shape it answers them without settings.",
   "params": {
    "width": {
-    "description": "the table's preferred width in points; null clears it (automatic)",
+    "description": "the table's preferred width: points, or {\"share\": a fraction of the text column}; null clears it (automatic)",
     "oneOf": [
      {
       "description": "the table's preferred width in points",
       "type": "number"
+     },
+     {
+      "additionalProperties": false,
+      "description": "a share of the text column, 0.01 to 1",
+      "properties": {
+       "share": {
+        "type": "number"
+       }
+      },
+      "type": "object"
      },
      {
       "type": "null"
@@ -7888,12 +7922,12 @@
    },
    "row": {
     "additionalProperties": true,
-    "description": "the caret's row, as read: height (points, null for automatic), heightRule (auto, atLeast, exact), header, cantSplit",
+    "description": "the caret's row, as read: height ({\"points\"} exactly or {\"atLeast\"}, null for automatic), repeatHeader, allowSplit",
     "type": "object"
    },
    "cell": {
     "additionalProperties": true,
-    "description": "the caret's cell, as read: width (points, null for automatic), verticalAlign (top, center, bottom)",
+    "description": "the caret's cell, as read: width (points or {\"share\"} of the table's, null for automatic), verticalAlign (top, center, bottom), wrap",
     "type": "object"
    }
   }

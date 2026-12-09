@@ -341,7 +341,7 @@
       "file.protect": "file.restrictEditing {\"mode\"}",
       "autoText.insert": "quickPart.insert"
     },
-    "values": { "kdm.Color": ["rgb", "theme", "auto"], "office.TextBody": ["object"] },
+    "values": { "kdm.Color": ["rgb", "theme"], "office.TextBody": ["object"] },
     "describe": {
       "noun": "doc",
       "fileTypes": ".docx",

@@ -216,7 +216,7 @@ impl DocDocument {
         shapes
             .iter()
             .map(|(pos, o)| kition_doc_engine::cmd::drawing::to_drawing(&mut session, pos, o))
-            .filter(|o| o.placement.extra.get("page").and_then(serde_json::Value::as_u64).is_none_or(|p| p == page as u64))
+            .filter(|o| o.placement.extra.get("page").and_then(kition_doc_engine::cmd::drawing::placement_page).is_none_or(|p| p == page))
             .collect()
     }
 
@@ -267,12 +267,15 @@ impl DocDocument {
             }
             PointerAction::Up => {
                 let result = match self.ink_drag.take() {
-                    Some(InkDrag::Pen { gesture, page, .. }) => {
-                        self.session().run("drawing.ink", &json!({ "placement": { "page": page }, "strokes": [gesture.release()] }))
-                    }
+                    Some(InkDrag::Pen { gesture, page, .. }) => self
+                        .session()
+                        .run("drawing.ink", &json!({ "placement": { "page": kition_doc_doc::ids::page(page + 1) }, "strokes": [gesture.release()] })),
                     Some(InkDrag::Eraser { gesture, page }) => {
                         let path: Vec<[f64; 2]> = gesture.path().iter().map(|q| [q.x, q.y]).collect();
-                        self.session().run("drawing.erase", &json!({ "placement": { "page": page }, "path": path, "radius": gesture.radius }))
+                        self.session().run(
+                            "drawing.erase",
+                            &json!({ "placement": { "page": kition_doc_doc::ids::page(page + 1) }, "path": path, "radius": gesture.radius }),
+                        )
                     }
                     None => return Ok(Some(false)),
                 };
@@ -474,7 +477,7 @@ impl DocDocument {
                     self.session().view.draw.shape = None;
                     let (command, mut params, ends) = create.release();
                     if command == "drawing.insert" {
-                        params["placement"] = json!({ "kind": "float", "page": drag.page });
+                        params["placement"] = json!({ "kind": "float", "page": kition_doc_doc::ids::page(drag.page + 1) });
                     }
                     let made = self.session().run(command, &params).map_err(|e| e.to_string())?;
                     let id = made.get("id").and_then(serde_json::Value::as_str).unwrap_or_default().to_string();

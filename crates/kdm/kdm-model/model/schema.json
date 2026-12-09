@@ -735,6 +735,24 @@
         "level": { "kind": "integer", "description": "The level, 0 to 8." }
       }
     },
+    "Width": {
+      "description": "A preferred width: a number of points, or a share of what it is a share of `{share}` (1 is all of it).",
+      "oneOf": [
+        { "kind": "number", "unit": "pt", "description": "Points." },
+        {
+          "kind": "object",
+          "variants": { "share": { "members": { "share": { "kind": "number", "unit": "ratio", "description": "A share, 1 is all of it." } } } }
+        }
+      ]
+    },
+    "RowHeight": {
+      "description": "A row's height: exactly so many points `{points}`, or at least so many `{atLeast}`.",
+      "kind": "object",
+      "variants": {
+        "points": { "members": { "points": { "kind": "number", "unit": "pt", "description": "Exactly this height." } } },
+        "atLeast": { "members": { "atLeast": { "kind": "number", "unit": "pt", "description": "At least this height." } } }
+      }
+    },
     "LineSpacing": {
       "description": "A multiple of the line, the number itself (1.15; 1 is single), exactly so many points `{points}`, or at least so many `{atLeast}`.",
       "oneOf": [
@@ -838,20 +856,19 @@
       "description": "A section's page setup.",
       "members": {
         "start": { "values": ["nextPage", "continuous", "evenPage", "oddPage", "nextColumn"], "description": "Where the section starts." },
-        "pageWidth": { "kind": "number", "unit": "pt", "description": "The page width." },
-        "pageHeight": { "kind": "number", "unit": "pt", "description": "The page height." },
-        "landscape": { "kind": "boolean" },
-        "marginTop": { "kind": "number", "unit": "pt" },
-        "marginBottom": { "kind": "number", "unit": "pt" },
-        "marginLeft": { "kind": "number", "unit": "pt" },
-        "marginRight": { "kind": "number", "unit": "pt" },
-        "header": { "kind": "number", "unit": "pt", "description": "The header's distance from the page's top." },
-        "footer": { "kind": "number", "unit": "pt", "description": "The footer's distance from the page's bottom." },
+        "pageSize": {
+          "description": "The page's size as it lies (wider than tall in landscape).",
+          "members": { "width": { "kind": "number", "unit": "pt" }, "height": { "kind": "number", "unit": "pt" } }
+        },
+        "orientation": { "values": ["portrait", "landscape"] },
+        "margins": { "type": "office.Sides", "description": "The page's margins." },
+        "headerDistance": { "kind": "number", "unit": "pt", "description": "The header's distance from the page's top." },
+        "footerDistance": { "kind": "number", "unit": "pt", "description": "The footer's distance from the page's bottom." },
         "gutter": { "kind": "number", "unit": "pt" },
         "columns": { "type": "Columns" },
         "headers": { "type": "HeaderSet" },
         "footers": { "type": "HeaderSet" },
-        "titlePage": { "kind": "boolean", "description": "The first page has its own header and footer." },
+        "differentFirstPage": { "const": true, "description": "The first page has its own header and footer.", "optional": true },
         "pageNumberStart": { "kind": "integer", "description": "The first page's number.", "optional": true },
         "pageNumberFormat": {
           "values": [
@@ -877,7 +894,7 @@
         "lineNumbers": { "type": "LineNumbering", "optional": true },
         "verticalAlign": { "values": ["top", "center", "bottom"], "description": "Where the text sits on the page, top to bottom." },
         "pageBorders": { "type": "Borders", "optional": true },
-        "rtl": { "kind": "boolean", "description": "Right-to-left: the columns run from the right." },
+        "rightToLeft": { "const": true, "description": "Right-to-left: the columns run from the right.", "optional": true },
         "textDirection": { "values": ["horizontal", "down", "up"], "description": "Left out: horizontal.", "optional": true },
         "grid": { "type": "DocumentGrid", "optional": true },
         "fmtChange": { "type": "SectionChange", "optional": true }
@@ -916,17 +933,16 @@
     },
     "DocumentGrid": {
       "members": {
-        "kind": { "kind": "string", "description": "The grid type (`lines`, `linesAndChars`, `snapToChars`); left out: no grid.", "optional": true },
-        "linePitch": { "kind": "number", "unit": "pt", "description": "The line pitch.", "optional": true },
-        "charSpace": { "kind": "number", "unit": "pt", "description": "The character pitch adjustment.", "optional": true }
+        "kind": { "values": ["default", "lines", "linesAndCharacters", "snapToCharacters"], "description": "The grid type; left out: no grid.", "optional": true },
+        "lineHeight": { "kind": "number", "unit": "pt", "description": "The height of a grid line.", "optional": true },
+        "characterSpacing": { "kind": "number", "unit": "pt", "description": "The character pitch adjustment.", "optional": true }
       }
     },
     "TableProps": {
       "description": "A table's properties.",
       "members": {
         "style": { "kind": "string", "description": "The table style, by its style id.", "optional": true },
-        "width": { "kind": "number", "unit": "pt", "optional": true },
-        "widthShare": { "kind": "number", "unit": "ratio", "description": "The width as a share of the text area's.", "optional": true },
+        "width": { "type": "Width", "description": "The preferred width: points, or a share of the text area's `{share}`; left out, automatic.", "optional": true },
         "align": { "values": ["left", "center", "right", "justify"], "optional": true },
         "indent": { "kind": "number", "unit": "pt", "optional": true },
         "borders": { "type": "Borders", "optional": true },
@@ -956,7 +972,7 @@
     "TableFloat": {
       "description": "A floating table's place.",
       "members": {
-        "hRel": {
+        "horizontalFrom": {
           "values": [
             "column",
             "margin",
@@ -973,7 +989,7 @@
           ],
           "description": "What `x` is measured from."
         },
-        "vRel": {
+        "verticalFrom": {
           "values": [
             "column",
             "margin",
@@ -992,18 +1008,17 @@
         },
         "x": { "kind": "number", "unit": "pt" },
         "y": { "kind": "number", "unit": "pt" },
-        "hAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned horizontally instead of `x`.", "optional": true },
-        "vAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned vertically instead of `y`.", "optional": true },
+        "horizontalAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned horizontally instead of `x`.", "optional": true },
+        "verticalAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned vertically instead of `y`.", "optional": true },
         "wrapDistance": { "type": "office.Sides", "description": "The distance from the text around it." },
         "overlap": { "kind": "boolean", "description": "It may overlap other floating tables." }
       }
     },
     "RowProps": {
       "members": {
-        "height": { "kind": "number", "unit": "pt", "optional": true },
-        "heightRule": { "values": ["auto", "atLeast", "exact"] },
-        "header": { "kind": "boolean", "description": "Repeated at the top of each page." },
-        "cantSplit": { "kind": "boolean", "description": "Not split across pages." },
+        "height": { "type": "RowHeight", "description": "Left out: as tall as its contents.", "optional": true },
+        "repeatHeader": { "const": true, "description": "Repeated at the top of each page.", "optional": true },
+        "allowSplit": { "const": false, "description": "Kept on one page; left out, it may break across pages.", "optional": true },
         "paraId": { "kind": "integer", "description": "The row's id in the `.docx` (`w14:paraId`).", "optional": true },
         "exceptions": {
           "kind": "string",
@@ -1022,8 +1037,7 @@
     },
     "CellProps": {
       "members": {
-        "width": { "kind": "number", "unit": "pt", "optional": true },
-        "widthShare": { "kind": "number", "unit": "ratio", "description": "The width as a share of the table's.", "optional": true },
+        "width": { "type": "Width", "description": "The preferred width: points, or a share of the table's `{share}`; left out, automatic.", "optional": true },
         "span": { "kind": "integer", "description": "The grid columns it spans." },
         "vmerge": { "values": ["none", "restart", "continue"], "description": "Merged with the cells above and below." },
         "shading": { "type": "kdm.Color", "optional": true },
@@ -1032,7 +1046,7 @@
         "verticalAlignSet": { "const": true, "description": "The `.docx` set `verticalAlign` top explicitly, which overrides a table style.", "optional": true },
         "insets": { "type": "office.Sides", "description": "The cell's insets, its text's distance from its edges.", "optional": true },
         "textDirection": { "values": ["horizontal", "down", "up"] },
-        "noWrap": { "kind": "boolean" },
+        "wrap": { "const": false, "description": "Its text does not wrap; left out, it wraps.", "optional": true },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
         "fmtChange": { "type": "CellChange", "optional": true }
       }
@@ -1048,7 +1062,7 @@
       "description": "Where a drawing object sits: inline with the text or floating, and how text wraps around it.",
       "members": {
         "wrap": { "values": ["inline", "square", "tight", "through", "topAndBottom", "behindText", "inFrontOfText"] },
-        "hRel": {
+        "horizontalFrom": {
           "values": [
             "column",
             "margin",
@@ -1065,7 +1079,7 @@
           ],
           "description": "What `x` is measured from."
         },
-        "vRel": {
+        "verticalFrom": {
           "values": [
             "column",
             "margin",
@@ -1084,23 +1098,21 @@
         },
         "x": { "kind": "number", "unit": "pt" },
         "y": { "kind": "number", "unit": "pt" },
-        "hAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned horizontally instead of `x`.", "optional": true },
-        "vAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned vertically instead of `y`.", "optional": true },
-        "dist": { "kind": "number", "unit": "pt", "description": "The distance from the text at the left and right." },
-        "distTop": { "kind": "number", "unit": "pt", "description": "The distance from the text above." },
-        "distBottom": { "kind": "number", "unit": "pt", "description": "The distance from the text below." },
+        "horizontalAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned horizontally instead of `x`.", "optional": true },
+        "verticalAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned vertically instead of `y`.", "optional": true },
+        "wrapDistance": { "type": "office.Sides", "description": "The distance from the text around it." },
         "effectExtent": { "type": "office.Sides", "description": "Room for effects such as shadows." },
         "rotation": { "kind": "number", "unit": "deg", "description": "Clockwise about its centre.", "optional": true },
         "flipH": { "kind": "boolean", "description": "Mirrored left to right.", "optional": true },
         "flipV": { "kind": "boolean", "description": "Mirrored top to bottom.", "optional": true },
-        "z": { "kind": "integer", "description": "Its place among floating objects, higher on top.", "optional": true },
+        "zOrder": { "kind": "integer", "description": "Its place among floating objects, higher on top.", "optional": true },
         "wrapPolygon": {
           "items": { "tuple": [{ "kind": "number", "unit": "ratio" }, { "kind": "number", "unit": "ratio" }] },
           "description": "The outline text wraps tightly around, `[x, y]` points as shares of the frame.",
           "optional": true
         },
         "keepApart": { "kind": "boolean", "description": "It may not overlap other floating objects.", "optional": true },
-        "relWidth": {
+        "relativeWidth": {
           "description": "Its width as a share of an area of the page.",
           "members": {
             "from": {

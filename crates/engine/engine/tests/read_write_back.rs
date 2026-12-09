@@ -81,7 +81,7 @@ fn a_described_frame_goes_back_to_drawing_transform_unchanged() {
     let id = run(
         &mut s,
         "drawing.insert",
-        json!({ "geometry": { "preset": "rect" }, "frame": { "x": 120, "y": 200, "width": 160, "height": 90, "rotation": 30 }, "placement": { "page": 0 } }),
+        json!({ "geometry": { "preset": "rect" }, "frame": { "x": 120, "y": 200, "width": 160, "height": 90, "rotation": 30 }, "placement": { "page": "page:1" } }),
     )["id"]
         .as_str()
         .map(str::to_owned)
@@ -152,9 +152,9 @@ fn paragraph_dialog_props_go_back_to_paragraph_set_unchanged() {
 #[test]
 fn page_section_goes_back_to_page_setup_unchanged() {
     let mut s = session();
-    run(&mut s, "page.pageSetup", json!({ "section": { "marginLeft": 54, "landscape": true, "titlePage": true } }));
+    run(&mut s, "page.pageSetup", json!({ "section": { "margins": { "left": 54 }, "orientation": "landscape", "differentFirstPage": true } }));
     let section = run(&mut s, "page.section", json!({}));
-    assert_eq!((&section["marginLeft"], &section["landscape"]), (&json!(54.0), &json!(true)), "{section}");
+    assert_eq!((&section["margins"]["left"], &section["orientation"]), (&json!(54.0), &json!("landscape")), "{section}");
     let before = (body(&s), serde_json::to_value(&s.doc.last_section).unwrap());
     run(&mut s, "page.pageSetup", json!({ "section": section }));
     assert_eq!(

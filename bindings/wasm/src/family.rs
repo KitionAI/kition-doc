@@ -434,9 +434,7 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
         "table.properties" => {
             // The caret's row, cell and column, and the table's other members, take the wider
             // declaration.
-            if params
-                .as_object()
-                .is_some_and(|members| members.keys().any(|key| !["align", "indent", "width", "widthShare", "cellInsets"].contains(&key.as_str())))
+            if params.as_object().is_some_and(|members| members.keys().any(|key| !["align", "indent", "width", "cellInsets"].contains(&key.as_str())))
             {
                 return None;
             }
@@ -447,8 +445,8 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
             if params.get("indent").is_some() {
                 fields.push("table.props.indent");
             }
-            if params.get("width").is_some() || params.get("widthShare").is_some() {
-                fields.extend(["table.props.width", "table.props.widthShare"]);
+            if params.get("width").is_some() {
+                fields.push("table.props.width");
             }
             // The table's default cell margins, as `table.cellInsets` set them for a person.
             if params.get("cellInsets").is_some() {
@@ -841,11 +839,12 @@ fn layout_read(command: &str, params: &Value) -> Option<LayoutRead> {
     {
         return None;
     }
+    // An editor command's `page` counts from 0; `placement.page` is the page's id, from 1.
     let page = params
         .get("page")
-        .or_else(|| params.get("placement").and_then(|p| p.get("page")))
         .and_then(Value::as_u64)
-        .and_then(|p| usize::try_from(p).ok());
+        .and_then(|p| usize::try_from(p).ok())
+        .or_else(|| params.get("placement").and_then(|p| p.get("page")).and_then(kition_doc_engine::cmd::drawing::placement_page));
     match command {
         "toc.insert"
         | "toc.update"

@@ -297,10 +297,10 @@ fn page_setup_survives_save_and_reopen() {
     exec(&mut doc, "page.columns", json!({ "count": 2 }));
     let inspect = exec(&mut doc, "file.inspect", json!({}));
     let section = &inspect["sections"][0]["props"];
-    assert_eq!(section["landscape"], json!(true), "{section}");
-    assert_eq!((section["pageWidth"].clone(), section["pageHeight"].clone()), (json!(842.0), json!(595.0)), "{section}");
+    assert_eq!(section["orientation"], json!("landscape"), "{section}");
+    assert_eq!((section["pageSize"]["width"].clone(), section["pageSize"]["height"].clone()), (json!(842.0), json!(595.0)), "{section}");
     assert_eq!(
-        [&section["marginTop"], &section["marginBottom"], &section["marginLeft"], &section["marginRight"]].map(Value::clone),
+        [&section["margins"]["top"], &section["margins"]["bottom"], &section["margins"]["left"], &section["margins"]["right"]].map(Value::clone),
         [json!(36.0), json!(36.0), json!(54.0), json!(54.0)],
         "{section}"
     );

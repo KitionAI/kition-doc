@@ -11,10 +11,10 @@ import type { RasterRect } from '@kition/sdk/editor'
 /** `comment.anchor`: the selection as an anchor, and where it starts in this view. */
 export type SelectionAnchor = KitCommentAnchor & { at?: PlacedLine | null }
 
-/** A place on a page (page index, page points): the top of a line and its height. */
+/** A place on a page (page index, from 0, and page points): the top of a line and its height. */
 export type PlacedLine = { page: number; x: number; y: number; height: number }
 
-/** `comment.locate`: where one anchor is now. `page` counts from 1; rects' `page` is an index. */
+/** `comment.locate`: where one anchor is now. `page` counts from 1; `at` and rects' `page` are indices (each read from the page's id, `page:<n>`). */
 export type LocatedAnchor = {
   found: boolean
   exact: boolean
@@ -42,10 +42,24 @@ const TEXT_LIMIT = 500
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
+/** The number (from 1) of the page an answer names by its id, `page:<n>`. */
+function pageNumber(value: unknown): number | null {
+  const match = typeof value === 'string' ? /^page:([1-9][0-9]*)$/.exec(value) : null
+  const n = match ? Number(match[1]) : NaN
+  return Number.isSafeInteger(n) ? n : null
+}
+
+/** The index (from 0) of the page an answer names by its id. */
+function pageIndex(value: unknown): number | null {
+  const n = pageNumber(value)
+  return n == null ? null : n - 1
+}
+
 function placedLine(value: unknown): PlacedLine | null {
   if (!isRecord(value)) return null
-  const { page, x, y, height } = value
-  return isCount(page) && typeof x === 'number' && typeof y === 'number' && typeof height === 'number' ? { page, x, y, height } : null
+  const { x, y, height } = value
+  const page = pageIndex(value.page)
+  return page != null && typeof x === 'number' && typeof y === 'number' && typeof height === 'number' ? { page, x, y, height } : null
 }
 
 /**
@@ -74,9 +88,12 @@ export function locatedList(answer: unknown, count: number): LocatedAnchor[] {
     const value = list[index]
     if (!isRecord(value) || value.found !== true) return { found: false, exact: false, text: '', page: null, at: null, rects: [] }
     const rects = Array.isArray(value.rects)
-      ? value.rects.flatMap((rect) => (isRecord(rect) && isCount(rect.page) && [rect.x, rect.y, rect.width, rect.height].every((n) => typeof n === 'number') ? [{ page: rect.page, x: rect.x as number, y: rect.y as number, width: rect.width as number, height: rect.height as number }] : []))
+      ? value.rects.flatMap((rect) => {
+          const page = isRecord(rect) ? pageIndex(rect.page) : null
+          return isRecord(rect) && page != null && [rect.x, rect.y, rect.width, rect.height].every((n) => typeof n === 'number') ? [{ page, x: rect.x as number, y: rect.y as number, width: rect.width as number, height: rect.height as number }] : []
+        })
       : []
-    return { found: true, exact: value.exact === true, text: typeof value.text === 'string' ? value.text : '', page: isCount(value.page) ? value.page : null, at: placedLine(value.at), rects }
+    return { found: true, exact: value.exact === true, text: typeof value.text === 'string' ? value.text : '', page: pageNumber(value.page), at: placedLine(value.at), rects }
   })
 }
 

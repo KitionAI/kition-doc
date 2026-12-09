@@ -32,7 +32,7 @@ fn stored_value<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, 
     assert_eq!(&back, value);
 }
 
-const FLOAT: &str = r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0.0,"y":0.0,"dist":0.0,"distTop":0.0,"distBottom":0.0,"effectExtent":{"left":0.0,"top":0.0,"right":0.0,"bottom":0.0}}"#;
+const FLOAT: &str = r#"{"wrap":"inline","horizontalFrom":"column","verticalFrom":"column","x":0.0,"y":0.0,"wrapDistance":{"left":0.0,"top":0.0,"right":0.0,"bottom":0.0},"effectExtent":{"left":0.0,"top":0.0,"right":0.0,"bottom":0.0}}"#;
 
 #[test]
 fn borders_leave_out_unset_sides_and_colours() {
@@ -53,13 +53,13 @@ fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fra
     let table = TableProps { width_pct: Some(50.0), align: Some(Align::Center), ..Default::default() };
     stored(
         &table,
-        r#"{"widthShare":0.5,"align":"center","fixed":false,"headerRow":true,"totalRow":false,"bandedRows":true,"firstColumn":true,"lastColumn":false,"bandedColumns":false}"#,
+        r#"{"width":{"share":0.5},"align":"center","fixed":false,"headerRow":true,"totalRow":false,"bandedRows":true,"firstColumn":true,"lastColumn":false,"bandedColumns":false}"#,
     );
     let row = RowProps { height: Some(14.0), height_rule: HeightRule::AtLeast, ..Default::default() };
-    stored(&row, r#"{"height":14.0,"heightRule":"atLeast","header":false,"cantSplit":false}"#);
-    stored(&RowProps::default(), r#"{"heightRule":"auto","header":false,"cantSplit":false}"#);
+    stored(&row, r#"{"height":{"atLeast":14.0}}"#);
+    stored(&RowProps::default(), "{}");
     let cell = CellProps { width_pct: Some(25.0), span: 2, ..Default::default() };
-    stored(&cell, r#"{"widthShare":0.25,"span":2,"vmerge":"none","verticalAlign":"top","textDirection":"horizontal","noWrap":false}"#);
+    stored(&cell, r#"{"width":{"share":0.25},"span":2,"vmerge":"none","verticalAlign":"top","textDirection":"horizontal"}"#);
     let float = TableFloat {
         h_rel: Anchor::Margin,
         v_rel: Anchor::Paragraph,
@@ -72,7 +72,7 @@ fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fra
     };
     stored(
         &float,
-        r#"{"hRel":"margin","vRel":"paragraph","x":0.0,"y":6.0,"hAlign":"center","wrapDistance":{"left":9.0,"top":0.0,"right":9.0,"bottom":0.0},"overlap":true}"#,
+        r#"{"horizontalFrom":"margin","verticalFrom":"paragraph","x":0.0,"y":6.0,"horizontalAlign":"center","wrapDistance":{"left":9.0,"top":0.0,"right":9.0,"bottom":0.0},"overlap":true}"#,
     );
 }
 
@@ -95,9 +95,9 @@ fn character_scale_is_a_fraction_and_spacing_in_lines_is_lines() {
 #[test]
 fn a_document_grid_is_in_points() {
     let grid = DocumentGrid { kind: Some("lines".into()), line_pitch: Some(312), char_space: None };
-    stored(&grid, r#"{"kind":"lines","linePitch":15.6}"#);
+    stored(&grid, r#"{"kind":"lines","lineHeight":15.6}"#);
     let chars = DocumentGrid { kind: Some("linesAndChars".into()), line_pitch: Some(480), char_space: Some(2048) };
-    stored(&chars, r#"{"kind":"linesAndChars","linePitch":24.0,"charSpace":0.5}"#);
+    stored(&chars, r#"{"kind":"linesAndCharacters","lineHeight":24.0,"characterSpacing":0.5}"#);
     stored(&DocumentGrid::default(), "{}");
 }
 
@@ -108,12 +108,12 @@ fn a_section_leaves_out_what_is_unset() {
     stored_value(
         &section,
         json!({
-            "start": "nextPage", "pageWidth": 612.0, "pageHeight": 792.0, "landscape": false,
-            "marginTop": 72.0, "marginBottom": 72.0, "marginLeft": 72.0, "marginRight": 72.0,
-            "header": 36.0, "footer": 36.0, "gutter": 0.0,
+            "start": "nextPage", "pageSize": { "width": 612.0, "height": 792.0 }, "orientation": "portrait",
+            "margins": { "left": 72.0, "top": 72.0, "right": 72.0, "bottom": 72.0 },
+            "headerDistance": 36.0, "footerDistance": 36.0, "gutter": 0.0,
             "columns": { "count": 1, "space": 36.0, "separator": false, "widths": [] },
-            "headers": { "default": 1 }, "footers": {}, "titlePage": false,
-            "pageNumberFormat": "decimal", "verticalAlign": "top", "rtl": false
+            "headers": { "default": 1 }, "footers": {},
+            "pageNumberFormat": "decimal", "verticalAlign": "top"
         }),
     );
 }
@@ -276,7 +276,7 @@ fn a_bordered_shaded_cell_stores_shared_colours() {
     };
     stored(
         &cell,
-        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[{"kind":"luminanceMultiply","amount":0.2},{"kind":"luminanceOffset","amount":0.8}]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal","noWrap":false}"##,
+        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[{"kind":"luminanceMultiply","amount":0.2},{"kind":"luminanceOffset","amount":0.8}]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal"}"##,
     );
 }
 

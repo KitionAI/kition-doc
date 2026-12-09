@@ -75,8 +75,10 @@ in `value`, their size, turn and placement in `frame` and every other member in 
 
 ```json
 { "$type": "Inline", "uid": 21, "value": { "kind": "shape" },
-  "frame": { "w": 120, "h": 60, "rot": 30, "float": { "wrap": "square", "hRel": "column", "vRel": "paragraph",
-             "x": 0, "y": 0, "dist": 9, "distTop": 0, "distBottom": 0, "effect": [0, 0, 0, 0] } },
+  "frame": { "width": 120, "height": 60, "rotation": 30,
+             "float": { "wrap": "square", "horizontalFrom": "column", "verticalFrom": "paragraph", "x": 0, "y": 0,
+                        "wrapDistance": { "left": 9, "top": 0, "right": 9, "bottom": 0 },
+                        "effectExtent": { "left": 0, "top": 0, "right": 0, "bottom": 0 } } },
   "look": { "geometry": { "preset": "ellipse", "adjust": {} }, "fill": { "color": { "rgb": "#FFFF00" } },
             "stroke": { "color": { "rgb": "#000000" }, "width": 1 }, "uid": 21 } }
 ```
@@ -647,8 +649,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `width` | number | points |  |  |
-| `widthShare` | number | fraction |  | The width as a share of the table's. |
+| `width` | [`Width`](#width) |  |  | The preferred width: points, or a share of the table's `{share}`; left out, automatic. |
 | `span` | integer |  | required | The grid columns it spans. |
 | `vmerge` | one of `none`, `restart`, `continue` |  | required | Merged with the cells above and below. |
 | `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
@@ -657,7 +658,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | `verticalAlignSet` | `true` |  |  | The `.docx` set `verticalAlign` top explicitly, which overrides a table style. |
 | `insets` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  |  | The cell's insets, its text's distance from its edges. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  | required |  |
-| `noWrap` | boolean |  | required |  |
+| `wrap` | `false` |  |  | Its text does not wrap; left out, it wraps. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
 | `fmtChange` | [`CellChange`](#cellchange) |  |  |  |
 
@@ -795,9 +796,9 @@ The start and end marks of a content control, which take room on the line.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `kind` | string |  |  | The grid type (`lines`, `linesAndChars`, `snapToChars`); left out: no grid. |
-| `linePitch` | number | points |  | The line pitch. |
-| `charSpace` | number | points |  | The character pitch adjustment. |
+| `kind` | one of `default`, `lines`, `linesAndCharacters`, `snapToCharacters` |  |  | The grid type; left out: no grid. |
+| `lineHeight` | number | points |  | The height of a grid line. |
+| `characterSpacing` | number | points |  | The character pitch adjustment. |
 
 ### `EastAsianLayout`
 
@@ -858,25 +859,23 @@ Where a drawing object sits: inline with the text or floating, and how text wrap
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `wrap` | one of `inline`, `square`, `tight`, `through`, `topAndBottom`, `behindText`, `inFrontOfText` |  | required |  |
-| `hRel` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `x` is measured from. |
-| `vRel` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `y` is measured from. |
+| `horizontalFrom` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `x` is measured from. |
+| `verticalFrom` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `y` is measured from. |
 | `x` | number | points | required |  |
 | `y` | number | points | required |  |
-| `hAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned horizontally instead of `x`. |
-| `vAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned vertically instead of `y`. |
-| `dist` | number | points | required | The distance from the text at the left and right. |
-| `distTop` | number | points | required | The distance from the text above. |
-| `distBottom` | number | points | required | The distance from the text below. |
+| `horizontalAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned horizontally instead of `x`. |
+| `verticalAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned vertically instead of `y`. |
+| `wrapDistance` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  | required | The distance from the text around it. |
 | `effectExtent` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  | required | Room for effects such as shadows. |
 | `rotation` | number | degrees |  | Clockwise about its centre. |
 | `flipH` | boolean |  |  | Mirrored left to right. |
 | `flipV` | boolean |  |  | Mirrored top to bottom. |
-| `z` | integer |  |  | Its place among floating objects, higher on top. |
+| `zOrder` | integer |  |  | Its place among floating objects, higher on top. |
 | `wrapPolygon` | array of [number, number] |  |  | The outline text wraps tightly around, `[x, y]` points as shares of the frame. |
 | `keepApart` | boolean |  |  | It may not overlap other floating objects. |
-| `relWidth` | object: `from`, `share` |  |  | Its width as a share of an area of the page. |
+| `relativeWidth` | object: `from`, `share` |  |  | Its width as a share of an area of the page. |
 
-`Float.relWidth` members:
+`Float.relativeWidth` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -1257,14 +1256,19 @@ A tracked change of a row's properties: the properties before it and the revisio
 | `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
 | `old` | [`RowProps`](#rowprops) |  | required | The properties before the change. |
 
+### `RowHeight`
+
+A row's height: exactly so many points `{points}`, or at least so many `{atLeast}`.
+
+Value: object that is one of `points`, `atLeast`.
+
 ### `RowProps`
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `height` | number | points |  |  |
-| `heightRule` | one of `auto`, `atLeast`, `exact` |  | required |  |
-| `header` | boolean |  | required | Repeated at the top of each page. |
-| `cantSplit` | boolean |  | required | Not split across pages. |
+| `height` | [`RowHeight`](#rowheight) |  |  | Left out: as tall as its contents. |
+| `repeatHeader` | `true` |  |  | Repeated at the top of each page. |
+| `allowSplit` | `false` |  |  | Kept on one page; left out, it may break across pages. |
 | `paraId` | integer |  |  | The row's id in the `.docx` (`w14:paraId`). |
 | `exceptions` | string |  |  | Table properties that differ for this row (`w:tblPrEx`), kept as their XML for the `.docx`. |
 | `fmtChange` | [`RowChange`](#rowchange) |  |  |  |
@@ -1285,29 +1289,32 @@ A section's page setup.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `start` | one of `nextPage`, `continuous`, `evenPage`, `oddPage`, `nextColumn` |  | required | Where the section starts. |
-| `pageWidth` | number | points | required | The page width. |
-| `pageHeight` | number | points | required | The page height. |
-| `landscape` | boolean |  | required |  |
-| `marginTop` | number | points | required |  |
-| `marginBottom` | number | points | required |  |
-| `marginLeft` | number | points | required |  |
-| `marginRight` | number | points | required |  |
-| `header` | number | points | required | The header's distance from the page's top. |
-| `footer` | number | points | required | The footer's distance from the page's bottom. |
+| `pageSize` | object: `width`, `height` |  | required | The page's size as it lies (wider than tall in landscape). |
+| `orientation` | one of `portrait`, `landscape` |  | required |  |
+| `margins` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  | required | The page's margins. |
+| `headerDistance` | number | points | required | The header's distance from the page's top. |
+| `footerDistance` | number | points | required | The footer's distance from the page's bottom. |
 | `gutter` | number | points | required |  |
 | `columns` | [`Columns`](#columns) |  | required |  |
 | `headers` | [`HeaderSet`](#headerset) |  | required |  |
 | `footers` | [`HeaderSet`](#headerset) |  | required |  |
-| `titlePage` | boolean |  | required | The first page has its own header and footer. |
+| `differentFirstPage` | `true` |  |  | The first page has its own header and footer. |
 | `pageNumberStart` | integer |  |  | The first page's number. |
 | `pageNumberFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `lineNumbers` | [`LineNumbering`](#linenumbering) |  |  |  |
 | `verticalAlign` | one of `top`, `center`, `bottom` |  | required | Where the text sits on the page, top to bottom. |
 | `pageBorders` | [`Borders`](#borders) |  |  |  |
-| `rtl` | boolean |  | required | Right-to-left: the columns run from the right. |
+| `rightToLeft` | `true` |  |  | Right-to-left: the columns run from the right. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  |  | Left out: horizontal. |
 | `grid` | [`DocumentGrid`](#documentgrid) |  |  |  |
 | `fmtChange` | [`SectionChange`](#sectionchange) |  |  |  |
+
+`SectionProps.pageSize` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `width` | number | points | required |  |
+| `height` | number | points | required |  |
 
 ### `ShapeObject`
 
@@ -1382,12 +1389,12 @@ A floating table's place.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `hRel` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `x` is measured from. |
-| `vRel` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `y` is measured from. |
+| `horizontalFrom` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `x` is measured from. |
+| `verticalFrom` | one of `column`, `margin`, `page`, `paragraph`, `leftMargin`, `rightMargin`, `topMargin`, `bottomMargin`, `insideMargin`, `outsideMargin`, `character`, `line` |  | required | What `y` is measured from. |
 | `x` | number | points | required |  |
 | `y` | number | points | required |  |
-| `hAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned horizontally instead of `x`. |
-| `vAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned vertically instead of `y`. |
+| `horizontalAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned horizontally instead of `x`. |
+| `verticalAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned vertically instead of `y`. |
 | `wrapDistance` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  | required | The distance from the text around it. |
 | `overlap` | boolean |  | required | It may overlap other floating tables. |
 
@@ -1398,8 +1405,7 @@ A table's properties.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `style` | string |  |  | The table style, by its style id. |
-| `width` | number | points |  |  |
-| `widthShare` | number | fraction |  | The width as a share of the text area's. |
+| `width` | [`Width`](#width) |  |  | The preferred width: points, or a share of the text area's `{share}`; left out, automatic. |
 | `align` | one of `left`, `center`, `right`, `justify` |  |  |  |
 | `indent` | number | points |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
@@ -1487,6 +1493,12 @@ The theme fonts a run names (`majorHAnsi`, `minorEastAsia`, ...) and the fonts t
 | `fontFamilyEastAsian` | string |  |  | The East Asian font it stood for. |
 | `fontFamilyComplexScript` | string |  |  | The complex-script font it stood for. |
 
+### `Width`
+
+A preferred width: a number of points, or a share of what it is a share of `{share}` (1 is all of it).
+
+Value: number, or object that is one of `share`.
+
 ### `Wrapper`
 
 A content control (`w:sdt`) or custom XML element a `.docx` had around the content, kept and written back around the same content.
@@ -1540,11 +1552,11 @@ settings, its theme, its styles and the document defaults.
     "document": {
       "$type": "Document",
       "lastSection": {
-        "start": "nextPage", "pageWidth": 612, "pageHeight": 792, "landscape": false,
-        "marginTop": 72, "marginBottom": 72, "marginLeft": 72, "marginRight": 72,
-        "header": 36, "footer": 36, "gutter": 0,
+        "pageSize": { "width": 612, "height": 792 }, "orientation": "portrait",
+        "margins": { "left": 72, "top": 72, "right": 72, "bottom": 72 },
+        "headerDistance": 36, "footerDistance": 36, "start": "nextPage", "gutter": 0,
         "columns": { "count": 1, "space": 36, "separator": false, "widths": [] },
-        "headers": {}, "footers": {}, "titlePage": false, "pageNumberFormat": "decimal", "verticalAlign": "top", "rtl": false
+        "headers": {}, "footers": {}, "pageNumberFormat": "decimal", "verticalAlign": "top"
       },
       "body": ["b1", "b2"]
     },

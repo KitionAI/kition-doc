@@ -370,8 +370,8 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     );
     // Points, not twentieths of a point.
     let section = replica.get(&kdm_model_root(), "lastSection").unwrap_or_else(|e| panic!("lastSection: {e}"));
-    assert_eq!(section["grid"]["linePitch"].as_f64(), Some(15.6), "{section}");
-    assert_eq!(section["grid"]["charSpace"].as_f64(), Some(-12.0 / 4096.0), "{section}");
+    assert_eq!(section["grid"]["lineHeight"].as_f64(), Some(15.6), "{section}");
+    assert_eq!(section["grid"]["characterSpacing"].as_f64(), Some(-12.0 / 4096.0), "{section}");
     let widths = &section["columns"]["widths"];
     assert_eq!((widths[0]["width"].as_f64(), widths[0]["spaceAfter"].as_f64()), (Some(200.0), Some(18.0)), "{section}");
     assert_eq!((widths[1]["width"].as_f64(), widths[1].get("spaceAfter")), (Some(250.0), None), "{section}");
@@ -408,7 +408,7 @@ fn parsed(json: &str) -> Value {
     whole(serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}")))
 }
 
-const FLOAT: &str = r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0,"y":0,"dist":0,"distTop":0,"distBottom":0,"effectExtent":{"left":0,"top":0,"right":0,"bottom":0}}"#;
+const FLOAT: &str = r#"{"wrap":"inline","horizontalFrom":"column","verticalFrom":"column","x":0,"y":0,"wrapDistance":{"left":0,"top":0,"right":0,"bottom":0},"effectExtent":{"left":0,"top":0,"right":0,"bottom":0}}"#;
 
 /// The stored registers of drawing object `uid`: its `value`, `frame` and its member fields (with
 /// its tool id).

@@ -369,15 +369,17 @@ pub enum LineNumberRestart {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DocumentGrid {
-    /// OOXML grid type; absent means the standard's default (no grid).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// OOXML grid type; absent means the standard's default (no grid). Stored as a word:
+    /// `default`, `lines`, `linesAndCharacters`, `snapToCharacters`.
+    #[serde(with = "crate::stored::grid_kind", skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// Line pitch in twentieths of a point, retained exactly for round trips; stored in points.
-    #[serde(with = "crate::stored::twips_opt", skip_serializing_if = "Option::is_none")]
+    /// Line pitch in twentieths of a point, retained exactly for round trips; stored in points as
+    /// `lineHeight`.
+    #[serde(rename = "lineHeight", with = "crate::stored::twips_opt", skip_serializing_if = "Option::is_none")]
     pub line_pitch: Option<i32>,
     /// Signed character-pitch adjustment in 1/4096 points, retained for round trips; stored in
-    /// points.
-    #[serde(with = "crate::stored::q4096_opt", skip_serializing_if = "Option::is_none")]
+    /// points as `characterSpacing`.
+    #[serde(rename = "characterSpacing", with = "crate::stored::q4096_opt", skip_serializing_if = "Option::is_none")]
     pub char_space: Option<i32>,
 }
 
@@ -399,21 +401,33 @@ impl DocumentGrid {
     }
 }
 
-/// Page setup and section-level settings.
+/// Page setup and section-level settings. Stored ([`crate::stored::section`]) with the page's
+/// size as `pageSize {width, height}` and its `orientation` (`portrait`, `landscape`), the
+/// margins as one `office.Sides` (`margins`), the header's and footer's distances from the page's
+/// edge as `headerDistance` and `footerDistance`, `differentFirstPage` and `rightToLeft`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(remote = "Self", default, rename_all = "camelCase")]
 pub struct SectionProps {
     pub start: SectionStart,
     /// Page width/height, points (already swapped for landscape).
+    #[serde(skip)]
     pub page_width: f32,
+    #[serde(skip)]
     pub page_height: f32,
+    #[serde(skip)]
     pub landscape: bool,
+    #[serde(skip)]
     pub margin_top: f32,
+    #[serde(skip)]
     pub margin_bottom: f32,
+    #[serde(skip)]
     pub margin_left: f32,
+    #[serde(skip)]
     pub margin_right: f32,
     /// Distance from the page edge to the header / footer.
+    #[serde(skip)]
     pub header: f32,
+    #[serde(skip)]
     pub footer: f32,
     pub gutter: f32,
     /// Mirror margins (inside/outside) — set from the document settings.
@@ -421,6 +435,7 @@ pub struct SectionProps {
     pub headers: HeaderSet,
     pub footers: HeaderSet,
     /// Different first page header/footer.
+    #[serde(skip)]
     pub title_page: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_number_start: Option<u32>,
@@ -431,6 +446,7 @@ pub struct SectionProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_borders: Option<Borders>,
     /// Text direction / bidi section.
+    #[serde(skip)]
     pub rtl: bool,
     /// Which way the body's text runs (`w:textDirection`): turned sections set their lines top
     /// to bottom, stacked from right to left (or bottom to top, stacked left to right).

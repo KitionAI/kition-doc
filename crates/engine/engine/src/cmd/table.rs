@@ -188,7 +188,7 @@ pub fn specs() -> Vec<CommandSpec> {
             // and a value written as it was read changes nothing either.
             .moves_only_when(|s, v| property_changes(s, v).is_ok_and(|c| c.is_empty()))
             .params(
-            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "cellInsets"?: {left?, top?, right?, bottom?} (pt), …the table's other members as read, "row"?: {"height"?: pt|null, "heightRule"?: "auto|atLeast|exact", "header"?: bool, "cantSplit"?: bool, …}, "cell"?: {"width"?: pt|null, "verticalAlign"?: "top|center|bottom", …}, "columnWidth"?: pt} (what it answers without settings; row, column and cell are the caret's)"#,
+            r#"{"align"?: "left|center|right", "width"?: pt | {"share": number (a fraction of the text column, 0.01 to 1)} | null, "indent"?: pt, "cellInsets"?: {left?, top?, right?, bottom?} (pt), …the table's other members as read, "row"?: {"height"?: {"points": pt} | {"atLeast": pt} | null (automatic), "repeatHeader"?: bool, "allowSplit"?: bool, …}, "cell"?: {"width"?: pt | {"share": number} | null, "verticalAlign"?: "top|center|bottom", "wrap"?: bool, …}, "columnWidth"?: pt} (what it answers without settings; row, column and cell are the caret's)"#,
         )),
         CommandSpec::new("table.fromText", "Convert Text to Table", "Insert › Tables", from_text).params(r#"{"separator"?: "tab|comma"}"#),
         CommandSpec::new("table.quick", "Quick Tables", "Insert › Tables", quick_table).params(r#"{"kind"?: "calendar|tabular|matrix"}"#),
@@ -348,10 +348,9 @@ fn set_column_width(t: &mut Table, r: usize, c: usize, w: f32) {
 
 /// The table members `table.properties` reads and takes (the stored table properties), beside
 /// `row`, `cell` and `columnWidth`.
-const TABLE_MEMBERS: [&str; 20] = [
+const TABLE_MEMBERS: [&str; 19] = [
     "style",
     "width",
-    "widthShare",
     "align",
     "indent",
     "borders",
@@ -372,12 +371,22 @@ const TABLE_MEMBERS: [&str; 20] = [
 ];
 
 /// The flat settings `table.properties` took before it took what it reads, and where each is now.
-const FLAT_SETTINGS: [(&str, &str); 5] = [
-    ("rowHeight", "\"row\": {\"height\": pt | null}"),
-    ("rowHeightRule", "\"row\": {\"heightRule\": \"auto|atLeast|exact\"}"),
-    ("allowBreak", "\"row\": {\"cantSplit\": bool} (the opposite)"),
-    ("cellWidth", "\"cell\": {\"width\": pt | null}"),
+const FLAT_SETTINGS: [(&str, &str); 6] = [
+    ("rowHeight", "\"row\": {\"height\": {\"points\" | \"atLeast\"} | null}"),
+    ("rowHeightRule", "\"row\": {\"height\": {\"points\" | \"atLeast\"} | null}"),
+    ("allowBreak", "\"row\": {\"allowSplit\": bool}"),
+    ("cellWidth", "\"cell\": {\"width\": pt | {\"share\"} | null}"),
     ("verticalAlign", "\"cell\": {\"verticalAlign\": \"top|center|bottom\"}"),
+    ("widthShare", "\"width\": {\"share\": a fraction of the text column}"),
+];
+
+/// The members of `row` and `cell` stored under another name or form, and the one they take.
+const OLD_MEMBERS: [(&str, &str); 5] = [
+    ("row.heightRule", "\"height\": {\"points\"} (exactly) or {\"atLeast\"}, null for automatic"),
+    ("row.header", "\"repeatHeader\": bool"),
+    ("row.cantSplit", "\"allowSplit\": bool (the opposite)"),
+    ("cell.widthShare", "\"width\": {\"share\": a fraction of the table's width}"),
+    ("cell.noWrap", "\"wrap\": bool (the opposite)"),
 ];
 
 /// What `table.properties` with `v` changes in the caret's table: its properties, the caret's
@@ -456,14 +465,9 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
         changes.table_members.clone_from(&changed);
         let changed = |k: &str| changed.iter().any(|c| c == k);
         if changed("width") {
+            // Points or a share of the text column, one or the other.
             props.width = size_in("width", props.width, 6.0, 1584.0)?;
-            // A new width replaces the share of the text column, unless that changes too.
-            if !changed("widthShare") {
-                props.width_pct = None;
-            }
-        }
-        if changed("widthShare") {
-            props.width_pct = size_in("widthShare", props.width_pct, 1.0, 100.0)?;
+            props.width_pct = size_in("width.share", props.width_pct, 1.0, 100.0)?;
         }
         if changed("indent") {
             props.indent = size_in("indent", props.indent, -1584.0, 1584.0)?;
@@ -474,7 +478,15 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
     let object = |name: &str| -> Result<Option<&serde_json::Map<String, Value>>, CmdError> {
         match params.get(name) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Object(members)) => Ok(Some(members)),
+            Some(Value::Object(members)) => {
+                if let Some((old, new)) = OLD_MEMBERS
+                    .iter()
+                    .find(|(old, _)| old.strip_prefix(name).and_then(|k| k.strip_prefix('.')).is_some_and(|k| members.contains_key(k)))
+                {
+                    return Err(CmdError::Params(format!("table.properties: `{old}` is {new}")));
+                }
+                Ok(Some(members))
+            }
             Some(other) => Err(CmdError::Params(format!("table.properties: `{name}` is an object, as `table.properties` reads it; got {other}"))),
         }
     };
@@ -485,13 +497,6 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
         let mut props: RowProps = serde_json::from_value(value).map_err(|e| bad("`row`", e))?;
         if changed.iter().any(|k| k == "height") {
             props.height = size_in("row.height", props.height, 1.0, 1584.0)?;
-            if !changed.iter().any(|k| k == "heightRule") {
-                props.height_rule = match (props.height, props.height_rule) {
-                    (None, _) => HeightRule::Auto,
-                    (Some(_), HeightRule::Auto) => HeightRule::AtLeast,
-                    (Some(_), rule) => rule,
-                };
-            }
         }
         changes.row = Some(props);
     }
@@ -506,6 +511,7 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
         let mut props: CellProps = serde_json::from_value(value).map_err(|e| bad("`cell`", e))?;
         if changed.iter().any(|k| k == "width") {
             props.width = size_in("cell.width", props.width, 6.0, 1584.0)?;
+            props.width_pct = size_in("cell.width.share", props.width_pct, 1.0, 100.0)?;
         }
         changes.cell = Some(props);
     }
@@ -551,7 +557,7 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
         if let Some(props) = &changes.table {
             let (width, share) = (t.props.width, t.props.width_pct);
             t.props = props.clone();
-            if changes.column_width.is_some() && !changes.table_members.iter().any(|k| k == "width" || k == "widthShare") {
+            if changes.column_width.is_some() && !changes.table_members.iter().any(|k| k == "width") {
                 (t.props.width, t.props.width_pct) = (width, share);
             }
         }

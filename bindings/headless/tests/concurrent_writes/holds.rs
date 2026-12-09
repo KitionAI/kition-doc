@@ -252,12 +252,12 @@ async fn ink_without_its_page_or_pen_is_refused_for_an_agent() {
     let no_pen = f
         .run(
             None,
-            json!([{ "command": "drawing.ink", "params": { "placement": { "page": 0 }, "strokes": [{ "points": [[1.0, 1.0], [9.0, 9.0]] }] } }]),
+            json!([{ "command": "drawing.ink", "params": { "placement": { "page": "page:1" }, "strokes": [{ "points": [[1.0, 1.0], [9.0, 9.0]] }] } }]),
         )
         .await
         .unwrap_err();
     assert!(no_pen.to_string().contains("width"), "{no_pen}");
-    f.run(None, json!([{ "command": "drawing.ink", "params": { "placement": { "page": 0 }, "strokes": [stroke(300.0)] } }])).await.unwrap();
+    f.run(None, json!([{ "command": "drawing.ink", "params": { "placement": { "page": "page:1" }, "strokes": [stroke(300.0)] } }])).await.unwrap();
     f.close().await;
 }
 
@@ -265,8 +265,8 @@ async fn ink_without_its_page_or_pen_is_refused_for_an_agent() {
 /// drawn under the path refuses it; typing elsewhere does not.
 #[tokio::test]
 async fn an_eraser_path_holds_the_strokes_it_could_take() {
-    let erase = json!([{ "command": "drawing.erase", "params": { "placement": { "page": 0 }, "path": [[150.0, 290.0], [150.0, 410.0]] } }]);
-    let ink = |y: f64| ("drawing.ink", json!({ "placement": { "page": 0 }, "strokes": [stroke(y)] }));
+    let erase = json!([{ "command": "drawing.erase", "params": { "placement": { "page": "page:1" }, "path": [[150.0, 290.0], [150.0, 410.0]] } }]);
+    let ink = |y: f64| ("drawing.ink", json!({ "placement": { "page": "page:1" }, "strokes": [stroke(y)] }));
     let mut doc = document();
     doc.execute(ink(300.0).0, ink(300.0).1).unwrap();
     let bytes = doc.save(None).unwrap();

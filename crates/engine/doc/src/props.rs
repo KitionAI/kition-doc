@@ -1273,18 +1273,18 @@ impl TextDirection {
     }
 }
 
-/// Table-wide properties.
+/// Table-wide properties. Stored with its preferred width as one member, `width`: a number of
+/// points or `{"share"}`, a fraction of the text column ([`crate::stored::width`]).
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(remote = "Self", default, rename_all = "camelCase")]
 pub struct TableProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
     /// Preferred width: points (`Some`) or automatic (`None`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub width: Option<f32>,
-    /// Preferred width as a percentage of the text column (overrides `width`); stored as
-    /// `widthShare`, a fraction of it (1 = all of it).
-    #[serde(rename = "widthShare", with = "crate::stored::fraction_opt", skip_serializing_if = "Option::is_none")]
+    /// Preferred width as a percentage of the text column (overrides `width`).
+    #[serde(skip)]
     pub width_pct: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
@@ -1326,17 +1326,20 @@ pub struct TableProps {
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TableFloat {
-    /// What `x` is measured from: the column (`Column`), the margin or the page.
+    /// What `x` is measured from: the column (`Column`), the margin or the page; stored as
+    /// `horizontalFrom`.
+    #[serde(rename = "horizontalFrom")]
     pub h_rel: crate::para::Anchor,
     /// What `y` is measured from: the text where the table stands (`Paragraph`), the margin or
-    /// the page.
+    /// the page; stored as `verticalFrom`.
+    #[serde(rename = "verticalFrom")]
     pub v_rel: crate::para::Anchor,
     /// Offsets, points (used when the matching alignment is `None`).
     pub x: f32,
     pub y: f32,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "horizontalAlign", skip_serializing_if = "Option::is_none")]
     pub h_align: Option<crate::para::FloatAlign>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "verticalAlign", skip_serializing_if = "Option::is_none")]
     pub v_align: Option<crate::para::FloatAlign>,
     /// Distance from surrounding text: left, top, right, bottom (points); stored as
     /// `wrapDistance`, an `office.Sides`.
@@ -1379,16 +1382,22 @@ pub enum HeightRule {
     Exact,
 }
 
+/// A row's properties. Stored with its height as one member, `height`: `{"points"}` (exactly),
+/// `{"atLeast"}` or left out (automatic), as a paragraph's line spacing is; `repeatHeader` (repeat
+/// at the top of each page) and `allowSplit` (false: kept on one page) ([`crate::stored::row`]).
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(remote = "Self", default, rename_all = "camelCase")]
 pub struct RowProps {
     /// Points (meaning depends on `height_rule`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub height: Option<f32>,
+    #[serde(skip)]
     pub height_rule: HeightRule,
     /// Repeat as a header row at the top of each page.
+    #[serde(skip)]
     pub header: bool,
     /// Don't let the row break across pages.
+    #[serde(skip)]
     pub cant_split: bool,
     /// The row's id (`w14:paraId` on `w:tr`), as [`ParaProps::para_id`].
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1414,15 +1423,17 @@ pub enum VMerge {
     Continue,
 }
 
+/// A cell's properties. Stored with its preferred width as one member, `width`: a number of points
+/// or `{"share"}`, a fraction of the table's ([`crate::stored::width`]), and `wrap: false` for a
+/// cell whose text does not wrap.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(remote = "Self", default, rename_all = "camelCase")]
 pub struct CellProps {
     /// Preferred width, points.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub width: Option<f32>,
-    /// Preferred width as a percentage of the table's (`w:tcW w:type="pct"`); stored as
-    /// `widthShare`, a fraction of it.
-    #[serde(rename = "widthShare", with = "crate::stored::fraction_opt", skip_serializing_if = "Option::is_none")]
+    /// Preferred width as a percentage of the table's (`w:tcW w:type="pct"`).
+    #[serde(skip)]
     pub width_pct: Option<f32>,
     /// Number of grid columns spanned (1 = no horizontal merge).
     pub span: u32,
@@ -1442,6 +1453,8 @@ pub struct CellProps {
     pub insets: Option<[f32; 4]>,
     /// Which way the cell's text runs.
     pub text_direction: TextDirection,
+    /// The cell's text does not wrap; stored as `wrap: false`.
+    #[serde(skip)]
     pub no_wrap: bool,
     /// The `.docx` value beside `shading` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]

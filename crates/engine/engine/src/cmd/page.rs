@@ -205,6 +205,23 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
 
 /// `current` with the fields of `fields` (a JSON object of [`SectionProps`] fields, nested
 /// objects merged field by field) changed; a field the section doesn't have is refused.
+/// The section members stored under another name or form, and the one they are now.
+const RENAMED: [(&str, &str); 13] = [
+    ("section.pageWidth", "`pageSize.width`"),
+    ("section.pageHeight", "`pageSize.height`"),
+    ("section.landscape", "`orientation`: \"portrait\" or \"landscape\""),
+    ("section.marginTop", "`margins.top`"),
+    ("section.marginBottom", "`margins.bottom`"),
+    ("section.marginLeft", "`margins.left`"),
+    ("section.marginRight", "`margins.right`"),
+    ("section.header", "`headerDistance`"),
+    ("section.footer", "`footerDistance`"),
+    ("section.titlePage", "`differentFirstPage`"),
+    ("section.rtl", "`rightToLeft`"),
+    ("section.grid.linePitch", "`lineHeight`"),
+    ("section.grid.charSpace", "`characterSpacing`"),
+];
+
 fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<SectionProps, CmdError> {
     fn merge(into: &mut Value, from: &Value, path: &str) -> Result<(), CmdError> {
         let (Some(into), Some(from)) = (into.as_object_mut(), from.as_object()) else {
@@ -218,7 +235,12 @@ fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<Section
                 None if optional(path, key) => {
                     into.insert(key.clone(), value.clone());
                 }
-                None => return Err(CmdError::Params(format!("{path} has no field `{key}`"))),
+                None => {
+                    if let Some((_, kept)) = RENAMED.iter().find(|(old, _)| format!("{path}.{key}") == *old) {
+                        return Err(CmdError::Params(format!("{path} has no field `{key}`: it is {kept}")));
+                    }
+                    return Err(CmdError::Params(format!("{path} has no field `{key}`")));
+                }
             }
         }
         Ok(())
@@ -227,9 +249,11 @@ fn with_section_fields(current: &SectionProps, fields: &Value) -> Result<Section
     /// holding them.
     fn optional(path: &str, key: &str) -> bool {
         match path {
-            "section" => matches!(key, "grid" | "pageNumberStart" | "lineNumbers" | "pageBorders"),
+            "section" => {
+                matches!(key, "grid" | "pageNumberStart" | "lineNumbers" | "pageBorders" | "differentFirstPage" | "rightToLeft" | "textDirection")
+            }
             "section.headers" | "section.footers" => matches!(key, "default" | "first" | "even"),
-            "section.grid" => matches!(key, "kind" | "linePitch" | "charSpace"),
+            "section.grid" => matches!(key, "kind" | "lineHeight" | "characterSpacing"),
             "section.pageBorders" => matches!(key, "top" | "left" | "bottom" | "right" | "between" | "insideV"),
             _ => path.starts_with("section.pageBorders.") && key == "color",
         }

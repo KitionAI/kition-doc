@@ -14,8 +14,8 @@ type Current = {
   align?: string
   indent?: number
   columnWidth?: number | null
-  cellInsets?: [number, number, number, number] | null
-  row?: { height?: number | null; heightRule?: string; header?: boolean; cantSplit?: boolean } | null
+  cellInsets?: { left?: number; top?: number; right?: number; bottom?: number } | null
+  row?: { height?: { points?: number; atLeast?: number } | null; repeatHeader?: boolean; allowSplit?: boolean } | null
   cell?: { verticalAlign?: string } | null
 }
 type Fields = { align: string; indent: string; height: string; rule: string; header: boolean; allowBreak: boolean; column: string; verticalAlign: string; top: string; left: string; bottom: string; right: string }
@@ -28,20 +28,20 @@ export function TableProperties() {
     let stale = false
     void query<Current>('table.properties', {}).then((now) => {
       if (stale) return
-      const margins = now?.cellInsets ?? [0, 5.4, 0, 5.4]
+      const margins = now?.cellInsets ?? { left: 5.4, right: 5.4 }
       const values: Fields = {
         align: now?.align ?? 'left',
         indent: shown(now?.indent ?? 0),
-        height: shown(now?.row?.height ?? null),
-        rule: now?.row?.heightRule === 'exact' ? 'exact' : 'atLeast',
-        header: now?.row?.header === true,
-        allowBreak: now?.row?.cantSplit !== true,
+        height: shown(now?.row?.height?.points ?? now?.row?.height?.atLeast ?? null),
+        rule: now?.row?.height?.points != null ? 'exact' : 'atLeast',
+        header: now?.row?.repeatHeader === true,
+        allowBreak: now?.row?.allowSplit !== false,
         column: shown(now?.columnWidth ?? null),
         verticalAlign: now?.cell?.verticalAlign ?? 'top',
-        top: shown(margins[0]),
-        left: shown(margins[1]),
-        bottom: shown(margins[2]),
-        right: shown(margins[3]),
+        top: shown(margins.top ?? 0),
+        left: shown(margins.left ?? 0),
+        bottom: shown(margins.bottom ?? 0),
+        right: shown(margins.right ?? 0),
       }
       setStart(values)
       setFields(values)
@@ -65,11 +65,11 @@ export function TableProperties() {
     const row: Record<string, unknown> = {}
     if (fields.height !== start.height || fields.rule !== start.rule) {
       const height = fields.height.trim() === '' ? null : clamp(numberOf(fields.height), 1, 1584)
-      row.height = height
-      row.heightRule = height == null ? 'auto' : fields.rule
+      // Exactly `{points}` or at least `{atLeast}`; none, automatic.
+      row.height = height == null ? null : fields.rule === 'exact' ? { points: height } : { atLeast: height }
     }
-    if (fields.header !== start.header) row.header = fields.header
-    if (fields.allowBreak !== start.allowBreak) row.cantSplit = !fields.allowBreak
+    if (fields.header !== start.header) row.repeatHeader = fields.header
+    if (fields.allowBreak !== start.allowBreak) row.allowSplit = fields.allowBreak
     if (Object.keys(row).length) params.row = row
     if (fields.column !== start.column) {
       const value = clamp(numberOf(fields.column), 1, 1584)

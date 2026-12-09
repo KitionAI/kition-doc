@@ -125,9 +125,10 @@ impl FloatAlign {
     }
 }
 
-/// Floating placement (ignored when `wrap` is `Inline`).
+/// Floating placement (ignored when `wrap` is `Inline`). Stored as [`StoredFloat`]: full words
+/// for its members and its distance from the text one `office.Sides`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(from = "StoredFloat", into = "StoredFloat")]
 pub struct Float {
     pub wrap: Wrap,
     pub h_rel: Anchor,
@@ -136,9 +137,7 @@ pub struct Float {
     pub x: f32,
     pub y: f32,
     /// Alignments within the anchor area; they take precedence over the offsets.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub h_align: Option<FloatAlign>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub v_align: Option<FloatAlign>,
     /// Distance from surrounding text at the left and right (points).
     pub dist: f32,
@@ -147,35 +146,118 @@ pub struct Float {
     pub dist_bottom: f32,
     /// Room around the object for effects such as shadows (left, top, right, bottom, points),
     /// inline or floating: lines and surrounding text keep clear of it. Rotation's own overhang
-    /// is not in here: it follows from [`Float::rot`] (see [`Float::spin_pad`]). Stored as
-    /// `effectExtent`, an `office.Sides`.
-    #[serde(rename = "effectExtent", with = "crate::stored::sides")]
+    /// is not in here: it follows from [`Float::rot`] (see [`Float::spin_pad`]).
     pub effect: [f32; 4],
     /// Rotation clockwise about the object's centre, degrees (DrawingML `a:xfrm/@rot`), stored as
     /// `rotation`. Offsets and the size stay those of the unrotated frame; see [`Float::spin`].
-    #[serde(rename = "rotation", skip_serializing_if = "is_zero")]
     pub rot: f32,
     /// Mirrored left to right / top to bottom (`a:xfrm/@flipH`, `@flipV`).
-    #[serde(skip_serializing_if = "is_false")]
     pub flip_h: bool,
-    #[serde(skip_serializing_if = "is_false")]
     pub flip_v: bool,
     /// Where the object sits among the floating objects, higher on top (DrawingML
     /// `wp:anchor/@relativeHeight`). `None`: below those that have one, in document order.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub z: Option<i64>,
     /// A tight or through wrap's polygon (`wp:wrapPolygon`): text follows its outline.
     /// `None`: the whole frame.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub wrap_polygon: Option<WrapPolygon>,
     /// The object may not overlap others that may not (`wp:anchor/@allowOverlap="0"`): it moves
     /// down below them.
-    #[serde(skip_serializing_if = "is_false")]
     pub keep_apart: bool,
     /// A width set as a share of an area of the page (`wp14:sizeRelH`), which sizes the object
     /// instead of its stored width.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub rel_width: Option<RelSize>,
+}
+
+/// A [`Float`] as stored: what `x` and `y` are measured from (`horizontalFrom`,
+/// `verticalFrom`), the alignments instead of them (`horizontalAlign`, `verticalAlign`), the
+/// distance from the text (`wrapDistance`, an `office.Sides`; the model keeps one distance for the
+/// left and the right, the larger), the room for effects (`effectExtent`, an `office.Sides`), the
+/// turn, the stacking order (`zOrder`) and a width as a share of the page (`relativeWidth`).
+#[derive(Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct StoredFloat {
+    wrap: Wrap,
+    horizontal_from: Anchor,
+    vertical_from: Anchor,
+    x: f32,
+    y: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    horizontal_align: Option<FloatAlign>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vertical_align: Option<FloatAlign>,
+    #[serde(with = "crate::stored::sides")]
+    wrap_distance: [f32; 4],
+    #[serde(with = "crate::stored::sides")]
+    effect_extent: [f32; 4],
+    #[serde(skip_serializing_if = "is_zero")]
+    rotation: f32,
+    #[serde(skip_serializing_if = "is_false")]
+    flip_h: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    flip_v: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    z_order: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wrap_polygon: Option<WrapPolygon>,
+    #[serde(skip_serializing_if = "is_false")]
+    keep_apart: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    relative_width: Option<RelSize>,
+}
+
+impl Default for StoredFloat {
+    fn default() -> StoredFloat {
+        Float::default().into()
+    }
+}
+
+impl From<Float> for StoredFloat {
+    fn from(f: Float) -> StoredFloat {
+        StoredFloat {
+            wrap: f.wrap,
+            horizontal_from: f.h_rel,
+            vertical_from: f.v_rel,
+            x: f.x,
+            y: f.y,
+            horizontal_align: f.h_align,
+            vertical_align: f.v_align,
+            wrap_distance: [f.dist, f.dist_top, f.dist, f.dist_bottom],
+            effect_extent: f.effect,
+            rotation: f.rot,
+            flip_h: f.flip_h,
+            flip_v: f.flip_v,
+            z_order: f.z,
+            wrap_polygon: f.wrap_polygon,
+            keep_apart: f.keep_apart,
+            relative_width: f.rel_width,
+        }
+    }
+}
+
+impl From<StoredFloat> for Float {
+    fn from(f: StoredFloat) -> Float {
+        let [left, top, right, bottom] = f.wrap_distance;
+        Float {
+            wrap: f.wrap,
+            h_rel: f.horizontal_from,
+            v_rel: f.vertical_from,
+            x: f.x,
+            y: f.y,
+            h_align: f.horizontal_align,
+            v_align: f.vertical_align,
+            dist: left.max(right),
+            dist_top: top,
+            dist_bottom: bottom,
+            effect: f.effect_extent,
+            rot: f.rotation,
+            flip_h: f.flip_h,
+            flip_v: f.flip_v,
+            z: f.z_order,
+            wrap_polygon: f.wrap_polygon,
+            keep_apart: f.keep_apart,
+            rel_width: f.relative_width,
+        }
+    }
 }
 
 /// A size as a share of an area of the page (`wp14:sizeRelH`, `wp14:sizeRelV`).

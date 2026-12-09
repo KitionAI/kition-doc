@@ -76,6 +76,8 @@ const HANDLED: &[&str] = &[
     // A floating object's place in the stack (`wp:anchor/@relativeHeight`): a value in the
     // object's frame, not a reference.
     "para.rs: z: Option<i64>",
+    // The same place as the floating object is stored (`StoredFloat::z_order`, `zOrder`).
+    "para.rs: z_order: Option<i64>",
     // A connector's glued ends: the shapes' document ids (`uid`, KitDrawing DR2, the same on every
     // replica) and their connection sites, values like `uid` itself.
     "graphic.rs: start: Option<(u32, u32)>",

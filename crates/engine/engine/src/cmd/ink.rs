@@ -17,10 +17,10 @@ pub const ERASER_RADIUS: f64 = 4.0;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("drawing.ink", "Draw Ink Strokes", "", add).params(
-            r#"{"strokes": [{"tool"?: "pen"|"pencil"|"highlighter", "color"?, "width"?: pt, "points": [[x, y, pressure?], …]}], "placement"?: {"page"}} (page points; members left out take the current pen)"#,
+            r#"{"strokes": [{"tool"?: "pen"|"pencil"|"highlighter", "color"?, "width"?: pt, "points": [[x, y, pressure?], …]}], "placement"?: {"page": "page:<n>"}} (page points; members left out take the current pen)"#,
         ),
         CommandSpec::new("drawing.erase", "Erase Ink", "", erase)
-            .params(r#"{"path": [[x, y], …] | "x", "y", "radius"?: pt, "placement"?: {"page"}} (deletes the strokes the path touches)"#),
+            .params(r#"{"path": [[x, y], …] | "x", "y", "radius"?: pt, "placement"?: {"page": "page:<n>"}} (deletes the strokes the path touches)"#),
     ]
 }
 
@@ -39,12 +39,20 @@ fn not_a_person(s: &Session) -> bool {
 /// names it: the caret's page is the editor's, not the document's, and no premise
 /// can hold it.
 fn page_of(s: &mut Session, v: &Value, cmd: &str) -> Result<usize, CmdError> {
-    let named = v.get("placement").and_then(|p| p.get("page")).or_else(|| v.get("page")).and_then(Value::as_u64);
+    // `placement.page` is the page's id (`page:<n>`, from 1); the editor's `ink.stroke` and
+    // `ink.erase` name the page they draw on by its index (`page`, from 0).
+    let named = match v.get("placement").and_then(|p| p.get("page")) {
+        Some(page) => Some(
+            super::drawing::placement_page(page)
+                .ok_or_else(|| CmdError::Params(format!("{cmd}: `placement.page` is the page's id, \"page:<n>\" counted from 1, not {page}")))?,
+        ),
+        None => v.get("page").and_then(Value::as_u64).map(|p| usize::try_from(p).unwrap_or(usize::MAX)),
+    };
     if named.is_none() && not_a_person(s) {
-        return Err(CmdError::Params(format!("{cmd}: give `placement.page` (the page the points are on, counted from 0)")));
+        return Err(CmdError::Params(format!("{cmd}: give `placement.page` (the page the points are on, its id \"page:<n>\" counted from 1)")));
     }
     Ok(match named {
-        Some(p) => usize::try_from(p).unwrap_or(usize::MAX),
+        Some(p) => p,
         None => {
             let layout = s.layout();
             layout.caret_on(&s.sel.focus, s.page_hint).map_or(s.page_hint, |c| c.page)
@@ -162,7 +170,7 @@ mod tests {
         let r = s
             .run(
                 "drawing.ink",
-                &json!({ "placement": { "page": 0 }, "strokes": [
+                &json!({ "placement": { "page": "page:1" }, "strokes": [
                     { "points": [[100, 100], [200, 100]], "color": { "rgb": "#C00000" }, "width": 2 },
                     { "tool": "highlighter", "points": [[100, 160], [200, 160]] },
                 ] }),
@@ -189,7 +197,7 @@ mod tests {
 
         // The eraser takes the stroke its path crosses, and only it, in one step.
         let undo = s.history.len();
-        let r = s.run("drawing.erase", &json!({ "placement": { "page": 0 }, "path": [[150, 80], [150, 120]] })).unwrap();
+        let r = s.run("drawing.erase", &json!({ "placement": { "page": "page:1" }, "path": [[150, 80], [150, 120]] })).unwrap();
         assert_eq!(r["erased"], 1);
         assert_eq!(s.history.len(), undo + 1);
         let left = inks(&mut s);

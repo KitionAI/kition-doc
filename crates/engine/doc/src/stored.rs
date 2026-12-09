@@ -302,6 +302,341 @@ pub mod glued_opt {
     }
 }
 
+/// A preferred width as stored: a number of points, or `{"share"}`, a fraction of what it is a
+/// share of (the model's percentage). The model's share wins over its points, as layout reads them.
+pub mod width {
+    use super::*;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(crate) struct Share {
+        share: f64,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged, expecting = "a width is a number of points or {\"share\": a fraction}")]
+    pub(crate) enum Width {
+        Points(f32),
+        Share(Share),
+    }
+
+    pub(crate) fn of(points: Option<f32>, percent: Option<f32>) -> Option<Width> {
+        match (percent, points) {
+            (Some(p), _) => Some(Width::Share(Share { share: fraction_of(p) })),
+            (None, Some(w)) => Some(Width::Points(w)),
+            (None, None) => None,
+        }
+    }
+
+    /// The model's (points, percentage).
+    pub(crate) fn split(w: Option<Width>) -> (Option<f32>, Option<f32>) {
+        match w {
+            Some(Width::Points(w)) => (Some(w), None),
+            Some(Width::Share(s)) => (None, Some(percent_of(s.share))),
+            None => (None, None),
+        }
+    }
+}
+
+/// A row's height as stored: `{"points"}` (exactly), `{"atLeast"}`, or left out (automatic).
+pub mod row_height {
+    use super::*;
+    use crate::props::HeightRule;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct Height {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        points: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_least: Option<f32>,
+    }
+
+    pub(crate) fn of(height: Option<f32>, rule: HeightRule) -> Option<Height> {
+        match (height, rule) {
+            (Some(h), HeightRule::Exact) => Some(Height { points: Some(h), at_least: None }),
+            (Some(h), HeightRule::AtLeast) => Some(Height { points: None, at_least: Some(h) }),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn split<E: serde::de::Error>(h: Option<Height>) -> Result<(Option<f32>, HeightRule), E> {
+        match h {
+            None => Ok((None, HeightRule::Auto)),
+            Some(Height { points: Some(h), at_least: None }) => Ok((Some(h), HeightRule::Exact)),
+            Some(Height { points: None, at_least: Some(h) }) => Ok((Some(h), HeightRule::AtLeast)),
+            Some(_) => Err(E::custom("a row's height is {\"points\"} (exactly) or {\"atLeast\"}; left out, automatic")),
+        }
+    }
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// [`crate::props::TableProps`] as stored.
+mod table_props {
+    use super::*;
+    use crate::props::TableProps;
+
+    #[derive(Serialize)]
+    struct Out<'a> {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<width::Width>,
+        #[serde(flatten, serialize_with = "rest")]
+        rest: &'a TableProps,
+    }
+
+    fn rest<S: Serializer>(v: &&TableProps, s: S) -> Result<S::Ok, S::Error> {
+        TableProps::serialize(v, s)
+    }
+
+    #[derive(Deserialize)]
+    struct In {
+        #[serde(default)]
+        width: Option<width::Width>,
+        #[serde(flatten, with = "TableProps")]
+        rest: TableProps,
+    }
+
+    impl Serialize for TableProps {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            Out { width: width::of(self.width, self.width_pct), rest: self }.serialize(s)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for TableProps {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<TableProps, D::Error> {
+            let In { width, mut rest } = In::deserialize(d)?;
+            (rest.width, rest.width_pct) = width::split(width);
+            Ok(rest)
+        }
+    }
+}
+
+/// [`crate::props::CellProps`] as stored.
+mod cell_props {
+    use super::*;
+    use crate::props::CellProps;
+
+    #[derive(Serialize)]
+    struct Out<'a> {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<width::Width>,
+        #[serde(flatten, serialize_with = "rest")]
+        rest: &'a CellProps,
+        #[serde(skip_serializing_if = "is_true")]
+        wrap: bool,
+    }
+
+    fn rest<S: Serializer>(v: &&CellProps, s: S) -> Result<S::Ok, S::Error> {
+        CellProps::serialize(v, s)
+    }
+
+    #[derive(Deserialize)]
+    struct In {
+        #[serde(default)]
+        width: Option<width::Width>,
+        #[serde(default = "yes")]
+        wrap: bool,
+        #[serde(flatten, with = "CellProps")]
+        rest: CellProps,
+    }
+
+    impl Serialize for CellProps {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            Out { width: width::of(self.width, self.width_pct), rest: self, wrap: !self.no_wrap }.serialize(s)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for CellProps {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<CellProps, D::Error> {
+            let In { width, wrap, mut rest } = In::deserialize(d)?;
+            (rest.width, rest.width_pct) = width::split(width);
+            rest.no_wrap = !wrap;
+            Ok(rest)
+        }
+    }
+}
+
+/// [`crate::props::RowProps`] as stored.
+mod row_props {
+    use super::*;
+    use crate::props::RowProps;
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Out<'a> {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<row_height::Height>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        repeat_header: bool,
+        #[serde(skip_serializing_if = "is_true")]
+        allow_split: bool,
+        #[serde(flatten, serialize_with = "rest")]
+        rest: &'a RowProps,
+    }
+
+    fn rest<S: Serializer>(v: &&RowProps, s: S) -> Result<S::Ok, S::Error> {
+        RowProps::serialize(v, s)
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct In {
+        #[serde(default)]
+        height: Option<row_height::Height>,
+        #[serde(default)]
+        repeat_header: bool,
+        #[serde(default = "yes")]
+        allow_split: bool,
+        #[serde(flatten, with = "RowProps")]
+        rest: RowProps,
+    }
+
+    impl Serialize for RowProps {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            Out { height: row_height::of(self.height, self.height_rule), repeat_header: self.header, allow_split: !self.cant_split, rest: self }
+                .serialize(s)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for RowProps {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<RowProps, D::Error> {
+            let In { height, repeat_header, allow_split, mut rest } = In::deserialize(d)?;
+            (rest.height, rest.height_rule) = row_height::split(height)?;
+            rest.header = repeat_header;
+            rest.cant_split = !allow_split;
+            Ok(rest)
+        }
+    }
+}
+
+/// A document grid's kind as stored, a word: `default`, `lines`, `linesAndCharacters`,
+/// `snapToCharacters` (the model keeps the file's `lines`, `linesAndChars`, `snapToChars`).
+pub mod grid_kind {
+    use super::*;
+    use serde::de::Error as _;
+
+    const WORDS: [(&str, &str); 4] =
+        [("default", "default"), ("lines", "lines"), ("linesAndChars", "linesAndCharacters"), ("snapToChars", "snapToCharacters")];
+
+    pub fn serialize<S: Serializer>(v: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
+        match v.as_deref() {
+            Some(kind) => s.serialize_str(WORDS.iter().find(|(file, _)| *file == kind).map_or(kind, |(_, word)| word)),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+        let Some(word) = Option::<String>::deserialize(d)? else { return Ok(None) };
+        WORDS.iter().find(|(_, w)| *w == word).map(|(file, _)| Some((*file).to_owned())).ok_or_else(|| {
+            D::Error::custom(format!("a document grid's kind is default, lines, linesAndCharacters or snapToCharacters; got `{word}`"))
+        })
+    }
+}
+
+/// [`crate::section::SectionProps`] as stored.
+mod section {
+    use super::*;
+    use crate::section::SectionProps;
+
+    #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+    #[serde(rename_all = "camelCase")]
+    enum Orientation {
+        Portrait,
+        Landscape,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Size {
+        width: f32,
+        height: f32,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Out<'a> {
+        page_size: Size,
+        orientation: Orientation,
+        margins: Sides,
+        header_distance: f32,
+        footer_distance: f32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        different_first_page: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        right_to_left: bool,
+        #[serde(flatten, serialize_with = "rest")]
+        rest: &'a SectionProps,
+    }
+
+    fn rest<S: Serializer>(v: &&SectionProps, s: S) -> Result<S::Ok, S::Error> {
+        SectionProps::serialize(v, s)
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct In {
+        #[serde(default)]
+        page_size: Option<Size>,
+        #[serde(default)]
+        orientation: Option<Orientation>,
+        #[serde(default)]
+        margins: Option<Sides>,
+        #[serde(default)]
+        header_distance: Option<f32>,
+        #[serde(default)]
+        footer_distance: Option<f32>,
+        #[serde(default)]
+        different_first_page: bool,
+        #[serde(default)]
+        right_to_left: bool,
+        #[serde(flatten, with = "SectionProps")]
+        rest: SectionProps,
+    }
+
+    impl Serialize for SectionProps {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            Out {
+                page_size: Size { width: self.page_width, height: self.page_height },
+                orientation: if self.landscape { Orientation::Landscape } else { Orientation::Portrait },
+                margins: Sides { left: self.margin_left, top: self.margin_top, right: self.margin_right, bottom: self.margin_bottom },
+                header_distance: self.header,
+                footer_distance: self.footer,
+                different_first_page: self.title_page,
+                right_to_left: self.rtl,
+                rest: self,
+            }
+            .serialize(s)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for SectionProps {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<SectionProps, D::Error> {
+            let In { page_size, orientation, margins, header_distance, footer_distance, different_first_page, right_to_left, mut rest } =
+                In::deserialize(d)?;
+            let base = SectionProps::default();
+            if let Some(size) = page_size {
+                (rest.page_width, rest.page_height) = (size.width, size.height);
+            }
+            rest.landscape = orientation.map_or(base.landscape, |o| o == Orientation::Landscape);
+            if let Some(m) = margins {
+                (rest.margin_left, rest.margin_top, rest.margin_right, rest.margin_bottom) = (m.left, m.top, m.right, m.bottom);
+            }
+            rest.header = header_distance.unwrap_or(base.header);
+            rest.footer = footer_distance.unwrap_or(base.footer);
+            rest.title_page = different_first_page;
+            rest.rtl = right_to_left;
+            Ok(rest)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

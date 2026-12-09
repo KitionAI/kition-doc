@@ -112,15 +112,19 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
             }
             "ink.stroke" => {
                 let mut stroke = params.clone();
-                let page = stroke.as_object_mut().and_then(|members| members.remove("page")).unwrap_or(json!(0));
-                Some(("drawing.ink", json!({ "placement": { "page": page }, "strokes": [stroke] })))
+                // The editor's page counts from 0; `placement.page` is the page's id, from 1.
+                let page = stroke.as_object_mut().and_then(|members| members.remove("page")).and_then(|page| page.as_u64()).unwrap_or(0);
+                Some(("drawing.ink", json!({ "placement": { "page": format!("page:{}", page + 1) }, "strokes": [stroke] })))
             }
             "arrange.group" => Some(("drawing.group", json!({ "ids": params.get("ids").cloned().unwrap_or(json!([])) }))),
             "edit.pasteText" => Some(("text.insert", json!({ "text": params["text"] }))),
             "format.alignCenter" => Some(("paragraph.set", json!({ "props": { "align": "center" } }))),
             "format.alignRight" => Some(("paragraph.set", json!({ "props": { "align": "right" } }))),
             "format.alignLeft" => Some(("paragraph.set", json!({ "props": { "align": "left" } }))),
-            "page.orientation" => Some(("page.pageSetup", json!({ "section": { "landscape": params.get("value") == Some(&json!("landscape")) } }))),
+            "page.orientation" => Some((
+                "page.pageSetup",
+                json!({ "section": { "orientation": if params.get("value") == Some(&json!("landscape")) { "landscape" } else { "portrait" } } }),
+            )),
             "format.underline" => {
                 let on = params.get("value").and_then(Value::as_bool).unwrap_or(true);
                 let word = if on { params.get("style").cloned().unwrap_or(json!("single")) } else { json!("none") };
@@ -132,13 +136,13 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
             "paragraph.align" => Some(("paragraph.set", json!({ "props": { "align": params["value"] } }))),
             "paragraph.style" => Some(("paragraph.set", json!({ "props": { "style": params["style"] } }))),
             "page.margins" => {
-                let mut section = serde_json::Map::new();
-                for (given, stored) in [("top", "marginTop"), ("bottom", "marginBottom"), ("left", "marginLeft"), ("right", "marginRight")] {
-                    if let Some(value) = params.get(given) {
-                        section.insert(stored.into(), value.clone());
+                let mut margins = serde_json::Map::new();
+                for side in ["top", "bottom", "left", "right"] {
+                    if let Some(value) = params.get(side) {
+                        margins.insert(side.into(), value.clone());
                     }
                 }
-                Some(("page.pageSetup", json!({ "section": section })))
+                Some(("page.pageSetup", json!({ "section": { "margins": margins } })))
             }
             "caret.set" if params.get("pos").is_some() => Some(("select.range", json!({ "anchor": params["pos"], "focus": params["pos"] }))),
             "caret.set" => Some(("select.range", json!({ "anchor": params["start"], "focus": params["end"] }))),

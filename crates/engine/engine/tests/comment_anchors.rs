@@ -82,7 +82,7 @@ fn a_selection_becomes_an_anchor_of_replica_ids_a_range_and_its_quote() {
     assert_eq!(found["found"], true);
     assert_eq!(found["exact"], true);
     assert_eq!(found["text"], "quoted passage");
-    assert_eq!(found["page"], 1);
+    assert_eq!(found["page"], "page:1");
     assert!(!found["rects"].as_array().cloned().unwrap_or_default().is_empty(), "a highlight: {found}");
     assert!(found["at"]["height"].as_f64().unwrap_or(0.0) > 0.0, "a marker's place: {found}");
 }
@@ -165,14 +165,15 @@ fn deleted_text_leaves_the_anchor_where_it_was_and_a_deleted_paragraph_loses_it(
 fn the_anchor_moves_to_the_next_page_with_its_text() {
     let mut s = new_session();
     let anchor = anchor_on(&mut s, "Gamma paragraph three.");
-    assert_eq!(locate(&mut s, &anchor)["page"], 1);
+    assert_eq!(locate(&mut s, &anchor)["page"], "page:1");
     caret_at(&mut s, 0, 0);
     run(&mut s, "page.insertBreak", json!({}));
     let found = locate(&mut s, &anchor);
     assert_eq!(found["exact"], true, "{found}");
-    assert_eq!(found["page"], 2, "{found}");
-    let pages: Vec<u64> = found["rects"].as_array().cloned().unwrap_or_default().iter().filter_map(|r| r["page"].as_u64()).collect();
-    assert!(!pages.is_empty() && pages.iter().all(|&p| p == 1), "highlighted on the second page (index 1): {found}");
+    assert_eq!(found["page"], "page:2", "{found}");
+    let pages: Vec<String> =
+        found["rects"].as_array().cloned().unwrap_or_default().iter().filter_map(|r| r["page"].as_str().map(str::to_owned)).collect();
+    assert!(!pages.is_empty() && pages.iter().all(|p| p == "page:2"), "highlighted on the second page: {found}");
 }
 
 #[test]

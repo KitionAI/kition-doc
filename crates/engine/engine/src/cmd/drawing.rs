@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(r)
         })
         .params(
-            r#"{"kind"?: "shape"|"textBox"|"chart"|"picture", "picture"?: {path, description?} (an image file of the workspace, for a picture), "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?, "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, grouping?, title?, categories?, series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id, title?, majorGridlines?, min?, max?, major?}]}}"#,
+            r#"{"kind"?: "shape"|"textBox"|"chart"|"picture", "picture"?: {path, description?} (an image file of the workspace, for a picture), "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?: "page:<n>" (the page's id, from 1), "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, grouping?, title?, categories?, series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id, title?, majorGridlines?, min?, max?, major?}]}}"#,
         ),
         CommandSpec::new("drawing.delete", "Delete Drawing Objects", "", |s, v| apply(s, "drawing.delete", v)).params(r#"{"ids": [id]}"#),
         CommandSpec::new("drawing.transform", "Transform Drawing Objects", "", |s, v| apply(s, "drawing.transform", v))
@@ -513,7 +513,7 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
     let (from, a) = end(s, &c.from)?;
     let (to, b) = end(s, &c.to)?;
     let (i, j, p0, p1) = c.sites(&a, &b).map_err(|e| fail(CMD, e))?;
-    let page = a.placement.extra.get("page").cloned().unwrap_or(json!(0));
+    let page = a.placement.extra.get("page").cloned().unwrap_or_else(|| json!(kition_doc_doc::ids::page(1)));
     let frame = kition_office_core::connect::line_frame(p0, p1);
     // A new object takes the selection's place: put it at the caret instead.
     s.sel = Selection::caret(s.sel.focus.clone());
@@ -707,6 +707,16 @@ fn doc_underline(u: kition_office_core::stored::Underline) -> kition_doc_doc::pr
     }
 }
 
+/// How `placement.page` is written: the page's id.
+const PAGE_FORM: &str =
+    "`placement.page` is the page's id, \"page:<n>\" counted from 1 (as `drawing.describe` and `doc_inspect` give it), not a number";
+
+/// The page (counted from 0, as layout counts) that `placement.page` names: the page's id,
+/// `page:<n>` counted from 1. A number names no page.
+pub fn placement_page(v: &Value) -> Option<usize> {
+    kition_doc_doc::ids::parse_page(v.as_str()?).map(|n| n - 1)
+}
+
 /// Where layout puts an object: its frame in points on its page, and its placement.
 fn frame_of(s: &mut Session, pos: &Pos, w: f32, h: f32, float: &Float) -> (Xfrm, dm::Placement) {
     let hit = s.layout().object(pos, s.page_hint);
@@ -715,7 +725,7 @@ fn frame_of(s: &mut Session, pos: &Pos, w: f32, h: f32, float: &Float) -> (Xfrm,
     let frame = Xfrm { x, y, width: f64::from(w), height: f64::from(h), rotation: f64::from(spin.deg), flip_h: spin.flip_h, flip_v: spin.flip_v };
     let mut placement =
         dm::Placement { kind: if float.wrap == Wrap::Inline { dm::PlacementKind::Inline } else { dm::PlacementKind::Float }, ..Default::default() };
-    placement.extra.insert("page".into(), json!(page));
+    placement.extra.insert("page".into(), json!(kition_doc_doc::ids::page(page + 1)));
     placement.extra.insert("wrap".into(), serde_json::to_value(float.wrap).unwrap_or(Value::Null));
     (frame, placement)
 }
@@ -868,7 +878,8 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
         after.frame.rotation = o.frame.rotation;
     }
     // The page the frame is on, when named (a shape drawn with the pointer on a later page).
-    if let Some(page) = v.get("placement").and_then(|p| p.get("page")).filter(|p| p.is_u64()) {
+    if let Some(page) = v.get("placement").and_then(|p| p.get("page")) {
+        placement_page(page).ok_or_else(|| fail("drawing.insert", DrawingError::invalid(PAGE_FORM)))?;
         after.placement.extra.insert("page".into(), page.clone());
     }
     write_back(s, "drawing.insert", uid, &before, &after, has_frame)?;
@@ -1220,8 +1231,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 .placement
                 .extra
                 .get("page")
-                .and_then(Value::as_u64)
-                .or_else(|| before.placement.extra.get("page").and_then(Value::as_u64))
+                .and_then(placement_page)
+                .or_else(|| before.placement.extra.get("page").and_then(placement_page))
                 .unwrap_or(0);
             params["frame"]["x"] = json!(after.frame.x);
             params["frame"]["y"] = json!(after.frame.y);
@@ -1291,8 +1302,8 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 .placement
                 .extra
                 .get("page")
-                .and_then(Value::as_u64)
-                .or_else(|| before.placement.extra.get("page").and_then(Value::as_u64))
+                .and_then(placement_page)
+                .or_else(|| before.placement.extra.get("page").and_then(placement_page))
                 .unwrap_or(0);
             params["frame"]["x"] = json!(after.frame.x);
             params["frame"]["y"] = json!(after.frame.y);
@@ -1342,7 +1353,7 @@ mod tests {
         let text = |s: &Session| s.doc.para_at(&Pos::body(0, 0)).map(|p| p.plain_text().to_string()).unwrap_or_default();
         let before = text(&s);
         for params in [
-            json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "x": 72, "y": 400, "width": 100, "height": 50 }, "placement": { "page": 0 } }),
+            json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "x": 72, "y": 400, "width": 100, "height": 50 }, "placement": { "page": "page:1" } }),
             json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "width": 100, "height": 50 }, "placement": { "wrap": "square" } }),
         ] {
             s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, 4) };

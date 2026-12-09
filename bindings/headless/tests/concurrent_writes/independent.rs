@@ -36,7 +36,7 @@ async fn resizing_an_object_rests_on_its_size_without_the_page_layout() {
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
-        let steps = [("page.pageSetup", json!({ "section": { "marginTop": 90 } }))];
+        let steps = [("page.pageSetup", json!({ "section": { "margins": { "top": 90 } } }))];
         if outside {
             f.colleague(&steps);
         } else {
@@ -435,7 +435,7 @@ async fn reference_metadata_does_not_hold_the_document_body() {
                 } else {
                     assert_eq!(f.texts(), TEXTS);
                     let mut saved = f.disk();
-                    assert_eq!(saved.execute("page.section", json!({})).unwrap()["landscape"], true);
+                    assert_eq!(saved.execute("page.section", json!({})).unwrap()["orientation"], "landscape");
                     if command == "footnote.options" {
                         assert_eq!(saved.execute(command, json!({})).unwrap()["footnoteFormat"], "lowerRoman");
                     } else {
@@ -765,7 +765,7 @@ async fn formatting_and_replacing_drawing_text_rest_on_the_frame_they_validate()
             json!({ "id": uid, "text": "Hi" })
         };
         let mut probe = DocDocument::open(FILE, &bytes).unwrap();
-        probe.execute("page.pageSetup", json!({ "section": { "marginLeft": 200000 } })).unwrap();
+        probe.execute("page.pageSetup", json!({ "section": { "margins": { "left": 200000 } } })).unwrap();
         assert!(probe.execute(command, params.clone()).is_err(), "hostile section must make the observed frame invalid");
         for outside in [false, true] {
             for change in ["validity", "title", "paragraph order"] {
@@ -774,14 +774,14 @@ async fn formatting_and_replacing_drawing_text_rest_on_the_frame_they_validate()
                     // The live model accepts hostile section geometry; the served file clips
                     // its lengths. Observe before a colleague makes the frame valid again.
                     let mut section = f.call("query", json!({ "objects": ["document"], "fields": ["lastSection"] })).await.unwrap()["objects"][0]["fields"]["lastSection"].clone();
-                    section["marginLeft"] = json!(200000);
+                    section["margins"]["left"] = json!(200000);
                     f.call("batch", json!({ "ops": [{ "op": "set", "target": "document", "field": "lastSection", "value": section }] }))
                         .await
                         .unwrap();
                 }
                 let basis = f.basis().await;
                 let steps = match change {
-                    "validity" => vec![("page.pageSetup", json!({ "section": { "marginLeft": 90 } }))],
+                    "validity" => vec![("page.pageSetup", json!({ "section": { "margins": { "left": 90 } } }))],
                     "title" => vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))],
                     _ => vec![
                         ("select.range", json!({ "anchor": { "block": 2, "off": 0 }, "focus": { "block": 3, "off": 0 } })),
@@ -1779,7 +1779,8 @@ async fn a_drawing_insert_rests_on_its_destination_text() {
     let mut doc = document();
     let pos = json!({ "block": 0, "off": 0 });
     doc.execute("caret.set", json!({ "pos": pos })).unwrap();
-    let params = json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "width": 60, "height": 30 }, "placement": { "page": 0 } });
+    let params =
+        json!({ "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 300, "width": 60, "height": 30 }, "placement": { "page": "page:1" } });
     doc.execute("drawing.insert", params.clone()).unwrap();
     let destination = doc.execute("file.selection", json!({})).unwrap()["anchor"]["path"][0].as_u64().unwrap();
     assert_ne!(destination, 0);
@@ -1822,7 +1823,7 @@ async fn an_eraser_rests_on_the_ink_geometry_even_when_a_hit_disappears() {
     let result = doc
         .execute(
             "drawing.ink",
-            json!({ "placement": { "page": 0 }, "strokes": [{
+            json!({ "placement": { "page": "page:1" }, "strokes": [{
         "tool": "pen", "color": { "rgb": "#C00000" }, "width": 60, "points": [[100, 100], [200, 100]]
     }] }),
         )
@@ -1830,7 +1831,7 @@ async fn an_eraser_rests_on_the_ink_geometry_even_when_a_hit_disappears() {
     assert_eq!(result["ids"].as_array().unwrap().len(), 1);
     let ink = result["ids"][0].clone();
     let bytes = doc.save(None).unwrap();
-    let erase = json!({ "placement": { "page": 0 }, "path": [[150, 120]] });
+    let erase = json!({ "placement": { "page": "page:1" }, "path": [[150, 120]] });
     assert_eq!(doc.execute("drawing.erase", erase.clone()).unwrap()["erased"], 1);
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
     doc.execute("select.addObject", json!({ "index": 0 })).unwrap();
@@ -2975,8 +2976,8 @@ async fn section_properties_do_not_hold_caret_characters() {
     for outside in [false, true] {
         for (command, params, path, value) in [
             // The section's own fields by `page.pageSetup`, the agent's one form.
-            ("page.pageSetup", json!({ "section": { "landscape": true } }), "/lastSection/landscape", json!(true)),
-            ("page.pageSetup", json!({ "section": { "pageWidth": 600, "pageHeight": 800 } }), "/lastSection/pageWidth", json!(600.0)),
+            ("page.pageSetup", json!({ "section": { "orientation": "landscape" } }), "/lastSection/orientation", json!("landscape")),
+            ("page.pageSetup", json!({ "section": { "pageSize": { "width": 600, "height": 800 } } }), "/lastSection/pageSize/width", json!(600.0)),
             ("page.columns", json!({ "count": 2 }), "/lastSection/columns/count", json!(2)),
             ("page.lineNumbers", json!({ "value": "restartPage" }), "/lastSection/lineNumbers/restart", json!("page")),
             (
@@ -2985,9 +2986,9 @@ async fn section_properties_do_not_hold_caret_characters() {
                 "/lastSection/pageNumberStart",
                 json!(2),
             ),
-            ("page.pageSetup", json!({ "section": { "marginTop": 50 } }), "/lastSection/marginTop", json!(50.0)),
+            ("page.pageSetup", json!({ "section": { "margins": { "top": 50 } } }), "/lastSection/margins/top", json!(50.0)),
             ("page.pageSetup", json!({ "section": { "verticalAlign": "center" } }), "/lastSection/verticalAlign", json!("center")),
-            ("page.pageSetup", json!({ "section": { "titlePage": true } }), "/lastSection/titlePage", json!(true)),
+            ("page.pageSetup", json!({ "section": { "differentFirstPage": true } }), "/lastSection/differentFirstPage", json!(true)),
             ("page.differentOddEven", json!({ "value": true }), "/settings/evenOddHeaders", json!(true)),
             ("page.borders", json!({ "kind": "box" }), "/lastSection/pageBorders/top/style", json!("single")),
         ] {
@@ -3177,7 +3178,7 @@ async fn table_properties_hold_the_table_fields_they_use() {
                     1 => vec![
                         ("caret.set", json!({ "pos": { "story": "body", "path": [table, 0, 1, 0], "off": 0 } })),
                         ("text.insert", json!({ "text": "Peer " })),
-                        ("table.properties", json!({ "row": { "height": 40 } })),
+                        ("table.properties", json!({ "row": { "height": { "atLeast": 40 } } })),
                     ],
                     3 => vec![("caret.set", json!({ "pos": at })), ("table.deleteTable", json!({}))],
                     4 => vec![("page.insertCover", json!({ "title": "Peer before table" }))],
@@ -3219,7 +3220,7 @@ async fn table_properties_hold_the_table_fields_they_use() {
                         assert_eq!(saved.execute("file.paragraph", json!({ "path": [table, 0, col, 0] })).unwrap()["paragraph"]["text"], text);
                     }
                     if change == 1 {
-                        assert_eq!(tab["rows"][0]["props"]["height"], 40.0);
+                        assert_eq!(tab["rows"][0]["props"]["height"], json!({ "atLeast": 40.0 }));
                     }
                 }
                 f.close().await;

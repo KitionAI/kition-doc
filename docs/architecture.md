@@ -141,7 +141,7 @@ drawn. A picture and a kept package part are asset
 references (`{"asset": "kition-asset:<sha256>", "mime"}`, kept relationships
 `{"id", "relType", "target"}`). Lengths are points,
 angles degrees clockwise, ratios fractions (a character `scale` of `0.9`, a table's or cell's
-`widthShare` of `0.5`). Two numbers keep the word processor's own unit: paragraph spacing given
+`width` of `{"share": 0.5}`). Two numbers keep the word processor's own unit: paragraph spacing given
 in lines (`spaceBeforeLines`, `spaceAfterLines`: `1.5` is one and a half lines of the paragraph's
 grid or 12 pt), and a line spacing given as a number (`1.15` times single spacing). The model keeps the
 file formats' units internally (percent, hundredths of a line, twentieths of a point) and

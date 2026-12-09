@@ -38,12 +38,12 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("comment.anchor", "Selection as Comment Anchor", "Comments", anchor)
             .params(
-                r#"{} → {ids: [object], field, range: {start, end}, quote, page, at: {page, x, y, height}} | null (the selection as a comment anchor, KitCommon CM-C3; page is a string counting from 1, at is where the selection starts in this view in page points, its page an index; null for a caret)"#,
+                r#"{} → {ids: [object], field, range: {start, end}, quote, page, at: {page, x, y, height}} | null (the selection as a comment anchor, KitCommon CM-C3; page is the page's id, "page:<n>" counted from 1, at is where the selection starts in this view in page points, its page the page's id too; null for a caret)"#,
             )
             .pure(),
         CommandSpec::new("comment.locate", "Locate Comment Anchors", "Comments", locate)
             .params(
-                r#"{"anchors": [{ids: [object], field?, range?: {start, end}, quote?, page?}]} → [{found, exact, text, page, at: {page, x, y, height} | null, rects: [{page, x, y, width, height}]}] (where each host comment anchor is in this view now, after edits: exact when its quote is still where its range says; page counts from 1)"#,
+                r#"{"anchors": [{ids: [object], field?, range?: {start, end}, quote?, page?}]} → [{found, exact, text, page, at: {page, x, y, height} | null, rects: [{page, x, y, width, height}]}] (where each host comment anchor is in this view now, after edits: exact when its quote is still where its range says; every page is the page's id, "page:<n>" counted from 1)"#,
             )
             .pure(),
     ]
@@ -251,7 +251,7 @@ fn anchor(s: &mut Session, _: &Value) -> CmdResult {
     let (a, b) = s.sel.ordered();
     let Some(mut anchor) = anchor_of(s, &a, &b) else { return Ok(Value::Null) };
     let caret = s.layout().caret_on(&a, s.page_hint);
-    anchor["at"] = caret.map_or(Value::Null, |c| json!({ "page": c.page, "x": c.x, "y": c.top, "height": c.height }));
+    anchor["at"] = caret.map_or(Value::Null, |c| json!({ "page": kition_doc_doc::ids::page(c.page + 1), "x": c.x, "y": c.top, "height": c.height }));
     Ok(anchor)
 }
 
@@ -402,15 +402,15 @@ fn locate(s: &mut Session, v: &Value) -> CmdResult {
             layout
                 .selection_rects(&s.doc, &a, &b, s.page_hint)
                 .into_iter()
-                .map(|(page, r)| json!({ "page": page, "x": r.x, "y": r.y, "width": r.w, "height": r.h }))
+                .map(|(page, r)| json!({ "page": kition_doc_doc::ids::page(page + 1), "x": r.x, "y": r.y, "width": r.w, "height": r.h }))
                 .collect()
         };
         out.push(json!({
             "found": true,
             "exact": exact,
             "text": text,
-            "page": caret.as_ref().map(|c| c.page + 1),
-            "at": caret.map(|c| json!({ "page": c.page, "x": c.x, "y": c.top, "height": c.height })),
+            "page": caret.as_ref().map(|c| kition_doc_doc::ids::page(c.page + 1)),
+            "at": caret.map(|c| json!({ "page": kition_doc_doc::ids::page(c.page + 1), "x": c.x, "y": c.top, "height": c.height })),
             "rects": rects,
         }));
     }
