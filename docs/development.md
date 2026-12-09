@@ -69,6 +69,10 @@ document id, actors and object ids from it, and two runs write the same bytes:
 KITION_REPRODUCIBLE_IDS=1794182400 cargo run -p kition-doc-kit --example checks -- conformance
 ```
 
+It writes `basic.kdoc` too, the same document in Kition Doc's own format (the manifest's first
+format, which `khp check` opens); `-- conformance basic.kdoc` writes it alone from the
+`basic.docx` already there.
+
 The ids are counted per process, so a test that writes a document this way runs alone
 (`KITION_REPRODUCIBLE_IDS=1794182400 cargo test -p kition-doc-kit --test <test> -- --test-threads=1`).
 The editor's sample, `web/public/sample/Sample.docx`, is written by `web/scripts/sample.mjs` from a

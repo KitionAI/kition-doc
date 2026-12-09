@@ -1,5 +1,6 @@
 //! Writes the conformance fixtures (KHP `spec/conformance.md`): `basic.docx`, which `doc_check`
-//! finds clean, and one `check-<code>.docx` per code of `agent/checks.json`, each a document on
+//! finds clean, and the same document as `basic.kdoc` (`-- conformance basic.kdoc` writes it alone
+//! from the `basic.docx` there), and one `check-<code>.docx` per code of `agent/checks.json`, each a document on
 //! which the check reports that code. `cargo run -p kition-doc-kit --example checks -- conformance`.
 //! The documents are built on the model and written by the engine's own DOCX writer, so they are
 //! the same on every run.
@@ -213,6 +214,11 @@ fn main() -> Result<(), String> {
     let dir = std::env::args().nth(1).unwrap_or_else(|| "conformance".into());
     let only: Vec<String> = std::env::args().skip(2).collect();
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    // `basic.kdoc` alone: from the `basic.docx` already written.
+    if only == ["basic.kdoc"] {
+        let bytes = std::fs::read(Path::new(&dir).join("basic.docx")).map_err(|error| format!("basic.docx: {error}"))?;
+        return basic_kdoc(Path::new(&dir), &bytes);
+    }
     for (name, doc) in fixtures() {
         if !only.is_empty() && !only.iter().any(|wanted| wanted == name) {
             continue;
@@ -227,8 +233,20 @@ fn main() -> Result<(), String> {
         println!("wrote {name}");
         if name == "basic.docx" {
             expected_previews(Path::new(&dir), &bytes)?;
+            basic_kdoc(Path::new(&dir), &bytes)?;
         }
     }
+    Ok(())
+}
+
+/// `basic.kdoc`: `basic.docx` as the kit opens it, in Kition Doc's own format (the manifest's
+/// first format, the one `khp check` opens), with the paragraph ids the `.docx` opens with.
+fn basic_kdoc(dir: &Path, bytes: &[u8]) -> Result<(), String> {
+    use kition_kit::KitDocument;
+    let doc = kition_doc_kit::DocDocument::open("basic.docx", bytes)?;
+    let kdoc = doc.save(Some("basic.kdoc"))?;
+    std::fs::write(dir.join("basic.kdoc"), kdoc).map_err(|error| format!("basic.kdoc: {error}"))?;
+    println!("wrote basic.kdoc");
     Ok(())
 }
 

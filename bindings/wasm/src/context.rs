@@ -22,6 +22,9 @@ use crate::DocDocument;
 /// The keys and JSON Pointers of `inspect()` that are the editing session, not the file: the
 /// kit's editor-state list (kition-headless's volatile keys and `testing::check_context`).
 pub const EDITOR_STATE: &[&str] = &[
+    // The session's count of its edits, which the editor repaints by: a document reopened (a run
+    // rolled back) counts again, so it says nothing about the document.
+    "/documentRevision",
     "/page",
     "/caret",
     "/preedit",
