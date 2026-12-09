@@ -9,21 +9,19 @@ yet: the commands that take one read a file by path, which the kit keeps from ag
 <!-- agent-start -->
 ## Start here
 
-Doc makes and edits Word documents (`.docx`; `.kdoc` only when asked by name). The one rule: name
-each paragraph, table and object by the `id` an answer gave (`doc_inspect` lists them in
-`details.blocks`, a table's cells in its `cells`; a command that creates something answers its id),
-write each value as it is read back, set text properties with `format.set`, paragraph properties
-and styles with `paragraph.set`, and draw with `drawing.*`. Unsure of a member or a word? Ask:
-`doc_commands {"path": …, "query": "format.set"}` lists a command's members,
-`doc_query {"path": …, "describe": "kdm.Color"}` a value's full form.
+Doc edits Word documents (`.docx`; `.kdoc` only when asked). The one rule: name each paragraph,
+table and object by the `id` an answer gave (`doc_inspect`'s `details.blocks`, a table's `cells`;
+a creating command answers its id), write values as they are read back, set text with
+`format.set`, paragraphs and styles with `paragraph.set`, draw with `drawing.*`. Unsure? Ask
+`doc_commands {"query": "format.set"}` or `doc_query {"describe": "kdm.Color"}`.
 
 ### The loop
 
 1. `doc_create`, then `doc_inspect` for the first paragraph's id.
 2. `doc_run` with the last `revision` as `basis`. A step acts where the call says: a `select.range`
-   step before it (`{"para": id, "off": n}` at both ends; equal ends are a caret), or `"on": [ids]`
-   for whole paragraphs. `"as": "x"` names a step's answer; later steps write `"$x"`.
-3. Look: `doc_inspect {"path": …, "preview": true}`.
+   step before it (equal ends are a caret) or `"on": [ids]`. `"as": "x"` names an answer; later
+   steps write `"$x"`.
+3. Look: `doc_inspect {"preview": true}`.
 4. `doc_check`, then fix what it names.
 
 ### One document
@@ -46,28 +44,28 @@ doc_run {"path": "Report.docx", "steps": [
 ]}
 ```
 
-`p1F3542F4` is the id `doc_inspect` gave the new document's paragraph; use yours.
+`p1F3542F4` is the id `doc_inspect` gave; use yours.
 
 ### When something is wrong
 
 | You see | Do |
 |---|---|
-| `no command X; did you mean Y?` | use Y (`format.bold` is `format.set`, `caret.set` is `select.range`) |
+| `no command X; did you mean Y?` | use Y |
 | `has not named where it acts` | a `select.range` step before it, or `"on": [ids]` |
 | `names its paragraph by id` | `{"para": "p…", "off": n}`, not `block` or `path` |
 | `holds a number`, `expected a string` | ids as answers give them: `["1"]`, `"p…"` |
-| `` `text` holds a line break `` | a new paragraph is `paragraph.insert`; a line break `page.break {"kind": "textWrapping"}` |
-| `a colour is an object` | `{"rgb": "#C00000"}` or `{"theme": "accent1"}` |
-| `` `style` is the name `` | the style's id: `Heading1`, not `Heading 1` |
-| `` `props.strikethrough` is true `` | the word `format.state` reads: `"single"` |
-| `doc.font-substituted` | nothing to do; the file keeps the font |
-| `conflict` | others changed it: read `others`, then send again with the new `revision` |
+| `` `text` holds a line break `` | `paragraph.insert`, or `page.break {"kind": "textWrapping"}` |
+| `a colour is an object` | `{"rgb": "#C00000"}`, `{"theme": "accent1"}` |
+| `` `style` is the name `` | the id: `Heading1` |
+| `` `props.strikethrough` is true `` | the word read back: `"single"` |
+| `doc.font-substituted` | nothing; the file keeps the font |
+| `conflict` | read `others`; send again with the new `revision` |
 
 ### What the checks ask
 
-- Headings use heading styles (`Heading1`…) and have text; no empty heading paragraphs.
-- Links, cross-references and fields point at bookmarks and notes the document has.
-- Every table row fills its grid; pictures and charts have alternative text.
+- Headings use heading styles and have text.
+- Links, references and fields point at bookmarks and notes that exist.
+- Table rows fill their grid; pictures and charts have alternative text.
 <!-- /agent-start -->
 
 ## Tools
@@ -212,7 +210,7 @@ else (`others` says what). What a write rests on:
   part's paragraph list.
 - **The editing mode** (an equation being edited, a column selection) is editor state: it is put
   back after each call, so another agent's or the person's mode is never yours; change an
-  equation with `equation.set {id}`. A step with `on` is in no mode.
+  equation with `equation.set {linear}` after a `select.range` onto it. A step with `on` is in no mode.
 - **Paragraph and drawing reads**: splits hold the paragraph properties they copy
   and the next style they resolve; joins and sorts hold the complete text they consume. List
   continuation holds neighboring paragraphs and their containing lists. Drawing moves hold
