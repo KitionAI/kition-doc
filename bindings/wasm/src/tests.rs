@@ -132,7 +132,10 @@ fn read_mode_keeps_the_persons_keys_from_editing() {
     doc.key("ArrowRight", ToolMods::default(), 1.0).unwrap();
     assert_eq!(doc.session.borrow().sel.focus.off, 1, "the arrows still move the caret");
     // An agent's edit is not the person's.
-    doc.execute_as("text.insert", json!({ "text": "A" }), &kition_doc_engine::Origin::agent("user:agent-1")).unwrap();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    let at = json!({ "para": first_paragraph_id(&doc), "off": 1 });
+    doc.execute_as("select.range", json!({ "anchor": at, "focus": at }), &agent).unwrap();
+    doc.execute_as("text.insert", json!({ "text": "A" }), &agent).unwrap();
     assert!(text(&doc).starts_with('D') && text(&doc).contains('A'), "{}", text(&doc));
     doc.session().run("view.printLayout", &json!({})).unwrap();
     KitTools::text(&mut doc, "Z", 1.0).unwrap();
@@ -1316,8 +1319,11 @@ fn a_dialog_the_person_asks_for_comes_with_the_tools_answer() {
 #[test]
 fn an_agents_call_opens_no_dialog() {
     let mut doc = DocDocument::open("Letter.docx", &fixture()).unwrap();
-    doc.execute_as("format.fontDialog", json!({}), &kition_doc_engine::Origin::agent("user:agent-1")).unwrap();
-    doc.execute_as("link.insert", json!({}), &kition_doc_engine::Origin::agent("user:agent-1")).unwrap();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    doc.execute_as("format.fontDialog", json!({}), &agent).unwrap();
+    let at = json!({ "para": first_paragraph_id(&doc), "off": 0 });
+    doc.execute_as("select.range", json!({ "anchor": at, "focus": at }), &agent).unwrap();
+    doc.execute_as("link.insert", json!({}), &agent).unwrap();
     let answer = doc.state(0.0, 0.0, ToolMods::default(), 1.0);
     assert!(!answer.requests.iter().any(|request| matches!(request, ToolRequest::Dialog { .. })), "{:?}", answer.requests);
 }
@@ -2023,7 +2029,10 @@ fn the_paste_options_button_stands_on_the_persons_last_paste() {
     doc.execute("edit.pasteSpecial", json!({ "text": "q" })).unwrap();
     assert_eq!(doc.inspect().unwrap()["pasted"], Value::Null);
     // An agent's paste has none.
-    doc.execute_as("edit.pasteText", json!({ "text": "agent" }), &kition_doc_engine::Origin::agent("user:agent-1")).unwrap();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    let at = json!({ "para": first_paragraph_id(&doc), "off": 0 });
+    doc.execute_as("select.range", json!({ "anchor": at, "focus": at }), &agent).unwrap();
+    doc.execute_as("edit.pasteSpecial", json!({ "html": "<p>agent</p>" }), &agent).unwrap();
     assert_eq!(doc.inspect().unwrap()["pasted"], Value::Null, "an agent's paste has no button");
 }
 
@@ -2138,4 +2147,14 @@ fn live_editing_checkpoint_uses_the_named_file_format() {
         assert_ne!(imported.version().unwrap(), version, "{name}");
         assert!(text(&imported).contains("outside"), "{name}");
     }
+}
+
+/// The id of the document's first body paragraph, as an agent names it.
+fn first_paragraph_id(doc: &DocDocument) -> String {
+    let session = doc.session.borrow();
+    let id = session.doc.body.iter().find_map(|block| match &**block {
+        kition_doc_engine::doc::Block::Para(p) => p.props.para_id,
+        kition_doc_engine::doc::Block::Table(_) => None,
+    });
+    format!("p{:08X}", id.unwrap_or(0))
 }

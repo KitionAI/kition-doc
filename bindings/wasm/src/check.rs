@@ -3,8 +3,9 @@
 //! references to bookmarks that do not exist, fields whose result is an error, note references
 //! without their note, headings with no text, table rows that do not fill the table's grid,
 //! pictures without alternative text, fonts drawn with a substitute, and tracked changes left in
-//! the document. Targets name the story and paragraph path (`body:3`, `body:2/0/1/0` inside a
-//! table cell, `part:7:0` in a header, footer, note, or text box) and, in the body, the page.
+//! the document. A target names its paragraph by the id an agent names it by (`p` and eight hex
+//! digits, in the body, a table cell, a header, footer, note or text box), a picture or chart by its
+//! id (`"5"`, as `image.*` and `drawing.*` take it), and, in the body, the page; a fix names them so.
 //!
 //! Codes: `doc.missing-media`, `doc.broken-link`, `doc.broken-reference`, `doc.field-error`,
 //! `doc.missing-note`, `doc.empty-heading`, `doc.ragged-table`, `doc.missing-alt-text`,
@@ -17,7 +18,7 @@ use kition_doc_doc::para::{InlineObject, OBJ, Paragraph};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, Document, Path, Pos, StoryRef};
 use kition_doc_engine::layout::DocLayout;
-use kition_kit::diagnostics::{Diagnostic, Severity, Target};
+use kition_kit::diagnostics::{Diagnostic, ObjectRef, Severity, Target};
 
 /// At most this many diagnostics of one code; the rest are counted in one `doc.truncated`.
 pub const PER_CODE: usize = 100;
@@ -223,7 +224,7 @@ impl Walk<'_> {
             InlineObject::Image { media, alt, .. } => {
                 let held = self.doc.media.get(media).is_some_and(|bytes| !bytes.is_empty());
                 if !held {
-                    let target = self.target_at(story, path, off);
+                    let target = self.object_target(story, path, off, object);
                     self.found.push(
                         Diagnostic::new(
                             "doc.missing-media",
@@ -233,10 +234,10 @@ impl Walk<'_> {
                         .on(target),
                     );
                 } else if alt.trim().is_empty() {
-                    self.missing_alt(story, path, off);
+                    self.missing_alt(story, path, off, object);
                 }
             }
-            InlineObject::Graphic { alt, .. } if alt.trim().is_empty() => self.missing_alt(story, path, off),
+            InlineObject::Graphic { alt, .. } if alt.trim().is_empty() => self.missing_alt(story, path, off, object),
             InlineObject::Field { instr, result, .. } => {
                 self.field_instruction(story, path, off, instr);
                 if result.trim_start().starts_with("Error!") {
@@ -286,13 +287,24 @@ impl Walk<'_> {
         );
     }
 
-    fn missing_alt(&mut self, story: StoryRef, path: &Path, off: usize) {
-        let target = self.target_at(story, path, off);
+    fn missing_alt(&mut self, story: StoryRef, path: &Path, off: usize, object: &InlineObject) {
+        let target = self.object_target(story, path, off, object);
+        let ids =
+            target.object_id.as_ref().filter(|_| object.tool_uid().is_some_and(|uid| uid > 0)).map(|id| serde_json::json!({ "ids": [id.text()] }));
         self.found.push(
             Diagnostic::new("doc.missing-alt-text", Severity::Info, "A picture or chart has no alternative text: screen readers cannot describe it.")
                 .on(target)
-                .fix("image.altText", None),
+                .fix("image.altText", ids),
         );
+    }
+
+    /// The target of a picture or chart: its id, else its paragraph's.
+    fn object_target(&self, story: StoryRef, path: &Path, off: usize, object: &InlineObject) -> Target {
+        let mut target = self.target_at(story, path, off);
+        if let Some(uid) = object.tool_uid().filter(|uid| *uid > 0) {
+            target.object_id = Some(ObjectRef::Text(uid.to_string()));
+        }
+        target
     }
 
     fn target(&self, story: StoryRef, path: &Path) -> Target {
@@ -300,15 +312,12 @@ impl Walk<'_> {
     }
 
     fn target_at(&self, story: StoryRef, path: &Path, off: usize) -> Target {
-        let named = match story {
-            StoryRef::Body => format!("body:{path}"),
-            StoryRef::Part(id) => format!("part:{id}:{path}"),
-        };
+        let named = self.doc.para(story, path).and_then(|p| p.props.para_id).map(|id| ObjectRef::Text(format!("p{id:08X}")));
         let page = match (story, self.layout) {
             (StoryRef::Body, Some(layout)) => layout.page_of(&Pos { story, path: path.clone(), off }).map(|page| page as u32 + 1),
             _ => None,
         };
-        Target { path: Some(named), page, ..Target::default() }
+        Target { object_id: named, page, ..Target::default() }
     }
 }
 
@@ -428,9 +437,19 @@ mod tests {
         doc.media.insert("img1".into(), Arc::new(vec![1, 2, 3]));
         let text = format!("{OBJ}{OBJ}");
         doc.body = vec![with_objects(&text, vec![image("gone", "A chart"), image("img1", "")])];
+        doc.ensure_tool_ids();
         let found = found(&doc);
         assert_eq!(found.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(), ["doc.missing-media", "doc.missing-alt-text"]);
-        assert_eq!(found[0].target.path.as_deref(), Some("body:0"));
+        // Each names its picture by the id the picture commands take, and the fix names it so.
+        let Block::Para(p) = &*doc.body[0] else { panic!("a paragraph") };
+        let ids: Vec<String> = p
+            .objects
+            .iter()
+            .map(|o| o.tool_uid().filter(|uid| *uid > 0).map_or_else(|| format!("p{:08X}", p.props.para_id.unwrap_or(0)), |uid| uid.to_string()))
+            .collect();
+        assert_eq!(found[0].target.object_id.as_ref().map(ObjectRef::text), Some(ids[0].clone()));
+        assert_eq!(found[0].target.path, None);
+        assert_eq!(found[1].target.object_id.as_ref().map(ObjectRef::text), Some(ids[1].clone()));
         assert_eq!(found[1].fix.as_ref().map(|f| f.command.as_str()), Some("image.altText"));
     }
 

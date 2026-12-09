@@ -12,6 +12,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 pub mod acts;
+pub mod agent;
 mod bands;
 mod check;
 pub mod collab;
@@ -125,6 +126,10 @@ pub struct DocDocument {
     /// paste takes only what its own call copied ([`acts::reads_clipboard`]). Cleared
     /// when the editor state is put back after a call.
     pub(crate) copied: std::cell::Cell<bool>,
+    /// Whether an agent's step in this call set the place the next steps act on (`select.range`,
+    /// a find): an agent's command that acts at the caret runs only then, or with `on`
+    /// ([`agent::check`]). Cleared when the editor state is put back after a call.
+    pub(crate) agent_selected: std::cell::Cell<bool>,
     validating_reread: bool,
     planning: bool,
     before_live_receive: Option<Value>,
@@ -248,6 +253,7 @@ impl DocDocument {
             context_range: None,
             context_named: false,
             copied: std::cell::Cell::new(false),
+            agent_selected: std::cell::Cell::new(false),
             pass: place::Pass::default(),
             validating_reread: false,
             planning: false,
@@ -286,13 +292,21 @@ impl DocDocument {
             .map(|(index, block)| match &**block {
                 kition_doc_engine::doc::Block::Para(p) => {
                     let text: String = p.text.chars().filter(|c| *c != kition_doc_engine::doc::para::OBJ).take(200).collect();
-                    json!({ "index": index, "id": p.props.para_id.map(|v| format!("p{v:08X}")), "kind": "paragraph", "text": text })
+                    json!({
+                        "index": index,
+                        "id": p.props.para_id.map(|v| format!("p{v:08X}")),
+                        "kind": "paragraph",
+                        "style": p.props.style.as_deref().unwrap_or("Normal"),
+                        "text": text,
+                    })
                 }
                 kition_doc_engine::doc::Block::Table(t) => json!({
                     "index": index,
                     "id": t.rows.first().and_then(|r| r.props.para_id).map(|v| format!("t{v:08X}")),
                     "kind": "table",
                     "rows": t.rows.len(),
+                    // Each cell's first paragraph by row, where `select.range` puts the caret in it.
+                    "cells": agent::cells_of(t),
                 }),
             })
             .collect();
@@ -864,8 +878,15 @@ impl KitDocument for DocDocument {
                 .collect()
         };
         // Served for a host, the kit starts no program: Read Aloud is not there (KHP A45).
+        // and the commands withheld from agents are not there either: each is a keyword of the
+        // command an agent uses instead, so a search for it, and the host's "did you mean", find that.
         if files::served() {
-            commands.retain(|command| !files::AGENT_EXCLUDED.contains(&command.id.as_str()));
+            commands.retain(|command| !files::AGENT_EXCLUDED.contains(&command.id.as_str()) && agent::withheld(&command.id).is_none());
+            for (withheld, instead) in agent::WITHHELD {
+                if let Some(kept) = commands.iter_mut().find(|command| command.id == agent::kept_command(instead)) {
+                    kept.keywords.push((*withheld).to_owned());
+                }
+            }
         }
         kition_kit::files::declare(&mut commands, files::FILES);
         describe::describe(&mut commands);
@@ -903,6 +924,7 @@ impl KitDocument for DocDocument {
         fork.planning = true;
         fork.selection_active = self.selection_active;
         fork.copied.set(self.copied.get());
+        fork.agent_selected.set(self.agent_selected.get());
         Ok(fork)
     }
 

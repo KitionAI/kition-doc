@@ -210,6 +210,7 @@ impl DocDocument {
         self.selection_active = selection_active;
         if !self.planning {
             self.copied.set(false);
+            self.agent_selected.set(false);
         }
         let mut session = self.session();
         // What the run deleted is dropped, as an undo would: a position that no longer is falls

@@ -121,12 +121,14 @@ mod tests {
     use super::*;
 
     /// The manifest keeps from agents (`agent.exclude`) what the kit refuses them although it
-    /// names no file; the kit refuses agents every command that names a file, and not the rest.
+    /// names no file, then the commands withheld from agents (`agent::WITHHELD`); the kit refuses
+    /// agents every command that names a file, and not the rest.
     #[test]
     fn the_manifest_excludes_what_the_kit_refuses_agents() {
         let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap_or_default();
         let excluded: Vec<&str> = manifest["agent"]["exclude"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
-        assert_eq!(excluded, AGENT_EXCLUDED);
+        let refused: Vec<&str> = AGENT_EXCLUDED.iter().copied().chain(crate::agent::WITHHELD.iter().map(|(id, _)| *id)).collect();
+        assert_eq!(excluded, refused);
         for command in AGENT_EXCLUDED.iter().chain(&["file.save", "file.saveAs", "image.insert", "mailMerge.recipients", "file.open"]) {
             assert!(refuse_for_agent(command).is_err(), "{command}");
         }

@@ -535,6 +535,10 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
             Block::Para(p) => {
                 let style = p.props.style.clone().unwrap_or_else(|| "Normal".into());
                 let mut o = json!({"index": i, "kind": "paragraph", "style": style, "len": p.scalar_len()});
+                // The paragraph's id, as an agent names it (`p` and its `w14:paraId`).
+                if let Some(id) = p.props.para_id {
+                    o["id"] = json!(format!("p{id:08X}"));
+                }
                 if with_text {
                     o["text"] = json!(p.plain_text());
                 }
@@ -572,7 +576,10 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                             .collect()
                     })
                     .collect();
-                blocks.push(json!({"index": i, "kind": "table", "rows": t.rows.len(), "columns": t.cols(), "style": t.props.style, "cells": cells}));
+                let id = t.rows.first().and_then(|row| row.props.para_id).map(|id| format!("t{id:08X}"));
+                blocks.push(
+                    json!({"index": i, "id": id, "kind": "table", "rows": t.rows.len(), "columns": t.cols(), "style": t.props.style, "cells": cells}),
+                );
             }
         }
     }

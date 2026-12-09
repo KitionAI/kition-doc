@@ -218,7 +218,8 @@ async fn cell(base: &Base, form: usize, kind: usize, outside: bool) -> String {
     if outside {
         f.colleague(&change(kind));
     } else {
-        let steps: Vec<Value> = change(kind).into_iter().map(|(command, params)| json!({ "command": command, "params": params })).collect();
+        let mut steps = Value::Array(change(kind).into_iter().map(|(command, params)| json!({ "command": command, "params": params })).collect());
+        f.as_colleague(&mut steps);
         let answer = tools::call_as(&f.kits, "doc_run", &json!({ "path": FILE, "steps": steps }), f.options, "test-colleague").await;
         assert!(matches!(answer, Some(Ok(_))), "colleague {}: {answer:?}", CHANGES[kind]);
     }
@@ -345,7 +346,8 @@ async fn peer_change(f: &Fixture, kind: usize, outside: bool) {
     if outside {
         f.colleague(&change(kind));
     } else {
-        let steps: Vec<Value> = change(kind).into_iter().map(|(command, params)| json!({ "command": command, "params": params })).collect();
+        let mut steps = Value::Array(change(kind).into_iter().map(|(command, params)| json!({ "command": command, "params": params })).collect());
+        f.as_colleague(&mut steps);
         let result = tools::call_as(&f.kits, "doc_run", &json!({ "path": FILE, "steps": steps }), f.options, "test-colleague").await;
         assert!(matches!(result, Some(Ok(_))), "{result:?}");
     }

@@ -200,6 +200,16 @@ impl DocDocument {
     /// undoes as that replica's own step. Contract 1's [`DocDocument::execute`](kition_kit::KitDocument::execute)
     /// is this with the local person.
     pub fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
+        // An agent calls each thing one way (`agent`): the forms it may not use are refused
+        // first, naming the one to write; its ids are the ones the reads answer.
+        let agent = origin.kind == kition_kit::kdm::OriginKind::Agent;
+        let params = if agent {
+            let named = crate::agent::Named { on: self.context_named, selected: self.agent_selected.get() };
+            crate::agent::check(&self.session.borrow().doc, command, &params, named)?;
+            crate::agent::resolve(&self.session.borrow().doc, command, params)?
+        } else {
+            params
+        };
         self.refuse_unknown(command, &params)?;
         self.clipboard_gate(command, &params)?;
         let params = self.resolved(command, params);
@@ -217,6 +227,12 @@ impl DocDocument {
             self.session().ui_requests.clear();
         }
         self.after_run(marks);
+        if agent {
+            if crate::agent::selects(command) {
+                self.agent_selected.set(true);
+            }
+            return Ok(crate::agent::answer(&self.session.borrow().doc, command, answer));
+        }
         Ok(answer)
     }
 

@@ -419,7 +419,8 @@ fn act(root: &Path, port: u16) -> Vec<String> {
     let mut agent = Agent { kit: kition_doc::backend(&kit), folder: HostFolder::new(&workspace).unwrap(), answers: Vec::new() };
     agent.kit.set_host(agent.folder.host());
     let id = agent.open("basic.docx");
-    if agent.run(&id, "text.insert", json!({ "text": "Typed by the agent. " })).is_err() {
+    let first = agent.run(&id, "file.inspect", json!({ "text": true })).unwrap_or_default()["blocks"][0]["id"].clone();
+    if agent.run(&id, "paragraph.insert", json!({ "before": first, "text": "Typed by the agent." })).is_err() {
         wrong.push("the agent cannot type in a document of its workspace".to_owned());
     }
 
@@ -489,7 +490,7 @@ fn act(root: &Path, port: u16) -> Vec<String> {
     // A document whose content names files outside the workspace and a remote server: nothing it
     // names is read, fetched or updated, and its own text is there.
     let hostile = agent.open("hostile.docx");
-    let text = agent.run(&hostile, "file.text", json!({})).unwrap_or_default();
+    let text = agent.run(&hostile, "file.inspect", json!({ "text": true })).unwrap_or_default();
     if !text.to_string().contains("Entity here") {
         wrong.push(format!("hostile.docx: its own text is not there: {text}"));
     }

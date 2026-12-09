@@ -38,8 +38,8 @@ expected:
       content.paragraphs.0.text: Quarterly report
 solution:
   - tool: doc_run
-    args: { path: report.docx, draft: true, steps: [{ command: paragraph.insert, params: { after: 1, text: Costs fell by a tenth. } }] }
+    args: { path: report.docx, draft: true, steps: [{ command: paragraph.insert, params: { after: p11A69C3B, text: Costs fell by a tenth. } }] }
   - tool: doc_run
-    args: { path: report.docx, draft: true, steps: [{ command: paragraph.text, params: { index: 0, text: Quarterly report 2026 } }] }
+    args: { path: report.docx, draft: true, steps: [{ command: select.range, params: { anchor: { para: p144F6A73, off: 0 }, focus: { para: p144F6A73, off: 16 } } }, { command: text.insert, params: { text: Quarterly report 2026 } }] }
 since: "2026-11-17"
 timeout_s: 600

@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("page.insertCover", "Cover Page", "Insert › Pages", cover_page).params(r#"{"title"?: string, "subtitle"?: string, "author"?: string, "date"?: string}"#),
-        CommandSpec::new("table.insert", "Table", "Insert › Tables", table).params(r#"{"rows": n, "columns": n, "style"?: string}"#),
+        CommandSpec::new("table.insert", "Table", "Insert › Tables", table).params(r#"{"rows"?: n, "columns"?: n, "style"?: string, "cells"?: [[string]]}"#),
         CommandSpec::new("image.insert", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "alt"?: string}"#),
         CommandSpec::new("shape.insert", "Shapes", "Insert › Illustrations", shape)
             .params(r##"{"kind"?: "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|textBox", "preset"?: DrawingML preset name, "width"?: pt, "height"?: pt, "fill"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "stroke"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}}"##),
@@ -141,10 +141,29 @@ fn table(s: &mut Session, v: &Value) -> CmdResult {
     if v.get("cols").is_some() {
         return Err(CmdError::Params("table.insert: the number of columns is `columns`, not `cols`: {\"rows\": 2, \"columns\": 3}".into()));
     }
-    let rows = p::u64(v, "rows").unwrap_or(2).clamp(1, 1000) as usize;
-    let cols = p::u64(v, "columns").unwrap_or(2).clamp(1, 63) as usize;
+    let cells = table_cells(v)?;
+    // Without `cells`, two by two; with them, as many as they fill.
+    let given = |name: &str, filled: usize| p::u64(v, name).map_or(if cells.is_empty() { 2 } else { filled }, |n| n as usize);
+    let rows = given("rows", cells.len()).clamp(1, 1000);
+    let cols = given("columns", cells.iter().map(Vec::len).max().unwrap_or(0)).clamp(1, 63);
+    if cells.len() > rows || cells.iter().any(|row| row.len() > cols) {
+        return Err(CmdError::Params(format!(
+            "table.insert: `cells` has more rows or columns than `rows` ({rows}) and `columns` ({cols}); leave them out to fit the cells"
+        )));
+    }
     let width = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
     let mut t = Table::new(rows, cols, width);
+    for (row, texts) in t.rows.iter_mut().zip(&cells) {
+        for (cell, text) in row.cells.iter_mut().zip(texts) {
+            let props = cell.blocks.first().and_then(|block| match &**block {
+                Block::Para(p) => Some(p.props.clone()),
+                Block::Table(_) => None,
+            });
+            let mut para = Paragraph::with_text(text, CharProps::default());
+            para.props = props.unwrap_or_default();
+            cell.blocks = vec![para_block(para)];
+        }
+    }
     if let Some(st) = p::str(v, "style") {
         let id = s.doc.styles.find(st).map(|x| x.id.clone()).ok_or_else(|| CmdError::Params(format!("no table style `{st}`")))?;
         t.props.style = Some(id);
@@ -165,6 +184,27 @@ fn table(s: &mut Session, v: &Value) -> CmdResult {
         answer["id"] = json!(id);
     }
     Ok(answer)
+}
+
+/// `table.insert`'s `cells`: the text of each cell, by row (none when not given).
+fn table_cells(v: &Value) -> Result<Vec<Vec<String>>, CmdError> {
+    let form = r#"`cells` is the text of each cell by row, such as [["Region", "Sales"], ["North", "1.2M"]]"#;
+    let Some(rows) = v.get("cells").filter(|cells| !cells.is_null()) else { return Ok(Vec::new()) };
+    let rows = rows.as_array().ok_or_else(|| CmdError::Params(format!("table.insert: {form}; got {rows}")))?;
+    rows.iter()
+        .map(|row| {
+            let row = row.as_array().ok_or_else(|| CmdError::Params(format!("table.insert: {form}; a row is {row}")))?;
+            row.iter()
+                .map(|text| match text.as_str() {
+                    Some(text) if text.contains(['\n', '\r']) => Err(CmdError::Params(format!(
+                        "table.insert: a cell's text holds a line break ({text:?}); give each cell one paragraph of text"
+                    ))),
+                    Some(text) => Ok(text.to_owned()),
+                    None => Err(CmdError::Params(format!("table.insert: {form}; a cell is {text}"))),
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// Minimal base64 (standard alphabet, padding optional, whitespace ignored).

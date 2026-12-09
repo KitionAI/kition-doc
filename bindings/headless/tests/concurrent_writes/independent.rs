@@ -105,7 +105,8 @@ async fn a_command_on_the_selected_object_rests_on_the_object() {
     let (bytes, uid, block) = with_shape();
     let f = Fixture::with(Guard::Premise, &bytes);
     let basis = f.basis().await;
-    let steps = json!([{ "command": "drawing.transform", "params": { "ids": [uid], "rotateBy": 45 } }]);
+    let mut steps = json!([{ "command": "drawing.transform", "params": { "ids": [uid], "rotateBy": 45 } }]);
+    f.as_colleague(&mut steps);
     let answer = tools::call_as(&f.kits, "doc_run", &json!({ "path": FILE, "steps": steps }), f.options, "test-colleague").await;
     assert!(matches!(answer, Some(Ok(_))), "{answer:?}");
     let error = f
@@ -149,7 +150,8 @@ async fn the_page_colour_rests_on_the_settings_only() {
 
 /// Another agent on the same server.
 async fn same_server(f: &Fixture, steps: &[(&str, Value)]) {
-    let steps: Vec<Value> = steps.iter().map(|(command, params)| json!({ "command": command, "params": params })).collect();
+    let mut steps = Value::Array(steps.iter().map(|(command, params)| json!({ "command": command, "params": params })).collect());
+    f.as_colleague(&mut steps);
     let answer = tools::call_as(&f.kits, "doc_run", &json!({ "path": FILE, "steps": steps }), f.options, "test-colleague").await;
     assert!(matches!(answer, Some(Ok(_))), "{answer:?}");
 }

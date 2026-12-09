@@ -411,7 +411,11 @@ impl DocDocument {
         }
         let session = self.session.borrow();
         let doc = &session.doc;
-        let index = |name: &str| params.get(name).and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+        // A body paragraph by its index, or (an agent's `paragraph.insert`) by its id.
+        let index = |name: &str| {
+            let value = params.get(name)?;
+            value.as_u64().and_then(|i| usize::try_from(i).ok()).or_else(|| value.as_str().and_then(|id| crate::agent::body_index(doc, id)))
+        };
         if command == "paragraph.text" {
             // A body paragraph by index whose characters the write replaces whole: its place and
             // its characters, not their formatting (the new text takes the paragraph's style).

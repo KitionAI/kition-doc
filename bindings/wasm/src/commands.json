@@ -1733,18 +1733,9 @@
   "description": "Changes the fill, stroke or geometry of drawing objects by id.",
   "params": {
    "fill": {
-    "description": "the shape's fill",
-    "oneOf": [
-     {
-      "description": "a colour: \"#rrggbb\" or a theme slot such as \"accent1\"; \"none\" for no fill",
-      "type": "string"
-     },
-     {
-      "additionalProperties": true,
-      "description": "{color}, {gradient} or {none: true}",
-      "type": "object"
-     }
-    ]
+    "type": "object",
+    "additionalProperties": true,
+    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"pos\", \"color\"}], \"angle\"?}} or {\"none\": true}"
    },
    "geometry": {
     "additionalProperties": true,
@@ -1768,18 +1759,9 @@
   "description": "Inserts a floating drawing object (shape, text box or chart) with geometry, a frame in page points, placement, fill, stroke and text; answers its id.",
   "params": {
    "fill": {
-    "description": "the shape's fill",
-    "oneOf": [
-     {
-      "description": "a colour: \"#rrggbb\" or a theme slot such as \"accent1\"; \"none\" for no fill",
-      "type": "string"
-     },
-     {
-      "additionalProperties": true,
-      "description": "{color}, {gradient} or {none: true}",
-      "type": "object"
-     }
-    ]
+    "type": "object",
+    "additionalProperties": true,
+    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"pos\", \"color\"}], \"angle\"?}} or {\"none\": true}"
    },
    "stroke": {
     "additionalProperties": true,
@@ -5435,7 +5417,21 @@
   "description": "Sets the left, right and first-line indents of the selected paragraphs in points (a negative first line is hanging)."
  },
  "paragraph.insert": {
-  "description": "Inserts a new paragraph with text after or before the paragraph at an index (as file.inspect numbers them), keeping the neighbouring style."
+  "description": "Inserts a new paragraph with text after or before a body paragraph, keeping the neighbouring style; answers the new paragraph's id.",
+  "params": {
+   "after": {
+    "type": "string",
+    "description": "the id of the body paragraph the new one follows, as doc_inspect lists it (p and eight hex digits)"
+   },
+   "before": {
+    "type": "string",
+    "description": "the id of the body paragraph the new one precedes"
+   },
+   "text": {
+    "type": "string",
+    "description": "the new paragraph's text, without line breaks"
+   }
+  }
  },
  "paragraph.keepLines": {
   "description": "Toggles keeping all lines of the selected paragraphs on one page."
@@ -7248,7 +7244,19 @@
   "description": "Converts the selected text, separated by tabs or commas, into a table."
  },
  "table.insert": {
-  "description": "Inserts a table with the given rows and columns at the caret, optionally with a table style; the caret moves into its first cell. Answers the new table's id and its path."
+  "description": "Inserts a table at the caret, with the text of its cells when given, optionally with a table style; answers the new table's id and its cells by row (each cell's first paragraph id, where select.range puts the caret).",
+  "params": {
+   "cells": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "description": "the text of each cell by row, such as [[\"Region\", \"Sales\"], [\"North\", \"1.2M\"]]; rows and columns default to what it fills"
+   }
+  }
  },
  "table.insertColumnLeft": {
   "description": "Inserts a column to the left of the caret's column in its table."
@@ -8531,7 +8539,7 @@
   "description": "Deletes from the caret to the start of the next word."
  },
  "text.insert": {
-  "description": "Types text at the caret, replacing the selection, with the formatting at the caret; use paragraph.insert or paragraph.text to write whole paragraphs by index."
+  "description": "Types text at the caret, replacing the selection, with the formatting at the caret; a select.range step earlier in the same call puts the caret. A new paragraph is paragraph.insert (or text.newParagraph at the caret), a line break page.break {kind: textWrapping}."
  },
  "text.insertFromFile": {
   "description": "Inserts the text of a file at the caret."

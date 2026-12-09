@@ -53,7 +53,8 @@ fn a_document_opens_from_its_exported_replica_with_its_media() {
     let folder = HostFolder::new(&root).unwrap();
     kit.set_host(folder.host());
     let file = kit.open(OpenRequest { file: &folder.file("basic.docx").unwrap(), read_only: false, create: None }).unwrap().id;
-    kit.execute(&file, "text.insert", params(json!({ "text": "Typed by the agent. " })), Origin::Agent).unwrap();
+    let first = blocks(&mut kit, &file)[0]["id"].clone();
+    kit.execute(&file, "paragraph.insert", params(json!({ "before": first, "text": "Typed by the agent." })), Origin::Agent).unwrap();
     let before = blocks(&mut kit, &file);
     let text = before.to_string();
     assert!(text.contains("Before the picture.") && text.contains("Typed by the agent.") && text.contains("Four dots"), "{before}");
@@ -72,7 +73,8 @@ fn a_document_opens_from_its_exported_replica_with_its_media() {
     assert_eq!(page(&mut kit, &replica), pixels, "the replica draws the same page, picture and all");
 
     // The replica takes edits of its own and leaves the file's document alone.
-    kit.execute(&replica, "text.insert", params(json!({ "text": "Only in the draft. " })), Origin::Agent).unwrap();
+    let first = blocks(&mut kit, &replica)[0]["id"].clone();
+    kit.execute(&replica, "paragraph.insert", params(json!({ "before": first, "text": "Only in the draft." })), Origin::Agent).unwrap();
     assert_eq!(blocks(&mut kit, &file), before);
     assert_ne!(blocks(&mut kit, &replica), before);
     let saved = kit.model("model.save", json!({ "documentId": replica })).unwrap();

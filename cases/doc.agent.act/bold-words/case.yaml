@@ -40,6 +40,6 @@ expected:
       content.paragraphs.2.text: The team thanks everyone involved.
 solution:
   - tool: doc_run
-    args: { path: report.docx, steps: [{ command: select.text, params: { text: every region } }, { command: format.bold, params: { value: true } }] }
+    args: { path: report.docx, steps: [{ command: select.text, params: { text: every region } }, { command: format.set, params: { props: { bold: true } } }] }
 since: "2026-11-17"
 timeout_s: 600
