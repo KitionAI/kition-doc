@@ -2,8 +2,9 @@
 //! (`w14:paraId`), the same on every read, kept by a save, new for a new paragraph.
 use super::*;
 
-fn is_tool_id(id: &Value, prefix: char) -> bool {
-    id.as_str().is_some_and(|id| id.len() == 9 && id.starts_with(prefix) && id[1..].chars().all(|c| c.is_ascii_hexdigit()))
+/// A typed id, `<type>:` and eight hex digits (`para:1F3542F4`, `table:…`, `row:…`).
+fn is_tool_id(id: &Value, prefix: &str) -> bool {
+    id.as_str().and_then(|id| id.strip_prefix(prefix)).is_some_and(|hex| hex.len() == 8 && hex.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 #[tokio::test]
@@ -14,7 +15,7 @@ async fn a_file_without_paragraph_ids_reads_with_the_same_ids_every_time() {
     let (first, second) = (a.blocks().await, b.blocks().await);
     assert!(!first.is_empty());
     for (id, kind) in &first {
-        assert!(is_tool_id(id, if kind == "table" { 't' } else { 'p' }), "{id} {kind}");
+        assert!(is_tool_id(id, if kind == "table" { "table:" } else { "para:" }), "{id} {kind}");
     }
     assert_eq!(first, second);
     a.close().await;
@@ -89,12 +90,13 @@ async fn table_rows_have_ids_and_the_table_is_named_by_its_first_row() {
     .unwrap();
     let blocks = f.blocks().await;
     let table = blocks.iter().find(|(_, kind)| kind == "table").unwrap().0.clone();
-    assert!(is_tool_id(&table, 't'), "{blocks:?}");
+    assert!(is_tool_id(&table, "table:"), "{blocks:?}");
     let rows = f.call("query", json!({ "objects": [table], "follow": "table.rows", "fields": ["id"] })).await.unwrap();
     let rows: Vec<Value> = rows["objects"].as_array().unwrap().iter().map(|row| row["id"].clone()).collect();
     assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(rows.iter().all(|row| is_tool_id(row, 'r')), "{rows:?}");
-    assert_eq!(&table.as_str().unwrap()[1..], &rows[0].as_str().unwrap()[1..]);
+    assert!(rows.iter().all(|row| is_tool_id(row, "row:")), "{rows:?}");
+    // A new table's own id starts as its first row's number.
+    assert_eq!(&table.as_str().unwrap()["table:".len()..], &rows[0].as_str().unwrap()["row:".len()..]);
     let reread = Fixture::with(Guard::Premise, &std::fs::read(f.root.join(FILE)).unwrap());
     assert_eq!(reread.blocks().await, blocks);
     reread.close().await;
@@ -141,7 +143,7 @@ async fn a_paragraph_a_batch_makes_gets_its_id_in_the_receipt_and_keeps_it_in_th
     let created = receipt["changes"]["created"].as_array().unwrap();
     assert_eq!(created.len(), 1, "{receipt}");
     let id = created[0]["id"].clone();
-    assert!(is_tool_id(&id, 'p'), "{receipt}");
+    assert!(is_tool_id(&id, "para:"), "{receipt}");
     let reread = Fixture::with(Guard::Premise, &std::fs::read(f.root.join(FILE)).unwrap());
     assert_eq!(reread.blocks().await[1].0, id);
     reread.close().await;

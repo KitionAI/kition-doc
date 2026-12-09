@@ -229,7 +229,7 @@ fn section_breaks(doc: &Document, from: usize, to: usize) -> Vec<String> {
     for (i, block) in doc.body.iter().enumerate().skip(from) {
         let Block::Para(p) = &**block else { continue };
         if let Some(v) = p.props.para_id {
-            ids.push(format!("p{v:08X}"));
+            ids.push(kition_doc_doc::ids::paragraph(v));
         }
         if i >= to && p.section.is_some() {
             break;
@@ -403,13 +403,15 @@ fn core_reads(command: &str, params: &Value) -> Vec<&'static str> {
 /// (their heights, their cells' widths and spans: objects of their own), each its properties and
 /// its cells' properties.
 fn table_premises(t: &kition_doc_engine::doc::table::Table, under: &mut Under) {
-    let Some(v) = t.rows.first().and_then(|r| r.props.para_id) else { return };
-    under.premises.push(Premise::on(format!("t{v:08X}").as_str()));
+    let Some(v) = t.id else { return };
+    under.premises.push(Premise::on(kition_doc_doc::ids::table(v).as_str()));
     for row in &t.rows {
         if let Some(r) = row.props.para_id {
             let cells: Vec<String> = (0..row.cells.len()).map(|k| format!("cells.{k}.props")).collect();
             under.premises.push(
-                Premise::on(format!("r{r:08X}").as_str()).fields([vec!["props".to_owned(), "cells".to_owned()], cells].concat()).positions(["rows"]),
+                Premise::on(kition_doc_doc::ids::row(r).as_str())
+                    .fields([vec!["props".to_owned(), "cells".to_owned()], cells].concat())
+                    .positions(["rows"]),
             );
         }
     }
@@ -420,7 +422,14 @@ fn table_premises(t: &kition_doc_engine::doc::table::Table, under: &mut Under) {
 pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec<&'static str>> {
     match command {
         "table.style" => Some(vec!["table.props.style"]),
-        "table.look" => Some(vec!["table.props.look"]),
+        "table.look" => Some(vec![
+            "table.props.headerRow",
+            "table.props.totalRow",
+            "table.props.bandedRows",
+            "table.props.bandedColumns",
+            "table.props.firstColumn",
+            "table.props.lastColumn",
+        ]),
         "table.cellInsets" => Some(vec!["table.props.cellInsets"]),
         "table.properties" => {
             // The caret's row, cell and column, and the table's other members, take the wider
@@ -519,7 +528,7 @@ fn every_paragraph(doc: &Document) -> Vec<String> {
         for path in doc.para_paths(story) {
             let pos = kition_doc_engine::doc::Pos::new(story, path, 0);
             if let Some(v) = doc.para_at(&pos).and_then(|p| p.props.para_id) {
-                ids.push(format!("p{v:08X}"));
+                ids.push(kition_doc_doc::ids::paragraph(v));
             }
         }
     }
@@ -655,7 +664,9 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
             if let Some(tool) = (review::thread_root(session, *id) == *id).then(|| review::thread_tool_id(c)).flatten() {
                 under.premises.push(Premise::on(tool.as_str()).fields(["comments"]).positions(Vec::<String>::new()));
                 if let Some(v) = anchored_in(&session.doc, *id) {
-                    under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields(["~comments"]).positions(Vec::<String>::new()));
+                    under
+                        .premises
+                        .push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["~comments"]).positions(Vec::<String>::new()));
                 }
             }
         }
@@ -683,7 +694,7 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
     // A reread of the file tells another program's change of a thread's comments only through
     // the `~comments` of the paragraph its range starts in ([`DocDocument::derived_comments`]).
     if let Some(v) = anchored_in(&session.doc, root) {
-        under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields(["~comments"]).positions(Vec::<String>::new()));
+        under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["~comments"]).positions(Vec::<String>::new()));
     }
     // The comments up the chain from the named one to its thread's first: a reply goes to the
     // thread's first comment, a resolve to the flag on it.
@@ -764,7 +775,7 @@ fn story_paragraphs(doc: &Document, story: StoryRef) -> Vec<String> {
     doc.para_paths(story)
         .into_iter()
         .filter_map(|path| doc.para_at(&kition_doc_engine::doc::Pos::new(story, path, 0)).and_then(|p| p.props.para_id))
-        .map(|v| format!("p{v:08X}"))
+        .map(|v| kition_doc_doc::ids::paragraph(v))
         .collect()
 }
 
@@ -818,6 +829,16 @@ enum LayoutRead {
 
 fn layout_read(command: &str, params: &Value) -> Option<LayoutRead> {
     if command == "arrange.bounds" && !(params.pointer("/frame/x").is_some() && params.pointer("/frame/y").is_some()) {
+        return None;
+    }
+    // Resizing in place (a frame in part with neither x nor y, and no move or turn) reads the
+    // object's size, not the page layout: as `arrange.bounds` without a place.
+    if command == "drawing.transform"
+        && params.get("frame").is_some()
+        && !["/dx", "/dy", "/rotateBy", "/flipH", "/flipV", "/frame/x", "/frame/y", "/frame/rotation", "/frame/flipH", "/frame/flipV"]
+            .iter()
+            .any(|at| params.pointer(at).is_some())
+    {
         return None;
     }
     let page = params
@@ -937,7 +958,7 @@ fn list_neighbourhood(doc: &Document, a: &kition_doc_engine::doc::Pos, b: &kitio
 
 fn hold_paragraph(doc: &Document, pos: &kition_doc_engine::doc::Pos, fields: &[&str], under: &mut Under) {
     if let Some(v) = doc.para_at(pos).and_then(|p| p.props.para_id) {
-        under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
+        under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
     }
 }
 
@@ -972,7 +993,7 @@ fn drawing_destinations(
             .cloned()
             .and_then(|pos| serde_json::from_value(pos).ok())
             .and_then(|pos| projected.doc.para_at(&pos).and_then(|p| p.props.para_id))
-            .and_then(|id| crate::context::paragraph(&session.doc, &format!("p{id:08X}")))
+            .and_then(|id| crate::context::paragraph(&session.doc, &kition_doc_doc::ids::paragraph(id)))
             .into_iter()
             .collect();
     }
@@ -994,7 +1015,7 @@ fn drawing_destinations(
         .into_iter()
         .filter(|(_, object)| object.tool_uid().is_some_and(|uid| ids.contains(&uid)))
         .filter_map(|(pos, _)| projected.doc.para_at(&pos).and_then(|p| p.props.para_id))
-        .filter_map(|id| crate::context::paragraph(&session.doc, &format!("p{id:08X}")))
+        .filter_map(|id| crate::context::paragraph(&session.doc, &kition_doc_doc::ids::paragraph(id)))
         .collect()
 }
 
@@ -1142,8 +1163,8 @@ fn paragraph_reads(
                     hold_paragraph(doc, &at, if backward { &["text", "para"] } else { &["text"] }, under);
                 }
                 Some(Block::Table(t)) if forward => {
-                    if let Some(id) = t.rows.first().and_then(|r| r.props.para_id) {
-                        under.premises.push(Premise::on(format!("t{id:08X}").as_str()).fields(["kind"]).positions(Vec::<String>::new()));
+                    if let Some(id) = t.id {
+                        under.premises.push(Premise::on(kition_doc_doc::ids::table(id).as_str()).fields(["kind"]).positions(Vec::<String>::new()));
                     }
                 }
                 _ => {}
@@ -1296,8 +1317,8 @@ impl DocDocument {
             for index in a.path.last()..=b.path.last() {
                 let path = a.path.with_last(index);
                 let id = match doc.block(a.story, &path) {
-                    Some(Block::Para(p)) => p.props.para_id.map(|id| format!("p{id:08X}")),
-                    Some(Block::Table(t)) => t.rows.first().and_then(|row| row.props.para_id).map(|id| format!("t{id:08X}")),
+                    Some(Block::Para(p)) => p.props.para_id.map(|id| kition_doc_doc::ids::paragraph(id)),
+                    Some(Block::Table(t)) => t.id.map(|id| kition_doc_doc::ids::table(id)),
                     None => None,
                 };
                 if let Some(id) = id {
@@ -1345,8 +1366,10 @@ impl DocDocument {
                 match &**block {
                     Block::Para(_) => hold_paragraph(doc, &kition_doc_engine::doc::Pos::body(i, 0), &["text", "para", "~objects"], under),
                     Block::Table(t) => {
-                        if let Some(id) = t.rows.first().and_then(|r| r.props.para_id) {
-                            under.premises.push(Premise::on(format!("t{id:08X}").as_str()).fields(["kind"]).positions(Vec::<String>::new()));
+                        if let Some(id) = t.id {
+                            under
+                                .premises
+                                .push(Premise::on(kition_doc_doc::ids::table(id).as_str()).fields(["kind"]).positions(Vec::<String>::new()));
                         }
                     }
                 }
@@ -1430,10 +1453,10 @@ impl DocDocument {
                     }
                     for block in blocks {
                         if let Block::Table(t) = &**block {
-                            if let Some(id) = t.rows.first().and_then(|r| r.props.para_id) {
-                                under
-                                    .premises
-                                    .push(Premise::on(format!("t{id:08X}").as_str()).fields(["table.props"]).positions(Vec::<String>::new()));
+                            if let Some(id) = t.id {
+                                under.premises.push(
+                                    Premise::on(kition_doc_doc::ids::table(id).as_str()).fields(["table.props"]).positions(Vec::<String>::new()),
+                                );
                             }
                             for row in &t.rows {
                                 for cell in &row.cells {
@@ -1515,10 +1538,10 @@ impl DocDocument {
             };
             for v in layout_paragraphs(doc, layout, read, params, command, &a, &b) {
                 let field = if read == LayoutRead::FrameValidity { "~frameValidity" } else { "~layout" };
-                under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields([field]).positions(Vec::<String>::new()));
+                under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields([field]).positions(Vec::<String>::new()));
                 if ink && consumes_ink {
                     let field = if matches!(command, "ink.stroke" | "drawing.ink") { "~inkCount" } else { "~inkGeometry" };
-                    under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields([field]).positions(Vec::<String>::new()));
+                    under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields([field]).positions(Vec::<String>::new()));
                 }
             }
             // A floating ink anchor may have its text on a different page from the stroke.
@@ -1718,7 +1741,7 @@ impl DocDocument {
             // paragraphs before and after them in their story, where a list continues or
             // restarts (from the reading).
             for (path, v) in list_neighbourhood(doc, &a, &b) {
-                under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields(["para"]).positions(Vec::<String>::new()));
+                under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["para"]).positions(Vec::<String>::new()));
                 crate::place::hit_premises(doc, &kition_doc_engine::doc::Pos::new(a.story, path, 0), under);
             }
         } else {
@@ -1744,7 +1767,9 @@ impl DocDocument {
                     let named = matches!(command, "paragraph.insert" | "paragraph.text");
                     for p in selected.iter().filter(|_| !named) {
                         if let Some(v) = p.props.para_id {
-                            under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields([field]).positions(Vec::<String>::new()));
+                            under
+                                .premises
+                                .push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields([field]).positions(Vec::<String>::new()));
                         }
                     }
                 }
@@ -1756,8 +1781,10 @@ impl DocDocument {
                         && let Some(Block::Table(t)) = doc.block(focus.story, &table)
                     {
                         if let Some(fields) = table_property_fields(command, params) {
-                            if let Some(id) = t.rows.first().and_then(|r| r.props.para_id) {
-                                under.premises.push(Premise::on(format!("t{id:08X}").as_str()).fields(fields).positions(Vec::<String>::new()));
+                            if let Some(id) = t.id {
+                                under
+                                    .premises
+                                    .push(Premise::on(kition_doc_doc::ids::table(id).as_str()).fields(fields).positions(Vec::<String>::new()));
                             }
                         } else {
                             table_premises(t, under);
@@ -1771,7 +1798,7 @@ impl DocDocument {
                     under.premises.push(Premise::on(ROOT).fields(["lastSection"]).positions(Vec::<String>::new()));
                     for p in &selected {
                         if let Some(v) = p.props.para_id {
-                            under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields(["para"]).positions(["body"]));
+                            under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["para"]).positions(["body"]));
                         }
                     }
                     if command == "page.linkToPrevious" {
@@ -1870,7 +1897,7 @@ impl DocDocument {
                 let always = matches!(command, "change.accept" | "change.reject");
                 for p in &selected {
                     if let Some(v) = p.props.para_id.filter(|_| always || a.path.cell().is_some() || b.path.cell().is_some()) {
-                        under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields(["para"]).positions(Vec::<String>::new()));
+                        under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["para"]).positions(Vec::<String>::new()));
                     }
                 }
             }
@@ -1903,7 +1930,9 @@ impl DocDocument {
                         if let Some(p) = doc.para(a.story, &path).filter(|p| !p.object_offsets().is_empty())
                             && let Some(v) = p.props.para_id
                         {
-                            under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields(["~objects"]).positions(Vec::<String>::new()));
+                            under
+                                .premises
+                                .push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["~objects"]).positions(Vec::<String>::new()));
                         }
                     }
                 }
@@ -1952,7 +1981,7 @@ impl DocDocument {
             let mut validity: std::collections::BTreeMap<u32, Vec<Value>> = std::collections::BTreeMap::new();
             for (pos, object) in objects {
                 let Some(holder) = session.doc.para_at(&pos).and_then(|p| p.props.para_id) else { continue };
-                let id = serde_json::json!(format!("p{holder:08X}"));
+                let id = serde_json::json!(kition_doc_doc::ids::paragraph(holder));
                 if !ids.is_empty() && !ids.contains(&id) {
                     continue;
                 }
@@ -1963,7 +1992,7 @@ impl DocDocument {
                     .push(serde_json::json!([object.tool_uid(), kition_office_core::ops::check_frame(&drawing.frame).is_ok()]));
             }
             for (holder, value) in validity {
-                let id = serde_json::json!(format!("p{holder:08X}"));
+                let id = serde_json::json!(kition_doc_doc::ids::paragraph(holder));
                 let value = fingerprint_of(&serde_json::json!(value)).into();
                 if let Some(entry) = out.iter_mut().find(|entry| entry.id == id) {
                     entry.values.insert("frameValidity".into(), value);
@@ -2016,7 +2045,7 @@ impl DocDocument {
                     let rows: Vec<_> = table.rows.iter().map(|row| row.props.para_id).collect();
                     for row in &table.rows {
                         let Some(uid) = row.props.para_id else { continue };
-                        let id = serde_json::json!(format!("r{uid:08X}"));
+                        let id = serde_json::json!(kition_doc_doc::ids::row(uid));
                         if ids.is_empty() || ids.contains(&id) {
                             out.push(kition_kit::DerivedValues {
                                 id,
@@ -2082,7 +2111,7 @@ impl DocDocument {
                 let pos = kition_doc_engine::doc::Pos::new(story, path, 0);
                 let Some(p) = doc.para_at(&pos) else { continue };
                 let Some(v) = p.props.para_id else { continue };
-                let id = format!("p{v:08X}");
+                let id = kition_doc_doc::ids::paragraph(v);
                 if !wanted.is_empty() && !wanted.contains(&id.as_str()) {
                     continue;
                 }
@@ -2196,7 +2225,7 @@ impl DocDocument {
             for path in doc.para_paths(story) {
                 let Some(p) = doc.para_at(&kition_doc_engine::doc::Pos::new(story, path, 0)) else { continue };
                 let Some(v) = p.props.para_id else { continue };
-                let id = format!("p{v:08X}");
+                let id = kition_doc_doc::ids::paragraph(v);
                 if !wanted.is_empty() && !wanted.contains(&id.as_str()) {
                     continue;
                 }
@@ -2260,7 +2289,7 @@ impl DocDocument {
         }
         for ((story, path), pieces) in &layout.index {
             let Some(v) = doc.para(*story, path).and_then(|p| p.props.para_id) else { continue };
-            let id = format!("p{v:08X}");
+            let id = kition_doc_doc::ids::paragraph(v);
             if !wanted.is_empty() && !wanted.contains(&id.as_str()) {
                 continue;
             }

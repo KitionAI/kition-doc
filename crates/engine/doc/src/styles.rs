@@ -56,8 +56,8 @@ pub struct TableStyleParts {
     /// Shading of every cell (`w:tblPr/w:shd`, or the `wholeTable` region's cell shading).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<Color>,
-    /// Cell margins, points: [top, left, bottom, right] (`w:tblCellMar`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Cell margins, points: [top, left, bottom, right] (`w:tblCellMar`); stored as `office.Sides`.
+    #[serde(with = "crate::stored::insets_opt", skip_serializing_if = "Option::is_none")]
     pub cell_insets: Option<[f32; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header_fill: Option<Color>,

@@ -930,19 +930,15 @@
         "align": { "values": ["left", "center", "right", "justify"], "optional": true },
         "indent": { "kind": "number", "unit": "pt", "optional": true },
         "borders": { "type": "Borders", "optional": true },
-        "cellInsets": {
-          "tuple": [
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" }
-          ],
-          "description": "The cells' insets, their text's distance from their edges, `[top, left, bottom, right]`.",
-          "optional": true
-        },
+        "cellInsets": { "type": "office.Sides", "description": "The cells' insets, their text's distance from their edges.", "optional": true },
         "cellSpacing": { "kind": "number", "unit": "pt", "optional": true },
         "fixed": { "kind": "boolean", "description": "Fixed column widths." },
-        "look": { "type": "TableLook" },
+        "headerRow": { "kind": "boolean", "description": "The table style's header row applies." },
+        "totalRow": { "kind": "boolean", "description": "The table style's total row applies." },
+        "bandedRows": { "kind": "boolean", "description": "The table style's banded rows apply." },
+        "firstColumn": { "kind": "boolean", "description": "The table style's first column applies." },
+        "lastColumn": { "kind": "boolean", "description": "The table style's last column applies." },
+        "bandedColumns": { "kind": "boolean", "description": "The table style's banded columns apply." },
         "shading": { "type": "kdm.Color", "optional": true },
         "caption": { "kind": "string", "description": "The alternative text's title.", "optional": true },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
@@ -998,27 +994,8 @@
         "y": { "kind": "number", "unit": "pt" },
         "hAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned horizontally instead of `x`.", "optional": true },
         "vAlign": { "values": ["start", "center", "end", "inside", "outside"], "description": "Aligned vertically instead of `y`.", "optional": true },
-        "dist": {
-          "tuple": [
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" }
-          ],
-          "description": "The distance from the text around it, `[left, top, right, bottom]`."
-        },
+        "wrapDistance": { "type": "office.Sides", "description": "The distance from the text around it." },
         "overlap": { "kind": "boolean", "description": "It may overlap other floating tables." }
-      }
-    },
-    "TableLook": {
-      "description": "Which parts of the table style apply.",
-      "members": {
-        "headerRow": { "kind": "boolean" },
-        "totalRow": { "kind": "boolean" },
-        "bandedRows": { "kind": "boolean" },
-        "firstColumn": { "kind": "boolean" },
-        "lastColumn": { "kind": "boolean" },
-        "bandedColumns": { "kind": "boolean" }
       }
     },
     "RowProps": {
@@ -1053,16 +1030,7 @@
         "borders": { "type": "Borders", "optional": true },
         "verticalAlign": { "values": ["top", "center", "bottom"] },
         "verticalAlignSet": { "const": true, "description": "The `.docx` set `verticalAlign` top explicitly, which overrides a table style.", "optional": true },
-        "insets": {
-          "tuple": [
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" }
-          ],
-          "description": "The cell's insets, its text's distance from its edges, `[top, left, bottom, right]`.",
-          "optional": true
-        },
+        "insets": { "type": "office.Sides", "description": "The cell's insets, its text's distance from its edges.", "optional": true },
         "textDirection": { "values": ["horizontal", "down", "up"] },
         "noWrap": { "kind": "boolean" },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
@@ -1121,15 +1089,7 @@
         "dist": { "kind": "number", "unit": "pt", "description": "The distance from the text at the left and right." },
         "distTop": { "kind": "number", "unit": "pt", "description": "The distance from the text above." },
         "distBottom": { "kind": "number", "unit": "pt", "description": "The distance from the text below." },
-        "effect": {
-          "tuple": [
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" }
-          ],
-          "description": "Room for effects such as shadows, `[left, top, right, bottom]`."
-        },
+        "effectExtent": { "type": "office.Sides", "description": "Room for effects such as shadows." },
         "rotation": { "kind": "number", "unit": "deg", "description": "Clockwise about its centre.", "optional": true },
         "flipH": { "kind": "boolean", "description": "Mirrored left to right.", "optional": true },
         "flipV": { "kind": "boolean", "description": "Mirrored top to bottom.", "optional": true },
@@ -1560,16 +1520,7 @@
       "members": {
         "borders": { "type": "Borders", "optional": true },
         "fill": { "type": "kdm.Color", "optional": true },
-        "cellInsets": {
-          "tuple": [
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" },
-            { "kind": "number", "unit": "pt" }
-          ],
-          "description": "`[top, left, bottom, right]`.",
-          "optional": true
-        },
+        "cellInsets": { "type": "office.Sides", "optional": true },
         "headerFill": { "type": "kdm.Color", "optional": true },
         "headerChr": { "type": "CharProps" },
         "headerBorders": { "type": "Borders", "optional": true },

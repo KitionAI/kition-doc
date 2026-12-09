@@ -66,6 +66,9 @@ const HANDLED: &[&str] = &[
     // `w14:paraId` of a paragraph or row: the file's id, kept as a value (the writer keeps the
     // package's ids unique), not a reference.
     "props.rs: para_id: Option<u32>",
+    // A table's own id (`Document::ensure_table_ids`): the same on every replica, written as its
+    // block's id (`table:…`), a value, not a reference.
+    "table.rs: id: Option<u32>",
     // A shape's or chart's id in the document (KitDrawing DR2, the drawing's `wp:docPr/@id`): the
     // same on every replica, a value, not a reference to another object.
     "para.rs: uid: u32",

@@ -234,7 +234,11 @@ fn char_index(text: &str, off: usize) -> usize {
 }
 
 fn hex_id(prefix: char, id: Option<u32>) -> Option<String> {
-    id.map(|v| format!("{prefix}{v:08X}"))
+    id.map(match prefix {
+        'p' => kition_doc_doc::ids::paragraph,
+        't' => kition_doc_doc::ids::table,
+        _ => kition_doc_doc::ids::row,
+    })
 }
 
 /// The premises of a paragraph addressed at `pos`, by index (`by_index`) or by id: where it is,
@@ -282,7 +286,7 @@ fn place_premises(doc: &Document, stored: Option<&StoredBody>, pos: &Pos, by_ind
     while i + 3 < path.len() {
         let Some(Block::Table(table)) = blocks.and_then(|b| b.get(path[i] as usize)).map(|b| &**b) else { break };
         let list = if depth == 0 && pos.story == StoryRef::Body { "body" } else { "blocks" };
-        if let Some(tid) = hex_id('t', table.rows.first().and_then(|r| r.props.para_id)) {
+        if let Some(tid) = hex_id('t', table.id) {
             under.premises.push(Premise::on(tid.as_str()).fields(Vec::<String>::new()).positions([list]));
             // A body table by index: its window in the body, where the table is stored (not the
             // cell paragraph's index inside its cell), and the paragraphs before it shown merged.
@@ -341,7 +345,7 @@ impl StoredBody {
             .iter()
             .filter_map(|block| match &**block {
                 Block::Para(p) => hex_id('p', p.props.para_id),
-                Block::Table(t) => hex_id('t', t.rows.first().and_then(|r| r.props.para_id)),
+                Block::Table(t) => hex_id('t', t.id),
             })
             .collect();
         Some(Self { ids, shown })
@@ -487,7 +491,7 @@ impl DocDocument {
                 if let Some(under) = under {
                     under.within.push(Within { parent: json!(ROOT), field: "body".into(), from: i, to: i.saturating_add(1), time: None });
                     if let Some(Block::Table(t)) = doc.body.get(i).map(|b| &**b)
-                        && let Some(id) = hex_id('t', t.rows.first().and_then(|r| r.props.para_id))
+                        && let Some(id) = hex_id('t', t.id)
                     {
                         under.premises.push(Premise::on(id.as_str()).fields(["kind"]).positions(["body"]));
                     }
@@ -758,7 +762,7 @@ impl DocDocument {
             if self.reads_selection(&session, command, params, true)
                 && let Some((path, _, _)) = session.sel.focus.path.cell()
                 && let Some(Block::Table(t)) = session.doc.block(session.sel.focus.story, &path)
-                && let Some(id) = hex_id('t', t.rows.first().and_then(|r| r.props.para_id))
+                && let Some(id) = hex_id('t', t.id)
             {
                 let at = Pos::new(session.sel.focus.story, path, 0);
                 place_premises(&session.doc, StoredBody::of(&session).as_ref(), &at, true, &id, &mut under);
@@ -907,7 +911,7 @@ impl DocDocument {
             let covered = asks
                 .iter()
                 .map(|ask| {
-                    let paragraph = ask.id.as_str().is_some_and(|id| id.starts_with('p'));
+                    let paragraph = ask.id.as_str().is_some_and(|id| id.starts_with("para:"));
                     let covered = if ask.created || (paragraph && unmoved(ask)) { Some(false) } else { None };
                     Covered { id: ask.id.clone(), covered, content: None, gone: false }
                 })

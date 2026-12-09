@@ -189,7 +189,7 @@ fn part_reading(doc: &mut DocDocument, text: &str) -> Option<u64> {
 fn part_paragraph(doc: &mut DocDocument, text: &str) -> Option<String> {
     let part = part_reading(doc, text)?;
     let answer = doc.execute("file.paragraph", json!({ "path": [0], "story": { "part": part } })).ok()?;
-    answer["paragraph"]["props"]["paraId"].as_u64().map(|id| format!("p{id:08X}"))
+    answer["paragraph"]["props"]["paraId"].as_u64().map(|id| format!("para:{id:08X}"))
 }
 
 /// A header's, footer's or note's paragraph is named by its id, which follows it when another

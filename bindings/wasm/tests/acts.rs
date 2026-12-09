@@ -88,8 +88,37 @@ fn on_selects_the_named_paragraphs_whole() {
     assert_eq!(selection["anchor"]["path"], json!([2]), "{selection}");
     assert_eq!(selection["anchor"]["off"], 0);
     assert_eq!(selection["focus"]["path"], json!([4]));
-    assert!(doc.set_context(&CallContext { on: vec![json!("pFFFFFFF0")], part: None, time: None }).is_err());
+    assert!(doc.set_context(&CallContext { on: vec![json!("para:FFFFFFF0")], part: None, time: None }).is_err());
     assert!(doc.set_context(&CallContext { on: vec![], part: Some(json!({ "page": 2 })), time: None }).is_err());
+}
+
+/// A part is named by its id alone (`{"id": "page:1"}`, a paragraph's or a table's id as
+/// `doc_inspect` lists it): the caret goes to its start. A place, a bare number or an old
+/// spelling of an id is refused.
+#[test]
+fn a_part_is_named_by_its_id_alone() {
+    let bytes = fixture();
+    let mut doc = open(&bytes);
+    let ids = body_ids(&doc);
+    doc.set_context(&CallContext { on: vec![], part: Some(json!({ "id": ids[4] })), time: None }).unwrap();
+    let selection = doc.execute("file.selection", json!({})).unwrap();
+    assert_eq!((&selection["anchor"]["path"], &selection["focus"]["path"]), (&json!([4]), &json!([4])), "{selection}");
+    doc.set_context(&CallContext { on: vec![], part: Some(json!({ "id": "page:1" })), time: None }).unwrap();
+    let selection = doc.execute("file.selection", json!({})).unwrap();
+    assert_eq!(selection["focus"]["path"], json!([0]), "{selection}");
+    let hex = ids[4].trim_start_matches("para:").to_owned();
+    for refused in [
+        json!({ "page": 1 }),
+        json!({ "pageId": 1 }),
+        json!({ "id": "page:0" }),
+        json!({ "id": "page:999" }),
+        json!({ "id": format!("p{hex}") }),
+        json!({ "id": 1 }),
+    ] {
+        assert!(doc.set_context(&CallContext { on: vec![], part: Some(refused.clone()), time: None }).is_err(), "{refused}");
+    }
+    // The old spelling of a paragraph's id names nothing in `on` either.
+    assert!(doc.set_context(&CallContext { on: vec![json!(format!("p{hex}"))], part: None, time: None }).is_err());
 }
 
 /// `on` naming a range of one paragraph (`{para, start, end}`) acts on that range as a step after
@@ -148,7 +177,7 @@ fn on_refuses_a_range_that_is_not_one() {
     assert!(past_end.contains("`end` 9999") && past_end.contains("start <= end"), "{past_end}");
     let backwards = refused(&mut doc, vec![json!({ "para": ids[7], "start": 16, "end": 12 })]);
     assert!(backwards.contains("start <= end"), "{backwards}");
-    let unknown = refused(&mut doc, vec![json!({ "para": "pFFFFFFF0", "start": 0, "end": 1 })]);
+    let unknown = refused(&mut doc, vec![json!({ "para": "para:FFFFFFF0", "start": 0, "end": 1 })]);
     assert!(unknown.contains("names no paragraph"), "{unknown}");
     let member = refused(&mut doc, vec![json!({ "para": ids[7], "from": 0, "end": 1 })]);
     assert!(member.contains("no member `from`") && member.contains("\"start\""), "{member}");

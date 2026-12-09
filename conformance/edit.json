@@ -1,6 +1,6 @@
 {
   "steps": [
-    { "command": "select.range", "params": { "anchor": { "para": "p11A69C3B", "off": 0 }, "focus": { "para": "p11A69C3B", "off": 0 } } },
+    { "command": "select.range", "params": { "anchor": { "para": "para:11A69C3B", "off": 0 }, "focus": { "para": "para:11A69C3B", "off": 0 } } },
     { "command": "text.insert", "params": { "text": "Costs fell by a tenth. " } }
   ]
 }

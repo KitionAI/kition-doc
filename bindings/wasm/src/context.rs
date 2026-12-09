@@ -6,13 +6,15 @@
 //! The editor state is the selection (anchor and focus), the drawing objects added to it with
 //! Shift, the caret's pending character formatting, where the caret returns to from a header,
 //! the caret's goal column and the page the caret was last seen on. `on` names paragraphs by
-//! their tool ids (`p` and the `w14:paraId`, as `doc_query` lists them), a drawing object by
-//! its number, or a range of one paragraph's text as `{"para": <id>, "start": n, "end": n}`
+//! their ids (`para:` and eight hex digits, as `doc_inspect` lists them), or a range of one
+//! paragraph's text as `{"para": <id>, "start": n, "end": n}`
 //! (offsets in Unicode scalar values into the paragraph's text, as `select.range` counts a
 //! position's `off`): the selection becomes
 //! the whole of each named paragraph (from the first one's start to the last one's end, in one
-//! story), that object, or that range. Doc has no parts and no time.
-use kition_doc_engine::doc::{Document, Pos, StoryRef};
+//! story), or that range. A drawing object is named in a command's own `ids`, never in `on`.
+//! A part (`page:3`, `para:…`, `table:…`, as `doc_inspect` lists them) puts the caret at its
+//! start, on its page. Doc has no time.
+use kition_doc_engine::doc::{Document, Pos, StoryRef, ids};
 use kition_doc_engine::{Selection, Session};
 use kition_kit::CallContext;
 use serde_json::{Value, json};
@@ -71,7 +73,7 @@ fn on_range(doc: &Document, value: &Value) -> Result<(OnRange, Pos), String> {
         .and_then(Value::as_str)
         .ok_or_else(|| format!("`on` item {value}: `para` is the paragraph's id; write the range as {RANGE_FORM}"))?;
     let at = paragraph(doc, id).ok_or_else(|| {
-        format!("`on` item {value}: `{id}` names no paragraph of the document (its id as doc_query lists it, `p` and eight hex digits)")
+        format!("`on` item {value}: `{id}` names no paragraph of the document (its id as doc_inspect lists it, `para:` and eight hex digits)")
     })?;
     let offset = |name: &str| {
         members.get(name).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).ok_or_else(|| {
@@ -91,13 +93,9 @@ fn on_range(doc: &Document, value: &Value) -> Result<(OnRange, Pos), String> {
     Ok((OnRange { id: id.to_owned(), start, end }, at))
 }
 
-/// Where paragraph `id` (`p` and eight hex digits) is: its story and path.
+/// Where paragraph `id` (`para:` and eight hex digits) is: its story and path.
 pub(crate) fn paragraph(doc: &Document, id: &str) -> Option<Pos> {
-    let hex = id.strip_prefix('p')?;
-    if hex.len() != 8 {
-        return None;
-    }
-    let want = u32::from_str_radix(hex, 16).ok()?;
+    let want = kition_doc_engine::doc::ids::parse_paragraph(id)?;
     let stories = std::iter::once(StoryRef::Body).chain(doc.parts.keys().map(|k| StoryRef::Part(*k)));
     for story in stories {
         for path in doc.para_paths(story) {
@@ -126,7 +124,7 @@ impl DocDocument {
                     && session.sel.anchor.path == session.sel.focus.path
                     && session.sel.focus.off == session.sel.anchor.off.saturating_add(kition_doc_engine::doc::para::OBJ.len_utf8()));
             json!({
-                "paragraph": session.doc.para_at(pos).and_then(|p| p.props.para_id).map(|id| format!("p{id:08X}")),
+                "paragraph": session.doc.para_at(pos).and_then(|p| p.props.para_id).map(|id| kition_doc_doc::ids::paragraph(id)),
                 "object": active.then(|| session.doc.para_at(pos).and_then(|p| p.object_at(pos.off)).and_then(|object| object.tool_uid())).flatten(),
             })
         };
@@ -237,18 +235,64 @@ impl DocDocument {
         Ok(())
     }
 
-    pub(crate) fn apply_context(&mut self, context: &CallContext) -> Result<(), String> {
-        if context.part.is_some() {
-            return Err(
-                "invalid_params: a Doc document has no parts: name what a step acts on with `on` (paragraph ids, drawing object numbers)".into()
-            );
+    /// Where part `part` (`{"id": "page:3"}`, `{"id": "para:1F3542F4"}`, `{"id": "table:…"}`,
+    /// as `doc_inspect` lists them) starts, and the page (from 0) it is on: the caret goes there,
+    /// so a preview shows that page.
+    fn part_start(&self, part: &Value) -> Result<(Pos, usize), String> {
+        const FORM: &str =
+            r#"{"id": "page:<n>"} (a page, from 1), {"id": "para:<8 hex digits>"} or {"id": "table:<8 hex digits>"}, as doc_inspect lists them"#;
+        let Some(id) = part.as_object().filter(|members| members.len() == 1).and_then(|members| members.get("id")).and_then(Value::as_str) else {
+            return Err(format!("invalid_params: the part is {part}: a Doc part is {FORM}"));
+        };
+        let layout = self.layout();
+        let doc = self.session.borrow().doc.clone();
+        if let Some(number) = ids::parse_page(id) {
+            let count = layout.pages.len();
+            if number > count {
+                return Err(format!("invalid_params: the part is page {number}, and the document has {count} pages"));
+            }
+            // The body's first position on the page.
+            let pos =
+                layout.hit(number - 1, 0.0, 0.0, StoryRef::Body).unwrap_or_else(|| Pos::new(StoryRef::Body, kition_doc_engine::doc::Path::top(0), 0));
+            return Ok((pos, number - 1));
         }
+        let pos = if ids::parse_paragraph(id).is_some() {
+            paragraph(&doc, id)
+        } else if let Some(want) = ids::parse_table(id) {
+            doc.body
+                .iter()
+                .position(|block| matches!(&**block, kition_doc_engine::doc::Block::Table(t) if t.id == Some(want)))
+                .map(|index| Pos::new(StoryRef::Body, kition_doc_engine::doc::Path(vec![index as u32, 0, 0, 0]), 0))
+        } else {
+            return Err(format!("invalid_params: the part is {part}: a Doc part is {FORM}"));
+        };
+        let pos = pos.ok_or_else(|| format!("invalid_params: the part `{id}` is no paragraph or table of the document"))?;
+        let page = layout.page_of(&pos).unwrap_or(0);
+        Ok((pos, page))
+    }
+
+    pub(crate) fn apply_context(&mut self, context: &CallContext) -> Result<(), String> {
+        let part = match &context.part {
+            Some(part) => Some(self.part_start(part)?),
+            None => None,
+        };
         if context.time.is_some() {
             return Err("invalid_params: a Doc document has no time".into());
         }
         self.context_on.clear();
         self.context_range = None;
         self.context_named = false;
+        if let Some((pos, page)) = part {
+            let mut session = self.session();
+            session.page_hint = page;
+            if context.on.is_empty() {
+                session.math = None;
+                session.column = None;
+                session.column_mode = false;
+                session.sel = Selection::caret(pos);
+                session.also_selected.clear();
+            }
+        }
         if context.on.is_empty() {
             return Ok(());
         }
@@ -275,7 +319,6 @@ impl DocDocument {
             return Ok(());
         }
         let mut paragraphs: Vec<Pos> = Vec::new();
-        let mut objects: Vec<Pos> = Vec::new();
         for id in &context.on {
             if let Some(text) = id.as_str()
                 && let Some(pos) = paragraph(&doc, text)
@@ -283,20 +326,20 @@ impl DocDocument {
                 paragraphs.push(pos);
                 continue;
             }
+            // A drawing object, a picture or an equation is named in the command's own `ids`
+            // (`drawing.*`, `image.*`), never in `on`.
             let number = id.as_u64().or_else(|| id.as_str().and_then(|text| text.parse().ok()));
-            match number.and_then(|uid| drawing(&doc, uid)) {
-                Some(pos) => objects.push(pos),
-                None => {
-                    return Err(format!(
-                        "invalid_params: `{id}` names no paragraph (its id as doc_query lists it, `p` and eight hex digits), no drawing object of the document and no range of a paragraph ({RANGE_FORM})"
-                    ));
-                }
+            if number.and_then(|uid| drawing(&doc, uid)).is_some() {
+                return Err(format!(
+                    "invalid_params: `on` names {id}, a drawing object: `on` names paragraphs and ranges of a paragraph; give an object in the command's `ids`: [\"{}\"]",
+                    id.as_str().map_or_else(|| id.to_string(), str::to_owned)
+                ));
             }
+            return Err(format!(
+                "invalid_params: `{id}` names no paragraph (its id as doc_inspect lists it, `para:` and eight hex digits) and no range of a paragraph ({RANGE_FORM})"
+            ));
         }
-        if !paragraphs.is_empty() && !objects.is_empty() {
-            return Err("invalid_params: `on` names paragraphs and drawing objects together; give one kind per step".into());
-        }
-        self.context_on = context.on.iter().filter_map(Value::as_str).filter(|id| paragraph(&doc, id).is_some()).map(str::to_owned).collect();
+        self.context_on = context.on.iter().filter_map(Value::as_str).map(str::to_owned).collect();
         self.context_named = true;
         let mut session = self.session();
         // A step naming what it acts on is in no editing mode: not typing in an equation, no
@@ -304,22 +347,14 @@ impl DocDocument {
         session.math = None;
         session.column = None;
         session.column_mode = false;
-        if !paragraphs.is_empty() {
-            paragraphs.sort();
-            let (Some(first), Some(last)) = (paragraphs.first().cloned(), paragraphs.last().cloned()) else { return Ok(()) };
-            if first.story != last.story {
-                return Err("invalid_params: `on` names paragraphs of different stories; give one story per step".into());
-            }
-            let end = doc.para_at(&last).map_or(0, kition_doc_engine::doc::Paragraph::len);
-            session.sel = Selection { anchor: first, focus: Pos { off: end, ..last } };
-            session.also_selected.clear();
-            return Ok(());
+        paragraphs.sort();
+        let (Some(first), Some(last)) = (paragraphs.first().cloned(), paragraphs.last().cloned()) else { return Ok(()) };
+        if first.story != last.story {
+            return Err("invalid_params: `on` names paragraphs of different stories; give one story per step".into());
         }
-        objects.sort();
-        let first = objects.remove(0);
-        let len = kition_doc_engine::doc::para::OBJ.len_utf8();
-        session.sel = Selection { anchor: first.clone(), focus: Pos { off: first.off + len, ..first } };
-        session.also_selected = objects;
+        let end = doc.para_at(&last).map_or(0, kition_doc_engine::doc::Paragraph::len);
+        session.sel = Selection { anchor: first, focus: Pos { off: end, ..last } };
+        session.also_selected.clear();
         Ok(())
     }
 }

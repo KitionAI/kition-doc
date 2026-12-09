@@ -30,8 +30,9 @@ fn rotation(f: &Fixture, uid: u64) -> f64 {
 /// Resizing reads the object's size, while moving also reads the page layout.
 #[tokio::test]
 async fn resizing_an_object_rests_on_its_size_without_the_page_layout() {
-    let (bytes, uid, block) = with_shape();
-    let write = json!([select_shape(block), { "command": "arrange.bounds", "params": { "frame": { "width": 100 } } }]);
+    let (bytes, uid, _) = with_shape();
+    // `arrange.bounds` is the editor's: an agent resizes with a frame in part.
+    let write = json!([{ "command": "drawing.transform", "params": { "ids": [uid.to_string()], "frame": { "width": 100 } } }]);
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
@@ -677,7 +678,7 @@ async fn removing_headers_rests_on_nested_body_section_properties() {
             let f = Fixture::with(Guard::Premise, &imported);
             let path = if outside { json!([0]) } else { json!([4, 0, 0, 0]) };
             let p = f.disk().execute("file.paragraph", json!({ "path": path })).unwrap();
-            let id = format!("p{:08X}", p["paragraph"]["props"]["paraId"].as_u64().unwrap());
+            let id = format!("para:{:08X}", p["paragraph"]["props"]["paraId"].as_u64().unwrap());
             if !outside {
                 // Served open normalizes cell sections away. Seed the supported live-model
                 // path before observing it; the outside route uses a persisted body section.
@@ -2540,7 +2541,7 @@ fn pictures_replaced(docx: &[u8], bytes: &[u8]) -> Vec<u8> {
 async fn a_picture_command_rests_on_the_picture_by_its_number() {
     for outside in [false, true] {
         let (bytes, picture) = with_picture();
-        let write = json!([{ "on": [picture], "command": "image.color", "params": { "mode": "grayscale" } }]);
+        let write = json!([{ "command": "image.color", "params": { "ids": [picture.to_string()], "mode": "grayscale" } }]);
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
         if outside {
@@ -3164,8 +3165,8 @@ async fn table_properties_hold_the_table_fields_they_use() {
     for outside in [false, true] {
         for (command, params, path, value) in [
             ("table.style", json!({ "style": "TableGrid" }), "/props/style", json!("TableGrid")),
-            ("table.look", json!({ "headerRow": false }), "/props/look/headerRow", json!(false)),
-            ("table.properties", json!({ "cellInsets": [3, 0, 0, 0] }), "/props/cellInsets/0", json!(3.0)),
+            ("table.look", json!({ "headerRow": false }), "/props/headerRow", json!(false)),
+            ("table.properties", json!({ "cellInsets": { "left": 0, "top": 3, "right": 0, "bottom": 0 } }), "/props/cellInsets/top", json!(3.0)),
             ("table.properties", json!({ "align": "center" }), "/props/align", json!("center")),
         ] {
             for change in 0..5 {
@@ -3832,15 +3833,35 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                 };
                 let steps = [
                     ("select.range", json!({ "anchor": { "block": block, "off": 0 }, "focus": { "block": block, "off": 1 } })),
-                    (peer_command, peer_params),
+                    (peer_command, peer_params.clone()),
                 ];
                 if outside {
                     f.colleague(&steps);
                 } else {
-                    same_server(&f, &steps).await;
+                    // Another agent writes the description and the size through the drawing
+                    // commands too (`image.altText` and `image.size` are the editor's).
+                    let ids = json!([picture.to_string()]);
+                    let step = match peer_command {
+                        "image.altText" => ("drawing.format", json!({ "ids": ids, "picture": { "description": peer_params["text"] } })),
+                        "image.size" => ("drawing.transform", json!({ "ids": ids, "frame": { "width": peer_params["width"] } })),
+                        _ => steps[1].clone(),
+                    };
+                    same_server(&f, &[steps[0].clone(), step]).await;
                 }
                 let before = std::fs::read(f.root.join(FILE)).unwrap();
-                let result = f.run(Some(basis), json!([{ "on": [picture], "command": command, "params": params }])).await;
+                // The picture by its number in `ids`, never in `on`; the description and the size
+                // through the drawing commands (`image.altText` and `image.size` are the editor's).
+                let ids = json!([picture.to_string()]);
+                let step = match command {
+                    "image.altText" => json!({ "command": "drawing.format", "params": { "ids": ids, "picture": { "description": params["text"] } } }),
+                    "image.size" => json!({ "command": "drawing.transform", "params": { "ids": ids, "frame": { "width": params["width"] } } }),
+                    _ => {
+                        let mut named = params.clone();
+                        named["ids"] = ids;
+                        json!({ "command": command, "params": named })
+                    }
+                };
+                let result = f.run(Some(basis), json!([step])).await;
                 if necessary {
                     match result {
                         Err(error) => {

@@ -19,6 +19,7 @@ pub mod effects;
 pub mod encoding;
 pub mod fields;
 pub mod graphic;
+pub mod ids;
 pub mod numbering;
 pub mod outline;
 pub mod para;
@@ -1118,6 +1119,67 @@ impl Document {
     /// writers adding different paragraphs rarely pick the same one. Answers whether it changed
     /// anything.
     pub fn ensure_para_ids(&mut self) -> bool {
+        let paragraphs = self.ensure_paragraph_and_row_ids();
+        let tables = self.ensure_table_ids();
+        paragraphs || tables
+    }
+
+    /// Gives every table without an id, or with an id an earlier table (in story order) already
+    /// has, its own: its first row's id when no table has that, else the next free one above it.
+    /// A table keeps its id when rows are added above it or removed. Answers whether it changed
+    /// anything.
+    pub fn ensure_table_ids(&mut self) -> bool {
+        use std::collections::HashSet;
+        fn needs(blocks: &[Arc<Block>], depth: usize, seen: &mut HashSet<u32>) -> bool {
+            blocks.iter().any(|b| match &**b {
+                Block::Para(_) => false,
+                Block::Table(t) if depth < 16 => {
+                    t.id.is_none_or(|v| !seen.insert(v)) || t.rows.iter().any(|r| r.cells.iter().any(|c| needs(&c.blocks, depth + 1, seen)))
+                }
+                Block::Table(_) => false,
+            })
+        }
+        fn fix(blocks: &mut Blocks, depth: usize, seen: &mut HashSet<u32>) -> bool {
+            let mut changed = false;
+            for b in blocks.iter_mut() {
+                if !matches!(&**b, Block::Table(_)) || depth >= 16 {
+                    continue;
+                }
+                let mut probe = seen.clone();
+                if !needs(std::slice::from_ref(b), depth, &mut probe) {
+                    *seen = probe;
+                    continue;
+                }
+                if let Block::Table(t) = Arc::make_mut(b) {
+                    if t.id.is_none_or(|v| seen.contains(&v)) {
+                        let mut v = t.rows.first().and_then(|r| r.props.para_id).filter(|v| *v > 0 && *v < 0x8000_0000).unwrap_or(0x1000_0000);
+                        while seen.contains(&v) {
+                            v = if v + 1 >= 0x8000_0000 { 0x1000_0000 } else { v + 1 };
+                        }
+                        t.id = Some(v);
+                        changed = true;
+                    }
+                    if let Some(v) = t.id {
+                        seen.insert(v);
+                    }
+                    for r in &mut t.rows {
+                        for c in &mut r.cells {
+                            changed |= fix(&mut c.blocks, depth + 1, seen);
+                        }
+                    }
+                }
+            }
+            changed
+        }
+        let mut seen = HashSet::new();
+        let mut changed = fix(&mut self.body, 0, &mut seen);
+        for part in self.parts.values_mut() {
+            changed |= fix(&mut part.blocks, 0, &mut seen);
+        }
+        changed
+    }
+
+    fn ensure_paragraph_and_row_ids(&mut self) -> bool {
         use std::collections::HashSet;
         fn valid(id: Option<u32>) -> Option<u32> {
             id.filter(|v| *v > 0 && *v < 0x8000_0000)

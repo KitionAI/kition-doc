@@ -56,7 +56,7 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("table.newStyle", "name", "the new table style's name"),
     ("table.setStyle", "name", "the table style's new name"),
     ("comment.add", "name", "the author's display name, written into the new comment"),
-    ("file.render", "target", "a page, counted from 1: no object"),
+    ("file.render", "target", "a page by its id (`page:2`), a laid-out page: no object"),
     ("comment.reply", "name", "the author's display name, written into the reply"),
     ("file.setAuthor", "name", "the author of new tracked changes: a session setting"),
     ("format.fontName", "fontFamily", "a font family name, no object"),
@@ -137,14 +137,15 @@ fn every_allow_list_entry_is_used() {
 }
 
 /// Drawing objects are named by their number, the `Inline` object's tool id, in the parameters
-/// whose handler resolves them (`DrawingOp::parse`): `ids` (the targets `on` fills), `id`, and a
-/// connector's `from` and `to`.
+/// whose handler resolves them (`DrawingOp::parse`): `ids`, `id`, and a connector's `from` and
+/// `to`; never by a step's `on` (no targets for it to fill), which names paragraphs and ranges.
 #[test]
 fn drawing_object_parameters_are_typed() {
     let commands = commands();
     let get = |id: &str| commands.iter().find(|command| command.id == id).unwrap();
     for id in ["drawing.transform", "drawing.format", "drawing.delete", "drawing.group", "drawing.ungroup", "drawing.arrange"] {
-        assert_eq!(get(id).targets, Some("ids"), "{id}");
+        assert_eq!(get(id).targets, None, "{id}");
+        assert!(get(id).objects.contains(&"ids"), "{id}");
         assert!(get(id).object_types.contains(&("ids", &["Inline"][..])), "{id}");
     }
     assert_eq!(get("drawing.connect").objects, &["from", "to"]);

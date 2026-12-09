@@ -2156,5 +2156,5 @@ fn first_paragraph_id(doc: &DocDocument) -> String {
         kition_doc_engine::doc::Block::Para(p) => p.props.para_id,
         kition_doc_engine::doc::Block::Table(_) => None,
     });
-    format!("p{:08X}", id.unwrap_or(0))
+    format!("para:{:08X}", id.unwrap_or(0))
 }

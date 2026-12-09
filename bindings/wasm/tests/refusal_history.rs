@@ -20,7 +20,7 @@ fn joined() -> (DocDocument, Value, CoveredAsk, Value) {
     doc.execute("text.insert", json!({ "text": "Cell 01" })).unwrap();
     let id = |doc: &mut DocDocument, path: Value| {
         let p = doc.execute("file.paragraph", json!({ "path": path })).unwrap();
-        json!(format!("p{:08X}", p["paragraph"]["props"]["paraId"].as_u64().unwrap()))
+        json!(format!("para:{:08X}", p["paragraph"]["props"]["paraId"].as_u64().unwrap()))
     };
     let paragraph = id(&mut doc, json!([2]));
     let target = id(&mut doc, json!([5, 0, 1, 0]));

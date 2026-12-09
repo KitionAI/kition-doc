@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("drawing.delete", "Delete Drawing Objects", "", |s, v| apply(s, "drawing.delete", v)).params(r#"{"ids": [id]}"#),
         CommandSpec::new("drawing.transform", "Transform Drawing Objects", "", |s, v| apply(s, "drawing.transform", v))
             .params(r#"{"ids": [id], "frame"? | "dx"?, "dy"?, "rotateBy"?, "flipH"?, "flipV"?}"#),
-        CommandSpec::new("drawing.format", "Format Drawing Objects", "", |s, v| apply(s, "drawing.format", v)).params(r#"{"ids": [id], "fill"?, "stroke"?, "geometry"?}"#),
+        CommandSpec::new("drawing.format", "Format Drawing Objects", "", |s, v| apply(s, "drawing.format", v)).params(r#"{"ids": [id], "fill"?, "stroke"?, "geometry"?, "effects"?, "placement"?, "picture"?: {description} (a picture's alternative text)}"#),
         CommandSpec::new("drawing.text", "Set Drawing Object Text", "", |s, v| apply(s, "drawing.text", v)).params(r#"{"id", "text"?: string | {"paragraphs", "verticalAlign"?, "insets"?, …}, "warp"?}"#),
         CommandSpec::new("drawing.reconnect", "Reconnect Connector", "", |s, v| apply(s, "drawing.reconnect", v))
             .params(r#"{"id", "end": "start" | "end", "to"?: id, "site"?: n, "point"?: [x, y]}"#),
@@ -555,7 +555,7 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
                 continue;
             }
             let pr = &r.props;
-            let props = RunProps {
+            let mut props = RunProps {
                 font_family: pr.font.clone(),
                 font_size: pr.size.map(f64::from),
                 bold: pr.bold,
@@ -564,6 +564,7 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
                 fill: pr.color.clone().map(Fill::Solid),
                 ..RunProps::default()
             };
+            stored_marks(pr, &mut props);
             runs.push(Run::with(&text, props));
         }
         let align = p.props.align.map(|a| match a {
@@ -572,7 +573,7 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
             kition_doc_doc::props::Align::Right => Align::Right,
             kition_doc_doc::props::Align::Justify => Align::Justify,
         });
-        let props = ParaProps { align, align_last: p.props.align_last, justify_by: p.props.justify_by, ..ParaProps::default() };
+        let props = ParaProps { align, align_last: p.props.align_last, justify_by: p.props.justify_by, rtl: p.props.bidi, ..ParaProps::default() };
         paragraphs.push(Paragraph { props, runs, ..Paragraph::default() });
     }
     paragraphs
@@ -585,6 +586,12 @@ fn theme_slot(s: &Session, i: usize) -> Rgb {
 
 /// The shared description's text as a text box's story: a paragraph per paragraph, a run per run.
 fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError> {
+    if t.text_direction.is_some() || t.columns.is_some_and(|n| n > 1) || t.column_spacing.is_some() {
+        return Err(DrawingError::unsupported(
+            if t.text_direction.is_some() { "text.textDirection" } else { "text.columns" },
+            "a text box's text runs across in one column",
+        ));
+    }
     let mut blocks = Vec::new();
     for p in &t.paragraphs {
         let mut para = Paragraph::new();
@@ -593,6 +600,13 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
             if text.is_empty() {
                 continue;
             }
+            if r.stroke.is_some() || r.effects.is_some() {
+                return Err(DrawingError::unsupported(
+                    if r.stroke.is_some() { "text.stroke" } else { "text.effects" },
+                    "a text box's text takes no outline pen or effects of its own",
+                ));
+            }
+            let marks = run_marks(r)?;
             let props = CharProps {
                 font: r.font_family.clone(),
                 size: r.font_size.map(|v| v as f32),
@@ -605,6 +619,11 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
                     .map(kition_office_core::stored::stored_colour)
                     .transpose()
                     .map_err(|e| DrawingError::unsupported("text.color", &e.0))?,
+                strike: marks.strike,
+                vert_align: marks.vert_align,
+                highlight: marks.highlight,
+                caps: marks.caps,
+                spacing: r.spacing.map(|v| v as f32),
                 ..CharProps::default()
             };
             if para.runs.is_empty() {
@@ -622,6 +641,10 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
         });
         para.props.align_last = p.align_last;
         para.props.justify_by = p.justify_by;
+        para.props.bidi = p.right_to_left;
+        if p.bullet_color.is_some() || p.bullet_size.is_some() {
+            return Err(DrawingError::unsupported("text.bullet", "a text box's paragraphs are listed with the list commands"));
+        }
         para.normalize();
         blocks.push(para_block(para));
     }
@@ -629,6 +652,39 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
         blocks.push(para_block(Paragraph::new()));
     }
     Ok(blocks)
+}
+
+/// A described run's strikethrough, baseline, highlight and capitals as a document's character
+/// marks: read through their stored form (the same words and numbers), so a value a document does
+/// not hold (a baseline other than superscript, subscript or none) is refused.
+fn run_marks(r: &dm::Run) -> Result<CharProps, DrawingError> {
+    let mut marks = serde_json::Map::new();
+    if let Some(v) = r.strikethrough {
+        marks.insert("strikethrough".into(), serde_json::to_value(v).unwrap_or(Value::Null));
+    }
+    if let Some(v) = r.caps {
+        marks.insert("caps".into(), serde_json::to_value(v).unwrap_or(Value::Null));
+    }
+    if let Some(v) = r.baseline {
+        marks.insert("baseline".into(), json!(v));
+    }
+    if let Some(c) = &r.highlight {
+        let stored = kition_office_core::stored::stored_colour(c).map_err(|e| DrawingError::unsupported("text.highlight", &e.0))?;
+        marks.insert("highlight".into(), serde_json::to_value(stored).unwrap_or(Value::Null));
+    }
+    serde_json::from_value(Value::Object(marks)).map_err(|e| DrawingError::unsupported("text", e.to_string()))
+}
+
+/// A document's character marks as a stored run's strikethrough, baseline, highlight and
+/// capitals: read through their stored form, the same words and numbers.
+fn stored_marks(pr: &CharProps, props: &mut kition_office_core::stored::RunProps) {
+    let Ok(Value::Object(marks)) = serde_json::to_value(pr) else { return };
+    let get = |name: &str| marks.get(name).cloned().filter(|v| !v.is_null());
+    props.strikethrough = get("strikethrough").and_then(|v| serde_json::from_value(v).ok());
+    props.caps = get("caps").and_then(|v| serde_json::from_value(v).ok());
+    props.baseline = get("baseline").and_then(|v| v.as_f64());
+    props.highlight = get("highlight").and_then(|v| serde_json::from_value(v).ok());
+    props.spacing = pr.spacing.map(f64::from);
 }
 
 /// The underline a document draws for a shared underline word: a thick or long line it does not
@@ -1019,7 +1075,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             (frame != TextFrame::default()).then_some(frame)
         })
     });
-    // Shadow and glow, converted; a shadow keeps the members the description does not hold.
+    // Shadow, glow, soft edges and reflection, converted; a shadow keeps the members the
+    // description does not hold.
     let effects = if after.effects != before.effects {
         let e = after.effects.clone().unwrap_or_default();
         let shadow = e
@@ -1029,7 +1086,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             .transpose()
             .map_err(|e| unsupported("effects.shadow.color", e))?;
         let glow = e.glow.as_ref().map(kition_doc_doc::effects::Glow::try_from).transpose().map_err(|e| unsupported("effects.glow.color", e))?;
-        Some((shadow, glow))
+        Some((shadow, glow, e.soft_edge, e.reflection))
     } else {
         None
     };
@@ -1110,7 +1167,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             if let Some(next) = connection {
                 *cn = next;
             }
-            if let Some((shadow, glow)) = effects.clone() {
+            if let Some((shadow, glow, soft_edge, reflection)) = effects.clone() {
                 // A shadow that only changed what the description holds keeps the rest of its own.
                 fx.shadow = match (shadow, fx.shadow.take()) {
                     (Some(new), Some(old)) => {
@@ -1119,6 +1176,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                     (new, _) => new,
                 };
                 fx.glow = glow;
+                fx.soft_edge = soft_edge;
+                fx.reflection = reflection;
                 *fx = kition_doc_doc::effects::sanitized(fx);
             }
             if let Some((paint, w, d)) = stroke.clone() {
@@ -1169,6 +1228,28 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             params["page"] = json!(page);
         }
         s.run("arrange.bounds", &params)?;
+    }
+    // How text wraps around it (`drawing.format {placement}`): through the editor's Wrap Text, on
+    // the object selected. Its page moves with its frame (`drawing.transform`).
+    let wrap_of = |p: &dm::Placement| p.extra.get("wrap").cloned();
+    if wrap_of(&after.placement) != wrap_of(&before.placement) {
+        let Some(wrap) = wrap_of(&after.placement) else {
+            return Err(fail(
+                cmd,
+                DrawingError::invalid(
+                    "`placement.wrap` is how text wraps around it: inline, square, tight, through, topAndBottom, behindText or inFrontOfText",
+                ),
+            ));
+        };
+        let (pos, _) = find(s, cmd, uid)?;
+        let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
+        s.sel = Selection { anchor: pos, focus: end };
+        s.run("arrange.wrap", &json!({ "wrap": wrap }))?;
+    } else if after.placement.extra.get("page") != before.placement.extra.get("page") && !moved {
+        return Err(fail(
+            cmd,
+            DrawingError::unsupported("placement.page", "an object goes to another page with drawing.transform {frame: {x, y}} and placement.page"),
+        ));
     }
     Ok(())
 }

@@ -408,7 +408,7 @@ fn parsed(json: &str) -> Value {
     whole(serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}")))
 }
 
-const FLOAT: &str = r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0,"y":0,"dist":0,"distTop":0,"distBottom":0,"effect":[0,0,0,0]}"#;
+const FLOAT: &str = r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0,"y":0,"dist":0,"distTop":0,"distBottom":0,"effectExtent":{"left":0,"top":0,"right":0,"bottom":0}}"#;
 
 /// The stored registers of drawing object `uid`: its `value`, `frame` and its member fields (with
 /// its tool id).

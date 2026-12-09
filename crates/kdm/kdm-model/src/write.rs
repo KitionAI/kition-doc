@@ -1295,12 +1295,12 @@ fn style_orders(keys: &[String], stored: impl Fn(&str) -> Option<f64>) -> Vec<f6
 
 /// Whether two JSON values are equal, numbers by value: the replica keeps a whole float as an
 /// integer (`36.0` reads back as `36`).
-/// A block's tool id: `p` and its paragraph's `w14:paraId`, `t` and its first
+/// A block's tool id: `para:` and its paragraph's `w14:paraId`, `table:` and its first
 /// row's; `null` while the engine has not numbered it.
 pub(crate) fn block_tool_id(block: &Block) -> Value {
     match block {
-        Block::Para(p) => p.props.para_id.map_or(Value::Null, |v| json!(format!("p{v:08X}"))),
-        Block::Table(t) => t.rows.first().and_then(|r| r.props.para_id).map_or(Value::Null, |v| json!(format!("t{v:08X}"))),
+        Block::Para(p) => p.props.para_id.map_or(Value::Null, |v| json!(kition_doc_doc::ids::paragraph(v))),
+        Block::Table(t) => t.id.map_or(Value::Null, |v| json!(kition_doc_doc::ids::table(v))),
     }
 }
 
@@ -1342,7 +1342,7 @@ fn pair_rows(before: &[Row], after: &[Row]) -> Vec<Option<usize>> {
 
 /// A table row's tool id: `r` and its `w14:paraId`.
 pub(crate) fn row_tool_id(row: &Row) -> Value {
-    row.props.para_id.map_or(Value::Null, |v| json!(format!("r{v:08X}")))
+    row.props.para_id.map_or(Value::Null, |v| json!(kition_doc_doc::ids::row(v)))
 }
 
 pub(crate) fn same_json(a: &Value, b: &Value) -> bool {

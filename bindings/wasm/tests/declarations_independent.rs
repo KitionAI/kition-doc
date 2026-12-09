@@ -878,18 +878,18 @@ fn names(doc: &mut DocDocument) -> (BTreeMap<String, String>, Vec<String>) {
             match &**block {
                 Block::Para(p) => {
                     if let Some(id) = p.props.para_id {
-                        map.insert(format!("p{id:08X}"), name.clone());
+                        map.insert(kition_doc_doc::ids::paragraph(id), name.clone());
                     }
                     paragraphs.push(name);
                 }
                 Block::Table(t) => {
                     let n = name.trim_start_matches('b');
-                    if let Some(id) = t.rows.first().and_then(|r| r.props.para_id) {
-                        map.insert(format!("t{id:08X}"), format!("t{n}"));
+                    if let Some(id) = t.id {
+                        map.insert(kition_doc_doc::ids::table(id), format!("t{n}"));
                     }
                     for (r, row) in t.rows.iter().enumerate() {
                         if let Some(id) = row.props.para_id {
-                            map.insert(format!("r{id:08X}"), format!("r{n}/{r}"));
+                            map.insert(kition_doc_doc::ids::row(id), format!("r{n}/{r}"));
                         }
                         for (c, cell) in row.cells.iter().enumerate() {
                             walk(&cell.blocks, &format!("{name}/{r}/{c}/"), map, paragraphs);
@@ -1458,7 +1458,7 @@ fn shape_frame_words(doc: &DocDocument, holds: &mut Holds, names: &BTreeMap<Stri
     for story in stories {
         for path in native.para_paths(story) {
             let Some(p) = native.para(story, &path) else { continue };
-            let Some(holder) = p.props.para_id.and_then(|id| names.get(&format!("p{id:08X}"))) else { continue };
+            let Some(holder) = p.props.para_id.and_then(|id| names.get(&kition_doc_doc::ids::paragraph(id))) else { continue };
             if !holders.contains(holder) {
                 continue;
             }
@@ -1483,7 +1483,7 @@ fn anchors(doc: &mut DocDocument, names: &BTreeMap<String, String>) -> BTreeMap<
     for story in std::iter::once(StoryRef::Body).chain(document.parts.keys().map(|id| StoryRef::Part(*id))) {
         for path in document.para_paths(story) {
             let p = document.para(story, &path).unwrap();
-            let Some(paragraph) = p.props.para_id.and_then(|id| names.get(&format!("p{id:08X}"))) else { continue };
+            let Some(paragraph) = p.props.para_id.and_then(|id| names.get(&kition_doc_doc::ids::paragraph(id))) else { continue };
             for off in p.object_offsets() {
                 if let Some(name) = p.object_at(off).and_then(|o| o.tool_uid()).and_then(|uid| names.get(&uid.to_string())) {
                     out.entry(paragraph.clone()).or_default().push(name.clone());
@@ -1531,7 +1531,7 @@ fn comment_anchor_holders(doc: &mut DocDocument, names: &BTreeMap<String, String
     for story in std::iter::once(StoryRef::Body).chain(native.parts.keys().map(|id| StoryRef::Part(*id))) {
         for path in native.para_paths(story) {
             let p = native.para(story, &path).unwrap();
-            let Some(holder) = p.props.para_id.and_then(|id| names.get(&format!("p{id:08X}"))) else { continue };
+            let Some(holder) = p.props.para_id.and_then(|id| names.get(&kition_doc_doc::ids::paragraph(id))) else { continue };
             for object in &p.objects {
                 if let kition_doc_doc::InlineObject::CommentStart { id } = object {
                     let Some(comment) = native.comments.get(id).filter(|_| kition_doc_engine::cmd::review::thread_root(&session, *id) == *id) else {
@@ -1643,7 +1643,7 @@ fn reading_geometry(doc: &mut DocDocument, names: &BTreeMap<String, String>, com
     let selected: BTreeSet<String> =
         anchored.iter().filter(|(_, objects)| objects.iter().any(|object| holds.objects.contains_key(object))).map(|(p, _)| p.clone()).collect();
     let paragraph_name = |story, path: &kition_doc_doc::Path| {
-        native.para(story, path).and_then(|p| p.props.para_id).and_then(|id| names.get(&format!("p{id:08X}")).cloned())
+        native.para(story, path).and_then(|p| p.props.para_id).and_then(|id| names.get(&kition_doc_doc::ids::paragraph(id)).cloned())
     };
     let focus_name = paragraph_name(focus.story, &focus.path);
     let explicit_page =

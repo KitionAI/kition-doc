@@ -188,7 +188,7 @@ pub fn specs() -> Vec<CommandSpec> {
             // and a value written as it was read changes nothing either.
             .moves_only_when(|s, v| property_changes(s, v).is_ok_and(|c| c.is_empty()))
             .params(
-            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "cellInsets"?: [top, left, bottom, right], …the table's other members as read, "row"?: {"height"?: pt|null, "heightRule"?: "auto|atLeast|exact", "header"?: bool, "cantSplit"?: bool, …}, "cell"?: {"width"?: pt|null, "verticalAlign"?: "top|center|bottom", …}, "columnWidth"?: pt} (what it answers without settings; row, column and cell are the caret's)"#,
+            r#"{"align"?: "left|center|right", "width"?: pt|null, "widthShare"?: number (a fraction of the text column, 0.01 to 1), "indent"?: pt, "cellInsets"?: {left?, top?, right?, bottom?} (pt), …the table's other members as read, "row"?: {"height"?: pt|null, "heightRule"?: "auto|atLeast|exact", "header"?: bool, "cantSplit"?: bool, …}, "cell"?: {"width"?: pt|null, "verticalAlign"?: "top|center|bottom", …}, "columnWidth"?: pt} (what it answers without settings; row, column and cell are the caret's)"#,
         )),
         CommandSpec::new("table.fromText", "Convert Text to Table", "Insert › Tables", from_text).params(r#"{"separator"?: "tab|comma"}"#),
         CommandSpec::new("table.quick", "Quick Tables", "Insert › Tables", quick_table).params(r#"{"kind"?: "calendar|tabular|matrix"}"#),
@@ -348,7 +348,7 @@ fn set_column_width(t: &mut Table, r: usize, c: usize, w: f32) {
 
 /// The table members `table.properties` reads and takes (the stored table properties), beside
 /// `row`, `cell` and `columnWidth`.
-const TABLE_MEMBERS: [&str; 15] = [
+const TABLE_MEMBERS: [&str; 20] = [
     "style",
     "width",
     "widthShare",
@@ -358,7 +358,12 @@ const TABLE_MEMBERS: [&str; 15] = [
     "cellInsets",
     "cellSpacing",
     "fixed",
-    "look",
+    "headerRow",
+    "totalRow",
+    "bandedRows",
+    "bandedColumns",
+    "firstColumn",
+    "lastColumn",
     "shading",
     "caption",
     "shadingKept",
@@ -367,11 +372,10 @@ const TABLE_MEMBERS: [&str; 15] = [
 ];
 
 /// The flat settings `table.properties` took before it took what it reads, and where each is now.
-const FLAT_SETTINGS: [(&str, &str); 6] = [
+const FLAT_SETTINGS: [(&str, &str); 5] = [
     ("rowHeight", "\"row\": {\"height\": pt | null}"),
     ("rowHeightRule", "\"row\": {\"heightRule\": \"auto|atLeast|exact\"}"),
     ("allowBreak", "\"row\": {\"cantSplit\": bool} (the opposite)"),
-    ("headerRow", "\"row\": {\"header\": bool}"),
     ("cellWidth", "\"cell\": {\"width\": pt | null}"),
     ("verticalAlign", "\"cell\": {\"verticalAlign\": \"top|center|bottom\"}"),
 ];
@@ -738,7 +742,7 @@ fn split_table(s: &mut Session, _: &Value) -> CmdResult {
     let story = s.sel.focus.story;
     let t = s.doc.table_mut(story, &tp)?;
     let tail_rows = t.rows.split_off(r);
-    let tail = Table { props: t.props.clone(), grid: t.grid.clone(), rows: tail_rows, wrap: t.wrap.clone() };
+    let tail = Table { id: None, props: t.props.clone(), grid: t.grid.clone(), rows: tail_rows, wrap: t.wrap.clone() };
     let after = tp.with_last(tp.last() + 1);
     s.doc.insert_block(story, &after, Block::Para(Paragraph::new()))?;
     s.doc.insert_block(story, &after.with_last(after.last() + 1), Block::Table(tail))?;

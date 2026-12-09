@@ -1293,16 +1293,18 @@ pub struct TableProps {
     pub indent: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
-    /// Default cell insets, the text's distance from the cell's edges (top, left, bottom, right), points.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Default cell insets, the text's distance from the cell's edges (top, left, bottom, right), points;
+    /// stored as `office.Sides`.
+    #[serde(with = "crate::stored::insets_opt", skip_serializing_if = "Option::is_none")]
     pub cell_insets: Option<[f32; 4]>,
     /// Spacing between cells (`w:tblCellSpacing`, as stored: half the gap between cells), points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell_spacing: Option<f32>,
     /// Fixed column widths (no auto-fit).
     pub fixed: bool,
-    /// Table style options ("look"): header row, total row, banded rows, first column, last
-    /// column, banded columns.
+    /// Table style options: header row, total row, banded rows, first column, last column,
+    /// banded columns; stored as the table's own members (`headerRow`, `totalRow`, …).
+    #[serde(flatten)]
     pub look: TableLook,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shading: Option<Color>,
@@ -1336,7 +1338,9 @@ pub struct TableFloat {
     pub h_align: Option<crate::para::FloatAlign>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub v_align: Option<crate::para::FloatAlign>,
-    /// Distance from surrounding text: left, top, right, bottom (points).
+    /// Distance from surrounding text: left, top, right, bottom (points); stored as
+    /// `wrapDistance`, an `office.Sides`.
+    #[serde(rename = "wrapDistance", with = "crate::stored::sides")]
     pub dist: [f32; 4],
     /// Whether it may overlap other floating tables (`w:tblOverlap`); Word's default is yes.
     pub overlap: bool,
@@ -1432,8 +1436,9 @@ pub struct CellProps {
     /// overrides a table style's alignment, so it is written back while `verticalAlign` is top.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vertical_align_set: bool,
-    /// The cell's insets, its text's distance from its edges (top, left, bottom, right), points.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The cell's insets, its text's distance from its edges (top, left, bottom, right), points;
+    /// stored as `office.Sides`.
+    #[serde(with = "crate::stored::insets_opt", skip_serializing_if = "Option::is_none")]
     pub insets: Option<[f32; 4]>,
     /// Which way the cell's text runs.
     pub text_direction: TextDirection,

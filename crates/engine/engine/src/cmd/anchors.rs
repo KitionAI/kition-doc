@@ -212,7 +212,8 @@ pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
         "ids": ids,
         "field": "text",
         "range": { "start": start, "end": start.saturating_add(length) },
-        "page": (page + 1).to_string(),
+        // The page by its part id (`page:2`), as a link and a target name it.
+        "page": kition_doc_doc::ids::page(page + 1),
     });
     if !quote.is_empty() {
         anchor["quote"] = json!(quote);

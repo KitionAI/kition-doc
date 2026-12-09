@@ -3,7 +3,7 @@
 //! references to bookmarks that do not exist, fields whose result is an error, note references
 //! without their note, headings with no text, table rows that do not fill the table's grid,
 //! pictures without alternative text, fonts drawn with a substitute, and tracked changes left in
-//! the document. A target names its paragraph by the id an agent names it by (`p` and eight hex
+//! the document. A target names its paragraph by the id an agent names it by (`para:` and eight hex
 //! digits, in the body, a table cell, a header, footer, note or text box), a picture or chart by its
 //! id (`"5"`, as `image.*` and `drawing.*` take it), and, in the body, the page; a fix names them so.
 //!
@@ -294,7 +294,9 @@ impl Walk<'_> {
         self.found.push(
             Diagnostic::new("doc.missing-alt-text", Severity::Info, "A picture or chart has no alternative text: screen readers cannot describe it.")
                 .on(target)
-                .fix("image.altText", ids),
+                // A picture's alternative text is its description (`drawing.format`); a chart's is
+                // `image.altText`'s.
+                .fix(if matches!(object, InlineObject::Image { .. }) { "drawing.format" } else { "image.altText" }, ids),
         );
     }
 
@@ -312,12 +314,13 @@ impl Walk<'_> {
     }
 
     fn target_at(&self, story: StoryRef, path: &Path, off: usize) -> Target {
-        let named = self.doc.para(story, path).and_then(|p| p.props.para_id).map(|id| ObjectRef::Text(format!("p{id:08X}")));
+        let named = self.doc.para(story, path).and_then(|p| p.props.para_id).map(|id| ObjectRef::Text(kition_doc_doc::ids::paragraph(id)));
         let page = match (story, self.layout) {
-            (StoryRef::Body, Some(layout)) => layout.page_of(&Pos { story, path: path.clone(), off }).map(|page| page as u32 + 1),
+            (StoryRef::Body, Some(layout)) => layout.page_of(&Pos { story, path: path.clone(), off }).map(|page| kition_doc_doc::ids::page(page + 1)),
             _ => None,
         };
-        Target { object_id: named, page, ..Target::default() }
+        // The page by its id (`page:3`), as `doc_inspect`'s `target` takes it.
+        Target { object_id: named, part: page, ..Target::default() }
     }
 }
 
@@ -445,12 +448,17 @@ mod tests {
         let ids: Vec<String> = p
             .objects
             .iter()
-            .map(|o| o.tool_uid().filter(|uid| *uid > 0).map_or_else(|| format!("p{:08X}", p.props.para_id.unwrap_or(0)), |uid| uid.to_string()))
+            .map(|o| {
+                o.tool_uid()
+                    .filter(|uid| *uid > 0)
+                    .map_or_else(|| kition_doc_doc::ids::paragraph(p.props.para_id.unwrap_or(0)), |uid| uid.to_string())
+            })
             .collect();
         assert_eq!(found[0].target.object_id.as_ref().map(ObjectRef::text), Some(ids[0].clone()));
         assert_eq!(found[0].target.path, None);
         assert_eq!(found[1].target.object_id.as_ref().map(ObjectRef::text), Some(ids[1].clone()));
-        assert_eq!(found[1].fix.as_ref().map(|f| f.command.as_str()), Some("image.altText"));
+        // A picture's alternative text is its description: `drawing.format {ids, picture: {description}}`.
+        assert_eq!(found[1].fix.as_ref().map(|f| f.command.as_str()), Some("drawing.format"));
     }
 
     #[test]

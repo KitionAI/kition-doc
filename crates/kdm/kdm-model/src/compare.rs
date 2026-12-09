@@ -289,6 +289,7 @@ impl Mapper<'_> {
                         Block::Para(p)
                     }
                     Block::Table(t) => Block::Table(Table {
+                        id: t.id,
                         props: self.json(&t.props)?,
                         grid: t.grid.clone(),
                         rows: t

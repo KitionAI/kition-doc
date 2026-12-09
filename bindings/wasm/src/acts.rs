@@ -6,8 +6,8 @@
 //!   offset (`{block, off}`), or a story, a path of indexes and an offset. The kit answers what
 //!   they name ([`crate::place`]); they are never read as object ids.
 //! - **Objects**: drawing objects (shapes, text boxes, groups, charts) by their number, the
-//!   `Inline` object's tool id `uid`; `drawing.*` take them in `ids` (their targets, which `on`
-//!   fills) or `id`, a connector's ends in `from` and `to`.
+//!   `Inline` object's tool id `uid`; `drawing.*` take them in `ids` or `id` (never from a
+//!   step's `on`), a connector's ends in `from` and `to`.
 //! - **Reads**: almost every command acts on the selection or the caret (`select.range` sets it
 //!   in the same run), so every command declares [`EditorState::Selection`] except those
 //!   `tests/acts.rs` proves give the same result whatever the selection is. No command reads a
@@ -129,14 +129,10 @@ pub fn declare(command: &mut KitCommand) {
         SELECTION
     };
     match id {
-        "drawing.describe" | "drawing.delete" | "drawing.transform" | "drawing.format" | "drawing.group" | "drawing.ungroup" | "drawing.arrange" => {
-            command.targets = Some("ids");
-            command.objects = &["id"];
-            command.object_types = &[("ids", &["Inline"]), ("id", &["Inline"])];
-        }
-        "drawing.chart" => {
-            // Its `ids` schema is an untyped array: an object parameter, not the targets `on`
-            // fills (`schema::check_targets` takes only typed id lists).
+        // An object is named in `ids` (or `id`) alone, never in a step's `on` (which names
+        // paragraphs and ranges of a paragraph): no targets for `on` to fill.
+        "drawing.describe" | "drawing.delete" | "drawing.transform" | "drawing.format" | "drawing.group" | "drawing.ungroup" | "drawing.arrange"
+        | "drawing.chart" => {
             command.objects = &["id", "ids"];
             command.object_types = &[("ids", &["Inline"]), ("id", &["Inline"])];
         }

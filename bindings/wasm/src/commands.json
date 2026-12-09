@@ -1769,8 +1769,24 @@
   }
  },
  "drawing.format": {
-  "description": "Changes the fill, stroke or geometry of drawing objects by id.",
+  "description": "Changes the fill, stroke, geometry, effects or placement of drawing objects by id, and a picture's alternative text (its description).",
   "params": {
+   "placement": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "where it sits and how text wraps around it, as drawing.describe reads it: {\"kind\", \"page\", \"wrap\"}"
+   },
+   "picture": {
+    "type": "object",
+    "properties": {
+     "description": {
+      "type": "string",
+      "description": "the picture's alternative text"
+     }
+    },
+    "additionalProperties": false,
+    "description": "a picture's alternative text: {\"description\": \"…\"}"
+   },
    "fill": {
     "type": "object",
     "additionalProperties": true,
@@ -3392,7 +3408,7 @@
   "description": "Removes chosen kinds of hidden content (comments, revisions, properties, hidden text, headers) and answers what was found."
  },
  "file.render": {
-  "description": "Answers one page as a PNG picture for an agent: the page `target` names (from 1), else the caret's, at `scale` pixels per point, at most `maxSize` pixels on its longer side.",
+  "description": "Answers one page as a PNG picture for an agent: the page `target` names by its id (`{\"id\": \"page:2\"}`), else the caret's, at `scale` pixels per point, at most `maxSize` pixels on its longer side.",
   "output": {
    "type": "object",
    "additionalProperties": true,
@@ -3408,7 +3424,7 @@
      "type": "number",
      "description": "The picture's height in pixels"
     },
-    "data": {
+    "png": {
      "type": "string",
      "description": "The PNG's bytes, base64"
     }
@@ -3416,8 +3432,15 @@
   },
   "params": {
    "target": {
-    "type": "string",
-    "description": "A page, counted from 1."
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "A part by its id, as doc_inspect lists it: a page (`page:1` is the first), or a paragraph's or table's id for the page it starts on.",
+      "required": true
+     }
+    },
+    "additionalProperties": false
    },
    "scale": {
     "type": "number",

@@ -655,7 +655,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `verticalAlign` | one of `top`, `center`, `bottom` |  | required |  |
 | `verticalAlignSet` | `true` |  |  | The `.docx` set `verticalAlign` top explicitly, which overrides a table style. |
-| `insets` | [number, number, number, number] |  |  | The cell's insets, its text's distance from its edges, `[top, left, bottom, right]`. |
+| `insets` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  |  | The cell's insets, its text's distance from its edges. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  | required |  |
 | `noWrap` | boolean |  | required |  |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
@@ -867,7 +867,7 @@ Where a drawing object sits: inline with the text or floating, and how text wrap
 | `dist` | number | points | required | The distance from the text at the left and right. |
 | `distTop` | number | points | required | The distance from the text above. |
 | `distBottom` | number | points | required | The distance from the text below. |
-| `effect` | [number, number, number, number] |  | required | Room for effects such as shadows, `[left, top, right, bottom]`. |
+| `effectExtent` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  | required | Room for effects such as shadows. |
 | `rotation` | number | degrees |  | Clockwise about its centre. |
 | `flipH` | boolean |  |  | Mirrored left to right. |
 | `flipV` | boolean |  |  | Mirrored top to bottom. |
@@ -1388,21 +1388,8 @@ A floating table's place.
 | `y` | number | points | required |  |
 | `hAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned horizontally instead of `x`. |
 | `vAlign` | one of `start`, `center`, `end`, `inside`, `outside` |  |  | Aligned vertically instead of `y`. |
-| `dist` | [number, number, number, number] |  | required | The distance from the text around it, `[left, top, right, bottom]`. |
+| `wrapDistance` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  | required | The distance from the text around it. |
 | `overlap` | boolean |  | required | It may overlap other floating tables. |
-
-### `TableLook`
-
-Which parts of the table style apply.
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `headerRow` | boolean |  | required |  |
-| `totalRow` | boolean |  | required |  |
-| `bandedRows` | boolean |  | required |  |
-| `firstColumn` | boolean |  | required |  |
-| `lastColumn` | boolean |  | required |  |
-| `bandedColumns` | boolean |  | required |  |
 
 ### `TableProps`
 
@@ -1416,10 +1403,15 @@ A table's properties.
 | `align` | one of `left`, `center`, `right`, `justify` |  |  |  |
 | `indent` | number | points |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
-| `cellInsets` | [number, number, number, number] |  |  | The cells' insets, their text's distance from their edges, `[top, left, bottom, right]`. |
+| `cellInsets` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  |  | The cells' insets, their text's distance from their edges. |
 | `cellSpacing` | number | points |  |  |
 | `fixed` | boolean |  | required | Fixed column widths. |
-| `look` | [`TableLook`](#tablelook) |  | required |  |
+| `headerRow` | boolean |  | required | The table style's header row applies. |
+| `totalRow` | boolean |  | required | The table style's total row applies. |
+| `bandedRows` | boolean |  | required | The table style's banded rows apply. |
+| `firstColumn` | boolean |  | required | The table style's first column applies. |
+| `lastColumn` | boolean |  | required | The table style's last column applies. |
+| `bandedColumns` | boolean |  | required | The table style's banded columns apply. |
 | `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `caption` | string |  |  | The alternative text's title. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
@@ -1434,7 +1426,7 @@ A table style's look of the table and of its header, banded, first and last colu
 | --- | --- | --- | --- | --- |
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `fill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
-| `cellInsets` | [number, number, number, number] |  |  | `[top, left, bottom, right]`. |
+| `cellInsets` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  |  |  |
 | `headerFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `headerChr` | [`CharProps`](#charprops) |  | required |  |
 | `headerBorders` | [`Borders`](#borders) |  |  |  |
@@ -1522,6 +1514,7 @@ The shared types this format stores, defined in kition-sdk:
 - [`office.InkStroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeinkstroke)
 - [`office.Math`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officemath)
 - [`office.Picture.Adjust`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officepictureadjust)
+- [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides)
 - [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke)
 - [`office.TextBody`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetextbody)
 - [`office.Theme`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetheme)

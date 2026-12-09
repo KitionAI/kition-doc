@@ -837,7 +837,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       selectionAnchor: async () => {
         const answer = await ownEditor.query<unknown>('comment.anchor')
         const page = (answer as { page?: unknown } | null)?.page
-        return anchorOf(answer, typeof page === 'string' ? t('commentAnchorLabel', { page }) : undefined) as CommentAnchor | null
+        // The page by its part id (`page:2`): the label shows its number.
+        return anchorOf(answer, typeof page === 'string' ? t('commentAnchorLabel', { page: page.replace(/^page:/, '') }) : undefined) as CommentAnchor | null
       },
       markerVariant: () => 'range',
       markers: 'kit',

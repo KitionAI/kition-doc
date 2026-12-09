@@ -21,7 +21,8 @@ async fn a_selected_shape_holds_its_frame_without_other_shapes_in_the_paragraph(
         let basis = f.basis().await;
         f.colleague(&[("drawing.transform", json!({ "ids": [ids[usize::from(!same)]], "rotateBy": 45 }))]);
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        let answer = f.run(Some(basis), json!([{ "on": [ids[0]], "command": "arrange.rotation", "params": { "rotation": 90 } }])).await;
+        // The shape by its id in `ids` (never in `on`), turned with the drawing command.
+        let answer = f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [ids[0].to_string()], "rotateBy": 90 } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
@@ -48,7 +49,8 @@ async fn a_shape_named_by_id_does_not_hold_its_paragraph_index() {
             f.colleague(&[("paragraph.insert", json!({ "before": 0, "text": "Peer paragraph" }))]);
         }
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        let answer = f.run(Some(basis), json!([{ "on": [ids[0]], "command": "arrange.rotation", "params": { "rotation": 90 } }])).await;
+        // The shape by its id in `ids` (never in `on`), turned with the drawing command.
+        let answer = f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [ids[0].to_string()], "rotateBy": 90 } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
@@ -84,7 +86,7 @@ async fn bitmap_adjustments_hold_media_but_allow_other_picture_metadata() {
             ),
         ]);
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        let answer = f.run(Some(basis), json!([{ "on": [picture], "command": "image.color", "params": { "mode": "grayscale" } }])).await;
+        let answer = f.run(Some(basis), json!([{ "command": "image.color", "params": { "ids": [picture.to_string()], "mode": "grayscale" } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);

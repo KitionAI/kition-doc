@@ -294,7 +294,7 @@ impl DocDocument {
                     let text: String = p.text.chars().filter(|c| *c != kition_doc_engine::doc::para::OBJ).take(200).collect();
                     json!({
                         "index": index,
-                        "id": p.props.para_id.map(|v| format!("p{v:08X}")),
+                        "id": p.props.para_id.map(|v| kition_doc_doc::ids::paragraph(v)),
                         "kind": "paragraph",
                         "style": p.props.style.as_deref().unwrap_or("Normal"),
                         "text": text,
@@ -302,7 +302,7 @@ impl DocDocument {
                 }
                 kition_doc_engine::doc::Block::Table(t) => json!({
                     "index": index,
-                    "id": t.rows.first().and_then(|r| r.props.para_id).map(|v| format!("t{v:08X}")),
+                    "id": t.id.map(|v| kition_doc_doc::ids::table(v)),
                     "kind": "table",
                     "rows": t.rows.len(),
                     // Each cell's first paragraph by row, where `select.range` puts the caret in it.

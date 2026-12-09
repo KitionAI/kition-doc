@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"set"?: {title?, subject?, author?, keywords?, comments?, category?}, "custom"?: {name: string | null (removes)}} → {facts: [{label, value}], metadata: {title, subject, author, keywords, comments, category}, custom}"#),
         // A picture for an agent (KitCommon section 3): one page as PNG.
         CommandSpec::new("file.render", "Render Page", "Agents", render_file)
-            .params(r#"{"target"?: string (a page from 1; default the caret's), "scale"?: number (pixels per point, 0.1 to 8; 1 by default), "maxSize"?: n (the longer side's largest pixel count)}"#)
+            .params(r#"{"target"?: {"id": string} (a part by its id as doc_inspect lists it: a page, "page:1" for the first, or a paragraph's or table's for its page; default the caret's), "scale"?: number (pixels per point, 0.1 to 8; 1 by default), "maxSize"?: n (the longer side's largest pixel count)}"#)
             .pure(),
         CommandSpec::new("file.options", "Options", "File", |s, _| {
             s.ui_requests.push(json!({"open": "options"}));
@@ -430,15 +430,44 @@ fn print_file(s: &mut Session, v: &Value) -> CmdResult {
     file_answer("pdf", "application/pdf", bytes)
 }
 
+/// The page (from 0) render target `target` names: `{"id": "page:2"}`, or a paragraph's or
+/// table's id (`para:…`, `table:…`) for the page it starts on.
+fn render_target(s: &mut Session, target: &Value) -> Option<usize> {
+    use kition_doc_doc::{Pos, ids};
+    let members = target.as_object().filter(|members| members.len() == 1)?;
+    let id = members.get("id")?.as_str()?;
+    if let Some(number) = ids::parse_page(id) {
+        return Some(number - 1);
+    }
+    let pos = if let Some(want) = ids::parse_paragraph(id) {
+        let stories = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect::<Vec<_>>();
+        stories.into_iter().find_map(|story| {
+            s.doc
+                .para_paths(story)
+                .into_iter()
+                .map(|path| Pos::new(story, path, 0))
+                .find(|pos| s.doc.para_at(pos).is_some_and(|p| p.props.para_id == Some(want)))
+        })?
+    } else {
+        let want = ids::parse_table(id)?;
+        let index = s.doc.body.iter().position(|block| matches!(&**block, Block::Table(t) if t.id == Some(want)))?;
+        Pos::new(StoryRef::Body, kition_doc_doc::Path(vec![index as u32, 0, 0, 0]), 0)
+    };
+    s.layout().page_of(&pos)
+}
+
 /// `file.render`: one page as a PNG picture for an agent.
 fn render_file(s: &mut Session, v: &Value) -> CmdResult {
     let page = match v.get("target").filter(|t| !t.is_null()) {
         Some(target) => {
-            let number = target.as_u64().or_else(|| target.as_str().and_then(|t| t.trim().trim_start_matches("page:").parse().ok()));
             let count = s.export_document().1.pages.len();
-            match number.and_then(|n| usize::try_from(n).ok()).filter(|n| (1..=count).contains(n)) {
-                Some(n) => n - 1,
-                None => return Err(CmdError::Params(format!("`target` is a page from 1 to {count}"))),
+            match render_target(s, target).filter(|n| *n < count) {
+                Some(n) => n,
+                None => {
+                    return Err(CmdError::Params(format!(
+                        "`target` is {target}: a part by its id, as doc_inspect lists it: {{\"id\": \"page:1\"}} to {{\"id\": \"page:{count}\"}}, or a paragraph's or table's id (its page)"
+                    )));
+                }
             }
         }
         None => caret_page(s),
@@ -446,13 +475,9 @@ fn render_file(s: &mut Session, v: &Value) -> CmdResult {
     let scale = p::f32(v, "scale").unwrap_or(1.0).clamp(0.1, 8.0);
     let max_side = p::u64(v, "maxSize").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
     let (png, width, height) = png_bytes(s, page, scale, max_side)?;
-    let mut answer = file_answer("png", "image/png", png)?;
-    if let Some(o) = answer.as_object_mut() {
-        o.insert("page".into(), json!(page + 1));
-        o.insert("pixelWidth".into(), json!(width));
-        o.insert("pixelHeight".into(), json!(height));
-    }
-    Ok(answer)
+    // `{png}` at the top, as a render command answers (`agent.render`).
+    use base64::Engine as _;
+    Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png), "page": page + 1, "pixelWidth": width, "pixelHeight": height }))
 }
 
 /// The metadata a person may change (`file.properties`' `metadata`, and its `set`), by name, with
@@ -553,9 +578,9 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
             Block::Para(p) => {
                 let style = p.props.style.clone().unwrap_or_else(|| "Normal".into());
                 let mut o = json!({"index": i, "kind": "paragraph", "style": style, "len": p.scalar_len()});
-                // The paragraph's id, as an agent names it (`p` and its `w14:paraId`).
+                // The paragraph's id, as an agent names it (`para:` and its eight hex digits).
                 if let Some(id) = p.props.para_id {
-                    o["id"] = json!(format!("p{id:08X}"));
+                    o["id"] = json!(kition_doc_doc::ids::paragraph(id));
                 }
                 if with_text {
                     o["text"] = json!(p.plain_text());
@@ -594,7 +619,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                             .collect()
                     })
                     .collect();
-                let id = t.rows.first().and_then(|row| row.props.para_id).map(|id| format!("t{id:08X}"));
+                let id = t.id.map(|id| kition_doc_doc::ids::table(id));
                 blocks.push(
                     json!({"index": i, "id": id, "kind": "table", "rows": t.rows.len(), "columns": t.cols(), "style": t.props.style, "cells": cells}),
                 );

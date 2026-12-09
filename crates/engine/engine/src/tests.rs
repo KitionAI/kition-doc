@@ -878,10 +878,15 @@ fn table_properties_take_what_they_read() {
     assert_eq!((again["cell"]["verticalAlign"].clone(), again["align"].clone()), (json!("center"), json!("right")));
     assert_eq!(again["widthShare"], read["widthShare"]);
     // The flat settings name where they are now.
-    for (old, now) in [("rowHeight", "row"), ("allowBreak", "cantSplit"), ("cellWidth", "cell"), ("verticalAlign", "cell"), ("headerRow", "header")] {
+    for (old, now) in [("rowHeight", "row"), ("allowBreak", "cantSplit"), ("cellWidth", "cell"), ("verticalAlign", "cell")] {
         let e = s.run("table.properties", &json!({ old: 10 })).unwrap_err().to_string();
         assert!(e.contains(old) && e.contains(now), "{old}: {e}");
     }
+    // `headerRow` is the table's own option (its style's header row), stored flat on the table:
+    // the row's repeat as a header is `row.header`. `look` is no member any more.
+    run(&mut s, "table.properties", json!({ "headerRow": false }));
+    assert_eq!(run(&mut s, "table.properties", json!({}))["headerRow"], json!(false));
+    assert!(s.run("table.properties", &json!({ "look": { "headerRow": true } })).is_err());
     let e = s.run("table.properties", &json!({"colour": "red"})).unwrap_err().to_string();
     assert!(e.contains("colour") && e.contains("cellInsets"), "{e}");
 }
@@ -3435,8 +3440,8 @@ fn a_bad_position_says_how_to_write_one() {
     assert!(missing.contains("`focus` is required") && missing.contains(r#"{"para": "<paragraph id>", "off": 3}"#), "{missing}");
     let unreadable = error(&mut s, "caret.set", json!({"pos": "start"}));
     assert!(unreadable.contains(r#"`pos` got "start""#) && unreadable.contains(r#"{"block": 0, "off": 3}"#), "{unreadable}");
-    let unknown = error(&mut s, "select.range", json!({"anchor": {"para": "p00000001", "off": 0}, "focus": {"block": 0, "off": 0}}));
-    assert!(unknown.contains("`p00000001`"), "{unknown}");
+    let unknown = error(&mut s, "select.range", json!({"anchor": {"para": "para:00000001", "off": 0}, "focus": {"block": 0, "off": 0}}));
+    assert!(unknown.contains("`para:00000001`"), "{unknown}");
     // The end itself is a place.
     run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 7}}));
 }

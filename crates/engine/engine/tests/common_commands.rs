@@ -105,11 +105,16 @@ fn properties_read_facts_and_metadata_and_change_metadata_only_with_set() {
 #[test]
 fn render_answers_a_page_as_a_picture() {
     let mut s = three_pages();
-    let page = run(&mut s, "file.render", json!({ "target": "2", "maxSize": 200 }));
-    assert!(bytes(&page).starts_with(b"\x89PNG"));
+    let page = run(&mut s, "file.render", json!({ "target": { "id": "page:2" }, "maxSize": 200 }));
+    let png = base64::engine::general_purpose::STANDARD.decode(page["png"].as_str().unwrap_or_default()).unwrap_or_default();
+    assert!(png.starts_with(b"\x89PNG"), "{page}");
     assert_eq!(page["page"], 2);
     assert!(page["pixelWidth"].as_u64().unwrap_or(0) <= 200 && page["pixelHeight"].as_u64().unwrap_or(0) <= 200);
-    assert!(s.run("file.render", &json!({ "target": "9" })).is_err());
+    assert!(s.run("file.render", &json!({ "target": { "id": "page:9" } })).is_err());
+    // A page is named by its id alone (`{"id": "page:2"}`): its number, bare or as a member, is refused.
+    for bare in [json!("2"), json!(2), json!("page:2"), json!({ "page": 2 })] {
+        assert!(s.run("file.render", &json!({ "target": bare })).is_err(), "{bare}");
+    }
 }
 
 #[test]
@@ -154,7 +159,7 @@ fn a_thread_has_one_anchor_structure_and_moves() {
     let list = run(&mut s, "comment.list", json!({}));
     let anchor = list[0]["anchor"].clone();
     assert_eq!(anchor["quote"], "beta");
-    assert_eq!(anchor["page"], "1", "the page is a string, from 1");
+    assert_eq!(anchor["page"], "page:1", "the page by its part id, from 1");
     assert!(anchor.get("object").is_none() && anchor["ids"].as_array().is_some_and(|ids| !ids.is_empty()));
     assert_eq!((list[0]["comments"][0]["author"].as_str(), list[0]["comments"][0]["name"].as_str()), (Some("user:ana"), Some("Ana")));
     // Given the anchor of another word, the thread moves there.

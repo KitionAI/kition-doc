@@ -34,6 +34,11 @@ pub struct Row {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Table {
+    /// The table's own id ([`crate::ids::table`]): it stays when rows are added, removed or
+    /// moved. A file format has none: a table read from one takes its first row's on its first
+    /// read ([`crate::Document::ensure_para_ids`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
     #[serde(default)]
     pub props: TableProps,
     /// Grid column widths, points.
@@ -56,6 +61,7 @@ impl Table {
         let cols = cols.clamp(1, MAX_COLS);
         let w = (width / cols as f32).max(6.0);
         Table {
+            id: None,
             props: TableProps { style: Some("TableGrid".into()), ..Default::default() },
             grid: vec![w; cols],
             rows: (0..rows)

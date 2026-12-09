@@ -7,7 +7,7 @@
 //!   manifest's `agent.editorOnly`, which Kition's tools read (they neither list these commands to
 //!   an agent nor run them for one, and say what to use instead).
 //! - [`check`]: the forms an agent call may not use: a paragraph by its index or path (only by its
-//!   id, `{"para": "p…", "off": n}`), an object by a JSON number (only by the string the reads
+//!   id, `{"para": "para:…", "off": n}`), an object by a JSON number (only by the string the reads
 //!   answer), `id` and `ids` crossed, a comment by its session number, a style by its name, a line
 //!   break inside `text.insert`, a drawing object resized or turned with the picture commands
 //!   (`arrange.bounds`, `arrange.rotate`, `arrange.rotation`, `image.size` name pictures only: the
@@ -35,6 +35,9 @@ pub fn editor_only() -> &'static [(String, String)] {
             .as_object()
             .into_iter()
             .flatten()
+            // `<command>#<parameter>` keeps one parameter for a person (Kition's tools refuse it);
+            // the command itself stays an agent's.
+            .filter(|(command, _)| !command.contains('#'))
             .map(|(command, instead)| (command.clone(), instead.as_str().unwrap_or_default().to_owned()))
             .collect()
     })
@@ -55,7 +58,7 @@ const WHERE_PARAGRAPH_IDS: &str =
     "doc_inspect lists every paragraph's id in details.blocks[].id (a table's cells in details.blocks[].cells), and receipts name paragraphs by it";
 
 /// How a position is written.
-const POSITION: &str = r#"{"para": "p1A2B3C4D", "off": 5}"#;
+const POSITION: &str = r#"{"para": "para:1A2B3C4D", "off": 5}"#;
 
 /// The place parameters of the commands an agent names text by.
 fn positions(command: &str) -> &'static [&'static str] {
@@ -170,7 +173,9 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
     if command == "paragraph.insert" {
         for name in ["after", "before"] {
             if let Some(value) = params.get(name).filter(|value| !value.is_null() && !value.is_string()) {
-                return refuse(format!("`{name}` is {value}: name the paragraph by its id, as {{\"{name}\": \"p1A2B3C4D\"}}; {WHERE_PARAGRAPH_IDS}"));
+                return refuse(format!(
+                    "`{name}` is {value}: name the paragraph by its id, as {{\"{name}\": \"para:1A2B3C4D\"}}; {WHERE_PARAGRAPH_IDS}"
+                ));
             }
         }
     }
@@ -186,7 +191,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
     }
     if command == "text.insert" && params.get("text").and_then(Value::as_str).is_some_and(|text| text.contains(['\n', '\r', '\u{2029}', '\u{b}'])) {
         return refuse(
-            "`text` holds a line break: a new paragraph is paragraph.insert {\"after\": \"p…\", \"text\"} (or text.newParagraph where select.range put the caret), a line break inside a paragraph page.break {\"kind\": \"textWrapping\"}".to_owned(),
+            "`text` holds a line break: a new paragraph is paragraph.insert {\"after\": \"para:…\", \"text\"} (or text.newParagraph where select.range put the caret), a line break inside a paragraph page.break {\"kind\": \"textWrapping\"}".to_owned(),
         );
     }
     if command == "format.set" {
@@ -259,6 +264,9 @@ fn style_by_id(doc: &Document, command: &str, params: &Value) -> Result<(), Stri
 /// `arrange.rotate`, `arrange.rotation`, `image.size`) act on pictures only: a shape, text box,
 /// chart or group is resized and turned with `drawing.transform`.
 fn pictures_only(doc: &Document, command: &str, params: &Value) -> Result<(), String> {
+    if command == "image.altText" {
+        return charts_only(doc, params);
+    }
     let instead = match command {
         "arrange.bounds" | "arrange.rotation" | "arrange.rotate" | "image.size" => {
             "drawing.transform {\"ids\", \"frame\" | \"dx\", \"dy\" | \"rotateBy\"}"
@@ -275,6 +283,22 @@ fn pictures_only(doc: &Document, command: &str, params: &Value) -> Result<(), St
             .is_some_and(|(_, object)| !matches!(object, InlineObject::Image { .. }));
         if shape {
             return Err(format!("object \"{uid}\" is a drawing object, not a picture: use {instead}"));
+        }
+    }
+    Ok(())
+}
+
+/// `image.altText` names charts only: a picture's alternative text is its description, written with
+/// `drawing.format {"ids", "picture": {"description"}}` as `drawing.describe` reads it.
+fn charts_only(doc: &Document, params: &Value) -> Result<(), String> {
+    let Some(ids) = params.get("ids").and_then(Value::as_array) else { return Ok(()) };
+    let numbered = doc.numbered();
+    for id in ids {
+        let Some(uid) = id.as_str().and_then(|text| text.parse::<u32>().ok()) else { continue };
+        if numbered.iter().any(|(_, object)| object.tool_uid() == Some(uid) && matches!(object, InlineObject::Image { .. })) {
+            return Err(format!(
+                "object \"{uid}\" is a picture: its alternative text is its description, drawing.format {{\"ids\": [\"{uid}\"], \"picture\": {{\"description\"}}}}"
+            ));
         }
     }
     Ok(())
@@ -344,16 +368,14 @@ fn position(doc: &Document, members: &Map<String, Value>) -> Option<Value> {
     }
     let pos: Pos = serde_json::from_value(Value::Object(members.clone())).ok()?;
     let id = doc.para_at(&pos)?.props.para_id?;
-    Some(json!({ "para": format!("p{id:08X}"), "off": members.get("off")? }))
+    Some(json!({ "para": kition_doc_doc::ids::paragraph(id), "off": members.get("off")? }))
 }
 
 /// The ids of table `id`'s cells' first paragraphs, by row: where `select.range` puts the caret
 /// in a cell.
 pub fn table_cells(doc: &Document, id: &str) -> Option<Value> {
     let table = doc.body.iter().find_map(|block| match &**block {
-        Block::Table(table) if table.rows.first().and_then(|row| row.props.para_id).map(|v| format!("t{v:08X}")).as_deref() == Some(id) => {
-            Some(table)
-        }
+        Block::Table(table) if table.id.map(|v| kition_doc_doc::ids::table(v)).as_deref() == Some(id) => Some(table),
         _ => None,
     })?;
     Some(cells_of(table))
@@ -385,7 +407,7 @@ pub fn cells_of(table: &kition_doc_engine::doc::Table) -> Value {
                         .chars()
                         .take(60)
                         .collect();
-                    json!({ "id": first.and_then(|p| p.props.para_id).map(|v| format!("p{v:08X}")), "text": text })
+                    json!({ "id": first.and_then(|p| p.props.para_id).map(|v| kition_doc_doc::ids::paragraph(v)), "text": text })
                 })
                 .collect();
             Value::Array(cells)
@@ -410,9 +432,9 @@ pub fn resolve(doc: &Document, command: &str, mut params: Value) -> Result<Value
     Ok(params)
 }
 
-/// The index in the body of the paragraph whose id is `id` (`p` and eight hex digits).
+/// The index in the body of the paragraph whose id is `id` (`para:` and eight hex digits).
 pub fn body_index(doc: &Document, id: &str) -> Option<usize> {
-    let want = u32::from_str_radix(id.strip_prefix('p').filter(|hex| hex.len() == 8)?, 16).ok()?;
+    let want = kition_doc_engine::doc::ids::parse_paragraph(id)?;
     doc.body.iter().position(|block| matches!(&**block, Block::Para(p) if p.props.para_id == Some(want)))
 }
 
@@ -457,7 +479,7 @@ mod tests {
             .body
             .iter()
             .filter_map(|block| match &**block {
-                Block::Para(p) => p.props.para_id.map(|id| format!("p{id:08X}")),
+                Block::Para(p) => p.props.para_id.map(|id| kition_doc_doc::ids::paragraph(id)),
                 Block::Table(_) => None,
             })
             .collect();
@@ -472,7 +494,7 @@ mod tests {
         let agent = kition_doc_engine::Origin::agent("agent:test");
         let refused = |doc: &mut crate::DocDocument, command: &str, params: Value| doc.execute_as(command, params, &agent).err().unwrap_or_default();
         let by_index = refused(&mut doc, "select.range", json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 4 } }));
-        assert!(by_index.contains(r#"{"para": "p1A2B3C4D", "off": 5}"#) && by_index.contains("doc_inspect"), "{by_index}");
+        assert!(by_index.contains(r#"{"para": "para:1A2B3C4D", "off": 5}"#) && by_index.contains("doc_inspect"), "{by_index}");
         let by_path = refused(
             &mut doc,
             "select.range",
@@ -490,9 +512,9 @@ mod tests {
         // A new paragraph names its place itself.
         let first =
             doc.execute_as("paragraph.insert", json!({ "before": ids[0], "text": "First" }), &agent).unwrap_or_else(|error| panic!("{error}"));
-        assert!(first["id"].as_str().is_some_and(|id| id.starts_with('p')), "{first}");
+        assert!(first["id"].as_str().is_some_and(|id| id.starts_with("para:")), "{first}");
         let after = refused(&mut doc, "paragraph.insert", json!({ "after": 0, "text": "x" }));
-        assert!(after.contains("\"p1A2B3C4D\""), "{after}");
+        assert!(after.contains("\"para:1A2B3C4D\""), "{after}");
         let newline = refused(&mut doc, "text.insert", json!({ "text": "a\nb" }));
         assert!(newline.contains("paragraph.insert") && newline.contains("textWrapping"), "{newline}");
         let style = refused(&mut doc, "paragraph.set", json!({ "props": { "style": "Heading 1" } }));
@@ -505,10 +527,23 @@ mod tests {
         doc.execute_as("format.set", json!({ "props": { "bold": true } }), &agent).unwrap_or_else(|error| panic!("{error}"));
         let added = doc.execute_as("paragraph.insert", json!({ "after": ids[1], "text": "Added" }), &agent).unwrap_or_else(|error| panic!("{error}"));
         let new_id = added["id"].as_str().unwrap_or_default().to_owned();
-        assert!(new_id.starts_with('p') && !ids.contains(&new_id), "{added}");
+        assert!(new_id.starts_with("para:") && !ids.contains(&new_id), "{added}");
         let table = doc.execute_as("table.insert", json!({ "rows": 2, "columns": 2 }), &agent).unwrap_or_else(|error| panic!("{error}"));
-        assert!(table["id"].as_str().is_some_and(|id| id.starts_with('t')), "{table}");
+        assert!(table["id"].as_str().is_some_and(|id| id.starts_with("table:")), "{table}");
         assert_eq!(table["cells"].as_array().map(Vec::len), Some(2), "{table}");
+        // A table keeps its own id when a row is inserted above its first row.
+        let first_cell = table["cells"][0][0]["id"].clone();
+        let caret = json!({ "anchor": { "para": first_cell, "off": 0 }, "focus": { "para": first_cell, "off": 0 } });
+        doc.execute_as("select.range", caret, &agent).unwrap_or_else(|error| panic!("{error}"));
+        doc.execute_as("table.insertRowAbove", json!({}), &agent).unwrap_or_else(|error| panic!("{error}"));
+        let tables: Vec<Value> = doc.inspect().unwrap_or_default()["blocks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["kind"] == "table")
+            .map(|b| b["id"].clone())
+            .collect();
+        assert_eq!(tables, vec![table["id"].clone()], "the table's id after a row above");
         let title = json!({ "anchor": { "para": ids[0], "off": 0 }, "focus": { "para": ids[0], "off": 5 } });
         doc.execute_as("select.range", title, &agent).unwrap_or_else(|error| panic!("{error}"));
         let comment = doc.execute_as("comment.add", json!({ "body": "Check" }), &agent).unwrap_or_else(|error| panic!("{error}"));

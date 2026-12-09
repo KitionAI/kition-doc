@@ -77,7 +77,7 @@ fn a_selection_becomes_an_anchor_of_replica_ids_a_range_and_its_quote() {
     let start = anchor["range"]["start"].as_u64().unwrap_or(u64::MAX);
     assert_eq!(start, "Beta paragraph two, with a ".chars().count() as u64);
     assert_eq!(anchor["range"]["end"].as_u64(), Some(start + "quoted passage".len() as u64));
-    assert_eq!(anchor["page"], "1", "pages count from 1 (a string, as anchors name pages)");
+    assert_eq!(anchor["page"], "page:1", "a page by its part id, counted from 1");
     let found = locate(&mut s, &anchor);
     assert_eq!(found["found"], true);
     assert_eq!(found["exact"], true);

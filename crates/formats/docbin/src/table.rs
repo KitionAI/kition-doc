@@ -280,7 +280,13 @@ pub(crate) fn assemble(paras: Vec<ParaOut>) -> Blocks {
                 }
             }
         } else {
-            out.push(Arc::new(Block::Table(Table { props: props.clone(), grid: grid.to_vec(), rows: std::mem::take(rows), wrap: Vec::new() })));
+            out.push(Arc::new(Block::Table(Table {
+                id: None,
+                props: props.clone(),
+                grid: grid.to_vec(),
+                rows: std::mem::take(rows),
+                wrap: Vec::new(),
+            })));
         }
         rows.clear();
     }

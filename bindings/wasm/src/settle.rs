@@ -40,7 +40,7 @@ fn settle(tx: &mut Tx<'_>) -> Result<(), String> {
         }
         let id = tx.get(object, "id").map_err(|e| e.to_string())?;
         match para_id(&para) {
-            Some(v) if id.as_str() == Some(format!("p{v:08X}").as_str()) && used.insert(v) => {}
+            Some(v) if id.as_str() == Some(kition_doc_doc::ids::paragraph(v).as_str()) && used.insert(v) => {}
             _ => pending.push(object.clone()),
         }
     }
@@ -65,7 +65,7 @@ fn settle(tx: &mut Tx<'_>) -> Result<(), String> {
             }
         }
         tx.set(&object, "para", para).map_err(|e| e.to_string())?;
-        tx.set(&object, "id", json!(format!("p{v:08X}"))).map_err(|e| e.to_string())?;
+        tx.set(&object, "id", json!(kition_doc_doc::ids::paragraph(v))).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

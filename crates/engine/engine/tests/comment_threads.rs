@@ -96,7 +96,7 @@ fn a_thread_on_a_selection_with_replies_resolve_delete_and_go_to() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0]["id"], json!(thread));
     assert_eq!(found[0]["anchor"]["quote"], json!("Beta"));
-    assert_eq!(found[0]["anchor"]["page"], json!("1"), "placed on its page");
+    assert_eq!(found[0]["anchor"]["page"], json!("page:1"), "placed on its page");
     assert_eq!(found[0]["comments"][0]["author"], json!("user:ann"));
     assert_eq!(found[0]["comments"][0]["name"], json!("Ann"));
     assert_eq!(found[0]["comments"][0]["created"], json!("2026-10-19T10:00:00Z"));

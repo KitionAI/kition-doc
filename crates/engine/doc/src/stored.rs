@@ -69,6 +69,59 @@ pub mod rect_frame {
     }
 }
 
+/// Four sides stored as the shared `office.Sides`, `{left, top, right, bottom}` in points, never
+/// an array whose order a reader must know (an array is refused). A side left out is 0.
+#[derive(Serialize)]
+struct Sides {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+impl<'de> Deserialize<'de> for Sides {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Sides, D::Error> {
+        use serde::de::Error as _;
+        // A map only: a struct's derived reading would take an array too.
+        let members = std::collections::BTreeMap::<String, f32>::deserialize(d)
+            .map_err(|e| D::Error::custom(format!("four sides are {{\"left\", \"top\", \"right\", \"bottom\"}} in points: {e}")))?;
+        if let Some(name) = members.keys().find(|k| !matches!(k.as_str(), "left" | "top" | "right" | "bottom")) {
+            return Err(D::Error::custom(format!("four sides have no member `{name}`: {{\"left\", \"top\", \"right\", \"bottom\"}}")));
+        }
+        let side = |name: &str| members.get(name).copied().unwrap_or(0.0);
+        Ok(Sides { left: side("left"), top: side("top"), right: side("right"), bottom: side("bottom") })
+    }
+}
+
+/// Four sides the model holds as `[left, top, right, bottom]` (the order the drawing layer counts
+/// in), stored as `office.Sides`.
+pub mod sides {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &[f32; 4], s: S) -> Result<S::Ok, S::Error> {
+        Sides { left: v[0], top: v[1], right: v[2], bottom: v[3] }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[f32; 4], D::Error> {
+        let v = Sides::deserialize(d)?;
+        Ok([v.left, v.top, v.right, v.bottom])
+    }
+}
+
+/// A table's or a cell's insets, which the model holds as `[top, left, bottom, right]` (the order
+/// a table's cell margins are counted in), stored as `office.Sides`.
+pub mod insets_opt {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &Option<[f32; 4]>, s: S) -> Result<S::Ok, S::Error> {
+        v.map(|[top, left, bottom, right]| Sides { left, top, right, bottom }).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[f32; 4]>, D::Error> {
+        Ok(Option::<Sides>::deserialize(d)?.map(|v| [v.top, v.left, v.bottom, v.right]))
+    }
+}
+
 /// A percentage stored as a fraction (`Some(90.0)` is `0.9`).
 pub mod fraction {
     use super::*;

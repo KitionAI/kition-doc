@@ -389,6 +389,8 @@ impl Reader<'_> {
                 Pending::Table(table) => {
                     let (mut t, table_ids) = self.table(table, depth)?;
                     t.wrap = crate::refs::wrap_from(&self.replica.get(&object, "wrap")?);
+                    // The block's id is the table's own (`table:…`).
+                    t.id = self.replica.get(&object, "id")?.as_str().and_then(kition_doc_doc::ids::parse_table);
                     blocks.push(Arc::new(Block::Table(t)));
                     ids.push(BlockIds::new(object, Some(table_ids), None));
                 }
@@ -450,7 +452,7 @@ impl Reader<'_> {
     }
 
     fn table(&mut self, object: ObjectId, depth: usize) -> KdmResult<(Table, TableIds)> {
-        let mut t = Table { props: from(self.translated(&object, "props")?)?, grid: Vec::new(), rows: Vec::new(), wrap: Vec::new() };
+        let mut t = Table { id: None, props: from(self.translated(&object, "props")?)?, grid: Vec::new(), rows: Vec::new(), wrap: Vec::new() };
         let cols = self.live(&object, "columns")?;
         for col in &cols {
             // A width a merge left unreadable reads as 0 (the layout sizes such a column).

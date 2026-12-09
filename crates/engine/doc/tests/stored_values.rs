@@ -32,8 +32,7 @@ fn stored_value<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, 
     assert_eq!(&back, value);
 }
 
-const FLOAT: &str =
-    r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0.0,"y":0.0,"dist":0.0,"distTop":0.0,"distBottom":0.0,"effect":[0.0,0.0,0.0,0.0]}"#;
+const FLOAT: &str = r#"{"wrap":"inline","hRel":"column","vRel":"column","x":0.0,"y":0.0,"dist":0.0,"distTop":0.0,"distBottom":0.0,"effectExtent":{"left":0.0,"top":0.0,"right":0.0,"bottom":0.0}}"#;
 
 #[test]
 fn borders_leave_out_unset_sides_and_colours() {
@@ -54,7 +53,7 @@ fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fra
     let table = TableProps { width_pct: Some(50.0), align: Some(Align::Center), ..Default::default() };
     stored(
         &table,
-        r#"{"widthShare":0.5,"align":"center","fixed":false,"look":{"headerRow":true,"totalRow":false,"bandedRows":true,"firstColumn":true,"lastColumn":false,"bandedColumns":false}}"#,
+        r#"{"widthShare":0.5,"align":"center","fixed":false,"headerRow":true,"totalRow":false,"bandedRows":true,"firstColumn":true,"lastColumn":false,"bandedColumns":false}"#,
     );
     let row = RowProps { height: Some(14.0), height_rule: HeightRule::AtLeast, ..Default::default() };
     stored(&row, r#"{"height":14.0,"heightRule":"atLeast","header":false,"cantSplit":false}"#);
@@ -71,7 +70,10 @@ fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fra
         dist: [9.0, 0.0, 9.0, 0.0],
         overlap: true,
     };
-    stored(&float, r#"{"hRel":"margin","vRel":"paragraph","x":0.0,"y":6.0,"hAlign":"center","dist":[9.0,0.0,9.0,0.0],"overlap":true}"#);
+    stored(
+        &float,
+        r#"{"hRel":"margin","vRel":"paragraph","x":0.0,"y":6.0,"hAlign":"center","wrapDistance":{"left":9.0,"top":0.0,"right":9.0,"bottom":0.0},"overlap":true}"#,
+    );
 }
 
 #[test]
@@ -293,4 +295,20 @@ fn capitals_are_the_shared_caps_word() {
     stored(&caps(None, Some(false)), r#"{"caps":"none","capsKept":{"smallCaps":false}}"#);
     let edited: CharProps = serde_json::from_str(r#"{"caps":"small","capsKept":{"caps":true,"smallCaps":true}}"#).unwrap();
     assert_eq!(edited, caps(None, Some(true)));
+}
+
+/// Four sides are stored by name (`office.Sides`), never as an array whose order a reader must
+/// know: a table's and a cell's insets, a floating table's distance from the text.
+#[test]
+fn four_sides_are_stored_by_name() {
+    let table = TableProps { cell_insets: Some([1.0, 2.0, 3.0, 4.0]), ..Default::default() };
+    let written = serde_json::to_value(&table).unwrap();
+    assert_eq!(written["cellInsets"], serde_json::json!({"left": 2.0, "top": 1.0, "right": 4.0, "bottom": 3.0}));
+    let back: TableProps = serde_json::from_value(written).unwrap();
+    assert_eq!(back.cell_insets, Some([1.0, 2.0, 3.0, 4.0]));
+    let cell = CellProps { insets: Some([1.0, 2.0, 3.0, 4.0]), ..Default::default() };
+    assert_eq!(serde_json::to_value(&cell).unwrap()["insets"], serde_json::json!({"left": 2.0, "top": 1.0, "right": 4.0, "bottom": 3.0}));
+    // The array is no stored form.
+    assert!(serde_json::from_str::<TableProps>(r#"{"cellInsets": [1, 2, 3, 4]}"#).is_err());
+    assert!(serde_json::from_str::<CellProps>(r#"{"insets": [1, 2, 3, 4]}"#).is_err());
 }

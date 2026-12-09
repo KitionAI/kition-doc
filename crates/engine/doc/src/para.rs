@@ -147,7 +147,9 @@ pub struct Float {
     pub dist_bottom: f32,
     /// Room around the object for effects such as shadows (left, top, right, bottom, points),
     /// inline or floating: lines and surrounding text keep clear of it. Rotation's own overhang
-    /// is not in here: it follows from [`Float::rot`] (see [`Float::spin_pad`]).
+    /// is not in here: it follows from [`Float::rot`] (see [`Float::spin_pad`]). Stored as
+    /// `effectExtent`, an `office.Sides`.
+    #[serde(rename = "effectExtent", with = "crate::stored::sides")]
     pub effect: [f32; 4],
     /// Rotation clockwise about the object's centre, degrees (DrawingML `a:xfrm/@rot`), stored as
     /// `rotation`. Offsets and the size stay those of the unrotated frame; see [`Float::spin`].
