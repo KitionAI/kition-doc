@@ -108,7 +108,6 @@ pub fn places(id: &str) -> &'static [&'static str] {
         "select.addObject" => &["pos", "index", "objects"],
         "select.objects" => &["index"],
         "paragraph.text" => &["index"],
-        "paragraph.insert" => &["after", "before"],
         "file.paragraph" | "file.text" | "paragraph.dialog" => &["path"],
         "edit.goto" | "comment.goto" => &["paragraph"],
         // Page points: what the eraser's path takes depends on where every ink

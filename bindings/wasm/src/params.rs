@@ -11,9 +11,7 @@ enum Kind {
     Number,
     String,
     Boolean,
-    Array,
     Object,
-    IndexOrName,
     StringOrObject,
 }
 
@@ -21,7 +19,6 @@ impl Kind {
     fn node(self) -> Value {
         let description = "read by the command beside its listed parameters";
         let kind = match self {
-            Kind::IndexOrName => return json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }], "description": description }),
             Kind::StringOrObject => {
                 return json!({ "oneOf": [{ "type": "string" }, { "type": "object", "additionalProperties": true }], "description": description });
             }
@@ -29,7 +26,6 @@ impl Kind {
             Kind::Number => "number",
             Kind::String => "string",
             Kind::Boolean => "boolean",
-            Kind::Array => "array",
             Kind::Object => return json!({ "type": "object", "additionalProperties": true, "description": description }),
         };
         json!({ "type": kind, "description": description })
@@ -41,26 +37,15 @@ impl Kind {
 const EXTRA: &[(&str, &[(&str, Kind)])] = &[
     // KitDrawing's operations (kition-office-core `DrawingOp::parse`, `ChartChange::parse`) read these too.
     ("drawing.insert", &[("effects", Kind::Object), ("warp", Kind::Object)]),
-    ("drawing.transform", &[("id", Kind::IndexOrName), ("frame", Kind::Object), ("dx", Kind::Number)]),
-    ("drawing.format", &[("id", Kind::IndexOrName), ("effects", Kind::Object)]),
+    ("drawing.transform", &[("frame", Kind::Object), ("dx", Kind::Number)]),
+    ("drawing.format", &[("effects", Kind::Object)]),
     ("drawing.text", &[("text", Kind::StringOrObject), ("warp", Kind::Object)]),
-    ("drawing.delete", &[("id", Kind::IndexOrName)]),
-    (
-        "drawing.chart",
-        &[
-            ("ids", Kind::Array),
-            ("seriesFormat", Kind::Object),
-            ("xAxis", Kind::Object),
-            ("yAxis", Kind::Object),
-            ("dataLabelPosition", Kind::String),
-        ],
-    ),
+    ("drawing.chart", &[("seriesFormat", Kind::Object), ("xAxis", Kind::Object), ("yAxis", Kind::Object), ("dataLabelPosition", Kind::String)]),
     ("caret.set", &[("story", Kind::StringOrObject)]),
     ("theme.effects", &[("name", Kind::String)]),
     ("theme.colors", &[("name", Kind::String)]),
     ("file.text", &[("story", Kind::StringOrObject)]),
     ("ink.state", &[("x", Kind::Number), ("y", Kind::Number), ("page", Kind::Integer)]),
-    ("drawing.describe", &[("id", Kind::IndexOrName)]),
     ("drawing.erase", &[("page", Kind::Integer)]),
     ("drawing.ink", &[("page", Kind::Integer)]),
     ("drawing.insert", &[("page", Kind::Integer)]),

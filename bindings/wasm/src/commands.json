@@ -1584,7 +1584,16 @@
   "description": "Inserts a cross-reference to a heading, bookmark, figure or table, showing its text, number or page."
  },
  "drawing.arrange": {
-  "description": "Moves floating drawing objects to the front, back, or one step in the stacking order."
+  "description": "Moves floating drawing objects to the front, back, or one step in the stacking order.",
+  "params": {
+   "ids": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "the objects by the ids drawing.describe lists, such as [\"1\"]"
+   }
+  }
  },
  "drawing.chart": {
   "description": "Changes a chart by id: kind, title, legend, data labels, gridlines, axis titles and series.",
@@ -1669,6 +1678,10 @@
       "type": "null"
      }
     ]
+   },
+   "id": {
+    "type": "string",
+    "description": "the chart, by its id"
    }
   }
  },
@@ -1696,11 +1709,28 @@
       "type": "null"
      }
     ]
+   },
+   "from": {
+    "type": "string",
+    "description": "the shape the connector starts at, by its id (\"1\")"
+   },
+   "to": {
+    "type": "string",
+    "description": "the shape the connector ends at, by its id"
    }
   }
  },
  "drawing.delete": {
-  "description": "Deletes drawing objects by their ids from drawing.describe."
+  "description": "Deletes drawing objects by their ids from drawing.describe.",
+  "params": {
+   "ids": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "the objects by the ids drawing.describe lists, such as [\"1\"]"
+   }
+  }
  },
  "drawing.describe": {
   "description": "Answers drawing objects (shapes, pictures, text boxes, charts, ink, groups) with ids, geometry, frame, fill, stroke and text; default: the selected shapes, else all.",
@@ -1712,6 +1742,15 @@
     }
    },
    "type": "object"
+  },
+  "params": {
+   "ids": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "the objects by the ids drawing.describe lists, such as [\"1\"]"
+   }
   }
  },
  "drawing.erase": {
@@ -1746,11 +1785,27 @@
     "additionalProperties": true,
     "description": "the outline: {color?, width? (pt), dash?} or {none: true}",
     "type": "object"
+   },
+   "ids": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "the objects by the ids drawing.describe lists, such as [\"1\"]"
    }
   }
  },
  "drawing.group": {
-  "description": "Groups two or more floating shapes and pictures on one page into a group."
+  "description": "Groups two or more floating shapes and pictures on one page into a group.",
+  "params": {
+   "ids": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "the objects by the ids drawing.describe lists, such as [\"1\"]"
+   }
+  }
  },
  "drawing.ink": {
   "description": "Adds ink strokes (pen, pencil or highlighter) through points in page points."
@@ -1771,10 +1826,26 @@
   }
  },
  "drawing.reconnect": {
-  "description": "Moves one end of a connector to another object's connection site or to a point."
+  "description": "Moves one end of a connector to another object's connection site or to a point.",
+  "params": {
+   "id": {
+    "type": "string",
+    "description": "the connector, by its id"
+   },
+   "to": {
+    "type": "string",
+    "description": "the shape to glue the end to, by its id"
+   }
+  }
  },
  "drawing.text": {
-  "description": "Replaces the text of a drawing object, as plain text or as formatted paragraphs."
+  "description": "Replaces the text of a drawing object, as plain text or as formatted paragraphs.",
+  "params": {
+   "id": {
+    "type": "string",
+    "description": "the shape or text box, by its id"
+   }
+  }
  },
  "drawing.transform": {
   "description": "Moves, resizes, rotates or flips drawing objects by id, to a frame or by offsets.",
@@ -1797,11 +1868,27 @@
       "type": "null"
      }
     ]
+   },
+   "ids": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "the objects by the ids drawing.describe lists, such as [\"1\"]"
    }
   }
  },
  "drawing.ungroup": {
-  "description": "Splits groups back into their objects."
+  "description": "Splits groups back into their objects.",
+  "params": {
+   "ids": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "the objects by the ids drawing.describe lists, such as [\"1\"]"
+   }
+  }
  },
  "dropCap.set": {
   "description": "Makes the first letter of the paragraph at the caret a drop cap over a number of lines (0 removes it)."

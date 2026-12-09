@@ -9,16 +9,21 @@
 //! the fact is listed below with its reason). `A`: the write must apply. `R`: it
 //! must be refused, `R:<reason>` with that reason among the conflicts. The rule per form:
 //! - F1 `on` the target's id, italic: the paragraph exists and the formats its characters carry.
-//! - F2 a caret at block 2 by index, centre: block 2 is the same paragraph, its properties.
+//! - F2 block 2 by its id (`on`), centre: the paragraph exists, its properties.
 //! - F3 `{para: id}` `[6,10)`, bold: characters `[0,10)`, their marks, the paragraph's style.
-//! - F4 a range by index from block 1 offset 5 to block 2 offset 10, bold: block 1's place and
-//!   whole text, block 2's place, characters `[0,10)`, marks, style.
-//! - F5 a cell path `[5,0,1,0]` `[0,4)`, bold: the table's place, row 0's place, cells 0–1.
-//! - F6 no position (the call's caret, block 0 offset 0), typing: block 0 is the same paragraph.
-//! - F7 a caret at block 2 by index, apply style Heading1: block 2's place and its style (the
-//!   colleague's restyle would be overwritten unseen).
+//! - F4 a range by ids from block 1 offset 5 to block 2 offset 10, bold: block 1's whole text,
+//!   block 2's characters `[0,10)`, marks, style, and the paragraphs between them (a paragraph a
+//!   colleague put between them, by Enter at block 1's end or block 2's start: `relocated`).
+//! - F5 the cell `[5,0,1,0]` by its paragraph's id, `[0,4)`, bold: that cell, wherever its table is.
+//! - F6 a caret by id at block 0 offset 0, typing: block 0 exists; nothing before the caret.
+//! - F7 block 2 by its id, style Heading1 (`paragraph.set`): the paragraph exists and its style
+//!   (the colleague's restyle would be overwritten unseen).
 //! - F8 the rectangle by its number, fill: the rectangle.
 //! - F9 the comment thread by its id, reply: the thread.
+//!
+//! Changed on 2026-12-09 (one way per thing): the forms by index, by a cell path and on the
+//! call's caret (old F2, F4–F7) are no agent's form any more. Each is now the same write naming
+//! its paragraph or cell by id, and its row was written by the rules above before its first run.
 //!
 //! Changed after the first run: F1 × restyle, `A` → `R:changed`. Written before the run as `A`,
 //! it contradicted F3's rule (an italic toggle reads the paragraph's style as a bold toggle does).
@@ -31,7 +36,7 @@
 //! (F1, F3, F4: `changed`); rejecting takes `Z` out of the range (F3, F4: `changed`; F1 holds
 //! which formats the characters carry, which a removal leaves as they were: applies); the forms
 //! resting on block 2's place, its properties or other objects apply.
-use super::outside::{bold, by_id, by_index};
+use super::outside::{bold, by_id};
 use super::*;
 
 const CHANGES: [&str; 16] = [
@@ -55,12 +60,12 @@ const CHANGES: [&str; 16] = [
 
 const FORMS: [&str; 9] = [
     "F1 on id",
-    "F2 paragraph index",
+    "F2 paragraph by id",
     "F3 {para,off}",
-    "F4 cross-paragraph",
-    "F5 cell path",
-    "F6 selection",
-    "F7 style name",
+    "F4 cross-paragraph by ids",
+    "F5 cell by id",
+    "F6 caret by id",
+    "F7 style by id",
     "F8 drawing id",
     "F9 comment id",
 ];
@@ -68,7 +73,7 @@ const FORMS: [&str; 9] = [
 /// Rows: forms; columns: changes (see the module docs).
 const EXPECT: [[&str; 16]; 9] = [
     ["A", "A", "A", "A", "A", "A", "A", "R:deleted", "A", "R:deleted", "R:changed", "R:changed", "A", "A", "R:changed", "A"],
-    ["A", "A", "A", "R:relocated", "A", "R:relocated", "A", "R", "R:relocated", "R", "A", "R:changed", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "R:deleted", "A", "R:deleted", "A", "R:changed", "A", "A", "A", "A"],
     [
         "R:relocated",
         "R:changed",
@@ -93,7 +98,7 @@ const EXPECT: [[&str; 16]; 9] = [
         "A",
         "R:relocated",
         "R:changed",
-        "R",
+        "R:relocated",
         "A",
         "R",
         "R",
@@ -105,26 +110,9 @@ const EXPECT: [[&str; 16]; 9] = [
         "R:changed",
         "R:changed",
     ],
-    [
-        "A",
-        "A",
-        "A",
-        "R:relocated",
-        "R:relocated",
-        "R:relocated",
-        "R:relocated",
-        "R:relocated",
-        "A",
-        "R:relocated",
-        "A",
-        "A",
-        "R:relocated",
-        "R:relocated",
-        "A",
-        "A",
-    ],
-    ["A", "A", "A", "A", "A", "A", "A", "A", "R:relocated", "A", "A", "A", "A", "A", "A", "A"],
-    ["A", "A", "A", "R:relocated", "A", "R:relocated", "A", "R", "R:relocated", "R", "A", "R:changed", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "R:deleted", "A", "R:deleted", "A", "R:changed", "A", "A", "A", "A"],
     ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
     ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"],
 ];
@@ -133,6 +121,8 @@ struct Base {
     bytes: Vec<u8>,
     uid: u64,
     thread: String,
+    /// The id of the paragraph of the table's cell `[5, 0, 1, 0]`.
+    cell: String,
 }
 
 fn base(tracked: bool) -> Base {
@@ -159,7 +149,13 @@ fn base(tracked: bool) -> Base {
     doc.execute("select.range", json!({ "anchor": { "block": 3, "off": 0 }, "focus": { "block": 3, "off": 5 } })).unwrap();
     let added = doc.execute("comment.add", json!({ "body": "Look" })).unwrap();
     let thread = added["id"].as_str().unwrap().to_owned();
-    Base { bytes: doc.save(None).unwrap(), uid, thread }
+    let bytes = doc.save(None).unwrap();
+    let cell =
+        DocDocument::open(FILE, &bytes).unwrap().execute("file.paragraph", json!({ "path": [5, 0, 1, 0] })).unwrap()["paragraph"]["props"]["paraId"]
+            .as_u64()
+            .map(|id| format!("p{id:08X}"))
+            .unwrap();
+    Base { bytes, uid, thread, cell }
 }
 
 fn change(kind: usize) -> Vec<(&'static str, Value)> {
@@ -195,17 +191,19 @@ fn change(kind: usize) -> Vec<(&'static str, Value)> {
 fn write(form: usize, ids: &[(Value, Value)], base: &Base) -> Value {
     let id = &ids[2].0;
     match form {
-        0 => json!([{ "command": "format.italic", "params": {}, "on": [id] }]),
-        1 => json!([by_index(2, 0, 0), { "command": "format.alignCenter", "params": {} }]),
+        0 => json!([{ "command": "format.set", "params": { "props": { "italic": true } }, "on": [id] }]),
+        1 => json!([{ "command": "paragraph.set", "params": { "props": { "align": "center" } }, "on": [id] }]),
         2 => json!([by_id(id, 6, 10), bold()]),
-        3 => json!([{ "command": "select.range", "params": { "anchor": { "block": 1, "off": 5 }, "focus": { "block": 2, "off": 10 } } }, bold()]),
-        4 => {
-            let at = |off: usize| json!({ "story": "body", "path": [5, 0, 1, 0], "off": off });
-            json!([{ "command": "select.range", "params": { "anchor": at(0), "focus": at(4) } }, bold()])
+        3 => {
+            json!([{ "command": "select.range", "params": { "anchor": { "para": ids[1].0, "off": 5 }, "focus": { "para": id, "off": 10 } } }, bold()])
         }
-        5 => json!([{ "command": "text.insert", "params": { "text": "X" } }]),
-        6 => json!([by_index(2, 0, 0), { "command": "paragraph.style", "params": { "style": "Heading1" } }]),
-        7 => json!([{ "command": "drawing.format", "params": { "ids": [base.uid], "fill": { "color": { "rgb": "#FF0000" } } } }]),
+        4 => {
+            let cell = &base.cell;
+            json!([{ "command": "select.range", "params": { "anchor": { "para": cell, "off": 0 }, "focus": { "para": cell, "off": 4 } } }, bold()])
+        }
+        5 => json!([by_id(&ids[0].0, 0, 0), { "command": "text.insert", "params": { "text": "X" } }]),
+        6 => json!([{ "command": "paragraph.set", "params": { "props": { "style": "Heading1" } }, "on": [id] }]),
+        7 => json!([{ "command": "drawing.format", "params": { "ids": [base.uid.to_string()], "fill": { "color": { "rgb": "#FF0000" } } } }]),
         _ => json!([{ "command": "comment.reply", "params": { "id": base.thread, "body": "Reply" } }]),
     }
 }
@@ -354,7 +352,7 @@ async fn peer_change(f: &Fixture, kind: usize, outside: bool) {
 }
 
 #[tokio::test]
-async fn cell_paths_report_join_relocation() {
+async fn a_cell_by_id_follows_its_table_across_a_split_or_a_join() {
     let base = base(false);
     for outside in [false, true] {
         for kind in [3, 9, 2, 8] {
@@ -374,8 +372,14 @@ async fn cell_paths_report_join_relocation() {
                     assert_eq!(f.texts()[0], TEXTS[2]);
                 }
             } else {
-                conflict(&result.unwrap_err(), "relocated");
-                assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+                // A paragraph split above the table (Enter) or joined into the one before it
+                // (Backspace): the table is a block lower or higher, and the write by the cell's
+                // id is on that cell.
+                result.unwrap_or_else(|error| panic!("kind {kind}: {error}"));
+                assert_ne!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+                let table = if kind == 3 { 6 } else { 4 };
+                let p = f.disk().execute("file.paragraph", json!({ "path": [table, 0, 1, 0] })).unwrap();
+                assert_eq!(bold_spans(&p), [(0, 4)], "{p}");
             }
             f.close().await;
         }

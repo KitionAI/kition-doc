@@ -234,32 +234,57 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
     for outside in [false, true] {
         for (command, params, peer, path, value, direct) in [
             ("paragraph.set", json!({ "props": { "align": "center" } }), json!({ "align": "right" }), "/props/align", json!("center"), true),
-            ("paragraph.indents", json!({ "left": 36 }), json!({ "indentLeft": 72 }), "/props/indentLeft", json!(36.0), true),
-            ("paragraph.hangingIndent", json!({}), json!({ "indentLeft": 72 }), "/props/indentFirst", json!(-36.0), true),
-            ("paragraph.removeHanging", json!({}), json!({ "indentFirst": -72 }), "/props/indentFirst", json!(0.0), true),
-            ("paragraph.rtl", json!({}), json!({ "bidi": false }), "/props/bidi", json!(true), true),
-            ("paragraph.ltr", json!({}), json!({ "bidi": true }), "/props/bidi", json!(false), true),
-            ("paragraph.lineSpacing", json!({ "value": 1.25 }), json!({ "lineSpacing": 3 }), "/props/lineSpacing", json!(1.25), true),
-            ("paragraph.single", json!({}), json!({ "lineSpacing": 3 }), "/props/lineSpacing", json!(1.0), true),
-            ("paragraph.double", json!({}), json!({ "lineSpacing": 3 }), "/props/lineSpacing", json!(2.0), true),
-            ("paragraph.oneAndHalf", json!({}), json!({ "lineSpacing": 3 }), "/props/lineSpacing", json!(1.5), true),
-            ("paragraph.keepNext", json!({ "value": true }), json!({ "keepNext": false }), "/props/keepNext", json!(true), true),
-            ("paragraph.keepLines", json!({ "value": true }), json!({ "keepLines": false }), "/props/keepLines", json!(true), true),
-            ("paragraph.pageBreakBefore", json!({ "value": true }), json!({ "pageBreakBefore": false }), "/props/pageBreakBefore", json!(true), true),
-            ("paragraph.widowControl", json!({ "value": false }), json!({ "widowControl": true }), "/props/widowControl", json!(false), true),
-            ("paragraph.outlineLevel", json!({ "level": 1 }), json!({ "outlineLevel": 2 }), "/props/outlineLevel", json!(1), true),
-            ("paragraph.shading", json!({ "color": null }), json!({ "shading": { "rgb": "#0C2238" } }), "/props/shading", Value::Null, true),
+            // The editor's single-property commands are a person's; an agent sets each property with
+            // `paragraph.set` (`the_editors_commands_are_refused_for_an_agent_naming_the_kept_one`).
+            ("paragraph.set", json!({ "props": { "indentLeft": 36 } }), json!({ "indentLeft": 72 }), "/props/indentLeft", json!(36.0), true),
+            ("paragraph.set", json!({ "props": { "indentFirst": -36 } }), json!({ "indentLeft": 72 }), "/props/indentFirst", json!(-36.0), true),
+            ("paragraph.set", json!({ "props": { "indentFirst": 0 } }), json!({ "indentFirst": -72 }), "/props/indentFirst", json!(0.0), true),
+            ("paragraph.set", json!({ "props": { "bidi": true } }), json!({ "bidi": false }), "/props/bidi", json!(true), true),
+            ("paragraph.set", json!({ "props": { "bidi": false } }), json!({ "bidi": true }), "/props/bidi", json!(false), true),
+            ("paragraph.set", json!({ "props": { "lineSpacing": 1.25 } }), json!({ "lineSpacing": 3 }), "/props/lineSpacing", json!(1.25), true),
+            ("paragraph.set", json!({ "props": { "keepNext": true } }), json!({ "keepNext": false }), "/props/keepNext", json!(true), true),
+            ("paragraph.set", json!({ "props": { "keepLines": true } }), json!({ "keepLines": false }), "/props/keepLines", json!(true), true),
             (
-                "paragraph.borders",
-                json!({ "kind": "outside" }),
+                "paragraph.set",
+                json!({ "props": { "pageBreakBefore": true } }),
+                json!({ "pageBreakBefore": false }),
+                "/props/pageBreakBefore",
+                json!(true),
+                true,
+            ),
+            (
+                "paragraph.set",
+                json!({ "props": { "widowControl": false } }),
+                json!({ "widowControl": true }),
+                "/props/widowControl",
+                json!(false),
+                true,
+            ),
+            ("paragraph.set", json!({ "props": { "outlineLevel": 1 } }), json!({ "outlineLevel": 2 }), "/props/outlineLevel", json!(1), true),
+            (
+                "paragraph.set",
+                json!({ "props": { "shading": null } }),
+                json!({ "shading": { "rgb": "#0C2238" } }),
+                "/props/shading",
+                Value::Null,
+                true,
+            ),
+            (
+                "paragraph.set",
+                json!({ "props": { "borders": { "top": { "style": "single", "width": 0.5 } } } }),
                 json!({ "borders": { "top": { "style": "dashed", "width": 2 } } }),
                 "/props/borders/top/style",
                 json!("single"),
                 true,
             ),
-            ("paragraph.indent", json!({}), json!({ "indentLeft": 72 }), "/props/indentLeft", json!(36.0), false),
-            ("paragraph.outdent", json!({}), json!({ "indentLeft": 72 }), "/props/indentLeft", json!(0.0), false),
-            ("paragraph.tabs", json!({ "set": [{ "pos": 72 }] }), json!({ "tabs": [{ "pos": 36 }] }), "/props/tabs/0/pos", json!(72.0), false),
+            (
+                "paragraph.set",
+                json!({ "props": { "tabs": [{ "pos": 72 }] } }),
+                json!({ "tabs": [{ "pos": 36 }] }),
+                "/props/tabs/0/pos",
+                json!(72.0),
+                true,
+            ),
         ] {
             for change in 0..3 {
                 if change == 1 && !direct {
@@ -424,23 +449,27 @@ async fn reference_metadata_does_not_hold_the_document_body() {
     assert!(failures.is_empty(), "false refusals: {}", failures.join("\n"));
 }
 
-/// Paragraph formatting consumes paragraph properties and identity,
-/// not the characters/marks at an implicit caret. Keep the paragraph's place too.
+/// Paragraph formatting of a paragraph named by id consumes its paragraph properties, not its
+/// characters or marks; a paragraph put above it leaves the write on it.
 #[tokio::test]
 async fn paragraph_formatting_does_not_hold_character_formatting() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, field, value, peer) in [
-            ("paragraph.align", json!({ "value": "right" }), "align", json!("right"), json!({ "align": "center" })),
-            ("format.alignCenter", json!({}), "align", json!("center"), json!({ "align": "right" })),
-            ("format.alignLeft", json!({}), "align", json!("left"), json!({ "align": "right" })),
-            ("format.alignRight", json!({}), "align", json!("right"), json!({ "align": "center" })),
-            ("format.justify", json!({}), "align", json!("justify"), json!({ "align": "center" })),
-            ("paragraph.distribute", json!({}), "justifyBy", json!("character"), json!({ "align": "center" })),
-            ("paragraph.spacing", json!({ "before": 6, "after": 0 }), "spaceBefore", json!(6.0), json!({ "spaceBefore": 24 })),
-            ("paragraph.addSpaceBefore", json!({}), "spaceBefore", json!(12.0), json!({ "spaceBefore": 24 })),
-            ("paragraph.removeSpaceAfter", json!({}), "spaceAfter", json!(0.0), json!({ "spaceAfter": 24 })),
-            ("paragraph.asianTypography", json!({ "kinsoku": true }), "kinsoku", json!(true), json!({ "kinsoku": false })),
+            ("paragraph.set", json!({ "props": { "align": "right" } }), "align", json!("right"), json!({ "align": "center" })),
+            ("paragraph.set", json!({ "props": { "align": "center" } }), "align", json!("center"), json!({ "align": "right" })),
+            ("paragraph.set", json!({ "props": { "align": "left" } }), "align", json!("left"), json!({ "align": "right" })),
+            ("paragraph.set", json!({ "props": { "align": "justify" } }), "align", json!("justify"), json!({ "align": "center" })),
+            (
+                "paragraph.set",
+                json!({ "props": { "align": "justify", "alignLast": "justify", "justifyBy": "character" } }),
+                "justifyBy",
+                json!("character"),
+                json!({ "align": "center" }),
+            ),
+            ("paragraph.set", json!({ "props": { "spaceBefore": 6, "spaceAfter": 0 } }), "spaceBefore", json!(6.0), json!({ "spaceBefore": 24 })),
+            ("paragraph.set", json!({ "props": { "spaceAfter": 0 } }), "spaceAfter", json!(0.0), json!({ "spaceAfter": 24 })),
+            ("paragraph.set", json!({ "props": { "kinsoku": true } }), "kinsoku", json!(true), json!({ "kinsoku": false })),
         ] {
             for change in 0..3 {
                 let f = Fixture::new(Guard::Premise);
@@ -461,9 +490,15 @@ async fn paragraph_formatting_does_not_hold_character_formatting() {
                 }
                 let before = std::fs::read(f.root.join(FILE)).unwrap();
                 let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
-                if change != 0 {
-                    conflict(&result.unwrap_err(), if change == 1 { "changed" } else { "relocated" });
+                if change == 1 {
+                    conflict(&result.unwrap_err(), "changed");
                     assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+                } else if change == 2 {
+                    // The paragraph the agent named is the second now; the write is on it.
+                    result.unwrap_or_else(|error| panic!("{command}: {error}"));
+                    let moved = f.disk().execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"].clone();
+                    assert_eq!(moved["props"][field], value, "{command}: {moved}");
+                    assert_eq!(moved["text"], TEXTS[0], "{command}: {moved}");
                 } else if let Err(error) = result {
                     failures.push(format!("{command}, outside {outside}: {}", error["conflicts"]));
                 } else {
@@ -473,7 +508,7 @@ async fn paragraph_formatting_does_not_hold_character_formatting() {
                     let paragraph = f.disk().execute("file.paragraph", json!({ "path": [0] })).unwrap()["paragraph"].clone();
                     assert_eq!(paragraph["runs"][0]["props"]["bold"], true, "{command}: {paragraph}");
                     assert_eq!(paragraph["props"][field], value, "{command}: {paragraph}");
-                    if command == "paragraph.distribute" {
+                    if field == "justifyBy" {
                         // Distributed: justified, every line spread by character, the last one too.
                         assert_eq!(
                             (&paragraph["props"]["align"], &paragraph["props"]["alignLast"]),
@@ -496,18 +531,26 @@ async fn direct_character_assignments_do_not_hold_the_paragraph_style() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, peer, field, value) in [
+            // Each property by `format.set`, the agent's one form (the editor's single commands are a
+            // person's: `the_editors_commands_are_refused_for_an_agent_naming_the_kept_one`).
             (
-                "format.fontName",
-                json!({ "fontFamily": "Liberation Serif" }),
-                json!({ "fontFamily": "Liberation Mono" }),
+                "format.set",
+                json!({ "props": { "fontFamily": "Liberation Serif" } }),
+                json!({ "props": { "fontFamily": "Liberation Mono" } }),
                 "fontFamily",
                 json!("Liberation Serif"),
             ),
-            ("format.fontSize", json!({ "fontSize": 18 }), json!({ "fontSize": 24 }), "fontSize", json!(18.0)),
-            ("format.highlight", json!({ "color": "yellow" }), json!({ "color": "blue" }), "highlight", json!({ "rgb": "#FFFF00" })),
-            ("format.spacing", json!({ "spacing": 1 }), json!({ "spacing": 2 }), "spacing", json!(1.0)),
-            ("format.scale", json!({ "scale": 1.5 }), json!({ "scale": 1.25 }), "scale", json!(1.5)),
-            ("format.position", json!({ "position": 3 }), json!({ "position": 4 }), "position", json!(3.0)),
+            ("format.set", json!({ "props": { "fontSize": 18 } }), json!({ "props": { "fontSize": 24 } }), "fontSize", json!(18.0)),
+            (
+                "format.set",
+                json!({ "props": { "highlight": { "rgb": "#FFFF00" } } }),
+                json!({ "props": { "highlight": { "rgb": "#0000FF" } } }),
+                "highlight",
+                json!({ "rgb": "#FFFF00" }),
+            ),
+            ("format.set", json!({ "props": { "spacing": 1 } }), json!({ "props": { "spacing": 2 } }), "spacing", json!(1.0)),
+            ("format.set", json!({ "props": { "scale": 1.5 } }), json!({ "props": { "scale": 1.25 } }), "scale", json!(1.5)),
+            ("format.set", json!({ "props": { "position": 3 } }), json!({ "props": { "position": 4 } }), "position", json!(3.0)),
             ("format.set", json!({ "props": { "bold": true } }), json!({ "props": { "bold": false } }), "bold", json!(true)),
         ] {
             for necessary in [false, true] {
@@ -565,7 +608,7 @@ async fn a_plain_clipboard_paste_rests_on_the_properties_its_lines_copy() {
                         { "command": "select.range", "params": { "anchor": { "block": 0, "off": 0 }, "focus": { "block": 1, "off": 4 } } },
                         { "command": "edit.copy", "params": {} },
                         by_index(3, 5, 5),
-                        { "command": "edit.pasteMerge", "params": {} }
+                        { "command": "edit.pasteSpecial", "params": { "as": "text" } }
                     ]),
                 )
                 .await;
@@ -597,8 +640,11 @@ async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
         for relevant in [true, false] {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
-            let at = if relevant { json!({ "story": { "part": part }, "path": [0], "off": 0 }) } else { json!({ "block": 4, "off": 0 }) };
-            let steps = [("caret.set", json!({ "pos": at })), ("select.word", json!({})), ("format.bold", json!({ "value": true }))];
+            let at =
+                |off: usize| if relevant { json!({ "story": { "part": part }, "path": [0], "off": off }) } else { json!({ "block": 4, "off": off }) };
+            // The first word: `Look` in the comment, `Epsilon` in the body.
+            let word = if relevant { 4 } else { 7 };
+            let steps = [("select.range", json!({ "anchor": at(0), "focus": at(word) })), ("format.set", json!({ "props": { "bold": true } }))];
             if outside {
                 f.colleague(&steps);
             } else {
@@ -622,7 +668,7 @@ async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
 async fn removing_headers_rests_on_nested_body_section_properties() {
     let (bytes, _) = with_header();
     let seed = Fixture::with(Guard::Premise, &bytes);
-    seed.call("run", json!({ "steps": [by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 1, "columns": 1 } }] })).await.unwrap();
+    seed.run(None, json!([by_index(4, 0, 0), { "command": "table.insert", "params": { "rows": 1, "columns": 1 } }])).await.unwrap();
     let bytes = std::fs::read(seed.root.join(FILE)).unwrap();
     seed.close().await;
     for outside in [false, true] {
@@ -914,7 +960,7 @@ async fn rejection_navigation_rests_on_table_format_changes() {
             } else {
                 same_server(&f, &steps).await;
             }
-            let result = f.run(Some(basis), json!([by_index(6, 0, 0), { "command": "change.reject", "params": {} }])).await;
+            let result = f.run(Some(basis), json!([by_index(5, 0, 0), { "command": "change.reject", "params": {} }])).await;
             if relevant {
                 conflict(&result.unwrap_err(), "changed");
             } else {
@@ -933,7 +979,7 @@ async fn moving_a_drawing_rests_on_the_layout_at_its_destination() {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
             let steps = if relevant {
-                vec![("caret.set", json!({ "pos": { "block": 5, "off": 0 } })), ("paragraph.set", json!({ "props": { "spaceBefore": 80 } }))]
+                vec![("caret.set", json!({ "pos": { "block": 4, "off": 0 } })), ("paragraph.set", json!({ "props": { "spaceBefore": 80 } }))]
             } else {
                 vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
@@ -1144,17 +1190,16 @@ async fn deleting_comments_rests_on_the_formatting_they_discard() {
             doc.execute("file.paragraph", json!({ "story": { "part": part }, "path": [0] })).is_ok_and(|v| v["paragraph"]["text"] == "Reply")
         })
         .unwrap();
+    // The reply by the id an agent names it by (`comment.list`'s tool id).
+    let reply = doc.execute("comment.list", json!({})).unwrap()[0]["comments"][1]["toolId"].clone();
     for command in ["comment.delete", "file.removeHiddenContent"] {
         for outside in [false, true] {
             for relevant in [true, false] {
                 let f = Fixture::with(Guard::Premise, &bytes);
                 let basis = f.basis().await;
                 let steps = if relevant {
-                    vec![
-                        ("caret.set", json!({ "pos": { "story": { "part": part }, "path": [0], "off": 0 } })),
-                        ("select.word", json!({})),
-                        ("format.bold", json!({ "value": true })),
-                    ]
+                    let at = |off: usize| json!({ "story": { "part": part }, "path": [0], "off": off });
+                    vec![("select.range", json!({ "anchor": at(0), "focus": at(5) })), ("format.set", json!({ "props": { "bold": true } }))]
                 } else {
                     vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
                 };
@@ -1163,7 +1208,7 @@ async fn deleting_comments_rests_on_the_formatting_they_discard() {
                 } else {
                     same_server(&f, &steps).await;
                 }
-                let params = if command == "file.removeHiddenContent" { json!({ "remove": ["comments"] }) } else { json!({ "id": 0, "comment": 1 }) };
+                let params = if command == "file.removeHiddenContent" { json!({ "remove": ["comments"] }) } else { json!({ "id": reply }) };
                 let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
                 if relevant {
                     conflict(&result.unwrap_err(), "changed");
@@ -1244,7 +1289,8 @@ async fn pasted_paragraph_delimiters_rest_on_the_properties_they_copy() {
             } else {
                 same_server(&f, &steps).await;
             }
-            let result = f.run(Some(basis), json!([by_index(1, 5, 5), { "command": "edit.pasteText", "params": { "text": text } }])).await;
+            let result =
+                f.run(Some(basis), json!([by_index(1, 5, 5), { "command": "edit.pasteSpecial", "params": { "as": "text", "text": text } }])).await;
             if refuse {
                 conflict(&result.unwrap_err(), "changed");
             } else {
@@ -1312,46 +1358,20 @@ async fn paragraph_splitting_rests_on_the_next_style_it_resolves() {
     }
 }
 
+/// Drawing a table's line with the pen at a point of the page (`table.draw`) is a person's tool:
+/// an agent's call is refused, naming the command an agent uses for a table.
 #[tokio::test]
-async fn a_table_stroke_rests_on_the_cells_at_its_point() {
+async fn a_table_stroke_is_refused_for_an_agent_naming_the_table_command() {
     let mut doc = DocDocument::create(FILE, 612, 792).unwrap();
     doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
-    let mut carets = Vec::new();
-    for col in [0, 1] {
-        let pos = json!({ "story": "body", "path": [0, 0, col, 0], "off": 0 });
-        doc.execute("select.range", json!({ "anchor": pos, "focus": pos })).unwrap();
-        doc.execute("text.insert", json!({ "text": "Cell" })).unwrap();
-        carets.push(doc.execute("file.layout", json!({})).unwrap()["caret"].clone());
-    }
-    let x = (carets[0]["x"].as_f64().unwrap() + carets[1]["x"].as_f64().unwrap()) / 2.0;
-    let y = carets[0]["y"].as_f64().unwrap();
-    let pos = json!({ "block": 1, "off": 0 });
-    doc.execute("select.range", json!({ "anchor": pos, "focus": pos })).unwrap();
-    doc.execute("text.insert", json!({ "text": "Outside" })).unwrap();
-    doc.execute("text.newParagraph", json!({})).unwrap();
-    doc.execute("text.insert", json!({ "text": "Distant" })).unwrap();
     let bytes = doc.save(None).unwrap();
-    let write = json!([by_index(2, 0, 0), { "command": "table.draw", "params": { "page": 0, "x0": x, "x1": x, "y0": y, "y1": y + 12.0 } }]);
-    for outside in [false, true] {
-        for (path, refuse) in [(vec![0, 0, 0, 0], true), (vec![2], false)] {
-            let f = Fixture::with(Guard::Premise, &bytes);
-            let basis = f.basis().await;
-            let pos = json!({ "story": "body", "path": path, "off": 0 });
-            let steps = [("select.range", json!({ "anchor": pos, "focus": pos })), ("text.insert", json!({ "text": "New " }))];
-            if outside {
-                f.colleague(&steps);
-            } else {
-                same_server(&f, &steps).await;
-            }
-            let result = f.run(Some(basis), write.clone()).await;
-            if refuse {
-                conflict(&result.unwrap_err(), "changed");
-            } else {
-                result.unwrap();
-            }
-            f.close().await;
-        }
-    }
+    let f = Fixture::with(Guard::Premise, &bytes);
+    let before = std::fs::read(f.root.join(FILE)).unwrap();
+    let write = json!({ "path": FILE, "steps": [{ "command": "table.draw", "params": { "page": 0, "x0": 100, "x1": 100, "y0": 80, "y1": 92 } }] });
+    let refused = tools::call_as(&f.kits, "doc_run", &write, f.options, "test-agent").await;
+    assert!(format!("{refused:?}").contains("did you mean `table.insert`"), "{refused:?}");
+    assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused write changes nothing");
+    f.close().await;
 }
 
 #[tokio::test]
@@ -1475,11 +1495,9 @@ async fn equation_enter_rests_on_the_paragraph_it_splits() {
             let result = f
                 .run(
                     Some(basis),
-                    json!([
-                        by_index(1, 0, 0),
-                        { "command": "equation.edit", "params": {} },
-                        { "command": "equation.enter", "params": {} }
-                    ]),
+                    // The agent splits the paragraph after its equation where Enter in the
+                    // equation would (the keystrokes are a person's).
+                    json!([by_index(1, 1, 1), { "command": "text.newParagraph", "params": {} }]),
                 )
                 .await;
             if relevant {
@@ -1512,14 +1530,14 @@ async fn typing_autoformats_rest_on_numbering_and_the_previous_border() {
                 let steps = [
                     ("select.range", json!({ "anchor": { "block": block, "off": 0 }, "focus": { "block": block, "off": 0 } })),
                     (
+                        if !relevant || border { "paragraph.set" } else { "paragraph.bullets" },
                         if !relevant {
-                            "format.alignCenter"
+                            json!({ "props": { "align": "center" } })
                         } else if border {
-                            "paragraph.borders"
+                            json!({ "props": { "borders": { "top": { "style": "single", "width": 0.5 } } } })
                         } else {
-                            "paragraph.bullets"
+                            json!({})
                         },
-                        if border && relevant { json!({ "kind": "top" }) } else { json!({}) },
                     ),
                 ];
                 if outside {
@@ -1632,7 +1650,7 @@ async fn fragment_pasting_rests_on_ids_without_unrelated_formatting() {
 }
 
 #[tokio::test]
-async fn an_equation_structure_name_does_not_replace_its_caret_premise() {
+async fn an_inserted_equation_rests_on_the_formatting_at_its_caret() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for relevant in [true, false] {
@@ -1648,7 +1666,8 @@ async fn an_equation_structure_name_does_not_replace_its_caret_premise() {
             } else {
                 same_server(&f, &steps).await;
             }
-            let result = f.run(Some(basis), json!([{ "command": "equation.insertStructure", "params": { "id": "frac.stacked" } }])).await;
+            // An equation by its linear form at the caret (structures are the editor's keystrokes).
+            let result = f.run(Some(basis), json!([by_index(0, 0, 0), { "command": "equation.insert", "params": { "linear": "a/b" } }])).await;
             if relevant {
                 match result {
                     Ok(_) => failures.push(format!("built-in structure inserted after caret formatting changed; outside={outside}")),
@@ -1738,7 +1757,8 @@ async fn grouping_rests_on_every_selected_anchor() {
             } else {
                 same_server(&f, &steps).await;
             }
-            let result = f.run(Some(basis), json!([{ "on": ids, "command": "arrange.group", "params": {} }])).await;
+            let ids: Vec<String> = ids.iter().map(|id| id.to_string().trim_matches('"').to_owned()).collect();
+            let result = f.run(Some(basis), json!([{ "command": "drawing.group", "params": { "ids": ids } }])).await;
             if relevant {
                 match result {
                     Ok(_) => failures.push(format!("grouped after its secondary anchor changed; outside={outside}")),
@@ -1807,6 +1827,7 @@ async fn an_eraser_rests_on_the_ink_geometry_even_when_a_hit_disappears() {
         )
         .unwrap();
     assert_eq!(result["ids"].as_array().unwrap().len(), 1);
+    let ink = result["ids"][0].clone();
     let bytes = doc.save(None).unwrap();
     let erase = json!({ "placement": { "page": 0 }, "path": [[150, 120]] });
     assert_eq!(doc.execute("drawing.erase", erase.clone()).unwrap()["erased"], 1);
@@ -1820,7 +1841,13 @@ async fn an_eraser_rests_on_the_ink_geometry_even_when_a_hit_disappears() {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
             let steps = if relevant {
-                vec![("select.addObject", json!({ "index": 0 })), ("shape.outline", json!({ "width": 1 }))]
+                if outside {
+                    // A person thins the stroke the eraser would take.
+                    vec![("select.addObject", json!({ "index": 0 })), ("shape.outline", json!({ "width": 1 }))]
+                } else {
+                    // Another agent moves it (ink keeps its pen's look; an agent moves it by id).
+                    vec![("drawing.transform", json!({ "ids": [ink.to_string().trim_matches('"')], "dx": 0, "dy": 40 }))]
+                }
             } else {
                 vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
@@ -1883,13 +1910,15 @@ async fn a_drawing_move_rests_on_its_laid_out_frame() {
 }
 
 #[tokio::test]
-async fn paragraph_insertion_rests_on_the_kind_of_its_indexed_block() {
+async fn paragraph_insertion_by_id_is_not_moved_by_a_table_turned_to_text() {
+    // `paragraph.insert` names a paragraph by id, never a table by its index: the table before it
+    // turned to text by another writer leaves the new paragraph just before the one named.
     let mut doc = DocDocument::create(FILE, 612, 792).unwrap();
     doc.execute("table.insert", json!({ "rows": 1, "columns": 1 })).unwrap();
     let bytes = doc.save(None).unwrap();
-    let mut failures = Vec::new();
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
+        let ids = f.blocks().await;
         let basis = f.basis().await;
         let pos = json!({ "story": "body", "path": [0, 0, 0, 0], "off": 0 });
         let steps = [("select.range", json!({ "anchor": pos, "focus": pos })), ("table.toText", json!({}))];
@@ -1898,13 +1927,13 @@ async fn paragraph_insertion_rests_on_the_kind_of_its_indexed_block() {
         } else {
             same_server(&f, &steps).await;
         }
-        match f.run(Some(basis), json!([by_index(1, 0, 0), { "command": "paragraph.insert", "params": { "after": 0, "text": "New" } }])).await {
-            Ok(_) => failures.push(format!("paragraph inserted after the indexed table became text; outside={outside}")),
-            Err(error) => assert_eq!(error["error"]["code"], "conflict", "{error}"),
-        }
+        let named = ids[1].0.clone();
+        f.run(Some(basis), json!([{ "command": "paragraph.insert", "params": { "before": named, "text": "New" } }])).await.unwrap();
+        let blocks = f.blocks().await;
+        let at = blocks.iter().position(|(id, _)| *id == named).unwrap();
+        assert_eq!(f.texts()[at - 1], "New", "outside {outside}: {:?}", f.texts());
         f.close().await;
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[tokio::test]
@@ -2250,30 +2279,27 @@ async fn typing_under_tracking_rests_on_the_revisions() {
     }
 }
 
-/// Wrong write (editor state read but not declared: the editing mode): typing in an
-/// equation is a mode (`Session::math`), which `text.*`, `edit.paste*` and `equation.*` read: a
-/// step in that mode types at the equation (`Session::run_command` leaves it with the caret after
-/// it) whatever its `on` names. Another agent who left the editor editing an equation must not
-/// make the agent's typing land there; the mode is editor state, put back after each call. The
-/// same agent's own equation editing in the same run keeps the mode for its later steps.
+/// Typing in an equation is a person's mode (`Session::math`): an agent changes an equation
+/// whole (`equation.set` on the equation it selects). Another agent's change of the equation does not move the agent's
+/// typing, which lands where its `on` names; the editing keystrokes are refused for an agent,
+/// naming `equation.set`.
 #[tokio::test]
-async fn another_agents_equation_editing_is_not_the_agents_mode() {
+async fn another_agents_equation_change_does_not_move_the_agents_typing() {
     let mut doc = document();
     doc.execute("select.range", json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 0 } })).unwrap();
     doc.execute("equation.insert", json!({ "linear": "x^2", "edit": false })).unwrap();
     let f = Fixture::with(Guard::Premise, &doc.save(None).unwrap());
     let basis = f.basis().await;
-    let at = json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 0 } });
-    same_server(&f, &[("select.range", at.clone()), ("equation.edit", json!({}))]).await;
+    let equation = json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 1 } });
+    same_server(&f, &[("select.range", equation), ("equation.set", json!({ "linear": "x^3" }))]).await;
     let target = f.blocks().await[3].0.clone();
     f.run(Some(basis), json!([{ "on": [target], "command": "text.insert", "params": { "text": "Typed" } }])).await.unwrap();
     let texts = f.texts();
     assert_eq!(texts[3], "Typed", "{texts:?}");
     assert!(!texts[1].contains("Typed"), "{texts:?}");
-    // Its own equation editing earlier in the run is the mode its later steps type in.
-    let answer =
-        f.run(None, json!([{ "command": "select.range", "params": at }, { "command": "equation.edit", "params": {} }, { "command": "equation.type", "params": { "text": "+1" } }])).await;
-    assert!(answer.is_ok(), "{answer:?}");
+    let at = json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 0 } });
+    let answer = f.run(None, json!([{ "command": "select.range", "params": at }, { "command": "equation.edit", "params": {} }])).await;
+    assert!(answer.unwrap_err().to_string().contains("equation.set"));
     f.close().await;
 }
 
@@ -2947,15 +2973,20 @@ async fn section_properties_do_not_hold_caret_characters() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, path, value) in [
-            ("page.orientation", json!({ "value": "landscape" }), "/lastSection/landscape", json!(true)),
-            ("page.margins", json!({ "top": 50 }), "/lastSection/marginTop", json!(50.0)),
-            ("page.size", json!({ "width": 600, "height": 800 }), "/lastSection/pageWidth", json!(600.0)),
+            // The section's own fields by `page.pageSetup`, the agent's one form.
+            ("page.pageSetup", json!({ "section": { "landscape": true } }), "/lastSection/landscape", json!(true)),
+            ("page.pageSetup", json!({ "section": { "pageWidth": 600, "pageHeight": 800 } }), "/lastSection/pageWidth", json!(600.0)),
             ("page.columns", json!({ "count": 2 }), "/lastSection/columns/count", json!(2)),
             ("page.lineNumbers", json!({ "value": "restartPage" }), "/lastSection/lineNumbers/restart", json!("page")),
-            ("page.pageNumberFormat", json!({ "format": "lowerRoman", "start": 2 }), "/lastSection/pageNumberStart", json!(2)),
+            (
+                "page.pageSetup",
+                json!({ "section": { "pageNumberFormat": "lowerRoman", "pageNumberStart": 2 } }),
+                "/lastSection/pageNumberStart",
+                json!(2),
+            ),
             ("page.pageSetup", json!({ "section": { "marginTop": 50 } }), "/lastSection/marginTop", json!(50.0)),
-            ("page.verticalAlign", json!({ "value": "center" }), "/lastSection/verticalAlign", json!("center")),
-            ("page.differentFirstPage", json!({ "value": true }), "/lastSection/titlePage", json!(true)),
+            ("page.pageSetup", json!({ "section": { "verticalAlign": "center" } }), "/lastSection/verticalAlign", json!("center")),
+            ("page.pageSetup", json!({ "section": { "titlePage": true } }), "/lastSection/titlePage", json!(true)),
             ("page.differentOddEven", json!({ "value": true }), "/settings/evenOddHeaders", json!(true)),
             ("page.borders", json!({ "kind": "box" }), "/lastSection/pageBorders/top/style", json!("single")),
         ] {
@@ -3011,52 +3042,71 @@ async fn absolute_character_operations_hold_assigned_fields() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, peer, path, value) in [
-            ("format.bold", json!({ "value": true }), json!({ "bold": false }), "/runs/0/props/bold", json!(true)),
-            ("format.italic", json!({ "value": true }), json!({ "italic": false }), "/runs/0/props/italic", json!(true)),
-            ("format.strikethrough", json!({ "value": true }), json!({ "strikethrough": "none" }), "/runs/0/props/strikethrough", json!("single")),
+            // Each property by `format.set`, the agent's one form, written as format.state reads it.
+            ("format.set", json!({ "props": { "bold": true } }), json!({ "bold": false }), "/runs/0/props/bold", json!(true)),
+            ("format.set", json!({ "props": { "italic": true } }), json!({ "italic": false }), "/runs/0/props/italic", json!(true)),
             (
-                "format.doubleStrikethrough",
-                json!({ "value": true }),
+                "format.set",
+                json!({ "props": { "strikethrough": "single" } }),
+                json!({ "strikethrough": "none" }),
+                "/runs/0/props/strikethrough",
+                json!("single"),
+            ),
+            (
+                "format.set",
+                json!({ "props": { "strikethrough": "double" } }),
                 json!({ "strikethrough": "none" }),
                 "/runs/0/props/strikethrough",
                 json!("double"),
             ),
-            ("format.allCaps", json!({ "value": true }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("all")),
-            ("format.smallCaps", json!({ "value": true }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("small")),
-            ("format.hidden", json!({ "value": true }), json!({ "hidden": false }), "/runs/0/props/hidden", json!(true)),
-            ("format.outline", json!({ "value": true }), json!({ "hollow": false }), "/runs/0/props/hollow", json!(true)),
-            ("format.shadow", json!({ "value": true }), json!({ "shadow": false }), "/runs/0/props/shadow", json!(true)),
-            ("format.emboss", json!({ "value": true }), json!({ "emboss": false }), "/runs/0/props/emboss", json!(true)),
-            ("format.engrave", json!({ "value": true }), json!({ "engrave": false }), "/runs/0/props/engrave", json!(true)),
-            ("format.subscript", json!({ "value": true }), json!({ "baseline": 0.3 }), "/runs/0/props/baseline", json!(-0.25)),
-            ("format.superscript", json!({ "value": true }), json!({ "baseline": -0.25 }), "/runs/0/props/baseline", json!(0.3)),
+            ("format.set", json!({ "props": { "caps": "all" } }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("all")),
+            ("format.set", json!({ "props": { "caps": "small" } }), json!({ "caps": "none" }), "/runs/0/props/caps", json!("small")),
+            ("format.set", json!({ "props": { "hidden": true } }), json!({ "hidden": false }), "/runs/0/props/hidden", json!(true)),
+            ("format.set", json!({ "props": { "hollow": true } }), json!({ "hollow": false }), "/runs/0/props/hollow", json!(true)),
+            ("format.set", json!({ "props": { "shadow": true } }), json!({ "shadow": false }), "/runs/0/props/shadow", json!(true)),
+            ("format.set", json!({ "props": { "emboss": true } }), json!({ "emboss": false }), "/runs/0/props/emboss", json!(true)),
+            ("format.set", json!({ "props": { "engrave": true } }), json!({ "engrave": false }), "/runs/0/props/engrave", json!(true)),
+            ("format.set", json!({ "props": { "baseline": -0.25 } }), json!({ "baseline": 0.3 }), "/runs/0/props/baseline", json!(-0.25)),
+            ("format.set", json!({ "props": { "baseline": 0.3 } }), json!({ "baseline": -0.25 }), "/runs/0/props/baseline", json!(0.3)),
             (
-                "format.border",
-                json!({ "value": true }),
+                "format.set",
+                json!({ "props": { "border": { "style": "single", "width": 0.5 } } }),
                 json!({ "border": { "style": "double", "width": 2 } }),
                 "/runs/0/props/border/style",
                 json!("single"),
             ),
             (
-                "format.underline",
-                json!({ "style": "wavy" }),
+                "format.set",
+                json!({ "props": { "underline": true, "underlineStyle": "wavy" } }),
                 json!({ "underline": true, "underlineStyle": "double" }),
                 "/runs/0/props/underlineStyle",
                 json!("wavy"),
             ),
-            ("format.doubleUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("double")),
-            ("format.wordUnderline", json!({}), json!({ "underline": true }), "/runs/0/props/underlineStyle", json!("words")),
             (
-                "format.color",
-                json!({ "color": { "auto": true } }),
+                "format.set",
+                json!({ "props": { "underline": true, "underlineStyle": "double" } }),
+                json!({ "underline": true }),
+                "/runs/0/props/underlineStyle",
+                json!("double"),
+            ),
+            (
+                "format.set",
+                json!({ "props": { "underline": true, "underlineStyle": "words" } }),
+                json!({ "underline": true }),
+                "/runs/0/props/underlineStyle",
+                json!("words"),
+            ),
+            (
+                "format.set",
+                json!({ "props": { "color": { "auto": true } } }),
                 json!({ "color": {"rgb": "#123456"} }),
                 "/runs/0/props/color",
                 json!({ "auto": true }),
             ),
-            ("format.shading", json!({ "color": null }), json!({ "shading": { "rgb": "#0C2238" } }), "/runs/0/props/shading", Value::Null),
+            ("format.set", json!({ "props": { "shading": null } }), json!({ "shading": { "rgb": "#0C2238" } }), "/runs/0/props/shading", Value::Null),
             ("format.resetChar", json!({}), json!({ "bold": true }), "/runs/0/props/bold", Value::Null),
             ("format.clear", json!({}), json!({}), "/props/indentLeft", Value::Null),
-            ("format.charStyle", json!({ "style": "Strong" }), json!({ "style": "Emphasis" }), "/runs/0/props/style", json!("Strong")),
+            ("format.set", json!({ "props": { "style": "Strong" } }), json!({ "style": "Emphasis" }), "/runs/0/props/style", json!("Strong")),
             ("format.changeCase", json!({ "mode": "upper" }), json!({}), "/text", json!("BETA three four")),
         ] {
             for necessary in [false, true] {
@@ -3108,8 +3158,9 @@ async fn absolute_character_operations_hold_assigned_fields() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Table-wide property operations locate the table, without reading
-/// cell text, row formatting, or character offsets inside the focus cell.
+/// Table-wide property operations locate the table through the cell the call names by id,
+/// without reading cell text, row formatting, or character offsets inside that cell; a cover
+/// page put before the table leaves the write on it, the table deleted refuses it.
 #[tokio::test]
 async fn table_properties_hold_the_table_fields_they_use() {
     let mut doc = document();
@@ -3124,14 +3175,13 @@ async fn table_properties_hold_the_table_fields_they_use() {
     let mut failures = Vec::new();
     for outside in [false, true] {
         for (command, params, path, value) in [
-            ("table.style", json!({ "style": "Table Grid" }), "/props/style", json!("TableGrid")),
+            ("table.style", json!({ "style": "TableGrid" }), "/props/style", json!("TableGrid")),
             ("table.look", json!({ "headerRow": false }), "/props/look/headerRow", json!(false)),
-            ("table.cellInsets", json!({ "top": 3 }), "/props/cellInsets/0", json!(3.0)),
+            ("table.properties", json!({ "cellInsets": [3, 0, 0, 0] }), "/props/cellInsets/0", json!(3.0)),
             ("table.properties", json!({ "align": "center" }), "/props/align", json!("center")),
         ] {
             for change in 0..5 {
                 let f = Fixture::with(Guard::Premise, &bytes);
-                f.run(None, json!([{ "command": "caret.set", "params": { "pos": at } }])).await.unwrap();
                 let basis = f.basis().await;
                 let steps = match change {
                     0 => vec![("caret.set", json!({ "pos": at })), ("text.insert", json!({ "text": "Peer " }))],
@@ -3144,7 +3194,7 @@ async fn table_properties_hold_the_table_fields_they_use() {
                     4 => vec![("page.insertCover", json!({ "title": "Peer before table" }))],
                     _ => vec![
                         ("caret.set", json!({ "pos": at })),
-                        (command, if command == "table.style" { json!({ "style": "Normal Table" }) } else { params.clone() }),
+                        (command, if command == "table.style" { json!({ "style": "TableNormal" }) } else { params.clone() }),
                     ],
                 };
                 if outside {
@@ -3153,22 +3203,27 @@ async fn table_properties_hold_the_table_fields_they_use() {
                     same_server(&f, &steps).await;
                 }
                 let before = std::fs::read(f.root.join(FILE)).unwrap();
-                let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
-                if change >= 2 {
+                let write = json!([{ "command": "select.range", "params": { "anchor": at, "focus": at } }, { "command": command, "params": params }]);
+                let result = f.run(Some(basis), write).await;
+                if change == 2 || change == 3 {
                     match result {
                         Err(error) => {
-                            // The retained caret follows the cell by identity. Inserting
-                            // before its table changes the indexed table place, not its fields.
-                            conflict(&error, if change == 4 { "relocated" } else { "changed" });
+                            // The same field assigned by another, or the table gone.
+                            assert_eq!(error["error"]["code"], "conflict", "{command}: {error}");
+                            if change == 2 {
+                                conflict(&error, "changed");
+                            }
                             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
                         }
-                        Ok(_) => failures.push(format!("{command}, outside {outside}: assigned field applied")),
+                        Ok(_) => failures.push(format!("{command}, change {change}, outside {outside}: applied")),
                     }
                 } else if let Err(error) = result {
                     failures.push(format!("{command}, change {change}, outside {outside}: {error}"));
                 } else {
                     let mut saved = f.disk();
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
+                    // A cover page put before the table moves it; the write is on it wherever it is.
+                    let table = data["body"].as_array().unwrap().iter().position(|block| block.get("rows").is_some()).unwrap() as u64;
                     let tab = &data["body"][table as usize];
                     assert_eq!(tab.pointer(path).unwrap_or(&Value::Null), &value, "{command}: {tab}");
                     for (col, text) in [(0, if change == 0 { "Peer A1" } else { "A1" }), (1, if change == 1 { "Peer B1" } else { "B1" })] {
@@ -3965,7 +4020,14 @@ async fn plain_paragraph_replacement_does_not_resolve_styles() {
             same_server(&f, &steps).await;
         }
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        match f.run(Some(basis), json!([{ "command": "paragraph.text", "params": { "index": 1, "text": "Agent\rNext" } }])).await {
+        // The paragraph's text replaced and split in two: the split reads its style's `next`.
+        let write = json!([
+            by_index(1, 0, TEXTS[1].chars().count()),
+            { "command": "text.insert", "params": { "text": "Agent" } },
+            { "command": "text.newParagraph", "params": {} },
+            { "command": "text.insert", "params": { "text": "Next" } }
+        ]);
+        match f.run(Some(basis), write).await {
             Err(error) => {
                 conflict(&error, "changed");
                 assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);

@@ -47,7 +47,7 @@ pub fn describe(commands: &mut [KitCommand]) {
     for command in commands.iter_mut().filter(|command| kition_doc_engine::cmd::objects::TAKES_IDS.contains(&command.id.as_str())) {
         let ids = serde_json::json!({
             "type": "array",
-            "items": { "oneOf": [{ "type": "string" }, { "type": "integer" }] },
+            "items": { "type": "string" },
             "description": "the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object"
         });
         match command.schema.as_mut() {

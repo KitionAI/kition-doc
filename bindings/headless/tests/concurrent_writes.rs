@@ -55,8 +55,18 @@ type Places = Vec<(Vec<usize>, String, usize)>;
 
 /// The paragraphs of `doc` by their place in the body, as its inspection lists them (a table's
 /// cells by their first paragraph).
-fn places(doc: &DocDocument) -> Places {
+fn places(doc: &mut DocDocument) -> Places {
     let mut out = Vec::new();
+    // A header's, footer's, note's or text box's paragraphs: `[PART, part number, index]`.
+    let parts = doc.execute("file.inspect", json!({ "text": false })).unwrap()["parts"].clone();
+    for part in parts.as_array().into_iter().flatten().filter_map(|part| part["id"].as_u64()) {
+        for i in 0..50u64 {
+            let Ok(answer) = doc.execute("file.paragraph", json!({ "path": [i], "story": { "part": part } })) else { break };
+            let Some(id) = answer["paragraph"]["props"]["paraId"].as_u64() else { break };
+            let len = answer["paragraph"]["text"].as_str().unwrap_or_default().chars().count();
+            out.push((vec![PART, part as usize, i as usize], format!("p{id:08X}"), len));
+        }
+    }
     for block in doc.inspect().unwrap()["blocks"].as_array().into_iter().flatten() {
         let index = block["index"].as_u64().unwrap() as usize;
         if let Some(id) = block["id"].as_str().filter(|_| block["kind"] == "paragraph") {
@@ -73,6 +83,9 @@ fn places(doc: &DocDocument) -> Places {
     out
 }
 
+/// The first index of a place in a part (header, footer, note, text box).
+const PART: usize = usize::MAX;
+
 /// `steps` (`[{command, params, …}]`) as an agent writes them (`kition_doc_kit::agent`): the
 /// editor's commands the tests use as their kept forms, objects by their ids as strings, comments
 /// by their tool ids ([`comment_ids`]), then each position by id ([`by_id`]).
@@ -86,11 +99,35 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
         let kept = match command.as_str() {
             "format.bold" => Some(("format.set", switch("bold"))),
             "format.italic" => Some(("format.set", switch("italic"))),
+            "format.hidden" => Some(("format.set", switch("hidden"))),
+            "format.charStyle" => Some(("format.set", json!({ "props": { "style": params["style"] } }))),
+            "format.highlight" => {
+                let rgb = match params["color"].as_str().unwrap_or("yellow") {
+                    "green" => "#00FF00",
+                    "cyan" => "#00FFFF",
+                    "red" => "#FF0000",
+                    _ => "#FFFF00",
+                };
+                Some(("format.set", json!({ "props": { "highlight": { "rgb": rgb } } })))
+            }
+            "ink.stroke" => {
+                let mut stroke = params.clone();
+                let page = stroke.as_object_mut().and_then(|members| members.remove("page")).unwrap_or(json!(0));
+                Some(("drawing.ink", json!({ "placement": { "page": page }, "strokes": [stroke] })))
+            }
+            "arrange.group" => Some(("drawing.group", json!({ "ids": params.get("ids").cloned().unwrap_or(json!([])) }))),
+            "edit.pasteText" => Some(("text.insert", json!({ "text": params["text"] }))),
             "format.alignCenter" => Some(("paragraph.set", json!({ "props": { "align": "center" } }))),
             "format.alignRight" => Some(("paragraph.set", json!({ "props": { "align": "right" } }))),
             "format.alignLeft" => Some(("paragraph.set", json!({ "props": { "align": "left" } }))),
             "page.orientation" => Some(("page.pageSetup", json!({ "section": { "landscape": params.get("value") == Some(&json!("landscape")) } }))),
-            "format.underline" => Some(("format.set", json!({ "props": { "underline": params.get("value").cloned().unwrap_or(json!(true)) } }))),
+            "format.underline" => {
+                let mut props = json!({ "underline": params.get("value").cloned().unwrap_or(json!(true)) });
+                if let Some(style) = params.get("style") {
+                    props["underlineStyle"] = style.clone();
+                }
+                Some(("format.set", json!({ "props": props })))
+            }
             "format.fontName" => Some(("format.set", json!({ "props": { "fontFamily": params["fontFamily"] } }))),
             "format.fontSize" => Some(("format.set", json!({ "props": { "fontSize": params["fontSize"] } }))),
             "format.color" => Some(("format.set", json!({ "props": { "color": params["color"] } }))),
@@ -176,9 +213,19 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
     }
     // A call that names no place acted at the start of the document, where the agent's caret was.
     let named = |step: &Value| step.get("on").is_some() || kition_doc_kit::agent::selects(step["command"].as_str().unwrap_or_default());
-    let first = out.iter().position(|step| named(step) || kition_doc_kit::agent::acts_at_the_caret(step["command"].as_str().unwrap_or_default()));
+    let first =
+        out.iter().position(|step| named(step) || kition_doc_kit::agent::needs_place(step["command"].as_str().unwrap_or_default(), &step["params"]));
     if let Some(first) = first.filter(|first| !named(&out[*first]) && !["ids", "id"].iter().any(|key| out[*first]["params"].get(*key).is_some())) {
-        out.insert(first, json!({ "command": "select.range", "params": { "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 0 } } }));
+        // A paragraph command on the caret's paragraph names it whole; another, the caret.
+        let command = out[first]["command"].as_str().unwrap_or_default().to_owned();
+        if ["paragraph.", "list."].iter().any(|family| command.starts_with(family)) {
+            out[first]["on"] = json!([{ "block": 0, "off": 0 }]);
+        } else {
+            out.insert(
+                first,
+                json!({ "command": "select.range", "params": { "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 0 } } }),
+            );
+        }
     }
     for step in &mut out {
         let Some(params) = step.get_mut("params") else { continue };
@@ -193,6 +240,14 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
     }
     *list = out;
     by_id(steps, seen);
+    // `on` names whole paragraphs by their ids.
+    for step in steps.as_array_mut().into_iter().flatten() {
+        for item in step.get_mut("on").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(id) = item.get("para").cloned() {
+                *item = id;
+            }
+        }
+    }
 }
 
 /// The document's styles' names and ids, from `style.manage`.
@@ -222,6 +277,10 @@ fn by_id(steps: &mut Value, seen: &Places) {
             let place = match (members.get("block").and_then(Value::as_u64), members.get("path").and_then(Value::as_array)) {
                 (Some(block), _) => Some(vec![block as usize]),
                 (None, Some(path)) if members.get("story") == Some(&json!("body")) => path.iter().map(|n| n.as_u64().map(|n| n as usize)).collect(),
+                (None, Some(path)) if path.len() == 1 && members.get("story").and_then(|story| story.get("part")).is_some_and(Value::is_u64) => {
+                    let part = members.get("story").and_then(|story| story.get("part")).and_then(Value::as_u64).unwrap_or(0);
+                    Some(vec![PART, part as usize, path[0].as_u64().unwrap_or(0) as usize])
+                }
                 _ => None,
             };
             if let Some(place) = place
@@ -303,7 +362,7 @@ impl Fixture {
 
     pub async fn basis(&self) -> Value {
         let revision = self.call("inspect", json!({})).await.unwrap()["revision"].clone();
-        *self.seen.lock().unwrap() = Some(places(&self.disk()));
+        *self.seen.lock().unwrap() = Some(places(&mut self.disk()));
         revision
     }
 
@@ -325,7 +384,7 @@ impl Fixture {
     /// `steps` as the agent writes them ([`agent_steps`]), against the file it last read.
     pub fn as_agent(&self, steps: &mut Value) {
         let mut disk = self.disk();
-        let seen = self.seen.lock().unwrap().clone().unwrap_or_else(|| places(&disk));
+        let seen = self.seen.lock().unwrap().clone().unwrap_or_else(|| places(&mut disk));
         let styles = style_ids(&mut disk);
         agent_steps(steps, &seen, &comment_ids(&mut disk), &styles);
     }
@@ -334,7 +393,8 @@ impl Fixture {
     pub fn as_colleague(&self, steps: &mut Value) {
         let mut disk = self.disk();
         let styles = style_ids(&mut disk);
-        agent_steps(steps, &places(&disk), &comment_ids(&mut disk), &styles);
+        let here = places(&mut disk);
+        agent_steps(steps, &here, &comment_ids(&mut disk), &styles);
     }
 
     pub async fn close(self) {

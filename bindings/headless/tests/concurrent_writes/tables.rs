@@ -8,15 +8,18 @@
 //! program's save:
 //! - W1 by id (`{para: <id of block 2>}`, `[6,10)`, then bold): necessary when no paragraph has
 //!   that id any more, or its characters `[0,10)` or the marks of `[5,10)` differ.
-//! - W2 by index (`{block: 2}`, `[6,10)`, then bold): necessary when block 2 is another paragraph
-//!   (another id) or none, or as W1 for the paragraph at block 2.
-//! - W3 at a point in the text (a caret at block 2, offset 6, then typing `+`): necessary when
-//!   block 2 is another paragraph or none, or its characters `[0,6)` or the mark of character 5
-//!   differ.
-//! - W4 structural (`paragraph.insert` after block 2): necessary when block 2 is another paragraph or
-//!   none, or its paragraph properties differ (the new paragraph takes them).
-//! - W5 replace by index (`paragraph.text` of block 2): necessary when block 2 is another paragraph or
-//!   none, or any of its characters differ (the write replaces them all).
+//! - W2 its paragraph properties by id (`on` the target's id, centred): necessary when no
+//!   paragraph has that id any more, or its paragraph properties differ.
+//! - W3 at a point in the text (a caret by id at offset 6, then typing `+`): necessary when no
+//!   paragraph has that id, or its characters `[0,6)` or the mark of character 5 differ.
+//! - W4 structural (`paragraph.insert` after the target's id): necessary when no paragraph has that
+//!   id, or its paragraph properties differ (the new paragraph takes them).
+//! - W5 replace (the paragraph by id in `on`, its whole text typed over): necessary when no
+//!   paragraph has that id, or any of its characters differ (the write replaces them all).
+//!
+//! Changed on 2026-12-09 (one way per thing): W2–W5 named the target by its index (block 2), which
+//! is no agent's form any more; each names it by id now, and its rule was rewritten so before the
+//! tables were run again.
 //!
 //! A write is then **applied**, **refused necessary**, **refused false** (refused, not
 //! necessary), **applied wrongly** (applied, necessary) or **failed at kit** (an error other than
@@ -79,7 +82,7 @@ fn change(kind: usize) -> Vec<(&'static str, Value)> {
     }
 }
 
-const FORMS: [&str; 5] = ["W1 by id", "W2 by index", "W3 at a point", "W4 structural", "W5 replace by index"];
+const FORMS: [&str; 5] = ["W1 by id", "W2 properties by id", "W3 at a point", "W4 structural", "W5 replace by id"];
 
 /// One body paragraph as the file reads it: its id, characters, each character's marks, and its
 /// paragraph properties.
@@ -122,13 +125,12 @@ fn necessary(form: usize, before: &[Para], after: &[Para]) -> bool {
     let held = |p: &Para, chars: usize, marks: std::ops::Range<usize>| {
         p.chars.get(..chars) != target.chars.get(..chars) || marks.into_iter().any(|i| p.marks.get(i) != target.marks.get(i))
     };
-    let at_index = after.get(2).filter(|p| p.id == target.id);
+    let found = after.iter().find(|p| p.id == target.id);
     match form {
-        0 => after.iter().find(|p| p.id == target.id).is_none_or(|p| held(p, e, s - 1..e)),
-        1 => at_index.is_none_or(|p| held(p, e, s - 1..e)),
-        2 => at_index.is_none_or(|p| held(p, s, s - 1..s)),
-        3 => at_index.is_none_or(|p| p.props != target.props),
-        _ => at_index.is_none_or(|p| p.chars != target.chars),
+        0 => found.is_none_or(|p| held(p, e, s - 1..e)),
+        1 | 3 => found.is_none_or(|p| p.props != target.props),
+        2 => found.is_none_or(|p| held(p, s, s - 1..s)),
+        _ => found.is_none_or(|p| p.chars != target.chars),
     }
 }
 
@@ -136,10 +138,10 @@ fn write(form: usize, id: &Value) -> Value {
     let (s, e) = RANGE;
     match form {
         0 => json!([by_id(id, s, e), bold()]),
-        1 => json!([by_index(2, s, e), bold()]),
-        2 => json!([by_index(2, s, s), { "command": "text.insert", "params": { "text": "+" } }]),
-        3 => json!([{ "command": "paragraph.insert", "params": { "after": 2, "text": "Mine" } }]),
-        _ => json!([{ "command": "paragraph.text", "params": { "index": 2, "text": "Replaced" } }]),
+        1 => json!([{ "command": "paragraph.set", "params": { "props": { "align": "center" } }, "on": [id] }]),
+        2 => json!([by_id(id, s, s), { "command": "text.insert", "params": { "text": "+" } }]),
+        3 => json!([{ "command": "paragraph.insert", "params": { "after": id, "text": "Mine" } }]),
+        _ => json!([{ "command": "text.insert", "params": { "text": "Replaced" }, "on": [id] }]),
     }
 }
 
@@ -222,7 +224,7 @@ async fn the_mixed_table_applies_nothing_wrongly_and_refuses_nothing_falsely() {
 
 #[tokio::test]
 async fn fifty_unrelated_changes_premise_refuses_none_epoch_refuses_all() {
-    // Changes no write by index to block 2's `[6,10)` rests on.
+    // Changes no write to block 2's `[6,10)` (by the id read at basis) rests on.
     let unrelated = [0usize, 3, 5, 7, 10];
     for (guard, refused_wanted) in [(Guard::Premise, 0usize), (Guard::Epoch, ROUNDS)] {
         let mut rng = Rng(SEED);

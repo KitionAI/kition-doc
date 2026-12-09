@@ -50,8 +50,8 @@ pub const WITHHELD: &[(&str, &str)] = &[
     // Writing text: `text.insert` where `select.range` put the caret, `paragraph.insert` for a new paragraph.
     ("paragraph.text", "text.insert {\"text\"} after a select.range step over the paragraph's text"),
     ("file.setText", "text.insert {\"text\"} after a select.range step, or paragraph.insert {\"after\": \"p…\", \"text\"}"),
-    ("edit.pasteText", "text.insert {\"text\"}"),
-    ("edit.pasteMerge", "text.insert {\"text\"}"),
+    ("edit.pasteText", "text.insert {\"text\"} (text with paragraph breaks: edit.pasteSpecial {\"as\": \"text\", \"text\"})"),
+    ("edit.pasteMerge", "text.insert {\"text\"} (text with paragraph breaks: edit.pasteSpecial {\"as\": \"text\", \"text\"})"),
     // Character formatting: `format.set {props}`, as format.state reads `props`.
     ("format.bold", "format.set {\"props\": {\"bold\": true}}"),
     ("format.italic", "format.set {\"props\": {\"italic\": true}}"),
@@ -191,16 +191,16 @@ pub const WITHHELD: &[(&str, &str)] = &[
     ("file.selection", "format.state after a select.range step"),
     ("file.wordCount", "doc_inspect (details.words)"),
     ("style.list", "style.manage"),
-    // Equations: `equation.insert`, `equation.set {id}`.
-    ("equation.edit", "equation.set {\"id\", \"linear\"}"),
-    ("equation.exit", "equation.set {\"id\", \"linear\"}"),
-    ("equation.type", "equation.set {\"id\", \"linear\"}"),
-    ("equation.insertStructure", "equation.set {\"id\", \"linear\"}"),
-    ("equation.insertSymbol", "equation.set {\"id\", \"linear\"}"),
-    ("equation.move", "equation.set {\"id\", \"linear\"}"),
-    ("equation.backspace", "equation.set {\"id\", \"linear\"}"),
-    ("equation.delete", "equation.set {\"id\", \"linear\"}"),
-    ("equation.enter", "equation.set {\"id\", \"linear\"}"),
+    // Equations: `equation.insert`, `equation.set` on the selected equation.
+    ("equation.edit", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.exit", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.type", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.insertStructure", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.insertSymbol", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.move", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.backspace", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.delete", "equation.set {\"linear\"} after a select.range onto the equation"),
+    ("equation.enter", "equation.set {\"linear\"} after a select.range onto the equation"),
     // Stepping through comments, revisions and notes: name them by id.
     ("comment.next", "comment.list (every thread with its id)"),
     ("comment.previous", "comment.list (every thread with its id)"),
@@ -313,6 +313,12 @@ pub fn acts_at_the_caret(command: &str) -> bool {
     (FAMILIES.iter().any(|family| command.starts_with(family)) || COMMANDS.contains(&command)) && !NOT.contains(&command)
 }
 
+/// Whether a step of `command` with `params` acts where the caret is ([`acts_at_the_caret`]): a
+/// list defined without applying it (`list.define {"apply": false}`) acts on no paragraph.
+pub fn needs_place(command: &str, params: &Value) -> bool {
+    acts_at_the_caret(command) && !(command == "list.define" && params.get("apply") == Some(&Value::Bool(false)))
+}
+
 /// Commands whose step sets the place the next steps of the call act on.
 pub fn selects(command: &str) -> bool {
     matches!(command, "select.range" | "select.column" | "select.text" | "edit.find" | "edit.advancedFind")
@@ -379,7 +385,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
     style_by_id(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     pictures_only(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     let names_objects = ["ids", "id"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
-    if acts_at_the_caret(command) && !named.on && !named.selected && !names_objects {
+    if needs_place(command, params) && !named.on && !named.selected && !names_objects {
         return refuse(format!(
             "this call has not named where it acts: put a select.range step before it in the same call ({{\"anchor\": {POSITION}, \"focus\": {POSITION}}}; a caret is a range whose anchor and focus are equal), or give the step \"on\": [\"<paragraph id>\"] for whole paragraphs; {WHERE_PARAGRAPH_IDS}"
         ));
@@ -389,7 +395,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
 
 /// The commands that act on several objects (`ids`) and on one (`id`).
 fn objects(command: &str, params: &Value) -> Result<(), String> {
-    const ONE: &[&str] = &["drawing.text", "drawing.chart", "drawing.reconnect", "equation.set"];
+    const ONE: &[&str] = &["drawing.text", "drawing.chart", "drawing.reconnect"];
     const MANY: &[&str] =
         &["drawing.describe", "drawing.delete", "drawing.transform", "drawing.format", "drawing.group", "drawing.ungroup", "drawing.arrange"];
     let takes_ids = MANY.contains(&command) || kition_doc_engine::cmd::objects::TAKES_IDS.contains(&command);

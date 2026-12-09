@@ -425,7 +425,9 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
         "table.properties" => {
             // The caret's row, cell and column, and the table's other members, take the wider
             // declaration.
-            if params.as_object().is_some_and(|members| members.keys().any(|key| !["align", "indent", "width", "widthShare"].contains(&key.as_str())))
+            if params
+                .as_object()
+                .is_some_and(|members| members.keys().any(|key| !["align", "indent", "width", "widthShare", "cellInsets"].contains(&key.as_str())))
             {
                 return None;
             }
@@ -438,6 +440,10 @@ pub(crate) fn table_property_fields(command: &str, params: &Value) -> Option<Vec
             }
             if params.get("width").is_some() || params.get("widthShare").is_some() {
                 fields.extend(["table.props.width", "table.props.widthShare"]);
+            }
+            // The table's default cell margins, as `table.cellInsets` set them for a person.
+            if params.get("cellInsets").is_some() {
+                fields.push("table.props.cellInsets");
             }
             if fields.is_empty() { None } else { Some(fields) }
         }

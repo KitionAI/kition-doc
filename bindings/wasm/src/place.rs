@@ -438,11 +438,22 @@ impl DocDocument {
             // (the new paragraph's), the formatting its end continues with, and its style's
             // `next`: the paragraph's place, the whole of its text after `after`, the start of it
             // before `before` (the whole when it is empty), `para`, and that style.
+            // By id (an agent's form) the paragraph's place is no premise, and a paragraph no
+            // longer there is held as it was read, so the guard reports it deleted.
+            let named = ["after", "before"].iter().find_map(|name| params.get(*name).and_then(Value::as_str));
             let (i, after) = match (index("after"), index("before")) {
                 (Some(i), _) => (i, true),
                 (None, Some(i)) => (i, false),
-                (None, None) => return None,
+                (None, None) => {
+                    if let (Some(id), Some(under)) = (named, under) {
+                        under.objects.push(json!(id));
+                        under.premises.push(Premise::on(id).fields(["para"]).positions(Vec::<String>::new()));
+                        return Some(Vec::new());
+                    }
+                    return None;
+                }
             };
+            let place: Vec<String> = if named.is_some() { Vec::new() } else { vec!["body".to_owned()] };
             let Some(Block::Para(p)) = doc.body.get(i).map(|b| &**b) else {
                 if let Some(under) = under {
                     under.within.push(Within { parent: json!(ROOT), field: "body".into(), from: i, to: i.saturating_add(1), time: None });
@@ -457,7 +468,7 @@ impl DocDocument {
             let id = hex_id('p', p.props.para_id)?;
             if let Some(under) = under {
                 under.objects.push(json!(id));
-                under.premises.push(Premise::on(id.as_str()).fields(["para"]).positions(["body"]));
+                under.premises.push(Premise::on(id.as_str()).fields(["para"]).positions(place));
                 under.premises.push(style_premise(&doc.styles, p.props.style.as_deref().unwrap_or("Normal")));
             }
             let len = p.text.chars().count();
@@ -821,6 +832,12 @@ impl DocDocument {
         } else {
             Vec::new()
         };
+        // `format.set` and `paragraph.set` name a character or paragraph style in their `props`.
+        if matches!(command, "format.set" | "paragraph.set")
+            && let Some(style) = params.get("props").and_then(|props| props.get("style")).and_then(Value::as_str)
+        {
+            names.push(style);
+        }
         if command == "list.define" {
             names.extend(params.get("levels").and_then(Value::as_array).into_iter().flatten().filter_map(|level| level.get("style")?.as_str()));
         }

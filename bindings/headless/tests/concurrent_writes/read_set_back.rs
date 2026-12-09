@@ -111,7 +111,7 @@ async fn structured_values_go_back_through_set_unchanged() {
         .cloned()
         .unwrap_or_default()
         .iter()
-        .filter_map(|thread| thread["toolId"].as_str().map(|id| json!(id)))
+        .filter_map(|thread| thread["id"].as_str().map(|id| json!(id)))
         .collect();
     assert!(!threads.is_empty(), "comment.list: {listed}");
     problems.extend(back(&f, json!({ "objects": threads }), &["anchor", "resolved", "props"], &[]).await);
@@ -128,8 +128,12 @@ async fn structured_values_go_back_through_set_unchanged() {
 #[tokio::test]
 async fn a_new_table_answers_its_tool_id() {
     let f = Fixture::with(Guard::Premise, &bytes());
-    let ran = f.run(None, json!([{ "command": "table.insert", "params": { "rows": 2, "columns": 3 } }])).await.unwrap();
-    let id = ran["completed"][0]["result"]["id"].clone();
+    let at = json!({ "block": 0, "off": 0 });
+    let ran = f
+        .run(None, json!([{ "command": "select.range", "params": { "anchor": at, "focus": at } }, { "command": "table.insert", "params": { "rows": 2, "columns": 3 } }]))
+        .await
+        .unwrap();
+    let id = ran["completed"][1]["result"]["id"].clone();
     assert!(id.is_string(), "table.insert: {ran}");
     let body = f.call("query", json!({ "follow": "body", "fields": ["id", "kind"] })).await.unwrap();
     let tables: Vec<Value> = body["objects"].as_array().unwrap().iter().filter(|b| b["fields"]["kind"] == "table").map(|b| b["id"].clone()).collect();

@@ -43,16 +43,21 @@ async fn para_insert_holds_its_styles_next_and_not_another_style() {
     f.close().await;
 }
 
-/// A step with no `on` and no position of its own acts on the selection the call started
-/// with (here the caret at the start of block 0): a paragraph put above it moves it.
+/// A caret the call names by the paragraph's id (here the start of the first paragraph) stays
+/// on that paragraph when another program puts a paragraph above it; a step that names no
+/// place is refused instead of acting on a caret the agent never saw.
 #[tokio::test]
-async fn a_step_on_the_calls_selection_holds_it_as_a_place() {
-    let typed = json!([{ "command": "text.insert", "params": { "text": "X" } }]);
+async fn a_caret_by_id_follows_its_paragraph_and_an_unnamed_place_is_refused() {
     let f = Fixture::new(Guard::Premise);
+    let ids = f.blocks().await;
+    let typed = json!([super::outside::by_id(&ids[0].0, 0, 0), { "command": "text.insert", "params": { "text": "X" } }]);
     let basis = f.basis().await;
     f.colleague(&[("paragraph.insert", json!({ "before": 0, "text": "Above" }))]);
-    conflict(&f.run(Some(basis), typed.clone()).await.unwrap_err(), "relocated");
-    assert_eq!(f.texts()[0], "Above", "a refused write changes nothing");
+    f.run(Some(basis), typed.clone()).await.unwrap();
+    assert_eq!(f.texts()[..2], ["Above".to_owned(), format!("X{}", TEXTS[0])], "the paragraph the agent read");
+    let input = json!({ "path": FILE, "steps": [{ "command": "text.insert", "params": { "text": "X" } }] });
+    let refused = tools::call_as(&f.kits, "doc_run", &input, f.options, "test-agent").await;
+    assert!(format!("{refused:?}").contains("has not named where it acts"), "{refused:?}");
     f.close().await;
     let f = Fixture::new(Guard::Premise);
     let basis = f.basis().await;
@@ -130,10 +135,10 @@ pub fn table_document() -> Vec<u8> {
     doc.save(None).unwrap()
 }
 
-/// A write by a cell path rests on its row's place and the cells up to its own, not on
-/// the other cells' content.
+/// A write to a cell by its paragraph's id rests on that cell, not on the other cells' content;
+/// a column put before it leaves the write on the same cell.
 #[tokio::test]
-async fn a_cell_path_holds_its_rows_cells_up_to_it_not_their_text() {
+async fn a_cell_by_id_holds_its_cell_not_the_other_cells() {
     let cell = |off: usize| json!({ "story": "body", "path": [4, 0, 1, 0], "off": off });
     let write = json!([{ "command": "select.range", "params": { "anchor": cell(0), "focus": cell(4) } }, bold()]);
     let colleague_cell = |c: usize| {
@@ -145,12 +150,14 @@ async fn a_cell_path_holds_its_rows_cells_up_to_it_not_their_text() {
     f.colleague(&colleague_cell(0));
     f.run(Some(basis), write.clone()).await.unwrap();
     f.close().await;
-    // A column put before the cell: the path names another cell.
+    // A column put before the cell: the cell is now the third, and the write is on it.
     let f = Fixture::with(Guard::Premise, &table_document());
     let basis = f.basis().await;
     let at = json!({ "story": "body", "path": [4, 0, 0, 0], "off": 0 });
     f.colleague(&[("select.range", json!({ "anchor": at, "focus": at })), ("table.insertColumnLeft", json!({}))]);
-    assert_eq!(f.run(Some(basis), write).await.unwrap_err()["error"]["code"], "conflict");
+    f.run(Some(basis), write).await.unwrap();
+    let cell = f.disk().execute("file.paragraph", json!({ "path": [4, 0, 2, 0] })).unwrap();
+    assert!(cell.to_string().contains("Cell 01") && cell.to_string().contains("\"bold\":true"), "{cell}");
     f.close().await;
 }
 
@@ -178,38 +185,56 @@ fn part_reading(doc: &mut DocDocument, text: &str) -> Option<u64> {
     })
 }
 
-/// A position in a story by its part number rests on that number still naming the same
-/// story. A text box (anchored in block 0) and a footer: the agent writes at the text box's
-/// number; another program deletes the text box, and the footer, read after it, takes its number.
+/// The id of the first paragraph of the part whose text contains `text`.
+fn part_paragraph(doc: &mut DocDocument, text: &str) -> Option<String> {
+    let part = part_reading(doc, text)?;
+    let answer = doc.execute("file.paragraph", json!({ "path": [0], "story": { "part": part } })).ok()?;
+    answer["paragraph"]["props"]["paraId"].as_u64().map(|id| format!("p{id:08X}"))
+}
+
+/// A header's, footer's or note's paragraph is named by its id, which follows it when another
+/// program's save renumbers the parts: a text box (anchored in block 0) deleted, the footer
+/// takes its number, and the agent's write still lands in the footer. A text box's text is its
+/// drawing object's: written by `drawing.text`, which is refused once the text box is gone.
 #[tokio::test]
-async fn a_story_by_part_number_is_refused_when_the_number_names_another() {
+async fn a_part_paragraph_by_id_follows_a_renumbering_and_a_deleted_text_box_refuses() {
     let mut doc = document();
     doc.execute("footer.insert", json!({ "text": "Footer words" })).unwrap();
     doc.execute("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 0 } })).unwrap();
-    doc.execute("textBox.insert", json!({ "text": "Box words" })).unwrap();
+    let box_id = doc.execute("textBox.insert", json!({ "text": "Box words" })).unwrap()["id"].clone();
     let bytes = doc.save(None).unwrap();
-    let part = part_reading(&mut DocDocument::open(FILE, &bytes).unwrap(), "Box words").unwrap();
-    // An agent names a part's position by its number with `caret.set` (its `story` takes one).
-    let write = json!([
-        { "command": "caret.set", "params": { "pos": { "story": { "part": part }, "path": [0], "off": 0 } } },
+    let mut opened = DocDocument::open(FILE, &bytes).unwrap();
+    let part = part_reading(&mut opened, "Box words").unwrap();
+    let footer = part_paragraph(&mut opened, "Footer words").unwrap();
+    let in_footer = json!([
+        { "command": "select.range", "params": { "anchor": { "para": footer, "off": 0 }, "focus": { "para": footer, "off": 0 } } },
         { "command": "text.insert", "params": { "text": "Mine " } }
     ]);
-    // Related: the text box deleted (the character anchoring it in block 0).
+    let delete_box = [("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 3 } })), ("text.delete", json!({}))];
+    // The text box deleted: the footer takes its number, the write by id lands in the footer.
     let f = Fixture::with(Guard::Premise, &bytes);
     let basis = f.basis().await;
-    f.colleague(&[("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 3 } })), ("text.delete", json!({}))]);
-    assert_eq!(part_reading(&mut f.disk(), "Box words"), None);
+    f.colleague(&delete_box);
     assert_eq!(part_reading(&mut f.disk(), "Footer words"), Some(part), "the footer took the text box's number");
-    let error = f.run(Some(basis), write.clone()).await.unwrap_err();
-    assert_eq!(error["error"]["code"], "conflict", "{error}");
+    f.run(Some(basis), in_footer.clone()).await.unwrap();
+    assert!(part_reading(&mut f.disk(), "Mine Footer words").is_some());
+    f.close().await;
+    // The text box's own text, by its drawing object, after another program deleted it: refused.
+    let f = Fixture::with(Guard::Premise, &bytes);
+    let basis = f.basis().await;
+    f.colleague(&delete_box);
+    let text = json!({ "paragraphs": [{ "runs": [{ "text": "Mine" }] }] });
+    let result =
+        f.run(Some(basis), json!([{ "command": "drawing.text", "params": { "id": box_id.to_string().trim_matches('"'), "text": text } }])).await;
+    assert!(result.is_err(), "{result:?}");
     assert_eq!(part_reading(&mut f.disk(), "Mine"), None, "a refused write changes nothing");
     f.close().await;
     // Unrelated: typing in the body after the anchor.
     let f = Fixture::with(Guard::Premise, &bytes);
     let basis = f.basis().await;
     f.colleague(&type_at(3, 0, "Q "));
-    f.run(Some(basis), write).await.unwrap();
-    assert_eq!(part_reading(&mut f.disk(), "Mine Box words"), Some(part));
+    f.run(Some(basis), in_footer).await.unwrap();
+    assert!(part_reading(&mut f.disk(), "Mine Footer words").is_some());
     f.close().await;
 }
 
@@ -337,5 +362,75 @@ async fn a_theme_change_holds_the_styles() {
     let basis = f.basis().await;
     f.colleague(&[("file.properties", json!({ "set": { "title": "Another title" } }))]);
     f.run(Some(basis), write).await.unwrap();
+    f.close().await;
+}
+
+/// The editor's commands these tests once ran as the agent are a person's now: an agent's call
+/// of each is refused, naming the command an agent uses for that effect, and changes nothing.
+#[tokio::test]
+async fn the_editors_commands_are_refused_for_an_agent_naming_the_kept_one() {
+    let f = Fixture::new(Guard::Premise);
+    let before = std::fs::read(f.root.join(FILE)).unwrap();
+    for command in [
+        "format.bold",
+        "format.italic",
+        "format.underline",
+        "format.strikethrough",
+        "format.doubleStrikethrough",
+        "format.allCaps",
+        "format.smallCaps",
+        "format.subscript",
+        "format.superscript",
+        "format.border",
+        "format.fontName",
+        "format.fontSize",
+        "format.color",
+        "format.highlight",
+        "format.shading",
+        "format.spacing",
+        "format.hidden",
+        "format.charStyle",
+        "format.alignCenter",
+        "format.justify",
+        "paragraph.align",
+        "paragraph.distribute",
+        "paragraph.indents",
+        "paragraph.indent",
+        "paragraph.hangingIndent",
+        "paragraph.lineSpacing",
+        "paragraph.single",
+        "paragraph.borders",
+        "paragraph.tabs",
+        "paragraph.style",
+        "paragraph.text",
+        "caret.set",
+        "select.word",
+        "select.addObject",
+        "text.backspace",
+        "page.margins",
+        "page.size",
+        "page.orientation",
+        "page.verticalAlign",
+        "page.differentFirstPage",
+        "page.pageNumberFormat",
+        "ink.stroke",
+        "table.draw",
+        "table.cellInsets",
+        "equation.edit",
+        "equation.enter",
+        "equation.insertStructure",
+        "edit.pasteText",
+        "edit.pasteMerge",
+        "arrange.group",
+        "shape.outline",
+    ] {
+        let kept =
+            kition_doc_kit::agent::kept_command(kition_doc_kit::agent::withheld(command).unwrap_or_else(|| panic!("{command} is not withheld")));
+        let input = json!({ "path": FILE, "steps": [{ "command": command, "params": {} }] });
+        let refused = tools::call_as(&f.kits, "doc_run", &input, f.options, "test-agent").await;
+        let message = format!("{refused:?}");
+        assert!(matches!(refused, Some(Err(_))) && message.contains(&format!("did you mean `{kept}`")), "{command}: {message}");
+    }
+    assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused call changes nothing");
     f.close().await;
 }

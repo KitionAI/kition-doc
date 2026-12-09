@@ -106,49 +106,61 @@ async fn a_deleted_target_is_refused_by_index_and_by_id() {
     }
 }
 
+/// A write names its paragraph by the id the agent read: a paragraph another program put before
+/// it or after it does not move the write off it; the paragraph deleted refuses it.
 #[tokio::test]
-async fn a_paragraph_inserted_before_the_index_relocates_and_after_it_applies() {
+async fn a_paragraph_inserted_before_or_after_the_target_leaves_a_write_by_id_on_it() {
     for before in [true, false] {
         let f = Fixture::new(Guard::Premise);
+        let ids = f.blocks().await;
         let basis = f.basis().await;
         f.colleague(&[(
             "paragraph.insert",
             if before { json!({ "before": 0, "text": "Inserted" }) } else { json!({ "after": 3, "text": "Inserted" }) },
         )]);
-        let result = f.run(Some(basis), json!([by_index(2, 0, 5), bold()])).await;
-        if before {
-            conflict(&result.unwrap_err(), "relocated");
-        } else {
-            result.unwrap();
-            assert!(bold_in(&f, 2));
-        }
+        f.run(Some(basis), json!([by_id(&ids[2].0, 0, 5), bold()])).await.unwrap();
+        let now = if before { 3 } else { 2 };
+        assert!(bold_in(&f, now), "the paragraph the agent read, wherever it is now");
+        assert!(!bold_in(&f, if before { 2 } else { 3 }), "no other paragraph");
         f.close().await;
     }
+    // The paragraph deleted: the write is refused and changes nothing.
+    let f = Fixture::new(Guard::Premise);
+    let ids = f.blocks().await;
+    let basis = f.basis().await;
+    let end = TEXTS[2].chars().count();
+    f.colleague(&[
+        ("select.range", json!({ "anchor": { "block": 1, "off": TEXTS[1].chars().count() }, "focus": { "block": 2, "off": end } })),
+        ("text.delete", json!({})),
+    ]);
+    let before = std::fs::read(f.root.join(FILE)).unwrap();
+    let error = f.run(Some(basis), json!([by_id(&ids[2].0, 0, 5), bold()])).await.unwrap_err();
+    assert_eq!(error["error"]["code"], "conflict", "{error}");
+    assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused write changes nothing");
+    f.close().await;
 }
 
+/// A paragraph put above the target moves its index, not its id: a write by id takes it; a
+/// position by index is no agent's form and is refused, naming the id form.
 #[tokio::test]
-async fn a_moved_paragraph_refuses_a_write_by_index_and_takes_one_by_id() {
-    for id_form in [false, true] {
-        let f = Fixture::new(Guard::Premise);
-        let ids = f.blocks().await;
-        let basis = f.basis().await;
-        // A paragraph put above the target: its index moves, its id does not.
-        f.colleague(&[("paragraph.insert", json!({ "before": 1, "text": "Above" }))]);
-        let step = if id_form { by_id(&ids[2].0, 0, 5) } else { by_index(2, 0, 5) };
-        let result = f.run(Some(basis), json!([step, bold()])).await;
-        if id_form {
-            result.unwrap();
-            assert!(bold_in(&f, 3), "the paragraph that was block 2 is block 3 now");
-        } else {
-            conflict(&result.unwrap_err(), "relocated");
-        }
-        f.close().await;
-    }
+async fn a_moved_paragraph_takes_a_write_by_id_and_a_position_by_index_is_refused() {
+    let f = Fixture::new(Guard::Premise);
+    let ids = f.blocks().await;
+    let basis = f.basis().await;
+    f.colleague(&[("paragraph.insert", json!({ "before": 1, "text": "Above" }))]);
+    f.run(Some(basis), json!([by_id(&ids[2].0, 0, 5), bold()])).await.unwrap();
+    assert!(bold_in(&f, 3), "the paragraph that was block 2 is block 3 now");
+    let input = json!({ "path": FILE, "steps": [by_index(2, 0, 5), bold()] });
+    let refused = tools::call_as(&f.kits, "doc_run", &input, f.options, "test-agent").await;
+    let message = format!("{refused:?}");
+    assert!(matches!(refused, Some(Err(_))) && message.contains("\\\"para\\\""), "{message}");
+    f.close().await;
 }
 
+/// A cell's paragraph by its id follows its table: a paragraph put above the table, or below it,
+/// leaves the write on that cell.
 #[tokio::test]
-async fn a_cell_addressed_by_path_follows_its_table() {
-    // The table holding the cell is the parent: a paragraph put above it moves the path.
+async fn a_cell_addressed_by_id_follows_its_table() {
     for moved in [true, false] {
         let mut doc = document();
         doc.execute("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 0 } })).unwrap();
@@ -164,12 +176,10 @@ async fn a_cell_addressed_by_path_follows_its_table() {
         f.colleague(&[("paragraph.insert", if moved { json!({ "before": 0, "text": "Above" }) } else { json!({ "after": 5, "text": "Below" }) })]);
         let cell = |off: usize| json!({ "story": "body", "path": [4, 0, 1, 0], "off": off });
         let result = f.run(Some(basis), json!([{ "command": "select.range", "params": { "anchor": cell(0), "focus": cell(4) } }, bold()])).await;
-        if moved {
-            // The path now runs into a paragraph: what it named at basis cannot be told.
-            assert_eq!(result.unwrap_err()["error"]["code"], "conflict");
-        } else {
-            result.unwrap();
-        }
+        result.unwrap();
+        let table = if moved { 5 } else { 4 };
+        let cell = f.disk().execute("file.paragraph", json!({ "path": [table, 0, 1, 0] })).unwrap();
+        assert!(cell.to_string().contains("\"bold\":true"), "the cell the agent read: {cell}");
         f.close().await;
     }
 }
@@ -197,13 +207,38 @@ async fn epoch_refuses_an_unrelated_change_premise_and_off_apply() {
     }
 }
 
+/// A run with `on` leaves no place behind: the next call that names none is refused, rather
+/// than acting where the earlier run's `on` was.
 #[tokio::test]
-async fn a_run_with_on_leaves_the_selection_as_it_was() {
+async fn a_run_with_on_leaves_no_place_for_the_next_call() {
     let f = Fixture::new(Guard::Premise);
     let ids = f.blocks().await;
-    let receipt = f.run(None, json!([{ "command": "format.italic", "params": {}, "on": [ids[3].0] }])).await.unwrap();
+    let receipt = f.run(None, json!([{ "command": "format.set", "params": { "props": { "italic": true } }, "on": [ids[3].0] }])).await.unwrap();
     assert!(receipt["changes"]["changed"].as_array().unwrap().iter().any(|c| c["id"] == ids[3].0), "{receipt}");
-    let after = f.run(None, json!([{ "command": "file.selection", "params": {} }])).await.unwrap();
-    assert_eq!(after["completed"][0]["result"]["anchor"]["path"], json!([0]), "{after}");
+    let input = json!({ "path": FILE, "steps": [{ "command": "text.insert", "params": { "text": "X" } }] });
+    let refused = tools::call_as(&f.kits, "doc_run", &input, f.options, "test-agent").await;
+    assert!(format!("{refused:?}").contains("has not named where it acts"), "{refused:?}");
+    assert_eq!(f.texts(), TEXTS.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>());
+    f.close().await;
+}
+
+/// A run whose last step fails changes nothing, and `doc_inspect` answers as it did before it
+/// (KHP A53): the session's own counters are editor state, not the document's.
+#[tokio::test]
+async fn a_failed_run_leaves_the_inspection_as_it_was() {
+    let f = Fixture::new(Guard::Premise);
+    let ids = f.blocks().await;
+    let edit = json!([by_id(&ids[1].0, 0, 0), { "command": "text.insert", "params": { "text": "Costs fell. " } }]);
+    f.run(None, edit.clone()).await.unwrap();
+    let strip = |mut inspected: Value| {
+        inspected.as_object_mut().map(|members| members.remove("history"));
+        inspected
+    };
+    let before = strip(f.call("inspect", json!({ "preview": false })).await.unwrap());
+    let mut failing = edit.as_array().unwrap().clone();
+    failing.push(json!({ "command": "khp.check.no-such-command", "params": {} }));
+    assert!(f.run(None, Value::Array(failing)).await.is_err());
+    let after = strip(f.call("inspect", json!({ "preview": false })).await.unwrap());
+    assert_eq!(after, before);
     f.close().await;
 }
