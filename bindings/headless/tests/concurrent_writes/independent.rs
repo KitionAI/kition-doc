@@ -1369,7 +1369,7 @@ async fn a_table_stroke_is_refused_for_an_agent_naming_the_table_command() {
     let before = std::fs::read(f.root.join(FILE)).unwrap();
     let write = json!({ "path": FILE, "steps": [{ "command": "table.draw", "params": { "page": 0, "x0": 100, "x1": 100, "y0": 80, "y1": 92 } }] });
     let refused = tools::call_as(&f.kits, "doc_run", &write, f.options, "test-agent").await;
-    assert!(format!("{refused:?}").contains("did you mean `table.insert`"), "{refused:?}");
+    assert!(format!("{refused:?}").contains("use table.insert"), "{refused:?}");
     assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused write changes nothing");
     f.close().await;
 }
@@ -3075,27 +3075,15 @@ async fn absolute_character_operations_hold_assigned_fields() {
                 "/runs/0/props/border/style",
                 json!("single"),
             ),
+            ("format.set", json!({ "props": { "underline": "wavy" } }), json!({ "underline": "double" }), "/runs/0/props/underline", json!("wavy")),
             (
                 "format.set",
-                json!({ "props": { "underline": true, "underlineStyle": "wavy" } }),
-                json!({ "underline": true, "underlineStyle": "double" }),
-                "/runs/0/props/underlineStyle",
-                json!("wavy"),
-            ),
-            (
-                "format.set",
-                json!({ "props": { "underline": true, "underlineStyle": "double" } }),
-                json!({ "underline": true }),
-                "/runs/0/props/underlineStyle",
+                json!({ "props": { "underline": "double" } }),
+                json!({ "underline": "single" }),
+                "/runs/0/props/underline",
                 json!("double"),
             ),
-            (
-                "format.set",
-                json!({ "props": { "underline": true, "underlineStyle": "words" } }),
-                json!({ "underline": true }),
-                "/runs/0/props/underlineStyle",
-                json!("words"),
-            ),
+            ("format.set", json!({ "props": { "underline": "words" } }), json!({ "underline": "single" }), "/runs/0/props/underline", json!("words")),
             (
                 "format.set",
                 json!({ "props": { "color": { "auto": true } } }),
@@ -3869,7 +3857,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                     let target = p["objects"].as_array().unwrap().iter().find(|o| o["uid"] == picture).unwrap();
                     match command {
                         "image.altText" => assert_eq!(target["alt"], "Agent description"),
-                        "image.crop" => assert_eq!(target["crop"][0], json!(0.1)),
+                        "image.crop" => assert_eq!(target["crop"]["left"], json!(0.1)),
                         "image.size" => assert_eq!(target["width"].as_f64(), Some(100.0)),
                         _ => assert_eq!(target["crop"], Value::Null, "no crop is left out"),
                     }

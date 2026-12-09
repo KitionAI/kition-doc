@@ -206,7 +206,7 @@ pub mod p {
         v.get("value")
     }
     /// A colour parameter: the shared colour's JSON (`{"rgb":"#C00000"}`,
-    /// `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`), as it is stored and as
+    /// `{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.75}]}`, `{"auto":true}`), as it is stored and as
     /// reads answer it. `None` when left out or `null`; anything else that is not a colour object
     /// (text such as `C00000` included) is refused, saying how to write it.
     pub fn color(v: &Value, k: &str) -> Result<Option<kition_doc_doc::Color>, CmdError> {

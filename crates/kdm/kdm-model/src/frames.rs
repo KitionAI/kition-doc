@@ -1,7 +1,7 @@
 //! A drawing object's frame as its own register of its `Inline` object, beside the `value`
 //! register holding the rest of the object, so one person moving or resizing a shape or chart and
 //! another formatting or editing it both keep their change (Kit Harness Protocol `KitDrawing` DR14).
-//! The frame is its size and turn in the shared frame's members (`office.Xfrm`: `width`,
+//! The frame is its size and turn in the shared frame's members (`office.Frame`: `width`,
 //! `height`, `rotation`, `flipH`, `flipV`) and its placement on the page, the kit's own `float`
 //! (wrap, anchors, distances). Charts and diagrams split the same way. A shape's, text box's or
 //! ink stroke's other members are each a field of their own on the `Inline` object

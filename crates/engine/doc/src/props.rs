@@ -484,7 +484,7 @@ pub struct CharProps {
     pub bold: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub italic: Option<bool>,
-    /// Stored as the shared `underline` and `underlineStyle` marks ([`crate::run_marks`]).
+    /// Stored as the shared `underline` mark, a word ([`crate::run_marks`]).
     #[serde(flatten, with = "crate::run_marks::underline")]
     pub underline: Option<Underline>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -528,8 +528,8 @@ pub struct CharProps {
     /// Raised (+) / lowered (−) position, points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position: Option<f32>,
-    /// Kerning for fonts at or above this size (points); 0 = off.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Kerning for fonts at or above this size (points); 0 = off. Stored as `kerningFrom`.
+    #[serde(rename = "kerningFrom", skip_serializing_if = "Option::is_none")]
     pub kern: Option<f32>,
     /// Hollow letters, drawn as their outlines (`w:outline`), stored as `hollow`: the shared
     /// `outline` mark is a stroke around the glyphs, which this is not.
@@ -541,10 +541,11 @@ pub struct CharProps {
     pub emboss: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engrave: Option<bool>,
-    /// BCP 47 language tag (proofing).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// BCP 47 language tag (proofing), stored as `language`.
+    #[serde(rename = "language", skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Not proofed; stored as the shared `proofing` mark (`false` when not proofed).
+    #[serde(rename = "proofing", default, skip_serializing_if = "Option::is_none", with = "crate::run_marks::proofing")]
     pub no_proof: Option<bool>,
     /// Right-to-left run (OOXML `w:rtl`): its characters are complex script and read right to left.
     #[serde(skip_serializing_if = "Option::is_none")]

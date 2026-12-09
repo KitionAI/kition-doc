@@ -192,8 +192,8 @@ fn everything() -> Document {
     d
 }
 
-/// A chart (25): the shared stored chart, with a series' paint and pen, its own kind (a stacked
-/// line, stacked to 100%), two sets of error bars, the axes in full, the bar gaps and the part as
+/// A chart (25): the shared stored chart, with a series' paint and pen, its own kind (a line
+/// stacked to 100%), two sets of error bars, the axes in full, the bar gaps and the part as
 /// made.
 fn chart() -> InlineObject {
     use kition_office_core::chart::{ChartKind, LegendPos};
@@ -201,9 +201,10 @@ fn chart() -> InlineObject {
     let series = Series {
         fill: Some(Fill::Solid(kition_doc_doc::Color::theme(kition_doc_doc::color::SchemeSlot::Accent1))),
         stroke: Line { width: Some(1.5), ..Line::default() },
-        kind: Some(ChartKind::StackedLine),
+        kind: Some(ChartKind::Line),
+        grouping: Some(kition_office_core::chart::Grouping::PercentStacked),
         error_bars: Some(ErrorBars { kind: "fixedValue".into(), value: Some(0.5), ..ErrorBars::default() }),
-        more_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(5.0), bar_type: BarType::Plus, ..ErrorBars::default() }],
+        more_error_bars: vec![ErrorBars { kind: "percentage".into(), value: Some(0.05), bar_type: BarType::Plus, ..ErrorBars::default() }],
         index: Some(0),
         axes: vec![1, 2],
         ..Series::inline("North", vec![Some(1.0), Some(2.5)])
@@ -214,9 +215,7 @@ fn chart() -> InlineObject {
         categories: vec!["Q1".into(), "Q2".into()],
         series: vec![series],
         legend: Some(LegendPos::Bottom),
-        data_labels: true,
-        gridlines: true,
-        percent_stacked: true,
+        labels: kition_office_core::stored::DataLabels { value: true, ..Default::default() },
         gap_width: Some(1.5),
         overlap: Some(-0.1),
         axes: vec![
@@ -351,23 +350,21 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     assert_eq!(runs[0].attributes.get("scale").and_then(Value::as_f64), Some(0.8), "{runs:?}");
     // The marks that mean what a shared run mark means, under its name and in its value
     // (KitDrawing 10.8.1); the strike toggles the word does not give back beside it.
-    let shared: serde_json::Map<String, Value> =
-        ["underline", "underlineStyle", "strikethrough", "strikethroughKept", "highlight", "baseline", "link", "lang"]
-            .into_iter()
-            .filter_map(|k| runs[0].attributes.get(k).map(|v| (k.to_owned(), v.clone())))
-            .collect();
+    let shared: serde_json::Map<String, Value> = ["underline", "strikethrough", "strikethroughKept", "highlight", "baseline", "link", "language"]
+        .into_iter()
+        .filter_map(|k| runs[0].attributes.get(k).map(|v| (k.to_owned(), v.clone())))
+        .collect();
     assert_eq!(
         whole(Value::Object(shared)),
         parsed(
             r##"{
-                "underline": true,
-                "underlineStyle": "double",
+                "underline": "double",
                 "strikethrough": "single",
                 "strikethroughKept": {"single": true, "double": false},
                 "highlight": {"rgb": "#FFFF00"},
                 "baseline": 0.3,
                 "link": {"kind": "url", "url": "#intro"},
-                "lang": "en-US"
+                "language": "en-US"
             }"##
         )
     );
@@ -448,7 +445,7 @@ fn drawing_objects_store_the_shared_types() {
         parsed(
             r##"{
                 "geometry": {"preset":"ellipse","adjust":{}},
-                "fill": {"gradient":{"stops":[{"pos":0,"color":{"rgb":"#FFFFFF"}},{"pos":1,"color":{"theme":"accent1"}}],"angle":90}},
+                "fill": {"gradient":{"stops":[{"position":0,"color":{"rgb":"#FFFFFF"}},{"position":1,"color":{"theme":"accent1"}}],"angle":90}},
                 "stroke": {"color":{"rgb":"#1F4E79"},"width":1.5},
                 "effects": {"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":4,"distance":3,"angle":45,"rotateWithShape":false}},
                 "uid": 21
@@ -488,7 +485,7 @@ fn drawing_objects_store_the_shared_types() {
     assert_eq!(
         value,
         parsed(&format!(
-            r##"{{"kind":"image","width":60,"height":40,"alt":"chart","float":{FLOAT},"crop":[0.1,0,0.25,0.05],"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":23}}"##
+            r##"{{"kind":"image","width":60,"height":40,"alt":"chart","float":{FLOAT},"crop":{{"left":0.1,"right":0.25,"bottom":0.05}},"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":23}}"##
         ))
     );
 
@@ -536,14 +533,12 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
                 "title": "Sales",
                 "categories": ["Q1", "Q2"],
                 "series": [{
-                    "name":"North","values":[1,2.5],"color":{"theme":"accent1"},"lineWidth":1.5,"kind":"stackedLine",
-                    "errorBars":{"kind":"fixedValue","value":0.5},"moreErrorBars":[{"kind":"percentage","value":5,"barType":"plus"}],
+                    "name":"North","values":[1,2.5],"color":{"theme":"accent1"},"lineWidth":1.5,"kind":"line","grouping":"percentStacked",
+                    "errorBars":{"kind":"fixedValue","value":0.5},"moreErrorBars":[{"kind":"percentage","value":0.05,"direction":"plus"}],
                     "axes":[1,2],"index":0
                 }],
                 "legend": "bottom",
-                "dataLabels": true,
-                "gridlines": true,
-                "percentStacked": true,
+                "labels": {"value": true},
                 "gapWidth": 1.5,
                 "overlap": -0.1,
                 "axes": [
@@ -856,18 +851,17 @@ fn the_schema_declares_the_shared_marks_and_chart_members() {
         "bold",
         "italic",
         "underline",
-        "underlineStyle",
         "underlineColor",
         "strikethrough",
         "baseline",
         "caps",
         "spacing",
-        "kern",
+        "kerningFrom",
         "color",
         "highlight",
         "link",
-        "lang",
-        "noProof",
+        "language",
+        "proofing",
     ];
     for name in shared {
         let mark = kition_office_core::stored::run_mark(name).unwrap_or_else(|| panic!("no shared mark {name}"));

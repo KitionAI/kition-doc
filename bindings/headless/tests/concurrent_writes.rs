@@ -122,11 +122,9 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
             "format.alignLeft" => Some(("paragraph.set", json!({ "props": { "align": "left" } }))),
             "page.orientation" => Some(("page.pageSetup", json!({ "section": { "landscape": params.get("value") == Some(&json!("landscape")) } }))),
             "format.underline" => {
-                let mut props = json!({ "underline": params.get("value").cloned().unwrap_or(json!(true)) });
-                if let Some(style) = params.get("style") {
-                    props["underlineStyle"] = style.clone();
-                }
-                Some(("format.set", json!({ "props": props })))
+                let on = params.get("value").and_then(Value::as_bool).unwrap_or(true);
+                let word = if on { params.get("style").cloned().unwrap_or(json!("single")) } else { json!("none") };
+                Some(("format.set", json!({ "props": { "underline": word } })))
             }
             "format.fontName" => Some(("format.set", json!({ "props": { "fontFamily": params["fontFamily"] } }))),
             "format.fontSize" => Some(("format.set", json!({ "props": { "fontSize": params["fontSize"] } }))),

@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(r)
         })
         .params(
-            r#"{"kind"?: "shape"|"textBox"|"chart", "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?, "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, title?, categories?, series?: [{name, values, color?}], legend?, dataLabels?, gridlines?, xTitle?, yTitle?}}"#,
+            r#"{"kind"?: "shape"|"textBox"|"chart"|"picture", "picture"?: {path, description?} (an image file of the workspace, for a picture), "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?, "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, grouping?, title?, categories?, series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id, title?, majorGridlines?, min?, max?, major?}]}}"#,
         ),
         CommandSpec::new("drawing.delete", "Delete Drawing Objects", "", |s, v| apply(s, "drawing.delete", v)).params(r#"{"ids": [id]}"#),
         CommandSpec::new("drawing.transform", "Transform Drawing Objects", "", |s, v| apply(s, "drawing.transform", v))
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("chart.insert", "Chart", "Insert › Illustrations", |s, v| insert(s, &chart_insert(v)?))
             .params(r#"{"kind"?: "column"|"stackedColumn"|"percentColumn"|"bar"|"stackedBar"|"percentBar"|"line"|"lineMarkers"|"stackedLine"|"area"|"stackedArea"|"pie"|"doughnut"|"scatter"|"radar", "title"?: text|null, "categories"?, "series"?: [{name, values, color?}], "legend"?, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "width"?: pt, "height"?: pt} (in line at the caret, which stays after it; without data, two sample series over three categories)"#),
         CommandSpec::new("drawing.chart", "Change Chart", "", |s, v| apply(s, "drawing.chart", v)).params(
-            r#"{"id", "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "categories"?, "series"?: [{name, values, color?}], "seriesFormat"?: [{index, color?, lineWidth?, marker?, smooth?, kind?, secondary?, trendline?: "linear"|"exponential"|"logarithmic"|"polynomial"|"power"|"movingAverage"|{kind, order?, period?, forward?, backward?}|null, errorBars?: "fixedValue"|"percentage"|"standardDeviation"|"standardError"|{kind, value?}|null}]}"#,
+            r#"{"id", "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "grouping"?, "labels"?: {value?, position?, numberFormat?}, "axes"?: [{id, title?, majorGridlines?, min?, max?, major?, numberFormat?, hidden?}], "categories"?, "series"?: [{name, values, color?}], "seriesFormat"?: [{index, color?, lineWidth?, marker?, smooth?, kind?, secondary?, trendline?: {kind: "linear"|"exponential"|"logarithmic"|"polynomial"|"power"|"movingAverage", order?, period?, forward?, backward?}|null, errorBars?: {kind: "fixedValue"|"percentage"|"standardDeviation"|"standardError", value?}|null}]}"#,
         ),
     ]
 }
@@ -93,9 +93,10 @@ fn fail(cmd: &str, e: DrawingError) -> CmdError {
 }
 
 /// Objects `KitDrawing` describes: shapes and text boxes, ink (1.2), not shapes of custom paths
-/// (freeforms), and charts (1.1).
+/// (freeforms), charts (1.1), and pictures.
 fn is_drawing(o: &InlineObject) -> bool {
     match o {
+        InlineObject::Image { .. } => true,
         InlineObject::Shape { kind, geometry, .. } => *kind == DrawingKind::Ink || !matches!(geometry, Geom::Custom { .. }),
         InlineObject::Graphic { graphic, .. } => graphic.kind == GraphicKind::Chart,
         InlineObject::Group { .. } => true,
@@ -128,12 +129,20 @@ fn member_drawing(s: &mut Session, pos: &Pos, g: &InlineObject, index: usize) ->
 }
 
 fn uid_of(o: &InlineObject) -> u32 {
-    o.object_uid().unwrap_or(0)
+    o.tool_uid().unwrap_or(0)
+}
+
+/// Where drawing object or picture `uid` is (a picture is numbered among the drawing objects).
+fn place_of(s: &Session, uid: u32) -> Option<Pos> {
+    s.doc.find_shape(uid).or_else(|| {
+        (uid > 0).then_some(())?;
+        s.doc.numbered().into_iter().find(|(_, o)| matches!(o, InlineObject::Image { .. }) && o.tool_uid() == Some(uid)).map(|(p, _)| p)
+    })
 }
 
 /// A chart's description: what its stored chart describes, else what its part says.
 fn chart_spec(s: &Session, g: &Graphic) -> Option<ChartSpec> {
-    match g.chart.as_deref().map(kition_doc_docx::chart_words::chart_spec) {
+    match g.chart.as_deref().map(ChartSpec::try_from) {
         Some(Ok(spec)) => Some(spec),
         _ => codec::read(&kition_doc_docx::chart_part(&s.doc, g)?).ok(),
     }
@@ -185,10 +194,10 @@ fn object_ids(v: &Value) -> Result<Option<Vec<u32>>, DrawingError> {
 }
 
 fn find(s: &Session, cmd: &str, uid: u32) -> Result<(Pos, InlineObject), CmdError> {
-    if s.doc.find_shape(uid).is_none() && member_of(s, uid).is_some() {
+    if place_of(s, uid).is_none() && member_of(s, uid).is_some() {
         return Err(fail(cmd, DrawingError::unsupported("ids", format!("object {uid} is in a group: change the group, or ungroup it"))));
     }
-    let pos = s.doc.find_shape(uid).ok_or_else(|| fail(cmd, DrawingError::not_found(&uid.to_string())))?;
+    let pos = place_of(s, uid).ok_or_else(|| fail(cmd, DrawingError::not_found(&uid.to_string())))?;
     let o = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).cloned().ok_or_else(|| fail(cmd, DrawingError::not_found(&uid.to_string())))?;
     if !is_drawing(&o) {
         return Err(fail(cmd, DrawingError::unsupported("kind", format!("object {uid} is a freeform drawn as a path, not a shape or ink"))));
@@ -215,7 +224,7 @@ fn describe(s: &mut Session, v: &Value) -> CmdResult {
     };
     let mut objects = Vec::new();
     for uid in ids {
-        if s.doc.find_shape(uid).is_none()
+        if place_of(s, uid).is_none()
             && let Some((pos, g, i)) = member_of(s, uid)
             && let Some(o) = member_drawing(s, &pos, &g, i)
         {
@@ -226,10 +235,6 @@ fn describe(s: &mut Session, v: &Value) -> CmdResult {
         objects.push(to_drawing(s, &pos, &o));
     }
     let mut out = json!({ "objects": objects });
-    // A chart's trendline and error-bar kinds read as words, as they are stored.
-    for chart in out["objects"].as_array_mut().into_iter().flatten().filter_map(|o| o.get_mut("chart")) {
-        kition_doc_docx::chart_words::described_words(chart);
-    }
     if objects.len() > 1 {
         out["selection"] = dm::describe_many(&objects);
     }
@@ -251,7 +256,7 @@ fn layer(o: &InlineObject) -> u8 {
 fn stacked(s: &Session) -> Vec<(u32, bool)> {
     let mut all: Vec<(u8, i64, usize, u32)> = s
         .doc
-        .shapes()
+        .numbered()
         .iter()
         .filter(|(_, o)| is_drawing(o))
         .enumerate()
@@ -268,12 +273,12 @@ const Z_STEP: i64 = 1024;
 /// A new floating object goes on top of the others.
 fn on_top(s: &mut Session, result: &Value) -> Result<(), CmdError> {
     let Some(uid) = result.get("id").and_then(Value::as_str).and_then(|id| id.parse::<u32>().ok()) else { return Ok(()) };
-    let Some(pos) = s.doc.find_shape(uid) else { return Ok(()) };
+    let Some(pos) = place_of(s, uid) else { return Ok(()) };
     let floats: Vec<i64> = s
         .doc
-        .shapes()
+        .numbered()
         .iter()
-        .filter(|(_, o)| uid_of(o) != uid)
+        .filter(|(_, o)| is_drawing(o) && uid_of(o) != uid)
         .filter_map(|(_, o)| o.frame().filter(|(_, _, f)| f.wrap != Wrap::Inline).map(|(_, _, f)| f.z.unwrap_or(0)))
         .collect();
     let mine = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).and_then(|o| o.frame()).is_some_and(|(_, _, f)| f.wrap != Wrap::Inline);
@@ -314,7 +319,7 @@ fn arrange(s: &mut Session, v: &Value) -> CmdResult {
     }
     for (i, id) in next.iter().enumerate() {
         let uid: u32 = id.parse().unwrap_or(0);
-        let Some(pos) = s.doc.find_shape(uid) else { continue };
+        let Some(pos) = place_of(s, uid) else { continue };
         let z = Z_BASE + Z_STEP * (i as i64 + 1);
         edit(s, &pos, |o| {
             if let Some(f) = o.float_mut() {
@@ -375,6 +380,17 @@ fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
 
 /// A Word shape, described: its frame where layout puts it on its page.
 pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject {
+    if let InlineObject::Image { w, h, float, media, alt, uid, .. } = o {
+        let (frame, placement) = frame_of(s, pos, *w, *h, float);
+        return DrawingObject {
+            id: uid.to_string(),
+            kind: dm::ObjectKind::Picture,
+            frame,
+            placement,
+            picture: Some(dm::PictureSpec { media: Some(media.clone()), description: (!alt.is_empty()).then(|| alt.clone()), ..Default::default() }),
+            ..Default::default()
+        };
+    }
     if let InlineObject::Group { w, h, float, children, uid, .. } = o {
         let (frame, placement) = frame_of(s, pos, *w, *h, float);
         return DrawingObject {
@@ -439,6 +455,8 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
         ink: None,
         members: None,
         effects: dm::Effects::try_from(effects).ok().filter(|e| !e.is_empty()),
+        picture: None,
+        table: None,
         connection: connection.map(|c| kition_office_core::connect::Connection {
             start: c.start.map(|(id, site)| kition_office_core::connect::End { id: id.to_string(), site: site as usize }),
             end: c.end.map(|(id, site)| kition_office_core::connect::End { id: id.to_string(), site: site as usize }),
@@ -580,7 +598,7 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
                 size: r.font_size.map(|v| v as f32),
                 bold: r.bold,
                 italic: r.italic,
-                underline: r.underline.map(|u| if u { kition_doc_doc::props::Underline::Single } else { kition_doc_doc::props::Underline::None }),
+                underline: r.underline.map(doc_underline),
                 color: r
                     .color
                     .as_ref()
@@ -613,6 +631,26 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
     Ok(blocks)
 }
 
+/// The underline a document draws for a shared underline word: a thick or long line it does not
+/// draw is the line it draws for it (as the `.docx` reader reads `w:u`).
+fn doc_underline(u: kition_office_core::stored::Underline) -> kition_doc_doc::props::Underline {
+    use kition_doc_doc::props::Underline as Doc;
+    use kition_office_core::stored::Underline as Shared;
+    match u {
+        Shared::None => Doc::None,
+        Shared::Single => Doc::Single,
+        Shared::Words => Doc::Words,
+        Shared::Double => Doc::Double,
+        Shared::Thick => Doc::Thick,
+        Shared::Dotted | Shared::DottedThick => Doc::Dotted,
+        Shared::Dashed | Shared::DashedThick | Shared::LongDashed | Shared::LongDashedThick => Doc::Dashed,
+        Shared::DotDash | Shared::DotDashThick => Doc::DotDash,
+        Shared::DotDotDash | Shared::DotDotDashThick => Doc::DotDotDash,
+        Shared::Wavy | Shared::WavyThick => Doc::Wavy,
+        Shared::WavyDouble => Doc::WavyDouble,
+    }
+}
+
 /// Where layout puts an object: its frame in points on its page, and its placement.
 fn frame_of(s: &mut Session, pos: &Pos, w: f32, h: f32, float: &Float) -> (Xfrm, dm::Placement) {
     let hit = s.layout().object(pos, s.page_hint);
@@ -638,12 +676,6 @@ pub(super) fn rgb_of(c: &dm::Color, property: &str) -> Result<Rgb, DrawingError>
 }
 
 fn insert(s: &mut Session, v: &Value) -> CmdResult {
-    // A chart's trendline and error-bar kinds are taken as words.
-    let mut taken = v.clone();
-    if let Some(chart) = taken.get_mut("chart") {
-        kition_doc_docx::chart_words::taken_codes(chart, "chart.").map_err(|e| CmdError::Params(format!("drawing.insert: {e}")))?;
-    }
-    let v = &taken;
     let DrawingOp::Insert(o) = DrawingOp::parse("drawing.insert", v).map_err(|e| fail("drawing.insert", e))? else {
         return Err(CmdError::Params("drawing.insert: not an insert".into()));
     };
@@ -675,11 +707,20 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
             dm::ObjectKind::TextBox => (144.0, 72.0),
             // A new one is 6 by 3.5 inches, narrowed to fit the column later by layout.
             dm::ObjectKind::Chart => (432.0, 252.0),
-            dm::ObjectKind::Shape | dm::ObjectKind::Ink | dm::ObjectKind::Group => (108.0, 72.0),
+            dm::ObjectKind::Shape | dm::ObjectKind::Ink | dm::ObjectKind::Group | dm::ObjectKind::Picture => (108.0, 72.0),
+            dm::ObjectKind::Table => {
+                return Err(fail(
+                    "drawing.insert",
+                    DrawingError::unsupported("kind", "a table in a document is table.insert {rows, columns, cells}"),
+                ));
+            }
         }
     };
     if o.kind == dm::ObjectKind::Ink {
         return Err(fail("drawing.insert", DrawingError::unsupported("kind", "ink is drawn with drawing.ink")));
+    }
+    if o.kind == dm::ObjectKind::Picture {
+        return insert_picture(s, &o, v, wrap);
     }
     let created = if let Some(spec) = o.chart.as_ref().filter(|_| o.kind == dm::ObjectKind::Chart) {
         if o.frame.rotation != 0.0 || o.frame.flip_h || o.frame.flip_v {
@@ -783,6 +824,49 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
 
 /// Object `uid` wrapped `wrap`: a floating one keeps its place, an inline one starts floating at
 /// its anchor (or a floating one goes in line).
+/// `drawing.insert {kind: "picture", picture: {path, description?}, frame?, placement?}`: the
+/// image file of the workspace (through the host in a hosted session, KHP A29) as a picture at
+/// the selection, as wide as `frame.width` (its own size fitted to the column without one), then
+/// placed and sized as the frame says.
+fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wrap>) -> CmdResult {
+    const CMD: &str = "drawing.insert";
+    let picture = o.picture.clone().unwrap_or_default();
+    let path = picture.path.as_deref().map(str::trim).unwrap_or_default();
+    let bytes = crate::disk::read_lent(path).map_err(|e| CmdError::Failed(format!("{CMD}: picture.path `{path}`: {e}")))?;
+    let frame = v.get("frame");
+    let given = |name: &str| frame.and_then(|f| f.get(name)).is_some_and(|x| !x.is_null());
+    let width = given("width").then_some(o.frame.width as f32);
+    let made = super::insert::picture_from(s, bytes, width, picture.description.as_deref().unwrap_or(""))?;
+    let uid = made.get("id").and_then(Value::as_str).and_then(|id| id.parse::<u32>().ok()).unwrap_or(0);
+    let pos = place_of(s, uid).ok_or_else(|| CmdError::Failed(format!("{CMD}: the new picture was not found")))?;
+    let obj = s
+        .doc
+        .para_at(&pos)
+        .and_then(|p| p.object_at(pos.off))
+        .cloned()
+        .ok_or_else(|| CmdError::Failed(format!("{CMD}: the new picture vanished")))?;
+    let before = to_drawing(s, &pos, &obj);
+    let mut after = before.clone();
+    let moved = given("x") || given("y");
+    if moved {
+        after.frame.x = o.frame.x;
+        after.frame.y = o.frame.y;
+    }
+    if given("height") {
+        after.frame.height = o.frame.height;
+    }
+    after.frame.rotation = o.frame.rotation;
+    after.frame.flip_h = o.frame.flip_h;
+    after.frame.flip_v = o.frame.flip_v;
+    if after != before {
+        write_back(s, CMD, uid, &before, &after, moved)?;
+    }
+    if let Some(wrap) = wrap {
+        set_wrap(s, uid, wrap)?;
+    }
+    Ok(json!({ "id": uid.to_string() }))
+}
+
 fn set_wrap(s: &mut Session, uid: u32, wrap: Wrap) -> Result<(), CmdError> {
     let pos = s.doc.find_shape(uid).ok_or_else(|| fail("drawing.insert", DrawingError::not_found(&uid.to_string())))?;
     edit(s, &pos, |o| {
@@ -793,12 +877,7 @@ fn set_wrap(s: &mut Session, uid: u32, wrap: Wrap) -> Result<(), CmdError> {
 }
 
 fn apply(s: &mut Session, cmd: &str, v: &Value) -> CmdResult {
-    // A chart's trendline and error-bar kinds are taken as words.
-    let mut taken = v.clone();
-    if cmd == "drawing.chart" {
-        kition_doc_docx::chart_words::taken_codes(&mut taken, "").map_err(|e| CmdError::Params(format!("{cmd}: {e}")))?;
-    }
-    let op = DrawingOp::parse(cmd, &taken).map_err(|e| fail(cmd, e))?;
+    let op = DrawingOp::parse(cmd, v).map_err(|e| fail(cmd, e))?;
     let ids: Vec<u32> = op
         .ids()
         .iter()
@@ -847,6 +926,24 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     {
         return Err(fail(cmd, DrawingError::unsupported("kind", "a group's members are formatted one by one")));
     }
+    // A picture moves, resizes and turns like a shape, and takes its alternative text
+    // (`picture.description`); its image and its look are the picture's (the image commands).
+    if before.kind == dm::ObjectKind::Picture {
+        for (property, changed) in [
+            ("fill", after.fill != before.fill),
+            ("stroke", after.stroke != before.stroke),
+            ("geometry", after.geometry != before.geometry),
+            ("text", after.text != before.text),
+            ("effects", after.effects != before.effects),
+            ("picture.media", after.picture.as_ref().map(|p| &p.media) != before.picture.as_ref().map(|p| &p.media)),
+        ] {
+            if changed {
+                return Err(fail(cmd, DrawingError::unsupported(property, "a picture's image and look are changed with the image commands")));
+            }
+        }
+    }
+    let description = (after.picture.as_ref().map(|p| &p.description) != before.picture.as_ref().map(|p| &p.description))
+        .then(|| after.picture.as_ref().and_then(|p| p.description.clone()).unwrap_or_default());
     // Ink moves and resizes like a shape; its look is its pen's (`drawing.ink`).
     if before.kind == dm::ObjectKind::Ink {
         for (property, changed) in [
@@ -1038,6 +1135,14 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
             }
             if spun {
                 float.set_spin(kition_doc_geom::Spin::new(after.frame.rotation as f32, after.frame.flip_h, after.frame.flip_v));
+            }
+        }
+        if let InlineObject::Image { float, alt, .. } = o {
+            if spun {
+                float.set_spin(kition_doc_geom::Spin::new(after.frame.rotation as f32, after.frame.flip_h, after.frame.flip_v));
+            }
+            if let Some(text) = &description {
+                text.clone_into(alt);
             }
         }
         if let InlineObject::Group { float, .. } = o
@@ -1276,17 +1381,17 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        let gradient = json!({ "gradient": { "stops": [{ "pos": 0, "color": { "rgb": "#204080" } }, { "pos": 1, "color": { "rgb": "#C7CFDF" } }], "angle": 90 } });
+        let gradient = json!({ "gradient": { "stops": [{ "position": 0, "color": { "rgb": "#204080" } }, { "position": 1, "color": { "rgb": "#C7CFDF" } }], "angle": 90 } });
         s.run("drawing.format", &json!({ "ids": [id], "fill": gradient })).unwrap();
         let expected: dm::Fill = serde_json::from_value(gradient).unwrap();
         assert_eq!(obj(&mut s, &id).fill.as_ref(), Some(&expected));
-        let radial = json!({ "gradient": { "stops": [{ "pos": 0, "color": { "rgb": "#FFFFFF" } }, { "pos": 1, "color": { "rgb": "#000000" } }], "path": "circle" } });
+        let radial = json!({ "gradient": { "stops": [{ "position": 0, "color": { "rgb": "#FFFFFF" } }, { "position": 1, "color": { "rgb": "#000000" } }], "path": "circle" } });
         s.run("drawing.format", &json!({ "ids": [id], "fill": radial })).unwrap();
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(obj(&mut s, &id).fill.as_ref(), Some(&expected));
         // A theme colour is kept as the theme colour (the stored colour is the shared one); undo
         // puts the gradient back. A solid fill replaces the gradient.
-        s.run("drawing.format", &json!({ "ids": [id], "fill": { "gradient": { "stops": [{ "pos": 0, "color": { "theme": "accent1" } }, { "pos": 1, "color": { "rgb": "#000000" } }] } } }))
+        s.run("drawing.format", &json!({ "ids": [id], "fill": { "gradient": { "stops": [{ "position": 0, "color": { "theme": "accent1" } }, { "position": 1, "color": { "rgb": "#000000" } }] } } }))
             .unwrap();
         assert!(
             matches!(obj(&mut s, &id).fill, Some(dm::Fill::Gradient(g)) if g.stops[0].color.base == dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1))
@@ -1381,7 +1486,7 @@ mod tests {
             .to_string();
         let paragraphs = json!([
             { "align": "center", "runs": [{ "text": "Q3 " }, { "text": "results", "bold": true, "fontSize": 18, "color": { "rgb": "#C00000" } }] },
-            { "runs": [{ "text": "up 12%", "italic": true, "underline": true, "fontFamily": "Arial" }] }
+            { "runs": [{ "text": "up 12%", "italic": true, "underline": "single", "fontFamily": "Arial" }] }
         ]);
         s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": paragraphs } })).unwrap();
         let t = obj(&mut s, &id).text.unwrap();
@@ -1393,7 +1498,10 @@ mod tests {
             ("results", Some(true), Some(18.0), Some(dm::Color::rgb(kition_kdm::color::Rgb(0xC0, 0, 0))))
         );
         let r = &t.paragraphs[1].runs[0];
-        assert_eq!((r.italic, r.underline, r.font_family.as_deref()), (Some(true), Some(true), Some("Arial")));
+        assert_eq!(
+            (r.italic, r.underline, r.font_family.as_deref()),
+            (Some(true), Some(kition_office_core::stored::Underline::Single), Some("Arial"))
+        );
         assert_eq!(t.text(), "Q3 results\nup 12%");
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(obj(&mut s, &id).text.unwrap().text(), "x");
@@ -1497,7 +1605,7 @@ mod tests {
         // The frame changes and the words stay.
         s.run(
             "drawing.text",
-            &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "Bottom" }] }], "verticalAlign": "bottom", "insets": [0, 0, 0, 0] } }),
+            &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "Bottom" }] }], "verticalAlign": "bottom", "insets": { "left": 0, "top": 0, "right": 0, "bottom": 0 } } }),
         )
         .unwrap();
         assert_eq!(body(&mut s, &id), (dm::VerticalAlign::Bottom, [0.0; 4], "Bottom".to_string()));
@@ -1642,6 +1750,52 @@ mod tests {
         serde_json::from_value(d["objects"][0].clone()).unwrap()
     }
 
+    /// A picture is a drawing object: `drawing.insert {kind: "picture"}` makes it from an image
+    /// file, `drawing.describe` gives it by its media, `drawing.transform` sizes, turns and
+    /// stacks it, its alternative text is `picture.description`, and its look is refused to the
+    /// shape commands.
+    #[test]
+    fn a_picture_is_inserted_described_moved_and_deleted_as_a_drawing_object() {
+        let mut s = session();
+        let dir = std::env::temp_dir().join(format!("kition-doc-picture-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("logo.png");
+        let img = image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 30, 30, 255]));
+        img.save(&path).unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let made = s
+            .run("drawing.insert", &json!({ "kind": "picture", "picture": { "path": path, "description": "Logo" }, "frame": { "width": 80 } }))
+            .unwrap();
+        let id = made["id"].as_str().unwrap().to_string();
+        let o = obj(&mut s, &id);
+        assert_eq!(o.kind, dm::ObjectKind::Picture);
+        let picture = o.picture.clone().unwrap();
+        assert!(picture.media.is_some() && picture.path.is_none(), "{picture:?}");
+        assert_eq!(picture.description.as_deref(), Some("Logo"));
+        assert_eq!((o.frame.width, o.frame.height), (80.0, 40.0));
+        // Listed with every drawing object, and sized and turned by drawing.transform.
+        let all = s.run("drawing.describe", &json!({})).unwrap();
+        assert!(all["objects"].as_array().unwrap().iter().any(|o| o["id"] == id.as_str() && o["kind"] == "picture"), "{all}");
+        s.run("drawing.transform", &json!({ "ids": [id], "frame": { "width": 120, "height": 60, "rotation": 90 } })).unwrap();
+        let o = obj(&mut s, &id);
+        assert_eq!((o.frame.width, o.frame.height, o.frame.rotation), (120.0, 60.0, 90.0));
+        // Its look is the picture's: a fill is refused, and nothing changes.
+        let refused = s.run("drawing.format", &json!({ "ids": [id], "fill": { "color": { "rgb": "#FF0000" } } })).unwrap_err().to_string();
+        assert!(refused.contains("fill") && refused.contains("image commands"), "{refused}");
+        // Saved and reopened, it is the same picture.
+        let mut back = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
+        let r = obj(&mut back, &id);
+        assert_eq!(
+            (r.kind, r.frame.width, r.frame.height, r.picture.unwrap().description),
+            (dm::ObjectKind::Picture, 120.0, 60.0, Some("Logo".into()))
+        );
+        s.run("drawing.delete", &json!({ "ids": [id] })).unwrap();
+        assert!(s.run("drawing.describe", &json!({ "ids": [id] })).is_err());
+        // A picture without a file to make it from is refused.
+        assert!(s.run("drawing.insert", &json!({ "kind": "picture" })).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn insert_edit_undo_save_and_reopen() {
         let mut s = session();
@@ -1706,12 +1860,12 @@ mod tests {
         let undo = s.history.len();
         s.run(
             "drawing.chart",
-            &json!({ "id": id, "kind": "column", "categories": ["A", "B"], "series": [{ "name": "Sales", "values": [3, 4] }], "dataLabels": true }),
+            &json!({ "id": id, "kind": "column", "categories": ["A", "B"], "series": [{ "name": "Sales", "values": [3, 4] }], "labels": { "value": true } }),
         )
         .unwrap();
         assert_eq!(s.history.len(), undo + 1, "one undo step");
         let c = obj(&mut s, &id).chart.unwrap();
-        assert_eq!((c.categories.len(), c.series.len(), c.data_labels), (2, 1, true));
+        assert_eq!((c.categories.len(), c.series.len(), c.labels.value), (2, 1, true));
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(obj(&mut s, &id).chart.unwrap().kind, kition_office_core::chart::ChartKind::Line);
         s.run("edit.redo", &json!({})).unwrap();
@@ -1805,13 +1959,18 @@ mod tests {
                 .unwrap()
         };
         let before = items(&s);
+        // The value axis by the id `drawing.describe` gives it (0 is the type's own, 2).
+        let value_axis = match obj(&mut s, &id).chart.unwrap().y_axis.id {
+            0 => 2,
+            id => id,
+        };
         s.run(
             "drawing.chart",
-            &json!({ "id": id, "yAxis": { "min": 0, "max": 8, "major": 4 }, "dataLabels": true, "dataLabelPosition": "top", "seriesFormat": [{ "index": 0, "marker": "square", "smooth": true }] }),
+            &json!({ "id": id, "axes": [{ "id": value_axis, "min": 0, "max": 8, "major": 4 }], "labels": { "value": true, "position": "top" }, "seriesFormat": [{ "index": 0, "marker": "square", "smooth": true }] }),
         )
         .unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
-        assert_eq!((c.y_axis.max, c.y_axis.major, c.data_label_position.as_deref()), (Some(8.0), Some(4.0), Some("top")));
+        assert_eq!((c.y_axis.max, c.y_axis.major, c.labels.position.as_deref()), (Some(8.0), Some(4.0), Some("top")));
         assert_eq!((c.series[0].marker.as_deref(), c.series[0].smooth), (Some("square"), true));
         // Drawn again from the change: its labels and its fixed ticks show.
         let after = items(&s);
@@ -1825,8 +1984,8 @@ mod tests {
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         let r = obj(&mut back, &id).chart.unwrap();
         assert_eq!(
-            (r.y_axis, r.data_label_position, r.series[0].marker.clone(), r.series[0].smooth),
-            (c.y_axis, c.data_label_position, c.series[0].marker.clone(), true)
+            (r.y_axis, r.labels.position, r.series[0].marker.clone(), r.series[0].smooth),
+            (c.y_axis, c.labels.position, c.series[0].marker.clone(), true)
         );
     }
 
@@ -1892,16 +2051,15 @@ mod tests {
                 .count()
         };
         let before = strokes(&s);
-        let change =
-            json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": "linear", "errorBars": { "kind": "fixedValue", "value": 0.5 } }] });
+        let change = json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": { "kind": "linear" }, "errorBars": { "kind": "fixedValue", "value": 0.5 } }] });
         s.run("drawing.chart", &change).unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
         assert_eq!((c.series[0].trendline.as_ref().unwrap().kind.as_str(), c.series[0].error_bars.as_ref().unwrap().value), ("linear", Some(0.5)));
         // The kinds read as the words taken, and a file's code is refused with the words.
         assert_eq!(c.series[0].error_bars.as_ref().unwrap().kind, "fixedValue");
-        let old = json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": "movingAvg" }] });
+        let old = json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": { "kind": "movingAvg" } }] });
         let e = s.run("drawing.chart", &old).unwrap_err().to_string();
-        assert!(e.contains("movingAverage") && e.contains("got `movingAvg`"), "{e}");
+        assert!(e.contains("movingAverage") && e.contains("`movingAvg`"), "{e}");
         // One trendline and four error bars are drawn.
         assert_eq!(strokes(&s), before + 5);
         let bytes = kition_doc_docx::write(&s.doc).unwrap();

@@ -50,11 +50,12 @@ const MAX_POINTS: usize = kition_office_core::chart::MAX_POINTS;
 /// the codec cannot read it.
 pub fn stored_chart(xml: &str) -> Option<Chart> {
     let spec = codec::read(xml).ok()?;
-    let mut chart = Chart::try_from(&spec).ok().or_else(|| Chart::try_from(&ChartSpec { data_label_position: None, ..spec.clone() }).ok())?;
+    let mut chart = Chart::try_from(&spec).ok().or_else(|| {
+        Chart::try_from(&ChartSpec { labels: kition_office_core::chart::LabelsSpec { position: None, ..spec.labels.clone() }, ..spec.clone() }).ok()
+    })?;
     if let Ok(space) = crate::xml::parse(xml.as_bytes()) {
         more(&mut chart, &space);
     }
-    crate::chart_words::stored_words(&mut chart);
     Some(chart)
 }
 
@@ -131,7 +132,10 @@ fn chart_text(e: &El) -> ChartText {
     ChartText {
         props,
         rotation: body.and_then(|b| b.attr("rot")).and_then(crate::units::int).map(|v| quant::angle_offset(v as f64 / 60_000.0)),
-        vertical: body.and_then(|b| b.attr("vert")).is_some_and(|v| v != "horz"),
+        text_direction: body
+            .and_then(|b| b.attr("vert"))
+            .and_then(kition_office_core::stored::TextDirection::from_ooxml)
+            .filter(|d| *d != kition_office_core::stored::TextDirection::Horizontal),
     }
 }
 
@@ -218,7 +222,8 @@ fn data_labels(e: &El) -> DataLabels {
 fn trendline(t: &El) -> Trendline {
     let sppr = t.child("c:spPr");
     Trendline {
-        kind: val(t, "c:trendlineType").unwrap_or("linear").to_string(),
+        kind: kition_office_core::chart::trendline_from_ooxml(val(t, "c:trendlineType").unwrap_or("linear"))
+            .map_or_else(|| val(t, "c:trendlineType").unwrap_or_default().to_string(), str::to_string),
         order: num(t, "c:order").map(|v| v.max(0.0) as u32),
         period: num(t, "c:period").map(|v| v.max(0.0) as u32),
         forward: num(t, "c:forward").filter(|v| *v > 0.0),
@@ -231,7 +236,8 @@ fn trendline(t: &El) -> Trendline {
 
 fn error_bars(e: &El) -> ErrorBars {
     ErrorBars {
-        kind: val(e, "c:errValType").unwrap_or("fixedVal").to_string(),
+        kind: kition_office_core::chart::error_bars_from_ooxml(val(e, "c:errValType").unwrap_or("fixedVal"))
+            .map_or_else(|| val(e, "c:errValType").unwrap_or_default().to_string(), str::to_string),
         value: num(e, "c:val"),
         bar_type: match val(e, "c:errBarType") {
             Some("plus") => BarType::Plus,
@@ -247,7 +253,7 @@ fn error_bars(e: &El) -> ErrorBars {
 
 /// Whether the codec describes error bars `e` (both ways, an amount it names).
 fn described_bars(e: &ErrorBars) -> bool {
-    e.bar_type == BarType::Both && e.kind != "cust"
+    e.bar_type == BarType::Both && e.kind != "custom"
 }
 
 fn marker(s: &mut Series, ser: &El) {
@@ -449,9 +455,10 @@ fn more(c: &mut Chart, space: &El) {
     }
     let types: Vec<&El> = plot.els().filter(|e| TYPES.contains(&e.name.as_str())).collect();
     c.three_d = types.iter().any(|t| t.name.contains("3D"));
-    // A stacked line or area plot stacked to 100% (the codec reads it as stacked).
-    c.percent_stacked =
-        types.iter().any(|t| matches!(t.name.as_str(), "c:lineChart" | "c:areaChart") && val(t, "c:grouping") == Some("percentStacked"));
+    // A stacked line or area plot stacked to 100%.
+    if types.iter().any(|t| matches!(t.name.as_str(), "c:lineChart" | "c:areaChart") && val(t, "c:grouping") == Some("percentStacked")) {
+        c.grouping = kition_office_core::chart::Grouping::PercentStacked;
+    }
     if let Some(first) = types.first() {
         let t = *first;
         c.vary_colors = flag(t, "c:varyColors").unwrap_or(false);
@@ -467,7 +474,7 @@ fn more(c: &mut Chart, space: &El) {
         c.split_type = val(t, "c:splitType").map(str::to_string);
         c.split_pos = num(t, "c:splitPos");
         if let Some(l) = t.child("c:dLbls") {
-            c.labels = label_format(l);
+            c.labels.format = label_format(l);
         }
     }
     let line_of = |n: &str| types.iter().find_map(|t| t.child(n)).map(|e| sppr_line(e.child("c:spPr")).unwrap_or_default());
@@ -504,12 +511,20 @@ mod tests {
     use super::*;
     use kition_office_core::chart::{ChartKind, ChartSpec};
 
+    /// A description without its axes' ids: the stored chart names its axes by the part's ids
+    /// (`drawing.describe` gives them), the codec's description by none.
+    fn without_axis_ids(mut spec: ChartSpec) -> ChartSpec {
+        spec.x_axis.id = 0;
+        spec.y_axis.id = 0;
+        spec
+    }
+
     #[test]
     fn a_chart_part_reads_into_the_stored_chart_and_describes_as_the_codec_reads_it() {
         let spec = ChartSpec::sample(ChartKind::Column);
         let part = codec::write(&spec);
         let chart = stored_chart(&part).unwrap_or_else(|| panic!("read"));
-        assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(&part).ok());
+        assert_eq!(ChartSpec::try_from(&chart).ok().map(without_axis_ids), codec::read(&part).ok());
         // The axes in full: a category axis at the bottom and a value axis at the left.
         let kinds: Vec<(AxisKind, AxisPos)> = chart.axes.iter().map(|a| (a.kind, a.position)).collect();
         assert_eq!(kinds, vec![(AxisKind::Category, AxisPos::Bottom), (AxisKind::Value, AxisPos::Left)], "{:?}", chart.axes);
@@ -520,7 +535,7 @@ mod tests {
     fn what_the_description_has_no_member_for_is_read_into_the_stored_members() {
         let xml = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:roundedCorners val="0"/><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>Sales</c:v></c:tx><c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="4472C4"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></c:spPr><c:invertIfNegative val="0"/><c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></c:spPr></c:dPt><c:dLbls><c:showVal val="1"/><c:showCatName val="1"/></c:dLbls><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val></c:ser><c:gapWidth val="150"/><c:overlap val="-10"/><c:axId val="7"/><c:axId val="8"/></c:barChart><c:catAx><c:axId val="7"/><c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="8"/></c:catAx><c:valAx><c:axId val="8"/><c:scaling><c:orientation val="minMax"/><c:max val="10"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="7"/><c:crossBetween val="between"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#;
         let chart = stored_chart(xml).unwrap_or_else(|| panic!("read"));
-        assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(xml).ok());
+        assert_eq!(ChartSpec::try_from(&chart).ok().map(without_axis_ids), codec::read(xml).ok());
         let s = &chart.series[0];
         assert!(matches!(s.fill, Some(Fill::Gradient(_))), "{:?}", s.fill);
         assert_eq!((s.index, s.points.len(), s.points[0].index, s.axes.clone()), (Some(0), 1, 1, vec![7, 8]));
@@ -545,21 +560,21 @@ mod tests {
         let chart = |ty: &str, grouping: &str| {
             let xml = part(&format!(r#"<c:{ty}><c:grouping val="{grouping}"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:{ty}>"#));
             let chart = stored_chart(&xml).unwrap_or_else(|| panic!("read {xml}"));
-            assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(&xml).ok(), "{xml}");
+            assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&xml).ok(), "{xml}");
             chart
         };
         let area = chart("areaChart", "percentStacked");
-        assert!(area.percent_stacked && area.kind == ChartKind::StackedArea && area.is_percent(&area.kind), "{area:?}");
+        assert!(area.grouping == kition_office_core::chart::Grouping::PercentStacked && area.kind == ChartKind::Area, "{area:?}");
         let line = chart("lineChart", "percentStacked");
-        assert!(line.percent_stacked && line.kind == ChartKind::StackedLine, "{line:?}");
-        assert!(!chart("areaChart", "stacked").percent_stacked);
-        assert!(!chart("lineChart", "standard").percent_stacked);
-        // A column chart says it in its kind.
+        assert!(line.grouping == kition_office_core::chart::Grouping::PercentStacked && line.kind == ChartKind::LineMarkers, "{line:?}");
+        assert_ne!(chart("areaChart", "stacked").grouping, kition_office_core::chart::Grouping::PercentStacked);
+        assert_ne!(chart("lineChart", "standard").grouping, kition_office_core::chart::Grouping::PercentStacked);
+        // A column chart says it in its grouping as well.
         let columns = part(&format!(
             r#"<c:barChart><c:barDir val="col"/><c:grouping val="percentStacked"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:barChart>"#
         ));
         let columns = stored_chart(&columns).unwrap_or_else(|| panic!("read"));
-        assert!(!columns.percent_stacked && columns.kind == ChartKind::PercentColumn, "{columns:?}");
+        assert!(columns.grouping == kition_office_core::chart::Grouping::PercentStacked && columns.kind == ChartKind::Column, "{columns:?}");
     }
 
     #[test]
@@ -579,7 +594,7 @@ mod tests {
             .replace("SETS", &sets);
         let xml = part(&format!(r#"<c:scatterChart><c:scatterStyle val="lineMarker"/>{ser}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>"#));
         let chart = stored_chart(&xml).unwrap_or_else(|| panic!("read"));
-        assert_eq!(crate::chart_words::chart_spec(&chart).ok(), codec::read(&xml).ok());
+        assert_eq!(ChartSpec::try_from(&chart).ok(), codec::read(&xml).ok());
         let s = &chart.series[0];
         let brief = |e: &ErrorBars| (e.kind.clone(), e.value, e.bar_type);
         assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedValue".into(), Some(1.0), BarType::Both)));

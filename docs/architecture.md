@@ -78,8 +78,8 @@ precision (`1.15`). The theme is kition-office-core's shared `stored::Theme` in 
 `theme` (with the colour map in `colorMap`). A run property that means what one of the shared
 run marks means (`stored::RUN_MARKS` flagged shared, `KitDrawing` 10.8.1) has its name and value,
 in run marks and wherever character properties are stored (styles, list levels, the paragraph
-mark): `underline` (`true`/`false`) with `underlineStyle` (`double`, `thick`, `dotted`, `dashed`,
-`dotDash`, `dotDotDash`, `wavy`, `wavyDouble`, `words`, …), `strikethrough` (`none`, `single`, `double`),
+mark): `underline` (`none`, `single`, `double`, `thick`, `dotted`, `dashed`, `dotDash`,
+`dotDotDash`, `wavy`, `wavyDouble`, `words`, …), `strikethrough` (`none`, `single`, `double`),
 `caps` (`none`, `small`, `all`; `w:caps` and `w:smallCaps`, all capitals when both are on, as Word
 draws them), `baseline` (0.3 superscript, -0.25 subscript, 0), `highlight` (one of the 16 highlighter colours
 as a colour) and `link` (`{"kind": "url", "url"}`, a web address or `#bookmark`). What the file
@@ -90,13 +90,13 @@ read only while the shared value is the one it was written beside. Doc's own run
 names. Every colour a person can set (a run's `color`,
 `underlineColor` and `shading`, a border's `color`, paragraph, table, cell and table-style
 shading, the page colour, the watermark) is the shared colour `kdm.Color` (kition-kdm's `Color`): `{"rgb": "#C00000"}`,
-`{"theme": "accent1", "mods": [["lumMod", 0.74902]]}`, `{"auto": true}` where the document says
+`{"theme": "accent1", "mods": [{"kind": "luminanceMultiply", "amount": 0.74902}]}`, `{"auto": true}` where the document says
 automatic; an unset colour is left out. The model keeps no resolved value beside it: layout, the
 renderer and PDF export resolve a colour through `theme` and `colorMap` where they need pixels
 (`Document::palette`, `crates/engine/doc/src/color.rs`), so changing the theme rewrites nothing.
 A `.docx` theme tint or shade (a byte `b`) scales the HSL luminance (ECMA-376 §17.3.2.6), which is
-`["lumMod", b/255]` for a shade and `["lumMod", b/255], ["lumOff", 1 - b/255]` for a tint; every
-byte comes back. What the `.docx` cached beside a theme colour that the colour does not give back
+`luminanceMultiply` b/255 for a shade and `luminanceMultiply` b/255 then `luminanceOffset`
+1 - b/255 for a tint; every byte comes back. What the `.docx` cached beside a theme colour that the colour does not give back
 (`w:val="2F5496"` beside accent 1 shaded, or `auto`) is a `colorKept` / `shadingKept` member (a
 border's `colorKept`, a table style's `fillsKept`): `{"val", "resolved"}`, written only when it
 differs, used by the `.docx` writer only while the colour still resolves to `resolved`, never read

@@ -1774,7 +1774,7 @@
    "fill": {
     "type": "object",
     "additionalProperties": true,
-    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"pos\", \"color\"}], \"angle\"?}} or {\"none\": true}"
+    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"position\", \"color\"}], \"angle\"?}} or {\"none\": true}"
    },
    "geometry": {
     "additionalProperties": true,
@@ -1811,12 +1811,12 @@
   "description": "Adds ink strokes (pen, pencil or highlighter) through points in page points."
  },
  "drawing.insert": {
-  "description": "Inserts a floating drawing object (shape, text box or chart) with geometry, a frame in page points, placement, fill, stroke and text; answers its id.",
+  "description": "Inserts a drawing object (shape, text box, chart, or a picture from an image file of the workspace) with geometry, a frame in page points, placement, fill, stroke and text; answers its id.",
   "params": {
    "fill": {
     "type": "object",
     "additionalProperties": true,
-    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"pos\", \"color\"}], \"angle\"?}} or {\"none\": true}"
+    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"position\", \"color\"}], \"angle\"?}} or {\"none\": true}"
    },
    "stroke": {
     "additionalProperties": true,
@@ -3831,11 +3831,11 @@
   "description": "Clears all formatting from the selection: its character formatting goes and its paragraphs become Normal (format.resetChar keeps the paragraph style)."
  },
  "format.color": {
-  "description": "Sets the text colour of the selection to a shared colour (kdm.Color): {\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\", \"mods\": [[\"lumMod\", 0.75]]} or {\"auto\": true}, as format.state answers it.",
+  "description": "Sets the text colour of the selection to a shared colour (kdm.Color): {\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\", \"mods\": [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} or {\"auto\": true}, as format.state answers it.",
   "params": {
    "color": {
     "additionalProperties": true,
-    "description": "the shared colour (kdm.Color): {\"rgb\": \"#RRGGBB\"}, {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} or {\"auto\": true}",
+    "description": "the shared colour (kdm.Color): {\"rgb\": \"#RRGGBB\"}, {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} or {\"auto\": true}",
     "type": "object"
    }
   }
@@ -3956,7 +3956,7 @@
     "oneOf": [
      {
       "additionalProperties": true,
-      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -4266,7 +4266,7 @@
     "oneOf": [
      {
       "additionalProperties": true,
-      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1); black when the picture has no line yet",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1); black when the picture has no line yet",
       "type": "object"
      },
      {
@@ -5080,7 +5080,7 @@
   "params": {
    "color": {
     "additionalProperties": true,
-    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
     "type": "object"
    }
   }
@@ -5095,7 +5095,7 @@
     "oneOf": [
      {
       "additionalProperties": true,
-      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -5279,7 +5279,7 @@
   "params": {
    "color": {
     "additionalProperties": true,
-    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
     "type": "object"
    }
   }
@@ -5309,7 +5309,7 @@
       "properties": {
        "color": {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        "style": {
@@ -5328,7 +5328,7 @@
       "properties": {
        "color": {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        "style": {
@@ -5347,7 +5347,7 @@
       "properties": {
        "color": {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        "style": {
@@ -5366,7 +5366,7 @@
       "properties": {
        "color": {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        "style": {
@@ -5384,7 +5384,7 @@
    },
    "color": {
     "additionalProperties": true,
-    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
     "type": "object"
    }
   }
@@ -5600,7 +5600,7 @@
     "oneOf": [
      {
       "additionalProperties": true,
-      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -6719,7 +6719,7 @@
     "oneOf": [
      {
       "additionalProperties": true,
-      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -6734,12 +6734,12 @@
   "params": {
    "fill": {
     "additionalProperties": true,
-    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
     "type": "object"
    },
    "stroke": {
     "additionalProperties": true,
-    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
     "type": "object"
    }
   }
@@ -6751,7 +6751,7 @@
     "oneOf": [
      {
       "additionalProperties": true,
-      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {
@@ -7238,7 +7238,7 @@
   "params": {
    "color": {
     "additionalProperties": true,
-    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+    "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
     "type": "object"
    }
   }
@@ -7355,7 +7355,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7382,7 +7382,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7394,7 +7394,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7426,7 +7426,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7453,7 +7453,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7465,7 +7465,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7497,7 +7497,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7524,7 +7524,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7536,7 +7536,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7568,7 +7568,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7595,7 +7595,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7607,7 +7607,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7639,7 +7639,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7666,7 +7666,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7678,7 +7678,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7710,7 +7710,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7737,7 +7737,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7749,7 +7749,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7786,7 +7786,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7813,7 +7813,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -7825,7 +7825,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8033,7 +8033,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8060,7 +8060,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8072,7 +8072,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8104,7 +8104,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8131,7 +8131,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8143,7 +8143,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8175,7 +8175,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8202,7 +8202,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8214,7 +8214,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8246,7 +8246,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8273,7 +8273,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8285,7 +8285,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8317,7 +8317,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8344,7 +8344,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8356,7 +8356,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8388,7 +8388,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8415,7 +8415,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8427,7 +8427,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8464,7 +8464,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8491,7 +8491,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8503,7 +8503,7 @@
       "oneOf": [
        {
         "additionalProperties": true,
-        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+        "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
         "type": "object"
        },
        {
@@ -8533,7 +8533,7 @@
     "oneOf": [
      {
       "additionalProperties": true,
-      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [[\"lumMod\", 0.75]]} (\"alpha\"? from 0 to 1)",
+      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\", \"mods\"?: [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]} (\"alpha\"? from 0 to 1)",
       "type": "object"
      },
      {

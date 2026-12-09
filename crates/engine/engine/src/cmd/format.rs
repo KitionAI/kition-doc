@@ -107,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("format.increaseFontSizeByOne", "Grow Font 1 Point", "Home › Font", |s, _| nudge_size(s, 1.0)),
         CommandSpec::new("format.decreaseFontSizeByOne", "Shrink Font 1 Point", "Home › Font", |s, _| nudge_size(s, -1.0)),
         CommandSpec::new("format.color", "Font Color", "Home › Font", color)
-            .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods": [["lumMod", 0.75]]} | {"auto": true}}"##),
+            .params(r##"{"color": {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods": [{"kind": "luminanceMultiply", "amount": 0.75}]} | {"auto": true}}"##),
         CommandSpec::new("format.highlight", "Text Highlight Color", "Home › Font", highlight).params(
             r#"{"color": "yellow|brightGreen|turquoise|pink|blue|red|darkBlue|teal|green|violet|darkRed|darkYellow|gray50|gray25|black|none"}"#,
         ),

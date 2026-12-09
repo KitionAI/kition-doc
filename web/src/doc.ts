@@ -109,10 +109,10 @@ export function describe(info: KitEngineInfo): DocInfo {
 
 /** A colour as a document stores it (the shared colour `kdm.Color`; the bases the document uses). */
 export type StoredColor =
-  | { rgb: string; alpha?: number; mods?: (string | number)[][] }
-  | { theme: string; alpha?: number; mods?: (string | number)[][] }
-  | { preset: string; alpha?: number; mods?: (string | number)[][] }
-  | { system: string; last: string; alpha?: number; mods?: (string | number)[][] }
+  | { rgb: string; alpha?: number; mods?: { kind: string; amount?: number }[] }
+  | { theme: string; alpha?: number; mods?: { kind: string; amount?: number }[] }
+  | { preset: string; alpha?: number; mods?: { kind: string; amount?: number }[] }
+  | { system: string; last: string; alpha?: number; mods?: { kind: string; amount?: number }[] }
   | { auto: true }
 
 /** `format.state`: the formatting at the selection. `props` is what is set on the text itself (the
@@ -149,8 +149,8 @@ export type FormatState = {
   paragraphStyle?: string
   paragraphStyleName?: string
   /** The text colour as stored: the shared colour `kdm.Color` (`{"rgb":"#C00000"}`,
-   * `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`); `null` when the selection
-   * mixes colours. */
+   * `{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.75}]}`, `{"auto":true}`);
+   * `null` when the selection mixes colours. */
   color?: StoredColor | null
   /** The text colour as shown: `RRGGBB` resolved through the document's theme, or `auto`. */
   colorShown?: string | null

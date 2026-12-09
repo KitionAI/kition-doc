@@ -336,7 +336,7 @@ mod tests {
             r#"<a:solidFill {A}><a:schemeClr val="accent1"><a:lumMod val="75000"/><a:alpha val="40000"/></a:schemeClr></a:solidFill>"#
         )))
         .unwrap();
-        assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"theme":"accent1","alpha":0.4,"mods":[["lumMod",0.75]]}"#);
+        assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"theme":"accent1","alpha":0.4,"mods":[{"kind":"luminanceMultiply","amount":0.75}]}"#);
         let c = color(&el(&format!(r#"<a:sysClr {A} val="windowText" lastClr="000000"/>"#))).unwrap();
         assert_eq!(serde_json::to_string(&c).unwrap(), r##"{"system":"windowText","last":"#000000"}"##);
     }

@@ -46,7 +46,8 @@ pub fn refuse_for_agent(command: &str) -> Result<(), String> {
         return Err(format!(
             "`{command}` reaches files by path or starts a program, and this kit works only on files of its workspace, through its \
              host: it is not available to the agent. The host opens, saves and exports the document (`file.export` answers PDF or \
-             PNG as data); give pictures and mail merge lists as data (`image.insert {{\"data\"}}`, `mailMerge.recipients {{\"rows\"}}`)"
+             PNG as data); a picture is drawing.insert {{\"kind\": \"picture\", \"picture\": {{\"path\"}}}} (a file of the \
+             workspace), a mail merge list is data (`mailMerge.recipients {{\"rows\"}}`)"
         ));
     }
     Ok(())
@@ -120,14 +121,13 @@ mod tests {
     use super::*;
 
     /// The manifest keeps from agents (`agent.exclude`) what the kit refuses them although it
-    /// names no file, then the commands withheld from agents (`agent::WITHHELD`); the kit refuses
-    /// agents every command that names a file, and not the rest.
+    /// names no file (the editor's commands are `agent.editorOnly`, `agent::editor_only`); the kit
+    /// refuses agents every command that names a file, and not the rest.
     #[test]
     fn the_manifest_excludes_what_the_kit_refuses_agents() {
         let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap_or_default();
         let excluded: Vec<&str> = manifest["agent"]["exclude"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
-        let refused: Vec<&str> = AGENT_EXCLUDED.iter().copied().chain(crate::agent::WITHHELD.iter().map(|(id, _)| *id)).collect();
-        assert_eq!(excluded, refused);
+        assert_eq!(excluded, AGENT_EXCLUDED);
         for command in AGENT_EXCLUDED.iter().chain(&["file.save", "file.saveAs", "image.insert", "mailMerge.recipients", "file.open"]) {
             assert!(refuse_for_agent(command).is_err(), "{command}");
         }

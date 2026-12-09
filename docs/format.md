@@ -56,8 +56,8 @@ run properties (`mark`) and, for the last paragraph of a section, that section's
 
 **Run properties** are marks of a paragraph's `text` (`CharProps` under "Definitions"). The ones
 that mean what a run mark of the shared office text means take its name and value (`font`,
-`fontEa`, `fontCs`, `size`, `bold`, `italic`, `underline`, `underlineStyle`, `underlineColor`,
-`strike`, `baseline`, `caps`, `spacing`, `kern`, `color`, `highlight`, `link`, `lang`, `noProof`);
+`fontEa`, `fontCs`, `size`, `bold`, `italic`, `underline`, `underlineColor`, `strike`,
+`baseline`, `caps`, `spacing`, `kerningFrom`, `color`, `highlight`, `link`, `language`, `proofing`);
 the rest are the kit's own (`hollow` is a toggle: hollow letters, `.docx` `w:outline`; the shared
 `outline` is a stroke, which this kit's text does not have). Three marks hold
 references: `ins` and `del` name the `Revision` of a tracked insertion or deletion, `fmtChange` the
@@ -384,14 +384,14 @@ tool id `` + `id`.
 | `ins` | none | [`ObjectRef`](#objectref) |  |
 | `italic` | after | boolean |  |
 | `italicCs` | after | boolean |  |
-| `kern` | after | number | points |
-| `lang` | after | string |  |
+| `kerningFrom` | after | number | points |
 | `langBidi` | after | string |  |
 | `langEa` | after | string |  |
+| `language` | after | string |  |
 | `link` | none | [`office.Hyperlink`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officehyperlink) |  |
-| `noProof` | after | boolean |  |
 | `object` | none | string |  |
 | `position` | after | number | points |
+| `proofing` | after | boolean |  |
 | `rtl` | after | boolean |  |
 | `scale` | after | number | fraction |
 | `sdt` | none | array of [`Wrapper`](#wrapper) |  |
@@ -403,9 +403,8 @@ tool id `` + `id`.
 | `strikethroughKept` | after | [`StrikeKept`](#strikekept) |  |
 | `style` | after | string |  |
 | `textEffects` | after | string |  |
-| `underline` | after | boolean |  |
+| `underline` | after | one of `none`, `single`, `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash` and 6 more |  |
 | `underlineColor` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
-| `underlineStyle` | after | one of `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash` and 4 more |  |
 
 ### `Cell`
 
@@ -682,8 +681,7 @@ Run properties, each inherited when left out.
 | `fontSize` | number | points |  |  |
 | `bold` | boolean |  |  |  |
 | `italic` | boolean |  |  |  |
-| `underline` | boolean |  |  |  |
-| `underlineStyle` | one of `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash`, `dotDashThick`, `dotDotDash` and 4 more |  |  |  |
+| `underline` | one of `none`, `single`, `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash` and 6 more |  |  |  |
 | `underlineColor` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `strikethrough` | one of `none`, `single`, `double` |  |  |  |
 | `strikethroughKept` | [`StrikeKept`](#strikekept) |  |  |  |
@@ -701,13 +699,13 @@ Run properties, each inherited when left out.
 | `fitText` | [`FitText`](#fittext) |  |  |  |
 | `eastAsianLayout` | [`EastAsianLayout`](#eastasianlayout) |  |  |  |
 | `position` | number | points |  | Raised (positive) or lowered (negative) from the baseline, at the same size. |
-| `kern` | number | points |  |  |
+| `kerningFrom` | number | points |  |  |
 | `hollow` | boolean |  |  | Hollow letters, drawn as their outlines (`.docx` `w:outline`). |
 | `shadow` | boolean |  |  | Drawn with a shadow. |
 | `emboss` | boolean |  |  | Embossed. |
 | `engrave` | boolean |  |  | Engraved. |
-| `lang` | string |  |  |  |
-| `noProof` | boolean |  |  |  |
+| `language` | string |  |  |  |
+| `proofing` | boolean |  |  |  |
 | `rtl` | boolean |  |  | Right-to-left text. |
 | `cs` | boolean |  |  | Complex-script text: the complex-script font, size, bold and italic apply. |
 | `fontFamilyComplexScript` | string |  |  |  |

@@ -208,7 +208,7 @@ schema says which.
 | `row.heightRule` | `auto`, `atLeast`, `exact` | `table.properties` |
 
 **Colours.** Every colour parameter takes only the colour a document stores, the shared colour
-(`kdm.Color`): `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [["lumMod", 0.75]]}`, or
+(`kdm.Color`): `{"rgb": "#C00000"}`, `{"theme": "accent1", "mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}`, or
 `{"auto": true}` (the automatic colour: for text, black or white against its background; for
 shading, borders and the page, none). That is `format.color`, `format.shading`,
 `paragraph.shading`, `table.shading`, `page.color`, `page.watermark`, border and table-style
@@ -224,15 +224,15 @@ colours, `shape.fill`, `shape.outline`, `shape.insert`, `shape.effects`, `ink.st
 caret's `row` and `cell`, and `columnWidth`. Written back unchanged, that answer changes nothing.
 
 A theme colour follows the document's theme: `theme.set` and `theme.colors` change what it shows
-without changing it. The amounts of `mods` are fractions (`0.75` is 75%); `["lumMod", 0.6],
-["lumOff", 0.4]` is the word processor's "lighter 40%". `inspect`, `file.paragraph` and
+without changing it. The amounts of `mods` are fractions (`0.75` is 75%); `{"kind": "luminanceMultiply", "amount": 0.6},
+{"kind": "luminanceOffset", "amount": 0.4}` is the word processor's "lighter 40%". `inspect`, `file.paragraph` and
 `format.state` (`props.color`, `effective.color`) answer the stored form; `format.state` also
 answers `effective.colorShown`, the `RRGGBB` it is drawn with. A highlight is one of the highlighter's words (`format.highlight`).
 
 `format.set` takes, and `inspect` and `file.paragraph` answer, a run's properties under the
-shared run marks' names and values where they mean the same: `underline` (`true`/`false`) and
-`underlineStyle` (`words`, `double`, `thick`, `dotted`, `dashed`, `dotDash`, `dotDotDash`, `wavy`,
-`wavyDouble`), `strikethrough` (`none`, `single`, `double`), `baseline` (`0.3` superscript, `-0.25`
+shared run marks' names and values where they mean the same: `underline` (`none`, `single`,
+`words`, `double`, `thick`, `dotted`, `dashed`, `dotDash`, `dotDotDash`, `wavy`, `wavyDouble`),
+`kerningFrom`, `language`, `proofing` (`false` for text not proofed), `strikethrough` (`none`, `single`, `double`), `baseline` (`0.3` superscript, `-0.25`
 subscript, `0`), `highlight` (a highlighter colour as a colour, `{"rgb": "#FFFF00"}`) and `link`
 (`{"kind": "url", "url": "https://…"}`, or `"#bookmark"` as its `url`).
 

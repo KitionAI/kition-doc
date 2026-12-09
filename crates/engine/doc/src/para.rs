@@ -339,8 +339,9 @@ pub enum InlineObject {
         alt: String,
         #[serde(default)]
         float: Float,
-        /// What is cut off each side (left, top, right, bottom), fractions; a negative value pads.
-        #[serde(default, skip_serializing_if = "is_no_crop")]
+        /// What is cut off each side, fractions, stored `{left, top, right, bottom}` (a side at 0 left
+        /// out); a negative value pads.
+        #[serde(default, skip_serializing_if = "is_no_crop", with = "kition_office_core::stored::ratio_sides")]
         crop: crate::drawing::Crop,
         /// Corrections and opacity (brightness and contrast, grey scale, opacity…).
         #[serde(default, skip_serializing_if = "crate::drawing::PictureAdjust::is_identity")]

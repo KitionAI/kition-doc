@@ -253,10 +253,10 @@ fn a_run_with_a_theme_colour_is_the_shared_colour() {
     };
     stored(
         &run,
-        r##"{"bold":true,"underlineColor":{"auto":true},"color":{"theme":"accent1","mods":[["lumMod",0.74902]]},"colorKept":{"val":"2F5496","resolved":"#104861"}}"##,
+        r##"{"bold":true,"underlineColor":{"auto":true},"color":{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.74902}]},"colorKept":{"val":"2F5496","resolved":"#104861"}}"##,
     );
     let tinted = CharProps { color: Some(theme_color(SchemeSlot::Text2, Some(0x99), None)), ..Default::default() };
-    stored(&tinted, r#"{"color":{"theme":"text2","mods":[["lumMod",0.6],["lumOff",0.4]]}}"#);
+    stored(&tinted, r#"{"color":{"theme":"text2","mods":[{"kind":"luminanceMultiply","amount":0.6},{"kind":"luminanceOffset","amount":0.4}]}}"#);
 }
 
 /// A table cell with a border and theme shading.
@@ -274,7 +274,7 @@ fn a_bordered_shaded_cell_stores_shared_colours() {
     };
     stored(
         &cell,
-        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[["lumMod",0.2],["lumOff",0.8]]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal","noWrap":false}"##,
+        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[{"kind":"luminanceMultiply","amount":0.2},{"kind":"luminanceOffset","amount":0.8}]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal","noWrap":false}"##,
     );
 }
 

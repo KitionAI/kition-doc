@@ -429,7 +429,7 @@ async fn the_editors_commands_are_refused_for_an_agent_naming_the_kept_one() {
         let input = json!({ "path": FILE, "steps": [{ "command": command, "params": {} }] });
         let refused = tools::call_as(&f.kits, "doc_run", &input, f.options, "test-agent").await;
         let message = format!("{refused:?}");
-        assert!(matches!(refused, Some(Err(_))) && message.contains(&format!("did you mean `{kept}`")), "{command}: {message}");
+        assert!(matches!(refused, Some(Err(_))) && message.contains(&format!("use {kept}")), "{command}: {message}");
     }
     assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused call changes nothing");
     f.close().await;

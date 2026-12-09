@@ -3,241 +3,51 @@
 //! command per effect and one written form per value, and is told the kept one when it uses
 //! another:
 //!
-//! - [`WITHHELD`]: the commands a kept one replaces, each with what an agent uses instead. A
-//!   process that serves a host's agents (`kition-doc`) does not list them, and lists each id as a
-//!   keyword of the command that replaces it, so the host's "did you mean" names that one; the
-//!   manifest's `agent.exclude` lists them for the hosts that read it; and a call made as an agent
-//!   ([`kition_doc_engine::Origin`] of kind agent) is refused naming the kept command.
+//! - [`editor_only`]: the commands a kept one replaces, each with what an agent uses instead: the
+//!   manifest's `agent.editorOnly`, which Kition's tools read (they neither list these commands to
+//!   an agent nor run them for one, and say what to use instead).
 //! - [`check`]: the forms an agent call may not use: a paragraph by its index or path (only by its
 //!   id, `{"para": "p…", "off": n}`), an object by a JSON number (only by the string the reads
 //!   answer), `id` and `ids` crossed, a comment by its session number, a style by its name, a line
-//!   break inside `text.insert`, a shape moved with the picture commands, and the selection the
-//!   call did not set: a command that acts where the caret is runs only after the call names the
-//!   place (`on`, or a `select.range` step earlier in the same call).
+//!   break inside `text.insert`, a drawing object resized or turned with the picture commands
+//!   (`arrange.bounds`, `arrange.rotate`, `arrange.rotation`, `image.size` name pictures only: the
+//!   declaration cannot say "for some objects"), and the selection the call did not set: a command
+//!   that acts where the caret is runs only after the call names the place (`on`, or a
+//!   `select.range` step earlier in the same call).
 //! - [`answer`]: what the kit answers an agent names things the same way: a position as
 //!   `{"para", "off"}`, a new paragraph, table or comment by its id, a comment by its tool id.
 //!
-//! The list is data, not code, so that it can move into the SDK's shared declaration of what a
-//! kit offers agents.
+//! The kit refuses here only what the declaration cannot say: a form of a kept command's
+//! parameters, or a command that is an agent's for some objects and not others.
 
 use kition_doc_engine::doc::{Block, Document, InlineObject, Pos};
 use serde_json::{Map, Value, json};
 
-/// The commands an agent is not offered, and what it uses instead (the first word is the kept
-/// command's id).
-pub const WITHHELD: &[(&str, &str)] = &[
-    // Drawing objects: `drawing.*` (shared with Slide and Sheet).
-    ("shape.insert", "drawing.insert {\"kind\": \"shape\", \"geometry\": {\"preset\": \"rect\"}, \"frame\", \"placement\"}"),
-    ("textBox.insert", "drawing.insert {\"kind\": \"textBox\", \"text\": {\"paragraphs\": [...]}}"),
-    ("chart.insert", "drawing.insert {\"kind\": \"chart\", \"chart\": {\"kind\", \"categories\", \"series\"}}"),
-    ("artText.insert", "drawing.insert {\"kind\": \"textBox\", \"warp\"}"),
-    ("shape.fill", "drawing.format {\"ids\", \"fill\"}"),
-    ("shape.outline", "drawing.format {\"ids\", \"stroke\"}"),
-    ("shape.change", "drawing.format {\"ids\", \"geometry\": {\"preset\"}}"),
-    ("arrange.group", "drawing.group {\"ids\"}"),
-    ("arrange.ungroup", "drawing.ungroup {\"ids\"}"),
-    ("select.addObject", "drawing.group {\"ids\"} (name the objects by id)"),
-    ("select.objects", "drawing.group {\"ids\"} (name the objects by id)"),
-    ("ink.pen", "drawing.ink {\"placement\": {\"page\"}, \"strokes\"}"),
-    ("ink.pencil", "drawing.ink {\"placement\": {\"page\"}, \"strokes\"}"),
-    ("ink.highlighter", "drawing.ink {\"placement\": {\"page\"}, \"strokes\"}"),
-    ("ink.select", "drawing.describe {} (every drawing object with its id)"),
-    ("ink.state", "drawing.describe {} (every drawing object with its id)"),
-    ("ink.shape", "drawing.insert {\"kind\": \"shape\"}"),
-    ("ink.stroke", "drawing.ink {\"placement\": {\"page\"}, \"strokes\"}"),
-    ("ink.erase", "drawing.erase {\"placement\": {\"page\"}, \"path\"}"),
-    ("ink.eraser", "drawing.erase {\"placement\": {\"page\"}, \"path\"}"),
-    // Writing text: `text.insert` where `select.range` put the caret, `paragraph.insert` for a new paragraph.
-    ("paragraph.text", "text.insert {\"text\"} after a select.range step over the paragraph's text"),
-    ("file.setText", "text.insert {\"text\"} after a select.range step, or paragraph.insert {\"after\": \"p…\", \"text\"}"),
-    ("edit.pasteText", "text.insert {\"text\"} (text with paragraph breaks: edit.pasteSpecial {\"as\": \"text\", \"text\"})"),
-    ("edit.pasteMerge", "text.insert {\"text\"} (text with paragraph breaks: edit.pasteSpecial {\"as\": \"text\", \"text\"})"),
-    // Character formatting: `format.set {props}`, as format.state reads `props`.
-    ("format.bold", "format.set {\"props\": {\"bold\": true}}"),
-    ("format.italic", "format.set {\"props\": {\"italic\": true}}"),
-    ("format.underline", "format.set {\"props\": {\"underline\": true, \"underlineStyle\": \"single\"}}"),
-    ("format.doubleUnderline", "format.set {\"props\": {\"underline\": true, \"underlineStyle\": \"double\"}}"),
-    ("format.wordUnderline", "format.set {\"props\": {\"underline\": true, \"underlineStyle\": \"words\"}}"),
-    ("format.strikethrough", "format.set {\"props\": {\"strikethrough\": \"single\"}}"),
-    ("format.doubleStrikethrough", "format.set {\"props\": {\"strikethrough\": \"double\"}}"),
-    ("format.border", "format.set {\"props\": {\"border\"}} (format.state reads it)"),
-    ("format.subscript", "format.set {\"props\": {\"baseline\"}} (format.state reads it)"),
-    ("format.superscript", "format.set {\"props\": {\"baseline\"}} (format.state reads it)"),
-    ("format.allCaps", "format.set {\"props\": {\"caps\": \"all\"}}"),
-    ("format.smallCaps", "format.set {\"props\": {\"caps\": \"small\"}}"),
-    ("format.hidden", "format.set {\"props\": {\"hidden\": true}}"),
-    ("format.outline", "format.set {\"props\": {\"hollow\": true}}"),
-    ("format.shadow", "format.set {\"props\": {\"shadow\": true}}"),
-    ("format.emboss", "format.set {\"props\": {\"emboss\": true}}"),
-    ("format.engrave", "format.set {\"props\": {\"engrave\": true}}"),
-    ("format.fontName", "format.set {\"props\": {\"fontFamily\": \"Georgia\"}}"),
-    ("format.fontSize", "format.set {\"props\": {\"fontSize\": 14}}"),
-    ("format.color", "format.set {\"props\": {\"color\": {\"rgb\": \"#C00000\"}}}"),
-    ("format.highlight", "format.set {\"props\": {\"highlight\": {\"rgb\": \"#FFFF00\"}}}"),
-    ("format.shading", "format.set {\"props\": {\"shading\"}} (format.state reads it)"),
-    ("format.spacing", "format.set {\"props\": {\"spacing\"}} (format.state reads it)"),
-    ("format.scale", "format.set {\"props\": {\"scale\"}} (format.state reads it)"),
-    ("format.position", "format.set {\"props\": {\"position\"}} (format.state reads it)"),
-    ("format.charStyle", "format.set {\"props\": {\"style\": \"<character style id>\"}}"),
-    ("format.increaseFontSize", "format.set {\"props\": {\"fontSize\"}}"),
-    ("format.decreaseFontSize", "format.set {\"props\": {\"fontSize\"}}"),
-    ("format.increaseFontSizeByOne", "format.set {\"props\": {\"fontSize\"}}"),
-    ("format.decreaseFontSizeByOne", "format.set {\"props\": {\"fontSize\"}}"),
-    ("edit.formatPainter", "format.state, then format.set with the props it read"),
-    ("edit.copyFormat", "format.state, then format.set with the props it read"),
-    ("edit.pasteFormat", "format.set with the props format.state read"),
-    // Paragraph properties: `paragraph.set {props}`, as paragraph.dialog reads `props`.
-    ("format.alignLeft", "paragraph.set {\"props\": {\"align\": \"left\"}}"),
-    ("format.alignCenter", "paragraph.set {\"props\": {\"align\": \"center\"}}"),
-    ("format.alignRight", "paragraph.set {\"props\": {\"align\": \"right\"}}"),
-    ("format.justify", "paragraph.set {\"props\": {\"align\": \"justify\"}}"),
-    ("paragraph.distribute", "paragraph.set {\"props\": {\"align\": \"justify\", \"justifyBy\"}} (paragraph.dialog reads both)"),
-    ("paragraph.align", "paragraph.set {\"props\": {\"align\"}}"),
-    ("paragraph.rtl", "paragraph.set {\"props\": {\"bidi\": true}}"),
-    ("paragraph.ltr", "paragraph.set {\"props\": {\"bidi\": false}}"),
-    ("paragraph.indents", "paragraph.set {\"props\": {\"indentLeft\", \"indentRight\", \"indentFirst\"}}"),
-    ("paragraph.indent", "paragraph.set {\"props\": {\"indentLeft\"}}"),
-    ("paragraph.outdent", "paragraph.set {\"props\": {\"indentLeft\"}}"),
-    ("paragraph.hangingIndent", "paragraph.set {\"props\": {\"indentFirst\"}} (negative: hanging)"),
-    ("paragraph.removeHanging", "paragraph.set {\"props\": {\"indentFirst\": 0}}"),
-    ("paragraph.lineSpacing", "paragraph.set {\"props\": {\"lineSpacing\"}}"),
-    ("paragraph.single", "paragraph.set {\"props\": {\"lineSpacing\": 1}}"),
-    ("paragraph.oneAndHalf", "paragraph.set {\"props\": {\"lineSpacing\": 1.5}}"),
-    ("paragraph.double", "paragraph.set {\"props\": {\"lineSpacing\": 2}}"),
-    ("paragraph.spacing", "paragraph.set {\"props\": {\"spaceBefore\", \"spaceAfter\"}}"),
-    ("paragraph.addSpaceBefore", "paragraph.set {\"props\": {\"spaceBefore\"}}"),
-    ("paragraph.removeSpaceAfter", "paragraph.set {\"props\": {\"spaceAfter\": 0}}"),
-    ("paragraph.keepNext", "paragraph.set {\"props\": {\"keepNext\": true}}"),
-    ("paragraph.keepLines", "paragraph.set {\"props\": {\"keepLines\": true}}"),
-    ("paragraph.pageBreakBefore", "paragraph.set {\"props\": {\"pageBreakBefore\": true}}"),
-    ("paragraph.widowControl", "paragraph.set {\"props\": {\"widowControl\": true}}"),
-    ("paragraph.asianTypography", "paragraph.set {\"props\": {\"kinsoku\", \"overflowPunct\", \"topLinePunct\", \"autoSpaceDe\", \"autoSpaceDn\"}}"),
-    ("paragraph.tabs", "paragraph.set {\"props\": {\"tabs\"}} (the whole list, as paragraph.dialog reads it)"),
-    ("paragraph.outlineLevel", "paragraph.set {\"props\": {\"outlineLevel\"}}"),
-    ("paragraph.shading", "paragraph.set {\"props\": {\"shading\"}}"),
-    ("paragraph.borders", "paragraph.set {\"props\": {\"borders\"}}"),
-    ("dropCap.set", "paragraph.set {\"props\": {\"dropCap\"}}"),
-    ("paragraph.style", "paragraph.set {\"props\": {\"style\": \"Heading1\"}} (the style's id)"),
-    ("paragraph.normal", "paragraph.set {\"props\": {\"style\": \"Normal\"}}"),
-    ("paragraph.heading1", "paragraph.set {\"props\": {\"style\": \"Heading1\"}}"),
-    ("paragraph.heading2", "paragraph.set {\"props\": {\"style\": \"Heading2\"}}"),
-    ("paragraph.heading3", "paragraph.set {\"props\": {\"style\": \"Heading3\"}}"),
-    ("style.apply", "paragraph.set {\"props\": {\"style\": \"<style id>\"}}"),
-    // Breaks.
-    ("text.pageBreak", "page.break {\"kind\": \"page\"}"),
-    ("page.insertBreak", "page.break {\"kind\": \"page\"}"),
-    ("text.columnBreak", "page.break {\"kind\": \"column\"}"),
-    ("text.lineBreak", "page.break {\"kind\": \"textWrapping\"}"),
-    // The caret and the selection: a step names its place (`select.range`, `on`).
-    ("caret.left", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.right", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.up", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.down", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.wordLeft", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.wordRight", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.home", "select.range {\"anchor\": {\"para\", \"off\": 0}, \"focus\": {\"para\", \"off\": 0}}"),
-    ("caret.end", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.paraUp", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.paraDown", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.pageUp", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.pageDown", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.docStart", "select.range {\"anchor\": {\"para\", \"off\": 0}, \"focus\": {\"para\", \"off\": 0}}"),
-    ("caret.docEnd", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.pastCitation", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("caret.set", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("edit.goto", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("select.word", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("select.sentence", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("select.paragraph", "select.range over the paragraph's text, or a step's \"on\": [\"p…\"] (the paragraph's id)"),
-    ("select.line", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("select.collapse", "select.range with \"anchor\" equal to \"focus\""),
-    ("select.extend", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    ("select.similar", "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}"),
-    (
-        "edit.selectAll",
-        "select.range from the first paragraph's start to the last one's end, or a step's \"on\" with the paragraph ids doc_inspect lists",
-    ),
-    ("table.selectTable", "select.range into one of the table's cells (doc_inspect lists their ids in details.blocks[].cells)"),
-    ("table.selectRow", "select.range into the row's cell (doc_inspect lists the cells' ids in details.blocks[].cells)"),
-    ("table.selectCell", "select.range into the cell (doc_inspect lists the cells' ids in details.blocks[].cells)"),
-    ("text.backspace", "text.delete after a select.range step over the characters"),
-    ("text.deleteWordBack", "text.delete after a select.range step over the characters"),
-    ("text.deleteWordForward", "text.delete after a select.range step over the characters"),
-    // Headers and footers: whole by text, or their paragraphs by id.
-    ("header.edit", "header.insert {\"text\"}, or select.range on a header paragraph's id"),
-    ("footer.edit", "footer.insert {\"text\"}, or select.range on a footer paragraph's id"),
-    ("header.close", "select.range on a body paragraph's id"),
-    ("headerFooter.next", "select.range on the header or footer paragraph's id"),
-    ("headerFooter.previous", "select.range on the header or footer paragraph's id"),
-    // Page setup: `page.pageSetup {section}`, as page.section reads it.
-    ("page.margins", "page.pageSetup {\"section\": {\"marginTop\", \"marginBottom\", \"marginLeft\", \"marginRight\"}}"),
-    ("page.orientation", "page.pageSetup {\"section\": {\"landscape\": true}}"),
-    ("page.size", "page.pageSetup {\"section\": {\"pageWidth\", \"pageHeight\"}}"),
-    ("page.verticalAlign", "page.pageSetup {\"section\": {\"verticalAlign\"}}"),
-    ("page.differentFirstPage", "page.pageSetup {\"section\": {\"titlePage\": true}}"),
-    ("page.pageNumberFormat", "page.pageSetup {\"section\": {\"pageNumberFormat\"}}"),
-    // Tables: `table.insert`, `table.properties`, `table.borders`.
-    ("spreadsheet.insert", "table.insert {\"cells\": [[\"Region\", \"Sales\"], [\"North\", \"1.2M\"]]}"),
-    ("table.quick", "table.insert {\"rows\", \"columns\", \"style\"}"),
-    ("table.draw", "table.insert {\"rows\", \"columns\"}"),
-    ("table.eraser", "table.merge"),
-    ("table.columnWidth", "table.properties {\"columnWidth\"}"),
-    ("table.rowHeight", "table.properties {\"row\": {\"height\", \"heightRule\"}}"),
-    ("table.cellInsets", "table.properties {\"cellInsets\"}"),
-    ("table.borderPainter", "table.borders"),
-    // Reads: `doc_inspect`, `doc_query`, `format.state`, `paragraph.dialog`, `style.manage`.
-    ("file.text", "doc_inspect (each paragraph's text, with its id)"),
-    ("file.paragraph", "paragraph.dialog with the paragraph in a step's \"on\""),
-    ("file.selection", "format.state after a select.range step"),
-    ("file.wordCount", "doc_inspect (details.words)"),
-    ("style.list", "style.manage"),
-    // Equations: `equation.insert`, `equation.set` on the selected equation.
-    ("equation.edit", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.exit", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.type", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.insertStructure", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.insertSymbol", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.move", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.backspace", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.delete", "equation.set {\"linear\"} after a select.range onto the equation"),
-    ("equation.enter", "equation.set {\"linear\"} after a select.range onto the equation"),
-    // Stepping through comments, revisions and notes: name them by id.
-    ("comment.next", "comment.list (every thread with its id)"),
-    ("comment.previous", "comment.list (every thread with its id)"),
-    ("comment.goto", "comment.list (every thread with its id)"),
-    ("change.next", "change.list (every revision)"),
-    ("change.previous", "change.list (every revision)"),
-    ("footnote.next", "doc_query (the notes are the document's parts)"),
-    // Editor states and duplicates.
-    ("view.zoomToActual", "view.zoom {\"zoom\": 1}"),
-    ("view.zoomIn", "view.zoom {\"zoom\"}"),
-    ("view.zoomOut", "view.zoom {\"zoom\"}"),
-    ("view.zoomToFit", "view.zoom {\"fit\"}"),
-    ("view.multiplePages", "view.zoom {\"fit\"}"),
-    ("view.pageWidth", "view.zoom {\"fit\"}"),
-    ("style.pane", "view.stylesPane"),
-    ("change.markup", "change.options"),
-    ("change.showMarkup", "change.options"),
-    ("file.protect", "file.restrictEditing {\"mode\"}"),
-    ("autoText.insert", "quickPart.insert"),
-];
+/// The commands that are a person's, the editor's (the manifest's `agent.editorOnly`), each with
+/// what an agent uses instead (the first word is the kept command's id). Kition's tools neither
+/// list them to an agent nor run them for one; the kit reads the same table to name the kept
+/// command in its own messages.
+pub fn editor_only() -> &'static [(String, String)] {
+    static TABLE: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let manifest: Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap_or_default();
+        manifest["agent"]["editorOnly"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(command, instead)| (command.clone(), instead.as_str().unwrap_or_default().to_owned()))
+            .collect()
+    })
+}
 
-/// What an agent uses instead of `command`, when `command` is withheld from agents.
+/// What an agent uses instead of `command`, when `command` is the editor's ([`editor_only`]).
 pub fn withheld(command: &str) -> Option<&'static str> {
-    WITHHELD.iter().find(|(id, _)| *id == command).map(|(_, instead)| *instead)
+    editor_only().iter().find(|(id, _)| id == command).map(|(_, instead)| instead.as_str())
 }
 
 /// The id of the command an agent uses instead of a withheld one: the first word of its text.
 pub fn kept_command(instead: &str) -> &str {
     instead.split([' ', ',']).next().unwrap_or(instead)
-}
-
-/// The refusal of a withheld command, naming the kept one.
-pub fn refuse_withheld(command: &str) -> Result<(), String> {
-    match withheld(command) {
-        Some(instead) => Err(format!("invalid_params: `{command}` is the editor's command and is not offered to agents; use {instead}")),
-        None => Ok(()),
-    }
 }
 
 /// Where an agent reads a paragraph's id.
@@ -336,7 +146,6 @@ pub struct Named {
 /// Refuses the forms an agent may not use in a call of `command` with `params` (see the module
 /// docs), each naming the form to write and where the id is read.
 pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Result<(), String> {
-    refuse_withheld(command)?;
     let refuse = |what: String| Err(format!("invalid_params: {command}: {what}"));
     for name in positions(command) {
         let Some(value) = params.get(*name).filter(|value| !value.is_null()) else { continue };
@@ -357,6 +166,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
         }
     }
     objects(command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
+    pictures_only(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     if command == "paragraph.insert" {
         for name in ["after", "before"] {
             if let Some(value) = params.get(name).filter(|value| !value.is_null() && !value.is_string()) {
@@ -383,7 +193,6 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
         stored_words(params.get("props").unwrap_or(&Value::Null)).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     }
     style_by_id(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
-    pictures_only(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     let names_objects = ["ids", "id"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
     if needs_place(command, params) && !named.on && !named.selected && !names_objects {
         return refuse(format!(
@@ -446,15 +255,14 @@ fn style_by_id(doc: &Document, command: &str, params: &Value) -> Result<(), Stri
     }
 }
 
-/// The picture commands that move, turn or stack an object (`arrange.*`, `image.size`) act on
-/// pictures only: a shape, text box, chart or group is moved with `drawing.transform` and stacked
-/// with `drawing.arrange`.
+/// The picture commands an agent keeps that resize or turn an object (`arrange.bounds`,
+/// `arrange.rotate`, `arrange.rotation`, `image.size`) act on pictures only: a shape, text box,
+/// chart or group is resized and turned with `drawing.transform`.
 fn pictures_only(doc: &Document, command: &str, params: &Value) -> Result<(), String> {
     let instead = match command {
-        "arrange.bounds" | "arrange.nudge" | "arrange.rotation" | "arrange.rotate" | "arrange.position" | "image.size" => {
+        "arrange.bounds" | "arrange.rotation" | "arrange.rotate" | "image.size" => {
             "drawing.transform {\"ids\", \"frame\" | \"dx\", \"dy\" | \"rotateBy\"}"
         }
-        "arrange.bringForward" | "arrange.sendBackward" => "drawing.arrange {\"ids\", \"order\"}",
         _ => return Ok(()),
     };
     let Some(ids) = params.get("ids").and_then(Value::as_array) else { return Ok(()) };
@@ -620,13 +428,12 @@ mod tests {
     fn every_withheld_command_names_a_kept_one() {
         let doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
         let ids: Vec<String> = doc.commands().into_iter().map(|command| command.id).collect();
-        for (command, instead) in WITHHELD {
+        assert!(!editor_only().is_empty(), "the manifest declares the editor's commands");
+        for (command, instead) in editor_only() {
             assert!(ids.iter().any(|id| id == command), "{command} is no command");
             let kept = kept_command(instead);
             assert!(kept.starts_with("doc_") || ids.iter().any(|id| id == kept), "{command}: {kept} is no command");
             assert!(withheld(kept).is_none(), "{command}: {kept} is withheld too");
-            let refused = refuse_withheld(command).err().unwrap_or_default();
-            assert!(refused.contains(kept), "{refused}");
         }
     }
 
@@ -669,8 +476,8 @@ mod tests {
         assert!(by_path.contains("by id"), "{by_path}");
         let caret = refused(&mut doc, "text.insert", json!({ "text": "x" }));
         assert!(caret.contains("select.range") && caret.contains("\"on\""), "{caret}");
-        let withheld = refused(&mut doc, "format.bold", json!({}));
-        assert!(withheld.contains("format.set"), "{withheld}");
+        // The editor's commands are declared (Kition's tools refuse them, naming the kept one).
+        assert_eq!(withheld("format.bold").map(kept_command), Some("format.set"));
         let number = refused(&mut doc, "drawing.transform", json!({ "ids": [1], "dx": 5 }));
         assert!(number.contains("[\"5\"]"), "{number}");
         let one = refused(&mut doc, "drawing.transform", json!({ "id": "1", "dx": 5 }));

@@ -985,8 +985,8 @@ fn a_100_percent_stacked_area_chart_is_stored_percent_stacked_and_written_back_a
     let d = kition_doc_docx::read(&docx).unwrap();
     let g = the_chart(&d);
     let chart = g.chart.as_deref().unwrap_or_else(|| panic!("a stored chart"));
-    assert_eq!(chart.kind, kition_office_core::chart::ChartKind::StackedArea);
-    assert!(chart.percent_stacked && chart.has_stacked_line_or_area() && chart.is_percent(&chart.kind), "{chart:?}");
+    assert_eq!(chart.kind, kition_office_core::chart::ChartKind::Area);
+    assert!(chart.grouping == kition_office_core::chart::Grouping::PercentStacked, "{chart:?}");
     // Drawn stacked to 100%: the value axis runs to 100%.
     let texts: Vec<&str> = g
         .items

@@ -2,9 +2,9 @@
 
 The Doc kit opens, edits and checks Word documents (`.docx`). An agent writes text and headings,
 sets character and paragraph formatting, makes lists and tables, draws shapes, text boxes and
-charts, edits headers and footers, references, comments and tracked changes, checks the document
-for broken links and references, and exports it to PDF or PNG. (An agent cannot insert a picture
-yet: the commands that take one read a file by path, which the kit keeps from agents.)
+charts, inserts pictures from image files of the workspace, edits headers and footers,
+references, comments and tracked changes, checks the document for broken links and references,
+and exports it to PDF or PNG.
 
 <!-- agent-start -->
 ## Start here
@@ -12,7 +12,7 @@ yet: the commands that take one read a file by path, which the kit keeps from ag
 Doc edits Word documents (`.docx`; `.kdoc` only when asked). The one rule: name each paragraph,
 table and object by the `id` an answer gave (`doc_inspect`'s `details.blocks`, a table's `cells`;
 a creating command answers its id), write values as they are read back, set text with
-`format.set`, paragraphs and styles with `paragraph.set`, draw with `drawing.*`. Unsure? Ask
+`format.set`, paragraphs and styles with `paragraph.set`, draw and add pictures with `drawing.*`. Unsure? Ask
 `doc_commands {"query": "format.set"}` or `doc_query {"describe": "kdm.Color"}`.
 
 ### The loop
@@ -44,13 +44,13 @@ doc_run {"path": "Report.docx", "steps": [
 ]}
 ```
 
-`p1F3542F4` is the id `doc_inspect` gave; use yours.
+`p1F3542F4` stands for the id `doc_inspect` gave you.
 
 ### When something is wrong
 
 | You see | Do |
 |---|---|
-| `no command X; did you mean Y?` | use Y |
+| `the editor's, not an agent's command: use Y` | Y |
 | `has not named where it acts` | a `select.range` step before it, or `"on": [ids]` |
 | `names its paragraph by id` | `{"para": "p…", "off": n}`, not `block` or `path` |
 | `holds a number`, `expected a string` | ids as answers give them: `["1"]`, `"p…"` |
@@ -58,8 +58,8 @@ doc_run {"path": "Report.docx", "steps": [
 | `a colour is an object` | `{"rgb": "#C00000"}`, `{"theme": "accent1"}` |
 | `` `style` is the name `` | the id: `Heading1` |
 | `` `props.strikethrough` is true `` | the word read back: `"single"` |
-| `doc.font-substituted` | nothing; the file keeps the font |
-| `conflict` | read `others`; send again with the new `revision` |
+| `doc.font-substituted` | nothing to do |
+| `conflict` | read `others`; retry with the new `revision` |
 
 ### What the checks ask
 
@@ -140,19 +140,19 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 |---|---|
 | Write or replace text | `select.range`, then `text.insert {"text"}`; delete with `text.delete` |
 | Add a paragraph | `paragraph.insert {"after": "p…", "text"}` (answers the new id); split one at the caret with `text.newParagraph` |
-| Character formatting | `format.set {"props"}` with the members `format.state` reads in `props` (`bold`, `italic`, `underline` + `underlineStyle`, `strikethrough` and `caps` as words, `fontFamily`, `fontSize`, `color`, `highlight`, …) |
+| Character formatting | `format.set {"props"}` with the members `format.state` reads in `props` (`bold`, `italic`, `underline`, `strikethrough` and `caps` as words, `fontFamily`, `fontSize`, `color`, `highlight`, …) |
 | Paragraph formatting and style | `paragraph.set {"props"}` with the members `paragraph.dialog` reads in `props` (`style`, `align`, `indentLeft`, `spaceBefore`, `lineSpacing`, `keepNext`, …) |
 | Lists | `paragraph.bullets`, `paragraph.numbering`, or `list.define` with `paragraph.set {"props": {"numbering"}}` |
 | Breaks | `page.break {"kind": "page" \| "column" \| "textWrapping" \| "nextPage" \| …}` |
 | A table | `table.insert {"cells": [[…], …], "style"}`; its rows, cells and look with `table.*` after a `select.range` into a cell |
-| Shapes, text boxes, charts | `drawing.insert`, `drawing.transform`, `drawing.format`, `drawing.text`, `drawing.chart`, `drawing.arrange`, `drawing.group`, `drawing.delete` |
-| Pictures already in the document | `image.*` and `arrange.*` with `ids` (the `drawing.*` commands take no pictures yet) |
+| Shapes, text boxes, charts, pictures | `drawing.insert`, `drawing.transform`, `drawing.format`, `drawing.text`, `drawing.chart`, `drawing.arrange`, `drawing.group`, `drawing.delete`; a picture is `drawing.insert {"kind": "picture", "picture": {"path", "description"}, "frame"}` from an image file of the workspace |
+| A picture's look and alternative text | `image.crop`, `image.border`, `image.effects`, `image.corrections`, `image.altText`, … with `ids` |
 | Page setup | `page.pageSetup {"section"}` with the members `page.section` reads |
 | Headers and footers | `header.insert {"text"}`, `footer.insert {"text"}`, `pageNumber.insert` |
 | Reads | `doc_inspect`, `doc_query`, `format.state`, `paragraph.dialog`, `page.section`, `style.manage`, `drawing.describe`, `comment.list` |
 
 Values are written as they are read: a colour is `{"rgb": "#C00000"}`, `{"theme": "accent1",
-"mods": [["lumMod", 0.75]]}` or, for text, `{"auto": true}`; a style is its id (`Heading1`);
+"mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}` or, for text, `{"auto": true}`; a style is its id (`Heading1`);
 ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's values are those
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
 `{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees); `placement.page` counts
@@ -234,8 +234,8 @@ whose handlers read the same things; it is not always one namespace):
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
 | `change`, `spelling`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
 | the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`; without `id`, Resolve and Delete act on the thread the selection is in) | the comments |
-| the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `arrange.position`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
-| `arrange`, `shape.effects`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
+| the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
+| `arrange.align`, `arrange.wrap`, `shape.effects`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |
 | `style` | the style it names, else all styles |
 | `edit` | replace: every paragraph's text and properties |

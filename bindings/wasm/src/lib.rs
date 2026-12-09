@@ -877,16 +877,10 @@ impl KitDocument for DocDocument {
                 })
                 .collect()
         };
-        // Served for a host, the kit starts no program: Read Aloud is not there (KHP A45).
-        // and the commands withheld from agents are not there either: each is a keyword of the
-        // command an agent uses instead, so a search for it, and the host's "did you mean", find that.
+        // Served for a host, the kit starts no program: Read Aloud is not there (KHP A45). (The
+        // editor's commands are listed: Kition's tools keep them from agents, `agent.editorOnly`.)
         if files::served() {
-            commands.retain(|command| !files::AGENT_EXCLUDED.contains(&command.id.as_str()) && agent::withheld(&command.id).is_none());
-            for (withheld, instead) in agent::WITHHELD {
-                if let Some(kept) = commands.iter_mut().find(|command| command.id == agent::kept_command(instead)) {
-                    kept.keywords.push((*withheld).to_owned());
-                }
-            }
+            commands.retain(|command| !files::AGENT_EXCLUDED.contains(&command.id.as_str()));
         }
         kition_kit::files::declare(&mut commands, files::FILES);
         describe::describe(&mut commands);

@@ -150,7 +150,7 @@ async fn a_moved_paragraph_takes_a_write_by_id_and_a_position_by_index_is_refuse
     f.colleague(&[("paragraph.insert", json!({ "before": 1, "text": "Above" }))]);
     f.run(Some(basis), json!([by_id(&ids[2].0, 0, 5), bold()])).await.unwrap();
     assert!(bold_in(&f, 3), "the paragraph that was block 2 is block 3 now");
-    let input = json!({ "path": FILE, "steps": [by_index(2, 0, 5), bold()] });
+    let input = json!({ "path": FILE, "steps": [by_index(2, 0, 5), { "command": "format.set", "params": { "props": { "bold": true } } }] });
     let refused = tools::call_as(&f.kits, "doc_run", &input, f.options, "test-agent").await;
     let message = format!("{refused:?}");
     assert!(matches!(refused, Some(Err(_))) && message.contains("\\\"para\\\""), "{message}");

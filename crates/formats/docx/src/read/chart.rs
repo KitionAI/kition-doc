@@ -53,7 +53,9 @@ pub(crate) fn chart_items(space: &El, stored: Option<&kition_office_core::stored
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
         return out;
     }
-    let Some(chart) = Chart::parse(space, stored.map(|c| c.percent_stacked), theme) else { return out };
+    let Some(chart) = Chart::parse(space, stored.map(|c| c.grouping == kition_office_core::chart::Grouping::PercentStacked), theme) else {
+        return out;
+    };
     backdrop(&mut out, space, theme, w, h);
     let mut area = Rect { x: PAD, y: PAD, w: (w - 2.0 * PAD).max(1.0), h: (h - 2.0 * PAD).max(1.0) };
     if let Some(t) = &chart.title {
@@ -465,7 +467,7 @@ impl Series {
         let trendline = ser
             .child("c:trendline")
             .map(|t| kition_office_core::chart::Trendline {
-                kind: t.child("c:trendlineType").and_then(|v| v.attr("val")).unwrap_or("linear").to_string(),
+                kind: trendline_word(t.child("c:trendlineType").and_then(|v| v.attr("val")).unwrap_or("linear")),
                 order: num(t, "c:order").map(|v| v as u32),
                 period: num(t, "c:period").map(|v| v as u32),
                 forward: num(t, "c:forward").filter(|v| *v > 0.0),
@@ -477,13 +479,24 @@ impl Series {
             .filter(|e| e.child("c:errDir").and_then(|d| d.attr("val")).is_none_or(|d| d == "y"))
             .filter(|e| e.child("c:errBarType").and_then(|d| d.attr("val")).is_none_or(|t| t == "both"))
             .map(|e| kition_office_core::chart::ErrorBars {
-                kind: e.child("c:errValType").and_then(|v| v.attr("val")).unwrap_or("fixedVal").to_string(),
+                kind: error_bars_word(e.child("c:errValType").and_then(|v| v.attr("val")).unwrap_or("fixedVal")),
                 value: num(e, "c:val"),
             })
             .filter(|e| e.check().is_ok())
             .collect();
         Series { name, color, line_w, line, values, xs, points, fmt, x_fmt, marker, smooth, trendline, error_bars }
     }
+}
+
+/// A part's trendline type (`ST_TrendlineType`) as the word the shared chart takes; an unknown
+/// code stays (and is not drawn).
+fn trendline_word(code: &str) -> String {
+    kition_office_core::chart::trendline_from_ooxml(code).unwrap_or(code).to_string()
+}
+
+/// A part's error amount type (`ST_ErrValType`) as the word the shared chart takes.
+fn error_bars_word(code: &str) -> String {
+    kition_office_core::chart::error_bars_from_ooxml(code).unwrap_or(code).to_string()
 }
 
 /// Category labels of a `c:cat` (string or number cache), capped. Numbers show in the cache's
@@ -2154,10 +2167,10 @@ mod tests {
                 ser(1, "B", Some("00FF00"), &["Q1", "Q2"], &["3", "1"]),
             )
         };
-        let percent = Stored { percent_stacked: true, ..Stored::default() };
+        let percent = Stored { grouping: kition_office_core::chart::Grouping::PercentStacked, ..Stored::default() };
         let stacked = Stored::default();
         let draw = |grouping: &str, stored: Option<&Stored>| texts(&chart_items(&space(&plot(grouping)), stored, &theme(), 300.0, 200.0));
-        // The stored chart's `percentStacked` decides, whatever grouping the part gives.
+        // The stored chart's grouping (`percentStacked`) decides, whatever grouping the part gives.
         let hundred = |t: &[String]| t.iter().any(|t| t == "100%");
         assert!(hundred(&draw("stacked", Some(&percent))), "{:?}", draw("stacked", Some(&percent)));
         assert!(!hundred(&draw("percentStacked", Some(&stacked))), "{:?}", draw("percentStacked", Some(&stacked)));
@@ -2373,13 +2386,13 @@ mod tests {
         assert!(curve(&drawn(&smooth)) && !curve(&without));
         // Data labels show the values.
         let mut labelled = ChartSpec::sample(ChartKind::Column);
-        labelled.data_labels = true;
-        labelled.data_label_position = Some("inEnd".into());
+        labelled.labels.value = true;
+        labelled.labels.position = Some("inEnd".into());
         let t = texts(&drawn(&labelled));
         assert!(t.iter().any(|x| x == "4.3") && t.iter().any(|x| x == "1.8"), "{t:?}");
         let mut pie = ChartSpec::sample(ChartKind::Pie);
         pie.series.truncate(1);
-        pie.data_labels = true;
+        pie.labels.value = true;
         assert!(texts(&drawn(&pie)).iter().any(|x| x == "2.5"));
         // A fixed scale and major unit decide the value axis's ticks.
         let mut fixed = ChartSpec::sample(ChartKind::Column);

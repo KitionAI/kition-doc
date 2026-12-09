@@ -4,8 +4,10 @@
 //!
 //! - `baseline` (a fraction of the size): `w:vertAlign`, 0.3 a superscript, -0.25 a subscript,
 //!   0 the baseline. Doc's raised or lowered `position` (points, no smaller size) is its own.
-//! - `underline` (`true`/`false`) and `underlineStyle` (the shared underline's words: `double`,
-//!   `thick`, `dashed`, `wavyDouble`…) for `w:u`.
+//! - `underline` (the shared underline's words: `none`, `single`, `double`, `thick`, `dashed`,
+//!   `wavyDouble`…) for `w:u`.
+//! - `kerningFrom` (points) for `w:kern`, `language` for `w:lang`, and `proofing` (`false`: not
+//!   proofed) for `w:noProof`.
 //! - `strikethrough` (`none`, `single`, `double`) for `w:strike` and `w:dstrike`, with
 //!   `strikethroughKept` (`{single?, double?}`) where the two toggles say what the word does not
 //!   give back.
@@ -53,7 +55,8 @@ pub mod baseline {
     }
 }
 
-/// `w:u` as `underline` and `underlineStyle`.
+/// `w:u` as `underline`, one of the shared underline's words (`none`, `single`, `double`,
+/// `wavy`…).
 pub mod underline {
     use super::*;
 
@@ -61,22 +64,16 @@ pub mod underline {
     #[serde(default, rename_all = "camelCase")]
     struct Marks {
         #[serde(skip_serializing_if = "Option::is_none")]
-        underline: Option<bool>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        underline_style: Option<String>,
+        underline: Option<String>,
     }
 
-    /// The style word of an underline other than none and single.
-    fn word(u: Underline) -> Option<&'static str> {
-        (!matches!(u, Underline::None | Underline::Single)).then(|| u.name())
-    }
-
-    /// The underline a style word names; a thick or long line a document does not draw is the
-    /// line it draws for it (as the `.docx` reader reads `w:u`).
+    /// The underline a word names; a thick or long line a document does not draw is the line it
+    /// draws for it (as the `.docx` reader reads `w:u`).
     fn from_word(w: &str) -> Option<Underline> {
         use kition_office_core::stored::Underline as Shared;
         Some(match Shared::parse(w)? {
-            Shared::None | Shared::Single => return None,
+            Shared::None => Underline::None,
+            Shared::Single => Underline::Single,
             Shared::Words => Underline::Words,
             Shared::Double => Underline::Double,
             Shared::Thick => Underline::Thick,
@@ -90,25 +87,30 @@ pub mod underline {
     }
 
     pub fn serialize<S: Serializer>(v: &Option<Underline>, s: S) -> Result<S::Ok, S::Error> {
-        let marks = match *v {
-            None => Marks::default(),
-            Some(Underline::None) => Marks { underline: Some(false), underline_style: None },
-            Some(u) => Marks { underline: Some(true), underline_style: word(u).map(str::to_string) },
-        };
-        marks.serialize(s)
+        Marks { underline: v.map(|u| u.name().to_string()) }.serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Underline>, D::Error> {
         let m = Marks::deserialize(d)?;
-        match (m.underline, m.underline_style.as_deref()) {
-            (None, None) => Ok(None),
-            (Some(false), None) => Ok(Some(Underline::None)),
-            (Some(true), None) => Ok(Some(Underline::Single)),
-            (Some(true), Some(w)) => from_word(w)
+        match m.underline.as_deref() {
+            None => Ok(None),
+            Some(w) => from_word(w)
                 .map(Some)
-                .ok_or_else(|| D::Error::custom(format!("`underlineStyle` is one of {}", kition_office_core::stored::Underline::STYLES.join(", ")))),
-            (_, Some(_)) => Err(D::Error::custom("`underlineStyle` goes with `\"underline\": true`")),
+                .ok_or_else(|| D::Error::custom(format!("`underline` is one of {}", kition_office_core::stored::Underline::WORDS.join(", ")))),
         }
+    }
+}
+
+/// `w:noProof` as `proofing`: `false` for text not proofed.
+pub mod proofing {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(no_proof: &Option<bool>, s: S) -> Result<S::Ok, S::Error> {
+        no_proof.map(|no| !no).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+        Ok(Option::<bool>::deserialize(d)?.map(|proofing| !proofing))
     }
 }
 

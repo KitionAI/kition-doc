@@ -1,6 +1,6 @@
 //! Colours. Every colour a document stores is the shared Office colour
 //! (`kdm.Color`, `kition_kdm::color::Color`, `KitDrawing` DR7): `{"rgb":"#C00000"}`,
-//! `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`. The model keeps no resolved
+//! `{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.75}]}`, `{"auto":true}`. The model keeps no resolved
 //! value beside it: layout, the renderer and PDF export resolve a colour through the document's
 //! theme and colour map at the point they need pixels ([`Palette::resolve`]), so a theme change
 //! needs no rewriting of stored values.
@@ -8,8 +8,8 @@
 //! WordprocessingML's theme tint and shade (`w:themeTint`, `w:themeShade`, a byte `b`) scale the
 //! theme colour's HSL luminance (ECMA-376 Part 1, §17.3.2.6: shade `L·b/255`, tint
 //! `L·b/255 + (1 − b/255)`), which is DrawingML's `lumMod` and `lumOff` (§20.1.2.3.20, .21), not
-//! its `tint` and `shade` (which mix with white and black). So a shade is `["lumMod", b/255]` and
-//! a tint `["lumMod", b/255], ["lumOff", 1 − b/255]`, on the 1/100,000 grid; every byte comes
+//! its `tint` and `shade` (which mix with white and black). So a shade is `luminanceMultiply` b/255
+//! and a tint `luminanceMultiply` b/255 then `luminanceOffset` 1 − b/255, on the 1/100,000 grid; every byte comes
 //! back from its fraction ([`theme_mods`], [`theme_bytes`]).
 //!
 //! What a `.docx` holds beside a theme colour that the shared colour does not give back (the
@@ -239,8 +239,8 @@ fn units_byte(units: i32) -> Option<u8> {
 }
 
 /// The transforms of a WordprocessingML theme colour's shade and tint bytes: the shade
-/// `["lumMod", b/255]`, then the tint `["lumMod", b/255], ["lumOff", 1 − b/255]` (ECMA-376
-/// §17.3.2.6 applies the shade, then the tint, to the HSL luminance).
+/// `luminanceMultiply` b/255, then the tint `luminanceMultiply` b/255 and `luminanceOffset`
+/// 1 − b/255 (ECMA-376 §17.3.2.6 applies the shade, then the tint, to the HSL luminance).
 pub fn theme_mods(tint: Option<u8>, shade: Option<u8>) -> Vec<ColorMod> {
     let mut mods = Vec::new();
     if let Some(s) = shade {
@@ -307,10 +307,11 @@ impl ColorKept {
 }
 
 /// How a colour is written in a command, for the errors that refuse one.
-pub const COLOR_FORMS: &str = r##"{"rgb": "#RRGGBB"}, {"theme": "accent1"} (with "mods", e.g. [["lumMod", 0.75]]) or {"auto": true}"##;
+pub const COLOR_FORMS: &str =
+    r##"{"rgb": "#RRGGBB"}, {"theme": "accent1"} (with "mods", e.g. [{"kind": "luminanceMultiply", "amount": 0.75}]) or {"auto": true}"##;
 
 /// A colour given in a command: the shared colour's JSON (`{"rgb":"#C00000"}`,
-/// `{"theme":"accent1","mods":[["lumMod",0.75]]}`, `{"auto":true}`), as it is stored and as reads
+/// `{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.75}]}`, `{"auto":true}`), as it is stored and as reads
 /// answer it. Text (`C00000`, `accent1`) is refused, naming the colour object to write instead.
 pub fn color_param(v: &serde_json::Value) -> Result<Color, String> {
     match v {
@@ -345,10 +346,10 @@ mod tests {
     fn theme_bytes_are_luminance_transforms_and_come_back() {
         // Shade BF: the luminance times 191/255 = 0.74902.
         let shade = theme_mods(None, Some(0xBF));
-        assert_eq!(serde_json::to_string(&shade).unwrap(), r#"[["lumMod",0.74902]]"#);
+        assert_eq!(serde_json::to_string(&shade).unwrap(), r#"[{"kind":"luminanceMultiply","amount":0.74902}]"#);
         // Tint 99: the luminance times 153/255 = 0.6, plus 0.4.
         let tint = theme_mods(Some(0x99), None);
-        assert_eq!(serde_json::to_string(&tint).unwrap(), r#"[["lumMod",0.6],["lumOff",0.4]]"#);
+        assert_eq!(serde_json::to_string(&tint).unwrap(), r#"[{"kind":"luminanceMultiply","amount":0.6},{"kind":"luminanceOffset","amount":0.4}]"#);
         for b in 0..=255u8 {
             assert_eq!(theme_bytes(&theme_mods(Some(b), None)), Some((Some(b), None)), "tint {b}");
             assert_eq!(theme_bytes(&theme_mods(None, Some(b))), Some((None, Some(b))), "shade {b}");
@@ -422,7 +423,7 @@ mod tests {
         assert_eq!(color_param(&serde_json::json!({"auto": true})), Ok(Color::auto()));
         assert_eq!(color_param(&serde_json::json!({"theme": "accent1"})), Ok(Color::theme(SchemeSlot::Accent1)));
         assert_eq!(
-            color_param(&serde_json::json!({"theme": "accent2", "mods": [["lumMod", 0.75]]})),
+            color_param(&serde_json::json!({"theme": "accent2", "mods": [{"kind": "luminanceMultiply", "amount": 0.75}]})),
             Ok(Color::theme(SchemeSlot::Accent2).with(ColorMod::LumMod(75_000)))
         );
         // Text is refused, saying which object to write.
@@ -437,6 +438,6 @@ mod tests {
             assert!(error.contains(&color_json(&colour).to_string()), "{text}: {error}");
         }
         assert!(color_param(&serde_json::json!("red-ish")).unwrap_err().contains(COLOR_FORMS));
-        assert!(color_param(&serde_json::json!({"theme": "accent2", "mods": [["lumMod", 75000]]})).is_err());
+        assert!(color_param(&serde_json::json!({"theme": "accent2", "mods": [{"kind": "luminanceMultiply", "amount": 75000}]})).is_err());
     }
 }

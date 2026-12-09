@@ -270,6 +270,13 @@ fn picture(s: &mut Session, v: &Value) -> CmdResult {
         s.ui_requests.push(json!({"open": "insertPicture"}));
         return sel_result(s);
     };
+    picture_from(s, bytes, p::f32(v, "width"), p::str(v, "alt").unwrap_or(""))
+}
+
+/// The picture of image `bytes` at the selection, `width` points wide (its own size at 96 ppi
+/// without one), fitted to the text width, with alternative text `alt`; answers its id, media
+/// key and size.
+pub(crate) fn picture_from(s: &mut Session, bytes: Vec<u8>, width: Option<f32>, alt: &str) -> CmdResult {
     if bytes.len() > 200 << 20 {
         return Err(CmdError::Failed("image is larger than 200 MB".into()));
     }
@@ -287,7 +294,7 @@ fn picture(s: &mut Session, v: &Value) -> CmdResult {
     // Natural size at 96 ppi, fitted to the text width.
     let max_w = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
     let (mut w, mut h) = (pw as f32 * 0.75, ph as f32 * 0.75);
-    if let Some(want) = p::f32(v, "width") {
+    if let Some(want) = width {
         let k = want.max(4.0) / w.max(1.0);
         w *= k;
         h *= k;
@@ -305,7 +312,7 @@ fn picture(s: &mut Session, v: &Value) -> CmdResult {
         media: key.clone(),
         w,
         h,
-        alt: p::str(v, "alt").unwrap_or("").to_string(),
+        alt: alt.to_string(),
         float: Float::default(),
         crop: kition_doc_doc::drawing::NO_CROP,
         ole: None,
@@ -369,7 +376,7 @@ fn shape(s: &mut Session, v: &Value) -> CmdResult {
 /// drawing object just inserted at `at`.
 fn new_object_id(s: &mut Session, at: &Pos) -> Option<String> {
     s.doc.assign_object_ids();
-    s.doc.para_at(at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::object_uid).map(|uid| uid.to_string())
+    s.doc.para_at(at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::tool_uid).map(|uid| uid.to_string())
 }
 
 fn text_box(s: &mut Session, v: &Value) -> CmdResult {

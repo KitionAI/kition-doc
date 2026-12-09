@@ -35,7 +35,7 @@ fn format_state_goes_back_to_format_set_unchanged() {
     run(&mut s, "format.bold", json!({ "value": true }));
     run(&mut s, "format.italic", json!({ "value": false }));
     run(&mut s, "format.underline", json!({ "style": "wavy" }));
-    run(&mut s, "format.color", json!({ "color": { "theme": "accent1", "mods": [["lumMod", 0.75]] } }));
+    run(&mut s, "format.color", json!({ "color": { "theme": "accent1", "mods": [{"kind": "luminanceMultiply", "amount": 0.75}] } }));
     let state = run(&mut s, "format.state", json!({}));
     let props = &state["props"];
     assert_eq!(
@@ -43,8 +43,8 @@ fn format_state_goes_back_to_format_set_unchanged() {
         (&json!("Georgia"), &json!(14.0), &json!("single"), &json!(true), &json!(false)),
         "{state}"
     );
-    assert_eq!((&props["underline"], &props["underlineStyle"]), (&json!(true), &json!("wavy")), "{state}");
-    assert_eq!(props["color"], json!({ "theme": "accent1", "mods": [["lumMod", 0.75]] }), "{state}");
+    assert_eq!(&props["underline"], &json!("wavy"), "{state}");
+    assert_eq!(props["color"], json!({ "theme": "accent1", "mods": [{"kind": "luminanceMultiply", "amount": 0.75}] }), "{state}");
     assert_eq!(state["mixed"], json!([]), "{state}");
     let before = body(&s);
     run(&mut s, "format.set", json!({ "props": props }));
@@ -182,7 +182,7 @@ fn change_options_go_back_to_change_options_unchanged() {
 #[test]
 fn read_colours_go_back_to_the_colour_commands_unchanged() {
     let mut s = session();
-    run(&mut s, "format.color", json!({ "color": { "theme": "accent2", "mods": [["lumMod", 0.5]] } }));
+    run(&mut s, "format.color", json!({ "color": { "theme": "accent2", "mods": [{"kind": "luminanceMultiply", "amount": 0.5}] } }));
     let colour = run(&mut s, "format.state", json!({}))["props"]["color"].clone();
     let before = body(&s);
     run(&mut s, "format.color", json!({ "color": colour }));
