@@ -1736,9 +1736,13 @@ impl DocDocument {
                         );
                     }
                     // The selected paragraphs' own: a paragraph command reads (and replaces) their
-                    // properties; a character command's toggle reads their style.
+                    // properties; a character command's toggle reads their style. A command that
+                    // names its paragraph in its parameters (`paragraph.insert`'s `after` or
+                    // `before`, `paragraph.text`'s `index`) acts on no selection: what it rests on
+                    // of that paragraph is held where it is named (`place`).
                     let field = if family == "paragraph" { "para" } else { "para.props.style" };
-                    for p in &selected {
+                    let named = matches!(command, "paragraph.insert" | "paragraph.text");
+                    for p in selected.iter().filter(|_| !named) {
                         if let Some(v) = p.props.para_id {
                             under.premises.push(Premise::on(format!("p{v:08X}").as_str()).fields([field]).positions(Vec::<String>::new()));
                         }

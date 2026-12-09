@@ -120,6 +120,14 @@ fn para_len(s: &Session, i: usize) -> Result<usize, CmdError> {
     }
 }
 
+/// The id of body block `i` when it is a paragraph.
+fn body_para_id(s: &Session, i: usize) -> Option<u32> {
+    match s.doc.body.get(i).map(|b| &**b) {
+        Some(Block::Para(p)) => p.props.para_id,
+        _ => None,
+    }
+}
+
 fn index_param(v: &Value, key: &str) -> Option<usize> {
     v.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok())
 }
@@ -133,8 +141,18 @@ fn para_insert(s: &mut Session, v: &Value) -> CmdResult {
         s.run("text.newParagraph", &json!({}))?;
     } else if let Some(before) = index_param(v, "before") {
         para_len(s, before)?;
+        let named = body_para_id(s, before);
         s.run("caret.set", &json!({"pos": {"block": before, "off": 0}}))?;
         s.run("text.newParagraph", &json!({}))?;
+        // The new paragraph is the one before: the paragraph named keeps its id after it. (Enter
+        // at the start of an empty paragraph leaves the id on the first of the two.)
+        if named.is_some() && body_para_id(s, before) == named {
+            let path = kition_doc_doc::Path::top(before);
+            s.doc.para_mut(StoryRef::Body, &path).map_err(|e| CmdError::Failed(e.to_string()))?.props.para_id = None;
+            let next = kition_doc_doc::Path::top(before + 1);
+            s.doc.para_mut(StoryRef::Body, &next).map_err(|e| CmdError::Failed(e.to_string()))?.props.para_id = named;
+            s.doc.ensure_para_ids();
+        }
         s.run("caret.set", &json!({"pos": {"block": before, "off": 0}}))?;
     } else {
         return Err(CmdError::Params("give `after` or `before` (a paragraph index)".into()));

@@ -104,6 +104,9 @@ impl Table {
         }
         let mut row = Row { props: src.props.clone(), cells: Vec::with_capacity(src.cells.len()) };
         row.props.header = false;
+        // The new row is another row: it gets an id of its own (`Document::ensure_para_ids`), and
+        // the row it copies keeps its id and its cells', above or below it.
+        row.props.para_id = None;
         for c in &src.cells {
             let mut nc = Cell::empty();
             nc.props = c.props.clone();

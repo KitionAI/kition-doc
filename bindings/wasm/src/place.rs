@@ -409,6 +409,32 @@ impl DocDocument {
         if !self.context_on.is_empty() && positions(command).is_empty() && matches!(on_family(command), Some(OnFamily::Characters)) {
             return Some(self.context_on.iter().map(|id| Held { id: id.clone(), start: 0, end: 0, hold: Hold::Formats }).collect());
         }
+        if command == "text.insert" && !self.context_on.is_empty() {
+            // Typing over the paragraphs `on` names (each selected whole): the text replaces
+            // every character of them, and takes the formatting of the last one (where the
+            // selection ends). It rests on that the paragraphs exist, on their characters, and on
+            // the marks of the last paragraph's last character; not on where they are, nor on
+            // their paragraph properties (the first keeps its own) or other characters' marks.
+            let session = self.session.borrow();
+            let doc = &session.doc;
+            let mut found: Vec<(Option<Pos>, &String)> = self.context_on.iter().map(|id| (paragraph(doc, id), id)).collect();
+            found.sort_by(|a, b| a.0.cmp(&b.0));
+            let last = found.len().saturating_sub(1);
+            let mut under = under;
+            let mut held = Vec::new();
+            for (k, (at, id)) in found.into_iter().enumerate() {
+                if let Some(under) = under.as_deref_mut() {
+                    under.objects.push(json!(id));
+                    if let Some(at) = &at {
+                        place_premises(doc, None, at, false, id, under);
+                    }
+                }
+                let len = at.as_ref().and_then(|at| doc.para_at(at)).map_or(0, |p| p.text.chars().count());
+                let hold = if k == last { Hold::LastMarks } else { Hold::Whole };
+                held.push(Held { id: id.clone(), start: len.saturating_sub(1), end: len, hold });
+            }
+            return Some(held);
+        }
         let session = self.session.borrow();
         let doc = &session.doc;
         // A body paragraph by its index, or (an agent's `paragraph.insert`) by its id.
@@ -425,6 +451,9 @@ impl DocDocument {
             if let Some(under) = under {
                 under.objects.push(json!(id));
                 under.premises.push(Premise::on(id.as_str()).fields(Vec::<String>::new()).positions(["body"]));
+                // Its paragraph properties, which typing over its text reads (the family's
+                // premises hold no selection for a command naming its paragraph).
+                under.premises.push(Premise::on(id.as_str()).fields(["para"]).positions(Vec::<String>::new()));
             }
             // The new text takes the formatting the paragraph's end continues with: the marks of
             // its last character are held, not the others'.
