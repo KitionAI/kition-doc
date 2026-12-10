@@ -183,7 +183,7 @@ impl DocDocument {
     /// Remembers the chart `command` inserted (`drawing.insert` of `kind: "chart"`), if it did.
     pub(crate) fn note_inserted_chart(&mut self, command: &str, params: &Value, answer: &Value) {
         let chart = command == "drawing.insert" && params.get("kind").and_then(Value::as_str) == Some("chart");
-        if let Some(uid) = answer.get("id").and_then(Value::as_str).and_then(|id| id.parse::<u32>().ok()).filter(|_| chart) {
+        if let Some(uid) = answer.get("id").and_then(Value::as_str).and_then(kition_doc_doc::ids::parse_shape).filter(|_| chart) {
             self.inserted_chart = Some((uid, self.session.borrow().sel.clone()));
         }
     }
@@ -750,8 +750,8 @@ impl KitDocument for DocDocument {
                 .is_some_and(|o| matches!(o, kition_doc_engine::doc::InlineObject::Graphic { .. }))
         });
         let (shape, chart) = match selected {
-            Some(uid) if is_chart => (None, Some(uid.to_string())),
-            Some(uid) => (Some(uid.to_string()), None),
+            Some(uid) if is_chart => (None, Some(kition_doc_doc::ids::shape(uid))),
+            Some(uid) => (Some(kition_doc_doc::ids::shape(uid)), None),
             None => (None, None),
         };
         // Every selected drawing object (the selected one, then those added with Shift), for

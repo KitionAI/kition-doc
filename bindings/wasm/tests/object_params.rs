@@ -29,9 +29,9 @@ const ID_ALLOW: &[(&str, &str)] = &[
     ("comment.previous", "id"),
     // A list's numbering id (`w:numId`) in this session: lists are entries of the root's `lists`
     // map keyed by UUID, with no tool id (reported gap: redefining a list in place holds nothing).
-    ("list.define", "num"),
+    ("list.define", "list"),
     // A read: answers a list's definition, changes nothing.
-    ("list.get", "num"),
+    ("list.get", "list"),
 ];
 
 #[test]

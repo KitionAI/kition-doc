@@ -23,7 +23,7 @@ macro_rules! style_params {
         concat!(
             "{",
             $head,
-            r#", "basedOn"?: string, "wholeTable"?: Region, "headerRow"?: Region, "lastRow"?: Region (total row), "firstColumn"?: Region, "lastColumn"?: Region, "bandedRows"?: Region, "bandedColumns"?: Region, "bandSize"?: n (rows per band), "para"?: ParaProps, "apply"?: bool}"#,
+            r#", "basedOn"?: string, "wholeTable"?: Region, "headerRow"?: Region, "lastRow"?: Region (total row), "firstColumn"?: Region, "lastColumn"?: Region, "bandedRows"?: Region, "bandedColumns"?: Region, "bandSize"?: n (rows per band), "paragraph"?: ParaProps, "apply"?: bool}"#,
             r##" where Region = {"borders"?: bool | null (true: single lines, false: none, null: inherit), "borderColor"?: Color, "borderWidth"?: pt, "fill"?: Color | null, "bold"?: bool, "italic"?: bool, "color"?: Color | null, "fontSize"?: pt, "fontFamily"?: string}, Color = "RRGGBB" | {"rgb": "#RRGGBB"} | {"theme": "accent1", "mods"?: [["lumMod", 0.75]]}"##
         )
     };
@@ -295,7 +295,10 @@ fn edit(st: &mut Style, v: &Value) -> Result<(), CmdError> {
     if let Some(n) = v.get("bandSize") {
         parts.band_size = n.as_u64().map(|n| n.clamp(1, 1000) as u32);
     }
-    if let Some(pp) = v.get("para") {
+    if v.get("para").is_some() {
+        return Err(CmdError::Params("`para` is `paragraph`, as a style stores it".into()));
+    }
+    if let Some(pp) = v.get("paragraph") {
         let pp: ParaProps = serde_json::from_value(p::colors_as_stored(pp.clone())?).map_err(|e| CmdError::Params(format!("para: {e}")))?;
         st.para.overlay(&pp);
         st.para.style = None;

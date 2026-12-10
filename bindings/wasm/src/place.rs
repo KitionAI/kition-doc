@@ -457,7 +457,7 @@ impl DocDocument {
                 under.premises.push(Premise::on(id.as_str()).fields(Vec::<String>::new()).positions(["body"]));
                 // Its paragraph properties, which typing over its text reads (the family's
                 // premises hold no selection for a command naming its paragraph).
-                under.premises.push(Premise::on(id.as_str()).fields(["para"]).positions(Vec::<String>::new()));
+                under.premises.push(Premise::on(id.as_str()).fields(["paragraph"]).positions(Vec::<String>::new()));
             }
             // The new text takes the formatting the paragraph's end continues with: the marks of
             // its last character are held, not the others'.
@@ -480,7 +480,7 @@ impl DocDocument {
                 (None, None) => {
                     if let (Some(id), Some(under)) = (named, under) {
                         under.objects.push(json!(id));
-                        under.premises.push(Premise::on(id).fields(["para"]).positions(Vec::<String>::new()));
+                        under.premises.push(Premise::on(id).fields(["paragraph"]).positions(Vec::<String>::new()));
                         return Some(Vec::new());
                     }
                     return None;
@@ -501,7 +501,7 @@ impl DocDocument {
             let id = hex_id('p', p.props.para_id)?;
             if let Some(under) = under {
                 under.objects.push(json!(id));
-                under.premises.push(Premise::on(id.as_str()).fields(["para"]).positions(place));
+                under.premises.push(Premise::on(id.as_str()).fields(["paragraph"]).positions(place));
                 under.premises.push(style_premise(&doc.styles, p.props.style.as_deref().unwrap_or("Normal")));
             }
             let len = p.text.chars().count();
@@ -750,7 +750,7 @@ impl DocDocument {
                 }
                 OnFamily::Paragraph => {
                     for id in &self.context_on {
-                        under.premises.push(Premise::on(id.as_str()).fields(["para"]).positions(Vec::<String>::new()));
+                        under.premises.push(Premise::on(id.as_str()).fields(["paragraph"]).positions(Vec::<String>::new()));
                     }
                 }
             }
@@ -821,7 +821,7 @@ impl DocDocument {
             // ones it takes now are under the place, each held whole; `covered` tells the guard
             // a stroke another writer drew, moved or changed since was not there at basis.
             let hits = kition_doc_engine::cmd::ink::erase_hits(&mut self.session.borrow_mut(), params).unwrap_or_default();
-            under.objects = hits.into_iter().map(|uid| json!(uid)).collect();
+            under.objects = hits.into_iter().map(|uid| json!(kition_doc_doc::ids::shape(uid))).collect();
             // A stroke another program drew is told only as its paragraph's text in a file read
             // again (no `created` Inline): paragraphs' text is asked about too.
             under.covers = Some(Covers { fields: vec!["frame".to_owned(), "value".to_owned(), "text".to_owned()] });
@@ -895,7 +895,7 @@ impl DocDocument {
             let under: Vec<Value> = kition_doc_engine::cmd::ink::erase_hits(&mut self.session.borrow_mut(), params)
                 .unwrap_or_default()
                 .into_iter()
-                .map(|uid| json!(uid))
+                .map(|uid| json!(kition_doc_doc::ids::shape(uid)))
                 .collect();
             let session = self.session.borrow();
             // A paragraph whose text and marks are as they were (a reread mints its objects'
@@ -1134,10 +1134,10 @@ fn formats_changed(was_text: &str, was: &[Value], now_text: &str, now: &[Value])
             && let Some(first) = removed.first()
             && removed.iter().all(|mark| mark == first)
             && let Some(attributes) = first.as_object()
-            && attributes.contains_key("ins")
+            && attributes.contains_key("insertedBy")
         {
             let mut formatting = attributes.clone();
-            formatting.remove("ins");
+            formatting.remove("insertedBy");
             let formatting = if formatting.is_empty() { Value::Null } else { Value::Object(formatting) };
             if now.contains(&formatting) {
                 return false;

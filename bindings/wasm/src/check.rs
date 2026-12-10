@@ -304,7 +304,7 @@ impl Walk<'_> {
     fn object_target(&self, story: StoryRef, path: &Path, off: usize, object: &InlineObject) -> Target {
         let mut target = self.target_at(story, path, off);
         if let Some(uid) = object.tool_uid().filter(|uid| *uid > 0) {
-            target.object_id = Some(ObjectRef::Text(uid.to_string()));
+            target.object_id = Some(ObjectRef::Text(kition_doc_doc::ids::object(uid, matches!(object, InlineObject::Equation { .. }))));
         }
         target
     }
@@ -451,7 +451,7 @@ mod tests {
             .map(|o| {
                 o.tool_uid()
                     .filter(|uid| *uid > 0)
-                    .map_or_else(|| kition_doc_doc::ids::paragraph(p.props.para_id.unwrap_or(0)), |uid| uid.to_string())
+                    .map_or_else(|| kition_doc_doc::ids::paragraph(p.props.para_id.unwrap_or(0)), kition_doc_doc::ids::shape)
             })
             .collect();
         assert_eq!(found[0].target.object_id.as_ref().map(ObjectRef::text), Some(ids[0].clone()));

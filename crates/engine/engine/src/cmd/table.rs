@@ -363,15 +363,16 @@ const TABLE_MEMBERS: [&str; 19] = [
     "bandedColumns",
     "firstColumn",
     "lastColumn",
-    "shading",
+    "fill",
     "caption",
     "shadingKept",
     "float",
-    "fmtChange",
+    "formatChange",
 ];
 
 /// The flat settings `table.properties` took before it took what it reads, and where each is now.
-const FLAT_SETTINGS: [(&str, &str); 6] = [
+const FLAT_SETTINGS: [(&str, &str); 7] = [
+    ("shading", "\"fill\": a colour"),
     ("rowHeight", "\"row\": {\"height\": {\"points\" | \"atLeast\"} | null}"),
     ("rowHeightRule", "\"row\": {\"height\": {\"points\" | \"atLeast\"} | null}"),
     ("allowBreak", "\"row\": {\"allowSplit\": bool}"),
@@ -381,7 +382,8 @@ const FLAT_SETTINGS: [(&str, &str); 6] = [
 ];
 
 /// The members of `row` and `cell` stored under another name or form, and the one they take.
-const OLD_MEMBERS: [(&str, &str); 5] = [
+const OLD_MEMBERS: [(&str, &str); 6] = [
+    ("cell.shading", "\"fill\": a colour"),
     ("row.heightRule", "\"height\": {\"points\"} (exactly) or {\"atLeast\"}, null for automatic"),
     ("row.header", "\"repeatHeader\": bool"),
     ("row.cantSplit", "\"allowSplit\": bool (the opposite)"),

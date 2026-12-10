@@ -935,7 +935,7 @@
   "description": "Accepts every tracked change in the document."
  },
  "change.list": {
-  "description": "Lists the tracked changes with their kind, author, date and text.",
+  "description": "Lists the tracked changes with their kind, author, when they were made (`created`, ISO 8601) and text.",
   "output": {
    "type": "array"
   }
@@ -4819,7 +4819,7 @@
  "list.define": {
   "description": "Defines a new multilevel list (number format, text, start, indents per level) and applies it to the selected paragraphs; a number format it can't draw is refused.",
   "params": {
-   "num": {
+   "list": {
     "description": "list id to change in place (default: a new list)",
     "type": "integer"
    }
@@ -4861,7 +4861,7 @@
        "italic": {
         "type": "boolean"
        },
-       "legal": {
+       "legalNumbering": {
         "type": "boolean"
        },
        "restartAfter": {
@@ -4884,14 +4884,14 @@
      },
      "type": "array"
     },
-    "num": {
+    "list": {
      "type": "number"
     }
    },
    "type": "object"
   },
   "params": {
-   "num": {
+   "list": {
     "description": "list id (default: the caret's list)",
     "type": "integer"
    }
@@ -5610,7 +5610,13 @@
   "description": "Decreases the left indent of the selected paragraphs by one step."
  },
  "paragraph.outlineLevel": {
-  "description": "Steps the outline level of the selected paragraphs."
+  "description": "Sets the selected paragraphs' outline level: 1 to 9, or 0 for body text, as the paragraph stores it.",
+  "params": {
+   "outlineLevel": {
+    "description": "1 to 9, or 0 for body text",
+    "type": "integer"
+   }
+  }
  },
  "paragraph.pageBreakBefore": {
   "description": "Toggles a page break before the selected paragraphs."
@@ -7148,6 +7154,9 @@
      "basedOn": {
       "type": "json"
      },
+     "gallery": {
+      "type": "boolean"
+     },
      "id": {
       "type": "string"
      },
@@ -7156,9 +7165,6 @@
      },
      "name": {
       "type": "string"
-     },
-     "quick": {
-      "type": "boolean"
      }
     },
     "type": "object"
@@ -7253,12 +7259,12 @@
  "style.set": {
   "description": "Changes a style's character or paragraph properties, its name or its next style; every paragraph using it changes.",
   "params": {
-   "chr": {
+   "marks": {
     "additionalProperties": true,
     "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, color…); colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}; color also {\"auto\": true})",
     "type": "object"
    },
-   "para": {
+   "paragraph": {
     "additionalProperties": true,
     "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"
@@ -7817,7 +7823,7 @@
     },
     "type": "object"
    },
-   "para": {
+   "paragraph": {
     "additionalProperties": true,
     "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"
@@ -8505,7 +8511,7 @@
     },
     "type": "object"
    },
-   "para": {
+   "paragraph": {
     "additionalProperties": true,
     "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"

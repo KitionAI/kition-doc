@@ -8,7 +8,7 @@ mod common;
 use common::{SharedBlobs, assert_same, edit, first, new_replica, para, peer, sync};
 use kdm_model::read_document;
 use kition_doc_doc::color::{ColorKept, SchemeSlot, theme_color};
-use kition_doc_doc::props::{Rgb, ThemeFonts};
+use kition_doc_doc::props::{Rgb, ThemeFont, ThemeFonts};
 use kition_doc_doc::{Block, Color, Document};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ fn document() -> Document {
         p.format(0, 6, &|c| {
             c.color = Some(accent());
             c.color_kept = accent_kept();
-            c.font_theme = Some(Box::new(ThemeFonts { ascii: Some("majorHAnsi".into()), ..Default::default() }));
+            c.font_theme = Some(Box::new(ThemeFonts { latin: Some(ThemeFont::Major), ..Default::default() }));
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
@@ -61,14 +61,14 @@ fn theme_references_and_paragraph_ids_replicate_and_older_builds_read_them() {
     assert_same("kept", &doc, &read);
 
     // The paragraph's shading is the shared colour; its id is beside it.
-    let meta: Value = replica.get(&ids.body[0].object, "para").unwrap_or_else(|error| panic!("para: {error}"));
+    let meta: Value = replica.get(&ids.body[0].object, "paragraph").unwrap_or_else(|error| panic!("para: {error}"));
     let props = meta.get("props").cloned().unwrap_or_default();
     assert_eq!(props.get("paraId").and_then(Value::as_u64), Some(0x1A2B_3C4D));
     assert_eq!(props.get("shading"), Some(&json!({"theme": "background1", "mods": [{"kind": "luminanceMultiply", "amount": 0.94902}]})), "{props}");
     let runs = replica.text_delta(&ids.body[0].object, "text").unwrap_or_else(|error| panic!("text: {error}"));
     let marks = Value::Object(runs[0].attributes.clone().into_iter().collect());
     assert_eq!(marks.get("color"), Some(&json!({"theme": "accent1", "mods": [{"kind": "luminanceMultiply", "amount": 0.74902}]})), "{marks}");
-    assert!(marks.get("colorKept").is_some() && marks.get("fontTheme").is_some(), "{marks}");
+    assert!(marks.get("colorKept").is_some() && marks.get("themeFont").is_some(), "{marks}");
     let old: CharPropsV04 = serde_json::from_value(marks).unwrap_or_else(|error| panic!("run marks: {error}"));
     assert!(old.color.is_some());
 }

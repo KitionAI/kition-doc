@@ -285,7 +285,9 @@ pub mod glued_opt {
     use super::*;
 
     #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct Glued {
+        #[serde(with = "shape_id")]
         id: u32,
         site: u32,
     }
@@ -299,6 +301,115 @@ pub mod glued_opt {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(u32, u32)>, D::Error> {
         Ok(Option::<Glued>::deserialize(d)?.map(|g| (g.id, g.site)))
+    }
+}
+
+/// A paragraph's outline level as stored: the level, 1 to 9, or 0 for body text (no level; given to
+/// override a style's). The model keeps a `.docx`'s 0 to 8 for the levels and 9 for body text.
+pub mod outline_level {
+    use super::*;
+    use serde::de::Error as _;
+
+    pub fn serialize<S: Serializer>(v: &Option<u8>, s: S) -> Result<S::Ok, S::Error> {
+        match v {
+            Some(level) if *level < 9 => s.serialize_u8(level + 1),
+            Some(_) => s.serialize_u8(0),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+        match Option::<u8>::deserialize(d)? {
+            None => Ok(None),
+            Some(0) => Ok(Some(9)),
+            Some(level @ 1..=9) => Ok(Some(level - 1)),
+            Some(other) => Err(D::Error::custom(format!("an outline level is 1 to 9, or 0 for body text; got {other}"))),
+        }
+    }
+}
+
+/// [`not_opt`] for a resolved switch (always given).
+pub mod not {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &bool, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_bool(!v)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+        Ok(!bool::deserialize(d)?)
+    }
+}
+
+/// A switch the model keeps the way a file says it (`w:suppressAutoHyphens`, `w:wordWrap`), stored
+/// as its opposite under the name of what it turns on (`hyphenate: false`).
+pub mod not_opt {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &Option<bool>, s: S) -> Result<S::Ok, S::Error> {
+        v.map(|on| !on).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+        Ok(Option::<bool>::deserialize(d)?.map(|on| !on))
+    }
+}
+
+/// Which script's font the characters several scripts share take, stored as a word: `eastAsian`,
+/// `complexScript` or `default` (the model keeps a `.docx`'s `eastAsia`, `cs`, `default`).
+pub mod font_hint {
+    use super::*;
+    use serde::de::Error as _;
+
+    const WORDS: [(&str, &str); 3] = [("eastAsia", "eastAsian"), ("cs", "complexScript"), ("default", "default")];
+
+    pub fn serialize<S: Serializer>(v: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
+        match v.as_deref() {
+            Some(hint) => s.serialize_str(WORDS.iter().find(|(file, _)| *file == hint).map_or(hint, |(_, word)| word)),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+        let Some(word) = Option::<String>::deserialize(d)? else { return Ok(None) };
+        WORDS
+            .iter()
+            .find(|(_, w)| *w == word)
+            .map(|(file, _)| Some((*file).to_owned()))
+            .ok_or_else(|| D::Error::custom(format!("a font hint is eastAsian, complexScript or default; got `{word}`")))
+    }
+}
+
+/// A drawing object's number (the model's `uid`, a `.docx`'s `wp:docPr/@id`) stored as its id,
+/// `"shape:<n>"` ([`crate::ids::shape`]); a bare number is refused.
+pub mod shape_id {
+    use super::*;
+    use serde::de::Error as _;
+
+    pub fn serialize<S: Serializer>(uid: &u32, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&crate::ids::shape(*uid))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+        let id = String::deserialize(d)?;
+        crate::ids::parse_shape(&id)
+            .ok_or_else(|| D::Error::custom(format!("a drawing object's id is \"shape:<n>\", such as \"shape:5\"; got `{id}`")))
+    }
+}
+
+/// An equation's number stored as its id, `"equation:<n>"` ([`crate::ids::equation`]).
+pub mod equation_id {
+    use super::*;
+    use serde::de::Error as _;
+
+    pub fn serialize<S: Serializer>(uid: &u32, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&crate::ids::equation(*uid))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+        let id = String::deserialize(d)?;
+        crate::ids::parse_equation(&id)
+            .ok_or_else(|| D::Error::custom(format!("an equation's id is \"equation:<n>\", such as \"equation:1000001\"; got `{id}`")))
     }
 }
 
@@ -511,6 +622,68 @@ mod row_props {
             (rest.height, rest.height_rule) = row_height::split(height)?;
             rest.header = repeat_header;
             rest.cant_split = !allow_split;
+            Ok(rest)
+        }
+    }
+}
+
+/// [`crate::props::CharProps`] as stored: its theme fonts, where they hold, as `themeFont`,
+/// `themeFontEastAsian` and `themeFontComplexScript` (`major` or `minor`) beside the font names
+/// they stand for (a `.docx`'s slot names such as `minorHAnsi` only in its codec).
+mod char_props {
+    use super::*;
+    use crate::props::{CharProps, ThemeFont, ThemeFonts};
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Out<'a> {
+        #[serde(flatten, serialize_with = "rest")]
+        rest: &'a CharProps,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        theme_font: Option<ThemeFont>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        theme_font_east_asian: Option<ThemeFont>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        theme_font_complex_script: Option<ThemeFont>,
+    }
+
+    fn rest<S: Serializer>(v: &&CharProps, s: S) -> Result<S::Ok, S::Error> {
+        CharProps::serialize(v, s)
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct In {
+        #[serde(default)]
+        theme_font: Option<ThemeFont>,
+        #[serde(default)]
+        theme_font_east_asian: Option<ThemeFont>,
+        #[serde(default)]
+        theme_font_complex_script: Option<ThemeFont>,
+        #[serde(flatten, with = "CharProps")]
+        rest: CharProps,
+    }
+
+    impl Serialize for CharProps {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            let held = self.font_theme.as_deref().map(|t| t.holding(self)).unwrap_or_default();
+            Out { rest: self, theme_font: held.latin, theme_font_east_asian: held.east_asian, theme_font_complex_script: held.complex_script }
+                .serialize(s)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for CharProps {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<CharProps, D::Error> {
+            let In { theme_font, theme_font_east_asian, theme_font_complex_script, mut rest } = In::deserialize(d)?;
+            let fonts = ThemeFonts {
+                latin: theme_font,
+                east_asian: theme_font_east_asian,
+                complex_script: theme_font_complex_script,
+                font: rest.font.clone(),
+                font_ea: rest.font_ea.clone(),
+                font_cs: rest.font_cs.clone(),
+            };
+            rest.font_theme = (!fonts.is_empty()).then(|| Box::new(fonts));
             Ok(rest)
         }
     }

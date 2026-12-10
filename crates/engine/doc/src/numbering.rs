@@ -30,7 +30,8 @@ pub struct Level {
     /// Hanging indent (label sits this far left of `indent`), points.
     pub hanging: f32,
     pub suffix: LevelSuffix,
-    /// Label formatting (bullet font etc.).
+    /// Label formatting (bullet font etc.), stored as `marks`.
+    #[serde(rename = "marks")]
     pub chr: CharProps,
     /// Restart after a higher level (true = after any higher level, the default).
     pub restart: bool,
@@ -43,7 +44,8 @@ pub struct Level {
     /// paragraph's left edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tab: Option<f32>,
-    /// Show all levels as decimal (legal numbering).
+    /// Show all levels as decimal (legal numbering), stored as `legalNumbering`.
+    #[serde(rename = "legalNumbering")]
     pub legal: bool,
     /// Paragraph style linked to this level (e.g. Heading 1 for outline numbering).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,6 +85,8 @@ pub struct AbstractNum {
 #[serde(default, rename_all = "camelCase")]
 pub struct Num {
     pub id: u32,
+    /// The abstract list (definition) it numbers by, stored as `definition`.
+    #[serde(rename = "definition")]
     pub abstract_id: u32,
     /// Per-level start overrides (level, start), stored as `{"level", "start"}` objects.
     #[serde(with = "crate::stored::level_starts")]
@@ -96,7 +100,11 @@ pub struct Num {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Numbering {
+    /// Stored as `definitions`.
+    #[serde(rename = "definitions")]
     pub abstracts: Vec<AbstractNum>,
+    /// Stored as `lists`.
+    #[serde(rename = "lists")]
     pub nums: Vec<Num>,
 }
 

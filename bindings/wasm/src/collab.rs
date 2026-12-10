@@ -1084,9 +1084,9 @@ mod tests {
         let mut doc = DocDocument::open("Document.docx", &fixture()).unwrap();
         let mut exchange = Exchange::new();
         let batch = json!({ "ops": [
-            { "op": "create", "type": "Block", "in": "root.body", "ref": "$a", "fields": { "kind": "para", "para": null } },
+            { "op": "create", "type": "Block", "in": "root.body", "ref": "$a", "fields": { "kind": "paragraph", "paragraph": null } },
             { "op": "text.insert", "target": "$a", "field": "text", "index": 0, "text": "Null register" },
-            { "op": "create", "type": "Block", "in": "root.body", "ref": "$b", "fields": { "kind": "para" } },
+            { "op": "create", "type": "Block", "in": "root.body", "ref": "$b", "fields": { "kind": "paragraph" } },
             { "op": "text.insert", "target": "$b", "field": "text", "index": 0, "text": "No register" },
         ] });
         exchange.batch(&mut doc, &batch, false).unwrap();

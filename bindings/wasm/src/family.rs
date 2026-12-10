@@ -571,7 +571,7 @@ fn section_premises(
             _ => 0,
         };
         for id in section_breaks(doc, from, usize::MAX) {
-            under.premises.push(Premise::on(id.as_str()).fields(["para.section"]).positions(Vec::<String>::new()));
+            under.premises.push(Premise::on(id.as_str()).fields(["paragraph.section"]).positions(Vec::<String>::new()));
         }
         return;
     }
@@ -581,7 +581,7 @@ fn section_premises(
     };
     let (Some(from), Some(to)) = (first(a), first(b)) else { return };
     for id in section_breaks(doc, from, to) {
-        under.premises.push(Premise::on(id.as_str()).fields(["para.section"]).positions(Vec::<String>::new()));
+        under.premises.push(Premise::on(id.as_str()).fields(["paragraph.section"]).positions(Vec::<String>::new()));
     }
 }
 
@@ -897,8 +897,7 @@ fn layout_paragraphs(
                     Value::Array(items) => items.clone(),
                     other => vec![other.clone()],
                 })
-                .filter_map(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                .filter_map(|v| u32::try_from(v).ok())
+                .filter_map(|v| v.as_str().and_then(kition_doc_doc::ids::parse_object))
                 .collect();
             if uids.is_empty() {
                 uids = selected_objects(doc, a, b);
@@ -1003,11 +1002,7 @@ fn drawing_destinations(
     } else {
         params.get("ids").and_then(Value::as_array).map(|ids| ids.iter().collect()).unwrap_or_else(|| params.get("id").into_iter().collect())
     };
-    let ids: Vec<u32> = values
-        .into_iter()
-        .filter_map(|id| id.as_u64().or_else(|| id.as_str().and_then(|id| id.parse().ok())))
-        .filter_map(|id| u32::try_from(id).ok())
-        .collect();
+    let ids: Vec<u32> = values.into_iter().filter_map(|id| id.as_str().and_then(kition_doc_doc::ids::parse_object)).collect();
     projected
         .doc
         .numbered()
@@ -1041,7 +1036,7 @@ fn table_point_reads(
         match table_draw::stroke(layout, page, x0, y0, x1, y1) {
             Some(table_draw::Stroke::Rect(_)) => {
                 if let Some(pos) = layout.hit(page, x0, y0, kition_doc_engine::cmd::story_param(session, params)) {
-                    hold_paragraph(&session.doc, &pos, &["text", "para"], under);
+                    hold_paragraph(&session.doc, &pos, &["text", "paragraph"], under);
                     crate::place::hit_premises(&session.doc, &pos, under);
                 }
                 None
@@ -1080,7 +1075,7 @@ fn paragraph_reads(
     let collapsed = a == b;
     if matches!(command, "toc.addText" | "format.clear") {
         for path in doc.paths_between(a, b) {
-            hold_paragraph(doc, &Pos::new(a.story, path, 0), &["para"], under);
+            hold_paragraph(doc, &Pos::new(a.story, path, 0), &["paragraph"], under);
         }
     }
     if command == "paragraph.sort" {
@@ -1113,7 +1108,7 @@ fn paragraph_reads(
         || (command == "text.backTab" && b.path.cell().is_none());
     if copies {
         for path in doc.paths_between(a, b) {
-            hold_paragraph(doc, &Pos::new(a.story, path, 0), &["para"], under);
+            hold_paragraph(doc, &Pos::new(a.story, path, 0), &["paragraph"], under);
         }
     }
     // Restart scans all following paragraphs until its handler's stopping condition, including
@@ -1124,7 +1119,8 @@ fn paragraph_reads(
         for path in doc.para_paths(b.story).into_iter().filter(|p| *p >= b.path) {
             let at = Pos::new(b.story, path, 0);
             let Some(p) = doc.para_at(&at) else { continue };
-            let fields: &[&str] = if command == "paragraph.restartNumbering" && p.props.numbering.is_none() { &["para", "text"] } else { &["para"] };
+            let fields: &[&str] =
+                if command == "paragraph.restartNumbering" && p.props.numbering.is_none() { &["paragraph", "text"] } else { &["paragraph"] };
             hold_paragraph(doc, &at, fields, under);
             crate::place::hit_premises(doc, &at, under);
             if command == "paragraph.setNumberingValue" {
@@ -1143,7 +1139,7 @@ fn paragraph_reads(
     let backward = matches!(command, "text.backspace" | "text.deleteWordBack") && b.off == 0;
     let forward = matches!(command, "text.delete" | "text.deleteWordForward") && b.off >= p.len();
     if backward {
-        hold_paragraph(doc, b, &["para"], under);
+        hold_paragraph(doc, b, &["paragraph"], under);
         if p.props.numbering.is_some_and(|n| n.num != 0)
             || p.props.style.as_deref() == Some("ListParagraph")
             || p.props.indent_first.is_some_and(|x| x > 0.0)
@@ -1157,9 +1153,9 @@ fn paragraph_reads(
             let at = Pos::new(b.story, b.path.with_last(index), 0);
             match doc.block(at.story, &at.path) {
                 Some(Block::Para(_)) => {
-                    hold_paragraph(doc, b, &["para"], under);
+                    hold_paragraph(doc, b, &["paragraph"], under);
                     // The right paragraph contributes text and its stable id, not formatting.
-                    hold_paragraph(doc, &at, if backward { &["text", "para"] } else { &["text"] }, under);
+                    hold_paragraph(doc, &at, if backward { &["text", "paragraph"] } else { &["text"] }, under);
                 }
                 Some(Block::Table(t)) if forward => {
                     if let Some(id) = t.id {
@@ -1225,8 +1221,7 @@ impl DocDocument {
                     Value::Array(ids) => ids.clone(),
                     id => vec![id.clone()],
                 })
-                .filter_map(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                .filter_map(|id| u32::try_from(id).ok())
+                .filter_map(|v| v.as_str().and_then(kition_doc_doc::ids::parse_object))
                 .collect();
             for (pos, object) in doc.numbered().into_iter().filter(|(_, o)| o.tool_uid().is_some_and(|id| ids.contains(&id))) {
                 let moves = command == "drawing.transform" && ["dx", "dy", "x", "y", "w", "h"].iter().any(|key| params.get(*key).is_some());
@@ -1244,7 +1239,7 @@ impl DocDocument {
                     crate::place::hit_premises(doc, &pos, under);
                 }
                 if let Some(uid) = object.tool_uid() {
-                    under.premises.push(Premise::on(serde_json::json!(uid)).positions(Vec::<String>::new()));
+                    under.premises.push(Premise::on(tool_id(object, uid).as_str()).positions(Vec::<String>::new()));
                 }
             }
         }
@@ -1292,7 +1287,7 @@ impl DocDocument {
             // style's next style. The call's old caret may be elsewhere.
             if let Some(index) = params.get("index").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()) {
                 let at = kition_doc_engine::doc::Pos::body(index, 0);
-                hold_paragraph(doc, &at, &["para"], under);
+                hold_paragraph(doc, &at, &["paragraph"], under);
                 if let Some(style) = doc.para_at(&at).and_then(|p| p.props.style.as_deref()) {
                     under.premises.push(crate::place::style_premise(&doc.styles, style));
                 }
@@ -1331,7 +1326,7 @@ impl DocDocument {
         }
         if command == "header.remove" {
             for path in doc.para_paths(StoryRef::Body) {
-                hold_paragraph(doc, &kition_doc_engine::doc::Pos::new(StoryRef::Body, path, 0), &["para.section"], under);
+                hold_paragraph(doc, &kition_doc_engine::doc::Pos::new(StoryRef::Body, path, 0), &["paragraph.section"], under);
             }
         }
         if command == "drawing.ink" {
@@ -1363,7 +1358,7 @@ impl DocDocument {
             under.within.push(kition_kit::Within { parent: serde_json::json!(ROOT), field: "body".into(), from: 0, to: doc.body.len(), time: None });
             for (i, block) in doc.body.iter().enumerate() {
                 match &**block {
-                    Block::Para(_) => hold_paragraph(doc, &kition_doc_engine::doc::Pos::body(i, 0), &["text", "para", "~objects"], under),
+                    Block::Para(_) => hold_paragraph(doc, &kition_doc_engine::doc::Pos::body(i, 0), &["text", "paragraph", "~objects"], under),
                     Block::Table(t) => {
                         if let Some(id) = t.id {
                             under
@@ -1381,7 +1376,7 @@ impl DocDocument {
             && let Some(prefix) = p.text.get(..a.off)
             && matches!(prefix, "*" | ">" | "-" | "1." | "1)" | "a." | "a)" | "A." | "i." | "I.")
         {
-            hold_paragraph(doc, &a, &["para"], under);
+            hold_paragraph(doc, &a, &["paragraph"], under);
             if !p.props.numbering.is_some_and(|n| n.num != 0) {
                 under.premises.push(Premise::on(ROOT).fields(["lists", "numbering"]).positions(Vec::<String>::new()));
             }
@@ -1404,7 +1399,7 @@ impl DocDocument {
                 && let Some(previous) =
                     at.path.last().checked_sub(1).map(|i| kition_doc_engine::doc::Pos { path: at.path.with_last(i), off: 0, ..at })
             {
-                hold_paragraph(doc, &previous, &["para"], under);
+                hold_paragraph(doc, &previous, &["paragraph"], under);
             }
         }
         if matches!(command, "change.accept" | "change.reject") && kition_doc_engine::cmd::review::resolve_navigates(&session, &a, &b) {
@@ -1413,7 +1408,7 @@ impl DocDocument {
         if command == "equation.enter"
             && let Some(at) = kition_doc_engine::cmd::equation::enter_split_position(&session, self.pass.equation_edit().as_ref())
         {
-            hold_paragraph(doc, &at, &["para"], under);
+            hold_paragraph(doc, &at, &["paragraph"], under);
             if let Some(p) = doc.para_at(&at).filter(|p| at.off >= p.len())
                 && let Some(style) = &p.props.style
             {
@@ -1435,7 +1430,7 @@ impl DocDocument {
                 .filter(|style| !style.builtin)
         {
             let table = style.kind == kition_doc_engine::doc::styles::StyleKind::Table;
-            let fields: &[&str] = if table { &[] } else { &["text", "para"] };
+            let fields: &[&str] = if table { &[] } else { &["text", "paragraph"] };
             for id in every_paragraph(doc) {
                 under.premises.push(Premise::on(id.as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
             }
@@ -1666,7 +1661,7 @@ impl DocDocument {
                             let Some(parent) = doc.styles.get(style).and_then(|s| s.based_on.as_deref()) else { break };
                             style = parent;
                         }
-                        under.premises.push(Premise::on(ROOT).fields(["styleDefaults.defaultPara"]).positions(Vec::<String>::new()));
+                        under.premises.push(Premise::on(ROOT).fields(["styleDefaults.defaultParagraph"]).positions(Vec::<String>::new()));
                     }
                 }
             }
@@ -1689,7 +1684,7 @@ impl DocDocument {
             && !(command == "equation.convert" && params.get("all").and_then(Value::as_bool) == Some(true))
             && let Some(uid) = equation_at(doc, session.math.as_ref(), &a, &focus).and_then(|o| o.tool_uid()).filter(|uid| *uid > 0)
         {
-            under.premises.push(Premise::on(serde_json::json!(uid)).fields(["value"]).positions(Vec::<String>::new()));
+            under.premises.push(Premise::on(kition_doc_doc::ids::equation(uid).as_str()).fields(["value"]).positions(Vec::<String>::new()));
         }
         // Replace in a header, footer or note searches that story only (`edit.rs` `search(s,
         // story)`, the focus's): its paragraphs and the part's paragraph list.
@@ -1699,7 +1694,7 @@ impl DocDocument {
         };
         if let Some(part) = part_story {
             for id in story_paragraphs(doc, StoryRef::Part(part)) {
-                under.premises.push(Premise::on(id.as_str()).fields(["text", "para"]).positions(Vec::<String>::new()));
+                under.premises.push(Premise::on(id.as_str()).fields(["text", "paragraph"]).positions(Vec::<String>::new()));
             }
             part_premises(doc, Some(part), under);
         } else if reads_document(command) {
@@ -1707,7 +1702,7 @@ impl DocDocument {
             let ids = every_paragraph(doc);
             if ids.len() <= MAX_HELD {
                 for id in ids {
-                    under.premises.push(Premise::on(id.as_str()).fields(["text", "para"]).positions(Vec::<String>::new()));
+                    under.premises.push(Premise::on(id.as_str()).fields(["text", "paragraph"]).positions(Vec::<String>::new()));
                 }
             }
             if matches!(command, "mailMerge.envelopes" | "mailMerge.labels" | "mailMerge.finish") {
@@ -1740,7 +1735,7 @@ impl DocDocument {
             // paragraphs before and after them in their story, where a list continues or
             // restarts (from the reading).
             for (path, v) in list_neighbourhood(doc, &a, &b) {
-                under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["para"]).positions(Vec::<String>::new()));
+                under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["paragraph"]).positions(Vec::<String>::new()));
                 crate::place::hit_premises(doc, &kition_doc_engine::doc::Pos::new(a.story, path, 0), under);
             }
         } else {
@@ -1754,7 +1749,9 @@ impl DocDocument {
                             under.premises.push(crate::place::style_premise(&doc.styles, &style));
                         }
                         under.premises.push(
-                            Premise::on(ROOT).fields(["styleDefaults.defaultChr", "styleDefaults.defaultPara"]).positions(Vec::<String>::new()),
+                            Premise::on(ROOT)
+                                .fields(["styleDefaults.defaultMarks", "styleDefaults.defaultParagraph"])
+                                .positions(Vec::<String>::new()),
                         );
                     }
                     // The selected paragraphs' own: a paragraph command reads (and replaces) their
@@ -1762,7 +1759,7 @@ impl DocDocument {
                     // names its paragraph in its parameters (`paragraph.insert`'s `after` or
                     // `before`, `paragraph.text`'s `index`) acts on no selection: what it rests on
                     // of that paragraph is held where it is named (`place`).
-                    let field = if family == "paragraph" { "para" } else { "para.props.style" };
+                    let field = if family == "paragraph" { "paragraph" } else { "paragraph.props.style" };
                     let named = matches!(command, "paragraph.insert" | "paragraph.text");
                     for p in selected.iter().filter(|_| !named) {
                         if let Some(v) = p.props.para_id {
@@ -1797,7 +1794,7 @@ impl DocDocument {
                     under.premises.push(Premise::on(ROOT).fields(["lastSection"]).positions(Vec::<String>::new()));
                     for p in &selected {
                         if let Some(v) = p.props.para_id {
-                            under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["para"]).positions(["body"]));
+                            under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["paragraph"]).positions(["body"]));
                         }
                     }
                     if command == "page.linkToPrevious" {
@@ -1833,7 +1830,7 @@ impl DocDocument {
                             // media and revisions are not inputs to that traversal.
                             part_premises(doc, None, under);
                             for id in every_paragraph(doc) {
-                                under.premises.push(Premise::on(id.as_str()).fields(["text", "para"]).positions(Vec::<String>::new()));
+                                under.premises.push(Premise::on(id.as_str()).fields(["text", "paragraph"]).positions(Vec::<String>::new()));
                             }
                         }
                     }
@@ -1896,7 +1893,9 @@ impl DocDocument {
                 let always = matches!(command, "change.accept" | "change.reject");
                 for p in &selected {
                     if let Some(v) = p.props.para_id.filter(|_| always || a.path.cell().is_some() || b.path.cell().is_some()) {
-                        under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["para"]).positions(Vec::<String>::new()));
+                        under
+                            .premises
+                            .push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["paragraph"]).positions(Vec::<String>::new()));
                     }
                 }
             }
@@ -1904,7 +1903,9 @@ impl DocDocument {
                 // The drawing objects and pictures the command acts on, as `selected_all` finds
                 // them, by their numbers.
                 for uid in objects {
-                    under.premises.push(Premise::on(serde_json::json!(uid)).fields(fields.iter().copied()).positions(Vec::<String>::new()));
+                    under
+                        .premises
+                        .push(Premise::on(kition_doc_doc::ids::shape(uid).as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
                 }
 
                 if family == "arrange" {
@@ -1916,7 +1917,9 @@ impl DocDocument {
                             _ => &[],
                         };
                         if !extra.is_empty() {
-                            under.premises.push(Premise::on(serde_json::json!(uid)).fields(extra.iter().copied()).positions(Vec::<String>::new()));
+                            under
+                                .premises
+                                .push(Premise::on(tool_id(&object, uid).as_str()).fields(extra.iter().copied()).positions(Vec::<String>::new()));
                         }
                     }
                 }
@@ -2340,4 +2343,10 @@ impl DocDocument {
             }
         }
     }
+}
+
+/// The tool id of numbered object `object` (`uid` > 0): `equation:<n>` for an equation,
+/// `shape:<n>` for a drawing object or a picture.
+fn tool_id(object: &kition_doc_engine::doc::InlineObject, uid: u32) -> String {
+    kition_doc_doc::ids::object(uid, matches!(object, kition_doc_engine::doc::InlineObject::Equation { .. }))
 }

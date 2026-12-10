@@ -62,7 +62,7 @@ async fn an_outside_rotation_reports_the_inline_frame_change() {
     let mut doc = document();
     doc.execute("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 0 } })).unwrap();
     let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 50, "height": 20 } })).unwrap();
-    let uid = shape["id"].as_str().and_then(|id| id.parse::<u64>().ok()).or_else(|| shape["id"].as_u64()).unwrap();
+    let uid = shape["id"].as_str().unwrap().to_owned();
     let f = Fixture::with(Guard::Premise, &doc.save(None).unwrap());
     let basis = f.basis().await;
     f.colleague(&[("drawing.transform", json!({ "ids": [uid], "rotateBy": 45 }))]);

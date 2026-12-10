@@ -216,7 +216,7 @@ const list = [
     const menu = e.kit.locator('.kui-popover').first()
     assert(await e.until(() => menu.isVisible(), 30), 'Shading is a menu')
     await menu.locator('button').nth(2).click()
-    assert(await e.until(async () => (await e.read('table.properties'))?.cell?.shading != null), 'a colour chosen shades the cell')
+    assert(await e.until(async () => (await e.read('table.properties'))?.cell?.fill != null), 'a colour chosen shades the cell')
     await (await e.ribbon('doc-table-borders')).click()
     assert(await e.until(async () => (await e.kit.locator('.kui-popover [role=menuitem], .kui-popover button').count()) >= 8, 30), 'Borders is a menu of the kinds')
     await e.page.keyboard.press('Escape')

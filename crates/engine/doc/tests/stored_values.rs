@@ -131,10 +131,10 @@ fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_cas
     stored(
         &shape,
         &format!(
-            r##"{{"kind":"textBox","width":100.0,"height":50.0,"float":{FLOAT},"story":3,"geometry":{{"preset":"rect","adjust":{{}}}},"fill":{{"color":{{"rgb":"#FFFF00"}}}},"stroke":{{"color":{{"rgb":"#000000"}},"width":1.0}},"connection":{{"start":{{"id":5,"site":2}}}},"text":{{"paragraphs":[],"verticalAlign":"center","wrap":false,"autofit":{{"kind":"resize"}}}}}}"##
+            r##"{{"kind":"textBox","width":100.0,"height":50.0,"float":{FLOAT},"story":3,"geometry":{{"preset":"rect","adjust":{{}}}},"fill":{{"color":{{"rgb":"#FFFF00"}}}},"stroke":{{"color":{{"rgb":"#000000"}},"width":1.0}},"connection":{{"start":{{"id":"shape:5","site":2}}}},"text":{{"paragraphs":[],"verticalAlign":"center","wrap":false,"autofit":{{"kind":"resize"}}}}}}"##
         ),
     );
-    stored(&Connection { start: None, end: Some((7, 0)) }, r#"{"end":{"id":7,"site":0}}"#);
+    stored(&Connection { start: None, end: Some((7, 0)) }, r#"{"end":{"id":"shape:7","site":0}}"#);
 }
 
 #[test]
@@ -142,7 +142,9 @@ fn groups_fields_and_note_references_name_their_kind() {
     let group = InlineObject::Group { w: 200.0, h: 100.0, float: Float::default(), ch_w: 400.0, ch_h: 200.0, children: Vec::new(), uid: 7 };
     stored(
         &group,
-        &format!(r#"{{"kind":"group","width":200.0,"height":100.0,"float":{FLOAT},"childWidth":400.0,"childHeight":200.0,"children":[],"uid":7}}"#),
+        &format!(
+            r#"{{"kind":"group","width":200.0,"height":100.0,"float":{FLOAT},"childWidth":400.0,"childHeight":200.0,"children":[],"uid":"shape:7"}}"#
+        ),
     );
     let field = InlineObject::Field {
         instr: "PAGE".into(),
@@ -153,7 +155,7 @@ fn groups_fields_and_note_references_name_their_kind() {
     };
     stored(
         &field,
-        r#"{"kind":"field","instr":"PAGE","result":"1","locked":false,"codeRuns":[{"len":4,"props":{"bold":true}}],"codeFields":[{"start":0,"len":1,"instr":"X"}]}"#,
+        r#"{"kind":"field","code":"PAGE","result":"1","locked":false,"codeRuns":[{"len":4,"props":{"bold":true}}],"codeFields":[{"start":0,"len":1,"code":"X"}]}"#,
     );
     stored(
         &InlineObject::NoteRef { kind: NoteKind::Endnote, id: 2, custom: String::new() },
@@ -186,7 +188,7 @@ fn graphic_items_and_path_segments_name_their_kind() {
     );
     stored(
         &path,
-        r##"{"kind":"path","segs":[{"kind":"move","x":0.0,"y":0.0},{"kind":"line","x":10.0,"y":0.0},{"kind":"cubic","x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0,"x":5.0,"y":6.0},{"kind":"close"}],"stroke":{"color":{"rgb":"#000000"},"width":1.0}}"##,
+        r##"{"kind":"path","segments":[{"kind":"move","x":0.0,"y":0.0},{"kind":"line","x":10.0,"y":0.0},{"kind":"cubic","x1":1.0,"y1":2.0,"x2":3.0,"y2":4.0,"x":5.0,"y":6.0},{"kind":"close"}],"stroke":{"color":{"rgb":"#000000"},"width":1.0}}"##,
     );
     let text = GraphicItem::Text {
         rect: [0.0, 0.0, 50.0, 12.0],
@@ -209,7 +211,7 @@ fn lists_store_their_overrides_as_objects() {
     let num = Num { id: 1, abstract_id: 2, start_overrides: vec![(0, 3)], level_overrides: vec![(1, Level::default())] };
     stored(
         &num,
-        r#"{"id":1,"abstractId":2,"startOverrides":[{"level":0,"start":3}],"levelOverrides":[{"level":1,"definition":{"start":1,"format":"decimal","text":"%1.","align":"left","indent":36.0,"hanging":18.0,"suffix":"tab","chr":{},"restart":true,"legal":false}}]}"#,
+        r#"{"id":1,"definition":2,"startOverrides":[{"level":0,"start":3}],"levelOverrides":[{"level":1,"definition":{"start":1,"format":"decimal","text":"%1.","align":"left","indent":36.0,"hanging":18.0,"suffix":"tab","marks":{},"restart":true,"legalNumbering":false}}]}"#,
     );
     stored(&AbstractNum { id: 4, name: None, levels: Vec::new() }, r#"{"id":4,"levels":[]}"#);
 }
@@ -219,12 +221,12 @@ fn styles_leave_out_what_is_unset() {
     let style = Style { id: "Quote".into(), name: "Quote".into(), kind: StyleKind::Paragraph, based_on: Some("Normal".into()), ..Default::default() };
     stored(
         &style,
-        r#"{"id":"Quote","name":"Quote","kind":"paragraph","basedOn":"Normal","para":{},"chr":{},"quick":false,"hidden":false,"builtin":false}"#,
+        r#"{"id":"Quote","name":"Quote","kind":"paragraph","basedOn":"Normal","paragraph":{},"marks":{},"gallery":false,"hidden":false,"builtIn":false}"#,
     );
     let parts = TableStyleParts { header_fill: Some(Rgb(0, 0, 255).into()), band_size: Some(2), ..Default::default() };
     stored(
         &parts,
-        r##"{"headerFill":{"rgb":"#0000FF"},"headerChr":{},"bandChr":{},"bandSize":2,"firstColChr":{},"totalChr":{},"lastColChr":{},"colBandChr":{}}"##,
+        r##"{"headerFill":{"rgb":"#0000FF"},"headerMarks":{},"bandMarks":{},"bandSize":2,"firstColumnMarks":{},"totalMarks":{},"lastColumnMarks":{},"columnBandMarks":{}}"##,
     );
 }
 
@@ -233,7 +235,7 @@ fn settings_and_comments_leave_out_what_is_unset() {
     let settings = Settings { page_color: Some(Rgb(1, 2, 3).into()), ..Default::default() };
     let json = serde_json::to_value(&settings).unwrap();
     assert_eq!(json["pageColor"], json!({"rgb": "#010203"}));
-    for unset in ["watermark", "protection", "math", "charSpacing", "themeFontLang", "fontCharsets"] {
+    for unset in ["watermark", "protection", "math", "punctuationCompression", "themeFontLanguages", "fontCharsets"] {
         assert!(json.get(unset).is_none(), "{unset}: {json}");
     }
     assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), settings);
@@ -276,7 +278,7 @@ fn a_bordered_shaded_cell_stores_shared_colours() {
     };
     stored(
         &cell,
-        r##"{"span":1,"vmerge":"none","shading":{"theme":"accent4","mods":[{"kind":"luminanceMultiply","amount":0.2},{"kind":"luminanceOffset","amount":0.8}]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal"}"##,
+        r##"{"span":1,"vmerge":"none","fill":{"theme":"accent4","mods":[{"kind":"luminanceMultiply","amount":0.2},{"kind":"luminanceOffset","amount":0.8}]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal"}"##,
     );
 }
 

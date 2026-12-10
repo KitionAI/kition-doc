@@ -75,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         CommandSpec::new("field.insertDateTime", "Date & Time", "Insert › Text", date_time).params(r#"{"format"?: "M/d/yyyy", "update"?: bool}"#),
         CommandSpec::new("symbol.insert", "Symbol", "Insert › Symbols", symbol).params(r#"{"char": string, "fontFamily"?: string (the symbol's own font family)}"#),
-        CommandSpec::new("field.insert", "Field", "Insert › Text › Quick Parts", field).key("Mod+F9").params(r#"{"instr": string, "result"?: string}"#),
+        CommandSpec::new("field.insert", "Field", "Insert › Text › Quick Parts", field).key("Mod+F9").params(r#"{"code": string (the field code), "result"?: string}"#),
         CommandSpec::new("dropCap.set", "Drop Cap", "Insert › Text", |s, v| {
             let lines = p::u64(v, "lines").unwrap_or(3).min(10) as u8;
             super::para::fmt(s, &|p| p.drop_cap = Some(lines))
@@ -376,7 +376,10 @@ fn shape(s: &mut Session, v: &Value) -> CmdResult {
 /// drawing object just inserted at `at`.
 fn new_object_id(s: &mut Session, at: &Pos) -> Option<String> {
     s.doc.assign_object_ids();
-    s.doc.para_at(at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::tool_uid).map(|uid| uid.to_string())
+    s.doc
+        .para_at(at)
+        .and_then(|p| p.object_at(at.off))
+        .and_then(|o| o.tool_uid().map(|uid| kition_doc_doc::ids::object(uid, matches!(o, InlineObject::Equation { .. }))))
 }
 
 fn text_box(s: &mut Session, v: &Value) -> CmdResult {
@@ -687,10 +690,13 @@ fn symbol(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn field(s: &mut Session, v: &Value) -> CmdResult {
-    let instr = p::req_str(v, "instr")?.trim().to_string();
+    if v.get("instr").is_some() {
+        return Err(CmdError::Params("field.insert: `instr` is `code`, as the field stores it".into()));
+    }
+    let instr = p::req_str(v, "code")?.trim().to_string();
     if instr.is_empty() || instr.len() > 4096 {
         return Err(CmdError::Params(format!(
-            "field.insert: `instr` is a field code of 1 to 4096 bytes, such as \"PAGE\", \"NUMPAGES\" or \"REF intro \\h\"; got {} bytes",
+            "field.insert: `code` is a field code of 1 to 4096 bytes, such as \"PAGE\", \"NUMPAGES\" or \"REF intro \\h\"; got {} bytes",
             instr.len()
         )));
     }

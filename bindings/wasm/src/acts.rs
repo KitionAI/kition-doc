@@ -5,8 +5,8 @@
 //! - **Places**: the parameters that address text by position: a body block index and a byte
 //!   offset (`{block, off}`), or a story, a path of indexes and an offset. The kit answers what
 //!   they name ([`crate::place`]); they are never read as object ids.
-//! - **Objects**: drawing objects (shapes, text boxes, groups, charts) by their number, the
-//!   `Inline` object's tool id `uid`; `drawing.*` take them in `ids` or `id` (never from a
+//! - **Objects**: drawing objects (shapes, text boxes, groups, charts) by their id, `shape:<n>`,
+//!   the `Inline` object's tool id `uid`; `drawing.*` take them in `ids` or `id` (never from a
 //!   step's `on`), a connector's ends in `from` and `to`.
 //! - **Reads**: almost every command acts on the selection or the caret (`select.range` sets it
 //!   in the same run), so every command declares [`EditorState::Selection`] except those

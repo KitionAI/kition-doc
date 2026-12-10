@@ -224,18 +224,18 @@ fn a_revision_mark_is_an_object_id() {
     // Paragraph 2's first characters are revision 0's insertion.
     let revision = a.model().ids().revisions[0].as_str().to_owned();
     let runs = delta(&a, 2);
-    assert_eq!(runs[0].attributes.get("ins"), Some(&Value::String(revision)));
+    assert_eq!(runs[0].attributes.get("insertedBy"), Some(&Value::String(revision)));
 }
 
 #[test]
 fn typing_writes_characters_not_the_paragraph() {
     let (blobs, mut a, _) = pair();
     let object = a.model().ids().body[0].object.clone();
-    let para = a.replica().get(&object, "para").unwrap_or(Value::Null);
+    let para = a.replica().get(&object, "paragraph").unwrap_or(Value::Null);
     assert!(para.get("text").is_none(), "the register holds no text");
     edit(&mut a, &blobs, |d| insert(d, 0, 5, ","));
     assert_eq!(a.replica().text(&object, "text").unwrap_or_default(), "Hello, world");
-    assert_eq!(a.replica().get(&object, "para").unwrap_or(Value::Null), para, "the register is unchanged");
+    assert_eq!(a.replica().get(&object, "paragraph").unwrap_or(Value::Null), para, "the register is unchanged");
 }
 
 #[test]

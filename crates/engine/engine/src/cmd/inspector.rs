@@ -13,9 +13,9 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 pub const LEVELS: [&str; 4] = ["paragraphStyle", "paragraphFormatting", "characterStyle", "characterFormatting"];
 
 /// Direct character properties that aren't formatting (links, revisions, proofing, direction).
-const CHAR_SKIP: [&str; 8] = ["style", "link", "ins", "del", "fmtChange", "language", "proofing", "rtl"];
+const CHAR_SKIP: [&str; 8] = ["style", "link", "insertedBy", "deletedBy", "formatChange", "language", "proofing", "rightToLeft"];
 /// Direct paragraph properties the inspector doesn't list (lists have their own UI).
-const PARA_SKIP: [&str; 4] = ["style", "numbering", "numChange", "fmtChange"];
+const PARA_SKIP: [&str; 4] = ["style", "numbering", "numberingChange", "formatChange"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![

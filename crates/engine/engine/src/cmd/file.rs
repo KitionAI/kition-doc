@@ -586,7 +586,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                     o["text"] = json!(p.plain_text());
                 }
                 if let Some(n) = p.props.numbering.filter(|n| n.num != 0) {
-                    o["list"] = json!({"num": n.num, "level": n.level});
+                    o["list"] = json!({"list": n.num, "level": n.level});
                 }
                 if !p.props.is_empty() {
                     o["props"] = serde_json::to_value(&p.props).unwrap_or(Value::Null);

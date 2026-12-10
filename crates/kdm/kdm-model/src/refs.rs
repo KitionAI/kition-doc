@@ -5,8 +5,8 @@
 //! [`walk`] finds them by where the model's serde form puts them (`tests/id_fields.rs` lists every
 //! model field that holds an id, so a new one fails a test until it is handled here or explicitly):
 //! - a revision index at `ins` / `del` (character properties), and at `rev` of a `fmtChange` or
-//!   `numChange` object (tracked formatting and numbering changes);
-//! - a list id at `num` of a `numbering` object (`NumRef`);
+//!   `numberingChange` object (tracked formatting and numbering changes);
+//! - a list id at `list` of a `numbering` object (`NumRef`);
 //! - part ids at `default` / `first` / `even` of a `headers` or `footers` object (a section's
 //!   headers and footers), at `id` of a `{"kind": "noteRef"}` object and at `story` of a
 //!   `{"kind": "shape"}` or `{"kind": "textBox"}` object (a text box);
@@ -35,8 +35,52 @@ use crate::{KdmResult, kdm_err};
 
 const MAX_DEPTH: usize = 200;
 
-/// Prefix of a media key that names no media.
+/// Prefix of a media key that names no media, in a value between its translations (stored as the
+/// picture's `missingKey`, [`split_missing`]).
 pub(crate) const UNRESOLVED_MEDIA: &str = "=";
+
+/// The member of a stored picture whose bytes were missing: the key it had, beside no `media`.
+const MISSING_KEY: &str = "missingKey";
+
+/// A picture whose `media` names no `Media` object ([`UNRESOLVED_MEDIA`] and its key) stored with
+/// the key as `missingKey` and no `media`: one member, one meaning.
+fn split_missing(value: &mut Value, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(|item| split_missing(item, depth + 1)),
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("image")
+                && let Some(key) = map.get("media").and_then(Value::as_str).and_then(|m| m.strip_prefix(UNRESOLVED_MEDIA)).map(str::to_owned)
+            {
+                map.remove("media");
+                map.insert(MISSING_KEY.into(), Value::String(key));
+            }
+            map.values_mut().for_each(|child| split_missing(child, depth + 1));
+        }
+        _ => {}
+    }
+}
+
+/// [`split_missing`] back: a stored picture's `missingKey` as the reader's unresolved media.
+fn join_missing(value: &mut Value, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(|item| join_missing(item, depth + 1)),
+        Value::Object(map) => {
+            if map.get("kind").and_then(Value::as_str) == Some("image")
+                && let Some(Value::String(key)) = map.remove(MISSING_KEY)
+            {
+                map.insert("media".into(), Value::String(format!("{UNRESOLVED_MEDIA}{key}")));
+            }
+            map.values_mut().for_each(|child| join_missing(child, depth + 1));
+        }
+        _ => {}
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ref {
@@ -76,28 +120,28 @@ fn walk_at(value: &mut Value, f: &mut dyn FnMut(Ref, &Value) -> Fix, depth: usiz
             let ty = map.get("kind").and_then(Value::as_str).map(str::to_owned);
             for (key, child) in map.iter_mut() {
                 match (key.as_str(), ty.as_deref()) {
-                    ("ins" | "del", _) if scalar(child) => apply(child, f(Ref::Revision, child), Value::Null),
-                    ("fmtChange" | "numChange", _) if child.is_object() => {
-                        let fix = child.get("rev").filter(|r| scalar(r)).map(|rev| f(Ref::Revision, rev));
+                    ("insertedBy" | "deletedBy", _) if scalar(child) => apply(child, f(Ref::Revision, child), Value::Null),
+                    ("formatChange" | "numberingChange", _) if child.is_object() => {
+                        let fix = child.get("revision").filter(|r| scalar(r)).map(|rev| f(Ref::Revision, rev));
                         match fix {
                             Some(Fix::Clear) => *child = Value::Null,
                             Some(Fix::Set(rev)) => {
-                                if let Some(slot) = child.get_mut("rev") {
+                                if let Some(slot) = child.get_mut("revision") {
                                     *slot = rev;
                                 }
                             }
                             _ => {}
                         }
-                        if let Some(old) = child.get_mut("old") {
+                        if let Some(old) = child.get_mut("before") {
                             walk_at(old, f, depth + 1);
                         }
                     }
-                    ("numbering", _) if child.get("num").is_some_and(scalar) && child.get("level").is_some() => {
-                        let fix = child.get("num").map(|num| f(Ref::Num, num));
+                    ("numbering", _) if child.get("list").is_some_and(scalar) && child.get("level").is_some() => {
+                        let fix = child.get("list").map(|num| f(Ref::Num, num));
                         match fix {
                             Some(Fix::Clear) => *child = Value::Null,
                             Some(Fix::Set(num)) => {
-                                if let Some(slot) = child.get_mut("num") {
+                                if let Some(slot) = child.get_mut("list") {
                                     *slot = num;
                                 }
                             }
@@ -165,6 +209,7 @@ impl Objects {
             };
             object.map_or(Fix::Keep, |o| Fix::Set(Value::String(o.clone())))
         });
+        split_missing(value, 0);
     }
 
     /// `value` with its references written as object ids.
@@ -186,6 +231,7 @@ pub(crate) struct Locals {
 
 impl Locals {
     pub(crate) fn translate(&self, value: &mut Value) {
+        join_missing(value, 0);
         walk(value, &mut |kind, v| {
             let Value::String(s) = v else { return Fix::Keep };
             if kind == Ref::Media {
@@ -259,7 +305,7 @@ fn add_extras(object: &InlineObject, value: &mut Value, depth: usize) {
         InlineObject::Group { children, .. } => {
             if let Some(values) = value.get_mut("children").and_then(Value::as_array_mut) {
                 for (child, v) in children.iter().zip(values) {
-                    if let Some(obj) = v.get_mut("obj") {
+                    if let Some(obj) = v.get_mut("object") {
                         add_extras(&child.obj, obj, depth + 1);
                     }
                 }
@@ -292,7 +338,7 @@ fn take_extras(object: &mut InlineObject, value: &Value, depth: usize) {
         InlineObject::Group { children, .. } => {
             if let Some(values) = value.get("children").and_then(Value::as_array) {
                 for (child, v) in children.iter_mut().zip(values) {
-                    if let Some(obj) = v.get("obj") {
+                    if let Some(obj) = v.get("object") {
                         take_extras(&mut child.obj, obj, depth + 1);
                     }
                 }

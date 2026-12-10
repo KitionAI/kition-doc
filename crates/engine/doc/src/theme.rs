@@ -4,19 +4,20 @@
 //!
 //! The model keeps the resolved font (layout reads it) and, beside it, the theme reference it
 //! came from with the font it stood for. A reference holds while its font is unchanged, so
-//! editing a font needs no bookkeeping: the stale reference is neither written nor re-resolved.
-//! [`Document::retheme`] walks every place a reference can sit by serde name, which keeps it in
-//! step with the model without a typed visitor per structure.
+//! editing a font needs no bookkeeping: the stale reference is neither stored, written nor
+//! re-resolved. [`Document::retheme`] walks every place a reference can sit by its stored name
+//! (`themeFont` beside `fontFamily`), which keeps it in step with the model without a typed
+//! visitor per structure.
 
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::props::ThemeFonts;
+use crate::props::ThemeFont;
 use crate::{Block, Blocks, Document};
 
-/// The run property naming theme fonts.
-const FONT_THEME: &str = "fontTheme";
+/// The stored run property naming the Latin theme font (stored only where it holds).
+const THEME_FONT: &str = "themeFont";
 
 struct Theme<'a> {
     major: &'a str,
@@ -82,10 +83,8 @@ fn walk(v: &mut Value, theme: &Theme, depth: usize) -> bool {
         Value::Array(items) => items.iter_mut().fold(false, |acc, item| walk(item, theme, depth + 1) | acc),
         Value::Object(map) => {
             let mut changed = retheme_fonts(map, theme);
-            for (key, child) in map.iter_mut() {
-                if key != FONT_THEME {
-                    changed |= walk(child, theme, depth + 1);
-                }
+            for child in map.values_mut() {
+                changed |= walk(child, theme, depth + 1);
             }
             changed
         }
@@ -93,29 +92,18 @@ fn walk(v: &mut Value, theme: &Theme, depth: usize) -> bool {
     }
 }
 
-/// Re-resolve a run's Latin font from its theme font reference.
+/// Re-resolve a run's Latin font from its theme font reference (stored, so one that holds).
 fn retheme_fonts(map: &mut Map<String, Value>, theme: &Theme) -> bool {
-    let Some(Ok(mut ft)) = map.get(FONT_THEME).map(|v| serde_json::from_value::<ThemeFonts>(v.clone())) else { return false };
-    let Some(slot) = ft.ascii.clone().or_else(|| ft.h_ansi.clone()) else { return false };
+    let Some(Ok(slot)) = map.get(THEME_FONT).map(|v| serde_json::from_value::<ThemeFont>(v.clone())) else { return false };
     // The run's or style's Latin font, under its stored name.
     let font = map.get(FONT_FAMILY).and_then(Value::as_str).map(str::to_string);
-    if font != ft.font {
+    let new = slot.latin(theme.major, theme.minor);
+    if new == font {
         return false;
     }
-    let new = ThemeFonts::latin(&slot, theme.major, theme.minor);
-    if new == ft.font {
-        return false;
-    }
-    match &new {
-        Some(f) => map.insert(FONT_FAMILY.into(), Value::String(f.clone())),
+    match new {
+        Some(f) => map.insert(FONT_FAMILY.into(), Value::String(f)),
         None => map.remove(FONT_FAMILY),
     };
-    ft.font = new;
-    match serde_json::to_value(&ft) {
-        Ok(v) => {
-            map.insert(FONT_THEME.into(), v);
-            true
-        }
-        Err(_) => false,
-    }
+    true
 }

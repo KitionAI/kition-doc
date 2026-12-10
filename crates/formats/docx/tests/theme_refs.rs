@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::io::{Read, Write};
 
 use kition_doc_doc::color::{ColorKept, SchemeSlot, theme_color};
-use kition_doc_doc::props::{CharProps, Rgb};
+use kition_doc_doc::props::{CharProps, Rgb, ThemeFont};
 use kition_doc_doc::{Block, Document, Paragraph, para_block};
 
 const W_NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14""#;
@@ -85,10 +85,7 @@ fn theme_references_are_read_next_to_their_colours_and_fonts() {
     assert_eq!(h1.chr.color, Some(theme_color(SchemeSlot::Accent1, None, Some(0xBF))));
     assert_eq!(h1.chr.color_kept, kept("2F5496", 0x10, 0x48, 0x61));
     let fonts = h1.chr.font_theme.as_deref().unwrap();
-    assert_eq!(
-        (fonts.ascii.as_deref(), fonts.east_asia.as_deref(), fonts.cs.as_deref()),
-        (Some("majorHAnsi"), Some("majorEastAsia"), Some("majorBidi"))
-    );
+    assert_eq!((fonts.latin, fonts.east_asian, fonts.complex_script), (Some(ThemeFont::Major), Some(ThemeFont::Major), Some(ThemeFont::Major)));
     assert_eq!(fonts.font, h1.chr.font);
     let grid = d.styles.get("GridAccent1").unwrap().table.as_ref().unwrap();
     assert_eq!(grid.borders.clone().unwrap().top.unwrap().color, Some(theme_color(SchemeSlot::Accent1, Some(0x99), None)));

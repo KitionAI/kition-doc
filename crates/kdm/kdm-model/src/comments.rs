@@ -540,13 +540,12 @@ fn registers(
     // The author is who wrote it (a principal id); a comment read from a file has only the name
     // people see (D2), so its author is empty and the name is `name`.
     let author = c.author_id.clone();
+    // When it was made, one ISO 8601 time: the file's UTC time where it gave one. The file's own
+    // spelling of its local time is kept beside it (written back) only where it differs.
     let created = if c.date_utc.is_empty() { c.date.clone() } else { c.date_utc.clone() };
     let mut props = Map::new();
     if c.date != created {
         props.insert("date".into(), json!(c.date));
-    }
-    if !c.date_utc.is_empty() {
-        props.insert("dateUtc".into(), json!(c.date_utc));
     }
     if !c.para_id.is_empty() {
         props.insert("paraId".into(), json!(c.para_id));
@@ -872,7 +871,8 @@ pub(crate) fn read(
                 part,
                 para_id: string(&props, "paraId").unwrap_or_default(),
                 durable_id: string(&props, "durableId").unwrap_or_default(),
-                date_utc: string(&props, "dateUtc").unwrap_or_default(),
+                // A local time kept beside `created` says the file gave a UTC time too.
+                date_utc: if props.get("date").is_some() { created.clone() } else { String::new() },
             };
             doc.comments.insert(*id, comment);
             ids.comments.insert(*id, item.clone());

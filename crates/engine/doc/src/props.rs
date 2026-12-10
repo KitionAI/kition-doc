@@ -97,44 +97,83 @@ impl TextPaint {
     }
 }
 
-/// Theme fonts a run or style names (`w:rFonts` `w:asciiTheme`, `w:hAnsiTheme`,
-/// `w:eastAsiaTheme`, `w:cstheme`: `majorHAnsi`, `minorEastAsia`…), next to the fonts they stood
-/// for when read. A slot's reference holds while its font is still that one; a theme font change
-/// re-resolves the Latin fonts whose reference holds.
-#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+/// A theme font: the theme's heading (`major`) or body (`minor`) font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeFont {
+    Major,
+    Minor,
+}
+
+impl ThemeFont {
+    /// The theme font a `.docx` theme font slot (ECMA-376 §17.18.96: `majorHAnsi`,
+    /// `minorEastAsia`…) names; `None` for a name that is no slot.
+    pub fn of_slot(slot: &str) -> Option<ThemeFont> {
+        match slot {
+            "majorAscii" | "majorHAnsi" | "majorEastAsia" | "majorBidi" => Some(ThemeFont::Major),
+            "minorAscii" | "minorHAnsi" | "minorEastAsia" | "minorBidi" => Some(ThemeFont::Minor),
+            _ => None,
+        }
+    }
+
+    /// The `.docx` slot naming it for Latin text (`majorHAnsi`), East Asian text
+    /// (`majorEastAsia`) or complex script text (`majorBidi`).
+    pub fn slot(self, script: &str) -> String {
+        let theme = match self {
+            ThemeFont::Major => "major",
+            ThemeFont::Minor => "minor",
+        };
+        format!("{theme}{script}")
+    }
+
+    /// The Latin font it is in a theme with these heading and body fonts.
+    pub fn latin(self, major: &str, minor: &str) -> Option<String> {
+        let f = if self == ThemeFont::Major { major } else { minor };
+        (!f.is_empty()).then(|| f.to_string())
+    }
+}
+
+/// The theme fonts a run or style names, by script (stored as `themeFont`,
+/// `themeFontEastAsian`, `themeFontComplexScript`, `major` or `minor`), next to the fonts they stood
+/// for when read. A reference holds while its font is still that one (only a reference that holds
+/// is stored or written to a file); a theme font change re-resolves the Latin fonts whose reference
+/// holds.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ThemeFonts {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ascii: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub h_ansi: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub east_asia: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cs: Option<String>,
-    /// `CharProps::font`, `font_ea`, `font_cs` as they were next to the references (stored as
-    /// `fontFamily`, `fontFamilyEastAsian`, `fontFamilyComplexScript`).
-    #[serde(rename = "fontFamily", skip_serializing_if = "Option::is_none")]
+    /// For Latin text (`.docx` `w:asciiTheme`, `w:hAnsiTheme`).
+    pub latin: Option<ThemeFont>,
+    /// For East Asian text (`w:eastAsiaTheme`).
+    pub east_asian: Option<ThemeFont>,
+    /// For complex script text (`w:cstheme`).
+    pub complex_script: Option<ThemeFont>,
+    /// `CharProps::font`, `font_ea`, `font_cs` as they were next to the references: a reference
+    /// holds while its font is the same. Not stored: a stored reference is one that holds.
     pub font: Option<String>,
-    #[serde(rename = "fontFamilyEastAsian", skip_serializing_if = "Option::is_none")]
     pub font_ea: Option<String>,
-    #[serde(rename = "fontFamilyComplexScript", skip_serializing_if = "Option::is_none")]
     pub font_cs: Option<String>,
 }
 
 impl ThemeFonts {
-    /// The longest theme font name kept (`minorEastAsia` and its kin are shorter).
-    pub const MAX_NAME: usize = 32;
-
     /// Whether `name` is a theme font slot name (ECMA-376 §17.18.96).
     pub fn is_slot(name: &str) -> bool {
-        matches!(name, "majorAscii" | "majorHAnsi" | "majorEastAsia" | "majorBidi" | "minorAscii" | "minorHAnsi" | "minorEastAsia" | "minorBidi")
+        ThemeFont::of_slot(name).is_some()
     }
 
-    /// The Latin font a slot names in a theme with these heading and body fonts.
-    pub fn latin(slot: &str, major: &str, minor: &str) -> Option<String> {
-        let f = if slot.starts_with("major") { major } else { minor };
-        (!f.is_empty()).then(|| f.to_string())
+    /// Whether it names no theme font.
+    pub fn is_empty(&self) -> bool {
+        self.latin.is_none() && self.east_asian.is_none() && self.complex_script.is_none()
+    }
+
+    /// The references of it that hold next to `c`'s fonts.
+    pub fn holding(&self, c: &CharProps) -> ThemeFonts {
+        ThemeFonts {
+            latin: self.latin.filter(|_| self.font == c.font),
+            east_asian: self.east_asian.filter(|_| self.font_ea == c.font_ea),
+            complex_script: self.complex_script.filter(|_| self.font_cs == c.font_cs),
+            font: c.font.clone(),
+            font_ea: c.font_ea.clone(),
+            font_cs: c.font_cs.clone(),
+        }
     }
 }
 
@@ -468,9 +507,10 @@ pub struct Wrapper {
     pub xml: String,
 }
 
-/// Character formatting (direct or in a style). `None` = inherit.
+/// Character formatting (direct or in a style). `None` = inherit. Stored with its theme fonts as
+/// `themeFont`, `themeFontEastAsian` and `themeFontComplexScript` ([`crate::stored`]).
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(remote = "Self", default, rename_all = "camelCase")]
 pub struct CharProps {
     /// Character style id.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -548,10 +588,12 @@ pub struct CharProps {
     #[serde(rename = "proofing", default, skip_serializing_if = "Option::is_none", with = "crate::run_marks::proofing")]
     pub no_proof: Option<bool>,
     /// Right-to-left run (OOXML `w:rtl`): its characters are complex script and read right to left.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as `rightToLeft`.
+    #[serde(rename = "rightToLeft", skip_serializing_if = "Option::is_none")]
     pub rtl: Option<bool>,
-    /// Format the whole run with the complex-script properties below (OOXML `w:cs`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Format the whole run with the complex-script properties below (OOXML `w:cs`). Stored as
+    /// `complexScript`.
+    #[serde(rename = "complexScript", skip_serializing_if = "Option::is_none")]
     pub cs: Option<bool>,
     /// Complex-script font (Arabic, Persian, Hebrew…; OOXML `w:rFonts/@w:cs`). `None` = `font`.
     #[serde(rename = "fontFamilyComplexScript", skip_serializing_if = "Option::is_none")]
@@ -561,22 +603,26 @@ pub struct CharProps {
     #[serde(rename = "fontFamilyEastAsian", skip_serializing_if = "Option::is_none")]
     pub font_ea: Option<String>,
     /// Which script's font is used for characters several scripts share (quotes, dashes…;
-    /// OOXML `w:rFonts/@w:hint`: `eastAsia`, `cs` or `default`). Kept for round trip.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// OOXML `w:rFonts/@w:hint`: `eastAsia`, `cs` or `default`), stored as the words
+    /// `eastAsian`, `complexScript` and `default` ([`crate::stored::font_hint`]).
+    #[serde(with = "crate::stored::font_hint", skip_serializing_if = "Option::is_none")]
     pub font_hint: Option<String>,
     /// Complex-script size, points (`w:szCs`). `None` = the same as `size` (see [`CharProps::overlay`]).
     #[serde(rename = "fontSizeComplexScript", skip_serializing_if = "Option::is_none")]
     pub size_cs: Option<f32>,
     /// Complex-script bold / italic (`w:bCs`, `w:iCs`). `None` = the same as `bold` / `italic`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as `boldComplexScript`, `italicComplexScript`.
+    #[serde(rename = "boldComplexScript", skip_serializing_if = "Option::is_none")]
     pub bold_cs: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "italicComplexScript", skip_serializing_if = "Option::is_none")]
     pub italic_cs: Option<bool>,
-    /// BCP 47 language of complex-script text (`w:lang/@w:bidi`, e.g. `fa-IR`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// BCP 47 language of complex-script text (`w:lang/@w:bidi`, e.g. `fa-IR`), stored as
+    /// `languageComplexScript`.
+    #[serde(rename = "languageComplexScript", skip_serializing_if = "Option::is_none")]
     pub lang_bidi: Option<String>,
-    /// BCP 47 language of East Asian text (`w:lang/@w:eastAsia`, e.g. `zh-CN`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// BCP 47 language of East Asian text (`w:lang/@w:eastAsia`, e.g. `zh-CN`), stored as
+    /// `languageEastAsian`.
+    #[serde(rename = "languageEastAsian", skip_serializing_if = "Option::is_none")]
     pub lang_ea: Option<String>,
     /// The w14 text effects (`w14:textFill`, `w14:textOutline`, `w14:shadow`, `w14:glow`,
     /// `w14:reflection`, `w14:ligatures`, `w14:numForm`…), kept as their XML for round trip;
@@ -600,21 +646,23 @@ pub struct CharProps {
     /// The `.docx` value beside `shading` that the colour does not give back ([`ColorKept`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shading_kept: Option<ColorKept>,
-    /// The theme fonts `w:rFonts` names.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The theme fonts `w:rFonts` names; stored as `themeFont…` where they hold
+    /// ([`crate::stored`]).
+    #[serde(skip)]
     pub font_theme: Option<Box<ThemeFonts>>,
     /// Hyperlink target: a URL, or `#bookmark` for an internal link. Stored as the shared
     /// `link` (`office.Hyperlink`, [`crate::run_marks`]).
     #[serde(with = "crate::run_marks::link", skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
-    /// Tracked insertion: index into `Document::revisions`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Tracked insertion: index into `Document::revisions`; stored as `insertedBy`, the revision.
+    #[serde(rename = "insertedBy", skip_serializing_if = "Option::is_none")]
     pub ins: Option<u32>,
-    /// Tracked deletion: index into `Document::revisions`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Tracked deletion: index into `Document::revisions`; stored as `deletedBy`.
+    #[serde(rename = "deletedBy", skip_serializing_if = "Option::is_none")]
     pub del: Option<u32>,
-    /// Tracked formatting change (`w:rPrChange`): the formatting before it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Tracked formatting change (`w:rPrChange`): the formatting before it; stored as
+    /// `formatChange`.
+    #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<CharProps>>>,
     /// The run is inside a content control (`w:sdt` around runs) with these marks.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -631,9 +679,12 @@ pub struct CharProps {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PropChange<T> {
-    /// Index into `Document::revisions`.
+    /// Index into `Document::revisions`; stored as `revision`.
+    #[serde(rename = "revision")]
     pub rev: u32,
-    /// The properties before the change (formatting only: no revision or link marks).
+    /// The properties before the change (formatting only: no revision or link marks); stored as
+    /// `before`.
+    #[serde(rename = "before")]
     pub old: T,
 }
 
@@ -648,7 +699,8 @@ impl<T> PropChange<T> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct NumChange {
-    /// Index into `Document::revisions`.
+    /// Index into `Document::revisions`; stored as `revision`.
+    #[serde(rename = "revision")]
     pub rev: u32,
     pub original: String,
 }
@@ -1047,7 +1099,8 @@ impl Borders {
 /// A reference to a numbering definition and level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct NumRef {
-    /// `Numbering::nums` id; 0 removes numbering inherited from a style.
+    /// `Numbering::nums` id; 0 removes numbering inherited from a style. Stored as `list`.
+    #[serde(rename = "list")]
     pub num: u32,
     pub level: u8,
 }
@@ -1097,16 +1150,19 @@ pub struct ParaProps {
     /// Ignore space before/after between paragraphs of the same style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contextual_spacing: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as `keepWithNext`.
+    #[serde(rename = "keepWithNext", skip_serializing_if = "Option::is_none")]
     pub keep_next: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as `keepLinesTogether`.
+    #[serde(rename = "keepLinesTogether", skip_serializing_if = "Option::is_none")]
     pub keep_lines: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_break_before: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub widow_control: Option<bool>,
-    /// 0..=8 = Level 1..9; 9 = body text.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// 0..=8 = Level 1..9; 9 = body text. Stored as the level, 1 to 9, and 0 for body text
+    /// (given to override a style's level) ([`crate::stored::outline_level`]).
+    #[serde(with = "crate::stored::outline_level", skip_serializing_if = "Option::is_none")]
     pub outline_level: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub numbering: Option<NumRef>,
@@ -1117,11 +1173,14 @@ pub struct ParaProps {
     pub shading: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Not hyphenated (`w:suppressAutoHyphens`), stored as `hyphenate: false`.
+    #[serde(rename = "hyphenate", with = "crate::stored::not_opt", skip_serializing_if = "Option::is_none")]
     pub suppress_hyphens: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Left out of line numbering (`w:suppressLineNumbers`), stored as `lineNumbers: false`.
+    #[serde(rename = "lineNumbers", with = "crate::stored::not_opt", skip_serializing_if = "Option::is_none")]
     pub suppress_line_numbers: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Runs right to left (`w:bidi`), stored as `rightToLeft`.
+    #[serde(rename = "rightToLeft", skip_serializing_if = "Option::is_none")]
     pub bidi: Option<bool>,
     /// Drop cap: lines to drop (0 = none) — applies to the first character(s).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1132,27 +1191,33 @@ pub struct ParaProps {
     /// Asian typography (`w:kinsoku`): East Asian line-breaking rules — no line starts with
     /// closing punctuation such as 、。」 or ends with opening punctuation such as 「（.
     /// Unset = on.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as `eastAsianLineBreak`.
+    #[serde(rename = "eastAsianLineBreak", skip_serializing_if = "Option::is_none")]
     pub kinsoku: Option<bool>,
     /// `w:wordWrap`: Latin words wrap whole; `false` lets them break at any character (Word's
-    /// "Allow Latin text to wrap in the middle of a word"). Unset = on.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// "Allow Latin text to wrap in the middle of a word"). Unset = on. Stored as the shared
+    /// paragraph's `latinLineBreak`, its opposite (`true`: Latin words break anywhere).
+    #[serde(rename = "latinLineBreak", with = "crate::stored::not_opt", skip_serializing_if = "Option::is_none")]
     pub word_wrap: Option<bool>,
-    /// `w:overflowPunct`: punctuation may hang past the line end. Unset = on.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// `w:overflowPunct`: punctuation may hang past the line end. Unset = on. Stored as
+    /// `hangingPunctuation`.
+    #[serde(rename = "hangingPunctuation", skip_serializing_if = "Option::is_none")]
     pub overflow_punct: Option<bool>,
-    /// `w:topLinePunct`: compress punctuation at the start of a line. Unset = off.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// `w:topLinePunct`: compress punctuation at the start of a line. Unset = off. Stored as
+    /// `compressLineStartPunctuation`.
+    #[serde(rename = "compressLineStartPunctuation", skip_serializing_if = "Option::is_none")]
     pub top_line_punct: Option<bool>,
-    /// `w:autoSpaceDE`: automatic space between Asian and Latin text. Unset = on.
-    #[serde(rename = "autoSpaceDE", skip_serializing_if = "Option::is_none")]
+    /// `w:autoSpaceDE`: automatic space between Asian and Latin text. Unset = on. Stored as
+    /// `spaceEastAsianLatin`.
+    #[serde(rename = "spaceEastAsianLatin", skip_serializing_if = "Option::is_none")]
     pub auto_space_de: Option<bool>,
-    /// `w:autoSpaceDN`: automatic space between Asian text and numbers. Unset = on.
-    #[serde(rename = "autoSpaceDN", skip_serializing_if = "Option::is_none")]
+    /// `w:autoSpaceDN`: automatic space between Asian text and numbers. Unset = on. Stored as
+    /// `spaceEastAsianDigits`.
+    #[serde(rename = "spaceEastAsianDigits", skip_serializing_if = "Option::is_none")]
     pub auto_space_dn: Option<bool>,
     /// `w:adjustRightInd`: the right indent follows the document grid's character pitch. Unset = on.
-    /// Kept for round trip.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as `rightIndentToGrid`.
+    #[serde(rename = "rightIndentToGrid", skip_serializing_if = "Option::is_none")]
     pub adjust_right_ind: Option<bool>,
     /// `w:snapToGrid`: lines snap to the section's document grid. Unset = on. Kept for round trip.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1168,11 +1233,11 @@ pub struct ParaProps {
     /// written while unique in the package (a copy made by splitting or pasting gets a fresh one).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub para_id: Option<u32>,
-    /// Tracked change of the list numbering (`w:numberingChange`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Tracked change of the list numbering (`w:numberingChange`), stored as `numberingChange`.
+    #[serde(rename = "numberingChange", skip_serializing_if = "Option::is_none")]
     pub num_change: Option<Box<NumChange>>,
     /// Tracked formatting change (`w:pPrChange`): the paragraph properties before it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<ParaProps>>>,
     /// The paragraph opens or closes a content control (`w:sdt` around paragraphs) with these marks.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1306,7 +1371,8 @@ pub struct TableProps {
     /// banded columns; stored as the table's own members (`headerRow`, `totalRow`, …).
     #[serde(flatten)]
     pub look: TableLook,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The table's fill, stored as `fill` (as a table style's regions name it).
+    #[serde(rename = "fill", skip_serializing_if = "Option::is_none")]
     pub shading: Option<Color>,
     /// Alternative text.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1318,7 +1384,7 @@ pub struct TableProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub float: Option<TableFloat>,
     /// Tracked formatting change (`w:tblPrChange`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<TableProps>>>,
 }
 
@@ -1408,7 +1474,7 @@ pub struct RowProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exceptions: Option<String>,
     /// Tracked formatting change (`w:trPrChange`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<RowProps>>>,
 }
 
@@ -1438,7 +1504,8 @@ pub struct CellProps {
     /// Number of grid columns spanned (1 = no horizontal merge).
     pub span: u32,
     pub vmerge: VMerge,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The cell's fill, stored as `fill` (as a table style's regions name it).
+    #[serde(rename = "fill", skip_serializing_if = "Option::is_none")]
     pub shading: Option<Color>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
@@ -1460,7 +1527,7 @@ pub struct CellProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shading_kept: Option<ColorKept>,
     /// Tracked formatting change (`w:tcPrChange`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<CellProps>>>,
 }
 

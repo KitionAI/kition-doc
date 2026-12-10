@@ -318,7 +318,7 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
     let at = place(s, &layout, obj, page, (fx, fy), first[1])?;
     // The new stroke's tool id (as `drawing.describe` names it) and its frame on the page.
     s.doc.assign_object_ids();
-    let id = s.doc.para_at(&at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::object_uid).map(|uid| uid.to_string());
+    let id = s.doc.para_at(&at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::object_uid).map(kition_doc_doc::ids::shape);
     Ok(json!({"id": id, "pos": pos_json(&s.doc, &at), "page": page, "frame": {"x": fx, "y": fy, "width": fw, "height": fh}}))
 }
 
@@ -387,7 +387,7 @@ mod tests {
             )
             .unwrap();
         let [x, y] = [r["frame"]["x"].as_f64().unwrap() as f32, r["frame"]["y"].as_f64().unwrap() as f32];
-        assert!(r["id"].as_str().is_some_and(|id| id.parse::<u32>().is_ok_and(|n| n > 0)), "the stroke's id: {r}");
+        assert!(r["id"].as_str().and_then(kition_doc_doc::ids::parse_shape).is_some_and(|n| n > 0), "the stroke's id: {r}");
         assert_eq!((x, y), (99.0, 89.0), "the points' bounds, grown by half the width");
         let objs = ink(&s);
         let [o @ InlineObject::Shape { float, .. }] = objs.as_slice() else { panic!("one stroke: {objs:?}") };

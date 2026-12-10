@@ -191,7 +191,7 @@ impl DocDocument {
             .iter()
             .filter_map(|p| session.doc.para_at(p).and_then(|q| q.object_at(p.off)).and_then(InlineObject::object_uid))
             .filter(|u| *u > 0)
-            .map(|u| u.to_string())
+            .map(kition_doc_doc::ids::shape)
             .collect()
     }
 
@@ -227,7 +227,7 @@ impl DocDocument {
         page: usize,
     ) -> Option<(kition_office_core::model::DrawingObject, Vec<kition_office_core::model::DrawingObject>)> {
         let objects = self.objects_on(page);
-        let me = objects.iter().find(|o| o.id == uid.to_string())?.clone();
+        let me = objects.iter().find(|o| o.id == kition_doc_doc::ids::shape(uid))?.clone();
         Some((me, objects))
     }
 
@@ -371,9 +371,9 @@ impl DocDocument {
         if let Some(geometry) = self.selected_geometry()
             && let Some(index) = hit_adjust(&frame, &geometry, p, tol)
         {
-            return Some((hit, ObjectDrag::new(Gesture::adjusting(uid.to_string(), frame, geometry, index), page, uid)));
+            return Some((hit, ObjectDrag::new(Gesture::adjusting(kition_doc_doc::ids::shape(uid), frame, geometry, index), page, uid)));
         }
-        let id = uid.to_string();
+        let id = kition_doc_doc::ids::shape(uid);
         let gesture = match handle_at(&frame, p, zoom, turns)? {
             HandleHit::Resize(i) => Gesture::resizing(id, i, frame, p),
             HandleHit::Rotate => Gesture::rotating(vec![(id, frame)], &frame, p),
@@ -438,8 +438,11 @@ impl DocDocument {
                 let picture = self.object_is_picture(&hit.pos());
                 // An inline picture moves in the text; a drawing object as it did.
                 let inline = hit.wrap == Wrap::Inline && uid == 0;
-                self.object_drag =
-                    Some(ObjectDrag { picture, inline, ..ObjectDrag::new(Gesture::moving(vec![(uid.to_string(), frame_of(&hit))], p), page, uid) });
+                self.object_drag = Some(ObjectDrag {
+                    picture,
+                    inline,
+                    ..ObjectDrag::new(Gesture::moving(vec![(kition_doc_doc::ids::shape(uid), frame_of(&hit))], p), page, uid)
+                });
                 Ok(true)
             }
             PointerAction::Drag => {
@@ -488,7 +491,7 @@ impl DocDocument {
                             .map_err(|e| e.to_string())?;
                     }
                     // The new object is selected.
-                    let found = id.parse::<u32>().ok().and_then(|u| self.session.borrow().doc.find_shape(u));
+                    let found = kition_doc_doc::ids::parse_shape(&id).and_then(|u| self.session.borrow().doc.find_shape(u));
                     if let Some(pos) = found {
                         self.select_object(&pos);
                     }
@@ -522,7 +525,7 @@ impl DocDocument {
                 let Some((_, f)) = frames.first() else { return Ok(true) };
                 let moved = drag.gesture.frames().first().is_some_and(|(_, o)| (o.x, o.y) != (f.x, f.y));
                 let result = if drag.uid > 0 {
-                    self.session().run("drawing.transform", &json!({ "ids": [drag.uid.to_string()], "frame": f }))
+                    self.session().run("drawing.transform", &json!({ "ids": [kition_doc_doc::ids::shape(drag.uid)], "frame": f }))
                 } else if matches!(drag.gesture, Gesture::Rotate { .. }) {
                     // A picture turned by its handle: its angle (one step).
                     self.session().run("arrange.rotation", &json!({ "rotation": f.rotation }))

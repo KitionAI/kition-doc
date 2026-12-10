@@ -43,7 +43,7 @@ fn colours_take_the_shared_colour() {
     run(
         &mut s,
         "style.set",
-        json!({"style": "Normal", "chr": {"color": {"rgb": "#112233"}}, "para": {"shading": {"rgb": "#EEEEEE"}, "borders": {"bottom": {"style": "single", "width": 1, "color": {"rgb": "#FF0000"}}}}}),
+        json!({"style": "Normal", "marks": {"color": {"rgb": "#112233"}}, "paragraph": {"shading": {"rgb": "#EEEEEE"}, "borders": {"bottom": {"style": "single", "width": 1, "color": {"rgb": "#FF0000"}}}}}),
     );
     let normal = s.doc.styles.get("Normal").expect("Normal");
     assert_eq!(normal.chr.color, Some(Rgb(0x11, 0x22, 0x33).into()));

@@ -49,7 +49,7 @@ fn theme_font_languages_select_separate_east_asian_and_bidi_scripts() {
     assert_eq!(props.font_ea.as_deref(), Some("Source Serif 4"));
     assert_eq!(props.font_cs.as_deref(), Some("JetBrains Mono"));
     let refs = props.font_theme.as_ref().unwrap();
-    assert_eq!(refs.east_asia.as_deref(), Some("minorEastAsia"));
+    assert_eq!(refs.east_asian, Some(kition_doc_doc::props::ThemeFont::Minor));
     assert_eq!(refs.font_ea, props.font_ea);
     assert_eq!(refs.font_cs, props.font_cs);
 }

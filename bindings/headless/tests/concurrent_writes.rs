@@ -188,9 +188,9 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
                 let object = command.starts_with("drawing.") || command.starts_with("arrange.") || command.starts_with("image.");
                 match params.get_mut(key) {
                     Some(Value::Array(items)) if object => {
-                        items.iter_mut().filter(|item| item.is_number()).for_each(|item| *item = json!(item.to_string()))
+                        items.iter_mut().filter(|item| item.is_number()).for_each(|item| *item = json!(format!("shape:{item}")))
                     }
-                    Some(item) if object && item.is_number() => *item = json!(item.to_string()),
+                    Some(item) if object && item.is_number() => *item = json!(format!("shape:{item}")),
                     _ => {}
                 }
             }

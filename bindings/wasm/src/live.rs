@@ -192,7 +192,7 @@ impl DocDocument {
                 for field in &obj.fields {
                     root_scopes(before.replica(), after.replica(), &id, field, &mut scopes);
                 }
-            } else if obj.ty == "Block" && obj.fields.iter().any(|f| f == "para") {
+            } else if obj.ty == "Block" && obj.fields.iter().any(|f| f == "paragraph") {
                 scopes.insert(format!("paragraph:{}", obj.id));
             }
         }
@@ -217,10 +217,9 @@ impl DocDocument {
         if let Some(hit) = hit {
             let uid = session.doc.para_at(&hit.pos()).and_then(|p| p.object_at(hit.off)).and_then(|o| o.tool_uid());
             if let Some(id) = uid.and_then(|uid| {
-                kdm.replica()
-                    .objects_of_type("Inline")
-                    .into_iter()
-                    .find(|id| kdm.replica().get(id, "uid").ok().and_then(|v| v.as_u64()) == Some(u64::from(uid)))
+                kdm.replica().objects_of_type("Inline").into_iter().find(|id| {
+                    kdm.replica().get(id, "uid").ok().and_then(|v| v.as_str().and_then(kition_doc_engine::doc::ids::parse_object)) == Some(uid)
+                })
             }) {
                 return Owners::new(&session, kdm).edit_scopes(id.as_str());
             }
@@ -279,8 +278,12 @@ impl DocDocument {
                     return range(&layout, &session, &session.doc.start_of(story), &session.doc.end_of(story));
                 }
                 if let Some(frame) = owners.scopes.get(raw).and_then(|s| s.strip_prefix("frame:")) {
-                    let uid = kdm.replica().get(&ObjectId::from_string(frame), "uid").ok().and_then(|v| v.as_u64());
-                    if let Some((p, _)) = session.doc.numbered().into_iter().find(|(_, o)| o.tool_uid().map(u64::from) == uid)
+                    let uid = kdm
+                        .replica()
+                        .get(&ObjectId::from_string(frame), "uid")
+                        .ok()
+                        .and_then(|v| v.as_str().and_then(kition_doc_engine::doc::ids::parse_object));
+                    if let Some((p, _)) = session.doc.numbered().into_iter().find(|(_, o)| o.tool_uid() == uid)
                         && let Some(hit) = layout.object(&p, session.page_hint)
                     {
                         let r = hit.bounds();

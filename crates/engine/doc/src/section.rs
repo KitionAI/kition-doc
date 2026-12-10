@@ -454,8 +454,8 @@ pub struct SectionProps {
     pub text_direction: TextDirection,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grid: Option<DocumentGrid>,
-    /// Tracked change of the section's properties (`w:sectPrChange`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Tracked change of the section's properties (`w:sectPrChange`), stored as `formatChange`.
+    #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<crate::props::PropChange<SectionProps>>>,
 }
 

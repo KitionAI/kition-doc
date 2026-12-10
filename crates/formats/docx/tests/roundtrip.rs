@@ -9,7 +9,7 @@ use kition_doc_doc::numbering::ListKind;
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, NoteKind, Wrap};
 use kition_doc_doc::props::{
     Align, AlignLast, Border, BorderStyle, Borders, CharProps, HeightRule, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb, RowProps,
-    TabAlign, TabLeader, TabStop, TableLook, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
+    TabAlign, TabLeader, TabStop, TableLook, TextDirection, ThemeFont, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
 };
 
 /// What the file cached beside a theme colour, kept as it was read: `val`, and the colour the
@@ -114,10 +114,9 @@ fn every_char_prop_round_trips() {
         color_kept: kept("AA1020", 0xF2AA84),
         shading_kept: kept("EEEE00", 0xD9D9D9),
         font_theme: Some(Box::new(ThemeFonts {
-            ascii: Some("minorHAnsi".into()),
-            h_ansi: Some("minorHAnsi".into()),
-            east_asia: Some("minorEastAsia".into()),
-            cs: Some("minorBidi".into()),
+            latin: Some(ThemeFont::Minor),
+            east_asian: Some(ThemeFont::Minor),
+            complex_script: Some(ThemeFont::Minor),
             font: Some("Georgia".into()),
             font_ea: Some("SimSun".into()),
             font_cs: Some("B Nazanin".into()),

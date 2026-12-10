@@ -328,8 +328,8 @@ impl DocDocument {
             }
             // A drawing object, a picture or an equation is named in the command's own `ids`
             // (`drawing.*`, `image.*`), never in `on`.
-            let number = id.as_u64().or_else(|| id.as_str().and_then(|text| text.parse().ok()));
-            if number.and_then(|uid| drawing(&doc, uid)).is_some() {
+            let number = id.as_str().and_then(kition_doc_doc::ids::parse_shape);
+            if number.and_then(|uid| drawing(&doc, u64::from(uid))).is_some() {
                 return Err(format!(
                     "invalid_params: `on` names {id}, a drawing object: `on` names paragraphs and ranges of a paragraph; give an object in the command's `ids`: [\"{}\"]",
                     id.as_str().map_or_else(|| id.to_string(), str::to_owned)

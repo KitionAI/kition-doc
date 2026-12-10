@@ -112,7 +112,7 @@ export const OWN_WINDOWS: Record<string, { open: (context: AskContext) => void; 
   // and `columnWidth`.
   'table.properties': {
     open: (c) => c.dialog('tableProperties'),
-    fills: ['style', 'width', 'align', 'indent', 'borders', 'cellInsets', 'cellSpacing', 'fixed', 'headerRow', 'totalRow', 'bandedRows', 'bandedColumns', 'firstColumn', 'lastColumn', 'shading', 'caption', 'float', 'row', 'cell', 'columnWidth'],
+    fills: ['style', 'width', 'align', 'indent', 'borders', 'cellInsets', 'cellSpacing', 'fixed', 'headerRow', 'totalRow', 'bandedRows', 'bandedColumns', 'firstColumn', 'lastColumn', 'fill', 'caption', 'float', 'row', 'cell', 'columnWidth'],
   },
   'table.cellInsets': { open: (c) => c.dialog('tableProperties'), fills: ['top', 'left', 'bottom', 'right'] },
   'image.size': { open: (c) => c.dialog('pictureSize'), fills: ['width', 'height', 'scale'] },

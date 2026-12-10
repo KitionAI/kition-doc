@@ -340,7 +340,7 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
     let doc = everything();
     let blobs = SharedBlobs::default();
     let (replica, ids) = new_replica(&doc, &blobs);
-    let para = replica.get(&ids.body[0].object, "para").unwrap_or_else(|e| panic!("para: {e}"));
+    let para = replica.get(&ids.body[0].object, "paragraph").unwrap_or_else(|e| panic!("para: {e}"));
     // Lines, not hundredths of a line.
     assert_eq!(para["props"]["spaceBeforeLines"].as_f64(), Some(0.5), "{para}");
     assert_eq!(para["props"]["lineSpacing"]["points"].as_f64(), Some(14.0), "{para}");
@@ -416,7 +416,7 @@ fn registers(replica: &kition_kit::kdm::Replica, uid: u64) -> (Value, Value, Val
     let object = replica
         .objects_of_type("Inline")
         .into_iter()
-        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_u64()) == Some(uid))
+        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_str().map(str::to_owned)) == Some(format!("shape:{uid}")))
         .unwrap_or_else(|| panic!("no drawing object {uid}"));
     let value = replica.get(&object, "value").unwrap_or(Value::Null);
     let frame = replica.get(&object, "frame").unwrap_or(Value::Null);
@@ -448,7 +448,7 @@ fn drawing_objects_store_the_shared_types() {
                 "fill": {"gradient":{"stops":[{"position":0,"color":{"rgb":"#FFFFFF"}},{"position":1,"color":{"theme":"accent1"}}],"angle":90}},
                 "stroke": {"color":{"rgb":"#1F4E79"},"width":1.5},
                 "effects": {"shadow":{"color":{"rgb":"#000000","alpha":0.4},"blur":4,"distance":3,"angle":45,"rotateWithShape":false}},
-                "uid": 21
+                "uid": "shape:21"
             }"##
         )
     );
@@ -465,7 +465,7 @@ fn drawing_objects_store_the_shared_types() {
                 "geometry": {"preset":"rect","adjust":{}},
                 "fill": {"color":{"rgb":"#FFFFFF"}},
                 "stroke": {"color":{"rgb":"#000000"},"width":0.75},
-                "uid": 22
+                "uid": "shape:22"
             }"##
         )
     );
@@ -485,7 +485,7 @@ fn drawing_objects_store_the_shared_types() {
     assert_eq!(
         value,
         parsed(&format!(
-            r##"{{"kind":"image","width":60,"height":40,"alt":"chart","float":{FLOAT},"crop":{{"left":0.1,"right":0.25,"bottom":0.05}},"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":23}}"##
+            r##"{{"kind":"image","width":60,"height":40,"alt":"chart","float":{FLOAT},"crop":{{"left":0.1,"right":0.25,"bottom":0.05}},"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":"shape:23"}}"##
         ))
     );
 
@@ -501,7 +501,7 @@ fn drawing_objects_store_the_shared_types() {
                 "fill": {"none":true},
                 "stroke": {},
                 "ink": [{"tool":"highlighter","color":{"rgb":"#FFFF00"},"width":12,"points":[[1,5,0.5],[49,5,0.5]]}],
-                "uid": 24
+                "uid": "shape:24"
             }"##
         )
     );
@@ -517,10 +517,10 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
     let object = replica
         .objects_of_type("Inline")
         .into_iter()
-        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_u64()) == Some(25))
+        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("shape:25"))
         .unwrap_or_else(|| panic!("no chart 25"));
     let (value, frame, _) = registers(&replica, 25);
-    assert_eq!(value, parsed(r#"{"kind":"graphic","alt":"","graphic":{"kind":"chart","width":300,"height":200,"uid":25}}"#));
+    assert_eq!(value, parsed(r#"{"kind":"graphic","alt":"","graphic":{"kind":"chart","width":300,"height":200,"uid":"shape:25"}}"#));
     assert_eq!(frame, parsed(&format!(r#"{{"width":300,"height":200,"float":{FLOAT}}}"#)));
     let chart = replica.get(&object, "chart").ok().and_then(|v| v.as_str().map(kition_kit::kdm::ObjectId::from_string));
     let chart = chart.unwrap_or_else(|| panic!("the chart object"));
@@ -558,7 +558,9 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
 /// an adjusted picture, kept markup beside a shape and a diagram, and a field across paragraphs.
 fn every_stored_value() -> Document {
     use kition_doc_doc::graphic::Embedded;
-    use kition_doc_doc::props::{CellProps, ControlMarks, NumChange, ParaProps, PropChange, RowProps, TableProps, TextDirection, ThemeFonts, VMerge};
+    use kition_doc_doc::props::{
+        CellProps, ControlMarks, NumChange, ParaProps, PropChange, RowProps, TableProps, TextDirection, ThemeFont, ThemeFonts, VMerge,
+    };
     use kition_doc_doc::section::SectionProps;
     use kition_doc_doc::styles::TableStyleParts;
     use kition_doc_doc::{ColorKept, Comment, CustomProp, Source, Style, StyleKind, ThemeFontLang, Wrapper};
@@ -611,7 +613,7 @@ fn every_stored_value() -> Document {
             c.lang_bidi = Some("ar-SA".into());
             c.lang_ea = Some("zh-CN".into());
             c.text_effects = Some("<w14:ligatures w14:val=\"standard\"/>".into());
-            c.font_theme = Some(Box::new(ThemeFonts { ascii: Some("minorHAnsi".into()), font: Some("Aptos".into()), ..Default::default() }));
+            c.font_theme = Some(Box::new(ThemeFonts { latin: Some(ThemeFont::Minor), font: Some("Aptos".into()), ..Default::default() }));
             c.east_asian_layout = Some(EastAsianLayout { id: Some(3), vertical: Some(true), ..Default::default() });
             c.control = Some(ControlMarks { start: Some(10.0), end: Some(10.0) });
             c.sdt = vec![Wrapper { id: 8, xml: "<w:sdt/>".into() }];

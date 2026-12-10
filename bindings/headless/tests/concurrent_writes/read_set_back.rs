@@ -21,7 +21,7 @@ fn bytes() -> Vec<u8> {
     run(&mut doc, "caret.set", json!({ "pos": { "block": 1, "off": 0 } }));
     run(&mut doc, "paragraph.bullets", json!({}));
     run(&mut doc, "caret.set", json!({ "pos": { "block": 2, "off": 5 } }));
-    run(&mut doc, "field.insert", json!({ "instr": "PAGE", "result": "1" }));
+    run(&mut doc, "field.insert", json!({ "code": "PAGE", "result": "1" }));
     run(&mut doc, "caret.set", json!({ "pos": { "block": 4, "off": 16 } }));
     run(&mut doc, "text.newParagraph", json!({}));
     run(&mut doc, "table.insert", json!({ "rows": 2, "columns": 2 }));
@@ -86,8 +86,8 @@ async fn structured_values_go_back_through_set_unchanged() {
     // Every paragraph's properties (its style, its list).
     let body = f.call("query", json!({ "follow": "body", "fields": ["id", "kind", "table", "text"] })).await.unwrap();
     let blocks = body["objects"].as_array().cloned().unwrap();
-    let paragraphs: Vec<Value> = blocks.iter().filter(|b| b["fields"]["kind"] == "para").map(|b| b["id"].clone()).collect();
-    problems.extend(back(&f, json!({ "objects": paragraphs }), &["para"], &[]).await);
+    let paragraphs: Vec<Value> = blocks.iter().filter(|b| b["fields"]["kind"] == "paragraph").map(|b| b["id"].clone()).collect();
+    problems.extend(back(&f, json!({ "objects": paragraphs }), &["paragraph"], &[]).await);
     // The table, its rows and its cells.
     let table = blocks.iter().find(|b| b["fields"]["kind"] == "table").map(|b| b["fields"]["table"].clone()).unwrap();
     problems.extend(back(&f, json!({ "objects": [table] }), &["props"], &[]).await);

@@ -48,7 +48,7 @@ ROW format.alignLeft | sel=b1:6-10 | params={} | holds=b1{para,@};doc{styles} | 
 ROW format.alignRight | sel=b1:6-10 | params={} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=same path as alignCenter
 ROW format.justify | sel=b1:6-10 | params={} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=same path as alignCenter
 ROW paragraph.distribute | sel=b1:6-10 | params={} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=same path as alignCenter
-ROW paragraph.asianTypography | sel=b1:6-10 | params={"kinsoku":true} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=write needs no read; result reads focus resolved flags
+ROW paragraph.asianTypography | sel=b1:6-10 | params={"eastAsianLineBreak":true} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=write needs no read; result reads focus resolved flags
 ROW paragraph.asianTypography | sel=b1:6-10 | params={} | holds=b1{para};doc{styles} | windows=doc.body | facts=none | reads=selection | note=no write; only returns focus paragraph's resolved flags
 ROW paragraph.borders | sel=b1:6-10 | params={"sides":{"top":{}}} | holds=b1{*,@} | windows=doc.body | facts=none | reads=selection | note=replaces borders wholesale
 ROW paragraph.borders | sel=b1:6-10 | params={"kind":"horizontalLine"} | holds=b1{*,@} | windows=doc.body | facts=none | reads=selection | note=replaces borders wholesale
@@ -90,7 +90,7 @@ ROW paragraph.oneAndHalf | sel=b1:6-10 | params={} | holds=b1{*,@} | windows=doc
 ROW paragraph.single | sel=b1:6-10 | params={} | holds=b1{*,@} | windows=doc.body | facts=none | reads=selection | note=Multiple(1.0)
 ROW paragraph.outdent | sel=b1:6-10 | params={} | holds=b1{para,@};doc{styles,settings} | windows=doc.body | facts=none | reads=selection | note=not numbered: previous default-tab multiple below resolved indent_left, min 0
 ROW paragraph.outdent | sel=b2:0 (caret) | params={} | holds=b2{para,@} | windows=doc.body | facts=none | reads=selection | note=numbered: level-1 (saturating)
-ROW paragraph.outlineLevel | sel=b1:6-10 | params={"level":1} | holds=b1{*,@} | windows=doc.body | facts=none | reads=selection | note=reads undocumented `level` (min 9); params {} -> outline_level None (clears)
+ROW paragraph.outlineLevel | sel=b1:6-10 | params={"outlineLevel":2} | holds=b1{*,@} | windows=doc.body | facts=none | reads=selection | note=reads undocumented `level` (min 9); params {} -> outline_level None (clears)
 ROW paragraph.removeHanging | sel=b1:6-10 | params={} | holds=b1{para,@} | windows=doc.body | facts=none | reads=selection | note=direct indent_left-36 (min 0), first=0
 ROW paragraph.removeSpaceAfter | sel=b1:6-10 | params={} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=toggle from focus resolved space_after/lines/auto (0 or 8pt); per paragraph own resolved lines/auto
 ROW paragraph.restartNumbering | sel=b1:6-10 | params={} | holds=b1{para} | windows=doc.body | facts=none | reads=selection | note=b1 not numbered -> Failed, no write
@@ -112,7 +112,7 @@ ROW style.add | sel=b1:6-10 | params={"name":"Mine","fromSelection":false,"based
 ROW style.delete | sel=none | params={"style":"Mine"} | holds=doc{styles};allblocks{para,text} | windows= | facts=none | reads=none | note=reads/writes every paragraph's style, mark style and run styles in body and parts
 ROW style.delete | sel=none | params={"style":"Heading 1"} | holds=doc{styles} | windows= | facts=none | reads=none | note=built-in -> Failed, no write
 ROW style.delete | sel=none | params={"style":"MyTable"} | holds=doc{styles};t4{props};allblocks{*} | windows= | facts=none | reads=none | note=table-style path: walks every table in body+parts and retargets table style
-ROW style.set | sel=none | params={"style":"Heading 1","para":{"align":"center"}} | holds=doc{styles} | windows= | facts=none | reads=none | note=overlay on style record; returns selection
+ROW style.set | sel=none | params={"style":"Heading 1","paragraph":{"align":"center"}} | holds=doc{styles} | windows= | facts=none | reads=none | note=overlay on style record; returns selection
 ROW style.set | sel=none | params={"style":"Heading 1","next":"Normal","name":"Head One"} | holds=doc{styles} | windows= | facts=none | reads=none | note=next raw string, name unchecked (see DEFECTS)
 ROW style.setVisibility | sel=none | params={"style":"Heading 1","gallery":false} | holds=doc{styles} | windows= | facts=none | reads=none | note=sets quick/hidden; gallery:true also unhides; neither -> Params error
 ROW style.updateToMatch | sel=b1:6-10 | params={} | holds=b1{para,text,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=b1's Normal updated from char props left of byte 10 + b1 para props; b1 direct formatting wiped (para_id/fmtChange/numChange/control too)
@@ -247,7 +247,7 @@ ROW format.wordUnderline | sel=b1:6-10 | params={} | holds=b1{text~,@} | windows
 ROW format.wordUnderline | sel=b1:6 (caret) | params={} | holds=b1{text~,@} | windows=doc.body | facts=none | reads=selection,pending | note=caret between words: patches typing_props (pending or char before 6) into session.pending; empty paragraph mark also written
 ROW format.wordUnderline | sel=b1:6-10 | params={} | holds=doc{settings,revisions} | windows=doc.revisions | facts=time | reads=author,prefs.markup.trackFormatting | note=post-command (Session::run -> fmt_revisions::record) when settings.trackChanges && prefs.markup.track_formatting: every paragraph of body and parts compared with the pre-command copy; changed runs/mark/para props get fmtChange, a Format revision (author, now) appended or reused [corrected: fmt_revisions.rs:142 skips every block the command left unchanged (Arc::ptr_eq with its own pre-command copy, session.rs:1011-1013), so only the blocks it changed, which its own holds name, are read]
 ROW list.define | sel=b1:6-10 | params={"levels":[{"format":"upperRoman"}]} | holds=doc{numbering,lists};b1{para,@} | windows=doc.body,doc.lists | facts=none | reads=selection | note=new list: reads existing abstract/num ids for max+1; b1 numbering/indent/style rewritten from its current numbering and style
-ROW list.define | sel=b2:0-3 .. b3:0-3 | params={"levels":[{"start":3}],"num":1} | holds=doc{numbering,lists};b2{para,@};b3{para,@} | windows=doc.body,doc.lists | facts=none | reads=selection | note=in place: base = num's level (override or abstract); abstract levels replaced; every paragraph in body+parts scanned for numbering.num sharing the abstract (touch); b2/b3 keep their ilvl [corrected: allblocks{para} removed: the scan of every paragraph by list.define (touch_lists/touch_styles, crates/engine/engine/src/cmd/lists.rs:237-257) only marks paragraphs to be laid out again (Paragraph::touch, a cache counter outside equality, crates/engine/doc/src/para.rs:736); it reads nothing the write depends on]
+ROW list.define | sel=b2:0-3 .. b3:0-3 | params={"levels":[{"start":3}],"list":1} | holds=doc{numbering,lists};b2{para,@};b3{para,@} | windows=doc.body,doc.lists | facts=none | reads=selection | note=in place: base = num's level (override or abstract); abstract levels replaced; every paragraph in body+parts scanned for numbering.num sharing the abstract (touch); b2/b3 keep their ilvl [corrected: allblocks{para} removed: the scan of every paragraph by list.define (touch_lists/touch_styles, crates/engine/engine/src/cmd/lists.rs:237-257) only marks paragraphs to be laid out again (Paragraph::touch, a cache counter outside equality, crates/engine/doc/src/para.rs:736); it reads nothing the write depends on]
 ROW list.define | sel=b1:6-10 | params={"levels":[{"style":"Heading 1"}],"apply":false} | holds=doc{numbering,lists,styles} | windows=doc.lists | facts=none | reads=none | note=linked style: Heading 1 found by name; style para numbering set; all paragraphs with style id Heading1 (b0) touched; level.style keeps 'Heading 1' (name) [corrected: allblocks{para} removed: the scan of every paragraph by list.define (touch_lists/touch_styles, crates/engine/engine/src/cmd/lists.rs:237-257) only marks paragraphs to be laid out again (Paragraph::touch, a cache counter outside equality, crates/engine/doc/src/para.rs:736); it reads nothing the write depends on]
 ROW list.define | sel=b1:6-10 | params={"levels":[{}],"apply":false} | holds=doc{numbering,lists} | windows=doc.lists | facts=none | reads=none | note=apply=false, no style: selection not read; only numbering written
 ROW style.inspectorClear | sel=b1:6-10 | params={"level":"paragraphStyle"} | holds=b1{para,@} | windows=doc.body | facts=none | reads=selection | note=b1 style removed (Normal); other para props read and kept
@@ -437,8 +437,8 @@ ROW footer.edit | sel=b1:6-10 | params={} | holds=doc{lastSection,parts} | windo
 ROW footer.edit | sel=b1:6-10 | params={} | holds=doc{lastSection,parts} | windows=none | facts=none | reads=selection | note=no footer (or dangling id): adds a Footer part and writes lastSection.footers.default despite being pure
 ROW header.edit | sel=b1:6-10 | params={} | holds=doc{lastSection,parts} | windows=none | facts=none | reads=selection | note=as editFooter for headers.default; part:header exists -> caret to its end ("Head")
 ROW header.edit | sel=part:footnote/0:0 | params={} | holds=doc{lastSection,parts} | windows=none | facts=none | reads=selection | note=focus in a part: its path[0] (0) is taken as a body block index -> section of b0
-ROW field.insert | sel=b1:6-10 | params={"instr":"PAGE","result":"1"} | holds=b1{text~};doc{settings,properties,sources,styles,numbering,lists};allblocks{text,para} | windows=doc.body | facts=layout,time | reads=selection,pending,bibStyle | note=insert then update_fields: every body field (DATE/SEQ/REF/PAGEREF/TITLE/AUTHOR/NUMWORDS/=formula), citations and the TOC rebuilt
-ROW field.insert | sel=b1:6 (caret) | params={"instr":"REF Start"} | holds=b1{text};allblocks{text,para};doc{properties} | windows=doc.body | facts=layout,time | reads=selection,pending | note=its result becomes bookmark Start's text ("Alpha") via update_fields; user `result` overwritten
+ROW field.insert | sel=b1:6-10 | params={"code":"PAGE","result":"1"} | holds=b1{text~};doc{settings,properties,sources,styles,numbering,lists};allblocks{text,para} | windows=doc.body | facts=layout,time | reads=selection,pending,bibStyle | note=insert then update_fields: every body field (DATE/SEQ/REF/PAGEREF/TITLE/AUTHOR/NUMWORDS/=formula), citations and the TOC rebuilt
+ROW field.insert | sel=b1:6 (caret) | params={"code":"REF Start"} | holds=b1{text};allblocks{text,para};doc{properties} | windows=doc.body | facts=layout,time | reads=selection,pending | note=its result becomes bookmark Start's text ("Alpha") via update_fields; user `result` overwritten
 ROW footer.insert | sel=b1:6-10 | params={"text":"F"} | holds=doc{lastSection,parts};part:footer{*} | windows=none | facts=none | reads=selection | note=section by focus block; replaces all of part:footer's blocks ("Foot" lost)
 ROW footer.insert | sel=b1:6-10 | params={"preset":"pageNumber"} | holds=doc{lastSection,parts};part:footer{*} | windows=none | facts=none | reads=selection | note=one centered para with PAGE field (result "1")
 ROW footer.insert | sel=b1:6-10 | params={} | holds=doc{lastSection,parts} | windows=none | facts=none | reads=selection | note=only creates the footer if missing; caret moves into it
@@ -688,23 +688,23 @@ ROW equation.type | sel=b5:0 (caret) | params={"text":"x^2 "} | holds=inline:eq{
 ROW equation.insert | sel=b1:6-10 | params={} | holds=b1{text~,@};doc{settings,revisions} | windows=doc.body | facts=time | reads=selection,pending | note=selected "beta" becomes the equation; replaced; inline (b1 not blank); typing props of char before focus copied incl. any ins/del revision marks [corrected: cmd/equation.rs:167 resets s.math before insertion; the prior math mode is never read]
 ROW equation.insert | sel=b5:0 (caret) | params={"builtin":"pythagoras"} | holds=b5{text,@} | windows=doc.body | facts=none | reads=selection,pending | note=blank paragraph -> display equation; text read only to test blankness
 ROW equation.insert | sel=b9:16 (caret) | params={"linear":"x","edit":false} | holds=b9{text~,@} | windows=doc.body | facts=none | reads=selection,pending | note=continuing props at caret end of " Added" carry ins=rev:0 onto the new equation (see DEFECTS) [corrected: cmd/equation.rs:168-179 copies typing_props into insert_object; the revision id is copied without reading its record]
-ROW drawing.arrange | sel=none | params={"ids":["7"],"order":"front"} | holds=allinline{uid,frame} | windows=none | facts=none | reads=none | note=stack = every drawing object in all stories sorted by layer(wrap) then float z then document order; inline ones error; every floating object gets z rewritten (Z_BASE+1024*i)
-ROW drawing.chart | sel=none | params={"id":"9","title":"T"} | holds=inline:chart{uid,value,chart,frame};doc{passthrough,settings};allinline{uid} | windows=none | facts=layout | reads=page | note=find by uid (must be a chart); spec from graphic.spec or chart part (passthrough); part patched, redrawn with theme colours; frame/size from layout (unchanged -> no bounds)
-ROW drawing.connect | sel=b1:6-10 | params={"from":"5","to":"6"} | holds=inline:a{uid,frame,value};inline:b{uid,frame,value};allinline{uid,frame};b1{text~,@};bA{text~,@};bB{text~,@};bK{text~,@} | windows=doc.body | facts=layout | reads=selection,page,pending | note=ends must be floating shapes; sites from their layout frames; selection collapsed to focus and connector inserted at the focus (b1:10) via shape.insert, then moved by arrange.bounds to the paragraph layout puts under its y (writes that block's text); glue set; z on top of all floats [review: handler premises and same-field protection independently checked]
-ROW drawing.connect | sel=b4/0/1/0:0 | params={"from":"5","to":"6"} | holds=inline:a{uid,frame,value};inline:b{uid,frame,value};allinline{uid};bA{text~,@};bB{text~,@};b4/0/1/0{text~,@} | windows=doc.body,t4.rows,r4/0.cells | facts=layout | reads=selection,page,pending | note=caret in a table cell or header: connector inserted there, move_object refuses ("only objects in the body") -> command fails (DEFECT) [review: handler premises and same-field protection independently checked]
-ROW drawing.delete | sel=b1:6-10 | params={"ids":["1"]} | holds=inline:shape{uid*};b8{text~};allinline{uid};doc{parts} | windows=none | facts=none | reads=selection | note=find by uid; describes first (layout) only to validate; removes the object char with doc.delete_range (never tracked); text-box story pruned; selection clamped; connectors glued to it keep dangling ids (no reroute) [corrected: facts=layout -> none: the layout-derived `before` (crates/engine/engine/src/cmd/drawing.rs:797, to_drawing) is not used by a delete, which removes the object's character and returns (drawing.rs:802-810)]
-ROW drawing.format | sel=none | params={"ids":["1"],"fill":{"color":{"rgb":"#FF0000"}}} | holds=inline:shape{uid,look,value,frame};b8{text~};allinline{uid,frame} | windows=none | facts=frameValidity | reads=page | note=before from to_drawing; writes fill/gradient/stroke/dash/geometry (canonical kind unless text box); group: refused unless only frame changes; then reroute_connectors (all connectors) [corrected: facts=layout -> none: the laid-out frame (drawing.rs:797, to_drawing) is written back only when moved (drawing.rs:814-815, write_back 1104-1108), and a format changes no frame; reroute_connectors reads the layout only of connectors (drawing.rs:450-452), and the fixture has none] [review: write_back validates the frame even without moving it; the validity result, rather than all paragraph geometry, is the dependency]
-ROW drawing.group | sel=b1:6-10 | params={"ids":["5","6"]} | holds=inline:a{uid,frame,value};inline:b{uid,frame,value};bA{text~};bB{text~};allinline{uid} | windows=none | facts=layout | reads=page | note=each found by uid, must be floating, not chart; overwrites selection + also_selected then nested arrange.group: body depth 0 only, same layout page, bounding box from layout rects; members deleted, group inserted at first one's place then moved by move_object (layout anchor paragraph)
+ROW drawing.arrange | sel=none | params={"ids":["shape:7"],"order":"front"} | holds=allinline{uid,frame} | windows=none | facts=none | reads=none | note=stack = every drawing object in all stories sorted by layer(wrap) then float z then document order; inline ones error; every floating object gets z rewritten (Z_BASE+1024*i)
+ROW drawing.chart | sel=none | params={"id":"shape:9","title":"T"} | holds=inline:chart{uid,value,chart,frame};doc{passthrough,settings};allinline{uid} | windows=none | facts=layout | reads=page | note=find by uid (must be a chart); spec from graphic.spec or chart part (passthrough); part patched, redrawn with theme colours; frame/size from layout (unchanged -> no bounds)
+ROW drawing.connect | sel=b1:6-10 | params={"from":"shape:5","to":"shape:6"} | holds=inline:a{uid,frame,value};inline:b{uid,frame,value};allinline{uid,frame};b1{text~,@};bA{text~,@};bB{text~,@};bK{text~,@} | windows=doc.body | facts=layout | reads=selection,page,pending | note=ends must be floating shapes; sites from their layout frames; selection collapsed to focus and connector inserted at the focus (b1:10) via shape.insert, then moved by arrange.bounds to the paragraph layout puts under its y (writes that block's text); glue set; z on top of all floats [review: handler premises and same-field protection independently checked]
+ROW drawing.connect | sel=b4/0/1/0:0 | params={"from":"shape:5","to":"shape:6"} | holds=inline:a{uid,frame,value};inline:b{uid,frame,value};allinline{uid};bA{text~,@};bB{text~,@};b4/0/1/0{text~,@} | windows=doc.body,t4.rows,r4/0.cells | facts=layout | reads=selection,page,pending | note=caret in a table cell or header: connector inserted there, move_object refuses ("only objects in the body") -> command fails (DEFECT) [review: handler premises and same-field protection independently checked]
+ROW drawing.delete | sel=b1:6-10 | params={"ids":["shape:1"]} | holds=inline:shape{uid*};b8{text~};allinline{uid};doc{parts} | windows=none | facts=none | reads=selection | note=find by uid; describes first (layout) only to validate; removes the object char with doc.delete_range (never tracked); text-box story pruned; selection clamped; connectors glued to it keep dangling ids (no reroute) [corrected: facts=layout -> none: the layout-derived `before` (crates/engine/engine/src/cmd/drawing.rs:797, to_drawing) is not used by a delete, which removes the object's character and returns (drawing.rs:802-810)]
+ROW drawing.format | sel=none | params={"ids":["shape:1"],"fill":{"color":{"rgb":"#FF0000"}}} | holds=inline:shape{uid,look,value,frame};b8{text~};allinline{uid,frame} | windows=none | facts=frameValidity | reads=page | note=before from to_drawing; writes fill/gradient/stroke/dash/geometry (canonical kind unless text box); group: refused unless only frame changes; then reroute_connectors (all connectors) [corrected: facts=layout -> none: the laid-out frame (drawing.rs:797, to_drawing) is written back only when moved (drawing.rs:814-815, write_back 1104-1108), and a format changes no frame; reroute_connectors reads the layout only of connectors (drawing.rs:450-452), and the fixture has none] [review: write_back validates the frame even without moving it; the validity result, rather than all paragraph geometry, is the dependency]
+ROW drawing.group | sel=b1:6-10 | params={"ids":["shape:5","shape:6"]} | holds=inline:a{uid,frame,value};inline:b{uid,frame,value};bA{text~};bB{text~};allinline{uid} | windows=none | facts=layout | reads=page | note=each found by uid, must be floating, not chart; overwrites selection + also_selected then nested arrange.group: body depth 0 only, same layout page, bounding box from layout rects; members deleted, group inserted at first one's place then moved by move_object (layout anchor paragraph)
 ROW drawing.insert | sel=b1:6-10 | params={"geometry":{"preset":"ellipse"}} | holds=b1{text~,@};doc{settings,revisions};allinline{uid} | windows=doc.body | facts=layout,time | reads=selection,pending,page | note=no frame: replaces "beta" with an inline shape at the focus, typing props of char before focus; geometry written
 ROW drawing.insert | sel=b1:6 (caret) | params={"frame":{"x":100,"y":300,"width":120,"height":80},"placement":{"page":"page:1"}} | holds=b1{text~,@};bK{text~,@};allinline{uid,frame} | windows=doc.body | facts=layout | reads=selection,pending,page | note=inserted at caret then arrange.bounds moves it to the top-level paragraph layout finds under y on the page (bK) and floats it; z on top of all floats
 ROW drawing.insert | sel=b1:6 (caret) | params={"kind":"textBox","text":{"paragraphs":[]}} | holds=b1{text~,@};doc{parts};allinline{uid} | windows=doc.body | facts=layout | reads=selection,pending,page | note=new TextBox part; story found by s.sel.focus.story after textBox.insert; text into its blocks
 ROW drawing.insert | sel=b1:6 (caret) | params={"kind":"chart","chart":{"kind":"pie"}} | holds=b1{text~,@};doc{settings};allinline{uid} | windows=doc.body | facts=layout | reads=selection,pending,page | note=inline chart at caret; theme colours for drawing; caret after it
-ROW drawing.reconnect | sel=none | params={"id":"7","end":"end","to":"6","site":2} | holds=inline:conn{uid,value,frame};inline:b{uid,frame};allinline{uid,frame} | windows=none | facts=layout | reads=page | note=connector by uid; new glue end must exist (find_shape); frame from office-core op; moved -> arrange.bounds; then reroute all connectors
-ROW drawing.text | sel=none | params={"id":"1","text":"Hi"} | holds=inline:shape{uid,value,frame};b8{text~};doc{settings,parts};allinline{uid} | windows=none | facts=frameValidity | reads=page | note=shape without story: new TextBox part, story set, first text centred, white from theme lt1, anchor middle; with story: part blocks replaced wholesale; groups/charts/ink refused [corrected: facts=layout -> none: the laid-out frame (drawing.rs:797, to_drawing) is written back only when moved (drawing.rs:814-815, write_back 1104-1108), and a text changes no frame; reroute_connectors reads the layout only of connectors (drawing.rs:450-452), and the fixture has none] [review: write_back validates the frame even without moving it; the validity result, rather than all paragraph geometry, is the dependency]
-ROW drawing.transform | sel=none | params={"ids":["1"],"dx":10} | holds=inline:shape{uid,frame,value};b8{text~,@};bK{text~,@};allinline{uid,frame} | windows=doc.body | facts=layout | reads=page | note=frame from layout; moved -> arrange.bounds: inline shape starts floating (Square) and its char moves to the paragraph layout puts under the new y (bK); selection set to it; rot/flip into float spin; reroute
-ROW drawing.transform | sel=none | params={"ids":["1"],"rotateBy":90} | holds=inline:shape{uid,frame,value};allinline{uid,frame} | windows=none | facts=layout | reads=page | note=spin only, no bounds call
-ROW drawing.transform | sel=none | params={"ids":["1","5"],"dx":10} | holds=inline:shape{uid,frame,value};inline:a{uid,frame,value};allinline{uid,frame} | windows=doc.body | facts=layout | reads=page | note=all "before" frames from one layout; the second object's absolute x/y can be stale after the first moved/reflowed (DEFECT)
-ROW drawing.ungroup | sel=b1:6-10 | params={"ids":["10"]} | holds=inline:group{uid,frame,value};bG{text~,@};allinline{uid} | windows=none | facts=layout | reads=page | note=group by uid; selection overwritten; nested arrange.ungroup: inline group first floated via move_object (layout), floating one unaligned (layout); group char replaced by member chars with offsets from group float; members' ids answered; also_selected set by arrange.ungroup is cleared again at the end of drawing.ungroup
+ROW drawing.reconnect | sel=none | params={"id":"shape:7","end":"end","to":"shape:6","site":2} | holds=inline:conn{uid,value,frame};inline:b{uid,frame};allinline{uid,frame} | windows=none | facts=layout | reads=page | note=connector by uid; new glue end must exist (find_shape); frame from office-core op; moved -> arrange.bounds; then reroute all connectors
+ROW drawing.text | sel=none | params={"id":"shape:1","text":"Hi"} | holds=inline:shape{uid,value,frame};b8{text~};doc{settings,parts};allinline{uid} | windows=none | facts=frameValidity | reads=page | note=shape without story: new TextBox part, story set, first text centred, white from theme lt1, anchor middle; with story: part blocks replaced wholesale; groups/charts/ink refused [corrected: facts=layout -> none: the laid-out frame (drawing.rs:797, to_drawing) is written back only when moved (drawing.rs:814-815, write_back 1104-1108), and a text changes no frame; reroute_connectors reads the layout only of connectors (drawing.rs:450-452), and the fixture has none] [review: write_back validates the frame even without moving it; the validity result, rather than all paragraph geometry, is the dependency]
+ROW drawing.transform | sel=none | params={"ids":["shape:1"],"dx":10} | holds=inline:shape{uid,frame,value};b8{text~,@};bK{text~,@};allinline{uid,frame} | windows=doc.body | facts=layout | reads=page | note=frame from layout; moved -> arrange.bounds: inline shape starts floating (Square) and its char moves to the paragraph layout puts under the new y (bK); selection set to it; rot/flip into float spin; reroute
+ROW drawing.transform | sel=none | params={"ids":["shape:1"],"rotateBy":90} | holds=inline:shape{uid,frame,value};allinline{uid,frame} | windows=none | facts=layout | reads=page | note=spin only, no bounds call
+ROW drawing.transform | sel=none | params={"ids":["shape:1","shape:5"],"dx":10} | holds=inline:shape{uid,frame,value};inline:a{uid,frame,value};allinline{uid,frame} | windows=doc.body | facts=layout | reads=page | note=all "before" frames from one layout; the second object's absolute x/y can be stale after the first moved/reflowed (DEFECT)
+ROW drawing.ungroup | sel=b1:6-10 | params={"ids":["shape:10"]} | holds=inline:group{uid,frame,value};bG{text~,@};allinline{uid} | windows=none | facts=layout | reads=page | note=group by uid; selection overwritten; nested arrange.ungroup: inline group first floated via move_object (layout), floating one unaligned (layout); group char replaced by member chars with offsets from group float; members' ids answered; also_selected set by arrange.ungroup is cleared again at the end of drawing.ungroup
 ROW chart.insert | sel=b1:6-10 | params={"kind":"pie"} | holds=b1{text~,@};doc{settings,revisions};allinline{uid} | windows=doc.body | facts=layout,time | reads=selection,pending,page | note=type->kind, width/height->frame w/h (no x/y so never moved); inline chart replaces the selection at the focus; typing props of char before focus; theme colours; caret after; no on_top
 ROW chart.insert | sel=b5:0 (caret) | params={"categories":["a"],"series":[{"name":"s","values":[1]}],"width":300} | holds=b5{text~,@};doc{settings};allinline{uid} | windows=doc.body | facts=layout | reads=selection,pending,page | note=data from params; height default 252
 # ---- cmd/page.rs, file.rs, design.rs
@@ -943,7 +943,9 @@ fn names(doc: &mut DocDocument) -> (BTreeMap<String, String>, Vec<String>) {
             Some("equation") => "inline:eq",
             _ => "inline:shape",
         };
-        if let Some(uid) = uid.as_u64() {
+        if let Some(tool) = uid.as_str()
+            && let Some(uid) = kition_doc_doc::ids::parse_object(tool)
+        {
             let kind = match uid {
                 5 => "inline:a",
                 6 => "inline:b",
@@ -953,7 +955,7 @@ fn names(doc: &mut DocDocument) -> (BTreeMap<String, String>, Vec<String>) {
                 13 => "inline:X",
                 _ => kind,
             };
-            map.insert(uid.to_string(), kind.to_owned());
+            map.insert(tool.to_owned(), kind.to_owned());
         }
     }
     (map, paragraphs)
@@ -1233,7 +1235,8 @@ fn root_list_field(field: &str) -> bool {
 /// table's grid its `grid` register; now the defaults are `styleDefaults` beside the `styles` map
 /// (compared as the styles, as before), and the grid is the table's `columns` list. The root's
 /// `comments` list, which held nothing since comments became threads of their own (rule M23,
-/// held by their tool ids), is gone.
+/// held by their tool ids), is gone. A paragraph's register, `para` when the readings were written,
+/// is stored as `paragraph` (one way per thing, 2026-12-09).
 fn tidy(holds: &mut Holds) {
     if let Some(fields) = holds.objects.get_mut("doc") {
         if fields.remove("styleDefaults") {
@@ -1244,6 +1247,9 @@ fn tidy(holds: &mut Holds) {
     for fields in holds.objects.values_mut() {
         if fields.remove("grid") {
             fields.insert("columns".into());
+        }
+        if fields.remove("para") {
+            fields.insert("paragraph".into());
         }
     }
     for fields in holds.objects.values_mut() {
@@ -1464,7 +1470,7 @@ fn shape_frame_words(doc: &DocDocument, holds: &mut Holds, names: &BTreeMap<Stri
             }
             for object in &p.objects {
                 if matches!(object, kition_doc_doc::InlineObject::Shape { .. } | kition_doc_doc::InlineObject::Graphic { .. })
-                    && let Some(name) = object.tool_uid().and_then(|uid| names.get(&uid.to_string()))
+                    && let Some(name) = object.tool_uid().and_then(|uid| names.get(&kition_doc_doc::ids::shape(uid)))
                 {
                     holds.objects.entry(name.clone()).or_default().insert("frame".into());
                 }
@@ -1485,7 +1491,13 @@ fn anchors(doc: &mut DocDocument, names: &BTreeMap<String, String>) -> BTreeMap<
             let p = document.para(story, &path).unwrap();
             let Some(paragraph) = p.props.para_id.and_then(|id| names.get(&kition_doc_doc::ids::paragraph(id))) else { continue };
             for off in p.object_offsets() {
-                if let Some(name) = p.object_at(off).and_then(|o| o.tool_uid()).and_then(|uid| names.get(&uid.to_string())) {
+                if let Some(name) = p
+                    .object_at(off)
+                    .and_then(|o| {
+                        o.tool_uid().map(|uid| kition_doc_doc::ids::object(uid, matches!(o, kition_doc_doc::InlineObject::Equation { .. })))
+                    })
+                    .and_then(|id| names.get(&id))
+                {
                     out.entry(paragraph.clone()).or_default().push(name.clone());
                 }
             }
@@ -1720,7 +1732,7 @@ fn comment_words(holds: &mut Holds, roots: &BTreeMap<String, String>) {
                 if fields.contains("text") || fields.contains("ALL") {
                     target.extend(["body".into(), "blocks".into()]);
                 }
-                if fields.contains("para") {
+                if fields.contains("para") || fields.contains("paragraph") {
                     target.insert("blocks".into());
                 }
                 if target.is_empty() {
@@ -1917,7 +1929,7 @@ fn drawing_fixture(bytes: &[u8], line: &str) -> DocDocument {
     let mut prepared = DocDocument::open("Report.docx", bytes).unwrap();
     select(&mut prepared, at(&[9], 0), at(&[9], 0));
     let chart = run(&mut prepared, "drawing.insert", json!({ "kind": "chart", "chart": { "kind": "pie" } }));
-    let chart_id: u32 = chart["id"].as_str().unwrap().parse().unwrap();
+    let chart_id: u32 = kition_doc_doc::ids::parse_shape(chart["id"].as_str().unwrap()).unwrap();
     let mut doc = kition_doc_engine::io::open_bytes("Report.docx", &prepared.save(None).unwrap()).unwrap();
     let pos = doc.find_shape(chart_id).unwrap();
     doc.para_mut(pos.story, &pos.path).unwrap().object_at_mut(pos.off).unwrap().set_tool_uid(9);
@@ -2011,7 +2023,7 @@ fn drawing_row(doc: &mut DocDocument, line: &str) -> String {
             } else {
                 &params["ids"][0]
             };
-            let uid = uid.as_u64().or_else(|| uid.as_str().and_then(|id| id.parse().ok())).unwrap() as u32;
+            let uid = uid.as_str().and_then(kition_doc_doc::ids::parse_shape).unwrap();
             projected.doc.find_shape(uid).unwrap()
         };
         let id = projected.doc.para_at(&pos).unwrap().props.para_id;
@@ -2144,7 +2156,7 @@ fn empty_paragraph_readings_reach_a_join_and_the_empty_mark() {
         assert!(holds.objects.get("b6").is_some_and(|fields| fields.contains("text")), "{command}: {holds:?}");
     }
     let holds = declared(&mut prepared, &names, &commands["link.remove"], &json!({}));
-    assert!(holds.objects.get("b5").is_some_and(|fields| fields.contains("para")), "{holds:?}");
+    assert!(holds.objects.get("b5").is_some_and(|fields| fields.contains("paragraph")), "{holds:?}");
 }
 
 #[test]
@@ -2153,7 +2165,7 @@ fn drawing_readings_resolve_real_ends_and_real_objects() {
     assert!(selection("b0:0-b9:end", &parts).is_some(), "end must reach the last paragraph, not the default selection");
     let mut doc = drawing_fixture(&fixture().save(None).unwrap(), "ROW drawing.group");
     let (names, _) = names(&mut doc);
-    for uid in ["5", "6", "7", "9", "10"] {
+    for uid in ["shape:5", "shape:6", "shape:7", "shape:9", "shape:10"] {
         assert!(names.contains_key(uid), "drawing variant must contain {uid}");
     }
 }
@@ -2397,7 +2409,7 @@ fn comparison_a_whole_object_fingerprint_is_more_than_its_fill() {
     let (names, _) = names(&mut doc);
     let ownership = Ownership::fixture(&mut doc, &names);
     let command = doc.commands().into_iter().find(|c| c.id == "drawing.format").unwrap();
-    let mut held = declared(&mut doc, &names, &command, &json!({ "ids": [1], "fill": { "color": { "rgb": "#FF0000" } } }));
+    let mut held = declared(&mut doc, &names, &command, &json!({ "ids": ["shape:1"], "fill": { "color": { "rgb": "#FF0000" } } }));
     held.objects.retain(|name, _| name == "inline:shape");
     held.windows.clear();
     held.facts.clear();

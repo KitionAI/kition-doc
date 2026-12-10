@@ -170,7 +170,7 @@ export type ViewState = {
   draw?: { mode?: string }
 }
 
-export type StyleEntry = { id: string; name: string; kind: string; quick: boolean }
+export type StyleEntry = { id: string; name: string; kind: string; gallery: boolean }
 
 /**
  * The contextual tabs and when they show: while the caret is in a table, on a picture or shape,

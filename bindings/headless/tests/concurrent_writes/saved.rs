@@ -208,15 +208,15 @@ async fn a_batch_copy_of_every_paragraph_reads_back_as_served() {
     for file in &files {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
         let probe = Fixture::with(Guard::Premise, &std::fs::read(file).unwrap());
-        let Ok(blocks) = probe.call("query", json!({ "follow": "body", "fields": ["kind", "para"] })).await else {
+        let Ok(blocks) = probe.call("query", json!({ "follow": "body", "fields": ["kind", "paragraph"] })).await else {
             probe.close().await;
             continue;
         };
         probe.close().await;
-        for block in blocks["objects"].as_array().unwrap().iter().filter(|b| b["fields"]["kind"] == "para") {
+        for block in blocks["objects"].as_array().unwrap().iter().filter(|b| b["fields"]["kind"] == "paragraph") {
             let f = Fixture::with(Guard::Premise, &std::fs::read(file).unwrap());
             let ops = json!([
-                { "op": "create", "type": "Block", "ref": "$b", "fields": { "kind": "para", "para": block["fields"]["para"] }, "in": "document.body", "at": 0 },
+                { "op": "create", "type": "Block", "ref": "$b", "fields": { "kind": "paragraph", "paragraph": block["fields"]["paragraph"] }, "in": "document.body", "at": 0 },
                 { "op": "text.set", "target": "$b", "field": "text", "text": "Key results" }
             ]);
             let Ok(receipt) = f.call("batch", json!({ "ops": ops })).await else {

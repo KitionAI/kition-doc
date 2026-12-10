@@ -33,7 +33,7 @@ export function HomeTab({ onFind, onClipboard, painter }: { onFind: (replace: bo
   const reads = useDocQueries()
   const format: FormatState = reads.format ?? {}
   const view: ViewState = reads.view ?? {}
-  const styles = (reads.styles ?? []).filter((style) => style.quick && style.kind === 'paragraph')
+  const styles = (reads.styles ?? []).filter((style) => style.gallery && style.kind === 'paragraph')
   const size = format.fontSize ?? null
 
   return (

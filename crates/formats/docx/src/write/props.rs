@@ -35,31 +35,28 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     // The East Asian font and the script hint likewise.
     // Theme fonts are written while the font next to each still is the one they stood for (Word
     // reads them over the names, which are written too).
-    let ft = c.font_theme.as_deref();
-    let latin_theme = ft.filter(|t| t.font == c.font && (t.ascii.is_some() || t.h_ansi.is_some()));
+    let held = c.font_theme.as_deref().map(|t| t.holding(c)).unwrap_or_default();
+    let latin_slot = held.latin.map(|t| t.slot("HAnsi"));
+    let east_asian_slot = held.east_asian.map(|t| t.slot("EastAsia"));
+    let complex_script_slot = held.complex_script.map(|t| t.slot("Bidi"));
     let mut fonts: Vec<(&str, &str)> = Vec::new();
     if let Some(f) = &c.font {
         fonts.extend([("w:ascii", f.as_str()), ("w:hAnsi", f.as_str())]);
     }
-    if let Some(t) = latin_theme {
-        if let Some(a) = &t.ascii {
-            fonts.push(("w:asciiTheme", a));
-        }
-        if let Some(a) = &t.h_ansi {
-            fonts.push(("w:hAnsiTheme", a));
-        }
+    if let Some(slot) = &latin_slot {
+        fonts.extend([("w:asciiTheme", slot.as_str()), ("w:hAnsiTheme", slot.as_str())]);
     }
     if let Some(ea) = &c.font_ea {
         fonts.push(("w:eastAsia", ea));
     }
-    if let Some(a) = ft.filter(|t| t.font_ea == c.font_ea).and_then(|t| t.east_asia.as_deref()) {
-        fonts.push(("w:eastAsiaTheme", a));
+    if let Some(slot) = &east_asian_slot {
+        fonts.push(("w:eastAsiaTheme", slot));
     }
     if let Some(cs) = &c.font_cs {
         fonts.push(("w:cs", cs));
     }
-    if let Some(a) = ft.filter(|t| t.font_cs == c.font_cs).and_then(|t| t.cs.as_deref()) {
-        fonts.push(("w:cstheme", a));
+    if let Some(slot) = &complex_script_slot {
+        fonts.push(("w:cstheme", slot));
     }
     if let Some(hint) = &c.font_hint {
         fonts.push(("w:hint", hint));

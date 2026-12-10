@@ -46,7 +46,7 @@ fn the_replica_holds_each_style_and_each_column_on_its_own() {
         assert_eq!(entry["style"]["id"], Value::from(key.as_str()), "keyed by its style id");
     }
     let defaults = replica.get(&root, "styleDefaults").unwrap_or_else(|e| panic!("{e}"));
-    assert!(defaults["defaultChr"].is_object() && defaults["defaultPara"].is_object(), "{defaults}");
+    assert!(defaults["defaultMarks"].is_object() && defaults["defaultParagraph"].is_object(), "{defaults}");
     let tables = replica.objects_of_type("Table");
     assert_eq!(tables.len(), 1);
     let cols = replica.list(&tables[0], "columns").unwrap_or_else(|e| panic!("{e}"));

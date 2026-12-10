@@ -33,9 +33,9 @@ fn settle(tx: &mut Tx<'_>) -> Result<(), String> {
     let mut used: HashSet<u32> = HashSet::new();
     let mut pending: Vec<ObjectId> = Vec::new();
     for object in &blocks {
-        let para = tx.get(object, "para").map_err(|e| e.to_string())?;
+        let para = tx.get(object, "paragraph").map_err(|e| e.to_string())?;
         let kind = tx.get(object, "kind").map_err(|e| e.to_string())?;
-        if kind.as_str() != Some("para") {
+        if kind.as_str() != Some("paragraph") {
             continue;
         }
         let id = tx.get(object, "id").map_err(|e| e.to_string())?;
@@ -50,7 +50,7 @@ fn settle(tx: &mut Tx<'_>) -> Result<(), String> {
         }
     }
     for object in pending {
-        let mut para = tx.get(&object, "para").map_err(|e| e.to_string())?;
+        let mut para = tx.get(&object, "paragraph").map_err(|e| e.to_string())?;
         let v = match para_id(&para) {
             Some(v) if used.insert(v) => v,
             _ => fresh(&object, &mut used),
@@ -64,7 +64,7 @@ fn settle(tx: &mut Tx<'_>) -> Result<(), String> {
                 props.insert("paraId".into(), json!(v));
             }
         }
-        tx.set(&object, "para", para).map_err(|e| e.to_string())?;
+        tx.set(&object, "paragraph", para).map_err(|e| e.to_string())?;
         tx.set(&object, "id", json!(kition_doc_doc::ids::paragraph(v))).map_err(|e| e.to_string())?;
     }
     Ok(())

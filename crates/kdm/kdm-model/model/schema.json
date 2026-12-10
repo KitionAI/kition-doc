@@ -103,8 +103,8 @@
               "optional": true
             },
             "compatMode": { "kind": "integer", "description": "The `.docx` compatibility mode (15 for the current one)." },
-            "gridH": { "kind": "number", "unit": "pt", "description": "The drawing grid's horizontal spacing." },
-            "gridV": { "kind": "number", "unit": "pt", "description": "The drawing grid's vertical spacing." },
+            "gridHorizontal": { "kind": "number", "unit": "pt", "description": "The drawing grid's horizontal spacing." },
+            "gridVertical": { "kind": "number", "unit": "pt", "description": "The drawing grid's vertical spacing." },
             "math": {
               "description": "Document-wide equation options.",
               "members": {
@@ -120,16 +120,16 @@
               "description": "Compatibility options a `.docx` set, by element name, kept and written back.",
               "optional": true
             },
-            "charSpacing": {
+            "punctuationCompression": {
               "kind": "string",
               "description": "How East Asian punctuation is compressed (`doNotCompress`, `compressPunctuation`, ...).",
               "optional": true
             },
-            "themeFontLang": {
+            "themeFontLanguages": {
               "members": {
                 "latin": { "kind": "string", "optional": true },
-                "eastAsia": { "kind": "string", "optional": true },
-                "bidi": { "kind": "string", "optional": true }
+                "eastAsian": { "kind": "string", "optional": true },
+                "complexScript": { "kind": "string", "optional": true }
               },
               "description": "The languages the theme fonts are chosen for.",
               "optional": true
@@ -186,7 +186,7 @@
           "kind": "json",
           "optional": true,
           "description": "The document's default run and paragraph properties.",
-          "members": { "defaultChr": { "type": "CharProps" }, "defaultPara": { "type": "ParaProps" } }
+          "members": { "defaultMarks": { "type": "CharProps" }, "defaultParagraph": { "type": "ParaProps" } }
         },
         "styles": {
           "kind": "map",
@@ -197,7 +197,7 @@
           "kind": "json",
           "optional": true,
           "description": "The list definitions no `lists` entry holds, and the lists without an entry of their own.",
-          "members": { "abstracts": { "items": { "type": "AbstractList" } }, "nums": { "items": { "type": "ListValue" } } }
+          "members": { "definitions": { "items": { "type": "AbstractList" } }, "lists": { "items": { "type": "ListValue" } } }
         },
         "lists": {
           "kind": "map",
@@ -206,8 +206,8 @@
             "*": {
               "members": {
                 "order": { "kind": "integer", "description": "Its place among the lists." },
-                "num": { "type": "ListValue" },
-                "abstract": { "type": "AbstractList", "description": "Its definition.", "optional": true }
+                "list": { "type": "ListValue" },
+                "definition": { "type": "AbstractList", "description": "Its definition.", "optional": true }
               }
             }
           }
@@ -260,8 +260,8 @@
       },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
-        "kind": { "kind": "enum", "values": ["para", "table"], "sample": false },
-        "para": {
+        "kind": { "kind": "enum", "values": ["paragraph", "table"], "sample": false },
+        "paragraph": {
           "kind": "json",
           "optional": true,
           "description": "A paragraph's properties, its paragraph mark and the section it ends; its text is `text`.",
@@ -316,20 +316,20 @@
             "engrave": { "expand": "after", "kind": "boolean", "description": "Engraved." },
             "language": { "expand": "after", "kind": "string" },
             "proofing": { "expand": "after", "kind": "boolean" },
-            "rtl": { "expand": "after", "kind": "boolean", "description": "Right-to-left text." },
-            "cs": { "expand": "after", "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply." },
+            "rightToLeft": { "expand": "after", "kind": "boolean", "description": "Right-to-left text." },
+            "complexScript": { "expand": "after", "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply." },
             "fontFamilyComplexScript": { "expand": "after", "kind": "string" },
             "fontFamilyEastAsian": { "expand": "after", "kind": "string" },
             "fontHint": {
               "expand": "after",
-              "kind": "string",
-              "description": "Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`)."
+              "values": ["eastAsian", "complexScript", "default"],
+              "description": "Which script's font the characters several scripts share take."
             },
             "fontSizeComplexScript": { "expand": "after", "kind": "number", "unit": "pt", "description": "The complex-script size." },
-            "boldCs": { "expand": "after", "kind": "boolean", "description": "Complex-script bold." },
-            "italicCs": { "expand": "after", "kind": "boolean", "description": "Complex-script italic." },
-            "langBidi": { "expand": "after", "kind": "string", "description": "The language of right-to-left text, a language tag." },
-            "langEa": { "expand": "after", "kind": "string", "description": "The language of East Asian text, a language tag." },
+            "boldComplexScript": { "expand": "after", "kind": "boolean", "description": "Complex-script bold." },
+            "italicComplexScript": { "expand": "after", "kind": "boolean", "description": "Complex-script italic." },
+            "languageComplexScript": { "expand": "after", "kind": "string", "description": "The language of right-to-left text, a language tag." },
+            "languageEastAsian": { "expand": "after", "kind": "string", "description": "The language of East Asian text, a language tag." },
             "textEffects": {
               "expand": "after",
               "kind": "string",
@@ -337,11 +337,13 @@
             },
             "colorKept": { "expand": "after", "type": "ColorKept", "description": "The `.docx` spelling of `color`." },
             "shadingKept": { "expand": "after", "type": "ColorKept", "description": "The `.docx` spelling of `shading`." },
-            "fontTheme": { "expand": "after", "type": "ThemeFonts" },
+            "themeFont": { "expand": "after", "values": ["major", "minor"], "description": "The theme's heading (`major`) or body (`minor`) font, for Latin text; `fontFamily` is the font it is." },
+            "themeFontEastAsian": { "expand": "after", "values": ["major", "minor"], "description": "The theme font for East Asian text; `fontFamilyEastAsian` is the font it is." },
+            "themeFontComplexScript": { "expand": "after", "values": ["major", "minor"], "description": "The theme font for complex script text; `fontFamilyComplexScript` is the font it is." },
             "link": { "expand": "none", "type": "office.Hyperlink" },
-            "ins": { "expand": "none", "type": "ObjectRef", "description": "Inserted with tracked changes: the `Revision` that inserted the characters." },
-            "del": { "expand": "none", "type": "ObjectRef", "description": "Deleted with tracked changes: the `Revision` that deleted them." },
-            "fmtChange": { "expand": "none", "type": "CharChange" },
+            "insertedBy": { "expand": "none", "type": "ObjectRef", "description": "Inserted with tracked changes: the `Revision` that inserted the characters." },
+            "deletedBy": { "expand": "none", "type": "ObjectRef", "description": "Deleted with tracked changes: the `Revision` that deleted them." },
+            "formatChange": { "expand": "none", "type": "CharChange" },
             "control": { "expand": "none", "type": "ControlMarks", "description": "The characters are inside a content control with these marks." },
             "sdt": {
               "expand": "none",
@@ -363,7 +365,7 @@
       "batchOps": { "*": { "direct": true } },
       "toolId": { "field": "uid" },
       "fields": {
-        "uid": { "kind": "integer", "optional": true, "readOnly": true },
+        "uid": { "kind": "string", "optional": true, "readOnly": true, "description": "Its id, its tool id: `shape:<n>` for a drawing object or a picture, `equation:<n>` for an equation (`n` is the number a `.docx` keeps as `wp:docPr/@id`)." },
         "value": {
           "kind": "json",
           "optional": true,
@@ -374,7 +376,7 @@
             "graphic": { "members": { "alt": { "kind": "string", "default": "" }, "graphic": { "type": "Graphic" } } },
             "group": { "type": "GroupObject" },
             "field": { "type": "FieldObject" },
-            "fieldStart": { "members": { "instr": { "kind": "string" }, "locked": { "kind": "boolean", "default": false } } },
+            "fieldStart": { "members": { "code": { "kind": "string" }, "locked": { "kind": "boolean", "default": false } } },
             "fieldEnd": { "description": "The end of a field that spans paragraphs." },
             "noteRef": { "type": "NoteRefObject" },
             "bookmarkStart": { "members": { "name": { "kind": "string" } } },
@@ -495,8 +497,7 @@
           "optional": true,
           "description": "What the `.docx` kept of the comment beside the shared comment members.",
           "members": {
-            "date": { "kind": "string", "description": "The date as the file wrote it, when it is not `created`.", "optional": true },
-            "dateUtc": { "kind": "string", "description": "The UTC date the file gave.", "optional": true },
+            "date": { "kind": "string", "description": "A `.docx`'s own spelling of the time in its local time, written back, where the file gave a UTC time (`created`) beside it.", "optional": true },
             "paraId": { "kind": "string", "description": "The comment's paragraph id in the file.", "optional": true },
             "durableId": { "kind": "string", "description": "The comment's durable id in the file.", "optional": true },
             "resolved": { "const": true, "description": "A reply marked done.", "optional": true },
@@ -523,7 +524,7 @@
           "members": {
             "kind": { "values": ["insert", "delete", "format"] },
             "author": { "kind": "string" },
-            "date": { "kind": "string", "description": "As the file wrote it." }
+            "created": { "kind": "string", "description": "When it was made, ISO 8601; left out when the file gave no time.", "optional": true }
           }
         }
       }
@@ -616,18 +617,6 @@
         "verticalCompress": { "kind": "boolean", "description": "Compressed to the line height.", "optional": true }
       }
     },
-    "ThemeFonts": {
-      "description": "The theme fonts a run names (`majorHAnsi`, `minorEastAsia`, ...) and the fonts they stood for when read; a slot's reference holds while its font is still that one.",
-      "members": {
-        "ascii": { "kind": "string", "optional": true },
-        "hAnsi": { "kind": "string", "optional": true },
-        "eastAsia": { "kind": "string", "optional": true },
-        "cs": { "kind": "string", "optional": true },
-        "fontFamily": { "kind": "string", "description": "The Latin font the reference stood for.", "optional": true },
-        "fontFamilyEastAsian": { "kind": "string", "description": "The East Asian font it stood for.", "optional": true },
-        "fontFamilyComplexScript": { "kind": "string", "description": "The complex-script font it stood for.", "optional": true }
-      }
-    },
     "ControlMarks": {
       "description": "The start and end marks of a content control, which take room on the line.",
       "members": {
@@ -680,20 +669,20 @@
         "engrave": { "kind": "boolean", "description": "Engraved.", "optional": true },
         "language": { "kind": "string", "optional": true },
         "proofing": { "kind": "boolean", "optional": true },
-        "rtl": { "kind": "boolean", "description": "Right-to-left text.", "optional": true },
-        "cs": { "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply.", "optional": true },
+        "rightToLeft": { "kind": "boolean", "description": "Right-to-left text.", "optional": true },
+        "complexScript": { "kind": "boolean", "description": "Complex-script text: the complex-script font, size, bold and italic apply.", "optional": true },
         "fontFamilyComplexScript": { "kind": "string", "optional": true },
         "fontFamilyEastAsian": { "kind": "string", "optional": true },
         "fontHint": {
-          "kind": "string",
-          "description": "Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`).",
+          "values": ["eastAsian", "complexScript", "default"],
+          "description": "Which script's font the characters several scripts share take.",
           "optional": true
         },
         "fontSizeComplexScript": { "kind": "number", "unit": "pt", "description": "The complex-script size.", "optional": true },
-        "boldCs": { "kind": "boolean", "description": "Complex-script bold.", "optional": true },
-        "italicCs": { "kind": "boolean", "description": "Complex-script italic.", "optional": true },
-        "langBidi": { "kind": "string", "description": "The language of right-to-left text, a language tag.", "optional": true },
-        "langEa": { "kind": "string", "description": "The language of East Asian text, a language tag.", "optional": true },
+        "boldComplexScript": { "kind": "boolean", "description": "Complex-script bold.", "optional": true },
+        "italicComplexScript": { "kind": "boolean", "description": "Complex-script italic.", "optional": true },
+        "languageComplexScript": { "kind": "string", "description": "The language of right-to-left text, a language tag.", "optional": true },
+        "languageEastAsian": { "kind": "string", "description": "The language of East Asian text, a language tag.", "optional": true },
         "textEffects": {
           "kind": "string",
           "description": "Text effects a `.docx` gave (`w14:` glow, reflection, ligatures, ...), kept as their XML and written back.",
@@ -701,11 +690,13 @@
         },
         "colorKept": { "type": "ColorKept", "description": "The `.docx` spelling of `color`.", "optional": true },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
-        "fontTheme": { "type": "ThemeFonts", "optional": true },
+        "themeFont": { "values": ["major", "minor"], "optional": true, "description": "The theme's heading (`major`) or body (`minor`) font, for Latin text; `fontFamily` is the font it is." },
+        "themeFontEastAsian": { "values": ["major", "minor"], "optional": true, "description": "The theme font for East Asian text; `fontFamilyEastAsian` is the font it is." },
+        "themeFontComplexScript": { "values": ["major", "minor"], "optional": true, "description": "The theme font for complex script text; `fontFamilyComplexScript` is the font it is." },
         "link": { "type": "office.Hyperlink", "optional": true },
-        "ins": { "type": "ObjectRef", "description": "Inserted with tracked changes: the `Revision` that inserted the characters.", "optional": true },
-        "del": { "type": "ObjectRef", "description": "Deleted with tracked changes: the `Revision` that deleted them.", "optional": true },
-        "fmtChange": { "type": "CharChange", "optional": true },
+        "insertedBy": { "type": "ObjectRef", "description": "Inserted with tracked changes: the `Revision` that inserted the characters.", "optional": true },
+        "deletedBy": { "type": "ObjectRef", "description": "Deleted with tracked changes: the `Revision` that deleted them.", "optional": true },
+        "formatChange": { "type": "CharChange", "optional": true },
         "control": { "type": "ControlMarks", "description": "The characters are inside a content control with these marks.", "optional": true },
         "sdt": {
           "items": { "type": "Wrapper" },
@@ -717,8 +708,8 @@
     "CharChange": {
       "description": "A tracked change of run properties: the properties before it and the revision that made it.",
       "members": {
-        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
-        "old": { "type": "CharProps", "description": "The properties before the change." }
+        "revision": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "before": { "type": "CharProps", "description": "The properties before the change." }
       }
     },
     "TabStop": {
@@ -731,7 +722,7 @@
     "NumRef": {
       "description": "A paragraph's list and level.",
       "members": {
-        "num": { "type": "ObjectRef", "description": "The list, by the key of its `lists` entry; 0 for no list." },
+        "list": { "type": "ObjectRef", "description": "The list, by the key of its `lists` entry; 0 for no list." },
         "level": { "kind": "integer", "description": "The level, 0 to 8." }
       }
     },
@@ -769,7 +760,7 @@
     "NumChange": {
       "description": "A tracked change of a paragraph's list numbering, kept for the `.docx`.",
       "members": {
-        "rev": { "type": "ObjectRef", "description": "The `Revision` that made it." },
+        "revision": { "type": "ObjectRef", "description": "The `Revision` that made it." },
         "original": { "kind": "string", "description": "The number as it was shown before the change." }
       }
     },
@@ -803,27 +794,27 @@
         "spaceAfterAuto": { "kind": "boolean", "description": "Automatic space after.", "optional": true },
         "lineSpacing": { "type": "LineSpacing", "optional": true },
         "contextualSpacing": { "kind": "boolean", "description": "No space between paragraphs of the same style.", "optional": true },
-        "keepNext": { "kind": "boolean", "optional": true },
-        "keepLines": { "kind": "boolean", "optional": true },
+        "keepWithNext": { "kind": "boolean", "optional": true },
+        "keepLinesTogether": { "kind": "boolean", "optional": true },
         "pageBreakBefore": { "kind": "boolean", "optional": true },
         "widowControl": { "kind": "boolean", "optional": true },
-        "outlineLevel": { "kind": "integer", "description": "0 to 8 for levels 1 to 9; 9 for body text.", "optional": true },
+        "outlineLevel": { "kind": "integer", "description": "The outline level, 1 to 9; 0 for body text (overriding a style's level).", "optional": true },
         "numbering": { "type": "NumRef", "optional": true },
         "tabs": { "items": { "type": "TabStop" }, "optional": true },
         "shading": { "type": "kdm.Color", "optional": true },
         "borders": { "type": "Borders", "optional": true },
-        "suppressHyphens": { "kind": "boolean", "optional": true },
-        "suppressLineNumbers": { "kind": "boolean", "optional": true },
-        "bidi": { "kind": "boolean", "description": "A right-to-left paragraph.", "optional": true },
+        "hyphenate": { "kind": "boolean", "description": "`false`: the paragraph is not hyphenated.", "optional": true },
+        "lineNumbers": { "kind": "boolean", "description": "`false`: the paragraph is left out of line numbering.", "optional": true },
+        "rightToLeft": { "kind": "boolean", "description": "A right-to-left paragraph.", "optional": true },
         "dropCap": { "kind": "integer", "description": "The lines a drop cap drops; 0 for none.", "optional": true },
         "dropCapSpace": { "kind": "number", "unit": "pt", "description": "The drop cap's distance from the text beside it.", "optional": true },
-        "kinsoku": { "kind": "boolean", "description": "East Asian line breaking rules.", "optional": true },
-        "wordWrap": { "kind": "boolean", "description": "Latin words may break at any character.", "optional": true },
-        "overflowPunct": { "kind": "boolean", "description": "Punctuation may hang past the line end.", "optional": true },
-        "topLinePunct": { "kind": "boolean", "description": "Compressed punctuation at the line start.", "optional": true },
-        "autoSpaceDE": { "kind": "boolean", "description": "Space between East Asian and Latin text.", "optional": true },
-        "autoSpaceDN": { "kind": "boolean", "description": "Space between East Asian text and numbers.", "optional": true },
-        "adjustRightInd": { "kind": "boolean", "description": "The right indent follows the document grid.", "optional": true },
+        "eastAsianLineBreak": { "kind": "boolean", "description": "East Asian line breaking rules.", "optional": true },
+        "latinLineBreak": { "kind": "boolean", "description": "Latin words may break at any character.", "optional": true },
+        "hangingPunctuation": { "kind": "boolean", "description": "Punctuation may hang past the line end.", "optional": true },
+        "compressLineStartPunctuation": { "kind": "boolean", "description": "Compressed punctuation at the line start.", "optional": true },
+        "spaceEastAsianLatin": { "kind": "boolean", "description": "Space between East Asian and Latin text.", "optional": true },
+        "spaceEastAsianDigits": { "kind": "boolean", "description": "Space between East Asian text and numbers.", "optional": true },
+        "rightIndentToGrid": { "kind": "boolean", "description": "The right indent follows the document grid.", "optional": true },
         "snapToGrid": { "kind": "boolean", "description": "Lines follow the document grid.", "optional": true },
         "textAlignment": {
           "kind": "string",
@@ -832,16 +823,16 @@
         },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
         "paraId": { "kind": "integer", "description": "The paragraph's id in the `.docx` (`w14:paraId`).", "optional": true },
-        "numChange": { "type": "NumChange", "optional": true },
-        "fmtChange": { "type": "ParaChange", "optional": true },
+        "numberingChange": { "type": "NumChange", "optional": true },
+        "formatChange": { "type": "ParaChange", "optional": true },
         "control": { "type": "ControlMarks", "description": "The paragraph opens or closes a content control with these marks.", "optional": true }
       }
     },
     "ParaChange": {
       "description": "A tracked change of paragraph properties: the properties before it and the revision that made it.",
       "members": {
-        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
-        "old": { "type": "ParaProps", "description": "The properties before the change." }
+        "revision": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "before": { "type": "ParaProps", "description": "The properties before the change." }
       }
     },
     "HeaderSet": {
@@ -897,14 +888,14 @@
         "rightToLeft": { "const": true, "description": "Right-to-left: the columns run from the right.", "optional": true },
         "textDirection": { "values": ["horizontal", "down", "up"], "description": "Left out: horizontal.", "optional": true },
         "grid": { "type": "DocumentGrid", "optional": true },
-        "fmtChange": { "type": "SectionChange", "optional": true }
+        "formatChange": { "type": "SectionChange", "optional": true }
       }
     },
     "SectionChange": {
       "description": "A tracked change of a section's properties: the properties before it and the revision that made it.",
       "members": {
-        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
-        "old": { "type": "SectionProps", "description": "The properties before the change." }
+        "revision": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "before": { "type": "SectionProps", "description": "The properties before the change." }
       }
     },
     "Columns": {
@@ -955,18 +946,18 @@
         "firstColumn": { "kind": "boolean", "description": "The table style's first column applies." },
         "lastColumn": { "kind": "boolean", "description": "The table style's last column applies." },
         "bandedColumns": { "kind": "boolean", "description": "The table style's banded columns apply." },
-        "shading": { "type": "kdm.Color", "optional": true },
+        "fill": { "type": "kdm.Color", "optional": true },
         "caption": { "kind": "string", "description": "The alternative text's title.", "optional": true },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
         "float": { "type": "TableFloat", "optional": true },
-        "fmtChange": { "type": "TableChange", "optional": true }
+        "formatChange": { "type": "TableChange", "optional": true }
       }
     },
     "TableChange": {
       "description": "A tracked change of a table's properties: the properties before it and the revision that made it.",
       "members": {
-        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
-        "old": { "type": "TableProps", "description": "The properties before the change." }
+        "revision": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "before": { "type": "TableProps", "description": "The properties before the change." }
       }
     },
     "TableFloat": {
@@ -1025,14 +1016,14 @@
           "description": "Table properties that differ for this row (`w:tblPrEx`), kept as their XML for the `.docx`.",
           "optional": true
         },
-        "fmtChange": { "type": "RowChange", "optional": true }
+        "formatChange": { "type": "RowChange", "optional": true }
       }
     },
     "RowChange": {
       "description": "A tracked change of a row's properties: the properties before it and the revision that made it.",
       "members": {
-        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
-        "old": { "type": "RowProps", "description": "The properties before the change." }
+        "revision": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "before": { "type": "RowProps", "description": "The properties before the change." }
       }
     },
     "CellProps": {
@@ -1040,7 +1031,7 @@
         "width": { "type": "Width", "description": "The preferred width: points, or a share of the table's `{share}`; left out, automatic.", "optional": true },
         "span": { "kind": "integer", "description": "The grid columns it spans." },
         "vmerge": { "values": ["none", "restart", "continue"], "description": "Merged with the cells above and below." },
-        "shading": { "type": "kdm.Color", "optional": true },
+        "fill": { "type": "kdm.Color", "optional": true },
         "borders": { "type": "Borders", "optional": true },
         "verticalAlign": { "values": ["top", "center", "bottom"] },
         "verticalAlignSet": { "const": true, "description": "The `.docx` set `verticalAlign` top explicitly, which overrides a table style.", "optional": true },
@@ -1048,14 +1039,14 @@
         "textDirection": { "values": ["horizontal", "down", "up"] },
         "wrap": { "const": false, "description": "Its text does not wrap; left out, it wraps.", "optional": true },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
-        "fmtChange": { "type": "CellChange", "optional": true }
+        "formatChange": { "type": "CellChange", "optional": true }
       }
     },
     "CellChange": {
       "description": "A tracked change of a cell's properties: the properties before it and the revision that made it.",
       "members": {
-        "rev": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
-        "old": { "type": "CellProps", "description": "The properties before the change." }
+        "revision": { "type": "ObjectRef", "description": "The `Revision` that made the change." },
+        "before": { "type": "CellProps", "description": "The properties before the change." }
       }
     },
     "Float": {
@@ -1160,14 +1151,14 @@
       "members": {
         "start": {
           "members": {
-            "id": { "kind": "integer", "description": "The object's tool id (its `uid`)." },
+            "id": { "kind": "string", "description": "The object's id, `shape:<n>`." },
             "site": { "kind": "integer", "description": "Its connection site." }
           },
           "optional": true
         },
         "end": {
           "members": {
-            "id": { "kind": "integer", "description": "The object's tool id (its `uid`)." },
+            "id": { "kind": "string", "description": "The object's id, `shape:<n>`." },
             "site": { "kind": "integer", "description": "Its connection site." }
           },
           "optional": true
@@ -1186,7 +1177,7 @@
         "stroke": { "type": "office.Stroke" },
         "effects": { "type": "office.Effects", "optional": true },
         "ink": { "items": { "type": "office.InkStroke" }, "description": "An ink drawing's strokes, in the frame's points.", "optional": true },
-        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true },
+        "uid": { "kind": "string", "description": "Its id, `shape:<n>`.", "optional": true },
         "vml": { "type": "KeptXml", "description": "The VML a `.docx` gave beside the drawing.", "optional": true },
         "connection": { "type": "Connection", "optional": true },
         "warp": { "type": "office.Geometry", "description": "The preset its text is warped by.", "optional": true },
@@ -1200,10 +1191,8 @@
     "ImageObject": {
       "description": "A picture.",
       "members": {
-        "media": {
-          "kind": "string",
-          "description": "The `Media` object that holds its bytes, by its object id; `=` and a key for a picture whose bytes were missing."
-        },
+        "media": { "kind": "string", "description": "The `Media` object that holds its bytes, by its object id.", "optional": true },
+        "missingKey": { "kind": "string", "description": "For a picture whose bytes were missing (no `media`): the key it had.", "optional": true },
         "width": { "kind": "number", "unit": "pt" },
         "height": { "kind": "number", "unit": "pt" },
         "alt": { "kind": "string", "default": "", "description": "Its alternative text." },
@@ -1214,7 +1203,7 @@
         "stroke": { "type": "office.Stroke", "description": "Its outline.", "optional": true },
         "effects": { "type": "office.Effects", "optional": true },
         "ole": { "type": "KeptXml", "description": "The embedded object the picture shows, kept from a `.docx`.", "optional": true },
-        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true }
+        "uid": { "kind": "string", "description": "Its id, `shape:<n>`.", "optional": true }
       }
     },
     "Graphic": {
@@ -1228,7 +1217,7 @@
         },
         "width": { "kind": "number", "unit": "pt", "default": 0 },
         "height": { "kind": "number", "unit": "pt", "default": 0 },
-        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true },
+        "uid": { "kind": "string", "description": "Its id, `shape:<n>`.", "optional": true },
         "chart": {
           "type": "office.Chart",
           "description": "A chart in a group: its stored chart (a chart on its own keeps it in its `Chart` object).",
@@ -1258,7 +1247,7 @@
         },
         "path": {
           "members": {
-            "segs": { "items": { "type": "PathSeg" } },
+            "segments": { "items": { "type": "PathSeg" } },
             "fill": { "type": "office.Fill", "description": "Left out: none.", "optional": true },
             "stroke": { "type": "office.Stroke", "description": "Left out: none.", "optional": true }
           }
@@ -1338,11 +1327,11 @@
             "members": {
               "x": { "kind": "number", "unit": "pt", "description": "In the children's space." },
               "y": { "kind": "number", "unit": "pt", "description": "In the children's space." },
-              "obj": { "type": "InlineObject" }
+              "object": { "type": "InlineObject" }
             }
           }
         },
-        "uid": { "kind": "integer", "description": "Its tool id; 0 for none." }
+        "uid": { "kind": "string", "description": "Its id, `shape:<n>`; left out until it has one.", "optional": true }
       }
     },
     "CodeRun": {
@@ -1351,12 +1340,12 @@
     "FieldObject": {
       "description": "A field: its code and its last result.",
       "members": {
-        "instr": { "kind": "string", "description": "The field code (`PAGE`, `REF intro \\h`)." },
+        "code": { "kind": "string", "description": "The field code (`PAGE`, `REF intro \\h`), a standard code kept as the format writes it." },
         "result": { "kind": "string", "default": "" },
         "locked": { "kind": "boolean", "default": false },
         "codeRuns": { "items": { "type": "CodeRun" }, "description": "The field code's run properties, when they differ.", "optional": true },
         "codeFields": {
-          "items": { "members": { "start": { "kind": "integer" }, "len": { "kind": "integer" }, "instr": { "kind": "string" } } },
+          "items": { "members": { "start": { "kind": "integer" }, "len": { "kind": "integer" }, "code": { "kind": "string" } } },
           "description": "Fields nested in the code, by their byte range in it.",
           "optional": true
         }
@@ -1370,7 +1359,7 @@
         "graphic": { "type": "GraphicObject" },
         "group": { "type": "GroupObject" },
         "field": { "type": "FieldObject" },
-        "fieldStart": { "members": { "instr": { "kind": "string" }, "locked": { "kind": "boolean", "default": false } } },
+        "fieldStart": { "members": { "code": { "kind": "string" }, "locked": { "kind": "boolean", "default": false } } },
         "fieldEnd": { "description": "The end of a field that spans paragraphs." },
         "noteRef": { "type": "NoteRefObject" },
         "bookmarkStart": { "members": { "name": { "kind": "string" } } },
@@ -1396,7 +1385,7 @@
         "linear": { "kind": "string", "description": "Its linear form." },
         "display": { "kind": "boolean", "default": false, "description": "A display equation, on a line of its own." },
         "math": { "type": "office.Math", "optional": true },
-        "uid": { "kind": "integer", "description": "Its tool id.", "optional": true }
+        "uid": { "kind": "string", "description": "Its id, `equation:<n>`.", "optional": true }
       }
     },
     "OpaqueObject": {
@@ -1445,7 +1434,7 @@
     "BlockValue": {
       "description": "A paragraph or a table, whole.",
       "tag": "kind",
-      "variants": { "para": { "type": "ParagraphValue" }, "table": { "type": "TableValue" } }
+      "variants": { "paragraph": { "type": "ParagraphValue" }, "table": { "type": "TableValue" } }
     },
     "Level": {
       "description": "A list level.",
@@ -1472,16 +1461,16 @@
             "ideographDigital"
           ]
         },
-        "text": { "kind": "string", "description": "The number's text, `%1` for this level's number (`%1.`), or the bullet." },
+        "text": { "kind": "string", "description": "The number's text, `%1` for this level's number (`%1.`), or the bullet: the standard numbering template, kept as the format writes it." },
         "align": { "values": ["left", "center", "right", "justify"] },
         "indent": { "kind": "number", "unit": "pt" },
         "hanging": { "kind": "number", "unit": "pt" },
         "suffix": { "values": ["tab", "space", "nothing"], "description": "What follows the number." },
-        "chr": { "type": "CharProps", "description": "The number's run properties." },
+        "marks": { "type": "CharProps", "description": "The number's run properties." },
         "restart": { "kind": "boolean", "description": "Restarts after a higher level." },
         "restartAfter": { "kind": "integer", "description": "Restarts only after this level.", "optional": true },
         "tab": { "kind": "number", "unit": "pt", "description": "The tab after the number.", "optional": true },
-        "legal": { "kind": "boolean", "description": "Legal numbering: higher levels shown as numbers." },
+        "legalNumbering": { "kind": "boolean", "description": "Legal numbering: higher levels shown as numbers." },
         "style": { "kind": "string", "description": "The paragraph style linked to the level.", "optional": true }
       }
     },
@@ -1497,7 +1486,7 @@
       "description": "A list: its definition and what it overrides.",
       "members": {
         "id": { "kind": "integer", "description": "Its number in the `.docx`, for a list that has no entry of its own in `lists`.", "optional": true },
-        "abstractId": { "type": "ObjectRef", "description": "Its definition." },
+        "definition": { "type": "ObjectRef", "description": "Its definition." },
         "startOverrides": {
           "items": { "members": { "level": { "kind": "integer" }, "start": { "kind": "integer" } } },
           "description": "Levels that start at another number."
@@ -1518,12 +1507,12 @@
         "basedOn": { "kind": "string", "description": "The style it inherits from, by its style id.", "optional": true },
         "next": { "kind": "string", "description": "The style of the paragraph after one in this style.", "optional": true },
         "linked": { "kind": "string", "description": "The paragraph or character style linked to it.", "optional": true },
-        "para": { "type": "ParaProps" },
-        "chr": { "type": "CharProps" },
+        "paragraph": { "type": "ParaProps" },
+        "marks": { "type": "CharProps" },
         "priority": { "kind": "integer", "description": "Where it sorts in the styles list.", "optional": true },
-        "quick": { "kind": "boolean", "description": "Shown in the style gallery." },
+        "gallery": { "kind": "boolean", "description": "Shown in the style gallery." },
         "hidden": { "kind": "boolean" },
-        "builtin": { "kind": "boolean", "description": "A built-in style." },
+        "builtIn": { "kind": "boolean", "description": "A built-in style." },
         "table": { "type": "TableStyleParts", "optional": true }
       }
     },
@@ -1534,25 +1523,25 @@
         "fill": { "type": "kdm.Color", "optional": true },
         "cellInsets": { "type": "office.Sides", "optional": true },
         "headerFill": { "type": "kdm.Color", "optional": true },
-        "headerChr": { "type": "CharProps" },
+        "headerMarks": { "type": "CharProps" },
         "headerBorders": { "type": "Borders", "optional": true },
         "bandFill": { "type": "kdm.Color", "optional": true },
-        "bandChr": { "type": "CharProps" },
+        "bandMarks": { "type": "CharProps" },
         "bandBorders": { "type": "Borders", "optional": true },
         "bandSize": { "kind": "integer", "description": "The rows or columns in a band.", "optional": true },
-        "firstColChr": { "type": "CharProps" },
-        "totalChr": { "type": "CharProps" },
+        "firstColumnMarks": { "type": "CharProps" },
+        "totalMarks": { "type": "CharProps" },
         "totalBorderTop": { "type": "Border", "optional": true },
-        "firstColFill": { "type": "kdm.Color", "optional": true },
-        "firstColBorders": { "type": "Borders", "optional": true },
-        "lastColFill": { "type": "kdm.Color", "optional": true },
-        "lastColChr": { "type": "CharProps" },
-        "lastColBorders": { "type": "Borders", "optional": true },
+        "firstColumnFill": { "type": "kdm.Color", "optional": true },
+        "firstColumnBorders": { "type": "Borders", "optional": true },
+        "lastColumnFill": { "type": "kdm.Color", "optional": true },
+        "lastColumnMarks": { "type": "CharProps" },
+        "lastColumnBorders": { "type": "Borders", "optional": true },
         "totalFill": { "type": "kdm.Color", "optional": true },
         "totalBorders": { "type": "Borders", "optional": true },
-        "colBandFill": { "type": "kdm.Color", "optional": true },
-        "colBandChr": { "type": "CharProps" },
-        "colBandBorders": { "type": "Borders", "optional": true },
+        "columnBandFill": { "type": "kdm.Color", "optional": true },
+        "columnBandMarks": { "type": "CharProps" },
+        "columnBandBorders": { "type": "Borders", "optional": true },
         "fillsKept": { "members": { "*": { "type": "ColorKept" } }, "description": "The `.docx` spelling of the fills, by member name.", "optional": true }
       }
     }

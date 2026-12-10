@@ -175,27 +175,40 @@ pub struct ResolvedPara {
     pub line_spacing: LineSpacing,
     pub snap_to_grid: bool,
     pub contextual_spacing: bool,
+    /// Read under the stored names of the paragraph's members (`keepWithNext`, ...).
+    #[serde(rename = "keepWithNext")]
     pub keep_next: bool,
+    #[serde(rename = "keepLinesTogether")]
     pub keep_lines: bool,
     pub page_break_before: bool,
     pub widow_control: bool,
+    #[serde(with = "crate::stored::outline_level")]
     pub outline_level: Option<u8>,
     pub numbering: Option<NumRef>,
     pub tabs: Vec<TabStop>,
     pub shading: Option<Color>,
     pub borders: Option<Borders>,
+    #[serde(rename = "rightToLeft")]
     pub bidi: bool,
     pub drop_cap: u8,
     /// The drop cap's distance from the text beside it, points (`None`: a third of its text's size).
     pub drop_cap_space: Option<f32>,
+    #[serde(rename = "hyphenate", with = "crate::stored::not")]
     pub suppress_hyphens: bool,
     /// Asian typography (see `ParaProps`): East Asian line-breaking rules.
+    #[serde(rename = "eastAsianLineBreak")]
     pub kinsoku: bool,
-    /// Latin words wrap whole (`false`: they may break at any character).
+    /// Latin words wrap whole (`false`: they may break at any character); read as
+    /// `latinLineBreak`, its opposite.
+    #[serde(rename = "latinLineBreak", with = "crate::stored::not")]
     pub word_wrap: bool,
+    #[serde(rename = "hangingPunctuation")]
     pub overflow_punct: bool,
+    #[serde(rename = "compressLineStartPunctuation")]
     pub top_line_punct: bool,
+    #[serde(rename = "spaceEastAsianLatin")]
     pub auto_space_de: bool,
+    #[serde(rename = "spaceEastAsianDigits")]
     pub auto_space_dn: bool,
 }
 

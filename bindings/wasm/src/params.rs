@@ -87,7 +87,7 @@ const EXTRA: &[(&str, &[(&str, Kind)])] = &[
     ("paragraph.keepNext", &[("value", Kind::Boolean)]),
     ("paragraph.multilevel", &[("off", Kind::Boolean)]),
     ("paragraph.normal", &[("style", Kind::String)]),
-    ("paragraph.outlineLevel", &[("level", Kind::Integer)]),
+    ("paragraph.outlineLevel", &[("outlineLevel", Kind::Integer)]),
     ("paragraph.pageBreakBefore", &[("value", Kind::Boolean)]),
     ("paragraph.widowControl", &[("value", Kind::Boolean)]),
     ("readAloud.playPause", &[("skipCitations", Kind::Boolean)]),

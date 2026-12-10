@@ -18,10 +18,10 @@ pub const LEVELS: usize = 9;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("list.define", "Define New Multilevel List", "Home › Paragraph › Multilevel List", define).params(
-            r##"{"levels": [{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|bullet|none|chineseCounting|chineseCountingThousand|chineseLegalSimplified|decimalEnclosedCircle|decimalEnclosedCircleChinese|ideographDigital" (other formats are refused), "text"?: "%1.%2." (%n = level n's number; the bullet character for bullet), "start"?: n, "restartAfter"?: 0-8 (0 = never; omit = the level above), "style"?: paragraph style linked to the level | null, "align"?: "left|center|right", "alignedAt"?: pt, "indentAt"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null, "fontFamily"?: string | null, "bold"?: bool, "italic"?: bool, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null, "legal"?: bool}, …] (index = level, up to 9; fields left out keep the base list's), "num"?: list id to change in place (default: a new list), "apply"?: bool (default true: number the selected paragraphs), "name"?: string}"##,
+            r##"{"levels": [{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|bullet|none|chineseCounting|chineseCountingThousand|chineseLegalSimplified|decimalEnclosedCircle|decimalEnclosedCircleChinese|ideographDigital" (other formats are refused), "text"?: "%1.%2." (%n = level n's number; the bullet character for bullet), "start"?: n, "restartAfter"?: 0-8 (0 = never; omit = the level above), "style"?: paragraph style linked to the level | null, "align"?: "left|center|right", "alignedAt"?: pt, "indentAt"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null, "fontFamily"?: string | null, "bold"?: bool, "italic"?: bool, "color"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"} | null, "legalNumbering"?: bool}, …] (index = level, up to 9; fields left out keep the base list's), "list"?: list id to change in place (default: a new list), "apply"?: bool (default true: number the selected paragraphs), "name"?: string}"##,
         ),
         CommandSpec::new("list.get", "List Definition", "Home › Paragraph › Multilevel List", get)
-            .params(r#"{"num"?: list id (default: the caret's list)} → {"num", "levels": [as list.define]}"#)
+            .params(r#"{"list"?: list id (default: the caret's list)} → {"list", "levels": [as list.define]}"#)
             .pure(),
     ]
 }
@@ -52,7 +52,7 @@ pub fn level_json(l: &Level) -> Value {
         "bold": l.chr.bold.unwrap_or(false),
         "italic": l.chr.italic.unwrap_or(false),
         "color": color,
-        "legal": l.legal,
+        "legalNumbering": l.legal,
     })
 }
 
@@ -75,7 +75,7 @@ pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> 
         "bold",
         "italic",
         "color",
-        "legal",
+        "legalNumbering",
     ];
     if let Some(name) = v.as_object().and_then(|level| level.keys().find(|name| !MEMBERS.contains(&name.as_str()))) {
         return Err(CmdError::Params(format!("level {}: a level has no member `{name}`; its members are {}", i + 1, MEMBERS.join(", "))));
@@ -158,7 +158,7 @@ pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> 
         }
         None => {}
     }
-    if let Some(b) = p::bool(v, "legal") {
+    if let Some(b) = p::bool(v, "legalNumbering") {
         l.legal = b;
     }
     Ok(l)
@@ -181,20 +181,30 @@ fn default_level(i: usize) -> Level {
     levels_for(ListKind::Numbered).into_iter().nth(i).unwrap_or_default()
 }
 
+/// `num` given to `command`, refused naming `list`, the paragraph's stored name for a list.
+fn no_num(command: &str, v: &Value) -> Result<(), CmdError> {
+    match v.get("num") {
+        Some(_) => Err(CmdError::Params(format!("{command}: `num` is `list`, as a paragraph's `numbering` stores it"))),
+        None => Ok(()),
+    }
+}
+
 fn get(s: &mut Session, v: &Value) -> CmdResult {
+    no_num("list.get", v)?;
     let num =
-        p::u64(v, "num").map(|n| n.min(u32::MAX as u64) as u32).or_else(|| caret_list(s)).ok_or_else(|| CmdError::Failed("not in a list".into()))?;
+        p::u64(v, "list").map(|n| n.min(u32::MAX as u64) as u32).or_else(|| caret_list(s)).ok_or_else(|| CmdError::Failed("not in a list".into()))?;
     let levels = levels_of(s, num)
-        .ok_or_else(|| CmdError::Params(format!("no list {num}; `num` is a list's number, as list.get answers at a list paragraph")))?;
-    Ok(json!({"num": num, "levels": levels.iter().map(level_json).collect::<Vec<_>>()}))
+        .ok_or_else(|| CmdError::Params(format!("no list {num}; `list` is a list's number, as list.get answers at a list paragraph")))?;
+    Ok(json!({"list": num, "levels": levels.iter().map(level_json).collect::<Vec<_>>()}))
 }
 
 fn define(s: &mut Session, v: &Value) -> CmdResult {
     let given = v.get("levels").and_then(Value::as_array).ok_or_else(|| CmdError::Params("`levels` (array) is required".into()))?;
-    let target = p::u64(v, "num").map(|n| n.min(u32::MAX as u64) as u32);
+    no_num("list.define", v)?;
+    let target = p::u64(v, "list").map(|n| n.min(u32::MAX as u64) as u32);
     let base = match target {
         Some(n) => levels_of(s, n)
-            .ok_or_else(|| CmdError::Params(format!("no list {n}; `num` is a list's number, as list.get answers at a list paragraph")))?,
+            .ok_or_else(|| CmdError::Params(format!("no list {n}; `list` is a list's number, as list.get answers at a list paragraph")))?,
         None => (0..LEVELS).map(default_level).collect(),
     };
     let levels: Vec<Level> = base
@@ -261,7 +271,7 @@ fn define(s: &mut Session, v: &Value) -> CmdResult {
         })?;
     }
     let mut r = sel_result(s)?;
-    r["num"] = json!(num);
+    r["list"] = json!(num);
     Ok(r)
 }
 
@@ -323,7 +333,7 @@ mod tests {
             {"format": "lowerLetter", "text": "%3)", "start": 1, "align": "right", "alignedAt": 54, "indentAt": 72, "follow": "nothing", "restartAfter": 0, "style": "Heading3"},
         ]);
         let r = s.run("list.define", &json!({"levels": levels, "name": "Spec"})).unwrap();
-        let num = r["num"].as_u64().unwrap() as u32;
+        let num = r["list"].as_u64().unwrap() as u32;
         // Second and third paragraphs one and two levels down.
         let paths = s.doc.para_paths(kition_doc_doc::StoryRef::Body);
         for (k, lvl) in [(1usize, 1u8), (2, 2)] {
@@ -337,8 +347,8 @@ mod tests {
         let back = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
         let mut b = Session::new(back);
         assert_eq!(labels(&mut b), ["1.", "1.1.", "a)"]);
-        let got = b.run("list.get", &json!({"num": num})).unwrap();
-        let want = s.run("list.get", &json!({"num": num})).unwrap();
+        let got = b.run("list.get", &json!({"list": num})).unwrap();
+        let want = s.run("list.get", &json!({"list": num})).unwrap();
         assert_eq!(got["levels"], want["levels"], "every level setting round-trips");
         let l = &got["levels"];
         assert_eq!((l[0]["tabAt"].as_f64(), l[0]["fontFamily"].as_str(), l[0]["bold"].as_bool()), (Some(24.0), Some("Arial"), Some(true)));

@@ -117,7 +117,7 @@ async fn a_drawing_object_is_named_by_its_number_in_the_model_and_after_a_save()
         .await
         .unwrap();
     // The command answers the number as text; the object model names it by the number.
-    let uid = json!(receipt["completed"][1]["result"]["id"].as_str().and_then(|id| id.parse::<u64>().ok()).unwrap());
+    let uid = json!(receipt["completed"][1]["result"]["id"].as_str().unwrap());
     let created: Vec<&Value> = receipt["changes"]["created"].as_array().unwrap().iter().map(|c| &c["id"]).collect();
     assert!(created.contains(&&uid), "{receipt}");
     let reread = Fixture::with(Guard::Premise, &std::fs::read(f.root.join(FILE)).unwrap());
@@ -134,7 +134,7 @@ async fn a_paragraph_a_batch_makes_gets_its_id_in_the_receipt_and_keeps_it_in_th
         .call(
             "batch",
             json!({ "ops": [
-                { "op": "create", "type": "Block", "ref": "$b", "fields": { "kind": "para" }, "in": "document.body", "at": 1 },
+                { "op": "create", "type": "Block", "ref": "$b", "fields": { "kind": "paragraph" }, "in": "document.body", "at": 1 },
                 { "op": "text.set", "target": "$b", "field": "text", "text": "Made by a batch" }
             ] }),
         )

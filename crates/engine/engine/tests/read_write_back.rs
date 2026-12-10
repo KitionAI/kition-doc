@@ -106,8 +106,8 @@ fn list_levels_go_back_to_list_define_unchanged() {
     let got = run(&mut s, "list.get", json!({}));
     assert_eq!(got["levels"][0]["fontFamily"], "Arial", "{got}");
     let before = body(&s);
-    run(&mut s, "list.define", json!({ "num": got["num"], "levels": got["levels"], "apply": false }));
-    assert_eq!(run(&mut s, "list.get", json!({ "num": got["num"] })), got);
+    run(&mut s, "list.define", json!({ "list": got["list"], "levels": got["levels"], "apply": false }));
+    assert_eq!(run(&mut s, "list.get", json!({ "list": got["list"] })), got);
     assert_eq!(body(&s), before);
 }
 
@@ -140,8 +140,8 @@ fn paragraph_dialog_props_go_back_to_paragraph_set_unchanged() {
     let dialog = run(&mut s, "paragraph.dialog", json!({}));
     assert_eq!((&dialog["props"]["align"], &dialog["props"]["indentLeft"]), (&json!("center"), &json!(18.0)), "{dialog}");
     assert_eq!(dialog["props"]["shading"], json!({ "rgb": "#FFEECC" }), "{dialog}");
-    assert!(dialog["props"].get("keepNext").is_none(), "Heading 1's keep with next is its style's, not the paragraph's: {dialog}");
-    assert_eq!(dialog["effective"]["keepNext"], json!(true), "{dialog}");
+    assert!(dialog["props"].get("keepWithNext").is_none(), "Heading 1's keep with next is its style's, not the paragraph's: {dialog}");
+    assert_eq!(dialog["effective"]["keepWithNext"], json!(true), "{dialog}");
     let before = body(&s);
     run(&mut s, "paragraph.set", json!({ "props": dialog["props"] }));
     assert_eq!(body(&s), before, "writing back what the paragraph sets changes nothing");
@@ -217,7 +217,7 @@ fn an_old_name_or_an_unknown_word_is_refused_with_the_right_one() {
     refused(&mut s, "list.define", json!({ "levels": [{ "follow": "tabs" }] }), &["follow", "tab, space, nothing", "tabs"]);
     refused(&mut s, "list.define", json!({ "levels": [{ "font": "Arial" }] }), &["font", "fontFamily"]);
     refused(&mut s, "format.set", json!({ "props": { "size": 14 } }), &["size", "fontSize"]);
-    refused(&mut s, "style.set", json!({ "style": "Normal", "chr": { "strike": "single" } }), &["strike", "strikethrough"]);
+    refused(&mut s, "style.set", json!({ "style": "Normal", "marks": { "strike": "single" } }), &["strike", "strikethrough"]);
     refused(&mut s, "format.color", json!({ "color": "C00000" }), &["C00000", r##"{"rgb":"#C00000"}"##]);
     refused(&mut s, "paragraph.shading", json!({ "color": "accent1" }), &["accent1", r#"{"theme":"accent1"}"#]);
     refused(&mut s, "format.set", json!({ "props": { "shading": "FFFF00" } }), &["shading", r##"{"rgb":"#FFFF00"}"##]);

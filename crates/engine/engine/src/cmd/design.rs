@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
 /// Whether `c`'s Latin font is a theme font reference that holds (re-resolved by
 /// `Document::retheme`, so left alone here).
 fn font_is_themed(c: &CharProps) -> bool {
-    c.font_theme.as_deref().is_some_and(|t| t.font == c.font && (t.ascii.is_some() || t.h_ansi.is_some()))
+    c.font_theme.as_deref().is_some_and(|t| t.font == c.font && t.latin.is_some())
 }
 
 fn set_fonts(s: &mut Session, heading: &str, body: &str) {

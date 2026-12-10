@@ -5,12 +5,12 @@
 use super::outside::{by_index, type_at};
 use super::*;
 
-/// A rectangle drawn at the caret in block 4, by its number, and the block its anchor is in.
-fn with_shape() -> (Vec<u8>, u64, usize) {
+/// A rectangle drawn at the caret in block 4, by its id, and the block its anchor is in.
+fn with_shape() -> (Vec<u8>, String, usize) {
     let mut doc = document();
     doc.execute("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 0 } })).unwrap();
     let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 50, "height": 20 } })).unwrap();
-    let uid = shape["id"].as_str().and_then(|id| id.parse().ok()).or_else(|| shape["id"].as_u64()).unwrap();
+    let uid = shape["id"].as_str().unwrap().to_owned();
     let selection = doc.execute("file.selection", json!({})).unwrap();
     let block = selection["anchor"]["path"][0].as_u64().unwrap() as usize;
     (doc.save(None).unwrap(), uid, block)
@@ -21,7 +21,7 @@ fn select_shape(block: usize) -> Value {
     by_index(block, 0, 1)
 }
 
-fn rotation(f: &Fixture, uid: u64) -> f64 {
+fn rotation(f: &Fixture, uid: &str) -> f64 {
     let mut doc = f.disk();
     let answer = doc.execute("drawing.describe", json!({ "ids": [uid] })).unwrap();
     answer.to_string().split("\"rotation\":").nth(1).and_then(|rest| rest.split([',', '}']).next()).and_then(|n| n.parse().ok()).unwrap_or(0.0)
@@ -121,7 +121,7 @@ async fn a_command_on_the_selected_object_rests_on_the_object() {
     let basis = f.basis().await;
     f.colleague(&type_at(2, 0, "New "));
     f.run(Some(basis), json!([select_shape(block), { "command": "arrange.rotate", "params": { "direction": "right" } }])).await.unwrap();
-    assert!((rotation(&f, uid) - 90.0).abs() < 0.5);
+    assert!((rotation(&f, &uid) - 90.0).abs() < 0.5);
     f.close().await;
 }
 
@@ -210,13 +210,13 @@ async fn design_commands_hold_their_design_inputs() {
                     }
                     match command {
                         "theme.effects" => assert_eq!(data["theme"]["name"], "Classic (Subtle)"),
-                        "theme.paragraphSpacing" => assert_eq!(data["styles"]["defaultPara"]["spaceAfter"], 8.0),
+                        "theme.paragraphSpacing" => assert_eq!(data["styles"]["defaultParagraph"]["spaceAfter"], 8.0),
                         "theme.set" => assert_eq!(data["theme"]["name"], "Studio"),
                         "theme.fonts" => assert_eq!(data["theme"]["fonts"]["major"]["latin"], "Georgia"),
                         "theme.colors" => assert_eq!(data["theme"]["colors"]["accent1"], serde_json::json!({ "rgb": "#222222" })),
                         _ => {
                             let heading = data["styles"]["styles"].as_array().unwrap().iter().find(|s| s["id"] == "Heading1").unwrap();
-                            assert!(heading["para"]["borders"]["bottom"].is_object(), "{heading}");
+                            assert!(heading["paragraph"]["borders"]["bottom"].is_object(), "{heading}");
                         }
                     }
                 }
@@ -240,11 +240,25 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             ("paragraph.set", json!({ "props": { "indentLeft": 36 } }), json!({ "indentLeft": 72 }), "/props/indentLeft", json!(36.0), true),
             ("paragraph.set", json!({ "props": { "indentFirst": -36 } }), json!({ "indentLeft": 72 }), "/props/indentFirst", json!(-36.0), true),
             ("paragraph.set", json!({ "props": { "indentFirst": 0 } }), json!({ "indentFirst": -72 }), "/props/indentFirst", json!(0.0), true),
-            ("paragraph.set", json!({ "props": { "bidi": true } }), json!({ "bidi": false }), "/props/bidi", json!(true), true),
-            ("paragraph.set", json!({ "props": { "bidi": false } }), json!({ "bidi": true }), "/props/bidi", json!(false), true),
+            ("paragraph.set", json!({ "props": { "rightToLeft": true } }), json!({ "rightToLeft": false }), "/props/rightToLeft", json!(true), true),
+            ("paragraph.set", json!({ "props": { "rightToLeft": false } }), json!({ "rightToLeft": true }), "/props/rightToLeft", json!(false), true),
             ("paragraph.set", json!({ "props": { "lineSpacing": 1.25 } }), json!({ "lineSpacing": 3 }), "/props/lineSpacing", json!(1.25), true),
-            ("paragraph.set", json!({ "props": { "keepNext": true } }), json!({ "keepNext": false }), "/props/keepNext", json!(true), true),
-            ("paragraph.set", json!({ "props": { "keepLines": true } }), json!({ "keepLines": false }), "/props/keepLines", json!(true), true),
+            (
+                "paragraph.set",
+                json!({ "props": { "keepWithNext": true } }),
+                json!({ "keepWithNext": false }),
+                "/props/keepWithNext",
+                json!(true),
+                true,
+            ),
+            (
+                "paragraph.set",
+                json!({ "props": { "keepLinesTogether": true } }),
+                json!({ "keepLinesTogether": false }),
+                "/props/keepLinesTogether",
+                json!(true),
+                true,
+            ),
             (
                 "paragraph.set",
                 json!({ "props": { "pageBreakBefore": true } }),
@@ -299,7 +313,7 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
                         ("select.range", by_index(0, 0, 5)["params"].clone()),
                         ("format.bold", json!({ "value": true })),
                     ],
-                    1 => vec![("style.set", json!({ "style": "Normal", "chr": { "italic": true } }))],
+                    1 => vec![("style.set", json!({ "style": "Normal", "marks": { "italic": true } }))],
                     _ => vec![("paragraph.set", json!({ "props": peer }))],
                 };
                 if outside {
@@ -332,7 +346,7 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
                         assert_eq!(f.texts(), TEXTS);
                         let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
                         let normal = data["styles"]["styles"].as_array().unwrap().iter().find(|s| s["id"] == "Normal").unwrap();
-                        assert_eq!(normal["chr"]["italic"], true);
+                        assert_eq!(normal["marks"]["italic"], true);
                     }
                 }
                 f.close().await;
@@ -383,7 +397,7 @@ async fn metadata_writes_do_not_hold_the_unused_selection() {
                             if command == "style.set" {
                                 assert_eq!(style["name"], "Agent heading");
                             } else {
-                                assert_eq!(style["quick"], true);
+                                assert_eq!(style["gallery"], true);
                             }
                         }
                         _ => {
@@ -470,7 +484,13 @@ async fn paragraph_formatting_does_not_hold_character_formatting() {
             ),
             ("paragraph.set", json!({ "props": { "spaceBefore": 6, "spaceAfter": 0 } }), "spaceBefore", json!(6.0), json!({ "spaceBefore": 24 })),
             ("paragraph.set", json!({ "props": { "spaceAfter": 0 } }), "spaceAfter", json!(0.0), json!({ "spaceAfter": 24 })),
-            ("paragraph.set", json!({ "props": { "kinsoku": true } }), "kinsoku", json!(true), json!({ "kinsoku": false })),
+            (
+                "paragraph.set",
+                json!({ "props": { "eastAsianLineBreak": true } }),
+                "eastAsianLineBreak",
+                json!(true),
+                json!({ "eastAsianLineBreak": false }),
+            ),
         ] {
             for change in 0..3 {
                 let f = Fixture::new(Guard::Premise);
@@ -682,18 +702,20 @@ async fn removing_headers_rests_on_nested_body_section_properties() {
             if !outside {
                 // Served open normalizes cell sections away. Seed the supported live-model
                 // path before observing it; the outside route uses a persisted body section.
-                let mut meta = f.call("query", json!({ "objects": [id], "fields": ["para"] })).await.unwrap()["objects"][0]["fields"]["para"].clone();
+                let mut meta =
+                    f.call("query", json!({ "objects": [id], "fields": ["paragraph"] })).await.unwrap()["objects"][0]["fields"]["paragraph"].clone();
                 meta["section"] = f.call("query", json!({ "objects": ["document"], "fields": ["lastSection"] })).await.unwrap()["objects"][0]["fields"]["lastSection"].clone();
-                f.call("batch", json!({ "ops": [{ "op": "set", "target": id, "field": "para", "value": meta }] })).await.unwrap();
+                f.call("batch", json!({ "ops": [{ "op": "set", "target": id, "field": "paragraph", "value": meta }] })).await.unwrap();
             }
             let basis = f.basis().await;
-            let meta = f.call("query", json!({ "objects": [id], "fields": ["para"] })).await.unwrap()["objects"][0]["fields"]["para"].clone();
+            let meta =
+                f.call("query", json!({ "objects": [id], "fields": ["paragraph"] })).await.unwrap()["objects"][0]["fields"]["paragraph"].clone();
             assert!(meta["section"]["headers"]["default"].is_string(), "outside {outside}: {meta}");
             let mut changed = meta.clone();
             changed["section"]["headers"]["first"] = changed["section"]["headers"]["default"].clone();
             changed["section"]["headers"]["default"] = Value::Null;
             if relevant {
-                let input = json!({ "path": FILE, "ops": [{ "op": "set", "target": id, "field": "para", "value": changed }] });
+                let input = json!({ "path": FILE, "ops": [{ "op": "set", "target": id, "field": "paragraph", "value": changed }] });
                 if outside {
                     f.rewrite(&section_in_paragraph(&bytes, true, false));
                 } else {
@@ -843,13 +865,15 @@ async fn converting_all_equations_rests_on_value_only_edits() {
     let bytes = with_equation();
     let alternate = Fixture::with(Guard::Premise, &bytes);
     alternate.run(None, json!([by_index(1, 0, 1), { "command": "equation.set", "params": { "linear": "z^4" } }])).await.unwrap();
-    let value = alternate.call("query", json!({ "objects": [1000001], "fields": ["value"] })).await.unwrap()["objects"][0]["fields"]["value"].clone();
+    let value =
+        alternate.call("query", json!({ "objects": ["equation:1000001"], "fields": ["value"] })).await.unwrap()["objects"][0]["fields"]["value"]
+            .clone();
     assert!(value.is_object());
     alternate.close().await;
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
-        let input = json!({ "path": FILE, "ops": [{ "op": "set", "target": 1000001, "field": "value", "value": value }] });
+        let input = json!({ "path": FILE, "ops": [{ "op": "set", "target": "equation:1000001", "field": "value", "value": value }] });
         if outside {
             let other = Fixture::with(Guard::Premise, &bytes);
             other.call("batch", input).await.unwrap();
@@ -1738,7 +1762,7 @@ fn floating_endpoints() -> (Vec<u8>, Vec<Value>) {
     for block in [1, 2] {
         doc.execute("caret.set", json!({ "pos": { "block": block, "off": 0 } })).unwrap();
         let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" } })).unwrap();
-        ids.push(json!(shape["id"].as_str().unwrap().parse::<u32>().unwrap()));
+        ids.push(json!(shape["id"].as_str().unwrap()));
         doc.execute("arrange.wrap", json!({ "wrap": "square" })).unwrap();
     }
     (doc.save(None).unwrap(), ids)
@@ -1878,10 +1902,10 @@ async fn a_drawing_move_rests_on_its_laid_out_frame() {
     let mut doc = document();
     doc.execute("caret.set", json!({ "pos": { "block": 0, "off": 3 } })).unwrap();
     let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" } })).unwrap();
-    let uid = shape["id"].as_str().unwrap().parse::<u32>().unwrap();
+    let uid = shape["id"].as_str().unwrap().to_owned();
     let bytes = doc.save(None).unwrap();
     let before = doc.execute("drawing.describe", json!({ "ids": [uid] })).unwrap();
-    doc.execute("style.set", json!({ "style": "Normal", "chr": { "fontSize": 30 } })).unwrap();
+    doc.execute("style.set", json!({ "style": "Normal", "marks": { "fontSize": 30 } })).unwrap();
     let after = doc.execute("drawing.describe", json!({ "ids": [uid] })).unwrap();
     assert_ne!(before, after, "the style change must move the inline frame");
     let mut failures = Vec::new();
@@ -1890,7 +1914,7 @@ async fn a_drawing_move_rests_on_its_laid_out_frame() {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
             let style = if relevant { "Normal" } else { "Title" };
-            let steps = [("style.set", json!({ "style": style, "chr": { "fontSize": 30 } }))];
+            let steps = [("style.set", json!({ "style": style, "marks": { "fontSize": 30 } }))];
             if outside {
                 f.colleague(&steps);
             } else {
@@ -2358,7 +2382,7 @@ async fn another_programs_rotation_of_the_selected_object_is_told() {
         f.run(Some(basis), json!([select_shape(block), { "command": "arrange.rotate", "params": { "direction": "right" } }])).await.unwrap_err();
     assert_eq!(error["error"]["code"], "conflict", "{error}");
     assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused write leaves the file as it was");
-    assert!((rotation(&f, uid) - 45.0).abs() < 0.5);
+    assert!((rotation(&f, &uid) - 45.0).abs() < 0.5);
     f.close().await;
 }
 
@@ -2509,8 +2533,8 @@ pub(super) fn with_picture() -> (Vec<u8>, Value) {
         .to_string()
         .split("\"kind\":\"image\"")
         .nth(1)
-        .and_then(|rest| rest.split("\"uid\":").nth(1))
-        .and_then(|rest| rest.split([',', '}']).next().and_then(|n| n.trim().parse::<u64>().ok()));
+        .and_then(|rest| rest.split("\"uid\":\"").nth(1))
+        .and_then(|rest| rest.split('"').next().filter(|id| id.starts_with("shape:")).map(str::to_owned));
     (bytes, json!(picture.unwrap_or_else(|| panic!("a picture has its number: {paragraph}"))))
 }
 
@@ -2542,7 +2566,7 @@ fn pictures_replaced(docx: &[u8], bytes: &[u8]) -> Vec<u8> {
 async fn a_picture_command_rests_on_the_picture_by_its_number() {
     for outside in [false, true] {
         let (bytes, picture) = with_picture();
-        let write = json!([{ "command": "image.color", "params": { "ids": [picture.to_string()], "mode": "grayscale" } }]);
+        let write = json!([{ "command": "image.color", "params": { "ids": [picture.clone()], "mode": "grayscale" } }]);
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
         if outside {
@@ -2944,7 +2968,7 @@ async fn short_reference_commands_do_not_scan_the_document() {
                     assert_eq!(data["properties"]["custom"]["Peer"], "kept");
                     match command {
                         "toc.addText" => {
-                            assert_eq!(saved.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["props"]["outlineLevel"], 0)
+                            assert_eq!(saved.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["props"]["outlineLevel"], 1)
                         }
                         "footnote.insert" | "endnote.insert" => assert!(
                             saved
@@ -3088,10 +3112,11 @@ async fn absolute_character_operations_hold_assigned_fields() {
             ("format.set", json!({ "props": { "underline": "words" } }), json!({ "underline": "single" }), "/runs/0/props/underline", json!("words")),
             (
                 "format.set",
-                json!({ "props": { "color": { "auto": true } } }),
+                // An agent writes a colour as rgb or theme (the automatic colour is the editor's).
+                json!({ "props": { "color": { "rgb": "#C00000" } } }),
                 json!({ "color": {"rgb": "#123456"} }),
                 "/runs/0/props/color",
-                json!({ "auto": true }),
+                json!({ "rgb": "#C00000" }),
             ),
             ("format.set", json!({ "props": { "shading": null } }), json!({ "shading": { "rgb": "#0C2238" } }), "/runs/0/props/shading", Value::Null),
             ("format.resetChar", json!({}), json!({ "bold": true }), "/runs/0/props/bold", Value::Null),
@@ -3103,7 +3128,7 @@ async fn absolute_character_operations_hold_assigned_fields() {
                 let f = Fixture::new(Guard::Premise);
                 let basis = f.basis().await;
                 let steps = if !necessary {
-                    vec![("style.set", json!({ "style": "Normal", "chr": { "italic": true } }))]
+                    vec![("style.set", json!({ "style": "Normal", "marks": { "italic": true } }))]
                 } else if command == "format.clear" {
                     vec![("caret.set", json!({ "pos": { "block": 1, "off": 0 } })), ("paragraph.set", json!({ "props": { "indentLeft": 72 } }))]
                 } else if command == "format.changeCase" {
@@ -3134,7 +3159,7 @@ async fn absolute_character_operations_hold_assigned_fields() {
                     assert_eq!(paragraph.pointer(path).unwrap_or(&Value::Null), &value, "{command}: {paragraph}");
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
                     let normal = data["styles"]["styles"].as_array().unwrap().iter().find(|s| s["id"] == "Normal").unwrap();
-                    assert_eq!(normal["chr"]["italic"], true);
+                    assert_eq!(normal["marks"]["italic"], true);
                     let mut texts: Vec<String> = TEXTS.iter().map(|s| s.to_string()).collect();
                     if command == "format.changeCase" {
                         texts[1] = "BETA three four".into();
@@ -3533,9 +3558,9 @@ async fn list_properties_do_not_hold_caret_characters() {
                     assert_eq!(para["runs"][0]["props"]["bold"], true);
                     let numbering = para["props"]["numbering"].clone();
                     if params.get("off") == Some(&json!(true)) {
-                        assert_eq!(numbering["num"], 0);
+                        assert_eq!(numbering["list"], 0);
                     } else {
-                        let levels = saved.execute("list.get", json!({ "num": numbering["num"] })).unwrap();
+                        let levels = saved.execute("list.get", json!({ "list": numbering["list"] })).unwrap();
                         assert_eq!(numbering["level"], 0);
                         if command == "paragraph.bullets" || command == "paragraph.defineBullet" {
                             assert_eq!(levels["levels"][0]["format"], "bullet");
@@ -3563,7 +3588,7 @@ async fn an_unapplied_unlinked_list_uses_definitions_only() {
             let basis = f.basis().await;
             let steps = match peer {
                 "body" => vec![("paragraph.insert", json!({ "before": 0, "text": "Peer paragraph" }))],
-                "styles" => vec![("style.set", json!({ "style": "Normal", "chr": { "italic": true } }))],
+                "styles" => vec![("style.set", json!({ "style": "Normal", "marks": { "italic": true } }))],
                 _ => vec![("list.define", json!({ "apply": false, "levels": [{ "format": "lowerRoman" }] }))],
             };
             if outside {
@@ -3587,14 +3612,14 @@ async fn an_unapplied_unlinked_list_uses_definitions_only() {
             } else {
                 let mut saved = f.disk();
                 let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
-                assert!(data["numbering"]["abstracts"].as_array().unwrap().iter().any(|n| n["levels"][0]["format"] == "upperRoman"));
+                assert!(data["numbering"]["definitions"].as_array().unwrap().iter().any(|n| n["levels"][0]["format"] == "upperRoman"));
                 for index in 0..f.texts().len() {
                     assert!(saved.execute("file.paragraph", json!({ "path": [index] })).unwrap()["paragraph"]["props"]["numbering"].is_null());
                 }
                 if peer == "body" {
                     assert_eq!(f.texts(), [vec!["Peer paragraph".to_owned()], TEXTS.iter().map(|s| s.to_string()).collect()].concat());
                 } else {
-                    assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["chr"]["italic"] == true));
+                    assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["marks"]["italic"] == true));
                     assert_eq!(f.texts(), TEXTS);
                 }
             }
@@ -3616,7 +3641,7 @@ async fn explicitly_disabling_a_list_does_not_resolve_definitions() {
                 let basis = f.basis().await;
                 let steps = match peer {
                     "definitions" => vec![("list.define", json!({ "apply": false, "levels": [{ "format": "lowerRoman" }] }))],
-                    "styles" => vec![("style.set", json!({ "style": "Normal", "chr": { "italic": true } }))],
+                    "styles" => vec![("style.set", json!({ "style": "Normal", "marks": { "italic": true } }))],
                     _ => vec![("paragraph.numbering", json!({}))],
                 };
                 if outside {
@@ -3639,12 +3664,12 @@ async fn explicitly_disabling_a_list_does_not_resolve_definitions() {
                 } else {
                     let mut saved = f.disk();
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
-                    assert_eq!(saved.execute("file.paragraph", json!({ "path": [0] })).unwrap()["paragraph"]["props"]["numbering"]["num"], 0);
+                    assert_eq!(saved.execute("file.paragraph", json!({ "path": [0] })).unwrap()["paragraph"]["props"]["numbering"]["list"], 0);
                     assert_eq!(f.texts(), TEXTS);
                     if peer == "definitions" {
-                        assert!(data["numbering"]["abstracts"].as_array().unwrap().iter().any(|n| n["levels"][0]["format"] == "lowerRoman"));
+                        assert!(data["numbering"]["definitions"].as_array().unwrap().iter().any(|n| n["levels"][0]["format"] == "lowerRoman"));
                     } else {
-                        assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["chr"]["italic"] == true));
+                        assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["marks"]["italic"] == true));
                     }
                 }
                 f.close().await;
@@ -3672,7 +3697,7 @@ async fn direct_paragraph_operations_do_not_resolve_styles() {
                 let f = Fixture::with(Guard::Premise, &bytes);
                 let basis = f.basis().await;
                 let steps = if !necessary {
-                    vec![("style.set", json!({ "style": "Normal", "chr": { "italic": true } }))]
+                    vec![("style.set", json!({ "style": "Normal", "marks": { "italic": true } }))]
                 } else {
                     match level {
                         "sort" => vec![("paragraph.text", json!({ "index": 1, "text": "Peer three four" }))],
@@ -3714,7 +3739,7 @@ async fn direct_paragraph_operations_do_not_resolve_styles() {
                 } else {
                     let mut saved = f.disk();
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
-                    assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["chr"]["italic"] == true));
+                    assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["marks"]["italic"] == true));
                     let para = saved.execute("file.paragraph", json!({ "path": [0] })).unwrap()["paragraph"].clone();
                     match level {
                         "sort" => assert_eq!(f.texts(), [TEXTS[2], TEXTS[3], TEXTS[1], TEXTS[0], TEXTS[4]]),
@@ -3841,7 +3866,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                 } else {
                     // Another agent writes the description and the size through the drawing
                     // commands too (`image.altText` and `image.size` are the editor's).
-                    let ids = json!([picture.to_string()]);
+                    let ids = json!([picture.clone()]);
                     let step = match peer_command {
                         "image.altText" => ("drawing.format", json!({ "ids": ids, "picture": { "description": peer_params["text"] } })),
                         "image.size" => ("drawing.transform", json!({ "ids": ids, "frame": { "width": peer_params["width"] } })),
@@ -3852,7 +3877,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                 let before = std::fs::read(f.root.join(FILE)).unwrap();
                 // The picture by its number in `ids`, never in `on`; the description and the size
                 // through the drawing commands (`image.altText` and `image.size` are the editor's).
-                let ids = json!([picture.to_string()]);
+                let ids = json!([picture.clone()]);
                 let step = match command {
                     "image.altText" => json!({ "command": "drawing.format", "params": { "ids": ids, "picture": { "description": params["text"] } } }),
                     "image.size" => json!({ "command": "drawing.transform", "params": { "ids": ids, "frame": { "width": params["width"] } } }),
@@ -3983,7 +4008,7 @@ async fn plain_paragraph_replacement_does_not_resolve_styles() {
             let f = Fixture::new(Guard::Premise);
             let basis = f.basis().await;
             let steps = match peer {
-                "styles" => vec![("style.set", json!({ "style": "Normal", "chr": { "italic": true } }))],
+                "styles" => vec![("style.set", json!({ "style": "Normal", "marks": { "italic": true } }))],
                 "paragraph" => vec![("caret.set", json!({ "pos": { "block": 1, "off": 0 } })), ("paragraph.align", json!({ "value": "center" }))],
                 _ => vec![("paragraph.text", json!({ "index": 1, "text": "Peer three four" }))],
             };
@@ -4013,7 +4038,7 @@ async fn plain_paragraph_replacement_does_not_resolve_styles() {
                     assert_eq!(saved.execute("file.paragraph", json!({ "path": [1] })).unwrap()["paragraph"]["props"]["align"], "center");
                 } else {
                     let data: Value = serde_json::from_slice(&saved.save(Some("check.json")).unwrap()).unwrap();
-                    assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["chr"]["italic"] == true));
+                    assert!(data["styles"]["styles"].as_array().unwrap().iter().any(|s| s["id"] == "Normal" && s["marks"]["italic"] == true));
                 }
             }
             f.close().await;

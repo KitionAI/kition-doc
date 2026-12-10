@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use kition_doc_doc::color::{Color, ColorKept, Palette, SchemeSlot, slot_from_ooxml, theme_color};
 use kition_doc_doc::props::{
     Align, AlignLast, Border, BorderStyle, Borders, CellProps, CharProps, HeightRule, Highlight, JustifyBy, LineSpacing, NumRef, ParaProps, Rgb,
-    RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFonts, Underline, VAlign, VMerge, VertAlign,
+    RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextDirection, ThemeFont, ThemeFonts, Underline, VAlign, VMerge,
+    VertAlign,
 };
 use kition_doc_doc::section::{Columns, LineNumberRestart, LineNumbering, NumFormat, SectionProps, SectionStart};
 
@@ -80,17 +81,16 @@ impl PropCtx {
                         .map(str::to_string)
                         .or_else(|| k.attr("w:eastAsiaTheme").and_then(|slot| self.theme_font(slot)));
                     c.font_hint = k.attr("w:hint").filter(|h| matches!(*h, "eastAsia" | "cs" | "default")).map(str::to_string);
-                    let slot = |a: &str| k.attr(a).filter(|v| ThemeFonts::is_slot(v)).map(str::to_string);
+                    let slot = |a: &str| k.attr(a).and_then(ThemeFont::of_slot);
                     let ft = ThemeFonts {
-                        ascii: slot("w:asciiTheme"),
-                        h_ansi: slot("w:hAnsiTheme"),
-                        east_asia: slot("w:eastAsiaTheme"),
-                        cs: slot("w:cstheme"),
+                        latin: slot("w:asciiTheme").or_else(|| slot("w:hAnsiTheme")),
+                        east_asian: slot("w:eastAsiaTheme"),
+                        complex_script: slot("w:cstheme"),
                         font: c.font.clone(),
                         font_ea: c.font_ea.clone(),
                         font_cs: c.font_cs.clone(),
                     };
-                    if ft.ascii.is_some() || ft.h_ansi.is_some() || ft.east_asia.is_some() || ft.cs.is_some() {
+                    if !ft.is_empty() {
                         c.font_theme = Some(Box::new(ft));
                     }
                 }

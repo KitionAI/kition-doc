@@ -474,16 +474,12 @@ pub const TAKES_IDS: &[&str] = &[
 /// one selected, the others added as with Shift), so the command acts on them and not on what
 /// was selected. Refuses an id no object has, naming it.
 pub fn select_ids(s: &mut Session, command: &str, ids: &Value) -> Result<(), CmdError> {
-    let form = r#"`ids` is a list of object ids as drawing.describe lists them, such as ["5"] or [5, 6]"#;
+    let form = r#"`ids` is a list of object ids as drawing.describe lists them, such as ["shape:5", "shape:6"]"#;
     let list = ids.as_array().filter(|l| !l.is_empty()).ok_or_else(|| CmdError::Params(format!("{command}: {form}; got {ids}")))?;
     let numbered = s.doc.numbered();
     let mut found = Vec::new();
     for id in list.iter().take(1000) {
-        let uid = match id {
-            Value::String(t) => t.parse::<u32>().ok(),
-            Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
-            _ => None,
-        };
+        let uid = id.as_str().and_then(kition_doc_doc::ids::parse_shape);
         let pos = uid
             .filter(|uid| *uid > 0)
             .and_then(|uid| numbered.iter().find(|(_, o)| o.tool_uid() == Some(uid)))

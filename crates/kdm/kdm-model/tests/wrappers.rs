@@ -40,7 +40,7 @@ fn wrappers_are_a_block_field_and_a_run_mark_and_read_back() {
     assert_eq!(wrap(0), json!([{ "id": 1, "xml": CONTROL }]));
     assert_eq!(wrap(1), json!([{ "id": 1, "xml": CONTROL }]));
     assert!(wrap(2).is_null());
-    assert!(replica.get(&blocks[0], "para").unwrap().get("wrap").is_none(), "not in the paragraph's register");
+    assert!(replica.get(&blocks[0], "paragraph").unwrap().get("wrap").is_none(), "not in the paragraph's register");
     let runs = replica.text_delta(&blocks[2], "text").unwrap();
     let inside = runs.iter().find(|r| r.insert == "Ada").expect("the run in the control");
     assert_eq!(inside.attributes.get("sdt").and_then(|v| v[0]["id"].as_u64()), Some(2));

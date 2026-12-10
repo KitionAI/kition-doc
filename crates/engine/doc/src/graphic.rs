@@ -27,8 +27,9 @@ pub struct Graphic {
     #[serde(skip)]
     pub source: Option<std::sync::Arc<Embedded>>,
     /// The object's id in the document (Kit Harness Protocol `KitDrawing` DR2), kept in DOCX as
-    /// `wp:docPr/@id`; 0 until one is given (`Document::assign_object_ids`).
-    #[serde(default, skip_serializing_if = "is_zero")]
+    /// `wp:docPr/@id`; 0 until one is given (`Document::assign_object_ids`). Stored as its id,
+    /// `"shape:<n>"`.
+    #[serde(default, skip_serializing_if = "is_zero", with = "crate::stored::shape_id")]
     pub uid: u32,
     /// The chart, as the shared stored chart (`office.Chart`, `KitDrawing` 10.9) with its values
     /// inline: read from its part, or made in Kition Doc (then `kept.xml` is the part as made). Its
@@ -104,6 +105,8 @@ pub enum GraphicItem {
     },
     /// A path: polygons, pie slices, line series.
     Path {
+        /// Stored as `segments`.
+        #[serde(rename = "segments")]
         segs: Vec<PathSeg>,
         #[serde(default = "no_fill", skip_serializing_if = "Fill::is_none")]
         fill: Fill,

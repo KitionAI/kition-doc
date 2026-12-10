@@ -163,7 +163,7 @@ fn on_with_a_range_rests_on_its_paragraph() {
     assert!(under.content.is_empty(), "{under:?}");
     // A paragraph command with a range acts on (and rests on) the paragraph's properties.
     let under = doc.under("format.alignCenter", &json!({})).unwrap().unwrap_or_default();
-    assert!(under.premises.iter().any(|premise| premise.id == json!(ids[7]) && premise.fields == Some(vec!["para".to_owned()])), "{under:?}");
+    assert!(under.premises.iter().any(|premise| premise.id == json!(ids[7]) && premise.fields == Some(vec!["paragraph".to_owned()])), "{under:?}");
 }
 
 /// A range in `on` that is not one is refused, saying how to write it.
@@ -285,7 +285,7 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("comment.reply", json!({"id":"c0","body":"ok"})),
         ("comment.resolve", json!({"id":"c0","resolved":false})),
         ("file.setText", json!({"text":"x\ny"})),
-        ("drawing.arrange", json!({"ids":["7"],"order":"front"})),
+        ("drawing.arrange", json!({"ids":["shape:7"],"order":"front"})),
         ("file.encrypt", json!({"password":"pw"})),
         ("file.new", json!({"template":"letter"})),
         ("file.properties", json!({"set": { "title": "T" }})),

@@ -152,16 +152,24 @@ pub fn specs() -> Vec<CommandSpec> {
             tog(s, v, |p| p.widow_control, |p, b| p.widow_control = Some(b))
         }),
         CommandSpec::new("paragraph.asianTypography", "Asian Typography", "Home › Paragraph › Asian Typography", asian_typography).params(
-            r#"{"kinsoku"?: bool (East Asian line-breaking rules), "wordWrap"?: bool (false: Latin words may break at any character), "overflowPunct"?: bool (hanging punctuation), "topLinePunct"?: bool (compress punctuation at the start of a line), "autoSpaceDE"?: bool (space between Asian and Latin text), "autoSpaceDN"?: bool (space between Asian text and numbers)} — flags left out stay as they are; returns the flags at the caret"#,
+            r#"{"eastAsianLineBreak"?: bool (East Asian line-breaking rules), "latinLineBreak"?: bool (true: Latin words may break at any character), "hangingPunctuation"?: bool, "compressLineStartPunctuation"?: bool, "spaceEastAsianLatin"?: bool (space between Asian and Latin text), "spaceEastAsianDigits"?: bool (space between Asian text and numbers)}, the paragraph's stored names — flags left out stay as they are; returns the flags at the caret"#,
         ),
         CommandSpec::new("paragraph.tabs", "Tabs", "Home › Paragraph › Paragraph", tabs).params(
             r#"{"tabs"?: [TabStop] (replace the direct stops), "set"?: [TabStop], "clear"?: [pt], "clearAll"?: bool, "default"?: pt} where TabStop = {"pos": pt, "align"?: "left|center|right|decimal|bar", "leader"?: "none|dot|hyphen|underscore|middleDot"}"#,
         ),
         CommandSpec::new("paragraph.outlineLevel", "Outline Level", "Home › Paragraph › Paragraph", |s, v| {
-            let l = p::u64(v, "level").map(|x| x.min(9) as u8);
+            if v.get("level").is_some() {
+                return Err(CmdError::Params("paragraph.outlineLevel: `level` is `outlineLevel`, as the paragraph stores it: 1 to 9, 0 for body text".into()));
+            }
+            // As stored: 1 to 9, 0 for body text; the model counts levels from 0 and body text as 9.
+            let l = p::u64(v, "outlineLevel").map(|x| if x == 0 || x > 9 { 9 } else { x as u8 - 1 });
             fmt(s, &|p| p.outline_level = l)
-        }),
+        })
+        .params(r#"{"outlineLevel": n (1 to 9; 0: body text)}"#),
         CommandSpec::new("paragraph.set", "Set Paragraph Formatting", "Home › Paragraph › Paragraph", |s, v| {
+            if let Some(props) = v.get("props") {
+                p::para_names(props, "props")?;
+            }
             let props: ParaProps = serde_json::from_value(p::colors_as_stored(v.get("props").cloned().unwrap_or(Value::Null))?)
                 .map_err(|e| CmdError::Params(e.to_string()))?;
             fmt(s, &|p| p.overlay(&props))
@@ -172,7 +180,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"path"?: [n] (default: the caret's paragraph), "story"?: Story} → {"props": the paragraph's own settings as paragraph.set takes them, "effective": its formatting over its style (read only), "anchor", "focus"}"#)
             .pure(),
         CommandSpec::new("style.add", "Create a Style", "Home › Styles", create_style).params(r#"{"name": string, "basedOn"?: string, "fromSelection"?: bool}"#),
-        CommandSpec::new("style.set", "Modify Style", "Home › Styles", modify_style).params(r#"{"style": string, "chr"?: CharProps, "para"?: ParaProps, "name"?: string, "next"?: string}"#),
+        CommandSpec::new("style.set", "Modify Style", "Home › Styles", modify_style).params(r#"{"style": string, "marks"?: CharProps, "paragraph"?: ParaProps, "name"?: string, "next"?: string}"#),
         CommandSpec::new("style.updateToMatch", "Update Style to Match Selection", "Home › Styles", update_to_match).params(r#"{"style"?: string}"#),
         CommandSpec::new("style.delete", "Delete Style", "Home › Styles", delete_style).params(r#"{"style": string (name or id; custom styles only)}"#),
         CommandSpec::new("style.manage", "Manage Styles", "Home › Styles", |s, v| {
@@ -190,7 +198,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"style": string, "gallery"?: bool (Styles gallery, w:qFormat), "hidden"?: bool (hidden from style lists, w:semiHidden)}"#),
         CommandSpec::new("style.list", "Styles", "Home › Styles", |s, _| {
             Ok(Value::Array(
-                s.doc.styles.styles.iter().map(|st| json!({"id": st.id, "name": st.name, "kind": st.kind, "quick": st.quick, "basedOn": st.based_on})).collect(),
+                s.doc.styles.styles.iter().map(|st| json!({"id": st.id, "name": st.name, "kind": st.kind, "gallery": st.quick, "basedOn": st.based_on})).collect(),
             ))
         })
         .pure(),
@@ -311,9 +319,26 @@ fn tog(s: &mut Session, v: &Value, get: fn(&ParaProps) -> Option<bool>, set: fn(
 /// Asian Typography (the Paragraph dialog's tab): sets the given flags on every selected
 /// paragraph and returns the resolved flags at the caret.
 fn asian_typography(s: &mut Session, v: &Value) -> CmdResult {
+    const OLD: [(&str, &str); 6] = [
+        ("kinsoku", "eastAsianLineBreak"),
+        ("wordWrap", "latinLineBreak (the opposite)"),
+        ("overflowPunct", "hangingPunctuation"),
+        ("topLinePunct", "compressLineStartPunctuation"),
+        ("autoSpaceDE", "spaceEastAsianLatin"),
+        ("autoSpaceDN", "spaceEastAsianDigits"),
+    ];
+    if let Some((old, new)) = OLD.iter().find(|(old, _)| v.get(*old).is_some()) {
+        return Err(CmdError::Params(format!("paragraph.asianTypography: `{old}` is `{new}`, the paragraph's stored name")));
+    }
     let flag = |k: &str| p::bool(v, k);
-    let (kinsoku, word_wrap, overflow, top_line, de, dn) =
-        (flag("kinsoku"), flag("wordWrap"), flag("overflowPunct"), flag("topLinePunct"), flag("autoSpaceDE"), flag("autoSpaceDN"));
+    let (kinsoku, word_wrap, overflow, top_line, de, dn) = (
+        flag("eastAsianLineBreak"),
+        flag("latinLineBreak").map(|breaks| !breaks),
+        flag("hangingPunctuation"),
+        flag("compressLineStartPunctuation"),
+        flag("spaceEastAsianLatin"),
+        flag("spaceEastAsianDigits"),
+    );
     let mut out = if [kinsoku, word_wrap, overflow, top_line, de, dn].iter().any(Option::is_some) {
         fmt(s, &|p| {
             let set = |field: &mut Option<bool>, val: Option<bool>| {
@@ -336,8 +361,8 @@ fn asian_typography(s: &mut Session, v: &Value) -> CmdResult {
         o.insert(
             "asianTypography".into(),
             json!({
-                "kinsoku": r.kinsoku, "wordWrap": r.word_wrap, "overflowPunct": r.overflow_punct,
-                "topLinePunct": r.top_line_punct, "autoSpaceDE": r.auto_space_de, "autoSpaceDN": r.auto_space_dn,
+                "eastAsianLineBreak": r.kinsoku, "latinLineBreak": !r.word_wrap, "hangingPunctuation": r.overflow_punct,
+                "compressLineStartPunctuation": r.top_line_punct, "spaceEastAsianLatin": r.auto_space_de, "spaceEastAsianDigits": r.auto_space_dn,
             }),
         );
     }
@@ -752,18 +777,26 @@ fn create_style(s: &mut Session, v: &Value) -> CmdResult {
 
 fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     let id = style_id(s, p::req_str(v, "style")?)?;
-    if let Some(chr) = v.get("chr") {
-        p::char_names(chr, "chr")?;
+    for (old, new) in [("chr", "marks"), ("para", "paragraph")] {
+        if v.get(old).is_some() {
+            return Err(CmdError::Params(format!("style.set: `{old}` is `{new}`, as the style stores it")));
+        }
+    }
+    if let Some(chr) = v.get("marks") {
+        p::char_names(chr, "marks")?;
+    }
+    if let Some(para) = v.get("paragraph") {
+        p::para_names(para, "paragraph")?;
     }
     let chr: Option<kition_doc_doc::CharProps> = v
-        .get("chr")
+        .get("marks")
         .map(|c| p::colors_as_stored(c.clone()))
         .transpose()?
         .map(serde_json::from_value)
         .transpose()
         .map_err(|e| CmdError::Params(e.to_string()))?;
     let para: Option<ParaProps> = v
-        .get("para")
+        .get("paragraph")
         .map(|c| p::colors_as_stored(c.clone()))
         .transpose()?
         .map(serde_json::from_value)

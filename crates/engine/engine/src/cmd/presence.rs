@@ -156,7 +156,12 @@ fn caret(s: &mut Session, _: &Value) -> CmdResult {
             .collect::<std::collections::HashSet<_>>();
         if !frames.is_empty() {
             for id in kdm.replica().objects_of_type("Inline") {
-                if kdm.replica().get(&id, "uid").ok().and_then(|v| v.as_u64()).is_some_and(|uid| frames.remove(&uid))
+                if kdm
+                    .replica()
+                    .get(&id, "uid")
+                    .ok()
+                    .and_then(|v| v.as_str().and_then(kition_doc_doc::ids::parse_object))
+                    .is_some_and(|uid| frames.remove(&u64::from(uid)))
                     && selection.len() < MAX_SELECTION
                 {
                     selection.push(id.to_string());

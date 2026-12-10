@@ -38,7 +38,7 @@ fn opening_a_replica_clears_marks_naming_a_deleted_revision() {
             .text_delta(&object, "text")
             .unwrap_or_default()
             .iter()
-            .any(|r| r.attributes.get("ins").and_then(|v| v.as_str()) == Some(revision.as_str()))
+            .any(|r| r.attributes.get("insertedBy").and_then(|v| v.as_str()) == Some(revision.as_str()))
     };
     assert!(names(a.replica()));
     // Another build (or a merge without a session) deleted the revision, leaving the marks.
@@ -65,9 +65,9 @@ fn a_paragraph_without_a_register_keeps_its_text() {
     let mut scripted =
         Replica::load(DocModel::schema(), &a.snapshot().unwrap_or_else(|e| panic!("{e}")), ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
     let ops = serde_json::json!({ "ops": [
-        { "op": "create", "type": "Block", "in": "root.body", "at": 0, "ref": "$n", "fields": { "kind": "para", "para": null } },
+        { "op": "create", "type": "Block", "in": "root.body", "at": 0, "ref": "$n", "fields": { "kind": "paragraph", "paragraph": null } },
         { "op": "text.insert", "target": "$n", "field": "text", "index": 0, "text": "Scripted null" },
-        { "op": "create", "type": "Block", "in": "root.body", "at": 1, "ref": "$m", "fields": { "kind": "para" } },
+        { "op": "create", "type": "Block", "in": "root.body", "at": 1, "ref": "$m", "fields": { "kind": "paragraph" } },
         { "op": "text.insert", "target": "$m", "field": "text", "index": 0, "text": "Scripted missing" },
     ] });
     batch::run(&mut ReplicaTarget(&mut scripted), &ops).unwrap_or_else(|e| panic!("batch: {e}"));
@@ -91,6 +91,6 @@ fn a_paragraph_without_a_register_keeps_its_text() {
     });
     assert_eq!(a.model().ids().body[0].object, object, "the paragraph keeps its object");
     assert_eq!(a.replica().text(&object, "text").unwrap_or_default(), "Scripted null!");
-    assert!(a.replica().get(&object, "para").is_ok_and(|v| v.is_object()), "the register is written");
+    assert!(a.replica().get(&object, "paragraph").is_ok_and(|v| v.is_object()), "the register is written");
     assert_fresh(&a);
 }

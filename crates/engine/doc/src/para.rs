@@ -445,8 +445,8 @@ pub enum InlineObject {
         ole: Option<std::sync::Arc<crate::graphic::Embedded>>,
         /// The picture's number in the document, its tool id, kept in DOCX as
         /// `wp:docPr/@id`: one number space with the drawing objects' (`Document::assign_object_ids`);
-        /// 0 until one is given.
-        #[serde(default, skip_serializing_if = "is_zero_id")]
+        /// 0 until one is given. Stored as its id, `"shape:<n>"`.
+        #[serde(default, skip_serializing_if = "is_zero_id", with = "crate::stored::shape_id")]
         uid: u32,
     },
     /// A chart or smart graphic (see [`crate::graphic`]).
@@ -479,13 +479,16 @@ pub enum InlineObject {
         #[serde(rename = "childHeight")]
         ch_h: f32,
         children: Vec<GroupChild>,
-        /// The group's id in the document (`KitDrawing` DR2, the drawing's `wp:docPr/@id`).
-        #[serde(default)]
+        /// The group's id in the document (`KitDrawing` DR2, the drawing's `wp:docPr/@id`); 0 until
+        /// one is given (then left out). Stored as its id, `"shape:<n>"`.
+        #[serde(default, skip_serializing_if = "is_zero_id", with = "crate::stored::shape_id")]
         uid: u32,
     },
     /// A field: `instr` is the field code (`PAGE`, `NUMPAGES`, `DATE \@ "M/d/yyyy"`, `TOC \o "1-3"`…);
     /// `result` the cached display text.
     Field {
+        /// The field code, stored as `code`.
+        #[serde(rename = "code")]
         instr: String,
         #[serde(default)]
         result: String,
@@ -506,6 +509,8 @@ pub enum InlineObject {
     /// fields (Zotero, Mendeley, EndNote) are kept this way; `instr` is the field code. See
     /// [`crate::fields`].
     FieldStart {
+        /// The field code, stored as `code`.
+        #[serde(rename = "code")]
         instr: String,
         #[serde(default)]
         locked: bool,
@@ -549,8 +554,8 @@ pub enum InlineObject {
         math: kition_office_core::math::Math,
         /// The equation's number in the document, its tool id: OMML keeps no id, so it
         /// is its place among the document's equations (`Document::assign_object_ids`), the same
-        /// on every read of one file; 0 until one is given.
-        #[serde(default, skip_serializing_if = "is_zero_id")]
+        /// on every read of one file; 0 until one is given. Stored as its id, `"equation:<n>"`.
+        #[serde(default, skip_serializing_if = "is_zero_id", with = "crate::stored::equation_id")]
         uid: u32,
     },
     /// Something we don't model, kept for round-trip (raw XML of the source format).
@@ -591,8 +596,9 @@ pub enum InlineObject {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         ink: Vec<crate::drawing::InkStroke>,
         /// The object's id in the document (Kit Harness Protocol `KitDrawing 1.0` DR2), kept in DOCX
-        /// as `wp:docPr/@id`; 0 until one is given (`Document::assign_object_ids`).
-        #[serde(default, skip_serializing_if = "is_zero_id")]
+        /// as `wp:docPr/@id`; 0 until one is given (`Document::assign_object_ids`). Stored as its
+        /// id, `"shape:<n>"`.
+        #[serde(default, skip_serializing_if = "is_zero_id", with = "crate::stored::shape_id")]
         uid: u32,
         /// The legacy VML drawing (`w:pict`) a text box was read from, with its text left out:
         /// saving writes it back around the text box's current text while the shape is still a
@@ -624,6 +630,8 @@ pub enum InlineObject {
 pub struct GroupChild {
     pub x: f32,
     pub y: f32,
+    /// Stored as `object`.
+    #[serde(rename = "object")]
     pub obj: InlineObject,
 }
 
@@ -840,6 +848,8 @@ impl InlineObject {
 pub struct CodeField {
     pub start: usize,
     pub len: usize,
+    /// Its own code, stored as `code`.
+    #[serde(rename = "code")]
     pub instr: String,
 }
 

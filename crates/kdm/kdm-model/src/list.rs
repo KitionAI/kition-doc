@@ -182,7 +182,7 @@ mod tests {
                 tx.create_with_id("Document", &root, Map::new())?;
                 let mut out = Vec::new();
                 for i in 0..n {
-                    let o = tx.create("Block", [("kind".to_owned(), json!("para"))].into_iter().collect())?;
+                    let o = tx.create("Block", [("kind".to_owned(), json!("paragraph"))].into_iter().collect())?;
                     tx.list_insert(&root, "body", i, &o)?;
                     out.push(o);
                 }
@@ -214,7 +214,7 @@ mod tests {
         let (mut r, o) = with_list(4);
         let root = crate::root_id();
         let fresh = r
-            .transact(&Origin::system("t"), |tx| tx.create("Block", [("kind".to_owned(), json!("para"))].into_iter().collect()))
+            .transact(&Origin::system("t"), |tx| tx.create("Block", [("kind".to_owned(), json!("paragraph"))].into_iter().collect()))
             .unwrap_or_else(|error| panic!("{error}"));
         let target = [fresh.clone(), o[3].clone(), o[0].clone()];
         let ops = r.transact(&Origin::system("t"), |tx| sync_set(tx, &root, "body", &target)).unwrap_or_else(|error| panic!("{error}"));

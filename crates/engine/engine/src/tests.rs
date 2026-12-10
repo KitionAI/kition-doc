@@ -2671,9 +2671,10 @@ fn asian_typography_sets_flags_on_selected_paragraphs_and_undoes() {
     let mut s = s();
     run(&mut s, "file.setText", json!({"text": "一\n二\n三"}));
     run(&mut s, "edit.selectAll", json!({}));
-    let r = run(&mut s, "paragraph.asianTypography", json!({"kinsoku": false, "wordWrap": false, "topLinePunct": true}));
-    assert_eq!(r["asianTypography"]["kinsoku"], false);
-    assert_eq!(r["asianTypography"]["autoSpaceDE"], true, "a flag left out keeps its default");
+    let r =
+        run(&mut s, "paragraph.asianTypography", json!({"eastAsianLineBreak": false, "latinLineBreak": true, "compressLineStartPunctuation": true}));
+    assert_eq!(r["asianTypography"]["eastAsianLineBreak"], false);
+    assert_eq!(r["asianTypography"]["spaceEastAsianLatin"], true, "a flag left out keeps its default");
     for p in s.doc.body.iter().filter_map(|b| b.as_para()) {
         assert_eq!(
             (p.props.kinsoku, p.props.word_wrap, p.props.top_line_punct, p.props.overflow_punct),
@@ -2684,7 +2685,7 @@ fn asian_typography_sets_flags_on_selected_paragraphs_and_undoes() {
     assert!(s.doc.body.iter().filter_map(|b| b.as_para()).all(|p| p.props.kinsoku.is_none() && p.props.word_wrap.is_none()));
     // Without flags it only reports them.
     let r = run(&mut s, "paragraph.asianTypography", json!({}));
-    assert_eq!(r["asianTypography"]["kinsoku"], true);
+    assert_eq!(r["asianTypography"]["eastAsianLineBreak"], true);
 }
 
 #[test]
@@ -2891,7 +2892,7 @@ fn deleting_the_last_cell_column_never_leaves_a_table_without_rows() {
 #[test]
 fn design_theme_re_resolves_theme_references_and_keeps_them() {
     use kition_doc_doc::color::{SchemeSlot, theme_color};
-    use kition_doc_doc::props::{Rgb, ThemeFonts};
+    use kition_doc_doc::props::{Rgb, ThemeFont, ThemeFonts};
     let mut doc = kition_doc_doc::Document::new();
     // A style coloured by accent 2 darkened, in the theme's heading font, as read from a file;
     // another whose colour was edited after reading.
@@ -2900,8 +2901,7 @@ fn design_theme_re_resolves_theme_references_and_keeps_them() {
     let quote = doc.styles.styles.iter_mut().find(|st| st.id == "Quote").unwrap();
     quote.chr.color = Some(shaded.clone());
     quote.chr.font = Some(major.clone());
-    quote.chr.font_theme =
-        Some(Box::new(ThemeFonts { ascii: Some("majorHAnsi".into()), h_ansi: Some("majorHAnsi".into()), font: Some(major), ..Default::default() }));
+    quote.chr.font_theme = Some(Box::new(ThemeFonts { latin: Some(ThemeFont::Major), font: Some(major), ..Default::default() }));
     let title = doc.styles.styles.iter_mut().find(|st| st.id == "Subtitle").unwrap();
     title.chr.color = Some(Rgb(1, 2, 3).into());
     let before = doc.palette().resolve(&shaded);
@@ -3471,11 +3471,15 @@ fn arrange_and_image_commands_take_the_object_from_ids() {
     // With the first one selected, `ids` still names the object: the second turns.
     run(&mut s, "arrange.rotation", json!({"ids": [second], "rotation": 90}));
     assert_eq!((rotation(&mut s, &first), rotation(&mut s, &second)), (30.0, 90.0));
-    // A number is an id too; an id no object has is refused, naming it.
-    run(&mut s, "arrange.rotation", json!({"ids": [first.parse::<u64>().unwrap()], "rotation": 45}));
+    // An id is the string `shape:<n>`, a number names nothing; an id no object has is refused,
+    // naming it.
+    run(&mut s, "arrange.rotation", json!({"ids": [first], "rotation": 45}));
     assert_eq!(rotation(&mut s, &first), 45.0);
-    let error = s.run("arrange.rotation", &json!({"ids": ["999"], "rotation": 10})).unwrap_err().to_string();
-    assert!(error.contains("no object has the id \"999\"") && error.contains("drawing.describe"), "{error}");
+    let number = kition_doc_doc::ids::parse_shape(&first).unwrap();
+    assert!(s.run("arrange.rotation", &json!({"ids": [number], "rotation": 10})).is_err(), "a number is no id");
+    assert_eq!(rotation(&mut s, &first), 45.0);
+    let error = s.run("arrange.rotation", &json!({"ids": ["shape:999"], "rotation": 10})).unwrap_err().to_string();
+    assert!(error.contains("no object has the id \"shape:999\"") && error.contains("drawing.describe"), "{error}");
 }
 
 /// Commands take only the plain words, not a file format's spellings, and the error lists them.
@@ -3534,10 +3538,10 @@ fn refusals_say_what_came_and_how_to_write_it() {
     assert!(data.contains("got 11 characters starting `not*base64!`") && data.contains("iVBORw0KGgo"), "{data}");
     let url = error(&mut s, "link.insert", json!({"url": ""}));
     assert!(url.contains("https://example.com/page") && url.contains("got 0 bytes"), "{url}");
-    let field = error(&mut s, "field.insert", json!({"instr": " "}));
+    let field = error(&mut s, "field.insert", json!({"code": " "}));
     assert!(field.contains("\"PAGE\"") && field.contains("got 0 bytes"), "{field}");
     let pattern = error(&mut s, "edit.find", json!({"text": "(", "regex": true}));
     assert!(pattern.contains("`(` is not a regular expression") && pattern.contains("colou?r"), "{pattern}");
-    let list = error(&mut s, "list.get", json!({"num": 99}));
+    let list = error(&mut s, "list.get", json!({"list": 99}));
     assert!(list.contains("no list 99") && list.contains("list.get"), "{list}");
 }

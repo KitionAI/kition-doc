@@ -106,17 +106,17 @@ fn kept_heading(columns: bool) -> (Session, usize) {
     if columns {
         run(&mut s, "page.columns", json!({ "count": 2, "space": 12 }));
     }
-    run(&mut s, "style.set", json!({ "style": "Normal", "para": { "spaceBefore": 0, "spaceAfter": 0, "lineSpacing": { "points": 20 } } }));
+    run(&mut s, "style.set", json!({ "style": "Normal", "paragraph": { "spaceBefore": 0, "spaceAfter": 0, "lineSpacing": { "points": 20 } } }));
     // 11 filler lines of 20 pt (220 pt of the 260 pt column), then the heading (20 pt): one
     // body line would fit below it, two would not.
     let filler: Vec<String> = (1..=11).map(|i| format!("Filler {i}")).collect();
     let filler: Vec<&str> = filler.iter().map(String::as_str).collect();
     type_paragraphs(&mut s, &filler);
     run(&mut s, "text.newParagraph", json!({}));
-    run(&mut s, "paragraph.set", json!({ "props": { "keepNext": true } }));
+    run(&mut s, "paragraph.set", json!({ "props": { "keepWithNext": true } }));
     run(&mut s, "text.insert", json!({ "text": "Heading" }));
     run(&mut s, "text.newParagraph", json!({}));
-    run(&mut s, "paragraph.set", json!({ "props": { "keepNext": false, "widowControl": true } }));
+    run(&mut s, "paragraph.set", json!({ "props": { "keepWithNext": false, "widowControl": true } }));
     run(&mut s, "text.insert", json!({ "text": "Body one" }));
     run(&mut s, "text.lineBreak", json!({}));
     run(&mut s, "text.insert", json!({ "text": "Body two" }));

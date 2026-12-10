@@ -66,6 +66,8 @@ pub type Result<T> = std::result::Result<T, DocError>;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Block {
+    /// Stored with `kind: "paragraph"`.
+    #[serde(rename = "paragraph")]
     Para(Paragraph),
     Table(Table),
 }
@@ -277,11 +279,14 @@ pub enum RevisionKind {
     Format,
 }
 
+/// A tracked change's kind, author and time. Stored as `{kind, author, created}`, `created` the
+/// time it was made (ISO 8601), left out when the file gave none.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Revision {
     pub kind: RevisionKind,
     pub author: String,
+    #[serde(rename = "created", skip_serializing_if = "String::is_empty")]
     pub date: String,
 }
 
@@ -362,7 +367,10 @@ pub struct Settings {
     /// justified lines shrink their spaces to fit more text.
     pub compat_mode: u32,
     /// Drawing grid spacing in points, across and down (View › Gridlines); ECMA-376's default is 1/8 inch.
+    /// Stored as `gridHorizontal` and `gridVertical`.
+    #[serde(rename = "gridHorizontal")]
     pub grid_h: f32,
+    #[serde(rename = "gridVertical")]
     pub grid_v: f32,
     /// Equation options (`m:mathPr`), when the document has them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -373,10 +381,12 @@ pub struct Settings {
     pub compat_flags: Vec<String>,
     /// `w:characterSpacingControl`: how East Asian punctuation is compressed
     /// (`compressPunctuation`, `compressPunctuationAndJapaneseKana`). `None` = `doNotCompress`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Stored as `punctuationCompression`.
+    #[serde(rename = "punctuationCompression", skip_serializing_if = "Option::is_none")]
     pub char_spacing: Option<String>,
-    /// `w:themeFontLang`: the languages the theme's fonts are picked for. Kept for round trip.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// `w:themeFontLang`: the languages the theme's fonts are picked for, stored as
+    /// `themeFontLanguages`. Kept for round trip.
+    #[serde(rename = "themeFontLanguages", skip_serializing_if = "Option::is_none")]
     pub theme_font_lang: Option<ThemeFontLang>,
     /// Font-table character sets, used when a declared family is unavailable.
     /// None leaves an opaque original table intact; an empty map explicitly clears its sets.
@@ -403,11 +413,11 @@ pub struct ThemeFontLang {
     /// Latin text (`w:val`), e.g. `en-US`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latin: Option<String>,
-    /// East Asian text (`w:eastAsia`), e.g. `zh-CN`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// East Asian text (`w:eastAsia`), e.g. `zh-CN`; stored as `eastAsian`.
+    #[serde(rename = "eastAsian", skip_serializing_if = "Option::is_none")]
     pub east_asia: Option<String>,
-    /// Complex-script text (`w:bidi`), e.g. `ar-SA`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Complex-script text (`w:bidi`), e.g. `ar-SA`; stored as `complexScript`.
+    #[serde(rename = "complexScript", skip_serializing_if = "Option::is_none")]
     pub bidi: Option<String>,
 }
 

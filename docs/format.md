@@ -43,30 +43,34 @@ The editor also reads `.html` and `.htm` for viewing, and imports other formats 
 The values that are not shared types, with an example of each. Every member is lower camel case
 and every word value lower camel case (`KitModel` M28); a member that is not set is left out.
 
-**A paragraph** is a `Block` object: `para` holds its properties (`props`), its paragraph mark's
+**A paragraph** is a `Block` object: `paragraph` holds its properties (`props`), its paragraph mark's
 run properties (`mark`) and, for the last paragraph of a section, that section's page setup
 (`section`); `text` holds its runs, each run property a mark of its own.
 
 ```json
-{ "$type": "Block", "kind": "para", "id": "1A2B3C4D",
-  "para": { "props": { "style": "Heading1", "spaceAfter": 6, "lineSpacing": 1.15 },
+{ "$type": "Block", "kind": "paragraph", "id": "para:1A2B3C4D",
+  "paragraph": { "props": { "style": "Heading1", "spaceAfter": 6, "lineSpacing": 1.15 },
             "mark": { "fontFamily": "Aptos" } },
   "text": [{ "insert": "Quarterly ", "attributes": { "bold": true } }, { "insert": "report" }] }
 ```
 
 **Run properties** are marks of a paragraph's `text` (`CharProps` under "Definitions"). The ones
-that mean what a run mark of the shared office text means take its name and value (`font`,
-`fontEa`, `fontCs`, `size`, `bold`, `italic`, `underline`, `underlineColor`, `strike`,
-`baseline`, `caps`, `spacing`, `kerningFrom`, `color`, `highlight`, `link`, `language`, `proofing`);
+that mean what a run mark of the shared office text means take its name and value (`fontFamily`,
+`fontFamilyEastAsian`, `fontFamilyComplexScript`, `fontSize`, `bold`, `italic`, `underline`,
+`underlineColor`, `strikethrough`, `baseline`, `caps`, `spacing`, `kerningFrom`, `color`,
+`highlight`, `link`, `language`, `proofing`, `themeFont`, `themeFontEastAsian`,
+`themeFontComplexScript`; a theme font is stored beside the font it stands for, only while the font
+is still that one);
 the rest are the kit's own (`hollow` is a toggle: hollow letters, `.docx` `w:outline`; the shared
 `outline` is a stroke, which this kit's text does not have). Three marks hold
-references: `ins` and `del` name the `Revision` of a tracked insertion or deletion, `fmtChange` the
-revision of a tracked formatting change and the properties before it. On each U+FFFC, the mark
+references: `insertedBy` and `deletedBy` name the `Revision` of a tracked insertion or deletion,
+`formatChange` the revision of a tracked formatting change (`revision`) and the properties before it
+(`before`). On each U+FFFC, the mark
 `object` names the `Inline` object the character stands for. Run properties this version has no
 mark for are kept together in the mark `extra`.
 
 ```json
-{ "insert": "Sales", "attributes": { "bold": true, "color": { "theme": "accent1" }, "ins": "<Revision object id>" } }
+{ "insert": "Sales", "attributes": { "bold": true, "color": { "theme": "accent1" }, "insertedBy": "<Revision object id>" } }
 ```
 
 **A drawing object** is an `Inline` object. A shape, a text box and an ink drawing keep their kind
@@ -74,13 +78,13 @@ in `value`, their size, turn and placement in `frame` and every other member in 
 `look`, so two people changing different members of one shape both keep their change:
 
 ```json
-{ "$type": "Inline", "uid": 21, "value": { "kind": "shape" },
+{ "$type": "Inline", "uid": "shape:21", "value": { "kind": "shape" },
   "frame": { "width": 120, "height": 60, "rotation": 30,
              "float": { "wrap": "square", "horizontalFrom": "column", "verticalFrom": "paragraph", "x": 0, "y": 0,
                         "wrapDistance": { "left": 9, "top": 0, "right": 9, "bottom": 0 },
                         "effectExtent": { "left": 0, "top": 0, "right": 0, "bottom": 0 } } },
   "look": { "geometry": { "preset": "ellipse", "adjust": {} }, "fill": { "color": { "rgb": "#FFFF00" } },
-            "stroke": { "color": { "rgb": "#000000" }, "width": 1 }, "uid": 21 } }
+            "stroke": { "color": { "rgb": "#000000" }, "width": 1 }, "uid": "shape:21" } }
 ```
 
 A picture, a group, a field, a note reference, a bookmark and an equation keep the whole object in
@@ -94,8 +98,8 @@ cell have `props` of their own, and a cell's content is a list of `Block`s.
 
 **Styles and lists** are entries of maps, so styles and lists two people add at once are both
 kept. A style is the `styles` entry of its style id, `{ "order": <its place>, "style": {...} }`; a
-list is the `lists` entry of its object id, `{ "order": <its place>, "num": {...}, "abstract": {...} }`,
-and a paragraph names its list by that id (`props.numbering.num`). List definitions no list uses
+list is the `lists` entry of its object id, `{ "order": <its place>, "list": {...}, "definition": {...} }`,
+and a paragraph names its list by that id (`props.numbering.list`). List definitions no list uses
 are in `numbering`.
 
 **Comments** are the shared `CommentThread` and `Comment` objects. A thread's `anchor` is the
@@ -125,8 +129,12 @@ kit's own other units:
   single spacing);
 - a `runs` or `codeRuns` item's `len` and a code field's `start` and `len` are bytes of the text's
   UTF-8; a comment anchor's `range` and its `props.end` are characters (Unicode scalar values);
-- `uid`, `paraId` and a wrapper's `id` are the numbers the kit's tools and the `.docx` name objects
-  by, kept so a saved file numbers them the same;
+- a drawing object's id (`Inline.uid` and the `uid` of its value) is `shape:` and the number the
+  `.docx` names it by (`wp:docPr/@id`), an equation's `equation:` and its number; `paraId` and a
+  wrapper's `id` are the numbers the kit's tools and the `.docx` name objects by, kept so a saved
+  file numbers them the same;
+- a paragraph's `outlineLevel` is the level, 1 to 9, and 0 for body text (which overrides a style's
+  level);
 - a preset shape's `adjust` values are the geometry's guide values, as the shared `office.Geom` says.
 
 ## Kept members
@@ -137,16 +145,15 @@ or writes them:
 | Where | What |
 | --- | --- |
 | `colorKept`, `shadingKept` (run marks, paragraph, table and cell properties, borders) and a table style's `fillsKept` | the file's own value of a theme colour, written back while the colour still resolves to the colour it resolved to when read |
-| `strikeKept`, `capsKept`, `highlightKept` (run marks) | the strike toggles, the capitals toggles (both on is `caps: "all"`) and a highlight turned off, where the shared `strike`, `caps` and `highlight` do not give them back |
+| `strikethroughKept`, `capsKept`, `highlightKept` (run marks) | the strike toggles, the capitals toggles (both on is `caps: "all"`) and a highlight turned off, where the shared `strikethrough`, `caps` and `highlight` do not give them back |
 | `textEffects` (run mark) | the run's `w14:` text effects, as their XML |
-| `fontTheme` (run mark) | the theme fonts a run names and the fonts they stood for |
 | `sdt`, `control` (run marks), `Block.wrap`, `wrap` of whole paragraphs and tables | content controls and custom XML elements around runs and blocks, and the room their marks take |
 | `Document.passthrough` | package parts the kit does not read (embedded objects, custom XML, ...), each an asset reference with its relationships; read-only |
 | `ole` (pictures), `vml` (shapes), `graphic.source` (charts and diagrams) | the embedded object, the VML and the chart or diagram parts the file gave, with their relationships |
 | `opaque` inline objects | markup the kit does not edit, with the text it shows |
 | `Row.props.exceptions` | a row's table property exceptions |
-| `Document.customPropsKept`, `settings.compatFlags`, `settings.fontCharsets`, `settings.charSpacing` | custom properties the shared document properties do not hold, compatibility options, the fonts' character sets and the punctuation compression |
-| `paraId`, `numChange`, `textAlignment`, `Comment.props` (`date`, `dateUtc`, `paraId`, `durableId`) | ids, a numbering change and settings the file gave, written back as they were |
+| `Document.customPropsKept`, `settings.compatFlags`, `settings.fontCharsets` | custom properties the shared document properties do not hold, compatibility options and the fonts' character sets |
+| `paraId`, `numberingChange`, `textAlignment`, `Comment.props` (`date`, `paraId`, `durableId`) | ids, a numbering change and settings the file gave, written back as they were (a comment's `date` is the file's own spelling of its local time, beside `created`) |
 | shared types' kept members | a chart's `kept` part |
 
 What is regenerated on every save of a `.docx`: the document part, styles, numbering, settings,
@@ -158,7 +165,7 @@ patched for the members the stored chart describes; a diagram is drawn again fro
 The kit declares no `view` members of its own yet: a link names the document. The objects its tools
 name by tool id are paragraphs and table rows (`Block.id` and `Row.id`, the `.docx` paragraph id),
 parts (`part:<id>`), comment threads and comments (`thread:<id>`, `comment:<id>`) and drawing objects
-(`Inline.uid`).
+(`Inline.uid`, `shape:<n>`).
 
 ## Round trip
 
@@ -192,14 +199,14 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `lastSection` | json | [`SectionProps`](#sectionprops) | optional, The last section's page setup (each other section's is on the paragraph that ends it). |
 | `lists` | map | entries `*` | The lists, keyed by their object id. |
 | `media` | list | `Media` |  |
-| `numbering` | json | members `abstracts`, `nums` | optional, The list definitions no `lists` entry holds, and the lists without an entry of their own. |
+| `numbering` | json | members `definitions`, `lists` | optional, The list definitions no `lists` entry holds, and the lists without an entry of their own. |
 | `parts` | list | `Part` |  |
 | `passthrough` | json | members `*` | optional, read-only, Package parts a `.docx` had that the kit does not read (embedded objects, custom XML, ...), by part name, written back as they were. |
 | `properties` | json | [`office.DocProps`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officedocprops) | optional |
 | `revisions` | list | `Revision` |  |
 | `settings` | json | members `trackChanges`, `defaultTab`, `evenOddHeaders`, `mirrorMargins`, `autoHyphenation`, `pageColor`, `watermark`, `footnoteFormat` and 10 more | optional, Document-wide settings. |
 | `sources` | json | array of object: `tag`, `kind`, `author`, `title`, `year`, `publisher`, `city`, `journal` and 3 more | optional, Bibliography sources. |
-| `styleDefaults` | json | members `defaultChr`, `defaultPara` | optional, The document's default run and paragraph properties. |
+| `styleDefaults` | json | members `defaultMarks`, `defaultParagraph` | optional, The document's default run and paragraph properties. |
 | `styles` | map | entries `*` | The styles, keyed by style id (`<id>#<n>` for a later style with the same id). |
 | `theme` | json | [`office.Theme`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetheme) | optional |
 
@@ -215,22 +222,22 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `*` | object: `order`, `num`, `abstract` |  | required |  |
+| `*` | object: `order`, `list`, `definition` |  | required |  |
 
 `Document.lists.*` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `order` | integer |  | required | Its place among the lists. |
-| `num` | [`ListValue`](#listvalue) |  | required |  |
-| `abstract` | [`AbstractList`](#abstractlist) |  |  | Its definition. |
+| `list` | [`ListValue`](#listvalue) |  | required |  |
+| `definition` | [`AbstractList`](#abstractlist) |  |  | Its definition. |
 
 `Document.numbering` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `abstracts` | array of [`AbstractList`](#abstractlist) |  | required |  |
-| `nums` | array of [`ListValue`](#listvalue) |  | required |  |
+| `definitions` | array of [`AbstractList`](#abstractlist) |  | required |  |
+| `lists` | array of [`ListValue`](#listvalue) |  | required |  |
 
 `Document.passthrough` members:
 
@@ -253,12 +260,12 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `endnoteFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `protection` | string |  |  | The editing restriction a `.docx` gave (`readOnly`, `comments`, `trackedChanges`, `forms`). |
 | `compatMode` | integer |  | required | The `.docx` compatibility mode (15 for the current one). |
-| `gridH` | number | points | required | The drawing grid's horizontal spacing. |
-| `gridV` | number | points | required | The drawing grid's vertical spacing. |
+| `gridHorizontal` | number | points | required | The drawing grid's horizontal spacing. |
+| `gridVertical` | number | points | required | The drawing grid's vertical spacing. |
 | `math` | object: `brkBin`, `brkBinSub`, `wrapIndent`, `wrapRight` |  |  | Document-wide equation options. |
 | `compatFlags` | array of string |  |  | Compatibility options a `.docx` set, by element name, kept and written back. |
-| `charSpacing` | string |  |  | How East Asian punctuation is compressed (`doNotCompress`, `compressPunctuation`, ...). |
-| `themeFontLang` | object: `latin`, `eastAsia`, `bidi` |  |  | The languages the theme fonts are chosen for. |
+| `punctuationCompression` | string |  |  | How East Asian punctuation is compressed (`doNotCompress`, `compressPunctuation`, ...). |
+| `themeFontLanguages` | object: `latin`, `eastAsian`, `complexScript` |  |  | The languages the theme fonts are chosen for. |
 | `fontCharsets` | object of integer |  |  | The character set a `.docx` gave each font, by font name, kept and written back. |
 
 `Document.settings.watermark` members:
@@ -280,13 +287,13 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `wrapIndent` | number | points | required |  |
 | `wrapRight` | boolean |  | required |  |
 
-`Document.settings.themeFontLang` members:
+`Document.settings.themeFontLanguages` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `latin` | string |  |  |  |
-| `eastAsia` | string |  |  |  |
-| `bidi` | string |  |  |  |
+| `eastAsian` | string |  |  |  |
+| `complexScript` | string |  |  |  |
 
 `Document.settings.fontCharsets` members:
 
@@ -314,8 +321,8 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `defaultChr` | [`CharProps`](#charprops) |  | required |  |
-| `defaultPara` | [`ParaProps`](#paraprops) |  | required |  |
+| `defaultMarks` | [`CharProps`](#charprops) |  | required |  |
+| `defaultParagraph` | [`ParaProps`](#paraprops) |  | required |  |
 
 `Document.styles` entries:
 
@@ -337,13 +344,13 @@ tool id `` + `id`.
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
 | `id` | string |  | optional, read-only |
-| `kind` | enum | one of `para`, `table` |  |
-| `para` | json | members `props`, `mark`, `section` | optional, A paragraph's properties, its paragraph mark and the section it ends; its text is `text`. |
+| `kind` | enum | one of `paragraph`, `table` |  |
+| `paragraph` | json | members `props`, `mark`, `section` | optional, A paragraph's properties, its paragraph mark and the section it ends; its text is `text`. |
 | `table` | ref | `Table` | optional, owns |
 | `text` | text | rich text (marks below) |  |
 | `wrap` | json | array of [`Wrapper`](#wrapper) | optional, read-only, The content controls and custom XML elements around the block, outermost first. |
 
-`Block.para` members:
+`Block.paragraph` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -357,44 +364,43 @@ tool id `` + `id`.
 | --- | --- | --- | --- |
 | `baseline` | after | number | fraction |
 | `bold` | after | boolean |  |
-| `boldCs` | after | boolean |  |
+| `boldComplexScript` | after | boolean |  |
 | `border` | after | [`Border`](#border) |  |
 | `caps` | after | one of `none`, `small`, `all` |  |
 | `capsKept` | after | [`CapsKept`](#capskept) |  |
 | `color` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
 | `colorKept` | after | [`ColorKept`](#colorkept) |  |
+| `complexScript` | after | boolean |  |
 | `control` | none | [`ControlMarks`](#controlmarks) |  |
-| `cs` | after | boolean |  |
-| `del` | none | [`ObjectRef`](#objectref) |  |
+| `deletedBy` | none | [`ObjectRef`](#objectref) |  |
 | `eastAsianLayout` | after | [`EastAsianLayout`](#eastasianlayout) |  |
 | `emboss` | after | boolean |  |
 | `engrave` | after | boolean |  |
 | `extra` | after | object |  |
 | `fitText` | after | [`FitText`](#fittext) |  |
-| `fmtChange` | none | [`CharChange`](#charchange) |  |
 | `fontFamily` | after | string |  |
 | `fontFamilyComplexScript` | after | string |  |
 | `fontFamilyEastAsian` | after | string |  |
-| `fontHint` | after | string |  |
+| `fontHint` | after | one of `eastAsian`, `complexScript`, `default` |  |
 | `fontSize` | after | number | points |
 | `fontSizeComplexScript` | after | number | points |
-| `fontTheme` | after | [`ThemeFonts`](#themefonts) |  |
+| `formatChange` | none | [`CharChange`](#charchange) |  |
 | `hidden` | after | boolean |  |
 | `highlight` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
 | `highlightKept` | after | `"none"` |  |
 | `hollow` | after | boolean |  |
-| `ins` | none | [`ObjectRef`](#objectref) |  |
+| `insertedBy` | none | [`ObjectRef`](#objectref) |  |
 | `italic` | after | boolean |  |
-| `italicCs` | after | boolean |  |
+| `italicComplexScript` | after | boolean |  |
 | `kerningFrom` | after | number | points |
-| `langBidi` | after | string |  |
-| `langEa` | after | string |  |
 | `language` | after | string |  |
+| `languageComplexScript` | after | string |  |
+| `languageEastAsian` | after | string |  |
 | `link` | none | [`office.Hyperlink`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officehyperlink) |  |
 | `object` | none | string |  |
 | `position` | after | number | points |
 | `proofing` | after | boolean |  |
-| `rtl` | after | boolean |  |
+| `rightToLeft` | after | boolean |  |
 | `scale` | after | number | fraction |
 | `sdt` | none | array of [`Wrapper`](#wrapper) |  |
 | `shading` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
@@ -405,6 +411,9 @@ tool id `` + `id`.
 | `strikethroughKept` | after | [`StrikeKept`](#strikekept) |  |
 | `style` | after | string |  |
 | `textEffects` | after | string |  |
+| `themeFont` | after | one of `major`, `minor` |  |
+| `themeFontComplexScript` | after | one of `major`, `minor` |  |
+| `themeFontEastAsian` | after | one of `major`, `minor` |  |
 | `underline` | after | one of `none`, `single`, `words`, `double`, `thick`, `dotted`, `dottedThick`, `dashed`, `dashedThick`, `longDashed`, `longDashedThick`, `dotDash` and 6 more |  |
 | `underlineColor` | after | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |
 
@@ -439,14 +448,13 @@ tool id `comment:` + `id`.
 | `id` | string |  | optional, read-only |
 | `initials` | string |  | optional |
 | `name` | string |  | optional |
-| `props` | json | members `date`, `dateUtc`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor` and 2 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
+| `props` | json | members `date`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor`, `anchorProps` and 1 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
 
 `Comment.props` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `date` | string |  |  | The date as the file wrote it, when it is not `created`. |
-| `dateUtc` | string |  |  | The UTC date the file gave. |
+| `date` | string |  |  | A `.docx`'s own spelling of the time in its local time, written back, where the file gave a UTC time (`created`) beside it. |
 | `paraId` | string |  |  | The comment's paragraph id in the file. |
 | `durableId` | string |  |  | The comment's durable id in the file. |
 | `resolved` | `true` |  |  | A reply marked done. |
@@ -484,7 +492,7 @@ tool id `` + `uid`.
 | `story` | json | [`ObjectRef`](#objectref) | optional, A text box's text: the `Part` that holds it. |
 | `stroke` | json | [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) | optional, A shape's, text box's or ink drawing's outline pen. |
 | `text` | json | [`office.TextBody`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officetextbody) | optional, A text box's frame: vertical alignment, insets, wrapping and autofit; its paragraphs are its story. |
-| `uid` | integer |  | optional, read-only |
+| `uid` | string |  | optional, read-only, Its id, its tool id: `shape:<n>` for a drawing object or a picture, `equation:<n>` for an equation (`n` is the number a `.docx` keeps as `wp:docPr/@id`). |
 | `value` | json | object tagged by `kind`: `image`, `graphic`, `group`, `field`, `fieldStart`, `fieldEnd`, `noteRef`, `bookmarkStart`, `bookmarkEnd`, `equation`, `opaque`, `shape` and 2 more | optional, The object, told apart by `kind`. A shape, a text box and an ink drawing hold only their kind (their frame is `frame`, each other member a field of its own: `geometry`, `fill`, `stroke`...); a chart or a diagram holds all but its frame (and a chart its stored chart, in its `Chart` object). |
 | `vml` | json | [`KeptXml`](#keptxml) | optional, The VML a `.docx` gave beside the drawing. |
 | `warp` | json | [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry) | optional, The preset a shape's text is warped by. |
@@ -507,7 +515,7 @@ Told apart by `kind`:
 - `graphic`: `alt`: string (optional); `graphic`: [`Graphic`](#graphic)
 - `group`: [`GroupObject`](#groupobject)
 - `field`: [`FieldObject`](#fieldobject)
-- `fieldStart`: `instr`: string; `locked`: boolean (optional)
+- `fieldStart`: `code`: string; `locked`: boolean (optional)
 - `fieldEnd`: no further members
 - `noteRef`: [`NoteRefObject`](#noterefobject)
 - `bookmarkStart`: `name`: string
@@ -541,7 +549,7 @@ tool id `part:` + `id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
-| `props` | json | members `kind`, `author`, `date` | optional, A tracked change's author and date. |
+| `props` | json | members `kind`, `author`, `created` | optional, A tracked change's author and date. |
 
 `Revision.props` members:
 
@@ -549,7 +557,7 @@ tool id `part:` + `id`.
 | --- | --- | --- | --- | --- |
 | `kind` | one of `insert`, `delete`, `format` |  | required |  |
 | `author` | string |  | required |  |
-| `date` | string |  | required | As the file wrote it. |
+| `created` | string |  |  | When it was made, ISO 8601; left out when the file gave no time. |
 
 ### `Row`
 
@@ -599,11 +607,11 @@ A comment range's `.docx` details beside its anchor (`ids`, `range` and `quote`,
 
 A paragraph or a table, whole.
 
-Value: object tagged by `kind`: `para`, `table`.
+Value: object tagged by `kind`: `paragraph`, `table`.
 
 Told apart by `kind`:
 
-- `para`: [`ParagraphValue`](#paragraphvalue)
+- `paragraph`: [`ParagraphValue`](#paragraphvalue)
 - `table`: [`TableValue`](#tablevalue)
 
 ### `Border`
@@ -642,8 +650,8 @@ A tracked change of a cell's properties: the properties before it and the revisi
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
-| `old` | [`CellProps`](#cellprops) |  | required | The properties before the change. |
+| `revision` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
+| `before` | [`CellProps`](#cellprops) |  | required | The properties before the change. |
 
 ### `CellProps`
 
@@ -652,7 +660,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | `width` | [`Width`](#width) |  |  | The preferred width: points, or a share of the table's `{share}`; left out, automatic. |
 | `span` | integer |  | required | The grid columns it spans. |
 | `vmerge` | one of `none`, `restart`, `continue` |  | required | Merged with the cells above and below. |
-| `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `fill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
 | `verticalAlign` | one of `top`, `center`, `bottom` |  | required |  |
 | `verticalAlignSet` | `true` |  |  | The `.docx` set `verticalAlign` top explicitly, which overrides a table style. |
@@ -660,7 +668,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | `textDirection` | one of `horizontal`, `down`, `up` |  | required |  |
 | `wrap` | `false` |  |  | Its text does not wrap; left out, it wraps. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
-| `fmtChange` | [`CellChange`](#cellchange) |  |  |  |
+| `formatChange` | [`CellChange`](#cellchange) |  |  |  |
 
 ### `CharChange`
 
@@ -668,8 +676,8 @@ A tracked change of run properties: the properties before it and the revision th
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
-| `old` | [`CharProps`](#charprops) |  | required | The properties before the change. |
+| `revision` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
+| `before` | [`CharProps`](#charprops) |  | required | The properties before the change. |
 
 ### `CharProps`
 
@@ -707,24 +715,26 @@ Run properties, each inherited when left out.
 | `engrave` | boolean |  |  | Engraved. |
 | `language` | string |  |  |  |
 | `proofing` | boolean |  |  |  |
-| `rtl` | boolean |  |  | Right-to-left text. |
-| `cs` | boolean |  |  | Complex-script text: the complex-script font, size, bold and italic apply. |
+| `rightToLeft` | boolean |  |  | Right-to-left text. |
+| `complexScript` | boolean |  |  | Complex-script text: the complex-script font, size, bold and italic apply. |
 | `fontFamilyComplexScript` | string |  |  |  |
 | `fontFamilyEastAsian` | string |  |  |  |
-| `fontHint` | string |  |  | Which script's font characters several scripts share take (`eastAsia`, `cs`, `default`). |
+| `fontHint` | one of `eastAsian`, `complexScript`, `default` |  |  | Which script's font the characters several scripts share take. |
 | `fontSizeComplexScript` | number | points |  | The complex-script size. |
-| `boldCs` | boolean |  |  | Complex-script bold. |
-| `italicCs` | boolean |  |  | Complex-script italic. |
-| `langBidi` | string |  |  | The language of right-to-left text, a language tag. |
-| `langEa` | string |  |  | The language of East Asian text, a language tag. |
+| `boldComplexScript` | boolean |  |  | Complex-script bold. |
+| `italicComplexScript` | boolean |  |  | Complex-script italic. |
+| `languageComplexScript` | string |  |  | The language of right-to-left text, a language tag. |
+| `languageEastAsian` | string |  |  | The language of East Asian text, a language tag. |
 | `textEffects` | string |  |  | Text effects a `.docx` gave (`w14:` glow, reflection, ligatures, ...), kept as their XML and written back. |
 | `colorKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `color`. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
-| `fontTheme` | [`ThemeFonts`](#themefonts) |  |  |  |
+| `themeFont` | one of `major`, `minor` |  |  | The theme's heading (`major`) or body (`minor`) font, for Latin text; `fontFamily` is the font it is. |
+| `themeFontEastAsian` | one of `major`, `minor` |  |  | The theme font for East Asian text; `fontFamilyEastAsian` is the font it is. |
+| `themeFontComplexScript` | one of `major`, `minor` |  |  | The theme font for complex script text; `fontFamilyComplexScript` is the font it is. |
 | `link` | [`office.Hyperlink`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officehyperlink) |  |  |  |
-| `ins` | [`ObjectRef`](#objectref) |  |  | Inserted with tracked changes: the `Revision` that inserted the characters. |
-| `del` | [`ObjectRef`](#objectref) |  |  | Deleted with tracked changes: the `Revision` that deleted them. |
-| `fmtChange` | [`CharChange`](#charchange) |  |  |  |
+| `insertedBy` | [`ObjectRef`](#objectref) |  |  | Inserted with tracked changes: the `Revision` that inserted the characters. |
+| `deletedBy` | [`ObjectRef`](#objectref) |  |  | Deleted with tracked changes: the `Revision` that deleted them. |
+| `formatChange` | [`CharChange`](#charchange) |  |  |  |
 | `control` | [`ControlMarks`](#controlmarks) |  |  | The characters are inside a content control with these marks. |
 | `sdt` | array of [`Wrapper`](#wrapper) |  |  | The content controls and custom XML elements around the characters, outermost first. |
 
@@ -773,14 +783,14 @@ The objects a connector's ends are glued to.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `id` | integer |  | required | The object's tool id (its `uid`). |
+| `id` | string |  | required | The object's id, `shape:<n>`. |
 | `site` | integer |  | required | Its connection site. |
 
 `Connection.end` members:
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `id` | integer |  | required | The object's tool id (its `uid`). |
+| `id` | string |  | required | The object's id, `shape:<n>`. |
 | `site` | integer |  | required | Its connection site. |
 
 ### `ControlMarks`
@@ -821,7 +831,7 @@ An equation.
 | `linear` | string |  | required | Its linear form. |
 | `display` | boolean |  | `false` | A display equation, on a line of its own. |
 | `math` | [`office.Math`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officemath) |  |  |  |
-| `uid` | integer |  |  | Its tool id. |
+| `uid` | string |  |  | Its id, `equation:<n>`. |
 
 ### `FieldObject`
 
@@ -829,11 +839,11 @@ A field: its code and its last result.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `instr` | string |  | required | The field code (`PAGE`, `REF intro \h`). |
+| `code` | string |  | required | The field code (`PAGE`, `REF intro \h`), a standard code kept as the format writes it. |
 | `result` | string |  | `""` |  |
 | `locked` | boolean |  | `false` |  |
 | `codeRuns` | array of [`CodeRun`](#coderun) |  |  | The field code's run properties, when they differ. |
-| `codeFields` | array of object: `start`, `len`, `instr` |  |  | Fields nested in the code, by their byte range in it. |
+| `codeFields` | array of object: `start`, `len`, `code` |  |  | Fields nested in the code, by their byte range in it. |
 
 `FieldObject.codeFields[]` members:
 
@@ -841,7 +851,7 @@ A field: its code and its last result.
 | --- | --- | --- | --- | --- |
 | `start` | integer |  | required |  |
 | `len` | integer |  | required |  |
-| `instr` | string |  | required |  |
+| `code` | string |  | required |  |
 
 ### `FitText`
 
@@ -892,7 +902,7 @@ A chart or a diagram: its drawing, made from its source, and the source a `.docx
 | `items` | array of [`GraphicItem`](#graphicitem) |  |  | The drawing, in the frame's points; left out for a chart, which is drawn again from its stored chart. |
 | `width` | number | points | `0` |  |
 | `height` | number | points | `0` |  |
-| `uid` | integer |  |  | Its tool id. |
+| `uid` | string |  |  | Its id, `shape:<n>`. |
 | `chart` | [`office.Chart`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officechart) |  |  | A chart in a group: its stored chart (a chart on its own keeps it in its `Chart` object). |
 | `source` | [`KeptXml`](#keptxml) |  |  | The parts a `.docx` gave, written back unchanged. |
 
@@ -905,7 +915,7 @@ Value: object tagged by `kind`: `shape`, `path`, `text`, `image`.
 Told apart by `kind`:
 
 - `shape`: `frame`: object: `x`, `y`, `width`, `height`; `geometry`: [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) (optional)
-- `path`: `segs`: array of [`PathSeg`](#pathseg); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) (optional)
+- `path`: `segments`: array of [`PathSeg`](#pathseg); `fill`: [`office.Fill`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officefill) (optional); `stroke`: [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) (optional)
 - `text`: `frame`: object: `x`, `y`, `width`, `height`; `text`: string; `fontSize`: number; `color`: [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor); `bold`: boolean (optional); `align`: one of `left`, `center`, `right` (optional); `fontFamily`: string (optional); `prompt`: boolean (optional)
 - `image`: `frame`: object: `x`, `y`, `width`, `height`; `media`: string
 
@@ -959,8 +969,8 @@ A group of drawing objects.
 | `float` | [`Float`](#float) |  | required |  |
 | `childWidth` | number | points | required | The width of the children's space. |
 | `childHeight` | number | points | required | The height of the children's space. |
-| `children` | array of object: `x`, `y`, `obj` |  | required |  |
-| `uid` | integer |  | required | Its tool id; 0 for none. |
+| `children` | array of object: `x`, `y`, `object` |  | required |  |
+| `uid` | string |  |  | Its id, `shape:<n>`; left out until it has one. |
 
 `GroupObject.children[]` members:
 
@@ -968,7 +978,7 @@ A group of drawing objects.
 | --- | --- | --- | --- | --- |
 | `x` | number | points | required | In the children's space. |
 | `y` | number | points | required | In the children's space. |
-| `obj` | [`InlineObject`](#inlineobject) |  | required |  |
+| `object` | [`InlineObject`](#inlineobject) |  | required |  |
 
 ### `HeaderSet`
 
@@ -986,7 +996,8 @@ A picture.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `media` | string |  | required | The `Media` object that holds its bytes, by its object id; `=` and a key for a picture whose bytes were missing. |
+| `media` | string |  |  | The `Media` object that holds its bytes, by its object id. |
+| `missingKey` | string |  |  | For a picture whose bytes were missing (no `media`): the key it had. |
 | `width` | number | points | required |  |
 | `height` | number | points | required |  |
 | `alt` | string |  | `""` | Its alternative text. |
@@ -997,7 +1008,7 @@ A picture.
 | `stroke` | [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) |  |  | Its outline. |
 | `effects` | [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects) |  |  |  |
 | `ole` | [`KeptXml`](#keptxml) |  |  | The embedded object the picture shows, kept from a `.docx`. |
-| `uid` | integer |  |  | Its tool id. |
+| `uid` | string |  |  | Its id, `shape:<n>`. |
 
 ### `InlineObject`
 
@@ -1011,7 +1022,7 @@ Told apart by `kind`:
 - `graphic`: [`GraphicObject`](#graphicobject)
 - `group`: [`GroupObject`](#groupobject)
 - `field`: [`FieldObject`](#fieldobject)
-- `fieldStart`: `instr`: string; `locked`: boolean (optional)
+- `fieldStart`: `code`: string; `locked`: boolean (optional)
 - `fieldEnd`: no further members
 - `noteRef`: [`NoteRefObject`](#noterefobject)
 - `bookmarkStart`: `name`: string
@@ -1060,16 +1071,16 @@ A list level.
 | --- | --- | --- | --- | --- |
 | `start` | integer |  | required |  |
 | `format` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
-| `text` | string |  | required | The number's text, `%1` for this level's number (`%1.`), or the bullet. |
+| `text` | string |  | required | The number's text, `%1` for this level's number (`%1.`), or the bullet: the standard numbering template, kept as the format writes it. |
 | `align` | one of `left`, `center`, `right`, `justify` |  | required |  |
 | `indent` | number | points | required |  |
 | `hanging` | number | points | required |  |
 | `suffix` | one of `tab`, `space`, `nothing` |  | required | What follows the number. |
-| `chr` | [`CharProps`](#charprops) |  | required | The number's run properties. |
+| `marks` | [`CharProps`](#charprops) |  | required | The number's run properties. |
 | `restart` | boolean |  | required | Restarts after a higher level. |
 | `restartAfter` | integer |  |  | Restarts only after this level. |
 | `tab` | number | points |  | The tab after the number. |
-| `legal` | boolean |  | required | Legal numbering: higher levels shown as numbers. |
+| `legalNumbering` | boolean |  | required | Legal numbering: higher levels shown as numbers. |
 | `style` | string |  |  | The paragraph style linked to the level. |
 
 ### `LineNumbering`
@@ -1094,7 +1105,7 @@ A list: its definition and what it overrides.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `id` | integer |  |  | Its number in the `.docx`, for a list that has no entry of its own in `lists`. |
-| `abstractId` | [`ObjectRef`](#objectref) |  | required | Its definition. |
+| `definition` | [`ObjectRef`](#objectref) |  | required | Its definition. |
 | `startOverrides` | array of object: `level`, `start` |  | required | Levels that start at another number. |
 | `levelOverrides` | array of object: `level`, `definition` |  |  | Levels defined again. |
 
@@ -1128,7 +1139,7 @@ A tracked change of a paragraph's list numbering, kept for the `.docx`.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made it. |
+| `revision` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made it. |
 | `original` | string |  | required | The number as it was shown before the change. |
 
 ### `NumRef`
@@ -1137,7 +1148,7 @@ A paragraph's list and level.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `num` | [`ObjectRef`](#objectref) |  | required | The list, by the key of its `lists` entry; 0 for no list. |
+| `list` | [`ObjectRef`](#objectref) |  | required | The list, by the key of its `lists` entry; 0 for no list. |
 | `level` | integer |  | required | The level, 0 to 8. |
 
 ### `ObjectRef`
@@ -1162,8 +1173,8 @@ A tracked change of paragraph properties: the properties before it and the revis
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
-| `old` | [`ParaProps`](#paraprops) |  | required | The properties before the change. |
+| `revision` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
+| `before` | [`ParaProps`](#paraprops) |  | required | The properties before the change. |
 
 ### `ParaProps`
 
@@ -1186,33 +1197,33 @@ Paragraph properties, each inherited when left out.
 | `spaceAfterAuto` | boolean |  |  | Automatic space after. |
 | `lineSpacing` | [`LineSpacing`](#linespacing) |  |  |  |
 | `contextualSpacing` | boolean |  |  | No space between paragraphs of the same style. |
-| `keepNext` | boolean |  |  |  |
-| `keepLines` | boolean |  |  |  |
+| `keepWithNext` | boolean |  |  |  |
+| `keepLinesTogether` | boolean |  |  |  |
 | `pageBreakBefore` | boolean |  |  |  |
 | `widowControl` | boolean |  |  |  |
-| `outlineLevel` | integer |  |  | 0 to 8 for levels 1 to 9; 9 for body text. |
+| `outlineLevel` | integer |  |  | The outline level, 1 to 9; 0 for body text (overriding a style's level). |
 | `numbering` | [`NumRef`](#numref) |  |  |  |
 | `tabs` | array of [`TabStop`](#tabstop) |  |  |  |
 | `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
-| `suppressHyphens` | boolean |  |  |  |
-| `suppressLineNumbers` | boolean |  |  |  |
-| `bidi` | boolean |  |  | A right-to-left paragraph. |
+| `hyphenate` | boolean |  |  | `false`: the paragraph is not hyphenated. |
+| `lineNumbers` | boolean |  |  | `false`: the paragraph is left out of line numbering. |
+| `rightToLeft` | boolean |  |  | A right-to-left paragraph. |
 | `dropCap` | integer |  |  | The lines a drop cap drops; 0 for none. |
 | `dropCapSpace` | number | points |  | The drop cap's distance from the text beside it. |
-| `kinsoku` | boolean |  |  | East Asian line breaking rules. |
-| `wordWrap` | boolean |  |  | Latin words may break at any character. |
-| `overflowPunct` | boolean |  |  | Punctuation may hang past the line end. |
-| `topLinePunct` | boolean |  |  | Compressed punctuation at the line start. |
-| `autoSpaceDE` | boolean |  |  | Space between East Asian and Latin text. |
-| `autoSpaceDN` | boolean |  |  | Space between East Asian text and numbers. |
-| `adjustRightInd` | boolean |  |  | The right indent follows the document grid. |
+| `eastAsianLineBreak` | boolean |  |  | East Asian line breaking rules. |
+| `latinLineBreak` | boolean |  |  | Latin words may break at any character. |
+| `hangingPunctuation` | boolean |  |  | Punctuation may hang past the line end. |
+| `compressLineStartPunctuation` | boolean |  |  | Compressed punctuation at the line start. |
+| `spaceEastAsianLatin` | boolean |  |  | Space between East Asian and Latin text. |
+| `spaceEastAsianDigits` | boolean |  |  | Space between East Asian text and numbers. |
+| `rightIndentToGrid` | boolean |  |  | The right indent follows the document grid. |
 | `snapToGrid` | boolean |  |  | Lines follow the document grid. |
 | `textAlignment` | string |  |  | How characters of different heights line up on a line (`top`, `center`, `baseline`, `bottom`, `auto`), kept for the `.docx`. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
 | `paraId` | integer |  |  | The paragraph's id in the `.docx` (`w14:paraId`). |
-| `numChange` | [`NumChange`](#numchange) |  |  |  |
-| `fmtChange` | [`ParaChange`](#parachange) |  |  |  |
+| `numberingChange` | [`NumChange`](#numchange) |  |  |  |
+| `formatChange` | [`ParaChange`](#parachange) |  |  |  |
 | `control` | [`ControlMarks`](#controlmarks) |  |  | The paragraph opens or closes a content control with these marks. |
 
 ### `ParagraphValue`
@@ -1253,14 +1264,19 @@ A tracked change of a row's properties: the properties before it and the revisio
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
-| `old` | [`RowProps`](#rowprops) |  | required | The properties before the change. |
+| `revision` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
+| `before` | [`RowProps`](#rowprops) |  | required | The properties before the change. |
 
 ### `RowHeight`
 
 A row's height: exactly so many points `{points}`, or at least so many `{atLeast}`.
 
 Value: object that is one of `points`, `atLeast`.
+
+Told apart by the one member it holds:
+
+- `points`: `points`: number
+- `atLeast`: `atLeast`: number
 
 ### `RowProps`
 
@@ -1271,7 +1287,7 @@ Value: object that is one of `points`, `atLeast`.
 | `allowSplit` | `false` |  |  | Kept on one page; left out, it may break across pages. |
 | `paraId` | integer |  |  | The row's id in the `.docx` (`w14:paraId`). |
 | `exceptions` | string |  |  | Table properties that differ for this row (`w:tblPrEx`), kept as their XML for the `.docx`. |
-| `fmtChange` | [`RowChange`](#rowchange) |  |  |  |
+| `formatChange` | [`RowChange`](#rowchange) |  |  |  |
 
 ### `SectionChange`
 
@@ -1279,8 +1295,8 @@ A tracked change of a section's properties: the properties before it and the rev
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
-| `old` | [`SectionProps`](#sectionprops) |  | required | The properties before the change. |
+| `revision` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
+| `before` | [`SectionProps`](#sectionprops) |  | required | The properties before the change. |
 
 ### `SectionProps`
 
@@ -1307,7 +1323,7 @@ A section's page setup.
 | `rightToLeft` | `true` |  |  | Right-to-left: the columns run from the right. |
 | `textDirection` | one of `horizontal`, `down`, `up` |  |  | Left out: horizontal. |
 | `grid` | [`DocumentGrid`](#documentgrid) |  |  |  |
-| `fmtChange` | [`SectionChange`](#sectionchange) |  |  |  |
+| `formatChange` | [`SectionChange`](#sectionchange) |  |  |  |
 
 `SectionProps.pageSize` members:
 
@@ -1331,7 +1347,7 @@ A shape, a text box or an ink drawing, whole.
 | `stroke` | [`office.Stroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officestroke) |  | required |  |
 | `effects` | [`office.Effects`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeeffects) |  |  |  |
 | `ink` | array of [`office.InkStroke`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officeinkstroke) |  |  | An ink drawing's strokes, in the frame's points. |
-| `uid` | integer |  |  | Its tool id. |
+| `uid` | string |  |  | Its id, `shape:<n>`. |
 | `vml` | [`KeptXml`](#keptxml) |  |  | The VML a `.docx` gave beside the drawing. |
 | `connection` | [`Connection`](#connection) |  |  |  |
 | `warp` | [`office.Geometry`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officegeometry) |  |  | The preset its text is warped by. |
@@ -1358,12 +1374,12 @@ A style.
 | `basedOn` | string |  |  | The style it inherits from, by its style id. |
 | `next` | string |  |  | The style of the paragraph after one in this style. |
 | `linked` | string |  |  | The paragraph or character style linked to it. |
-| `para` | [`ParaProps`](#paraprops) |  | required |  |
-| `chr` | [`CharProps`](#charprops) |  | required |  |
+| `paragraph` | [`ParaProps`](#paraprops) |  | required |  |
+| `marks` | [`CharProps`](#charprops) |  | required |  |
 | `priority` | integer |  |  | Where it sorts in the styles list. |
-| `quick` | boolean |  | required | Shown in the style gallery. |
+| `gallery` | boolean |  | required | Shown in the style gallery. |
 | `hidden` | boolean |  | required |  |
-| `builtin` | boolean |  | required | A built-in style. |
+| `builtIn` | boolean |  | required | A built-in style. |
 | `table` | [`TableStyleParts`](#tablestyleparts) |  |  |  |
 
 ### `TabStop`
@@ -1380,8 +1396,8 @@ A tracked change of a table's properties: the properties before it and the revis
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `rev` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
-| `old` | [`TableProps`](#tableprops) |  | required | The properties before the change. |
+| `revision` | [`ObjectRef`](#objectref) |  | required | The `Revision` that made the change. |
+| `before` | [`TableProps`](#tableprops) |  | required | The properties before the change. |
 
 ### `TableFloat`
 
@@ -1418,11 +1434,11 @@ A table's properties.
 | `firstColumn` | boolean |  | required | The table style's first column applies. |
 | `lastColumn` | boolean |  | required | The table style's last column applies. |
 | `bandedColumns` | boolean |  | required | The table style's banded columns apply. |
-| `shading` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `fill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `caption` | string |  |  | The alternative text's title. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
 | `float` | [`TableFloat`](#tablefloat) |  |  |  |
-| `fmtChange` | [`TableChange`](#tablechange) |  |  |  |
+| `formatChange` | [`TableChange`](#tablechange) |  |  |  |
 
 ### `TableStyleParts`
 
@@ -1434,25 +1450,25 @@ A table style's look of the table and of its header, banded, first and last colu
 | `fill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `cellInsets` | [`office.Sides`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officesides) |  |  |  |
 | `headerFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
-| `headerChr` | [`CharProps`](#charprops) |  | required |  |
+| `headerMarks` | [`CharProps`](#charprops) |  | required |  |
 | `headerBorders` | [`Borders`](#borders) |  |  |  |
 | `bandFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
-| `bandChr` | [`CharProps`](#charprops) |  | required |  |
+| `bandMarks` | [`CharProps`](#charprops) |  | required |  |
 | `bandBorders` | [`Borders`](#borders) |  |  |  |
 | `bandSize` | integer |  |  | The rows or columns in a band. |
-| `firstColChr` | [`CharProps`](#charprops) |  | required |  |
-| `totalChr` | [`CharProps`](#charprops) |  | required |  |
+| `firstColumnMarks` | [`CharProps`](#charprops) |  | required |  |
+| `totalMarks` | [`CharProps`](#charprops) |  | required |  |
 | `totalBorderTop` | [`Border`](#border) |  |  |  |
-| `firstColFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
-| `firstColBorders` | [`Borders`](#borders) |  |  |  |
-| `lastColFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
-| `lastColChr` | [`CharProps`](#charprops) |  | required |  |
-| `lastColBorders` | [`Borders`](#borders) |  |  |  |
+| `firstColumnFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `firstColumnBorders` | [`Borders`](#borders) |  |  |  |
+| `lastColumnFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `lastColumnMarks` | [`CharProps`](#charprops) |  | required |  |
+| `lastColumnBorders` | [`Borders`](#borders) |  |  |  |
 | `totalFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `totalBorders` | [`Borders`](#borders) |  |  |  |
-| `colBandFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
-| `colBandChr` | [`CharProps`](#charprops) |  | required |  |
-| `colBandBorders` | [`Borders`](#borders) |  |  |  |
+| `columnBandFill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
+| `columnBandMarks` | [`CharProps`](#charprops) |  | required |  |
+| `columnBandBorders` | [`Borders`](#borders) |  |  |  |
 | `fillsKept` | object of [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of the fills, by member name. |
 
 `TableStyleParts.fillsKept` members:
@@ -1478,20 +1494,6 @@ A table, whole.
 | --- | --- | --- | --- | --- |
 | `props` | [`RowProps`](#rowprops) |  | required |  |
 | `cells` | array of object: `props`, `blocks` |  | required |  |
-
-### `ThemeFonts`
-
-The theme fonts a run names (`majorHAnsi`, `minorEastAsia`, ...) and the fonts they stood for when read; a slot's reference holds while its font is still that one.
-
-| Member | Value | Unit | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `ascii` | string |  |  |  |
-| `hAnsi` | string |  |  |  |
-| `eastAsia` | string |  |  |  |
-| `cs` | string |  |  |  |
-| `fontFamily` | string |  |  | The Latin font the reference stood for. |
-| `fontFamilyEastAsian` | string |  |  | The East Asian font it stood for. |
-| `fontFamilyComplexScript` | string |  |  | The complex-script font it stood for. |
 
 ### `Width`
 

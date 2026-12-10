@@ -207,7 +207,7 @@ fn bulleted_and_numbered_lists_survive_save_and_reopen() {
     assert!(list(0).is_null());
     assert_eq!(list(1), list(2), "the two bullets are one list");
     assert!(list(1).is_object(), "{inspect}");
-    assert!(list(4).is_object() && list(4)["num"] != list(1)["num"], "the numbered list is its own list: {inspect}");
+    assert!(list(4).is_object() && list(4)["list"] != list(1)["list"], "the numbered list is its own list: {inspect}");
     assert_eq!(list(5)["level"], json!(1), "{inspect}");
     assert_eq!(list(6)["level"], json!(0), "{inspect}");
     assert_survives_save_and_reopen(&mut doc);

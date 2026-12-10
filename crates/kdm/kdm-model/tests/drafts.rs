@@ -147,7 +147,7 @@ fn a_body_left_without_paragraphs_gets_an_empty_one() {
     let root = ObjectId::from_string("document");
     let body = a.replica().list(&root, "body").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(body.len(), 1, "one paragraph: {body:?}");
-    assert_eq!(a.replica().get(&body[0], "kind").ok(), Some(Value::from("para")));
+    assert_eq!(a.replica().get(&body[0], "kind").ok(), Some(Value::from("paragraph")));
     assert_eq!(a.model().document.body.len(), 1);
     assert_eq!(text(&a.model().document, 0), "");
 }

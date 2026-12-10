@@ -197,6 +197,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
     if command == "format.set" {
         stored_words(params.get("props").unwrap_or(&Value::Null)).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     }
+    automatic_colours(params, 0).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     style_by_id(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     let names_objects = ["ids", "id"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
     if needs_place(command, params) && !named.on && !named.selected && !names_objects {
@@ -230,6 +231,37 @@ fn objects(command: &str, params: &Value) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The members that hold a colour (`kdm.Color`), wherever they are in a command's parameters.
+fn is_colour_member(name: &str) -> bool {
+    name.ends_with("olor") || matches!(name, "shading" | "highlight" | "fill")
+}
+
+/// An agent writes a colour as `{"rgb"}` or `{"theme"}` (the manifest's `agent.values`). The
+/// automatic colour, `{"auto": true}`, stays stored where a file sets it (text in the automatic
+/// colour over a style's colour), but an agent does not write it: `agent.values` names the kinds
+/// of colour an agent reads about, and a kit's command takes the stored form, so the kit refuses
+/// it here.
+fn automatic_colours(value: &Value, depth: usize) -> Result<(), String> {
+    if depth > 32 {
+        return Ok(());
+    }
+    match value {
+        Value::Object(members) => {
+            for (name, member) in members {
+                if is_colour_member(name) && member.get("auto").is_some() {
+                    return Err(format!(
+                        "`{name}` is {member}: an agent writes a colour as {{\"rgb\": \"#RRGGBB\"}} or {{\"theme\": \"accent1\"}}; the automatic colour is not written (leave the member out to take the style's)"
+                    ));
+                }
+                automatic_colours(member, depth + 1)?;
+            }
+            Ok(())
+        }
+        Value::Array(items) => items.iter().try_for_each(|item| automatic_colours(item, depth + 1)),
+        _ => Ok(()),
+    }
 }
 
 /// The character properties `format.state` reads as words, not as switches.
@@ -276,13 +308,13 @@ fn pictures_only(doc: &Document, command: &str, params: &Value) -> Result<(), St
     let Some(ids) = params.get("ids").and_then(Value::as_array) else { return Ok(()) };
     let numbered = doc.numbered();
     for id in ids {
-        let Some(uid) = id.as_str().and_then(|text| text.parse::<u32>().ok()) else { continue };
+        let Some(uid) = id.as_str().and_then(kition_doc_doc::ids::parse_shape) else { continue };
         let shape = numbered
             .iter()
             .find(|(_, object)| object.tool_uid() == Some(uid))
             .is_some_and(|(_, object)| !matches!(object, InlineObject::Image { .. }));
         if shape {
-            return Err(format!("object \"{uid}\" is a drawing object, not a picture: use {instead}"));
+            return Err(format!("object \"shape:{uid}\" is a drawing object, not a picture: use {instead}"));
         }
     }
     Ok(())
@@ -294,10 +326,10 @@ fn charts_only(doc: &Document, params: &Value) -> Result<(), String> {
     let Some(ids) = params.get("ids").and_then(Value::as_array) else { return Ok(()) };
     let numbered = doc.numbered();
     for id in ids {
-        let Some(uid) = id.as_str().and_then(|text| text.parse::<u32>().ok()) else { continue };
+        let Some(uid) = id.as_str().and_then(kition_doc_doc::ids::parse_shape) else { continue };
         if numbered.iter().any(|(_, object)| object.tool_uid() == Some(uid) && matches!(object, InlineObject::Image { .. })) {
             return Err(format!(
-                "object \"{uid}\" is a picture: its alternative text is its description, drawing.format {{\"ids\": [\"{uid}\"], \"picture\": {{\"description\"}}}}"
+                "object \"shape:{uid}\" is a picture: its alternative text is its description, drawing.format {{\"ids\": [\"shape:{uid}\"], \"picture\": {{\"description\"}}}}"
             ));
         }
     }
@@ -548,5 +580,19 @@ mod tests {
         doc.execute_as("select.range", title, &agent).unwrap_or_else(|error| panic!("{error}"));
         let comment = doc.execute_as("comment.add", json!({ "body": "Check" }), &agent).unwrap_or_else(|error| panic!("{error}"));
         assert!(comment["id"].as_str().is_some_and(|id| id.starts_with("thread:")), "{comment}");
+    }
+
+    /// An agent writes a colour as rgb or theme: the automatic colour is refused, naming both;
+    /// the editor (a person) still writes it.
+    #[test]
+    fn an_agent_writes_no_automatic_colour() {
+        let (mut doc, ids) = doc_with(&["Title", "Body text"]);
+        let agent = kition_doc_engine::Origin::agent("agent:test");
+        let range = json!({ "anchor": { "para": ids[1], "off": 0 }, "focus": { "para": ids[1], "off": 4 } });
+        doc.execute_as("select.range", range, &agent).unwrap_or_else(|error| panic!("{error}"));
+        let auto = doc.execute_as("format.set", json!({ "props": { "color": { "auto": true } } }), &agent).err().unwrap_or_default();
+        assert!(auto.contains("\"rgb\"") && auto.contains("\"theme\""), "{auto}");
+        doc.execute_as("format.set", json!({ "props": { "color": { "theme": "accent1" } } }), &agent).unwrap_or_else(|error| panic!("{error}"));
+        doc.execute("format.set", json!({ "props": { "color": { "auto": true } } })).unwrap_or_else(|error| panic!("{error}"));
     }
 }

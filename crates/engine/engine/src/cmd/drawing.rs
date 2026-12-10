@@ -180,25 +180,43 @@ fn object_ids(v: &Value) -> Result<Option<Vec<u32>>, DrawingError> {
         (None, None) => return Ok(None),
         _ => return Err(DrawingError::invalid("`ids` is a list of ids")),
     };
-    list.into_iter()
-        .map(|x| {
-            let text = match x {
-                Value::String(s) => s.clone(),
-                Value::Number(n) => n.to_string(),
-                _ => return Err(DrawingError::invalid("an id is a string")),
-            };
-            text.parse::<u32>().ok().filter(|n| *n > 0).ok_or_else(|| DrawingError::not_found(&text))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Some)
+    list.into_iter().map(uid_named).collect::<Result<Vec<_>, _>>().map(Some)
+}
+
+/// The number of the drawing object id `id` names, `"shape:<n>"`: a number, or a number in a
+/// string, is refused naming the id to write.
+fn uid_named(id: &Value) -> Result<u32, DrawingError> {
+    match id {
+        Value::String(text) => match kition_doc_doc::ids::parse_shape(text) {
+            Some(uid) => Ok(uid),
+            None if text.parse::<u32>().is_ok() => {
+                Err(DrawingError::invalid(format!("`{text}` is no id: a drawing object's id is \"shape:{text}\", as drawing.describe answers it")))
+            }
+            None => Err(DrawingError::not_found(text)),
+        },
+        Value::Number(n) => {
+            Err(DrawingError::invalid(format!("{n} is no id: a drawing object's id is the string \"shape:{n}\", as drawing.describe answers it")))
+        }
+        _ => Err(DrawingError::invalid("an id is a string, \"shape:<n>\"")),
+    }
+}
+
+/// The number of drawing object id `text` (`shape:<n>`), or why it names none.
+fn uid_of_id(text: &str) -> Result<u32, DrawingError> {
+    uid_named(&Value::String(text.to_owned()))
+}
+
+/// The id of drawing object `uid`, `shape:<n>`.
+pub(crate) fn id_of(uid: u32) -> String {
+    kition_doc_doc::ids::shape(uid)
 }
 
 fn find(s: &Session, cmd: &str, uid: u32) -> Result<(Pos, InlineObject), CmdError> {
     if place_of(s, uid).is_none() && member_of(s, uid).is_some() {
         return Err(fail(cmd, DrawingError::unsupported("ids", format!("object {uid} is in a group: change the group, or ungroup it"))));
     }
-    let pos = place_of(s, uid).ok_or_else(|| fail(cmd, DrawingError::not_found(&uid.to_string())))?;
-    let o = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).cloned().ok_or_else(|| fail(cmd, DrawingError::not_found(&uid.to_string())))?;
+    let pos = place_of(s, uid).ok_or_else(|| fail(cmd, DrawingError::not_found(&id_of(uid))))?;
+    let o = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).cloned().ok_or_else(|| fail(cmd, DrawingError::not_found(&id_of(uid))))?;
     if !is_drawing(&o) {
         return Err(fail(cmd, DrawingError::unsupported("kind", format!("object {uid} is a freeform drawn as a path, not a shape or ink"))));
     }
@@ -272,7 +290,7 @@ const Z_STEP: i64 = 1024;
 
 /// A new floating object goes on top of the others.
 fn on_top(s: &mut Session, result: &Value) -> Result<(), CmdError> {
-    let Some(uid) = result.get("id").and_then(Value::as_str).and_then(|id| id.parse::<u32>().ok()) else { return Ok(()) };
+    let Some(uid) = result.get("id").and_then(Value::as_str).and_then(kition_doc_doc::ids::parse_shape) else { return Ok(()) };
     let Some(pos) = place_of(s, uid) else { return Ok(()) };
     let floats: Vec<i64> = s
         .doc
@@ -300,7 +318,7 @@ fn arrange(s: &mut Session, v: &Value) -> CmdResult {
     let (named, order) = kition_office_core::arrange::Order::parse(v).map_err(|e| fail(CMD, e))?;
     let all = stacked(s);
     for id in &named {
-        match id.parse::<u32>().ok().and_then(|uid| all.iter().find(|(u, _)| *u == uid)) {
+        match kition_doc_doc::ids::parse_shape(id).and_then(|uid| all.iter().find(|(u, _)| *u == uid)) {
             None => return Err(fail(CMD, DrawingError::not_found(id))),
             Some((_, false)) => {
                 return Err(fail(
@@ -312,13 +330,13 @@ fn arrange(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     // The stack: the floating objects, bottom to top (those behind the text below the others).
-    let stack: Vec<String> = all.iter().filter(|(_, floats)| *floats).map(|(uid, _)| uid.to_string()).collect();
+    let stack: Vec<String> = all.iter().filter(|(_, floats)| *floats).map(|(uid, _)| id_of(*uid)).collect();
     let next = kition_office_core::arrange::arrange(&stack, &named, order).map_err(|e| fail(CMD, e))?;
     if next == stack {
         return Ok(json!({}));
     }
     for (i, id) in next.iter().enumerate() {
-        let uid: u32 = id.parse().unwrap_or(0);
+        let uid: u32 = kition_doc_doc::ids::parse_shape(id).unwrap_or(0);
         let Some(pos) = place_of(s, uid) else { continue };
         let z = Z_BASE + Z_STEP * (i as i64 + 1);
         edit(s, &pos, |o| {
@@ -336,7 +354,7 @@ fn group(s: &mut Session, v: &Value) -> CmdResult {
     let named = kition_office_core::arrange::group_ids(v, 2).map_err(|e| fail(CMD, e))?;
     let mut picks = Vec::new();
     for id in &named {
-        let uid: u32 = id.parse().map_err(|_| fail(CMD, DrawingError::not_found(id)))?;
+        let uid: u32 = uid_of_id(id).map_err(|e| fail(CMD, e))?;
         let (pos, o) = find(s, CMD, uid)?;
         if matches!(o, InlineObject::Graphic { .. }) {
             return Err(fail(CMD, DrawingError::unsupported("kind", format!("object {id} is a chart: charts are not grouped yet"))));
@@ -354,7 +372,7 @@ fn group(s: &mut Session, v: &Value) -> CmdResult {
     s.doc.assign_object_ids();
     let (a, _) = s.sel.ordered();
     let uid = s.doc.para_at(&a).and_then(|p| p.object_at(a.off)).and_then(InlineObject::object_uid).unwrap_or(0);
-    Ok(json!({ "id": uid.to_string() }))
+    Ok(json!({ "id": id_of(uid) }))
 }
 
 /// `drawing.ungroup` (DR22): Layout › Arrange › Ungroup on each group named; answers the members.
@@ -363,7 +381,7 @@ fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
     let named = kition_office_core::arrange::group_ids(v, 1).map_err(|e| fail(CMD, e))?;
     let mut members = Vec::new();
     for id in &named {
-        let uid: u32 = id.parse().map_err(|_| fail(CMD, DrawingError::not_found(id)))?;
+        let uid: u32 = uid_of_id(id).map_err(|e| fail(CMD, e))?;
         let (pos, o) = find(s, CMD, uid)?;
         let InlineObject::Group { children, .. } = &o else {
             return Err(fail(CMD, DrawingError::unsupported("kind", format!("object {id} is not a group"))));
@@ -375,7 +393,7 @@ fn ungroup(s: &mut Session, v: &Value) -> CmdResult {
         s.run("arrange.ungroup", &json!({}))?;
     }
     s.doc.assign_object_ids();
-    Ok(json!({ "ids": members.into_iter().map(|u| u.to_string()).collect::<Vec<_>>() }))
+    Ok(json!({ "ids": members.into_iter().map(id_of).collect::<Vec<_>>() }))
 }
 
 /// A Word shape, described: its frame where layout puts it on its page.
@@ -383,7 +401,7 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
     if let InlineObject::Image { w, h, float, media, alt, uid, .. } = o {
         let (frame, placement) = frame_of(s, pos, *w, *h, float);
         return DrawingObject {
-            id: uid.to_string(),
+            id: id_of(*uid),
             kind: dm::ObjectKind::Picture,
             frame,
             placement,
@@ -394,18 +412,18 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
     if let InlineObject::Group { w, h, float, children, uid, .. } = o {
         let (frame, placement) = frame_of(s, pos, *w, *h, float);
         return DrawingObject {
-            id: uid.to_string(),
+            id: id_of(*uid),
             kind: dm::ObjectKind::Group,
             frame,
             placement,
-            members: Some(children.iter().filter_map(|c| c.obj.object_uid()).filter(|u| *u > 0).map(|u| u.to_string()).collect()),
+            members: Some(children.iter().filter_map(|c| c.obj.object_uid()).filter(|u| *u > 0).map(id_of).collect()),
             ..Default::default()
         };
     }
     if let InlineObject::Graphic { w, h, float, graphic, .. } = o {
         let (frame, placement) = frame_of(s, pos, *w, *h, float);
         return DrawingObject {
-            id: graphic.uid.to_string(),
+            id: id_of(graphic.uid),
             kind: dm::ObjectKind::Chart,
             frame,
             placement,
@@ -423,7 +441,7 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
                 ..st.clone()
             })
             .collect();
-        return DrawingObject { id: uid.to_string(), kind: dm::ObjectKind::Ink, frame, placement, ink: Some(ink), ..Default::default() };
+        return DrawingObject { id: id_of(*uid), kind: dm::ObjectKind::Ink, frame, placement, ink: Some(ink), ..Default::default() };
     }
     let InlineObject::Shape { kind, w, h, float, story, geometry, fill, stroke, effects, uid, connection, warp, text: body, .. } = o else {
         return DrawingObject::default();
@@ -443,7 +461,7 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
     // The stored values described by the shared conversions: what the description cannot say
     // (an automatic colour, a picture fill's picture) is left out.
     DrawingObject {
-        id: uid.to_string(),
+        id: id_of(*uid),
         kind: if *kind == DrawingKind::TextBox { dm::ObjectKind::TextBox } else { dm::ObjectKind::Shape },
         frame,
         placement,
@@ -458,8 +476,8 @@ pub fn to_drawing(s: &mut Session, pos: &Pos, o: &InlineObject) -> DrawingObject
         picture: None,
         table: None,
         connection: connection.map(|c| kition_office_core::connect::Connection {
-            start: c.start.map(|(id, site)| kition_office_core::connect::End { id: id.to_string(), site: site as usize }),
-            end: c.end.map(|(id, site)| kition_office_core::connect::End { id: id.to_string(), site: site as usize }),
+            start: c.start.map(|(id, site)| kition_office_core::connect::End { id: id_of(id), site: site as usize }),
+            end: c.end.map(|(id, site)| kition_office_core::connect::End { id: id_of(id), site: site as usize }),
         }),
     }
 }
@@ -476,7 +494,7 @@ pub(crate) fn reroute_connectors(s: &mut Session) -> Result<(), CmdError> {
         let Some(conn) = before.connection.clone() else { continue };
         let mut ends = Vec::new();
         for e in [&conn.start, &conn.end].into_iter().flatten() {
-            if let Ok(end_uid) = e.id.parse::<u32>()
+            if let Some(end_uid) = kition_doc_doc::ids::parse_shape(&e.id)
                 && let Some(p) = s.doc.find_shape(end_uid)
                 && let Some(obj) = s.doc.para_at(&p).and_then(|q| q.object_at(p.off)).cloned()
             {
@@ -503,7 +521,7 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "drawing.connect";
     let c = kition_office_core::connect::Connect::parse(v).map_err(|e| fail(CMD, e))?;
     let end = |s: &mut Session, text: &str| -> Result<(u32, DrawingObject), CmdError> {
-        let uid: u32 = text.parse().map_err(|_| fail(CMD, DrawingError::not_found(text)))?;
+        let uid: u32 = uid_of_id(text).map_err(|e| fail(CMD, e))?;
         let (pos, o) = find(s, CMD, uid)?;
         if !matches!(o, InlineObject::Shape { .. }) || !o.is_floating() {
             return Err(fail(CMD, DrawingError::unsupported("from", format!("object {uid} is not a floating shape"))));
@@ -524,7 +542,7 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
     let uid: u32 = r
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|t| t.parse().ok())
+        .and_then(kition_doc_doc::ids::parse_shape)
         .ok_or_else(|| CmdError::Failed("drawing.connect: the connector was not made".into()))?;
     let pos = s.doc.find_shape(uid).ok_or_else(|| CmdError::Failed("drawing.connect: the connector vanished".into()))?;
     edit(s, &pos, |o| {
@@ -533,7 +551,7 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
         }
     })?;
     on_top(s, &r)?;
-    Ok(json!({ "id": uid.to_string() }))
+    Ok(json!({ "id": id_of(uid) }))
 }
 
 /// A text box's story as the shared description's text (DR8): its paragraphs' alignment and
@@ -850,7 +868,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
         if let Some(pos) = s.doc.find_shape(uid) {
             s.sel = Selection::caret(Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos });
         }
-        return Ok(json!({ "id": uid.to_string() }));
+        return Ok(json!({ "id": id_of(uid) }));
     }
     after.geometry = o.geometry.clone();
     if v.get("fill").is_some() {
@@ -886,7 +904,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(wrap) = wrap {
         set_wrap(s, uid, wrap)?;
     }
-    Ok(json!({ "id": uid.to_string() }))
+    Ok(json!({ "id": id_of(uid) }))
 }
 
 /// Object `uid` wrapped `wrap`: a floating one keeps its place, an inline one starts floating at
@@ -904,7 +922,7 @@ fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wr
     let given = |name: &str| frame.and_then(|f| f.get(name)).is_some_and(|x| !x.is_null());
     let width = given("width").then_some(o.frame.width as f32);
     let made = super::insert::picture_from(s, bytes, width, picture.description.as_deref().unwrap_or(""))?;
-    let uid = made.get("id").and_then(Value::as_str).and_then(|id| id.parse::<u32>().ok()).unwrap_or(0);
+    let uid = made.get("id").and_then(Value::as_str).and_then(kition_doc_doc::ids::parse_shape).unwrap_or(0);
     let pos = place_of(s, uid).ok_or_else(|| CmdError::Failed(format!("{CMD}: the new picture was not found")))?;
     let obj = s
         .doc
@@ -931,11 +949,11 @@ fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wr
     if let Some(wrap) = wrap {
         set_wrap(s, uid, wrap)?;
     }
-    Ok(json!({ "id": uid.to_string() }))
+    Ok(json!({ "id": id_of(uid) }))
 }
 
 fn set_wrap(s: &mut Session, uid: u32, wrap: Wrap) -> Result<(), CmdError> {
-    let pos = s.doc.find_shape(uid).ok_or_else(|| fail("drawing.insert", DrawingError::not_found(&uid.to_string())))?;
+    let pos = s.doc.find_shape(uid).ok_or_else(|| fail("drawing.insert", DrawingError::not_found(&id_of(uid))))?;
     edit(s, &pos, |o| {
         if let Some(f) = o.float_mut() {
             f.wrap = wrap;
@@ -945,11 +963,7 @@ fn set_wrap(s: &mut Session, uid: u32, wrap: Wrap) -> Result<(), CmdError> {
 
 fn apply(s: &mut Session, cmd: &str, v: &Value) -> CmdResult {
     let op = DrawingOp::parse(cmd, v).map_err(|e| fail(cmd, e))?;
-    let ids: Vec<u32> = op
-        .ids()
-        .iter()
-        .map(|id| id.parse::<u32>().ok().filter(|n| *n > 0).ok_or_else(|| fail(cmd, DrawingError::not_found(id))))
-        .collect::<Result<_, _>>()?;
+    let ids: Vec<u32> = op.ids().iter().map(|id| uid_of_id(id).map_err(|e| fail(cmd, e))).collect::<Result<_, _>>()?;
     // Every object first, so a bad id or value changes nothing.
     let mut changes = Vec::new();
     for uid in &ids {
@@ -1105,11 +1119,9 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     let connection = if after.connection != before.connection {
         let end = |e: &Option<kition_office_core::connect::End>| -> Result<Option<(u32, u32)>, CmdError> {
             let Some(e) = e else { return Ok(None) };
-            let uid =
-                e.id.parse::<u32>()
-                    .ok()
-                    .filter(|u| *u > 0 && s.doc.find_shape(*u).is_some())
-                    .ok_or_else(|| fail(cmd, DrawingError::not_found(&e.id)))?;
+            let uid = kition_doc_doc::ids::parse_shape(&e.id)
+                .filter(|u| s.doc.find_shape(*u).is_some())
+                .ok_or_else(|| fail(cmd, DrawingError::not_found(&e.id)))?;
             Ok(Some((uid, u32::try_from(e.site).unwrap_or(0))))
         };
         let c = after.connection.clone().unwrap_or_default();
@@ -1282,7 +1294,7 @@ fn chart_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         }
     }
     let (pos, o) = find(s, cmd, uid)?;
-    let InlineObject::Graphic { graphic, .. } = &o else { return Err(fail(cmd, DrawingError::not_found(&uid.to_string()))) };
+    let InlineObject::Graphic { graphic, .. } = &o else { return Err(fail(cmd, DrawingError::not_found(&id_of(uid)))) };
     if after.chart != before.chart {
         let spec = after.chart.as_ref().ok_or_else(|| fail(cmd, DrawingError::unsupported("chart", "this chart's part could not be read")))?;
         let new = chart_changed(s, graphic, spec, before.frame.width as f32, before.frame.height as f32).map_err(|e| fail(cmd, e))?;
@@ -1403,13 +1415,13 @@ mod tests {
                 }
             })
             .collect();
-        assert_eq!(shapes.iter().map(u32::to_string).collect::<Vec<_>>(), [b.clone(), c.clone(), a.clone()]);
+        assert_eq!(shapes.iter().map(|u| kition_doc_doc::ids::shape(*u)).collect::<Vec<_>>(), [b.clone(), c.clone(), a.clone()]);
         // An inline object has no place in the stack; an unknown id changes nothing.
         s.run("select.collapse", &json!({ "end": true })).unwrap();
         let inline = s.run("drawing.insert", &json!({ "geometry": { "preset": "rect" } })).unwrap()["id"].as_str().unwrap().to_string();
         let e = s.run("drawing.arrange", &json!({ "ids": [inline], "order": "front" })).unwrap_err();
         assert!(e.to_string().contains("unsupported"), "{e}");
-        assert!(s.run("drawing.arrange", &json!({ "ids": ["999"], "order": "front" })).is_err());
+        assert!(s.run("drawing.arrange", &json!({ "ids": ["shape:999"], "order": "front" })).is_err());
         s.run("drawing.delete", &json!({ "ids": [inline] })).unwrap();
         // Saved and reopened, the stack stays.
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
@@ -1773,7 +1785,7 @@ mod tests {
         let c = s.run("drawing.connect", &json!({ "from": a, "to": b })).unwrap()["id"].as_str().unwrap().to_string();
         let before = obj(&mut s, &c).frame;
         // Layout › Arrange's Move (what a drag with the pointer runs) on b alone.
-        let (pos, _) = find(&s, "test", b.parse().unwrap()).unwrap();
+        let (pos, _) = find(&s, "test", kition_doc_doc::ids::parse_shape(&b).unwrap()).unwrap();
         let end = Pos { off: pos.off + kition_doc_doc::para::OBJ.len_utf8(), ..pos.clone() };
         s.sel = Selection { anchor: pos, focus: end };
         s.run("arrange.bounds", &json!({ "frame": { "x": 460, "y": 530, "width": 100, "height": 50 }, "page": 0 })).unwrap();
@@ -2206,7 +2218,7 @@ mod tests {
         s.run("drawing.format", &json!({ "ids": [tb], "fill": { "color": { "theme": "accent1" } } })).unwrap();
         assert!(matches!(obj(&mut s, &tb).fill, Some(dm::Fill::Solid(c)) if c.base == dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1)));
         let before = s.doc.clone();
-        let e = s.run("drawing.transform", &json!({ "ids": [tb, "999"], "dx": 1 })).unwrap_err();
+        let e = s.run("drawing.transform", &json!({ "ids": [tb, "shape:999"], "dx": 1 })).unwrap_err();
         assert!(e.to_string().contains("not-found"), "{e}");
         assert_eq!(s.doc.plain_text(StoryRef::Body), before.plain_text(StoryRef::Body));
         // Sizing an inline shape keeps it in line.
@@ -2221,7 +2233,7 @@ mod tests {
     fn copies_get_new_ids() {
         let mut s = session();
         let a = s.run("drawing.insert", &json!({})).unwrap()["id"].as_str().unwrap().to_string();
-        let (pos, o) = find(&s, "t", a.parse().unwrap()).unwrap();
+        let (pos, o) = find(&s, "t", kition_doc_doc::ids::parse_shape(&a).unwrap()).unwrap();
         // A copy of the shape (as paste makes) gets an id of its own.
         s.doc.insert_object(&pos, o, &CharProps::default()).unwrap();
         s.doc.assign_object_ids();

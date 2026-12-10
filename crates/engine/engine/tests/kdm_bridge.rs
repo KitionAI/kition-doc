@@ -150,7 +150,7 @@ fn each_edit_replicates_and_reproduces_in_a_peer() {
             run(s, "table.insertRowBelow", json!({}));
         }),
         ("style modify", |s| {
-            run(s, "style.set", json!({"style": "Normal", "chr": {"bold": true}}));
+            run(s, "style.set", json!({"style": "Normal", "marks": {"bold": true}}));
         }),
         ("header edit", |s| {
             run(s, "header.insert", json!({"text": "A header"}));
@@ -465,7 +465,7 @@ fn random_command(s: &mut Session, rng: &mut Rng, picture: &str) -> String {
                 ("caret.docStart", json!({}))
             }
         }
-        16 => ("style.set", json!({"style": "Normal", "chr": {"italic": rng.below(2) == 0}})),
+        16 => ("style.set", json!({"style": "Normal", "marks": {"italic": rng.below(2) == 0}})),
         17 => ("header.insert", json!({ "text": format!("Header {}", rng.below(100)) })),
         18 => ("image.insert", json!({ "data": picture, "alt": "p" })),
         19 => match rng.below(3) {

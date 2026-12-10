@@ -11,7 +11,7 @@ and exports it to PDF or PNG.
 
 Doc edits Word documents (`.docx`; `.kdoc` only when asked). The one rule: name each paragraph,
 table, page and object by the `id` an answer gave (`para:1F3542F4`, `table:…`, `page:2`, a drawing
-object's `"1"`), and write values as they are read back. Text formatting is `format.set`,
+object's `shape:1`), and write values as they are read back. Text formatting is `format.set`,
 paragraphs and styles `paragraph.set`, shapes, charts and pictures `drawing.*`. Unsure? Ask
 `doc_commands {"query": "format.set"}` or `doc_query {"describe": "types"}`.
 
@@ -49,7 +49,7 @@ doc_run {"path": "Report.docx", "steps": [
 | `the editor's, not an agent's command: use Y` | Y |
 | `has not named where it acts` | `"on"` on the step |
 | `names its paragraph by id` | `{"para": "para:…", "off": n}`, not `block` or `path` |
-| `holds a number`, `expected a string` | ids as answers give them: `["1"]`, `"para:…"` |
+| `holds a number`, `expected a string`, `is no id` | ids as answers give them: `["shape:1"]`, `"para:…"` |
 | `` `on` names `` a drawing object | the command's `ids` |
 | `names a part by its id alone` | `{"id": "page:2"}` |
 | `` `text` holds a line break `` | `paragraph.insert`, or `page.break {"kind": "textWrapping"}` |
@@ -108,8 +108,9 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - Every paragraph has a stable **id**, `para:` and eight hex digits (kept in the file), in the
   body, a table cell, a header, footer or note alike. A table has its own, `table:` and eight hex
   digits, which stays when rows are added above. A page is `page:` and its number from 1. A
-  drawing object's (shape, text box, group, chart) or picture's id is its number as a string
-  (`"1"`), as `drawing.describe` lists it; a comment thread's `thread:…` and a comment's
+  drawing object's (shape, text box, group, chart, ink) or picture's id is `shape:` and its number
+  (`shape:1`), as `drawing.describe` lists it, an equation's `equation:` and its number; a comment
+  thread's `thread:…` and a comment's
   `comment:…`, as `comment.list` answers them. Every receipt, answer and diagnostic names them so.
 - A **part** (`doc_inspect`'s and `doc_run`'s `target`) is named by its id alone:
   `{"id": "page:2"}`, or a paragraph's or table's id for the page it starts on.
@@ -142,7 +143,7 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 | Write or replace text | `text.insert {"text"}` on a range; delete with `text.delete` |
 | Add a paragraph | `paragraph.insert {"after": "para:…", "text"}` (answers the new id); split one at the caret with `text.newParagraph` |
 | Character formatting | `format.set {"props"}` with the members `format.state` reads in `props` (`bold`, `italic`, `underline`, `strikethrough` and `caps` as words, `fontFamily`, `fontSize`, `color`, `highlight`, …) |
-| Paragraph formatting and style | `paragraph.set {"props"}` with the members `paragraph.dialog` reads in `props` (`style`, `align`, `indentLeft`, `spaceBefore`, `lineSpacing`, `keepNext`, …) |
+| Paragraph formatting and style | `paragraph.set {"props"}` with the members `paragraph.dialog` reads in `props` (`style`, `align`, `indentLeft`, `spaceBefore`, `lineSpacing`, `keepWithNext`, …) |
 | Lists | `paragraph.bullets`, `paragraph.numbering`, or `list.define` with `paragraph.set {"props": {"numbering"}}` |
 | Breaks | `page.break {"kind": "page" \| "column" \| "textWrapping" \| "nextPage" \| …}` |
 | A table | `table.insert {"cells": [[…], …], "style"}`; its rows, cells and options with `table.*` on a cell's paragraph |
@@ -153,8 +154,8 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 | Reads | `doc_inspect`, `doc_query`, `format.state`, `paragraph.dialog`, `page.section`, `style.manage`, `drawing.describe`, `comment.list` |
 
 Values are written as they are read: a colour is `{"rgb": "#C00000"}` or `{"theme": "accent1",
-"mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}`, and the automatic colour is no colour
-(leave the member out, or `null` to take it out); a style is its id (`Heading1`);
+"mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}`; an agent writes no automatic colour
+(`{"auto": true}` is refused: leave the member out, or `null` to take it out, to take the style's); a style is its id (`Heading1`);
 ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's values are those
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
 `{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees; a turn is

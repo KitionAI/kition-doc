@@ -1180,7 +1180,7 @@ fn combined_structure_document() {
     // The whole document round-trips through JSON (the kword.json shape).
     let json = serde_json::to_value(&doc).expect("serialises");
     assert!(json.get("body").is_some_and(|b| b.as_array().is_some_and(|a| !a.is_empty())));
-    assert!(json.get("numbering").is_some_and(|n| n.get("nums").is_some_and(|x| x.as_array().is_some_and(|a| !a.is_empty()))));
+    assert!(json.get("numbering").is_some_and(|n| n.get("lists").is_some_and(|x| x.as_array().is_some_and(|a| !a.is_empty()))));
     assert!(json.get("lastSection").is_some_and(|s| s.get("orientation") == Some(&serde_json::json!("landscape"))));
 }
 

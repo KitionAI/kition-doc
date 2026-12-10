@@ -72,12 +72,12 @@ pub(crate) fn validate(tx: &mut Tx<'_>, _changed: &BTreeSet<ObjectId>) -> KdmRes
         }
     }
     for block in tx.objects_of_type("Block") {
-        let mut para = tx.get(&block, "para")?;
+        let mut para = tx.get(&block, "paragraph")?;
         if para.is_null() {
             continue;
         }
         if clear_refs(&mut para, tx, &nums) {
-            tx.set(&block, "para", para)?;
+            tx.set(&block, "paragraph", para)?;
             wrote = true;
         }
     }
@@ -165,7 +165,7 @@ fn ensure_paragraph(tx: &mut Tx<'_>, owner: &ObjectId, field: &str, trailing: bo
     let hash = sha256_hex(seed.join(",").as_bytes());
     let id = ObjectId::from_string(format!("fill-{}", hash.get(..40).unwrap_or(&hash)));
     let para = para_meta(&Paragraph::new())?;
-    let fields: Map<String, Value> = [("kind".to_owned(), json!("para")), ("para".to_owned(), para)].into_iter().collect();
+    let fields: Map<String, Value> = [("kind".to_owned(), json!("paragraph")), ("paragraph".to_owned(), para)].into_iter().collect();
     let object = match tx.create_with_id("Block", &id, fields.clone()) {
         Ok(object) => object,
         // That id was used before (and deleted): any id will do.

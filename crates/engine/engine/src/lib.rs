@@ -239,6 +239,16 @@ pub mod p {
         ("fontEa", "fontFamilyEastAsian"),
         ("fontCs", "fontFamilyComplexScript"),
         ("strike", "strikethrough"),
+        ("fontTheme", "themeFont"),
+        ("rtl", "rightToLeft"),
+        ("cs", "complexScript"),
+        ("boldCs", "boldComplexScript"),
+        ("italicCs", "italicComplexScript"),
+        ("langBidi", "languageComplexScript"),
+        ("langEa", "languageEastAsian"),
+        ("ins", "insertedBy"),
+        ("del", "deletedBy"),
+        ("fmtChange", "formatChange"),
     ];
 
     /// A character props object (`format.set`'s `props`, `style.set`'s `chr`) that gives a member
@@ -246,6 +256,32 @@ pub mod p {
     pub fn char_names(v: &Value, k: &str) -> Result<(), CmdError> {
         match v.as_object().and_then(|props| OLD_CHAR_NAMES.iter().find(|(old, _)| props.contains_key(*old))) {
             Some((old, new)) => Err(CmdError::Params(format!("`{k}`: the character member is `{new}`, not `{old}`"))),
+            None => Ok(()),
+        }
+    }
+    /// The paragraph members stored under another name, and the name they take.
+    const OLD_PARA_NAMES: &[(&str, &str)] = &[
+        ("keepNext", "keepWithNext"),
+        ("keepLines", "keepLinesTogether"),
+        ("suppressHyphens", "hyphenate (the opposite)"),
+        ("suppressLineNumbers", "lineNumbers (the opposite)"),
+        ("bidi", "rightToLeft"),
+        ("kinsoku", "eastAsianLineBreak"),
+        ("wordWrap", "latinLineBreak (the opposite)"),
+        ("overflowPunct", "hangingPunctuation"),
+        ("topLinePunct", "compressLineStartPunctuation"),
+        ("autoSpaceDE", "spaceEastAsianLatin"),
+        ("autoSpaceDN", "spaceEastAsianDigits"),
+        ("adjustRightInd", "rightIndentToGrid"),
+        ("numChange", "numberingChange"),
+        ("fmtChange", "formatChange"),
+    ];
+
+    /// A paragraph props object (`paragraph.set`'s `props`, `style.set`'s `para`) that gives a
+    /// member under an old name is refused with the stored name, instead of leaving it out.
+    pub fn para_names(v: &Value, k: &str) -> Result<(), CmdError> {
+        match v.as_object().and_then(|props| OLD_PARA_NAMES.iter().find(|(old, _)| props.contains_key(*old))) {
+            Some((old, new)) => Err(CmdError::Params(format!("`{k}`: the paragraph member is `{new}`, not `{old}`"))),
             None => Ok(()),
         }
     }

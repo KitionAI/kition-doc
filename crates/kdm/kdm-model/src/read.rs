@@ -190,8 +190,8 @@ impl Reader<'_> {
         }
         let mut sheet = StyleSheet::empty();
         if let Some(map) = defaults.as_object_mut() {
-            sheet.default_chr = from(map.remove("defaultChr").unwrap_or(Value::Null))?;
-            sheet.default_para = from(map.remove("defaultPara").unwrap_or(Value::Null))?;
+            sheet.default_chr = from(map.remove("defaultMarks").unwrap_or(Value::Null))?;
+            sheet.default_para = from(map.remove("defaultParagraph").unwrap_or(Value::Null))?;
         }
         let mut entries: Vec<(f64, String, Value)> = self
             .replica
@@ -249,11 +249,11 @@ impl Reader<'_> {
         };
         for (_, _, entry) in &mut entries {
             self.locals.translate(entry);
-            if let Some(v) = entry.get("abstract").filter(|v| v.is_object()) {
+            if let Some(v) = entry.get("definition").filter(|v| v.is_object()) {
                 take(v.clone(), &mut abstracts)?;
             }
         }
-        if let Some(items) = rest.get("abstracts").and_then(Value::as_array) {
+        if let Some(items) = rest.get("definitions").and_then(Value::as_array) {
             for v in items.iter().filter(|v| v.is_object()) {
                 take(v.clone(), &mut abstracts)?;
             }
@@ -261,7 +261,7 @@ impl Reader<'_> {
 
         let mut minter = Minter::new(known.max_num);
         let abstract_id = |v: &mut Value| {
-            if let Some(slot) = v.get_mut("abstractId")
+            if let Some(slot) = v.get_mut("definition")
                 && let Some(key) = slot.as_str()
             {
                 // An abstract list no entry holds names nothing.
@@ -270,7 +270,7 @@ impl Reader<'_> {
         };
         let mut nums = Vec::new();
         for (_, key, entry) in entries {
-            let Some(mut v) = entry.get("num").filter(|v| v.is_object()).cloned() else { continue };
+            let Some(mut v) = entry.get("list").filter(|v| v.is_object()).cloned() else { continue };
             let id = match self.locals.nums.get(&key) {
                 Some(id) => *id,
                 None => {
@@ -286,7 +286,7 @@ impl Reader<'_> {
             abstract_id(&mut v);
             nums.push(from::<Num>(v)?);
         }
-        if let Some(items) = rest.get("nums").and_then(Value::as_array) {
+        if let Some(items) = rest.get("lists").and_then(Value::as_array) {
             for v in items.iter().filter(|v| v.is_object()) {
                 let mut v = v.clone();
                 abstract_id(&mut v);
@@ -359,7 +359,7 @@ impl Reader<'_> {
                 None => {
                     // A register never written (a script's or another writer's paragraph made
                     // with only its text) reads as the default properties, and the text is kept.
-                    let v = self.translated(&object, "para")?;
+                    let v = self.translated(&object, "paragraph")?;
                     let runs = self.replica.text_delta(&object, TEXT)?;
                     if has_anchor(&runs) {
                         fields.insert(object.clone(), compose(&runs));

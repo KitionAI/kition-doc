@@ -102,7 +102,7 @@ fn add(s: &mut Session, v: &Value) -> CmdResult {
         s.run("ink.stroke", &call)?;
     }
     s.doc.assign_object_ids();
-    let ids: Vec<String> = ink_ids(s).into_iter().filter(|id| !before.contains(id)).map(|id| id.to_string()).collect();
+    let ids: Vec<String> = ink_ids(s).into_iter().filter(|id| !before.contains(id)).map(kition_doc_doc::ids::shape).collect();
     Ok(json!({ "ids": ids }))
 }
 

@@ -25,7 +25,7 @@ use kition_doc_doc::StyleSheet;
 use kition_doc_doc::numbering::{Num, Numbering};
 use kition_doc_doc::para::OBJ;
 use kition_doc_doc::table::{Cell, Row};
-use kition_doc_doc::{Block, Document, Paragraph, PartKind, Table};
+use kition_doc_doc::{Block, Document, InlineObject, Paragraph, PartKind, Table};
 use kition_kit::kdm::asset::AssetRef;
 use kition_kit::kdm::{ObjectId, TextRun, Tx};
 use kition_kit::session::{BlobSink, diff_text, write_rich_text};
@@ -132,7 +132,7 @@ struct Writer<'w, 'tx> {
     /// `Inline` objects a field this write wrote names.
     claimed: HashSet<ObjectId>,
     /// Numbered drawings can move between paragraphs in one write.
-    numbered_inlines: Option<HashMap<u64, ObjectId>>,
+    numbered_inlines: Option<HashMap<String, ObjectId>>,
 }
 
 impl<'w, 'tx> Writer<'w, 'tx> {
@@ -426,7 +426,7 @@ impl Writer<'_, '_> {
         };
         let abstract_ref = |num: &Num, v: &mut Value| {
             if let (Some(uuid), Some(map)) = (abstracts.get(&num.abstract_id), v.as_object_mut()) {
-                map.insert("abstractId".into(), Value::String(uuid.clone()));
+                map.insert("definition".into(), Value::String(uuid.clone()));
             }
         };
         let mut used: HashSet<usize> = HashSet::new();
@@ -445,11 +445,11 @@ impl Writer<'_, '_> {
             }
             let own = first.get(&num.abstract_id).copied();
             used.extend(own);
-            let mut entry = json!({ "order": i, "num": v });
+            let mut entry = json!({ "order": i, "list": v });
             if let (Some(own), Some(map)) = (own, entry.as_object_mut())
                 && let Some(a) = abstract_value(own)?
             {
-                map.insert("abstract".into(), a);
+                map.insert("definition".into(), a);
             }
             self.objects.translate(&mut entry);
             if !same_json(&self.tx.map_get(&root, "lists", key)?, &entry) {
@@ -471,7 +471,7 @@ impl Writer<'_, '_> {
             .into_iter()
             .flatten()
             .collect();
-        let mut rest = json!({ "abstracts": rest_abstracts, "nums": rest_nums });
+        let mut rest = json!({ "definitions": rest_abstracts, "lists": rest_nums });
         self.objects.translate(&mut rest);
         self.set(&root, "numbering", rest)
     }
@@ -485,7 +485,7 @@ impl Writer<'_, '_> {
     /// left stale is written again.
     fn write_styles(&mut self, sheet: &StyleSheet) -> KdmResult<()> {
         let root = root_id();
-        let mut defaults = json!({ "defaultChr": value(&sheet.default_chr)?, "defaultPara": value(&sheet.default_para)? });
+        let mut defaults = json!({ "defaultMarks": value(&sheet.default_chr)?, "defaultParagraph": value(&sheet.default_para)? });
         self.objects.translate(&mut defaults);
         self.set(&root, "styleDefaults", defaults)?;
 
@@ -674,8 +674,8 @@ impl Writer<'_, '_> {
             }
             let object = ids.object.clone();
             let meta = self.objects.translated(para_meta(p)?);
-            self.set(&object, "para", meta)?;
-            self.set(&object, "kind", json!("para"))?;
+            self.set(&object, "paragraph", meta)?;
+            self.set(&object, "kind", json!("paragraph"))?;
             self.set(&object, "id", block_tool_id(block))?;
             self.set(&object, "wrap", wrap_value(&p.wrap)?)?;
             let olds: Vec<Vec<TextRun>> = parts.iter().map(|(k, t)| fields.was(*k).piece(*t).to_vec()).collect();
@@ -828,8 +828,10 @@ impl Writer<'_, '_> {
         match block {
             Block::Para(p) => {
                 let meta = self.objects.translated(para_meta(p)?);
-                let object = self
-                    .create("Block", vec![("id", block_tool_id(block)), ("kind", json!("para")), ("para", meta), ("wrap", wrap_value(&p.wrap)?)])?;
+                let object = self.create(
+                    "Block",
+                    vec![("id", block_tool_id(block)), ("kind", json!("paragraph")), ("paragraph", meta), ("wrap", wrap_value(&p.wrap)?)],
+                )?;
                 let text = self.write_text_field(&object, &[], p)?;
                 Ok(BlockIds::new(object, None, Some(text)))
             }
@@ -863,8 +865,8 @@ impl Writer<'_, '_> {
                 };
                 let text = self.write_text_field(&object, truth.runs(), p)?;
                 let meta = self.objects.translated(para_meta(p)?);
-                self.set(&object, "para", meta)?;
-                self.set(&object, "kind", json!("para"))?;
+                self.set(&object, "paragraph", meta)?;
+                self.set(&object, "kind", json!("paragraph"))?;
                 self.set(&object, "id", block_tool_id(after))?;
                 self.set(&object, "wrap", wrap_value(&p.wrap)?)?;
                 Ok(BlockIds { object, table: None, text: Some(text), merged: ids.merged.clone() })
@@ -883,7 +885,7 @@ impl Writer<'_, '_> {
                             }
                         }
                         self.set(&object, "table", object_value(&table.object))?;
-                        self.set(&object, "para", Value::Null)?;
+                        self.set(&object, "paragraph", Value::Null)?;
                         self.set(&object, "kind", json!("table"))?;
                         table
                     }
@@ -939,11 +941,12 @@ impl Writer<'_, '_> {
                 .map(ObjectId::from_string)
                 .filter(|id| self.is_inline(id));
             let uid = o.tool_uid().filter(|uid| *uid > 0);
-            let reuse = match uid {
-                Some(uid) => {
-                    let uid = u64::from(uid);
-                    at_anchor.filter(|id| self.tx.get(id, "uid").ok().and_then(|v| v.as_u64()) == Some(uid)).or_else(|| self.numbered_inline(uid))
-                }
+            // The object's id, `shape:<n>` (`equation:<n>`): its tool id.
+            let tool_id = uid.map(|uid| tool_id(o, uid));
+            let reuse = match &tool_id {
+                Some(tool) => at_anchor
+                    .filter(|id| self.tx.get(id, "uid").ok().is_some_and(|v| v.as_str() == Some(tool.as_str())))
+                    .or_else(|| self.numbered_inline(tool)),
                 None => at_anchor,
             };
             // A shape's frame is its own register, so a move and a format both stay; an edited
@@ -978,9 +981,9 @@ impl Writer<'_, '_> {
                     id
                 }
             };
-            // A drawing object's, picture's or equation's number is its tool id:
-            // `drawing.*` take a drawing object's.
-            self.set(&id, "uid", o.tool_uid().filter(|uid| *uid > 0).map_or(Value::Null, |uid| serde_json::json!(uid)))?;
+            // A drawing object's, picture's or equation's id is its tool id: `drawing.*` take a
+            // drawing object's.
+            self.set(&id, "uid", tool_id.map_or(Value::Null, Value::String))?;
             if crate::charts::write(self.tx, &id, chart.as_ref())? {
                 self.wrote = true;
             }
@@ -1014,18 +1017,18 @@ impl Writer<'_, '_> {
         self.tx.create(INLINE, fields(pairs))
     }
 
-    fn numbered_inline(&mut self, uid: u64) -> Option<ObjectId> {
-        let by_number = self.numbered_inlines.get_or_insert_with(|| {
+    fn numbered_inline(&mut self, tool_id: &str) -> Option<ObjectId> {
+        let by_id = self.numbered_inlines.get_or_insert_with(|| {
             self.tx
                 .objects_of_type(INLINE)
                 .into_iter()
                 .filter_map(|id| {
-                    let number = self.tx.get(&id, "uid").ok()?.as_u64()?;
-                    Some((number, id))
+                    let tool = self.tx.get(&id, "uid").ok()?.as_str()?.to_owned();
+                    Some((tool, id))
                 })
                 .collect()
         });
-        by_number.get(&uid).filter(|id| !self.claimed.contains(*id)).cloned()
+        by_id.get(tool_id).filter(|id| !self.claimed.contains(*id)).cloned()
     }
 
     fn is_inline(&self, id: &ObjectId) -> bool {
@@ -1565,6 +1568,12 @@ impl<'a> ListFields<'a> {
     fn take_changed(&mut self) -> BTreeMap<usize, Composition> {
         std::mem::take(&mut self.now)
     }
+}
+
+/// The tool id of numbered object `o` (`uid` > 0): `equation:<n>` for an equation, `shape:<n>`
+/// for a drawing object or a picture.
+pub(crate) fn tool_id(o: &InlineObject, uid: u32) -> String {
+    kition_doc_doc::ids::object(uid, matches!(o, InlineObject::Equation { .. }))
 }
 
 /// The object id of the drawing object numbered `uid` (its tool id): the same on every read.

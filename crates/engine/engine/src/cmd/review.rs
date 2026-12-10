@@ -610,7 +610,7 @@ fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
                 let mut v = json!({
                     "kind": c.kind, "start": pos_json(&s.doc, &c.a), "end": pos_json(&s.doc, &c.b),
                     "text": s.doc.copy_range(&c.a, &c.b).plain_text(),
-                    "author": rev.map(|r| r.author.clone()), "date": rev.map(|r| r.date.clone()),
+                    "author": rev.map(|r| r.author.clone()), "created": rev.map(|r| r.date.clone()).filter(|d| !d.is_empty()),
                 });
                 if c.kind == "format" {
                     v["description"] = json!(fmt_revisions::describe(&c.props));

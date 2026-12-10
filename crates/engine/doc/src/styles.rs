@@ -32,15 +32,21 @@ pub struct Style {
     /// Linked character/paragraph style id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub linked: Option<String>,
+    /// Stored as `paragraph`.
+    #[serde(rename = "paragraph")]
     pub para: ParaProps,
+    /// Stored as `marks`.
+    #[serde(rename = "marks")]
     pub chr: CharProps,
     /// Gallery order (lower first).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
-    /// Shown in the Styles gallery on the Home tab.
+    /// Shown in the Styles gallery on the Home tab; stored as `gallery`.
+    #[serde(rename = "gallery")]
     pub quick: bool,
     pub hidden: bool,
-    /// Built in (cannot be deleted).
+    /// Built in (cannot be deleted); stored as `builtIn`.
+    #[serde(rename = "builtIn")]
     pub builtin: bool,
     /// Table style: conditional formatting for header row, banding etc.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,6 +67,7 @@ pub struct TableStyleParts {
     pub cell_insets: Option<[f32; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header_fill: Option<Color>,
+    #[serde(rename = "headerMarks")]
     pub header_chr: CharProps,
     /// Cell borders of the header row (`firstRow` region's `w:tcBorders`): `between` is the
     /// border between header rows, `inside_v` between its cells.
@@ -69,6 +76,7 @@ pub struct TableStyleParts {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub band_fill: Option<Color>,
     /// Character formatting of the odd row bands (`band1Horz` region).
+    #[serde(rename = "bandMarks")]
     pub band_chr: CharProps,
     /// Cell borders of the odd row bands (`band1Horz` region's `w:tcBorders`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,20 +84,23 @@ pub struct TableStyleParts {
     /// Rows per band (`w:tblStyleRowBandSize`); one when unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub band_size: Option<u32>,
+    #[serde(rename = "firstColumnMarks")]
     pub first_col_chr: CharProps,
+    #[serde(rename = "totalMarks")]
     pub total_chr: CharProps,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_border_top: Option<Border>,
     /// Shading and cell borders of the first column (`firstCol` region).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "firstColumnFill", skip_serializing_if = "Option::is_none")]
     pub first_col_fill: Option<Color>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "firstColumnBorders", skip_serializing_if = "Option::is_none")]
     pub first_col_borders: Option<Borders>,
     /// The last column (`lastCol` region).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "lastColumnFill", skip_serializing_if = "Option::is_none")]
     pub last_col_fill: Option<Color>,
+    #[serde(rename = "lastColumnMarks")]
     pub last_col_chr: CharProps,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "lastColumnBorders", skip_serializing_if = "Option::is_none")]
     pub last_col_borders: Option<Borders>,
     /// Shading and cell borders of the total (last) row (`lastRow` region); a top edge left
     /// unset falls back to `total_border_top`.
@@ -98,10 +109,11 @@ pub struct TableStyleParts {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_borders: Option<Borders>,
     /// The odd column bands (`band1Vert` region).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "columnBandFill", skip_serializing_if = "Option::is_none")]
     pub col_band_fill: Option<Color>,
+    #[serde(rename = "columnBandMarks")]
     pub col_band_chr: CharProps,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "columnBandBorders", skip_serializing_if = "Option::is_none")]
     pub col_band_borders: Option<Borders>,
     /// The `.docx` values beside the fills above that the colours do not give back
     /// ([`ColorKept`]), by field name (`fill`, `headerFill`…).
@@ -190,8 +202,10 @@ pub struct TableStyleProps {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct StyleSheet {
-    /// Document defaults (`w:docDefaults`).
+    /// Document defaults (`w:docDefaults`), stored as `defaultMarks` and `defaultParagraph`.
+    #[serde(rename = "defaultMarks")]
     pub default_chr: CharProps,
+    #[serde(rename = "defaultParagraph")]
     pub default_para: ParaProps,
     pub styles: Vec<Style>,
 }
