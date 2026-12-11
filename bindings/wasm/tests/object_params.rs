@@ -137,7 +137,7 @@ fn every_allow_list_entry_is_used() {
 }
 
 /// Drawing objects are named by their number, the `Inline` object's tool id, in the parameters
-/// whose handler resolves them (`DrawingOp::parse`): `ids`, `id`, and a connector's `from` and
+/// whose handler resolves them (`DrawingOp::parse`): `ids` (a list, one object too), and a connector's `from` and
 /// `to`; never by a step's `on` (no targets for it to fill), which names paragraphs and ranges.
 #[test]
 fn drawing_object_parameters_are_typed() {
@@ -149,7 +149,7 @@ fn drawing_object_parameters_are_typed() {
         assert!(get(id).object_types.contains(&("ids", &["Inline"][..])), "{id}");
     }
     assert_eq!(get("drawing.connect").objects, &["from", "to"]);
-    assert_eq!(get("drawing.text").objects, &["id"]);
+    assert_eq!(get("drawing.text").objects, &["ids"]);
     // Positions are places, never ids.
     assert_eq!(get("select.range").places, &["anchor", "focus"]);
     assert_eq!(get("paragraph.text").places, &["index"]);

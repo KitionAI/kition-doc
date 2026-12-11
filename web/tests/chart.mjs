@@ -58,7 +58,7 @@ try {
   await kit.getByTestId('doc-chart-legend-top').click()
   await until(async () => (await chart()).legend === 'top', 'the legend moves')
   await kit.getByTestId('doc-chart-gridlines').click()
-  await until(async () => (await chart()).gridlines === false, 'gridlines off')
+  await until(async () => (await chart()).axes?.some((a) => a.id === 2 && !a.majorGridlines), 'gridlines off')
   console.log('PASS type and elements from Chart Design')
   // Chart Elements: a trendline and error bars on every series.
   await kit.getByTestId('doc-chart-trendline').click()
@@ -82,10 +82,10 @@ try {
   await kit.getByTestId('doc-chart-axis-max').fill('20')
   await kit.getByTestId('doc-chart-axis-major').fill('5')
   await kit.getByTestId('doc-chart-axis-ok').click()
-  await until(async () => (await chart()).yAxis?.max === 20 && (await chart()).yAxis?.major === 5, 'Format Axis sets the scale')
+  await until(async () => (await chart()).axes?.some((a) => a.id === 2 && a.max === 20 && a.major === 5), 'Format Axis sets the scale')
   await kit.getByTestId('doc-chart-label-position').click()
   await kit.getByTestId('doc-chart-label-position-top').click()
-  await until(async () => (await chart()).dataLabels && (await chart()).dataLabelPosition === 'top', 'labels above the points')
+  await until(async () => (await chart()).labels?.value === true && (await chart()).labels?.position === 'top', 'labels above the points')
   await kit.getByTestId('doc-chart-format-series').click()
   await kit.getByTestId('doc-chart-series-width').fill('3')
   await kit.getByTestId('doc-chart-series-marker').selectOption('square')
@@ -121,7 +121,7 @@ try {
 
   // The agent's path is the same command.
   const id = (await charts())[0].id
-  await run('drawing.chart', { id, title: 'Revenue 收入' })
+  await run('drawing.chart', { ids: [id], title: 'Revenue 收入' })
   await until(async () => (await chart()).title === 'Revenue 收入', 'an agent sets the title')
   const before = await chart()
 
@@ -134,15 +134,15 @@ try {
   await until(async () => (await charts()).length === 1, 'the chart reopens')
   assert.equal((await charts())[0].id, id, 'the same id')
   assert.deepEqual(await chart(), before, 'the chart reads back as it was saved')
-  await run('drawing.chart', { id, kind: 'bar', dataLabels: true })
-  await until(async () => (await chart()).kind === 'bar' && (await chart()).dataLabels === true, 'the reopened chart changes again')
+  await run('drawing.chart', { ids: [id], kind: 'bar', labels: { value: true } })
+  await until(async () => (await chart()).kind === 'bar' && (await chart()).labels?.value === true, 'the reopened chart changes again')
   console.log('PASS save as .docx, reopen and edit again')
 
   // A commenter cannot change it.
   await open('&role=commenter')
   await reopen('Chart.docx', data)
   await until(async () => (await charts()).length === 1, 'the commenter sees the chart')
-  await assert.rejects(() => run('drawing.chart', { id, title: 'No' }), /comment|read-only|not allowed/i)
+  await assert.rejects(() => run('drawing.chart', { ids: [id], title: 'No' }), /comment|read-only|not allowed/i)
   assert.deepEqual(errors, [])
   console.log('PASS a commenter cannot edit the chart')
 } catch (error) {

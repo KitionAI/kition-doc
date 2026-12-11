@@ -219,7 +219,7 @@ try {
 
   // Text into the shape (its own text box story), by command as an agent sets it.
   const id = (await shapes())[0].id
-  await run('drawing.text', { id, text: 'Plan 计划' })
+  await run('drawing.text', { ids: [id], text: 'Plan 计划' })
   await until(async () => (await shapes())[0].text?.paragraphs[0].runs[0].text === 'Plan 计划', 'the shape takes text')
 
   // Save as .docx, reopen, and edit again.

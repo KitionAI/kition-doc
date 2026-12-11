@@ -784,7 +784,7 @@ async fn formatting_and_replacing_drawing_text_rest_on_the_frame_they_validate()
         let params = if command == "drawing.format" {
             json!({ "ids": [uid], "fill": { "color": { "rgb": "#FF0000" } } })
         } else {
-            json!({ "id": uid, "text": "Hi" })
+            json!({ "ids": [uid], "text": "Hi" })
         };
         let mut probe = DocDocument::open(FILE, &bytes).unwrap();
         probe.execute("page.pageSetup", json!({ "section": { "margins": { "left": 200000 } } })).unwrap();

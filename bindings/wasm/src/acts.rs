@@ -129,20 +129,16 @@ pub fn declare(command: &mut KitCommand) {
         SELECTION
     };
     match id {
-        // An object is named in `ids` (or `id`) alone, never in a step's `on` (which names
-        // paragraphs and ranges of a paragraph): no targets for `on` to fill.
+        // An object is named in `ids` alone (a list, one object too), never in a step's `on`
+        // (which names paragraphs and ranges of a paragraph): no targets for `on` to fill.
         "drawing.describe" | "drawing.delete" | "drawing.transform" | "drawing.format" | "drawing.group" | "drawing.ungroup" | "drawing.arrange"
-        | "drawing.chart" => {
-            command.objects = &["id", "ids"];
-            command.object_types = &[("ids", &["Inline"]), ("id", &["Inline"])];
-        }
-        "drawing.text" => {
-            command.objects = &["id"];
-            command.object_types = &[("id", &["Inline"])];
+        | "drawing.chart" | "drawing.text" => {
+            command.objects = &["ids"];
+            command.object_types = &[("ids", &["Inline"])];
         }
         "drawing.reconnect" => {
-            command.objects = &["id", "to"];
-            command.object_types = &[("id", &["Inline"]), ("to", &["Inline"])];
+            command.objects = &["ids", "to"];
+            command.object_types = &[("ids", &["Inline"]), ("to", &["Inline"])];
         }
         "drawing.connect" => {
             command.objects = &["from", "to"];

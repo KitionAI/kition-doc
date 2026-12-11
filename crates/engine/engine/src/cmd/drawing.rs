@@ -33,15 +33,15 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(r)
         })
         .params(
-            r#"{"kind"?: "shape"|"textBox"|"chart"|"picture", "picture"?: {path, description?} (an image file of the workspace, for a picture), "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?: "page:<n>" (the page's id, from 1), "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, grouping?, title?, categories?, series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id, title?, majorGridlines?, min?, max?, major?}]}}"#,
+            r#"{"kind"?: "shape"|"textBox"|"chart"|"picture", "picture"?: {path, description?} (an image file of the workspace, for a picture), "geometry"?: {"preset", "adjust"?}, "frame"?: {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret), "placement"?: {"page"?: "page:<n>" (the page's id, from 1), "wrap"?: "inline"|"square"|"tight"|"through"|"topAndBottom"|"behindText"|"inFrontOfText"}, "fill"?, "stroke"?, "text"?, "chart"?: {kind?, grouping?, title?, categories? (a scatter chart's X values, numbers as texts), series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id (1 the category axis, 2 the value axis), title?, majorGridlines?, min?, max?, major?}]}}"#,
         ),
         CommandSpec::new("drawing.delete", "Delete Drawing Objects", "", |s, v| apply(s, "drawing.delete", v)).params(r#"{"ids": [id]}"#),
         CommandSpec::new("drawing.transform", "Transform Drawing Objects", "", |s, v| apply(s, "drawing.transform", v))
             .params(r#"{"ids": [id], "frame"? | "dx"?, "dy"?, "rotateBy"?, "flipH"?, "flipV"?}"#),
         CommandSpec::new("drawing.format", "Format Drawing Objects", "", |s, v| apply(s, "drawing.format", v)).params(r#"{"ids": [id], "fill"?, "stroke"?, "geometry"?, "effects"?, "placement"?, "picture"?: {description} (a picture's alternative text)}"#),
-        CommandSpec::new("drawing.text", "Set Drawing Object Text", "", |s, v| apply(s, "drawing.text", v)).params(r#"{"id", "text"?: string | {"paragraphs", "verticalAlign"?, "insets"?, …}, "warp"?}"#),
+        CommandSpec::new("drawing.text", "Set Drawing Object Text", "", |s, v| apply(s, "drawing.text", v)).params(r#"{"ids": [id], "text"?: string | {"paragraphs", "verticalAlign"?, "insets"?, …}, "warp"?}"#),
         CommandSpec::new("drawing.reconnect", "Reconnect Connector", "", |s, v| apply(s, "drawing.reconnect", v))
-            .params(r#"{"id", "end": "start" | "end", "to"?: id, "site"?: n, "point"?: [x, y]}"#),
+            .params(r#"{"ids": [one id], "end": "start" | "end", "to"?: id, "site"?: n, "point"?: [x, y]}"#),
         CommandSpec::new("drawing.connect", "Connect Drawing Objects", "", connect)
             .params(r#"{"from": id, "to": id, "fromSite"?, "toSite"?, "geometry"?: {"preset": "straightConnector1"|"bentConnector3"|"curvedConnector3"}} (floating shapes)"#),
         CommandSpec::new("drawing.group", "Group Drawing Objects", "", group)
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("chart.insert", "Chart", "Insert › Illustrations", |s, v| insert(s, &chart_insert(v)?))
             .params(r#"{"kind"?: "column"|"stackedColumn"|"percentColumn"|"bar"|"stackedBar"|"percentBar"|"line"|"lineMarkers"|"stackedLine"|"area"|"stackedArea"|"pie"|"doughnut"|"scatter"|"radar", "title"?: text|null, "categories"?, "series"?: [{name, values, color?}], "legend"?, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "width"?: pt, "height"?: pt} (in line at the caret, which stays after it; without data, two sample series over three categories)"#),
         CommandSpec::new("drawing.chart", "Change Chart", "", |s, v| apply(s, "drawing.chart", v)).params(
-            r#"{"id", "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "grouping"?, "labels"?: {value?, position?, numberFormat?}, "axes"?: [{id, title?, majorGridlines?, min?, max?, major?, numberFormat?, hidden?}], "categories"?, "series"?: [{name, values, color?}], "seriesFormat"?: [{index, color?, lineWidth?, marker?, smooth?, kind?, secondary?, trendline?: {kind: "linear"|"exponential"|"logarithmic"|"polynomial"|"power"|"movingAverage", order?, period?, forward?, backward?}|null, errorBars?: {kind: "fixedValue"|"percentage"|"standardDeviation"|"standardError", value?}|null}]}"#,
+            r#"{"ids": [id], "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "grouping"?, "labels"?: {value?, position?, numberFormat?}, "axes"?: [{id (1 the category axis, 2 the value axis, 4 the secondary value axis: there once a series is secondary, in this call too), title?, majorGridlines?, min?, max?, major?, numberFormat?, hidden?}], "categories"? (a scatter chart's X values, numbers as texts), "series"?: [{name, values, color?}], "seriesFormat"?: [{index, color?, lineWidth?, marker?, smooth?, kind?, secondary? (true: drawn against axis 4), trendline?: {kind: "linear"|"exponential"|"logarithmic"|"polynomial"|"power"|"movingAverage", order?, period?, forward?, backward?}|null, errorBars?: {kind: "fixedValue"|"percentage"|"standardDeviation"|"standardError", value?}|null}]}"#,
         ),
     ]
 }
@@ -175,8 +175,10 @@ fn chart_drawn(s: &Session, mut g: Graphic, w: f32, h: f32) -> Graphic {
 
 fn object_ids(v: &Value) -> Result<Option<Vec<u32>>, DrawingError> {
     let list: Vec<&Value> = match (v.get("ids"), v.get("id")) {
-        (Some(Value::Array(a)), _) => a.iter().collect(),
-        (None, Some(x)) => vec![x],
+        (Some(Value::Array(a)), None) => a.iter().collect(),
+        (_, Some(id)) => {
+            return Err(DrawingError::invalid(format!("a `drawing.*` command names its objects in `ids`, a list, not `id`: `ids: [{id}]`")));
+        }
         (None, None) => return Ok(None),
         _ => return Err(DrawingError::invalid("`ids` is a list of ids")),
     };
@@ -557,6 +559,7 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
 /// A text box's story as the shared description's text (DR8): its paragraphs' alignment and
 /// their runs' font, size, weight, slant, underline and colour.
 fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Paragraph> {
+    use kition_doc_doc::props::ThemeFont;
     use kition_office_core::stored::{Align, ParaProps, Paragraph, Run, RunProps, Underline};
     let blocks = s.doc.parts.get(&id).map(|p| p.blocks.clone()).unwrap_or_default();
     let mut paragraphs = Vec::new();
@@ -573,13 +576,21 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
                 continue;
             }
             let pr = &r.props;
+            // Each script's font: a theme font that holds as its code (the shared conversion
+            // describes it as `themeFont…`, never beside the family), else the family.
+            let held = pr.font_theme.as_deref().map(|t| t.holding(pr)).unwrap_or_default();
+            let code =
+                |theme: Option<ThemeFont>, script: &str| theme.map(|t| format!("{}-{script}", if t == ThemeFont::Major { "+mj" } else { "+mn" }));
             let mut props = RunProps {
-                font_family: pr.font.clone(),
+                font_family: code(held.latin, "lt").or_else(|| pr.font.clone()),
+                font_family_east_asian: code(held.east_asian, "ea").or_else(|| pr.font_ea.clone()),
+                font_family_complex_script: code(held.complex_script, "cs").or_else(|| pr.font_cs.clone()),
                 font_size: pr.size.map(f64::from),
                 bold: pr.bold,
                 italic: pr.italic,
                 underline: pr.underline.map(|u| if u == kition_doc_doc::props::Underline::None { Underline::None } else { Underline::Single }),
                 fill: pr.color.clone().map(Fill::Solid),
+                link: pr.link.as_deref().map(kition_office_core::stored::Hyperlink::url),
                 ..RunProps::default()
             };
             stored_marks(pr, &mut props);
@@ -602,8 +613,43 @@ fn theme_slot(s: &Session, i: usize) -> Rgb {
     s.doc.theme_colors().get(i).or_else(|| kition_doc_doc::THEME_COLORS.get(i)).copied().unwrap_or(Rgb::BLACK)
 }
 
-/// The shared description's text as a text box's story: a paragraph per paragraph, a run per run.
-fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError> {
+/// A written run's font for one script (`own`: `lt`, `ea` or `cs`): its family, or the theme font
+/// it names, the document's theme's `major` or `minor` font of that script (the theme font is kept
+/// beside it, as a document stores one). A family and a theme font together, or a theme font's code
+/// as a family, are refused by the shared rule; another script's theme font (`minorEastAsian` for
+/// Latin text) is refused, as a document holds a script's own theme font only.
+fn run_font(
+    family: Option<String>,
+    word: Option<kition_office_core::stored::ThemeFontWord>,
+    own: &str,
+    member: &str,
+    font_of: impl Fn(&kition_office_core::stored::FontSet) -> &String,
+    theme: &kition_office_core::stored::Theme,
+) -> Result<(Option<String>, Option<kition_doc_doc::props::ThemeFont>), DrawingError> {
+    use kition_doc_doc::props::ThemeFont;
+    use kition_office_core::stored::ThemeFontWord;
+    kition_office_core::stored::join_theme_font(family.clone(), word, own, member).map_err(DrawingError::invalid)?;
+    let theme_font = match word {
+        None => return Ok((family, None)),
+        Some(ThemeFontWord::Major) => ThemeFont::Major,
+        Some(ThemeFontWord::Minor) => ThemeFont::Minor,
+        Some(_) => {
+            let theme_member = format!("themeFont{}", member.trim_start_matches("fontFamily"));
+            return Err(DrawingError::unsupported(
+                &format!("text.{theme_member}"),
+                format!("a document's text takes its own script's theme font in `{theme_member}`: `major` or `minor`"),
+            ));
+        }
+    };
+    let set = if theme_font == ThemeFont::Major { &theme.fonts.major } else { &theme.fonts.minor };
+    let font = font_of(set);
+    Ok(((!font.is_empty()).then(|| font.clone()), Some(theme_font)))
+}
+
+/// The shared description's text as a text box's story: a paragraph per paragraph, a run per run;
+/// a theme font is the font `theme` gives it.
+fn story_blocks(t: &dm::TextBody, theme: &kition_office_core::stored::Theme) -> Result<kition_doc_doc::Blocks, DrawingError> {
+    use kition_doc_doc::props::ThemeFonts;
     if t.text_direction.is_some() || t.columns.is_some_and(|n| n > 1) || t.column_spacing.is_some() {
         return Err(DrawingError::unsupported(
             if t.text_direction.is_some() { "text.textDirection" } else { "text.columns" },
@@ -625,8 +671,38 @@ fn story_blocks(t: &dm::TextBody) -> Result<kition_doc_doc::Blocks, DrawingError
                 ));
             }
             let marks = run_marks(r)?;
+            let (font, latin) = run_font(r.font_family.clone(), r.theme_font, "lt", "fontFamily", |set| &set.latin, theme)?;
+            let (font_ea, east_asian) =
+                run_font(r.font_family_east_asian.clone(), r.theme_font_east_asian, "ea", "fontFamilyEastAsian", |set| &set.east_asian, theme)?;
+            let (font_cs, complex_script) = run_font(
+                r.font_family_complex_script.clone(),
+                r.theme_font_complex_script,
+                "cs",
+                "fontFamilyComplexScript",
+                |set| &set.complex_script,
+                theme,
+            )?;
+            let fonts = ThemeFonts { latin, east_asian, complex_script, font: font.clone(), font_ea: font_ea.clone(), font_cs: font_cs.clone() };
+            let link = match &r.link {
+                None => None,
+                Some(kition_office_core::stored::Hyperlink { action: kition_office_core::stored::Action::Url { url }, tooltip, highlight_click })
+                    if tooltip.is_empty() && !highlight_click =>
+                {
+                    Some(url.clone())
+                }
+                Some(_) => {
+                    return Err(DrawingError::unsupported(
+                        "text.link",
+                        "a link in a document opens a web address or a place in it, `{\"kind\": \"url\", \"url\": \"#bookmark\"}`, with no tooltip",
+                    ));
+                }
+            };
             let props = CharProps {
-                font: r.font_family.clone(),
+                link,
+                font,
+                font_ea,
+                font_cs,
+                font_theme: (!fonts.is_empty()).then(|| Box::new(fonts)),
                 size: r.font_size.map(|v| v as f32),
                 bold: r.bold,
                 italic: r.italic,
@@ -1077,7 +1153,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         })
     };
     let text = match (&after.text, unbent(&after.text) != unbent(&before.text)) {
-        (Some(t), true) => Some(story_blocks(t).map_err(|e| fail(cmd, e))?),
+        (Some(t), true) => Some(story_blocks(t, &s.doc.theme).map_err(|e| fail(cmd, e))?),
         _ => None,
     };
     let warp_of = |t: &Option<dm::TextBody>| t.as_ref().and_then(|t| t.warp.clone());
@@ -1556,7 +1632,7 @@ mod tests {
             { "align": "justify", "justifyBy": "kashida", "runs": [{ "text": "kashida" }] },
             { "align": "right", "runs": [{ "text": "end" }] }
         ]);
-        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": paragraphs } })).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "text": { "paragraphs": paragraphs } })).unwrap();
         let read = |s: &mut Session| {
             let t = obj(s, &id).text.unwrap();
             t.paragraphs.iter().map(|p| (p.align, p.align_last, p.justify_by)).collect::<Vec<_>>()
@@ -1569,7 +1645,7 @@ mod tests {
         assert_eq!(read(&mut s), want);
         // The description written back changes nothing, and a saved file keeps it.
         let described = serde_json::to_value(obj(&mut s, &id).text.unwrap()).unwrap();
-        s.run("drawing.text", &json!({ "id": id, "text": described })).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "text": described })).unwrap();
         assert_eq!(read(&mut s), want);
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
@@ -1592,7 +1668,7 @@ mod tests {
             { "align": "center", "runs": [{ "text": "Q3 " }, { "text": "results", "bold": true, "fontSize": 18, "color": { "rgb": "#C00000" } }] },
             { "runs": [{ "text": "up 12%", "italic": true, "underline": "single", "fontFamily": "Arial" }] }
         ]);
-        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": paragraphs } })).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "text": { "paragraphs": paragraphs } })).unwrap();
         let t = obj(&mut s, &id).text.unwrap();
         assert_eq!(t.paragraphs.len(), 2);
         assert_eq!(t.paragraphs[0].align, Some(dm::Align::Center));
@@ -1618,10 +1694,65 @@ mod tests {
             (Some(dm::Align::Center), Some(true), Some(true))
         );
         // A run takes a theme colour too: it is stored as the shared colour.
-        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": { "theme": "accent1" } }] }] } }))
+        s.run("drawing.text", &json!({ "ids": [id], "text": { "paragraphs": [{ "runs": [{ "text": "a", "color": { "theme": "accent1" } }] }] } }))
             .unwrap();
         let run = &obj(&mut s, &id).text.unwrap().paragraphs[0].runs[0];
         assert_eq!(run.color.as_ref().map(|c| c.base.clone()), Some(dm::ColorBase::Theme(kition_doc_doc::SchemeSlot::Accent1)));
+    }
+
+    /// A run written to a text box takes the fonts of every script and a link as drawing.describe
+    /// reads them back: East Asian and complex script families, a theme font by its word (the
+    /// theme's font of that script), a web link; it reopens the same. Another script's theme font,
+    /// a family beside a theme font, a theme font's code as a family and a link with a tooltip are
+    /// refused.
+    #[test]
+    fn a_text_box_run_takes_every_scripts_font_and_a_link_as_described() {
+        let mut s = session();
+        let id = s
+            .run("drawing.insert", &json!({ "kind": "textBox", "frame": { "x": 100, "y": 300, "width": 240, "height": 120 }, "text": "x" }))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let runs = json!([
+            { "text": "Body ", "themeFont": "minor", "themeFontEastAsian": "major" },
+            { "text": "标题", "fontFamily": "Arial", "fontFamilyEastAsian": "SimSun", "fontFamilyComplexScript": "Arial Unicode MS" },
+            { "text": "link", "link": { "kind": "url", "url": "https://example.com/" } }
+        ]);
+        s.run("drawing.text", &json!({ "ids": [id], "text": { "paragraphs": [{ "runs": runs }] } })).unwrap();
+        let read = |s: &mut Session| obj(s, &id).text.unwrap().paragraphs[0].runs.clone();
+        let runs = read(&mut s);
+        assert_eq!(
+            (runs[0].theme_font, runs[0].theme_font_east_asian, runs[0].font_family.as_deref()),
+            (Some(kition_office_core::stored::ThemeFontWord::Minor), Some(kition_office_core::stored::ThemeFontWord::Major), None)
+        );
+        assert_eq!(
+            (runs[1].font_family.as_deref(), runs[1].font_family_east_asian.as_deref(), runs[1].font_family_complex_script.as_deref()),
+            (Some("Arial"), Some("SimSun"), Some("Arial Unicode MS"))
+        );
+        assert_eq!(runs[2].link, Some(kition_office_core::stored::Hyperlink::url("https://example.com/")));
+        // The theme font is the theme's body font, kept beside it as the document stores it.
+        let story = s.doc.parts.values().find_map(|p| p.blocks.iter().find_map(|b| b.as_para().filter(|p| p.text.starts_with("Body")).cloned()));
+        let minor = s.doc.minor_font().to_owned();
+        assert_eq!(story.and_then(|p| p.runs.first().and_then(|r| r.props.font.clone())), Some(minor));
+        // Written back as read, it reads the same; saved and reopened, too.
+        let described = serde_json::to_value(obj(&mut s, &id).text.unwrap()).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "text": described })).unwrap();
+        assert_eq!(read(&mut s), runs);
+        let bytes = kition_doc_docx::write(&s.doc).unwrap();
+        let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
+        let again = obj(&mut back, &id).text.unwrap().paragraphs[0].runs.clone();
+        assert_eq!(again, runs);
+        for refused in [
+            json!({ "text": "a", "themeFont": "minorEastAsian" }),
+            json!({ "text": "a", "fontFamily": "Arial", "themeFont": "minor" }),
+            json!({ "text": "a", "fontFamily": "+mn-lt" }),
+            json!({ "text": "a", "link": { "kind": "url", "url": "https://example.com/", "tooltip": "Example" } }),
+        ] {
+            let params = json!({ "ids": [id], "text": { "paragraphs": [{ "runs": [refused] }] } });
+            assert!(s.run("drawing.text", &params).is_err(), "{params}");
+        }
+        assert_eq!(read(&mut s), runs, "a refused text changes nothing");
     }
 
     #[test]
@@ -1709,7 +1840,7 @@ mod tests {
         // The frame changes and the words stay.
         s.run(
             "drawing.text",
-            &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "Bottom" }] }], "verticalAlign": "bottom", "insets": { "left": 0, "top": 0, "right": 0, "bottom": 0 } } }),
+            &json!({ "ids": [id], "text": { "paragraphs": [{ "runs": [{ "text": "Bottom" }] }], "verticalAlign": "bottom", "insets": { "left": 0, "top": 0, "right": 0, "bottom": 0 } } }),
         )
         .unwrap();
         assert_eq!(body(&mut s, &id), (dm::VerticalAlign::Bottom, [0.0; 4], "Bottom".to_string()));
@@ -1741,9 +1872,12 @@ mod tests {
         let d = draws(&s);
         assert!(glyphs(&d) == 0 && d.iter().any(|d| matches!(d, Draw::Path { segs, .. } if segs.len() > 50)));
         // A new warp keeps the words and their formatting.
-        s.run("drawing.text", &json!({ "id": id, "text": { "paragraphs": [{ "runs": [{ "text": "Art ", "bold": true }, { "text": "text" }] }] } }))
-            .unwrap();
-        s.run("drawing.text", &json!({ "id": id, "warp": { "preset": "textWave1", "adjust": { "adj1": 15000 } } })).unwrap();
+        s.run(
+            "drawing.text",
+            &json!({ "ids": [id], "text": { "paragraphs": [{ "runs": [{ "text": "Art ", "bold": true }, { "text": "text" }] }] } }),
+        )
+        .unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "warp": { "preset": "textWave1", "adjust": { "adj1": 15000 } } })).unwrap();
         let t = obj(&mut s, &id).text.unwrap();
         assert_eq!((t.text().as_str(), t.paragraphs[0].runs[0].bold, t.warp.as_ref().unwrap().adjust["adj1"]), ("Art text", Some(true), 15000.0));
         // The adjust value is drawn: a smaller wave bends the outlines less.
@@ -1751,21 +1885,21 @@ mod tests {
             d.into_iter().filter_map(|d| if let Draw::Path { segs, .. } = d { Some(format!("{segs:?}")) } else { None }).collect::<Vec<_>>()
         };
         let deep = paths(draws(&s));
-        s.run("drawing.text", &json!({ "id": id, "warp": { "preset": "textWave1", "adjust": { "adj1": 2000 } } })).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "warp": { "preset": "textWave1", "adjust": { "adj1": 2000 } } })).unwrap();
         assert_ne!(paths(draws(&s)), deep);
-        s.run("drawing.text", &json!({ "id": id, "warp": { "preset": "textWave1", "adjust": { "adj1": 15000 } } })).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "warp": { "preset": "textWave1", "adjust": { "adj1": 15000 } } })).unwrap();
         // Saved and reopened, it keeps its warp and adjust values.
         let bytes = kition_doc_docx::write(&s.doc).unwrap();
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         let again = obj(&mut back, &id).text.unwrap().warp.unwrap();
         assert_eq!((again.preset.as_str(), again.adjust["adj1"]), ("textWave1", 15000.0));
         // Removed, the text is flat glyphs again; undo bends it back.
-        s.run("drawing.text", &json!({ "id": id, "warp": null })).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "warp": null })).unwrap();
         assert_eq!(warp(&mut s, &id), None);
         assert!(glyphs(&draws(&s)) > 0);
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(warp(&mut s, &id).as_deref(), Some("textWave1"));
-        assert!(s.run("drawing.text", &json!({ "id": id, "warp": "textSpiral" })).is_err());
+        assert!(s.run("drawing.text", &json!({ "ids": [id], "warp": "textSpiral" })).is_err());
     }
 
     #[test]
@@ -1813,8 +1947,8 @@ mod tests {
             id
         };
         let (a, b, line) = (ins(&mut s, "rect", 100.0, 300.0), ins(&mut s, "rect", 400.0, 450.0), ins(&mut s, "line", 250.0, 380.0));
-        s.run("drawing.reconnect", &json!({ "id": line, "end": "start", "to": a, "site": 3 })).unwrap();
-        s.run("drawing.reconnect", &json!({ "id": line, "end": "end", "to": b, "site": 1 })).unwrap();
+        s.run("drawing.reconnect", &json!({ "ids": [line], "end": "start", "to": a, "site": 3 })).unwrap();
+        s.run("drawing.reconnect", &json!({ "ids": [line], "end": "end", "to": b, "site": 1 })).unwrap();
         let o = obj(&mut s, &line);
         let conn = o.connection.clone().unwrap();
         assert_eq!((conn.start.unwrap().id, conn.end.unwrap().id), (a.clone(), b.clone()));
@@ -1919,7 +2053,7 @@ mod tests {
         s.run("drawing.transform", &json!({ "ids": [id], "dx": 20, "dy": 10, "rotateBy": 30 })).unwrap();
         assert_eq!(s.history.len(), undo + 1, "one undo step");
         s.run("drawing.format", &json!({ "ids": [id], "geometry": { "preset": "hexagon" }, "stroke": { "none": true } })).unwrap();
-        s.run("drawing.text", &json!({ "id": id, "text": "Plan\nAhead" })).unwrap();
+        s.run("drawing.text", &json!({ "ids": [id], "text": "Plan\nAhead" })).unwrap();
         let o = obj(&mut s, &id);
         assert!((o.frame.x - 220.0).abs() < 0.01 && (o.frame.y - 310.0).abs() < 0.01 && (o.frame.rotation - 30.0).abs() < 0.01, "{:?}", o.frame);
         assert_eq!(o.geometry, dm::Geometry::preset("hexagon"));
@@ -1964,7 +2098,7 @@ mod tests {
         let undo = s.history.len();
         s.run(
             "drawing.chart",
-            &json!({ "id": id, "kind": "column", "categories": ["A", "B"], "series": [{ "name": "Sales", "values": [3, 4] }], "labels": { "value": true } }),
+            &json!({ "ids": [id], "kind": "column", "categories": ["A", "B"], "series": [{ "name": "Sales", "values": [3, 4] }], "labels": { "value": true } }),
         )
         .unwrap();
         assert_eq!(s.history.len(), undo + 1, "one undo step");
@@ -1988,7 +2122,7 @@ mod tests {
         let o = obj(&mut back, &id);
         assert_eq!(o.chart.as_ref(), Some(&before));
         assert_eq!(o.frame.width, 300.0);
-        back.run("drawing.chart", &json!({ "id": id, "title": null, "legend": "top" })).unwrap();
+        back.run("drawing.chart", &json!({ "ids": [id], "title": null, "legend": "top" })).unwrap();
         let c = obj(&mut back, &id).chart.unwrap();
         assert_eq!((c.title, c.legend), (None, Some(kition_office_core::chart::LegendPos::Top)));
         let again = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&back.doc).unwrap()).unwrap());
@@ -2031,7 +2165,7 @@ mod tests {
 
         // Reopened and edited again: the chart gets a new workbook of its new data, and the old one goes.
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
-        back.run("drawing.chart", &json!({ "id": id, "series": [{ "name": "Sales", "values": [30, 40] }] })).unwrap();
+        back.run("drawing.chart", &json!({ "ids": [id], "series": [{ "name": "Sales", "values": [30, 40] }] })).unwrap();
         let again = kition_doc_docx::write(&back.doc).unwrap();
         let books = parts_like(&again, "word/embeddings/");
         assert_eq!(books.len(), 1, "one workbook: {:?}", books.iter().map(|b| &b.0).collect::<Vec<_>>());
@@ -2043,7 +2177,7 @@ mod tests {
         assert_eq!(rels.matches("relationships/package").count(), 1, "{rels}");
         // A format-only change keeps the workbook it has.
         let mut third = Session::new(kition_doc_docx::read(&again).unwrap());
-        third.run("drawing.chart", &json!({ "id": id, "title": "Kept data" })).unwrap();
+        third.run("drawing.chart", &json!({ "ids": [id], "title": "Kept data" })).unwrap();
         let kept = kition_doc_docx::write(&third.doc).unwrap();
         let chart = String::from_utf8(parts_like(&kept, "word/charts/chart").into_iter().find(|(n, _)| n.ends_with(".xml")).unwrap().1).unwrap();
         assert!(chart.contains("Kept data") && chart.contains("c:externalData"), "{chart}");
@@ -2070,7 +2204,7 @@ mod tests {
         };
         s.run(
             "drawing.chart",
-            &json!({ "id": id, "axes": [{ "id": value_axis, "min": 0, "max": 8, "major": 4 }], "labels": { "value": true, "position": "top" }, "seriesFormat": [{ "index": 0, "marker": "square", "smooth": true }] }),
+            &json!({ "ids": [id], "axes": [{ "id": value_axis, "min": 0, "max": 8, "major": 4 }], "labels": { "value": true, "position": "top" }, "seriesFormat": [{ "index": 0, "marker": "square", "smooth": true }] }),
         )
         .unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
@@ -2116,7 +2250,7 @@ mod tests {
                 .count()
         };
         let before = items(&s);
-        s.run("drawing.chart", &json!({ "id": id, "seriesFormat": [{ "index": 1, "kind": "line", "secondary": true }] })).unwrap();
+        s.run("drawing.chart", &json!({ "ids": [id], "seriesFormat": [{ "index": 1, "kind": "line", "secondary": true }] })).unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
         assert_eq!(
             (c.series[1].kind.clone(), c.series[1].secondary, c.series[0].name.as_str()),
@@ -2155,13 +2289,13 @@ mod tests {
                 .count()
         };
         let before = strokes(&s);
-        let change = json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": { "kind": "linear" }, "errorBars": { "kind": "fixedValue", "value": 0.5 } }] });
+        let change = json!({ "ids": [id], "seriesFormat": [{ "index": 0, "trendline": { "kind": "linear" }, "errorBars": { "kind": "fixedValue", "value": 0.5 } }] });
         s.run("drawing.chart", &change).unwrap();
         let c = obj(&mut s, &id).chart.unwrap();
         assert_eq!((c.series[0].trendline.as_ref().unwrap().kind.as_str(), c.series[0].error_bars.as_ref().unwrap().value), ("linear", Some(0.5)));
         // The kinds read as the words taken, and a file's code is refused with the words.
         assert_eq!(c.series[0].error_bars.as_ref().unwrap().kind, "fixedValue");
-        let old = json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": { "kind": "movingAvg" } }] });
+        let old = json!({ "ids": [id], "seriesFormat": [{ "index": 0, "trendline": { "kind": "movingAvg" } }] });
         let e = s.run("drawing.chart", &old).unwrap_err().to_string();
         assert!(e.contains("movingAverage") && e.contains("`movingAvg`"), "{e}");
         // One trendline and four error bars are drawn.
@@ -2170,7 +2304,7 @@ mod tests {
         let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
         let r = obj(&mut back, &id).chart.unwrap();
         assert_eq!((r.series[0].trendline.clone(), r.series[0].error_bars.clone()), (c.series[0].trendline.clone(), c.series[0].error_bars.clone()));
-        s.run("drawing.chart", &json!({ "id": id, "seriesFormat": [{ "index": 0, "trendline": null, "errorBars": null }] })).unwrap();
+        s.run("drawing.chart", &json!({ "ids": [id], "seriesFormat": [{ "index": 0, "trendline": null, "errorBars": null }] })).unwrap();
         assert_eq!(strokes(&s), before);
         s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(strokes(&s), before + 5);
@@ -2196,7 +2330,7 @@ mod tests {
             1,
         );
         back.doc.passthrough.insert(part, std::sync::Arc::new(marked.into_bytes()));
-        back.run("drawing.chart", &json!({ "id": id, "title": "Revenue" })).unwrap();
+        back.run("drawing.chart", &json!({ "ids": [id], "title": "Revenue" })).unwrap();
         let reread = kition_doc_docx::read(&kition_doc_docx::write(&back.doc).unwrap()).unwrap();
         let graphic = reread
             .shapes()

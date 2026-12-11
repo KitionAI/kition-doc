@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-written-run-fonts
+feature: doc.drawing.objects
+intent: >-
+  A run written to a text box with drawing.text takes the members drawing.describe reads back:
+  `fontFamilyEastAsian`, `fontFamilyComplexScript`, a theme font by its word (`themeFont`,
+  `themeFontEastAsian`, `themeFontComplexScript`: `major` or `minor`, the theme's font of that
+  script) and a web `link`; written back as read it reads the same, and it reopens the same.
+  Another script's theme font, a family beside a theme font, a theme font's code as a family and a
+  link with a tooltip are refused and change nothing.
+layer: gate
+source:
+  kind: synthetic
+  from: kition-sdk 23fccd7 and 2befaed (a written run's link and the fonts of every script)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_text_box_run_takes_every_scripts_font_and_a_link_as_described
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-10"

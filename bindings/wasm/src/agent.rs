@@ -164,7 +164,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
         });
         if in_text_box {
             return refuse(format!(
-                "`{name}` names a paragraph of a text box: a text box's text is written whole with drawing.text {{\"id\", \"text\": {{\"paragraphs\": [...]}}}}, as drawing.describe reads it"
+                "`{name}` names a paragraph of a text box: a text box's text is written whole with drawing.text {{\"ids\": [\"shape:5\"], \"text\": {{\"paragraphs\": [...]}}}}, as drawing.describe reads it"
             ));
         }
     }
@@ -208,17 +208,23 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
     Ok(())
 }
 
-/// The commands that act on several objects (`ids`) and on one (`id`).
+/// The commands that name drawing objects: in `ids`, a list, even for one object.
 fn objects(command: &str, params: &Value) -> Result<(), String> {
-    const ONE: &[&str] = &["drawing.text", "drawing.chart", "drawing.reconnect"];
-    const MANY: &[&str] =
-        &["drawing.describe", "drawing.delete", "drawing.transform", "drawing.format", "drawing.group", "drawing.ungroup", "drawing.arrange"];
-    let takes_ids = MANY.contains(&command) || kition_doc_engine::cmd::objects::TAKES_IDS.contains(&command);
-    if ONE.contains(&command) && params.get("ids").is_some() {
-        return Err("names one object: give it as `id` (a string), not `ids`".into());
-    }
+    const DRAWING: &[&str] = &[
+        "drawing.describe",
+        "drawing.delete",
+        "drawing.transform",
+        "drawing.format",
+        "drawing.group",
+        "drawing.ungroup",
+        "drawing.arrange",
+        "drawing.text",
+        "drawing.chart",
+        "drawing.reconnect",
+    ];
+    let takes_ids = DRAWING.contains(&command) || kition_doc_engine::cmd::objects::TAKES_IDS.contains(&command);
     if takes_ids && params.get("id").is_some() {
-        return Err("names its objects as `ids`, a list of strings such as [\"5\"], not `id`".into());
+        return Err("names its objects as `ids`, a list of strings such as [\"shape:5\"] (one object too), not `id`".into());
     }
     let number = |value: &Value| value.is_number();
     let named = |key: &str| params.get(key).map(|value| if let Value::Array(items) = value { items.iter().any(number) } else { number(value) });
@@ -226,7 +232,7 @@ fn objects(command: &str, params: &Value) -> Result<(), String> {
     for key in object_keys {
         if named(key) == Some(true) {
             return Err(format!(
-                "`{key}` holds a number: an object's id is the string drawing.describe and drawing.insert answer (\"5\"), so write [\"5\"]"
+                "`{key}` holds a number: an object's id is the string drawing.describe and drawing.insert answer (\"shape:5\"), so write [\"shape:5\"], not [5] or [\"5\"]"
             ));
         }
     }
@@ -407,7 +413,7 @@ fn position(doc: &Document, members: &Map<String, Value>) -> Option<Value> {
 /// in a cell.
 pub fn table_cells(doc: &Document, id: &str) -> Option<Value> {
     let table = doc.body.iter().find_map(|block| match &**block {
-        Block::Table(table) if table.id.map(|v| kition_doc_doc::ids::table(v)).as_deref() == Some(id) => Some(table),
+        Block::Table(table) if table.id.map(kition_doc_doc::ids::table).as_deref() == Some(id) => Some(table),
         _ => None,
     })?;
     Some(cells_of(table))
@@ -439,7 +445,7 @@ pub fn cells_of(table: &kition_doc_engine::doc::Table) -> Value {
                         .chars()
                         .take(60)
                         .collect();
-                    json!({ "id": first.and_then(|p| p.props.para_id).map(|v| kition_doc_doc::ids::paragraph(v)), "text": text })
+                    json!({ "id": first.and_then(|p| p.props.para_id).map(kition_doc_doc::ids::paragraph), "text": text })
                 })
                 .collect();
             Value::Array(cells)
@@ -511,7 +517,7 @@ mod tests {
             .body
             .iter()
             .filter_map(|block| match &**block {
-                Block::Para(p) => p.props.para_id.map(|id| kition_doc_doc::ids::paragraph(id)),
+                Block::Para(p) => p.props.para_id.map(kition_doc_doc::ids::paragraph),
                 Block::Table(_) => None,
             })
             .collect();

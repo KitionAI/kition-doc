@@ -225,7 +225,7 @@ async fn a_part_paragraph_by_id_follows_a_renumbering_and_a_deleted_text_box_ref
     f.colleague(&delete_box);
     let text = json!({ "paragraphs": [{ "runs": [{ "text": "Mine" }] }] });
     let result =
-        f.run(Some(basis), json!([{ "command": "drawing.text", "params": { "id": box_id.to_string().trim_matches('"'), "text": text } }])).await;
+        f.run(Some(basis), json!([{ "command": "drawing.text", "params": { "ids": [box_id.to_string().trim_matches('"')], "text": text } }])).await;
     assert!(result.is_err(), "{result:?}");
     assert_eq!(part_reading(&mut f.disk(), "Mine"), None, "a refused write changes nothing");
     f.close().await;

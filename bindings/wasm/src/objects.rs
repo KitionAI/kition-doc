@@ -487,7 +487,7 @@ impl DocDocument {
                     for (end, at) in ends {
                         let which = if end == 0 { "start" } else { "end" };
                         self.session()
-                            .run("drawing.reconnect", &json!({ "id": id, "end": which, "to": at.id, "site": at.site }))
+                            .run("drawing.reconnect", &json!({ "ids": [id], "end": which, "to": at.id, "site": at.site }))
                             .map_err(|e| e.to_string())?;
                     }
                     // The new object is selected.

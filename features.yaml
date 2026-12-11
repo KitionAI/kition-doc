@@ -272,7 +272,7 @@ features:
     dimension: [fidelity, conversion, function]
     priority: P0
     status: partial
-    paths: [crates/engine/doc/src/freeform.rs, crates/engine/doc/src/freeform/curves.rs, crates/engine/layout/src/freeform_display.rs, crates/formats/docx/src/read/freeform.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/custom_path_curves.rs]
+    paths: [crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/custom_path_curves.rs]
     gap: Formula coordinates and arc commands still require reference validation.
     cases: [regressions/issue-custom-path-curves]
     since: "2026-11-17"
@@ -281,7 +281,7 @@ features:
     dimension: [fidelity, conversion, data-safety]
     priority: P0
     status: partial
-    paths: [crates/engine/doc/src/freeform.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/freeform_display.rs, crates/formats/docx/src/read/freeform.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/custom_path_paints.rs]
+    paths: [crates/engine/layout/src/display.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/custom_path_paints.rs]
     gap: Formula coordinates and arc commands still require reference validation.
     cases: [regressions/issue-custom-path-paints]
     since: "2026-11-17"
@@ -290,7 +290,7 @@ features:
     dimension: [conversion, fidelity, data-safety]
     priority: P0
     status: partial
-    paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/src/read/freeform.rs, crates/formats/docx/tests/group_freeform.rs]
+    paths: [crates/formats/docx/src/read/story.rs, crates/formats/docx/tests/group_freeform.rs]
     gap: Formula coordinates and arc commands still require reference validation.
     cases: [regressions/issue-group-freeform, regressions/issue-flat-group-scale]
     since: "2026-11-17"
@@ -775,7 +775,7 @@ features:
     dimension: [collab, data-safety]
     priority: P0
     status: partial
-    paths: [crates/kdm/kdm-model/src/asset.rs, crates/kdm/kdm-model/src/write.rs, crates/kdm/kdm-model/src/read.rs, bindings/wasm/src/collab.rs, web/src/assets.ts, web/src/ribbon/InsertTab.tsx]
+    paths: [crates/kdm/kdm-model/src/write.rs, crates/kdm/kdm-model/src/read.rs, bindings/wasm/src/collab.rs, web/src/assets.ts, web/src/ribbon/InsertTab.tsx]
     gap: The headless kit cannot read assets from the host yet (kition-headless has no asset.get), so a document opened headless from its content saves a .docx without the pictures it lacks; a pasted or dropped picture is kept in the host after it is inserted, and is not refused where the host keeps no assets.
     cases: [doc.assets/no-bytes-in-batches]
     since: "2026-12-03"
@@ -1090,7 +1090,7 @@ features:
     paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-2]
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"
