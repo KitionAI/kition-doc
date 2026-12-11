@@ -53,6 +53,326 @@ pub fn kept_command(instead: &str) -> &str {
     instead.split([' ', ',']).next().unwrap_or(instead)
 }
 
+/// The commands Kition's tools run for an agent themselves (the read, the preview, the export):
+/// the SDK keeps them from an agent's steps by default (`kition_kit::schema::AGENT_CLOSED`), and
+/// the kit lets the tools' own calls through.
+pub const SHARED: &[&str] = &["file.inspect", "file.render", "file.export"];
+
+/// The commands an agent runs (agent-interface standard, section 4: the kit's own check is an
+/// allow-list). Every engine command is here, in [`SHARED`], or in `agent.editorOnly`, exactly
+/// once; a command new to the engine is a person's until it is listed here.
+pub const OFFERED: &[&str] = &[
+    "arrange.align",
+    "arrange.rotate",
+    "arrange.rotation",
+    "arrange.wrap",
+    "autocorrect.options",
+    "bibliography.insert",
+    "bookmark.insert",
+    "caption.insert",
+    "change.accept",
+    "change.acceptAll",
+    "change.list",
+    "change.options",
+    "change.reject",
+    "change.rejectAll",
+    "change.track",
+    "citation.insert",
+    "citation.sources",
+    "citation.style",
+    "comment.add",
+    "comment.anchor",
+    "comment.delete",
+    "comment.edit",
+    "comment.list",
+    "comment.locate",
+    "comment.move",
+    "comment.reply",
+    "comment.resolve",
+    "crossReference.insert",
+    "drawing.arrange",
+    "drawing.chart",
+    "drawing.connect",
+    "drawing.delete",
+    "drawing.describe",
+    "drawing.erase",
+    "drawing.format",
+    "drawing.group",
+    "drawing.ink",
+    "drawing.insert",
+    "drawing.reconnect",
+    "drawing.text",
+    "drawing.transform",
+    "drawing.ungroup",
+    "edit.advancedFind",
+    "edit.clearClipboard",
+    "edit.clipboardItems",
+    "edit.clipboardPane",
+    "edit.copy",
+    "edit.cut",
+    "edit.deleteClipboardItem",
+    "edit.find",
+    "edit.paste",
+    "edit.pasteAllClipboard",
+    "edit.pasteClipboardItem",
+    "edit.pasteSpecial",
+    "edit.redo",
+    "edit.repeat",
+    "edit.replace",
+    "edit.undo",
+    "endnote.insert",
+    "equation.convert",
+    "equation.display",
+    "equation.gallery",
+    "equation.get",
+    "equation.inputFormat",
+    "equation.insert",
+    "equation.justify",
+    "equation.normalText",
+    "equation.number",
+    "equation.set",
+    "equation.structure",
+    "equation.structureActions",
+    "field.insert",
+    "field.insertDateTime",
+    "field.insertDocProperty",
+    "field.updateAll",
+    "file.accessibility",
+    "file.autosave",
+    "file.close",
+    "file.combine",
+    "file.compare",
+    "file.compatibility",
+    "file.encrypt",
+    "file.layout",
+    "file.new",
+    "file.newFromTemplate",
+    "file.open",
+    "file.options",
+    "file.print",
+    "file.properties",
+    "file.recover",
+    "file.removeHiddenContent",
+    "file.restrictEditing",
+    "file.save",
+    "file.saveAs",
+    "file.saveCopy",
+    "file.saveTemplate",
+    "file.setAuthor",
+    "file.share",
+    "file.versions",
+    "font.list",
+    "footer.insert",
+    "footer.remove",
+    "footnote.insert",
+    "footnote.options",
+    "footnote.show",
+    "format.changeCase",
+    "format.clear",
+    "format.fontDialog",
+    "format.resetChar",
+    "format.set",
+    "format.state",
+    "header.insert",
+    "header.remove",
+    "headerFooter.position",
+    "horizontalLine.insert",
+    "image.altText",
+    "image.border",
+    "image.change",
+    "image.color",
+    "image.compress",
+    "image.corrections",
+    "image.crop",
+    "image.effects",
+    "image.removeBackground",
+    "image.reset",
+    "image.style",
+    "image.transparency",
+    "index.insert",
+    "index.markEntry",
+    "index.update",
+    "ink.hide",
+    "link.insert",
+    "link.remove",
+    "list.define",
+    "list.get",
+    "mailMerge.addressBlock",
+    "mailMerge.checkErrors",
+    "mailMerge.editRecipients",
+    "mailMerge.envelopes",
+    "mailMerge.findRecipient",
+    "mailMerge.finish",
+    "mailMerge.greetingLine",
+    "mailMerge.highlightFields",
+    "mailMerge.insertField",
+    "mailMerge.labels",
+    "mailMerge.matchFields",
+    "mailMerge.next",
+    "mailMerge.preview",
+    "mailMerge.previous",
+    "mailMerge.recipients",
+    "mailMerge.rules",
+    "mailMerge.start",
+    "object.insert",
+    "page.borders",
+    "page.break",
+    "page.color",
+    "page.columns",
+    "page.differentOddEven",
+    "page.hyphenation",
+    "page.insertBlank",
+    "page.insertCover",
+    "page.lineNumbers",
+    "page.linkToPrevious",
+    "page.pageSetup",
+    "page.section",
+    "page.watermark",
+    "pageNumber.insert",
+    "paragraph.bullets",
+    "paragraph.defineBullet",
+    "paragraph.defineNumber",
+    "paragraph.dialog",
+    "paragraph.insert",
+    "paragraph.listLevel",
+    "paragraph.multilevel",
+    "paragraph.numbering",
+    "paragraph.restartNumbering",
+    "paragraph.set",
+    "paragraph.setNumberingValue",
+    "paragraph.sort",
+    "presence.caret",
+    "presence.locate",
+    "quickPart.insert",
+    "readAloud.next",
+    "readAloud.previous",
+    "readAloud.skipCitations",
+    "readAloud.speed",
+    "readAloud.status",
+    "readAloud.stop",
+    "research.open",
+    "select.column",
+    "select.range",
+    "select.text",
+    "shape.effects",
+    "signatureLine.insert",
+    "spelling.addToDictionary",
+    "spelling.applySuggestion",
+    "spelling.check",
+    "spelling.editor",
+    "spelling.ignoreAll",
+    "spelling.issues",
+    "spelling.language",
+    "spelling.proofing",
+    "spelling.suggestions",
+    "spelling.thesaurus",
+    "style.add",
+    "style.addToGallery",
+    "style.delete",
+    "style.inspect",
+    "style.inspector",
+    "style.inspectorClear",
+    "style.manage",
+    "style.set",
+    "style.setVisibility",
+    "style.updateToMatch",
+    "symbol.insert",
+    "table.autofit",
+    "table.borders",
+    "table.cellAlign",
+    "table.deleteCells",
+    "table.deleteColumn",
+    "table.deleteRow",
+    "table.deleteStyle",
+    "table.deleteTable",
+    "table.distributeColumns",
+    "table.distributeRows",
+    "table.formula",
+    "table.fromText",
+    "table.insert",
+    "table.insertColumnLeft",
+    "table.insertColumnRight",
+    "table.insertRowAbove",
+    "table.insertRowBelow",
+    "table.look",
+    "table.merge",
+    "table.newStyle",
+    "table.properties",
+    "table.repeatHeader",
+    "table.setStyle",
+    "table.shading",
+    "table.sort",
+    "table.split",
+    "table.splitTable",
+    "table.style",
+    "table.textDirection",
+    "table.toText",
+    "table.viewGridlines",
+    "tableOfAuthorities.insert",
+    "tableOfAuthorities.markCitation",
+    "tableOfFigures.insert",
+    "tableOfFigures.update",
+    "text.backTab",
+    "text.delete",
+    "text.insert",
+    "text.insertFromFile",
+    "text.move",
+    "text.nbHyphen",
+    "text.nbsp",
+    "text.newParagraph",
+    "text.optionalHyphen",
+    "text.tab",
+    "theme.colors",
+    "theme.effects",
+    "theme.fonts",
+    "theme.list",
+    "theme.paragraphSpacing",
+    "theme.set",
+    "theme.setDefault",
+    "theme.styleSet",
+    "toc.addText",
+    "toc.insert",
+    "toc.remove",
+    "toc.update",
+    "view.comments",
+    "view.darkMode",
+    "view.draft",
+    "view.focus",
+    "view.gridlines",
+    "view.immersive",
+    "view.marks",
+    "view.navigationPane",
+    "view.newWindow",
+    "view.outline",
+    "view.printLayout",
+    "view.readMode",
+    "view.ruler",
+    "view.sideToSide",
+    "view.split",
+    "view.state",
+    "view.stylesPane",
+    "view.vertical",
+    "view.webLayout",
+    "view.zoom",
+];
+
+/// Whether an agent's call of `command` reaches the engine: an offered command or a shared one.
+pub fn allowed(command: &str) -> bool {
+    OFFERED.contains(&command) || SHARED.contains(&command)
+}
+
+/// Refuses an agent's call of a command that is neither offered to agents nor shared, naming what
+/// an agent uses instead when `agent.editorOnly` says it. Runs before the command.
+pub fn refuse_unoffered(command: &str) -> Result<(), String> {
+    if allowed(command) {
+        return Ok(());
+    }
+    match withheld(command) {
+        Some(instead) => Err(format!("`{command}` is the editor's, not an agent's command: use {instead}")),
+        None => Err(format!("`{command}` is not offered to agents: doc_commands lists the commands an agent runs")),
+    }
+}
+
 /// Where an agent reads a paragraph's id.
 const WHERE_PARAGRAPH_IDS: &str =
     "doc_inspect lists every paragraph's id in details.blocks[].id (a table's cells in details.blocks[].cells), and receipts name paragraphs by it";
@@ -500,6 +820,44 @@ mod tests {
             assert!(kept.starts_with("doc_") || ids.iter().any(|id| id == kept), "{command}: {kept} is no command");
             assert!(withheld(kept).is_none(), "{command}: {kept} is withheld too");
         }
+    }
+
+    /// The allow-list (agent-interface standard, section 4): every engine command is in exactly one
+    /// of the agent's set ([`OFFERED`]), the tools' shared list ([`SHARED`]) or `agent.editorOnly`;
+    /// every listed command is the engine's; a closed one is not allowed, and a command in no list
+    /// is refused.
+    #[test]
+    fn every_engine_command_is_in_exactly_one_list() {
+        let doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        let engine: std::collections::BTreeSet<String> = doc.session.borrow().registry.all().iter().map(|spec| spec.id.to_owned()).collect();
+        let closed: std::collections::BTreeSet<&str> = editor_only().iter().map(|(id, _)| id.as_str()).collect();
+        let mut wrong = Vec::new();
+        for id in &engine {
+            let lists = [OFFERED.contains(&id.as_str()), SHARED.contains(&id.as_str()), closed.contains(id.as_str())];
+            if lists.iter().filter(|listed| **listed).count() != 1 {
+                wrong.push(format!("{id}: {lists:?} (offered, shared, editorOnly)"));
+            }
+        }
+        for id in OFFERED.iter().chain(SHARED).chain(closed.iter()) {
+            if !engine.contains(*id) {
+                wrong.push(format!("{id}: listed, but no engine command"));
+            }
+        }
+        wrong.extend(closed.iter().filter(|id| allowed(id)).map(|id| format!("{id}: closed and allowed")));
+        assert!(wrong.is_empty(), "{} commands:\n{}", wrong.len(), wrong.join("\n"));
+        assert!(refuse_unoffered("doc.notInTheEngine").is_err_and(|error| error.contains("not offered to agents")));
+        assert!(refuse_unoffered("format.bold").is_err_and(|error| error.contains("use format.set")));
+        // Through the document: an agent's call of a closed command is refused before it runs, and
+        // changes nothing; a person's runs.
+        let (mut doc, ids) = doc_with(&["Title"]);
+        let agent = kition_doc_engine::Origin::agent("agent:test");
+        let range = json!({ "anchor": { "para": ids[0], "off": 0 }, "focus": { "para": ids[0], "off": 5 } });
+        doc.execute_as("select.range", range, &agent).unwrap_or_else(|error| panic!("{error}"));
+        let refused = doc.execute_as("format.bold", json!({}), &agent).err().unwrap_or_default();
+        assert!(refused.contains("not an agent's command") && refused.contains("use format.set"), "{refused}");
+        assert!(!doc.execute("file.paragraph", json!({ "path": [0] })).unwrap_or_default().to_string().contains("\"bold\":true"));
+        doc.execute("format.bold", json!({})).unwrap_or_else(|error| panic!("{error}"));
+        assert!(doc.execute("file.paragraph", json!({ "path": [0] })).unwrap_or_default().to_string().contains("\"bold\":true"));
     }
 
     fn doc_with(texts: &[&str]) -> (crate::DocDocument, Vec<String>) {

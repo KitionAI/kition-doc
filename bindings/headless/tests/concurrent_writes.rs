@@ -35,6 +35,8 @@ mod sdk_precision;
 mod split;
 #[path = "concurrent_writes/tables.rs"]
 mod tables;
+#[path = "concurrent_writes/typed_ids.rs"]
+mod typed_ids;
 
 const FILE: &str = "Outside.docx";
 static NEXT: AtomicUsize = AtomicUsize::new(0);

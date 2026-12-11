@@ -204,6 +204,8 @@ impl DocDocument {
         // first, naming the one to write; its ids are the ones the reads answer.
         let agent = origin.kind == kition_kit::kdm::OriginKind::Agent;
         let params = if agent {
+            // The kit's own check is an allow-list: an agent runs only what is offered to it.
+            crate::agent::refuse_unoffered(command)?;
             let named = crate::agent::Named { on: self.context_named, selected: self.agent_selected.get() };
             crate::agent::check(&self.session.borrow().doc, command, &params, named)?;
             crate::agent::resolve(&self.session.borrow().doc, command, params)?
