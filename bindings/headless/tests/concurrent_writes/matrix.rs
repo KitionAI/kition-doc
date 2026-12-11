@@ -27,6 +27,9 @@
 //!
 //! Changed after the first run: F1 × restyle, `A` → `R:changed`. Written before the run as `A`,
 //! it contradicted F3's rule (an italic toggle reads the paragraph's style as a bold toggle does).
+//! Changed on 2026-12-10: F1, F3, F4 × restyle, `R:changed` → `A`. An agent's character write is
+//! a direct assignment (`format.set`), which reads no paragraph style; only a toggle does
+//! (`independent::direct_character_assignments_do_not_hold_the_paragraph_style`).
 //!
 //! C15 and C16, added later, accept and reject a tracked change overlapping the range: their
 //! fixture has a tracked insertion `Z` at block 2 offset 7 (inside `five`), made with tracking
@@ -72,7 +75,7 @@ const FORMS: [&str; 9] = [
 
 /// Rows: forms; columns: changes (see the module docs).
 const EXPECT: [[&str; 16]; 9] = [
-    ["A", "A", "A", "A", "A", "A", "A", "R:deleted", "A", "R:deleted", "R:changed", "R:changed", "A", "A", "R:changed", "A"],
+    ["A", "A", "A", "A", "A", "A", "A", "R:deleted", "A", "R:deleted", "R:changed", "A", "A", "A", "R:changed", "A"],
     ["A", "A", "A", "A", "A", "A", "A", "R:deleted", "A", "R:deleted", "A", "R:changed", "A", "A", "A", "A"],
     [
         "R:relocated",
@@ -86,7 +89,7 @@ const EXPECT: [[&str; 16]; 9] = [
         "A",
         "R:deleted",
         "R:changed",
-        "R:changed",
+        "A",
         "A",
         "A",
         "R:changed",
@@ -104,7 +107,7 @@ const EXPECT: [[&str; 16]; 9] = [
         "R",
         "R",
         "R:changed",
-        "R:changed",
+        "A",
         "A",
         "A",
         "R:changed",
