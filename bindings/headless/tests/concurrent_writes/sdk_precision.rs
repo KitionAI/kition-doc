@@ -8,7 +8,7 @@ fn shapes() -> (Vec<u8>, Vec<u64>) {
     let mut ids = Vec::new();
     for _ in 0..2 {
         let shape = doc.execute("drawing.insert", json!({ "geometry": { "preset": "rect" }, "frame": { "width": 50, "height": 20 } })).unwrap();
-        ids.push(shape["id"].as_str().unwrap().parse().unwrap());
+        ids.push(shape["id"].as_str().and_then(|id| id.strip_prefix("shape:")?.parse().ok()).unwrap());
     }
     (doc.save(None).unwrap(), ids)
 }
@@ -19,16 +19,18 @@ async fn a_selected_shape_holds_its_frame_without_other_shapes_in_the_paragraph(
     for same in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
-        f.colleague(&[("drawing.transform", json!({ "ids": [ids[usize::from(!same)]], "rotateBy": 45 }))]);
+        f.colleague(&[("drawing.transform", json!({ "ids": [format!("shape:{}", ids[usize::from(!same)])], "rotateBy": 45 }))]);
         let before = std::fs::read(f.root.join(FILE)).unwrap();
         // The shape by its id in `ids` (never in `on`), turned with the drawing command.
-        let answer = f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [ids[0].to_string()], "rotateBy": 90 } }])).await;
+        let answer =
+            f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [format!("shape:{}", ids[0])], "rotateBy": 90 } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
         } else {
             answer.unwrap();
-            let result = f.disk().execute("drawing.describe", json!({ "ids": ids })).unwrap();
+            let result =
+                f.disk().execute("drawing.describe", json!({ "ids": ids.iter().map(|id| format!("shape:{id}")).collect::<Vec<_>>() })).unwrap();
             let text = result.to_string();
             assert!(text.contains("\"rotation\":90.0") || text.contains("\"rotation\":90,"), "{result}");
             assert!(text.contains("\"rotation\":45.0") || text.contains("\"rotation\":45,"), "{result}");
@@ -44,20 +46,21 @@ async fn a_shape_named_by_id_does_not_hold_its_paragraph_index() {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
         if same {
-            f.colleague(&[("drawing.transform", json!({ "ids": [ids[0]], "rotateBy": 45 }))]);
+            f.colleague(&[("drawing.transform", json!({ "ids": [format!("shape:{}", ids[0])], "rotateBy": 45 }))]);
         } else {
             f.colleague(&[("paragraph.insert", json!({ "before": 0, "text": "Peer paragraph" }))]);
         }
         let before = std::fs::read(f.root.join(FILE)).unwrap();
         // The shape by its id in `ids` (never in `on`), turned with the drawing command.
-        let answer = f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [ids[0].to_string()], "rotateBy": 90 } }])).await;
+        let answer =
+            f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [format!("shape:{}", ids[0])], "rotateBy": 90 } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
         } else {
             answer.unwrap();
             assert_eq!(f.texts()[0], "Peer paragraph");
-            let result = f.disk().execute("drawing.describe", json!({ "ids": [ids[0]] })).unwrap();
+            let result = f.disk().execute("drawing.describe", json!({ "ids": [format!("shape:{}", ids[0])] })).unwrap();
             let text = result.to_string();
             assert!(text.contains("\"rotation\":90.0") || text.contains("\"rotation\":90,"), "{result}");
         }
@@ -86,7 +89,7 @@ async fn bitmap_adjustments_hold_media_but_allow_other_picture_metadata() {
             ),
         ]);
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        let answer = f.run(Some(basis), json!([{ "command": "image.color", "params": { "ids": [picture.to_string()], "mode": "grayscale" } }])).await;
+        let answer = f.run(Some(basis), json!([{ "command": "image.color", "params": { "ids": [picture.clone()], "mode": "grayscale" } }])).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
