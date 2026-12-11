@@ -948,6 +948,17 @@ impl KitDocument for DocDocument {
         self.under_call(command, params)
     }
 
+    /// The paragraphs among `ids` that are merged into the one before them (a Backspace at a
+    /// paragraph's start): their records stay in the replica with a merge anchor, so text typed into
+    /// one concurrently stays with it, but the document no longer shows them on their own. A write
+    /// that holds one by id is refused as `deleted`.
+    fn gone(&self, ids: &[Value], _changes: &[Value]) -> Result<Vec<Value>, String> {
+        let session = self.session.borrow();
+        let Some(kdm) = session.kdm() else { return Ok(Vec::new()) };
+        let merged = kdm.merged_paragraphs();
+        Ok(ids.iter().filter(|id| id.as_str().is_some_and(|id| merged.iter().any(|m| m == id))).cloned().collect())
+    }
+
     fn under_step(&self, command: &str, params: &Value, _step: &kition_kit::PremiseStep) -> Result<Option<kition_kit::Under>, String> {
         // Prefix planning already executed earlier steps on an isolated session.
         // Read its actual selection and mode rather than predicting them again.

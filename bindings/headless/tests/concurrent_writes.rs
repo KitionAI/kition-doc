@@ -19,6 +19,8 @@ mod ids;
 mod independent;
 #[path = "concurrent_writes/matrix.rs"]
 mod matrix;
+#[path = "concurrent_writes/merged.rs"]
+mod merged;
 #[path = "concurrent_writes/outside.rs"]
 mod outside;
 #[path = "concurrent_writes/read_set_back.rs"]

@@ -392,6 +392,18 @@ impl DocSession {
         &self.replica
     }
 
+    /// The ids (`para:…`, as the tools name them) of the paragraphs merged into the one before
+    /// them (`pieces`): their records stay in the replica, so text typed into one concurrently stays
+    /// with it, but the document does not show them on their own.
+    pub fn merged_paragraphs(&self) -> Vec<String> {
+        self.model
+            .ids()
+            .merged_objects()
+            .into_iter()
+            .filter_map(|object| self.replica.get(object, "id").ok().and_then(|id| id.as_str().map(str::to_owned)))
+            .collect()
+    }
+
     /// The blobs the replica references or an undo, redo or pending import can still need.
     pub fn blobs(&self) -> &MemoryBlobs {
         &self.blobs

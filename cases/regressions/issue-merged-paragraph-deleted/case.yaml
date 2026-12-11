@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-merged-paragraph-deleted
+feature: doc.agent.guard
+intent: >-
+  A paragraph another writer merged into the one before it (Backspace at its start, through the
+  same server or in a saved file) is no longer a paragraph of its own: a write that names it by id
+  (format.set or paragraph.set with `on`) is refused as `deleted`, never as `changed`, and changes
+  nothing; a change that leaves the paragraph shown (some of its words made bold) is still
+  refused as `changed`.
+layer: gate
+source:
+  kind: synthetic
+  from: concurrent_writes matrix, F1/F2/F7 × join with previous (kition-sdk `model.carried` `gone`)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc
+      test: concurrent_writes
+      filter: merged::a_write_on_a_paragraph_merged_into_the_one_before_it_is_refused_as_deleted
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-10"

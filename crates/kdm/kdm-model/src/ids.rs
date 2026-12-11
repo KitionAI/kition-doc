@@ -82,6 +82,28 @@ pub struct Ids {
 }
 
 impl Ids {
+    /// The objects of the paragraphs merged into another (`pieces`) in every block list: kept in
+    /// the replica, not in the view, their text shown at the end of their holder's.
+    pub fn merged_objects(&self) -> Vec<&ObjectId> {
+        fn walk<'a>(blocks: &'a [BlockIds], out: &mut Vec<&'a ObjectId>, depth: usize) {
+            if depth > crate::write::MAX_DEPTH {
+                return;
+            }
+            for block in blocks {
+                out.extend(block.merged.iter().map(|m| &m.object));
+                for cell in block.table.iter().flat_map(|t| t.rows.iter()).flat_map(|r| r.cells.iter()) {
+                    walk(&cell.blocks, out, depth + 1);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.body, &mut out, 0);
+        for part in self.parts.values() {
+            walk(&part.blocks, &mut out, 0);
+        }
+        out
+    }
+
     /// The object of part (story) `id`.
     pub fn part_object(&self, id: u32) -> Option<&ObjectId> {
         self.parts.get(&id).map(|p| &p.object)
