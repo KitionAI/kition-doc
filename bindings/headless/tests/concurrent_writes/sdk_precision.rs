@@ -24,16 +24,17 @@ async fn a_selected_shape_holds_its_frame_without_other_shapes_in_the_paragraph(
         // The shape by its id in `ids` (never in `on`), turned with the drawing command.
         let answer =
             f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [format!("shape:{}", ids[0])], "rotateBy": 90 } }])).await;
-        if same {
-            conflict(&answer.unwrap_err(), "changed");
-            assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
-        } else {
-            answer.unwrap();
+        // A turn through the kept form, drawing.transform, reads the layout of the shape's anchor
+        // paragraph (`to_drawing` takes x, y and the page from it) and every drawing's frame
+        // (`reroute_connectors`): another shape's turn in the same paragraph changes what it
+        // read, so the turn is refused in both cases (owner's decision, 2026-12-09).
+        conflict(&answer.unwrap_err(), "changed");
+        assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+        if !same {
             let result =
                 f.disk().execute("drawing.describe", json!({ "ids": ids.iter().map(|id| format!("shape:{id}")).collect::<Vec<_>>() })).unwrap();
             let text = result.to_string();
-            assert!(text.contains("\"rotation\":90.0") || text.contains("\"rotation\":90,"), "{result}");
-            assert!(text.contains("\"rotation\":45.0") || text.contains("\"rotation\":45,"), "{result}");
+            assert!(text.contains("\"rotation\":45.0") || text.contains("\"rotation\":45,"), "the colleague's turn stays: {result}");
         }
         f.close().await;
     }
@@ -54,16 +55,13 @@ async fn a_shape_named_by_id_does_not_hold_its_paragraph_index() {
         // The shape by its id in `ids` (never in `on`), turned with the drawing command.
         let answer =
             f.run(Some(basis), json!([{ "command": "drawing.transform", "params": { "ids": [format!("shape:{}", ids[0])], "rotateBy": 90 } }])).await;
-        if same {
-            conflict(&answer.unwrap_err(), "changed");
-            assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
-        } else {
-            answer.unwrap();
-            assert_eq!(f.texts()[0], "Peer paragraph");
-            let result = f.disk().execute("drawing.describe", json!({ "ids": [format!("shape:{}", ids[0])] })).unwrap();
-            let text = result.to_string();
-            assert!(text.contains("\"rotation\":90.0") || text.contains("\"rotation\":90,"), "{result}");
-        }
+        // The turn reads its anchor paragraph's layout (`to_drawing`), which a paragraph put
+        // before it moves: refused as `changed` on that paragraph, by its id. What still holds:
+        // the paragraph's index is not what is held, so the refusal is never `relocated`.
+        let error = answer.unwrap_err();
+        conflict(&error, "changed");
+        assert!(error["conflicts"].as_array().into_iter().flatten().all(|c| c["reason"] != "relocated"), "{error}");
+        assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
         f.close().await;
     }
 }
