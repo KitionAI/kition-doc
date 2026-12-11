@@ -619,7 +619,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                             .collect()
                     })
                     .collect();
-                let id = t.id.map(|id| kition_doc_doc::ids::table(id));
+                let id = t.id.map(kition_doc_doc::ids::table);
                 blocks.push(
                     json!({"index": i, "id": id, "kind": "table", "rows": t.rows.len(), "columns": t.cols(), "style": t.props.style, "cells": cells}),
                 );

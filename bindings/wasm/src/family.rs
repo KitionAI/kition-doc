@@ -773,7 +773,7 @@ fn story_paragraphs(doc: &Document, story: StoryRef) -> Vec<String> {
     doc.para_paths(story)
         .into_iter()
         .filter_map(|path| doc.para_at(&kition_doc_engine::doc::Pos::new(story, path, 0)).and_then(|p| p.props.para_id))
-        .map(|v| kition_doc_doc::ids::paragraph(v))
+        .map(kition_doc_doc::ids::paragraph)
         .collect()
 }
 
@@ -1311,8 +1311,8 @@ impl DocDocument {
             for index in a.path.last()..=b.path.last() {
                 let path = a.path.with_last(index);
                 let id = match doc.block(a.story, &path) {
-                    Some(Block::Para(p)) => p.props.para_id.map(|id| kition_doc_doc::ids::paragraph(id)),
-                    Some(Block::Table(t)) => t.id.map(|id| kition_doc_doc::ids::table(id)),
+                    Some(Block::Para(p)) => p.props.para_id.map(kition_doc_doc::ids::paragraph),
+                    Some(Block::Table(t)) => t.id.map(kition_doc_doc::ids::table),
                     None => None,
                 };
                 if let Some(id) = id {
@@ -1919,7 +1919,7 @@ impl DocDocument {
                         if !extra.is_empty() {
                             under
                                 .premises
-                                .push(Premise::on(tool_id(&object, uid).as_str()).fields(extra.iter().copied()).positions(Vec::<String>::new()));
+                                .push(Premise::on(tool_id(object, uid).as_str()).fields(extra.iter().copied()).positions(Vec::<String>::new()));
                         }
                     }
                 }

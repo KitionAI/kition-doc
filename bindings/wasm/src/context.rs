@@ -124,7 +124,7 @@ impl DocDocument {
                     && session.sel.anchor.path == session.sel.focus.path
                     && session.sel.focus.off == session.sel.anchor.off.saturating_add(kition_doc_engine::doc::para::OBJ.len_utf8()));
             json!({
-                "paragraph": session.doc.para_at(pos).and_then(|p| p.props.para_id).map(|id| kition_doc_doc::ids::paragraph(id)),
+                "paragraph": session.doc.para_at(pos).and_then(|p| p.props.para_id).map(kition_doc_doc::ids::paragraph),
                 "object": active.then(|| session.doc.para_at(pos).and_then(|p| p.object_at(pos.off)).and_then(|object| object.tool_uid())).flatten(),
             })
         };

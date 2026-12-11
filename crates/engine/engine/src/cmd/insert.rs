@@ -178,7 +178,7 @@ fn table(s: &mut Session, v: &Value) -> CmdResult {
     if s.stable_ids {
         s.doc.ensure_para_ids();
     }
-    let id = s.doc.table(story, &path).and_then(|t| t.id).map(|v| kition_doc_doc::ids::table(v));
+    let id = s.doc.table(story, &path).and_then(|t| t.id).map(kition_doc_doc::ids::table);
     let mut answer = json!({"table": path.0});
     if let Some(id) = id {
         answer["id"] = json!(id);
