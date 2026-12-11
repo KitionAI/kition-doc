@@ -137,8 +137,7 @@ async fn raw_text_assignments_merge_unrelated_edits_and_refuse_same_field_edits(
         let basis = f.basis().await;
         f.colleague(&[("paragraph.text", json!({ "index": if same { 2 } else { 3 }, "text": "Colleague" }))]);
         let before = std::fs::read(f.root.join(FILE)).unwrap();
-        let answer =
-            f.call("batch", json!({ "basis": basis, "ops": [{ "op": "text.set", "target": ids[2].0, "field": "text", "text": "Agent" }] })).await;
+        let answer = f.batch(json!({ "basis": basis, "ops": [{ "op": "text.set", "target": ids[2].0, "field": "text", "text": "Agent" }] })).await;
         if same {
             conflict(&answer.unwrap_err(), "changed");
             assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);

@@ -705,7 +705,7 @@ async fn removing_headers_rests_on_nested_body_section_properties() {
                 let mut meta =
                     f.call("query", json!({ "objects": [id], "fields": ["paragraph"] })).await.unwrap()["objects"][0]["fields"]["paragraph"].clone();
                 meta["section"] = f.call("query", json!({ "objects": ["document"], "fields": ["lastSection"] })).await.unwrap()["objects"][0]["fields"]["lastSection"].clone();
-                f.call("batch", json!({ "ops": [{ "op": "set", "target": id, "field": "paragraph", "value": meta }] })).await.unwrap();
+                f.batch(json!({ "ops": [{ "op": "set", "target": id, "field": "paragraph", "value": meta }] })).await.unwrap();
             }
             let basis = f.basis().await;
             let meta =
@@ -719,7 +719,7 @@ async fn removing_headers_rests_on_nested_body_section_properties() {
                 if outside {
                     f.rewrite(&section_in_paragraph(&bytes, true, false));
                 } else {
-                    let answer = tools::call_as(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
+                    let answer = tools::call_as_environment(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
                     assert!(matches!(answer, Some(Ok(_))), "{answer:?}");
                 }
             } else if outside {
@@ -797,9 +797,7 @@ async fn formatting_and_replacing_drawing_text_rest_on_the_frame_they_validate()
                     // its lengths. Observe before a colleague makes the frame valid again.
                     let mut section = f.call("query", json!({ "objects": ["document"], "fields": ["lastSection"] })).await.unwrap()["objects"][0]["fields"]["lastSection"].clone();
                     section["margins"]["left"] = json!(200000);
-                    f.call("batch", json!({ "ops": [{ "op": "set", "target": "document", "field": "lastSection", "value": section }] }))
-                        .await
-                        .unwrap();
+                    f.batch(json!({ "ops": [{ "op": "set", "target": "document", "field": "lastSection", "value": section }] })).await.unwrap();
                 }
                 let basis = f.basis().await;
                 let steps = match change {
@@ -876,11 +874,11 @@ async fn converting_all_equations_rests_on_value_only_edits() {
         let input = json!({ "path": FILE, "ops": [{ "op": "set", "target": "equation:1000001", "field": "value", "value": value }] });
         if outside {
             let other = Fixture::with(Guard::Premise, &bytes);
-            other.call("batch", input).await.unwrap();
+            other.batch(input).await.unwrap();
             f.rewrite(&std::fs::read(other.root.join(FILE)).unwrap());
             other.close().await;
         } else {
-            let answer = tools::call_as(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
+            let answer = tools::call_as_environment(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
             assert!(matches!(answer, Some(Ok(_))), "{answer:?}");
         }
         let result = f.run(Some(basis), json!([{ "command": "equation.convert", "params": { "to": "professional", "all": true } }])).await;
@@ -1180,11 +1178,11 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
                 let input = json!({ "path": FILE, "ops": [{ "op": "set", "target": reply, "field": "initials", "value": "ZZ" }] });
                 if outside {
                     let other = Fixture::with(Guard::Premise, &bytes);
-                    other.call("batch", input).await.unwrap();
+                    other.batch(input).await.unwrap();
                     f.rewrite(&std::fs::read(other.root.join(FILE)).unwrap());
                     other.close().await;
                 } else {
-                    let answer = tools::call_as(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
+                    let answer = tools::call_as_environment(&f.kits, "doc_batch", &input, f.options, "test-colleague").await;
                     assert!(matches!(answer, Some(Ok(_))), "{answer:?}");
                 }
             } else if outside {

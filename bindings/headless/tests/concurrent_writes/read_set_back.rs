@@ -58,7 +58,7 @@ async fn back(f: &Fixture, ask: Value, fields: &[&str], map_fields: &[&str]) -> 
             };
             for op in ops {
                 let before = f.basis().await;
-                match f.call("batch", json!({ "ops": [op.clone()] })).await {
+                match f.batch(json!({ "ops": [op.clone()] })).await {
                     Err(error) => problems.push(format!("{op}: {error}")),
                     // The value written is the one read: no change, no new revision.
                     Ok(answer) if f.basis().await != before => {

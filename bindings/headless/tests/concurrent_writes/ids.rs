@@ -131,13 +131,10 @@ async fn a_drawing_object_is_named_by_its_number_in_the_model_and_after_a_save()
 async fn a_paragraph_a_batch_makes_gets_its_id_in_the_receipt_and_keeps_it_in_the_file() {
     let f = Fixture::new(Guard::Premise);
     let receipt = f
-        .call(
-            "batch",
-            json!({ "ops": [
+        .batch(json!({ "ops": [
                 { "op": "create", "type": "Block", "ref": "$b", "fields": { "kind": "paragraph" }, "in": "document.body", "at": 1 },
                 { "op": "text.set", "target": "$b", "field": "text", "text": "Made by a batch" }
-            ] }),
-        )
+            ] }))
         .await
         .unwrap();
     let created = receipt["changes"]["created"].as_array().unwrap();

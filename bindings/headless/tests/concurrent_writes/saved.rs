@@ -155,7 +155,7 @@ async fn receipt_sizes() {
     let f = Fixture::new(Guard::Premise);
     let one = f.run(None, json!([by_index(1, 0, 4), bold()])).await.unwrap();
     // One move: a paragraph moved within the body (object model list move).
-    let mv = f.call("batch", json!({ "ops": [{ "op": "list.move", "target": "document", "field": "body", "from": 4, "to": 0 }] })).await;
+    let mv = f.batch(json!({ "ops": [{ "op": "list.move", "target": "document", "field": "body", "from": 4, "to": 0 }] })).await;
     println!(
         "one property: {} bytes; one move: {}",
         size(&one),
@@ -168,7 +168,7 @@ async fn receipt_sizes() {
         doc.execute("select.range", json!({ "anchor": { "block": 4, "off": 0 }, "focus": { "block": 4, "off": 0 } })).unwrap();
         doc.execute("table.insert", json!({ "rows": rows, "columns": 1 })).unwrap();
         let f = Fixture::with(Guard::Premise, &doc.save(None).unwrap());
-        let mv = f.call("batch", json!({ "ops": [{ "op": "list.move", "target": "document", "field": "body", "from": 4, "to": 0 }] })).await;
+        let mv = f.batch(json!({ "ops": [{ "op": "list.move", "target": "document", "field": "body", "from": 4, "to": 0 }] })).await;
         println!(
             "table of {rows} rows moved: {}",
             mv.as_ref().map_or_else(|e| format!("refused {}", e["error"]), |r| format!("{} bytes ({})", size(r), r["changes"]))
@@ -219,7 +219,7 @@ async fn a_batch_copy_of_every_paragraph_reads_back_as_served() {
                 { "op": "create", "type": "Block", "ref": "$b", "fields": { "kind": "paragraph", "paragraph": block["fields"]["paragraph"] }, "in": "document.body", "at": 0 },
                 { "op": "text.set", "target": "$b", "field": "text", "text": "Key results" }
             ]);
-            let Ok(receipt) = f.call("batch", json!({ "ops": ops })).await else {
+            let Ok(receipt) = f.batch(json!({ "ops": ops })).await else {
                 f.close().await;
                 continue;
             };

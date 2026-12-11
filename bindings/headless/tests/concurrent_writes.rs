@@ -364,6 +364,18 @@ impl Fixture {
         }
     }
 
+    /// `doc_batch`, which the kit does not offer an agent (its manifest has no `agent.batch`): the
+    /// route of the environment (kition-env), which replays object-model operations through it,
+    /// with the same guard ([`tools::call_as_environment`]).
+    pub async fn batch(&self, mut input: Value) -> Result<Value, Value> {
+        input["path"] = json!(FILE);
+        match tools::call_as_environment(&self.kits, "doc_batch", &input, self.options, "test-agent").await {
+            Some(Ok(answer)) => Ok(answer.output),
+            Some(Err(error)) => Err(error.structured()),
+            None => panic!("missing doc_batch"),
+        }
+    }
+
     pub async fn basis(&self) -> Value {
         let revision = self.call("inspect", json!({})).await.unwrap()["revision"].clone();
         *self.seen.lock().unwrap() = Some(places(&mut self.disk()));
