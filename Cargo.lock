@@ -231,6 +231,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "cfg_aliases"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
 name = "cipher"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -266,6 +272,15 @@ name = "const-oid"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
+
+[[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
+]
 
 [[package]]
 name = "core_maths"
@@ -1108,24 +1123,24 @@ dependencies = [
  "kition-office-core",
  "serde",
  "serde_json",
- "zip",
+ "zip 3.0.0",
 ]
 
 [[package]]
 name = "kition-container"
 version = "0.1.0"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "zip",
+ "zip 9.9.0",
 ]
 
 [[package]]
 name = "kition-convergence"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "serde_json",
 ]
@@ -1143,7 +1158,7 @@ dependencies = [
  "kition-kits",
  "serde_json",
  "tokio",
- "zip",
+ "zip 3.0.0",
 ]
 
 [[package]]
@@ -1195,7 +1210,7 @@ dependencies = [
  "sha2 0.11.0",
  "thiserror",
  "zeroize",
- "zip",
+ "zip 3.0.0",
 ]
 
 [[package]]
@@ -1225,7 +1240,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "zeroize",
- "zip",
+ "zip 3.0.0",
 ]
 
 [[package]]
@@ -1252,7 +1267,7 @@ dependencies = [
  "log",
  "proptest",
  "quick-xml",
- "zip",
+ "zip 3.0.0",
 ]
 
 [[package]]
@@ -1282,7 +1297,7 @@ dependencies = [
  "kurbo",
  "serde",
  "serde_json",
- "zip",
+ "zip 3.0.0",
 ]
 
 [[package]]
@@ -1359,7 +1374,7 @@ dependencies = [
 [[package]]
 name = "kition-headless"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "kition-kit",
  "kition-kit-host",
@@ -1372,7 +1387,7 @@ dependencies = [
 [[package]]
 name = "kition-kdm"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "serde",
  "serde_json",
@@ -1384,7 +1399,7 @@ dependencies = [
 [[package]]
 name = "kition-kit"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "js-sys",
  "kition-kdm",
@@ -1398,7 +1413,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-host"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "hex",
  "kition-kit-process-protocol",
@@ -1415,7 +1430,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-process-protocol"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "serde",
  "serde_json",
@@ -1426,7 +1441,7 @@ dependencies = [
 [[package]]
 name = "kition-kit-server"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "kition-kdm",
  "kition-kit-process-protocol",
@@ -1439,7 +1454,7 @@ dependencies = [
 [[package]]
 name = "kition-kits"
 version = "0.2.1"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "base64",
  "hex",
@@ -1463,13 +1478,13 @@ dependencies = [
 [[package]]
 name = "kition-office-core"
 version = "0.1.0"
-source = "git+https://github.com/KitionAI/kition-sdk?rev=942c4e3e77d8b879e4fd8f63b29844a1406b50e7#942c4e3e77d8b879e4fd8f63b29844a1406b50e7"
+source = "git+https://github.com/KitionAI/kition-sdk?rev=1643a2a27dbf34a10f7acc92af193c45f6757bc3#1643a2a27dbf34a10f7acc92af193c45f6757bc3"
 dependencies = [
  "kition-kdm",
  "kurbo",
  "serde",
  "serde_json",
- "zip",
+ "zip 9.9.0",
 ]
 
 [[package]]
@@ -1621,6 +1636,18 @@ checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
 dependencies = [
  "num-traits",
  "pxfm",
+]
+
+[[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
 ]
 
 [[package]]
@@ -2581,6 +2608,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2948,6 +2981,20 @@ name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"
@@ -2993,6 +3040,26 @@ dependencies = [
  "flate2",
  "indexmap",
  "memchr",
+ "zopfli",
+]
+
+[[package]]
+name = "zip"
+version = "9.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
+dependencies = [
+ "constant_time_eq",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.3",
+ "indexmap",
+ "libc",
+ "memchr",
+ "nix",
+ "typed-path",
+ "windows-sys",
+ "zeroize",
  "zopfli",
 ]
 
