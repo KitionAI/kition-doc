@@ -36,7 +36,9 @@ async function openPage(query) {
   await page.waitForTimeout(1000)
   return page
 }
-const run = (page, steps) => page.evaluate(async (steps) => (await window.devHost.connection().ai.run(steps, false)).completed.map((step) => step.result), steps)
+// The edits and reads here are the person's and the other program's, not an agent's: they run as the host
+// (`caret.docEnd` and `edit.selectAll` are the editor's commands).
+const run = (page, steps) => page.evaluate(async (steps) => (await window.devHost.connection().ai.run(steps, false, { origin: 'system' })).completed.map((step) => step.result), steps)
 const bodyText = async (page) => (await run(page, [{ command: 'file.inspect', params: {} }]))[0].blocks.map((block) => block.text).join('\n')
 /** The object ids of the body's paragraphs, as the replica names them (`presence.caret` of the whole body). */
 const paragraphIds = async (page) => (await run(page, [{ command: 'edit.selectAll', params: {} }, { command: 'presence.caret', params: {} }]))[1].selection

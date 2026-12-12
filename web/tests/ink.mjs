@@ -24,6 +24,8 @@ const until = async (check, message) => {
   for (let n = 0; n < 100; n += 1) { if (await check().catch(() => false)) return; await page.waitForTimeout(100) }
   assert.fail(message)
 }
+/** The person's ink tool, read as the host (`ink.state` is the editor's, not an agent's). */
+const penState = () => page.evaluate(async () => (await window.devHost.connection().ai.run([{ command: 'ink.state', params: {} }], false, { origin: 'system' })).completed[0].result)
 const inks = async () => (await run('drawing.describe', {})).objects.filter((o) => o.kind === 'ink')
 const open = async (query = '') => {
   await page.goto(`${origin}/dev.html?modes=classic&locale=en-US${query}`)
@@ -58,11 +60,11 @@ try {
   const to = await view()
   await kit.getByTestId('ribbon-tab-draw').click()
   await kit.getByTestId('doc-ink-pen').click()
-  await until(async () => (await run('ink.state')).tool === 'pen', 'the pen is in hand')
+  await until(async () => (await penState()).tool === 'pen', 'the pen is in hand')
   await until(() => kit.getByTestId('doc-ink-pen').evaluate((b) => b.getAttribute('aria-pressed') === 'true'), 'the Pen button shows it')
   await kit.getByTestId('doc-ink-weight').click()
   await kit.getByTestId('doc-ink-weight-3').click()
-  await until(async () => (await run('ink.state')).width === 3, 'the pen is 3 pt')
+  await until(async () => (await penState()).width === 3, 'the pen is 3 pt')
   await drag(to, [150, 200], [120, 30])
   await until(async () => (await inks()).length === 1, 'one stroke on release')
   const [stroke] = (await inks())[0].ink
@@ -75,11 +77,11 @@ try {
   console.log('PASS draw a stroke with the shared pen, with undo')
 
   await kit.getByTestId('doc-ink-highlighter').click()
-  await until(async () => (await run('ink.state')).tool === 'highlighter', 'the highlighter is in hand')
+  await until(async () => (await penState()).tool === 'highlighter', 'the highlighter is in hand')
   await drag(to, [150, 300], [100, 0])
   await until(async () => (await inks()).some((o) => o.ink[0].tool === 'highlighter'), 'a highlighter stroke')
   await kit.getByTestId('doc-ink-eraser').click()
-  await until(async () => (await run('ink.state')).tool === 'eraser', 'the eraser is in hand')
+  await until(async () => (await penState()).tool === 'eraser', 'the eraser is in hand')
   await drag(to, [210, 180], [0, 50])
   await until(async () => (await inks()).length === 1 && (await inks())[0].ink[0].tool === 'highlighter', 'the eraser takes the pen stroke it crosses')
   console.log('PASS the highlighter, and the eraser drag')

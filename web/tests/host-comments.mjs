@@ -30,7 +30,9 @@ const until = async (check, tries = 150) => {
   }
   return false
 }
-const run = (command, params = {}) => page.evaluate(async ({ command, params }) => (await window.mock.connection.ai.run([{ command, params }], false)).completed[0]?.result, { command, params })
+// The test's reads of the editor (the person's selection, the comments the panel draws) are the host's:
+// `file.selection` is the editor's command, and the panel's markers name threads by the editor's ids.
+const run = (command, params = {}) => page.evaluate(async ({ command, params }) => (await window.mock.connection.ai.run([{ command, params }], false, { origin: 'system' })).completed[0]?.result, { command, params })
 const mock = () => page.evaluate(() => ({ created: window.mock.created, activated: window.mock.activated, capabilities: window.mock.connection.capabilities }))
 
 /** One entry of a zip archive (stored or deflated), as text, or null when it has none. */

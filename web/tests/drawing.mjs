@@ -25,6 +25,11 @@ const until = async (check, message) => {
   assert.fail(message)
 }
 const shapes = async () => (await run('drawing.describe')).objects
+/** The agent's caret at the start of the document, as an agent places it: `select.range` at the first paragraph's offset 0. */
+const docStart = async () => {
+  const at = { para: (await run('file.inspect')).blocks[0].id, off: 0 }
+  await run('select.range', { anchor: at, focus: at })
+}
 const open = async (query = '') => {
   await page.goto(`${origin}/dev.html?modes=classic&locale=en-US${query}`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
@@ -97,7 +102,7 @@ try {
   // selected.
   const first = (await shapes())[0].id
   // (With the first one selected, an insert would take its place.)
-  await run('caret.docStart')
+  await docStart()
   const { id: second } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, width: 80, height: 50 } })
   const stack = async () => {
     // A click in the text away from the shapes leaves none selected.
@@ -163,7 +168,7 @@ try {
   console.log('PASS group and ungroup from Shape Format, with undo')
 
   // Connect: two shapes selected, Connect joins them with a connector glued to both.
-  await run('caret.docStart')
+  await docStart()
   const { id: target } = await run('drawing.insert', { geometry: { preset: 'rect' }, frame: { x: 60, y: 60, width: 80, height: 50 } })
   const k1 = await centreOf(target)
   await page.mouse.click(k1.x, k1.y)

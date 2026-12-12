@@ -176,8 +176,12 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
     throw new Error(`${testId} is not on the ribbon's tab shown`)
   }
 
-  /** Runs commands as the agent: setup and reads, never a person's action. */
-  const agent = (commands) => page.evaluate(async (list) => (await window.devHost.connection().ai.run(list, false)).completed?.map((item) => item.result) ?? [], commands)
+  /**
+   * Runs commands as the host (`origin: 'system'`): setup and reads, never a person's action. Not as
+   * the agent: setup uses the editor's commands (`edit.selectAll`, `file.paragraph`, `page.insertBreak`),
+   * which are not an agent's.
+   */
+  const agent = (commands) => page.evaluate(async (list) => (await window.devHost.connection().ai.run(list, false, { origin: 'system' })).completed?.map((item) => item.result) ?? [], commands)
   const ask = async (command, params = {}) => (await agent([{ command, params }]))[0]
   /** The person's editor state, as the editor reads it (`inspect().details`). */
   const details = async () => {

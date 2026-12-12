@@ -101,7 +101,13 @@ try {
   step('replaces all', (await bodyText()).includes('O₂') && !(await bodyText()).includes('oxygen'))
 
   // The agent edits; save goes through the host; the person undoes from the ribbon.
-  const run = await page.evaluate(async () => window.devHost.connection().ai.run([{ command: 'caret.docEnd', params: {} }, { command: 'text.insert', params: { text: ' Written by the agent.' } }], false))
+  // The agent places its caret at the end of the last paragraph as an agent does, with select.range.
+  const run = await page.evaluate(async () => {
+    const ai = window.devHost.connection().ai
+    const last = (await ai.run([{ command: 'file.inspect', params: {} }], false)).completed[0].result.blocks.at(-1)
+    const end = { para: last.id, off: [...(last.text ?? '')].length }
+    return ai.run([{ command: 'select.range', params: { anchor: end, focus: end } }, { command: 'text.insert', params: { text: ' Written by the agent.' } }], false)
+  })
   await page.waitForTimeout(500)
   step('the agent edits the live document', run.completed[1].changed && (await page.evaluate(() => window.devHost.changes.at(-1).by)) === 'agent')
   await kit.getByTestId('doc-save').click()

@@ -62,7 +62,13 @@ try {
   const typed = await typeByHand(PERSON)
   const paragraphs = (await body()).length
   assert.notEqual(typed, paragraphs - 1, 'the person typed into another paragraph than the last')
-  await page.evaluate(async (text) => window.devHost.connection().ai.run([{ command: 'caret.docEnd', params: {} }, { command: 'text.insert', params: { text } }], false, { draft: true }), DRAFT)
+  // The agent places its caret at the end of the draft's last paragraph as an agent does, with select.range.
+  await page.evaluate(async (text) => {
+    const ai = window.devHost.connection().ai
+    const last = (await ai.run([{ command: 'file.inspect', params: {} }], false, { draft: true })).completed[0].result.blocks.at(-1)
+    const end = { para: last.id, off: [...(last.text ?? '')].length }
+    return ai.run([{ command: 'select.range', params: { anchor: end, focus: end } }, { command: 'text.insert', params: { text } }], false, { draft: true })
+  }, DRAFT)
   assert.equal((await body(true)).findIndex((line) => line.includes(DRAFT)), paragraphs - 1, 'the draft wrote into the last paragraph')
   assert.ok(await holds(DRAFT, true), 'the draft holds the agent\'s text')
   assert.ok(!(await holds(DRAFT)), 'the document does not, yet')
