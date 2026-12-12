@@ -211,7 +211,9 @@ impl DocDocument {
         self.selection_active = selection_active;
         if !self.planning {
             self.copied.set(false);
-            self.agent_selected.set(false);
+            // Set only in an agent's own state, which lasts one call: a state put back after a
+            // call (the person's) says false.
+            self.agent_selected.set(saved.get("agentSelected").and_then(Value::as_bool).unwrap_or(false));
         }
         let mut session = self.session();
         // What the run deleted is dropped, as an undo would: a position that no longer is falls

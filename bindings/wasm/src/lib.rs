@@ -896,6 +896,9 @@ impl KitDocument for DocDocument {
     fn editor_state(&self) -> Value {
         let mut state = Self::state_of(&self.session.borrow());
         state["activeSelection"] = json!(self.selection_active);
+        // An agent's step that selected (`select.range`, a find) holds for the call's later steps:
+        // an editor runs each of an agent's steps in the agent's state, put back between them.
+        state["agentSelected"] = json!(self.agent_selected.get());
         state
     }
 

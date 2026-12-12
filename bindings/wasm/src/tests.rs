@@ -142,6 +142,31 @@ fn read_mode_keeps_the_persons_keys_from_editing() {
     assert!(text(&doc).contains('Z'), "typing again after Read Mode: {}", text(&doc));
 }
 
+/// An agent's call through the open editor: the editor runs each step in the agent's own editor
+/// state and puts the person's back between steps (kit-editor `inAgentState`). The place an
+/// agent's `select.range` set is in that state, so the next step of the same call acts there, as it
+/// does headless; the person's state put back says nothing was selected, so the agent's next call
+/// must name its place again.
+#[test]
+fn an_agents_select_range_holds_for_its_next_step_through_the_editor() {
+    let mut doc = DocDocument::open("Letter.docx", &fixture()).unwrap();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    let at = json!({ "para": first_paragraph_id(&doc), "off": 1 });
+    let person = doc.editor_state();
+    // Step 1 of the call: the agent selects.
+    doc.execute_as("select.range", json!({ "anchor": at, "focus": at }), &agent).unwrap();
+    let own = doc.editor_state();
+    doc.restore_editor_state(&person).unwrap();
+    // Step 2 of the same call, in the agent's state: it acts where step 1 selected.
+    doc.restore_editor_state(&own).unwrap();
+    doc.execute_as("text.insert", json!({ "text": "A" }), &agent).unwrap();
+    assert!(text(&doc).starts_with('D') && text(&doc).contains('A'), "{}", text(&doc));
+    doc.restore_editor_state(&person).unwrap();
+    // The next call starts from the person's state: its first step must name its place.
+    let error = doc.execute_as("text.insert", json!({ "text": "B" }), &agent).unwrap_err();
+    assert!(error.contains("has not named where it acts"), "{error}");
+}
+
 /// Escape cancels first (KitPointer 4.4): `inspect` says whether it has something to cancel, so
 /// the editor leaves an Escape with nothing to cancel to the host (in Focus, it leaves Focus).
 #[test]
