@@ -38,7 +38,10 @@ export function DialogShell({ title, testId, onOk, okDisabled, children, wide }:
           // The fields come with the document's values, a moment after the dialog opens.
           let tries = 0
           const first = () => {
-            const field = body.current?.querySelector<HTMLElement>('[data-first]') ?? body.current?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea')
+            // A person may already be typing in a different field by the next frame.
+            const form = body.current
+            if (!form || form.contains(document.activeElement)) return
+            const field = form.querySelector<HTMLElement>('[data-first]') ?? form.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea')
             if (field) field.focus()
             else if (tries++ < 30) window.requestAnimationFrame(first)
           }
