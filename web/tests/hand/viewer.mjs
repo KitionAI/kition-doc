@@ -219,9 +219,11 @@ await segments('viewer', [
     const blocks = (await e.details()).blocks
     assert.equal(blocks[0].text, TEXT, 'agent inspect gives paragraph text')
     assert.ok(!blocks[1].text.includes(tail))
-    const catalog = await e.page.evaluate(() => window.devHost.connection().ai.commands('file.text'))
-    assert.ok(catalog.some((c) => c.id === 'file.text' && c.mutates === false && c.enabled !== false))
-    assert.equal((await e.ask('file.text')).text, TEXT + '\n' + long)
+    // An agent reads the whole text with file.inspect (file.text is the editor's command).
+    const catalog = await e.page.evaluate(() => window.devHost.connection().ai.commands('file.inspect'))
+    assert.ok(catalog.some((c) => c.id === 'file.inspect' && c.mutates === false && c.enabled !== false))
+    const read = await e.page.evaluate(async () => (await window.devHost.connection().ai.run([{ command: 'file.inspect', params: {} }], false)).completed[0].result)
+    assert.equal(read.blocks.map((block) => block.text).join('\n'), TEXT + '\n' + long)
   }],
   ['comments', async (e) => {
     await fixture(e)
