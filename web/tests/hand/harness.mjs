@@ -185,7 +185,7 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
   const ask = async (command, params = {}) => (await agent([{ command, params }]))[0]
   /** The person's editor state, as the editor reads it (`inspect().details`). */
   const details = async () => {
-    const info = await page.evaluate(async () => window.devHost.connection().ai.inspect())
+    const info = await page.evaluate(async () => window.devHost.connection().ai.inspect({ origin: 'system' }))
     return info.details ?? info.inspected ?? info
   }
   /**
