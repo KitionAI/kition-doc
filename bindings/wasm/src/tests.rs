@@ -167,6 +167,21 @@ fn an_agents_select_range_holds_for_its_next_step_through_the_editor() {
     assert!(error.contains("has not named where it acts"), "{error}");
 }
 
+/// The commands an agent is offered through the person's editor (`agentCommands`, `ai/commands`)
+/// are the ones it may call, as headless: none of the editor's own (`caret.docEnd`), every one the
+/// allow-list keeps; the person's editor still has all of them.
+#[test]
+fn an_agent_is_offered_through_the_editor_only_what_it_may_call() {
+    let doc = DocDocument::open("Letter.docx", &fixture()).unwrap();
+    let offered: Vec<String> = doc.agent_commands().into_iter().map(|command| command.id).collect();
+    assert!(offered.iter().all(|id| crate::agent::allowed(id)), "{offered:?}");
+    for id in ["text.insert", "select.range", "paragraph.insert", "drawing.describe", "file.inspect"] {
+        assert!(offered.iter().any(|offered| offered == id), "{id} is offered");
+    }
+    assert!(!offered.iter().any(|id| id == "caret.docEnd" || id == "ink.state"), "{offered:?}");
+    assert!(doc.commands().iter().any(|command| command.id == "caret.docEnd"), "the person's editor keeps its own");
+}
+
 /// Escape cancels first (KitPointer 4.4): `inspect` says whether it has something to cancel, so
 /// the editor leaves an Escape with nothing to cancel to the host (in Focus, it leaves Focus).
 #[test]

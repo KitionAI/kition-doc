@@ -854,6 +854,15 @@ impl KitDocument for DocDocument {
         }))
     }
 
+    /// The commands an agent is offered through the person's editor: those it may call
+    /// ([`agent::allowed`]), as Kition's tools offer them to the headless kit's agent; the
+    /// editor's own commands are not an agent's.
+    fn agent_commands(&self) -> Vec<KitCommand> {
+        let mut commands = self.commands();
+        commands.retain(|command| crate::agent::allowed(&command.id) && !crate::files::AGENT_EXCLUDED.contains(&command.id.as_str()));
+        commands
+    }
+
     fn commands(&self) -> Vec<KitCommand> {
         let mut commands: Vec<kition_kit::KitCommand> = {
             let session = self.session.borrow();
