@@ -59,7 +59,15 @@ export function DocumentCanvas({ page, viewMemory, canvas, panBounds, onView, ov
   }, [page, ready, viewMemory])
 
   return (
-    <div className="doc-page-workspace">
+    <div
+      className="doc-page-workspace"
+      onPointerUp={(event) => {
+        // The scrollbar already preserves typing focus. A canvas release would
+        // refocus the text next frame, stealing the first key after a drag.
+        const bar = event.target instanceof Element ? event.target.closest('[role="scrollbar"]') : null
+        if (bar?.parentElement === event.currentTarget) event.stopPropagation()
+      }}
+    >
       <div
         className="doc-page-viewport"
         id={viewportId}
