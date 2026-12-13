@@ -4071,3 +4071,89 @@ async fn plain_paragraph_replacement_does_not_resolve_styles() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+// A raw editor position and an agent's stable id have different preconditions.
+// Check the editor declaration before the other writer acts. Submit the unconverted
+// position directly afterwards, so agent_steps cannot turn it into an id.
+#[tokio::test]
+async fn paragraph_insertion_rests_on_the_kind_of_its_indexed_block() {
+    let mut doc = DocDocument::create(FILE, 612, 792).unwrap();
+    doc.execute("table.insert", json!({ "rows": 1, "columns": 1 })).unwrap();
+    let bytes = doc.save(None).unwrap();
+    let params = json!({ "after": 0, "text": "New" });
+    for outside in [false, true] {
+        let f = Fixture::with(Guard::Premise, &bytes);
+        let basis = f.basis().await;
+        let table = f.blocks().await[0].0.clone();
+        let under = f.disk().under("paragraph.insert", &params).unwrap().unwrap();
+        assert!(under.within.iter().any(|w| w.field == "body" && w.from == 0 && w.to == 1), "{under:?}");
+        assert!(
+            under.premises.iter().any(|p| p.id == table && p.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field == "kind"))),
+            "{under:?}"
+        );
+        let pos = json!({ "story": "body", "path": [0, 0, 0, 0], "off": 0 });
+        let steps = [("select.range", json!({ "anchor": pos, "focus": pos })), ("table.toText", json!({}))];
+        if outside {
+            f.colleague(&steps);
+        } else {
+            same_server(&f, &steps).await;
+        }
+        assert_ne!(f.blocks().await[0].0, table);
+        let before = std::fs::read(f.root.join(FILE)).unwrap();
+        let input = json!({"basis":basis, "steps":[{"command":"paragraph.insert", "params":params}]});
+        f.call("run", input).await.unwrap_err();
+        assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+        f.close().await;
+    }
+}
+
+// The editor addresses the table by a page point even when the caret is in
+// another paragraph. The agent cannot issue a gesture in place of a command.
+#[tokio::test]
+async fn a_table_stroke_rests_on_the_cells_at_its_point() {
+    let mut doc = DocDocument::create(FILE, 612, 792).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
+    let mut carets = Vec::new();
+    for col in [0, 1] {
+        let pos = json!({ "story": "body", "path": [0, 0, col, 0], "off": 0 });
+        doc.execute("select.range", json!({ "anchor": pos, "focus": pos })).unwrap();
+        doc.execute("text.insert", json!({ "text": "Cell" })).unwrap();
+        carets.push(doc.execute("file.layout", json!({})).unwrap()["caret"].clone());
+    }
+    let x = (carets[0]["x"].as_f64().unwrap() + carets[1]["x"].as_f64().unwrap()) / 2.0;
+    let y = carets[0]["y"].as_f64().unwrap();
+    let pos = json!({ "block": 1, "off": 0 });
+    doc.execute("select.range", json!({ "anchor": pos, "focus": pos })).unwrap();
+    doc.execute("text.insert", json!({ "text": "Outside" })).unwrap();
+    doc.execute("text.newParagraph", json!({})).unwrap();
+    doc.execute("text.insert", json!({ "text": "Distant" })).unwrap();
+    let bytes = doc.save(None).unwrap();
+
+    let params = json!({ "page": 0, "x0": x, "x1": x, "y0": y, "y1": y + 12.0 });
+    let mut probe = DocDocument::open(FILE, &bytes).unwrap();
+    let distant = json!({ "block": 2, "off": 0 });
+    probe.execute("select.range", json!({ "anchor": distant, "focus": distant })).unwrap();
+    let under = probe.under("table.draw", &params).unwrap().unwrap();
+    let rows = under
+        .premises
+        .iter()
+        .filter(|p| {
+            p.fields.as_ref().is_some_and(|fields| ["cells.0.props", "cells.1.props"].iter().all(|name| fields.iter().any(|field| field == name)))
+        })
+        .map(|p| p.id.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2, "{under:?}");
+    assert_ne!(rows[0], rows[1]);
+    let f = Fixture::with(Guard::Premise, &bytes);
+    let blocks = f.blocks().await;
+    assert!(under.premises.iter().any(|p| p.id == blocks[0].0), "{under:?}");
+    assert!(
+        !under.premises.iter().any(|p| p.id == blocks[2].0 && p.fields.as_ref().is_none_or(|fields| fields.iter().any(|field| field == "text"))),
+        "{under:?}"
+    );
+    let before = std::fs::read(f.root.join(FILE)).unwrap();
+    let error = f.call("run", json!({"steps":[{"command":"table.draw", "params":params}]})).await.unwrap_err();
+    assert!(error.to_string().contains("use table.insert"), "{error}");
+    assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+    f.close().await;
+}

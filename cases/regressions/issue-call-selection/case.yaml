@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-call-selection
 feature: doc.agent.guard
 intent: >-
-  A built-in equation structure name does not suppress its caret premise, and
+  An inserted equation holds the formatting at its caret, and
   a list's forward scan holds the table rows it visits. Header controls hold
   the body section selected by their current handlers.
 layer: gate
@@ -12,7 +12,7 @@ source:
   license: owned
 input: []
 steps:
-  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::an_equation_structure_name" }
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::an_inserted_equation_rests_on_the_formatting_at_its_caret" }
   - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::restarting_a_list" }
   - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::header_controls" }
 expected:

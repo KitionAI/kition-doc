@@ -404,3 +404,42 @@ fn bold_spans(paragraph: &Value) -> Vec<(usize, usize)> {
         })
         .collect()
 }
+
+// A selection by an editor path holds a body window. Check the old index and
+// the actual cell after both sorts of writer, independently of the by-id write.
+#[tokio::test]
+async fn cell_paths_report_join_relocation() {
+    let base = base(false);
+    let selection = json!({"anchor":{"story":"body","path":[5,0,1,0],"off":0},"focus":{"story":"body","path":[5,0,1,0],"off":4}});
+    for outside in [false, true] {
+        for kind in [3, 9, 2, 8] {
+            let f = Fixture::with(Guard::Premise, &base.bytes);
+            let basis = f.basis().await;
+            let table = f.blocks().await[5].0.clone();
+            let held = f.disk().under("select.range", &selection).unwrap().unwrap();
+            assert!(held.within.iter().any(|w| w.field == "body" && w.from == 5 && w.to == 6), "{held:?}");
+            assert!(
+                held.premises.iter().any(|p| p.id == table && p.positions.as_ref().is_some_and(|fields| fields.iter().any(|field| field == "body"))),
+                "{held:?}"
+            );
+            assert!(held.premises.iter().any(|p| p.id == base.cell), "{held:?}");
+            peer_change(&f, kind, outside).await;
+            let mut doc = f.disk();
+            let moved = match kind {
+                3 => 6,
+                9 => 4,
+                _ => 5,
+            };
+            assert!(places(&mut doc).iter().any(|(path, id, _)| path == &[moved, 0, 1, 0] && id == &base.cell));
+            let now = doc.under("select.range", &selection).unwrap().unwrap();
+            assert_eq!(now.premises.iter().any(|p| p.id == base.cell), moved == 5, "{now:?}");
+            if moved != 5 {
+                let before = std::fs::read(f.root.join(FILE)).unwrap();
+                let steps = json!([{"command":"select.range", "params":selection}, {"command":"format.bold", "params":{}}]);
+                f.call("run", json!({"basis":basis,"steps":steps})).await.unwrap_err();
+                assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+            }
+            f.close().await;
+        }
+    }
+}
