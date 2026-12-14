@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The manifest declares KHP 202612. The document format is unchanged.
+- Comments whose range is in a footnote or an endnote keep their range when a `.docx` is opened.
 
 ## 0.2.2
 

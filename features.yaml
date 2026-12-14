@@ -975,11 +975,11 @@ features:
     priority: P1
     status: partial
     commands: [comment.add, comment.reply, comment.edit, comment.resolve, comment.delete, comment.move, comment.list, comment.goto, comment.next, comment.previous, view.comments]
-    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/formats/docx/tests/comments.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
-    cases: [regressions/issue-comment-by-caret]
+    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors]
   - id: doc.comments.host
     title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]

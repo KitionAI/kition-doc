@@ -154,15 +154,17 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     if let Some(p) = part(rt::NUMBERING) {
         lenient("numbering", r.read_numbering(&p));
     }
+    // The comments before every story that may hold their ranges (notes, headers, footers, text
+    // boxes, the body): a range's markers name a comment by its id in the comments part.
+    if let Some(p) = part(rt::COMMENTS) {
+        let ext = CommentExtras { ex: part(rt::COMMENTS_EX), ids: part(rt::COMMENTS_IDS), extensible: part(rt::COMMENTS_EXTENSIBLE) };
+        lenient("comments", r.read_comments(&p, &ext));
+    }
     if let Some(p) = part(rt::FOOTNOTES) {
         lenient("footnotes", r.read_notes(&p, true));
     }
     if let Some(p) = part(rt::ENDNOTES) {
         lenient("endnotes", r.read_notes(&p, false));
-    }
-    if let Some(p) = part(rt::COMMENTS) {
-        let ext = CommentExtras { ex: part(rt::COMMENTS_EX), ids: part(rt::COMMENTS_IDS), extensible: part(rt::COMMENTS_EXTENSIBLE) };
-        lenient("comments", r.read_comments(&p, &ext));
     }
     // The people part (comment and revision authors' identities), verbatim while it is one.
     if let Some(p) = part(rt::PEOPLE)

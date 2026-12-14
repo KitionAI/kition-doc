@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-note-comment-anchors
+feature: doc.review.comments
+intent: >-
+  A comment whose range is in a footnote, an endnote or a header keeps its range when the file is
+  opened and saved: the comments part is read before every story that may hold a range's markers.
+layer: gate
+tags: [comments, conversion]
+source:
+  kind: probe
+  from: a code audit (comments read after the notes lost their ranges in notes)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: comment_ranges_in_notes_and_headers_are_read_and_written
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"
