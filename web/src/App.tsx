@@ -35,8 +35,8 @@ import { engineManifest } from './engine'
 import { useEngineBackdrop } from './backdrop'
 import { CATALOGS } from './strings'
 import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
-import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
-import { anchorOf } from './hostAnchors'
+import { CommentMarks, CommentRequests } from './CommentMarks'
+import { anchorOf, hostOwnsComments } from './hostAnchors'
 import { DocAssets, type AssetStore } from './assets'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
@@ -71,7 +71,6 @@ import { flowLabels } from './flowLabels'
 import { LayoutOptionsButton, LayoutOptionsPanel, PictureArrangeGroup, buttonPlace } from './LayoutOptions'
 
 const NO_PAGES: RasterRect[] = []
-const NO_PLACES: CommentPlaces = { threads: [], located: [] }
 
 /**
  * Cmd+H is the system's Hide on a Mac, so the engine's Replace key runs nothing; Replace is
@@ -187,7 +186,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // A commenter's session stays read-only: kit-editor runs only the manifest's comment commands, and
   // the engine writes comments and refuses every other edit itself (`setCommentOnly`).
   const readOnly = host.readOnly === true
-  const commenter = commenting(host)
+  const hostComments = hostOwnsComments(host)
+  const hostCreates = hostComments && host.hasService('comment.create')
+  const commenter = !hostComments && commenting(host)
   const engine = useMemo(() => engineManifest(host), [host])
   const session = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }), t)
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
@@ -227,8 +228,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const rest = window.setTimeout(sync, ASSET_REST_MS)
     return () => window.clearTimeout(rest)
   }, [assetContent, docAssets, settleTool])
-  // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
-  const revision = doc?.info.revision
   // Select All keeps the view where it is: the caret it leaves at the end of the document does not
   // bring the last page into view, until the person's next key or press.
   const holdView = useRef(false)
@@ -250,7 +249,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const [threadCount, setThreadCount] = useState(0)
   const [commentsAvailable, setCommentsAvailable] = useState(false)
   const editor = useMemo(() => {
-    const offered = (id: string) => !readOnly || viewerCommand(id, commenter, commentsAvailable, threadCount)
+    const offered = (id: string) => {
+      if (hostComments && manifest.collaboration.comments.commands.includes(id)) return id === 'comment.add' && hostCreates
+      return !readOnly || viewerCommand(id, commenter, commentsAvailable, threadCount)
+    }
     const ownWindow = (id: string, params?: Record<string, unknown>) => {
       const own = OWN_WINDOWS[id]
       if (!own || !asks.current || !unfilled(params, own.fills)) return false
@@ -286,9 +288,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       return answer
     }
     const enabled = (id: string) => offered(id) && (COPY_ROWS.has(id) || ownEditor.enabled(id)) && !greyed.current(id)
-    const commands = readOnly ? ownEditor.commands.filter(({ id }) => offered(id)) : ownEditor.commands
+    const commands = readOnly || hostComments ? ownEditor.commands.filter(({ id }) => offered(id)) : ownEditor.commands
     return { ...ownEditor, commands, run, ask, enabled }
-  }, [ownEditor, readOnly, commenter, commentsAvailable, threadCount])
+  }, [ownEditor, readOnly, hostComments, hostCreates, commenter, commentsAvailable, threadCount])
   // Select All holds the view until the person's next key (but Cmd+A itself) or press.
   useEffect(() => {
     const release = (event: Event) => {
@@ -353,15 +355,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const [canvasHeight, setCanvasHeight] = useState(0)
   const lastCanvasView = useRef<KitCanvasView | null>(null)
   const [tab, setTab] = useState('home')
-  // The comment threads' places on the pages, the one selected in the comments panel, how many
-  // there are, and the selection's line for a host's Comment button (CommentMarks.tsx).
-  const [places, setPlaces] = useState<CommentPlaces>(NO_PLACES)
-  const [selectedThread, setSelectedThread] = useState<string | null>(null)
-
   // The editor's reads after each change, at once (queries.tsx): the formatting and the view follow
   // the caret, the styles and the threads the document.
   const presenceShared = host.init.capabilities.includes('presence')
-  const reads = useEngineReads(doc, change.revision, presenceShared)
+  const reads = useEngineReads(doc, change.revision, presenceShared, hostCreates && (state?.selected ?? 0) > 0)
   // Presence (Kit UI protocol section 7e): this person's caret and selection as replica text
   // positions, and the other people's placed on these pages (`presence.ts`).
   const shared = useReads(reads, (answers) => answers.presence)
@@ -372,7 +369,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [shared])
   const pages = state?.pages ?? NO_PAGES
   const panBounds = useMemo(() => pagePanBounds(pages, canvasHeight, zoom), [pages, canvasHeight, zoom])
-  const commentMarks = useMemo(() => marksOf(places, pages, selectedThread), [pages, places, selectedThread])
 
   // The view follows the caret after the person's own key, press or command, at the same zoom, only
   // as far as shows its line (followCaret.ts). A caret pushed on by an agent's or the host's edit
@@ -689,7 +685,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (readOnly) {
-      if (keyMatches('Cmd+V', event)) return true
+      // Backspace on the read-only text sink can navigate away from a comment selection in WebKit.
+      if (event.key === 'Backspace' || keyMatches('Cmd+V', event)) return true
       // The engine's text tool normally extends movement with Shift. Use the same
       // navigation commands and platform shortcuts while the editing tool is inactive.
       if (event.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(event.key)) {
@@ -835,15 +832,19 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     () => ({
       revisionKey: commentRevision,
       selectionAnchor: async () => {
-        const answer = await ownEditor.query<unknown>('comment.anchor')
-        const page = (answer as { page?: unknown } | null)?.page
+        const answer = hostComments
+          ? await session.inOrder(() => ownEditor.query<CommentAnchor>('comment.anchor', { space: 'document' }))
+          : await ownEditor.query<CommentAnchor>('comment.anchor')
+        if (hostComments && !answer?.quote) return null
+        const page = answer?.page
         // The page by its part id (`page:2`): the label shows its number.
-        return anchorOf(answer, typeof page === 'string' ? t('commentAnchorLabel', { page: page.replace(/^page:/, '') }) : undefined) as CommentAnchor | null
+        return anchorOf(answer, typeof page === 'string' ? t('commentAnchorLabel', { page: page.replace(/^page:/, '') }) : undefined)
       },
       markerVariant: () => 'range',
-      markers: 'kit',
+      // The native thread has no editor to focus in host mode. Show it in the read-only panel.
+      markers: hostComments ? 'panel' : 'kit',
     }),
-    [commentRevision, ownEditor.query, t],
+    [commentRevision, hostComments, ownEditor.query, session.inOrder, t],
   )
   // Sent or dropped, a new comment gives the keyboard back to the text.
   useEffect(() => {
@@ -896,11 +897,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf query={editor.query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected, available) => {
-          setCommentsAvailable(available)
-          setThreadCount(count)
-          setSelectedThread(selected)
-        }} />
+        <CommentRequests canvas={canvas} pages={pages} onCount={setThreadCount} onAvailable={setCommentsAvailable} />
         <ToolCanvas
           viewer={readOnly ? { pages, selected: (state?.selected ?? 0) > 0 || state?.cells === true } : undefined}
           store={toolsStore}
@@ -922,7 +919,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           overlay={(view) => (
             <>
               {doc && <Collaboration doc={doc} revision={change.revision} pages={pages} view={view} local={local} />}
-              <CommentMarks view={view} marks={commentMarks} />
+              <CommentMarks view={view} pages={pages} revision={doc?.info.revision} />
               {!readOnly && picture && !layoutAt ? <LayoutOptionsButton view={view} picture={picture} onOpen={setLayoutAt} /> : null}
               {!readOnly && <PasteOptions view={view} pasted={state?.pasted ?? null} onChoose={pasteAgain} />}
               {floating.anchor && state?.caret ? <FloatingBar view={view} anchor={floating.anchor} caret={state.caret} element={floating.element} onClipboard={clipboard} onHide={floating.hide} /> : null}

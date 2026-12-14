@@ -8,42 +8,63 @@
 //! replica text offsets of the first id's text field (comment anchors left out, as presence's
 //! positions) and runs on past its end, a paragraph break counting one, and `quote` is the selected
 //! text (paragraphs joined by a line break, objects and control characters left out, at most 500
-//! characters). Without a replica the only id is [`BODY`] (or [`PART`] and the story's number) and
-//! `range` counts in the story's text read the same way.
+//! characters). With `space: "document"` the first id names the body or a durable part name.
+//! Selections beyond the quote limit also carry a digest of the full text. Without a replica,
+//! automatic addressing still uses the part number. The range counts Unicode scalar values from that
+//! story, including objects and paragraph breaks but excluding comment markers.
 //!
 //! The host keeps the anchor as it was made; the document moves on. So an anchor is found again
 //! from all it says: the quote where the range says (the replica's ids follow their paragraph
 //! through edits elsewhere), else the occurrence of the quote nearest there, else its start and
 //! end around an edit inside it, else the range in its paragraph while the paragraph is there.
+//! In document space, only a verified range or a unique quote in the same story matches.
+
+use std::collections::BTreeMap;
 
 use kdm_model::kition_kit::kdm::ObjectId;
+use kdm_model::kition_kit::session::sha256_hex;
 use kition_doc_doc::para::OBJ;
-use kition_doc_doc::{Path, Pos, StoryRef};
+use kition_doc_doc::{PartKind, Path, Pos, StoryRef};
 use serde_json::{Value, json};
 
 use super::presence::{part_of, to_bytes, to_chars};
-use crate::{CmdResult, CommandSpec, Session};
+use crate::{CmdError, CmdResult, CommandSpec, Session};
 
-/// The id of the body's text when the document has no replica.
+/// The body story's id in document space.
 pub const BODY: &str = "doc:body";
-/// The prefix of a header's, footer's or text box's text when the document has no replica.
+/// The prefix of a header, footer or text box id in document space.
 pub const PART: &str = "doc:part:";
 /// At most this many ids, and characters of a quote (the protocol's limits).
 const MAX_IDS: usize = 256;
 const MAX_QUOTE: usize = 500;
+const DIGEST: &str = "doc:sha256:";
 /// At most this many anchors are found in one call.
 const MAX_ANCHORS: usize = 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Space {
+    Automatic,
+    Document,
+}
+
+fn space(v: &Value) -> Result<Space, CmdError> {
+    match v.get("space") {
+        None => Ok(Space::Automatic),
+        Some(value) if value == "document" => Ok(Space::Document),
+        _ => Err(CmdError::Params("`space` must be 'document' or omitted".into())),
+    }
+}
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("comment.anchor", "Selection as Comment Anchor", "Comments", anchor)
             .params(
-                r#"{} → {ids: [object], field, range: {start, end}, quote, page, at: {page, x, y, height}} | null (the selection as a comment anchor, KitCommon CM-C3; page is the page's id, "page:<n>" counted from 1, at is where the selection starts in this view in page points, its page the page's id too; null for a caret)"#,
+                r#"{"space"?: string (document for story offsets independent of the current replica; omit for automatic addressing)} → {ids: [object], field, range: {start, end}, quote, page, at: {page, x, y, height}} | null (the selection as a comment anchor, KitCommon CM-C3; page is the page's id, "page:<n>" counted from 1, at is where the selection starts in this view in page points, its page the page's id too; null for a caret)"#,
             )
             .pure(),
         CommandSpec::new("comment.locate", "Locate Comment Anchors", "Comments", locate)
             .params(
-                r#"{"anchors": [{ids: [object], field?, range?: {start, end}, quote?, page?}]} → [{found, exact, text, page, at: {page, x, y, height} | null, rects: [{page, x, y, width, height}]}] (where each host comment anchor is in this view now, after edits: exact when its quote is still where its range says; every page is the page's id, "page:<n>" counted from 1)"#,
+                r#"{"anchors": [{ids: [object], field?, range?: {start, end}, quote?, page?}], "space"?: string (document to require a story range and an exact or uniquely moved quote; omit for automatic addressing)} → [{found, exact, text, page, at: {page, x, y, height} | null, rects: [{page, x, y, width, height}]}] (where each host comment anchor is in this view now, after edits: exact when its quote is still where its range says; every page is the page's id, "page:<n>" counted from 1)"#,
             )
             .pure(),
     ]
@@ -147,7 +168,19 @@ fn story_id(story: StoryRef) -> String {
     }
 }
 
-/// The story an id without a replica names.
+/// Only a named, attached story can be found again after saving and reopening a file.
+/// The number alone changes with the order in which a reader encounters the parts.
+fn document_id(s: &Session, story: StoryRef) -> Option<String> {
+    let StoryRef::Part(id) = story else { return Some(BODY.to_owned()) };
+    if s.doc.parts.get(&id)?.kind == PartKind::Comment {
+        return None;
+    }
+    let names = s.doc.part_names();
+    let name = names.get(&id)?;
+    (names.values().filter(|v| *v == name).count() == 1).then(|| format!("{PART}{name}"))
+}
+
+/// The story of an automatic anchor captured without a replica.
 fn story_of(id: &str) -> Option<StoryRef> {
     if id == BODY {
         return Some(StoryRef::Body);
@@ -173,6 +206,10 @@ fn story_offset(s: &Session, flow: &Flow, chars: usize) -> Option<(usize, usize)
 /// text range in the first one's text, the quoted text and its page (from 1, as a string). A
 /// caret's anchor has an empty range and quote. None where the story has no such paragraph.
 pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
+    selection_anchor(s, a, b, Space::Automatic)
+}
+
+fn selection_anchor(s: &mut Session, a: &Pos, b: &Pos, space: Space) -> Option<Value> {
     if a.story != b.story {
         return None;
     }
@@ -182,11 +219,20 @@ pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
     let pa = flow.paths.iter().position(|p| *p == a.path)?;
     let pb = flow.paths.iter().position(|p| *p == b.path)?;
     let (fa, fb) = (flow.index(pa, a.off), flow.index(pb, b.off));
-    let quote: String = flow.text(fa, fb).chars().take(MAX_QUOTE).collect();
+    let text = flow.text(fa, fb);
+    let mut units = 0;
+    let quote: String = text
+        .chars()
+        .take_while(|c| {
+            // The UI protocol measures the wire quote in UTF-16 code units.
+            units += if space == Space::Document { c.len_utf16() } else { 1 };
+            units <= MAX_QUOTE
+        })
+        .collect();
     let length = flow.range_len(s, a, b);
     let mut ids: Vec<String> = Vec::new();
     let start;
-    let replica = s.kdm().map(|kdm| kdm.model().ids());
+    let replica = s.kdm().filter(|_| space == Space::Automatic).map(|kdm| kdm.model().ids());
     let first = replica.and_then(|ids| ids.text_position(part_of(a.story), &a.path.0, s.doc.para_at(a).map_or(0, |p| to_chars(p, a.off))));
     if let (Some(model), Some((object, offset))) = (replica, first) {
         start = offset;
@@ -203,10 +249,17 @@ pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
             }
         }
     } else {
-        // No replica: the story's text read as one.
+        // The story's text read as one, also for hosts that reopen with a fresh replica.
         let before = Pos { story: a.story, path: flow.paths.first().cloned().unwrap_or_else(|| Path::top(0)), off: 0 };
         start = flow.range_len(s, &before, a);
-        ids.push(story_id(a.story));
+        if space == Space::Document {
+            ids.push(document_id(s, a.story)?);
+            if quote.len() < text.len() {
+                ids.push(format!("{DIGEST}{}", sha256_hex(text.as_bytes())));
+            }
+        } else {
+            ids.push(story_id(a.story));
+        }
     }
     let mut anchor = json!({
         "ids": ids,
@@ -225,7 +278,7 @@ pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
 /// and end, found as [`locate`] finds a host's anchors.
 pub fn range_of(s: &Session, anchor: &Value) -> Option<(Pos, Pos)> {
     let mut flows = Flows::default();
-    let (story, from, to, _) = resolve(s, &mut flows, anchor)?;
+    let (story, from, to, _) = resolve(s, &mut flows, anchor, Space::Automatic)?;
     let flow = flows.of(s, story);
     Some((flow.pos(s, from)?, flow.pos(s, to)?))
 }
@@ -244,12 +297,13 @@ pub fn pos_at(s: &Session, story: StoryRef, index: usize) -> Option<Pos> {
 
 /// `comment.anchor`: the selection as an anchor for a new comment thread a host keeps, with where
 /// it starts in this view (`at`); null for a caret.
-fn anchor(s: &mut Session, _: &Value) -> CmdResult {
+fn anchor(s: &mut Session, v: &Value) -> CmdResult {
+    let space = space(v)?;
     if s.sel.is_collapsed() {
         return Ok(Value::Null);
     }
     let (a, b) = s.sel.ordered();
-    let Some(mut anchor) = anchor_of(s, &a, &b) else { return Ok(Value::Null) };
+    let Some(mut anchor) = selection_anchor(s, &a, &b, space) else { return Ok(Value::Null) };
     let caret = s.layout().caret_on(&a, s.page_hint);
     anchor["at"] = caret.map_or(Value::Null, |c| json!({ "page": kition_doc_doc::ids::page(c.page + 1), "x": c.x, "y": c.top, "height": c.height }));
     Ok(anchor)
@@ -257,18 +311,32 @@ fn anchor(s: &mut Session, _: &Value) -> CmdResult {
 
 /// The stories' flows a call has read, each read once.
 #[derive(Default)]
-struct Flows(Vec<Flow>);
+struct Flows {
+    stories: Vec<Flow>,
+    names: Option<BTreeMap<u32, String>>,
+}
 
 impl Flows {
+    fn document_story(&mut self, s: &Session, id: &str) -> Option<StoryRef> {
+        if id == BODY {
+            return Some(StoryRef::Body);
+        }
+        let name = id.strip_prefix(PART)?;
+        let names = self.names.get_or_insert_with(|| s.doc.part_names());
+        let mut parts = names.iter().filter(|(_, value)| value.as_str() == name);
+        let (&part, _) = parts.next()?;
+        (parts.next().is_none() && s.doc.parts.get(&part)?.kind != PartKind::Comment).then_some(StoryRef::Part(part))
+    }
+
     fn of(&mut self, s: &Session, story: StoryRef) -> &Flow {
-        let i = match self.0.iter().position(|f| f.story == story) {
+        let i = match self.stories.iter().position(|f| f.story == story) {
             Some(i) => i,
             None => {
-                self.0.push(Flow::new(s, story));
-                self.0.len() - 1
+                self.stories.push(Flow::new(s, story));
+                self.stories.len() - 1
             }
         };
-        &self.0[i]
+        &self.stories[i]
     }
 }
 
@@ -322,10 +390,56 @@ fn nearest(found: &[usize], near: Option<usize>) -> Option<usize> {
     }
 }
 
+/// Verify both endpoints in story coordinates. The quote is only a prefix for long selections.
+/// Never recover a thread from a partial match, a different story or a guessed occurrence.
+fn resolve_document(s: &Session, flows: &mut Flows, value: &Value, quote: &[char]) -> Option<(StoryRef, usize, usize, bool)> {
+    let ids = value["ids"].as_array()?;
+    let story = flows.document_story(s, ids.first()?.as_str()?)?;
+    let digest = match ids.as_slice() {
+        [_] => None,
+        [_, hash] => Some(hash.as_str()?.strip_prefix(DIGEST)?),
+        _ => return None,
+    };
+    let start = usize::try_from(value["range"]["start"].as_u64()?).ok()?;
+    let end = usize::try_from(value["range"]["end"].as_u64()?).ok()?;
+    let length = end.checked_sub(start)?;
+    if quote.is_empty() || length < quote.len() {
+        return None;
+    }
+    let flow = flows.of(s, story);
+    let index = |offset| story_offset(s, flow, offset).map(|(p, off)| flow.index(p, off));
+    let verify = |from: usize, end: usize| {
+        let to = index(end)?;
+        let text = flow.chars.get(from..to)?;
+        if !text.starts_with(quote) {
+            return None;
+        }
+        let matches = match digest {
+            Some(hash) => sha256_hex(flow.text(from, to).as_bytes()) == hash,
+            None => text.len() == quote.len(),
+        };
+        matches.then_some(to)
+    };
+    if let Some(from) = index(start)
+        && let Some(to) = verify(from, end)
+    {
+        return Some((story, from, to, true));
+    }
+    let matches = flow.find_all(quote);
+    let [from] = matches.as_slice() else { return None };
+    let first = Pos { story, path: flow.paths.first()?.clone(), off: 0 };
+    let moved = flow.range_len(s, &first, &flow.pos(s, *from)?);
+    let to = verify(*from, moved.checked_add(length)?)?;
+    Some((story, *from, to, false))
+}
+
 /// Where `value` (an anchor) is in this view: its story, and the start and end in the story's
 /// flow, and whether its quote is still exactly where its range says.
-fn resolve(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, usize, usize, bool)> {
+fn resolve(s: &Session, flows: &mut Flows, value: &Value, space: Space) -> Option<(StoryRef, usize, usize, bool)> {
     let quote: Vec<char> = value.get("quote").and_then(Value::as_str).unwrap_or("").chars().filter(|&c| !left_out(c) && c != OBJ).collect();
+    if space == Space::Document {
+        return resolve_document(s, flows, value, &quote);
+    }
     let place = expected(s, flows, value);
     let story = place.map_or(StoryRef::Body, |(story, _, _)| story);
     let (at, to) = place.map_or((None, None), |(_, at, to)| (at, to));
@@ -344,7 +458,8 @@ fn resolve(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, u
     }
     // The quote moved (edits before it, or offsets from a replica that has seen other edits):
     // its occurrence nearest where the range says.
-    if let Some(i) = nearest(&flow.find_all(&quote), at) {
+    let matches = flow.find_all(&quote);
+    if let Some(i) = nearest(&matches, at) {
         return Some((story, i, i + n, false));
     }
     // Edited inside: its start and its end, around the edit, near where it was: the longest of
@@ -379,13 +494,14 @@ fn resolve(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, u
 
 /// `comment.locate`: where each host comment anchor is in this view now.
 fn locate(s: &mut Session, v: &Value) -> CmdResult {
+    let space = space(v)?;
     let anchors = v.get("anchors").and_then(Value::as_array).cloned().unwrap_or_default();
     let layout = s.layout();
     let mut flows = Flows::default();
     let mut out = Vec::with_capacity(anchors.len().min(MAX_ANCHORS));
     let missing = || json!({ "found": false, "exact": false, "text": "", "page": null, "at": null, "rects": [] });
     for value in anchors.iter().take(MAX_ANCHORS) {
-        let Some((story, from, to, exact)) = resolve(s, &mut flows, value) else {
+        let Some((story, from, to, exact)) = resolve(s, &mut flows, value, space) else {
             out.push(missing());
             continue;
         };
@@ -405,6 +521,10 @@ fn locate(s: &mut Session, v: &Value) -> CmdResult {
                 .map(|(page, r)| json!({ "page": kition_doc_doc::ids::page(page + 1), "x": r.x, "y": r.y, "width": r.w, "height": r.h }))
                 .collect()
         };
+        if space == Space::Document && caret.is_none() && rects.is_empty() {
+            out.push(missing());
+            continue;
+        }
         out.push(json!({
             "found": true,
             "exact": exact,

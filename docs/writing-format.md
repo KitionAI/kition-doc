@@ -728,9 +728,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `comment.list` (reads): Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created).
   - `author` string, Only threads with a comment by this author (a principal id or a display name).
   - `resolved` boolean, Only resolved threads (true) or open ones (false).
-- `comment.anchor` (reads): Answers the selection as a comment anchor for a host that keeps comment threads itself (Kit UI protocol section 7k): the paragraphs' object ids, the text range, the quoted text and the page; null for a caret. No parameters.
+- `comment.anchor` (reads): Answers the selection as a comment anchor for a host that keeps comment threads itself (Kit UI protocol section 7k): the paragraphs' object ids, the text range, the quoted text and the page; null for a caret.
+  - `space` string, document for story offsets independent of the current replica; omit for automatic addressing
 - `comment.locate` (reads): Answers where each of a host's comment anchors is in the document now, after edits: whether it is found, the text it covers, its page, and the rectangles to highlight.
   - `anchors` object[], [{ids: [object], field?, range?: {start, end}, quote?, page?}]
+  - `space` string, document to require a story range and an exact or uniquely moved quote; omit for automatic addressing
 
 ### Review > Tracking
 

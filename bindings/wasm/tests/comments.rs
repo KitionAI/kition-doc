@@ -99,3 +99,33 @@ fn a_commenters_changes_touch_only_comment_objects() {
     assert_eq!(found[0]["resolved"], json!(true));
     assert_eq!(found[0]["anchor"]["quote"], json!("words"));
 }
+
+#[test]
+fn host_discussions_protect_native_comment_stories_during_content_edits() {
+    let mut file = first();
+    select_words(&mut file, 7, 12);
+    exec(&mut file, "comment.add", json!({ "body": "Keep this comment" }));
+    let bytes = file.save(None).unwrap();
+    let mut doc = DocDocument::open(NAME, &bytes).unwrap();
+    doc.protect_file_comments();
+    doc.protect_file_comments(); // Repeating setup must keep the file protected.
+    let original = threads(&mut doc);
+    assert_eq!(original[0]["comments"][0]["body"], "Keep this comment");
+    assert!(doc.execute("comment.delete", json!({ "all": true })).is_err());
+    let pos = json!({ "story": { "part": 1 }, "path": [0], "off": 0 });
+    exec(&mut doc, "caret.set", json!({ "pos": pos }));
+    assert!(doc.execute("text.insert", json!({ "text": "Updated " })).is_err());
+    assert_eq!(threads(&mut doc), original);
+    assert!(!doc.dirty());
+    select_words(&mut doc, 0, 0);
+    exec(&mut doc, "text.insert", json!({ "text": "Prefix " }));
+    for command in ["edit.undo", "edit.redo"] {
+        exec(&mut doc, command, json!({}));
+        assert_eq!(threads(&mut doc)[0]["comments"], original[0]["comments"]);
+    }
+    let saved = doc.save(None).unwrap();
+    let mut reopened = DocDocument::open(NAME, &saved).unwrap();
+    assert_eq!(threads(&mut reopened)[0]["comments"][0]["body"], "Keep this comment");
+    exec(&mut reopened, "comment.delete", json!({ "all": true }));
+    assert!(threads(&mut reopened).is_empty(), "without host ownership the file can still be reviewed");
+}

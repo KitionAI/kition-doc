@@ -1,12 +1,17 @@
 import type { KitCommentAnchor, KitShownThread } from '@kition/sdk/protocol'
-import type { RasterRect } from '@kition/sdk/editor'
+import type { HostConnection, RasterRect } from '@kition/sdk/editor'
 
 /**
  * Comment anchors on the pages (KitCommon CM-C3, CM-C8): the selection as an anchor (the engine's
  * `comment.anchor`, the comments panel's new thread), where each thread's anchor is now
  * (`comment.locate`: through edits and pagination), and the marks drawn there (`CommentMarks.tsx`).
- * The threads are the document's own (D2).
+ * File threads use paragraph identifiers. Host threads use story offsets across replicas.
  */
+
+/** Older SDKs expose only anchor support. Ownership requires a separate agreement. */
+export function hostOwnsComments(host: HostConnection): boolean {
+  return 'hostComments' in host && host.hostComments === true
+}
 
 /** `comment.anchor`: the selection as an anchor, and where it starts in this view. */
 export type SelectionAnchor = KitCommentAnchor & { at?: PlacedLine | null }
@@ -62,6 +67,11 @@ function placedLine(value: unknown): PlacedLine | null {
   return page != null && typeof x === 'number' && typeof y === 'number' && typeof height === 'number' ? { page, x, y, height } : null
 }
 
+/** Only a text selection with a usable quote can start a host thread. */
+export function selectionLine(answer: unknown): PlacedLine | null {
+  return isRecord(answer) && typeof answer.quote === 'string' && answer.quote ? placedLine(answer.at) : null
+}
+
 /**
  * The anchor `comment.create` sends for what `comment.anchor` answered: its ids, field, range, quote
  * and page (a string, from 1) within the protocol's limits, with `label` (what the host's list shows); null for a caret
@@ -75,10 +85,26 @@ export function anchorOf(answer: unknown, label?: string): KitCommentAnchor | nu
   if (typeof answer.field === 'string' && answer.field) anchor.field = answer.field
   const range = answer.range
   if (isRecord(range) && isCount(range.start) && isCount(range.end) && range.end >= range.start) anchor.range = { start: range.start, end: range.end }
-  if (typeof answer.quote === 'string' && answer.quote) anchor.quote = answer.quote.slice(0, TEXT_LIMIT)
+  if (typeof answer.quote === 'string' && answer.quote) anchor.quote = answer.quote.slice(0, TEXT_LIMIT).replace(/[\uD800-\uDBFF]$/, '')
   if (typeof answer.page === 'string' && answer.page) anchor.page = answer.page
   if (label) anchor.label = label.slice(0, TEXT_LIMIT)
   return anchor
+}
+
+/** One engine call takes at most 1024 anchors. Preserve missing entries within each batch. */
+export async function locateAnchors(
+  query: (id: string, params: Record<string, unknown>) => Promise<unknown>,
+  anchors: readonly KitCommentAnchor[],
+  space?: 'document',
+): Promise<LocatedAnchor[]> {
+  const places: LocatedAnchor[] = []
+  const limit = 1024
+  for (let start = 0; start < anchors.length; start += limit) {
+    const batch = anchors.slice(start, start + limit)
+    const result = await query('comment.locate', { anchors: batch, ...(space ? { space } : {}) })
+    places.push(...locatedList(result, batch.length))
+  }
+  return places
 }
 
 /** `comment.locate`'s answer for `count` anchors, one well-formed entry each (not found when malformed). */

@@ -305,6 +305,8 @@ pub struct Session {
     /// Only comments may be written (a commenter of a shared document, Kit UI protocol
     /// `document.comments`): [`Session::set_comment_only`].
     pub(crate) comment_only: bool,
+    /// The host owns new discussions. File comments remain readable.
+    file_comments_read_only: bool,
     /// Every file belongs to the host ([`Session::for_host`]: a kit's document; KHP A29): the
     /// engine reads only what the host lends and reaches nothing else by path ([`crate::disk`]).
     host_files: Option<crate::disk::HostFiles>,
@@ -416,6 +418,7 @@ impl Session {
         fork.stable_ids = self.stable_ids;
         fork.stamp_edits = self.stamp_edits;
         fork.comment_only = self.comment_only;
+        fork.file_comments_read_only = self.file_comments_read_only;
         fork.link.kdm = self.link.kdm.as_ref().map(kdm_model::DocSession::fork).transpose().map_err(|error| CmdError::Failed(error.to_string()))?;
         Ok(fork)
     }
@@ -430,6 +433,7 @@ impl Session {
             run_pushed: false,
             origin: None,
             comment_only: false,
+            file_comments_read_only: false,
             host_files: None,
             agent_gate: None,
             stable_ids: false,
@@ -921,6 +925,7 @@ impl Session {
             origin: _,
             // Who may edit: fixed for the session, not an edit.
             comment_only: _,
+            file_comments_read_only: _,
         } = self;
         let head = if history.len() + SNAPSHOT_HEAD > *undo_limit { history.iter().take(SNAPSHOT_HEAD).cloned().collect() } else { Vec::new() };
         EditSnapshot {
@@ -996,6 +1001,11 @@ impl Session {
         self.comment_only = comment_only;
     }
 
+    /// Keep file comments read-only for the rest of this session and its forks.
+    pub fn protect_file_comments(&mut self) {
+        self.file_comments_read_only = true;
+    }
+
     /// Whether Read Mode (`view.readMode`) keeps the edit `id` from the person: in Read Mode the
     /// person's keys, typing and pointer change nothing but the view, the file, comments, and undo
     /// and redo (`cases/regressions/issue-read-mode-reads-only`).
@@ -1067,6 +1077,9 @@ impl Session {
         // A run that only moves the selection (Tab to the next cell) is no edit: no undo step.
         let moves_only = spec.only_moves(self, params);
         let mutates = spec.mutates && !moves_only;
+        if self.file_comments_read_only && mutates && is_comment_command(id) {
+            return Err(CmdError::Disabled(format!("{id}: file comments are read-only")));
+        }
         // Open for commenting only: comments, and taking back one's own (rule M23).
         if mutates && self.comment_only && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo") {
             return Err(CmdError::Disabled(format!("{id}: the document is open for commenting only")));
@@ -1136,6 +1149,17 @@ impl Session {
         let run = spec.run;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::cmd::cells::dispatch(self, id, mutates, run, params)));
         let result = match result {
+            // Generic edits can target a comment story too. Reject the transaction before
+            // committing its undo step or writing to the replica. Anchors in body text may move.
+            Ok(Ok(_))
+                if self.file_comments_read_only
+                    && before_doc.as_ref().is_some_and(|(before, ..)| {
+                        before.comments != self.doc.comments
+                            || before.comments.values().any(|c| before.parts.get(&c.part) != self.doc.parts.get(&c.part))
+                    }) =>
+            {
+                Err(CmdError::Disabled(format!("{id}: file comments are read-only")))
+            }
             Ok(r) => r,
             Err(p) => {
                 let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();

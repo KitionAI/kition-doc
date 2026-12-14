@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A host can opt in to keeping review threads outside the document. Readers and editors
+  can follow markers and start a discussion on selected text when permitted. Existing Word
+  comments remain readable. Without explicit opt-in, comments still belong to the file.
+- `comment.anchor` and `comment.locate` accept `space: "document"` for ranges that survive a new
+  replica. The first ID names the body or a document part. Long selections include a digest
+  so the entire range can be verified. A moved quote must have a unique match in the same story.
+- `kit.json` adds `extras.protectFileComments` to make file comments read-only for the session.
 - The manifest declares KHP 202612. The document format is unchanged.
 
 ## 0.2.2

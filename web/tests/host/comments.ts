@@ -2,7 +2,7 @@
  * A mocked host that offers to keep comment threads itself (Kit UI protocol 2.6 section 7k,
  * `comment-anchors`), for `tests/host-comments.mjs`: it serves `comment.create` (a new thread on
  * the anchor a kit sends, shown back with `comments/show`), hears `comments/activated`, keeps the
- * document's replica and records the bytes a save writes. The Doc kit takes no part in it (D2).
+ * document's replica and records the bytes a save writes. Only ?host explicitly opts in to host ownership.
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
 import type { KitCommentAnchor, KitShownThread, StoredReplica } from '@kition/sdk/protocol'
@@ -40,6 +40,7 @@ let replica: StoredReplica | null = null
 /** The file's version on the mocked disk. */
 let version = 1
 
+const options = new URLSearchParams(location.search)
 const bytes = await (await fetch('/sample/Sample.docx')).arrayBuffer()
 frame.src = `/index.html?${Date.now()}`
 mock.connection = await mountKit(frame, {
@@ -49,6 +50,7 @@ mock.connection = await mountKit(frame, {
     path: 'Sample.docx',
     name: 'Sample.docx',
     bytes,
+    readOnly: options.has('viewer'),
     version: '1',
   },
   theme,
@@ -80,7 +82,10 @@ mock.connection = await mountKit(frame, {
         return { thread: id }
       },
     },
-    comments: { activated: (id) => mock.activated.push(id) },
+    comments: {
+      activated: (id) => mock.activated.push(id),
+      ...(options.has('host') ? { mode: 'host', canCreate: !options.has('observe') } : {}),
+    },
   },
 })
 status.textContent = 'ready'
