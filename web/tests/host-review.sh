@@ -29,7 +29,7 @@ if [ "$sdk" = 0.2.2 ]; then
   cp -R .pnpmfile.cjs package.json pnpm-lock.yaml tsconfig.json vite.config.ts *.html public src tests "$tmp/kit/web/"
   cd "$tmp/kit/web"
   unset KITION_SDK KITION_TESSERA
-  KITION_LINK=1 pnpm install --offline --no-frozen-lockfile
+  KITION_LINK=1 pnpm install --prefer-offline --no-frozen-lockfile
   pnpm run typecheck
 fi
 
