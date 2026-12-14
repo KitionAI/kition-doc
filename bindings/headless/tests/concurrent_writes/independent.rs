@@ -1099,10 +1099,9 @@ async fn text_to_table_rests_on_the_existing_table_properties_it_discards() {
 
 #[tokio::test]
 async fn inspector_removals_rest_on_unanchored_comments_they_count() {
-    let (bytes, _) = with_comment();
-    let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("paragraph.text", json!({ "index": 2, "text": "" })).unwrap();
-    let bytes = doc.save(None).unwrap();
+    // A comment without a range or a reference in the body (deleting a comment's text deletes
+    // its thread, so the file is made so).
+    let bytes = unanchored(&with_comment().0);
     let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.list", json!({})).unwrap();
     assert_eq!(threads.as_array().unwrap().len(), 1, "{threads}");
     for command in ["file.removeHiddenContent", "comment.delete"] {
@@ -2534,6 +2533,41 @@ pub(super) fn with_picture() -> (Vec<u8>, Value) {
         .and_then(|rest| rest.split("\"uid\":\"").nth(1))
         .and_then(|rest| rest.split('"').next().filter(|id| id.starts_with("shape:")).map(str::to_owned));
     (bytes, json!(picture.unwrap_or_else(|| panic!("a picture has its number: {paragraph}"))))
+}
+
+/// `docx` with no comment range markers or comment reference in its main document: its comments
+/// are unanchored, as the format allows (a comment the body does not refer to).
+fn unanchored(docx: &[u8]) -> Vec<u8> {
+    use std::io::{Read, Write};
+    fn without_markers(mut xml: String) -> String {
+        for tag in ["<w:commentRangeStart ", "<w:commentRangeEnd "] {
+            while let Some(at) = xml.find(tag) {
+                let end = xml[at..].find("/>").map_or(xml.len(), |e| at + e + 2);
+                xml.replace_range(at..end, "");
+            }
+        }
+        // The run holding a reference goes with it.
+        while let Some(at) = xml.find("<w:commentReference ") {
+            let start = xml[..at].rfind("<w:r>").into_iter().chain(xml[..at].rfind("<w:r ")).max().unwrap_or(at);
+            let end = xml[at..].find("</w:r>").map_or(xml.len(), |e| at + e + "</w:r>".len());
+            xml.replace_range(start..end, "");
+        }
+        xml
+    }
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).unwrap();
+        let name = entry.name().to_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if name == "word/document.xml" {
+            data = without_markers(String::from_utf8(data).unwrap()).into_bytes();
+        }
+        out.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap().into_inner()
 }
 
 /// `docx` with every picture file (`word/media/*`) holding `bytes` instead: another program's
