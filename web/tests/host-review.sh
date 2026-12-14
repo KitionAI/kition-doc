@@ -7,7 +7,7 @@ set -eu
 sdk=$(pnpm list @kition/sdk --json |
   node -p 'JSON.parse(require("node:fs").readFileSync(0))[0].dependencies["@kition/sdk"].version')
 if [ "$sdk" = 0.2.2 ]; then
-  revision=df64a4dc61515715da08de2f86db157fb658b996
+  revision=75cee4988c3167dc512c4304546f7f8bcd4ebb8f
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/kition-tessera" "$tmp/kit/web"
