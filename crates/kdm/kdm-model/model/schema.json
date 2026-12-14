@@ -509,7 +509,8 @@
               "items": { "type": "BlockValue" },
               "description": "The comment's formatted text, when its plain text does not say it all.",
               "optional": true
-            }
+            },
+            "inPeople": { "const": true, "description": "Its author is among the document's people (`people.xml`) as a person without an account; a save lists the author when the file does not yet.", "optional": true }
           }
         }
       }

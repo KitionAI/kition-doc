@@ -448,7 +448,7 @@ tool id `comment:` + `id`.
 | `id` | string |  | optional, read-only |
 | `initials` | string |  | optional |
 | `name` | string |  | optional |
-| `props` | json | members `date`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor`, `anchorProps` and 1 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
+| `props` | json | members `date`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor`, `anchorProps` and 2 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
 
 `Comment.props` members:
 
@@ -463,6 +463,7 @@ tool id `comment:` + `id`.
 | `anchor` | [`kdm.CommentAnchor`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcommentanchor) |  |  | A reply's own range, when it has one. |
 | `anchorProps` | [`AnchorProps`](#anchorprops) |  |  | What the `.docx` keeps of a reply's own range. |
 | `blocks` | array of [`BlockValue`](#blockvalue) |  |  | The comment's formatted text, when its plain text does not say it all. |
+| `inPeople` | `true` |  |  | Its author is among the document's people (`people.xml`) as a person without an account; a save lists the author when the file does not yet. |
 
 ### `CommentThread`
 
