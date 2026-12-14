@@ -217,7 +217,7 @@ pub fn comment_spans(doc: &Document) -> Vec<(u32, StoryRef, Path, Path)> {
             _ => None,
         })
         .collect();
-    out.sort_by(|x, y| x.0.cmp(&y.0));
+    out.sort_by_key(|span| span.0);
     out
 }
 
