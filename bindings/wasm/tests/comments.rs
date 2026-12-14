@@ -163,7 +163,7 @@ fn protected_commands_and_model_agree_on_file_comment_writes() {
         assert_eq!(error.code.as_str(), "read-only", "{op}: {error:?}");
         assert_eq!(doc.version().unwrap(), version);
     }
-    assert_eq!(threads(&mut doc), [thread.clone()]);
+    assert_eq!(threads(&mut doc), std::slice::from_ref(&thread));
     let resolve = json!({"op": "set", "target": thread["toolId"], "field": "resolved", "value": true});
     assert!(existing.batch(&mut doc, &json!({"ops": [resolve]}), false).is_err());
     let load = json!({"ops": [], "load": [{"target": "root", "fields": ["body"]}]});
