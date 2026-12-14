@@ -106,9 +106,11 @@ exports point at the built `dist/`), then run `KITION_LINK=1 pnpm install` in `w
 `web/.pnpmfile.cjs` links them. The linked install rewrites `web/pnpm-lock.yaml`; do not commit a
 lockfile changed that way.
 
-Run `pnpm --dir web test:host-comments` for native comments on an anchor host.
-For host-managed threads, link an SDK build that supports `host-comments` and run
-`pnpm --dir web test:host-review`. That suite requires the negotiated controls.
+After rebuilding the engine with `pnpm --dir web engine`, run `pnpm --dir web test:host-comments`
+for file comments and `pnpm --dir web test:host-review` for host-managed threads in Chromium
+and WebKit. The latter uses a linked SDK as installed. With the published SDK 0.2.2 it
+fetches and builds a pinned revision of [kition-sdk#8](https://github.com/KitionAI/kition-sdk/pull/8)
+in a temporary directory. The editor's dependencies and lockfile stay unchanged.
 
 ## Take the README pictures
 
