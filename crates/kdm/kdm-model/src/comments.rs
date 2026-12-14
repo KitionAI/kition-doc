@@ -665,6 +665,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
     let empty: Blocks = Vec::new();
     let blocks_for = |c: &Comment| after.parts.get(&c.part).map_or(&empty, |p| &p.blocks);
     let thread_of = |id: u32| threads.get(&root_of(after, id));
+    let fresh_set: HashSet<u32> = fresh.iter().copied().collect();
     // New comments first, so a reply can name its parent's object.
     for id in &fresh {
         let Some(c) = after.comments.get(id) else { continue };
@@ -677,7 +678,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
     let mut bodies: BTreeMap<u32, String> = BTreeMap::new();
     for (id, c) in &after.comments {
         let Some(object) = comments.get(id).cloned() else { continue };
-        let is_new = fresh.contains(id);
+        let is_new = fresh_set.contains(id);
         let root = root_of(after, *id);
         let parent = c.parent.filter(|p| *p != root && after.comments.contains_key(p)).and_then(|p| comments.get(&p));
         let blocks = blocks_for(c);

@@ -228,8 +228,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     const rest = window.setTimeout(sync, ASSET_REST_MS)
     return () => window.clearTimeout(rest)
   }, [assetContent, docAssets, settleTool])
-  // Where the comment threads are, and the selection's line for the Comment button (CommentMarks.tsx).
-  const revision = doc?.info.revision
   // Select All keeps the view where it is: the caret it leaves at the end of the document does not
   // bring the last page into view, until the person's next key or press.
   const holdView = useRef(false)
@@ -374,6 +372,9 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const pages = state?.pages ?? NO_PAGES
   const panBounds = useMemo(() => pagePanBounds(pages, canvasHeight, zoom), [pages, canvasHeight, zoom])
   const commentMarks = useMemo(() => marksOf(places, pages, selectedThread), [pages, places, selectedThread])
+  // What moves a comment's place: the document's content and its pages, not the caret or a click.
+  const pagesKey = useMemo(() => pages.map((page) => JSON.stringify(page)).join('|'), [pages])
+  const placesRevision = `${state?.documentRevision ?? ''}#${pagesKey}`
 
   // The view follows the caret after the person's own key, press or command, at the same zoom, only
   // as far as shows its line (followCaret.ts). A caret pushed on by an agent's or the host's edit
@@ -902,7 +903,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf query={editor.query} revision={revision} onPlaces={setPlaces} onThreads={(count, selected, available) => {
+        <CommentPlacesOf query={editor.query} revision={placesRevision} onPlaces={setPlaces} onThreads={(count, selected, available) => {
           setCommentsAvailable(available)
           setThreadCount(count)
           setSelectedThread(selected)

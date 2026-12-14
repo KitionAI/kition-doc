@@ -31,7 +31,8 @@ pub const PART: &str = "doc:part:";
 /// At most this many ids, and characters of a quote (the protocol's limits).
 const MAX_IDS: usize = 256;
 const MAX_QUOTE: usize = 500;
-/// At most this many anchors are found in one call.
+/// At most this many anchors are found in one call, or one for each of the document's comments
+/// when it has more: every thread of a document is found at once.
 const MAX_ANCHORS: usize = 1024;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -63,9 +64,16 @@ struct Flow {
     paths: Vec<Path>,
     chars: Vec<char>,
     at: Vec<(usize, usize)>,
+    /// Where each paragraph is in `paths`.
+    index: std::collections::HashMap<Path, usize>,
 }
 
 impl Flow {
+    /// Where paragraph `path` is among the story's paragraphs.
+    fn para(&self, path: &Path) -> Option<usize> {
+        self.index.get(path).copied()
+    }
+
     fn new(s: &Session, story: StoryRef) -> Self {
         let paths = s.doc.para_paths(story);
         let mut chars = Vec::new();
@@ -93,7 +101,8 @@ impl Flow {
         // The end of the story, so a range may end there.
         let last = paths.len().saturating_sub(1);
         at.push((last, paths.last().and_then(|path| s.doc.para(story, path)).map_or(0, |p| p.text.len())));
-        Self { story, paths, chars, at }
+        let index = paths.iter().enumerate().map(|(i, p)| (p.clone(), i)).collect();
+        Self { story, paths, chars, at, index }
     }
 
     /// The flow index of byte offset `off` of paragraph `para`: its first character at or after it.
@@ -126,8 +135,8 @@ impl Flow {
     /// Characters from `from` to `to`, counted as a range counts them: replica characters (objects
     /// included, comment anchors not) and one per paragraph break.
     fn range_len(&self, s: &Session, from: &Pos, to: &Pos) -> usize {
-        let Some(a) = self.paths.iter().position(|p| *p == from.path) else { return 0 };
-        let Some(b) = self.paths.iter().position(|p| *p == to.path) else { return 0 };
+        let Some(a) = self.para(&from.path) else { return 0 };
+        let Some(b) = self.para(&to.path) else { return 0 };
         let para = |i: usize| self.paths.get(i).and_then(|path| s.doc.para(self.story, path));
         if a == b {
             return para(a).map_or(0, |p| to_chars(p, to.off).saturating_sub(to_chars(p, from.off)));
@@ -177,10 +186,18 @@ pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
         return None;
     }
     let page = s.layout().caret_on(a, s.page_hint).map_or(s.page_hint, |c| c.page);
-    let s = &*s;
-    let flow = Flow::new(s, a.story);
-    let pa = flow.paths.iter().position(|p| *p == a.path)?;
-    let pb = flow.paths.iter().position(|p| *p == b.path)?;
+    anchor_in(s, &mut Flows::default(), a, b, page)
+}
+
+/// [`anchor_of`] on page `page` (from 0), with the stories' flows `flows` read once for many
+/// anchors (`comment.list`'s every thread).
+pub(crate) fn anchor_in(s: &Session, flows: &mut Flows, a: &Pos, b: &Pos, page: usize) -> Option<Value> {
+    if a.story != b.story {
+        return None;
+    }
+    let flow = flows.of(s, a.story);
+    let pa = flow.para(&a.path)?;
+    let pb = flow.para(&b.path)?;
     let (fa, fb) = (flow.index(pa, a.off), flow.index(pb, b.off));
     let quote: String = flow.text(fa, fb).chars().take(MAX_QUOTE).collect();
     let length = flow.range_len(s, a, b);
@@ -191,7 +208,7 @@ pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
     if let (Some(model), Some((object, offset))) = (replica, first) {
         start = offset;
         ids.push(object.as_str().to_owned());
-        for path in s.doc.paths_between(a, b) {
+        for path in flow.paths.get(pa..=pb).unwrap_or_default() {
             if ids.len() >= MAX_IDS {
                 break;
             }
@@ -234,7 +251,7 @@ pub fn range_of(s: &Session, anchor: &Value) -> Option<(Pos, Pos)> {
 /// (what [`pos_at`] reads back after markers are taken out or put in).
 pub fn index_of(s: &Session, pos: &Pos) -> usize {
     let flow = Flow::new(s, pos.story);
-    flow.paths.iter().position(|p| *p == pos.path).map_or(0, |para| flow.index(para, pos.off))
+    flow.para(&pos.path).map_or(0, |para| flow.index(para, pos.off))
 }
 
 /// The place `index` characters into `story` (as [`index_of`] counts them).
@@ -257,7 +274,7 @@ fn anchor(s: &mut Session, _: &Value) -> CmdResult {
 
 /// The stories' flows a call has read, each read once.
 #[derive(Default)]
-struct Flows(Vec<Flow>);
+pub(crate) struct Flows(Vec<Flow>);
 
 impl Flows {
     fn of(&mut self, s: &Session, story: StoryRef) -> &Flow {
@@ -293,7 +310,7 @@ fn expected(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, 
     let (part, path, chars) = model.view_position(&ObjectId::from_string(first), start.unwrap_or(0))?;
     let story = part.map_or(StoryRef::Body, StoryRef::Part);
     let flow = flows.of(s, story);
-    let para = flow.paths.iter().position(|p| p.0 == path)?;
+    let para = flow.para(&Path(path))?;
     let p = s.doc.para(story, flow.paths.get(para)?)?;
     let at = flow.index(para, to_bytes(p, chars));
     let to = match length {
@@ -303,7 +320,7 @@ fn expected(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, 
             let last = ids
                 .last()
                 .and_then(|id| model.view_position(&ObjectId::from_string(*id), usize::MAX))
-                .and_then(|(_, path, _)| flow.paths.iter().position(|p| p.0 == path))
+                .and_then(|(_, path, _)| flow.para(&Path(path)))
                 .filter(|&last| last >= para)
                 .unwrap_or(para);
             let len = flow.paths.get(last).and_then(|path| s.doc.para(story, path)).map_or(0, |p| p.text.len());
@@ -380,11 +397,12 @@ fn resolve(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, u
 /// `comment.locate`: where each host comment anchor is in this view now.
 fn locate(s: &mut Session, v: &Value) -> CmdResult {
     let anchors = v.get("anchors").and_then(Value::as_array).cloned().unwrap_or_default();
+    let most = MAX_ANCHORS.max(s.doc.comments.len());
     let layout = s.layout();
     let mut flows = Flows::default();
-    let mut out = Vec::with_capacity(anchors.len().min(MAX_ANCHORS));
+    let mut out = Vec::with_capacity(anchors.len().min(most));
     let missing = || json!({ "found": false, "exact": false, "text": "", "page": null, "at": null, "rects": [] });
-    for value in anchors.iter().take(MAX_ANCHORS) {
+    for value in anchors.iter().take(most) {
         let Some((story, from, to, exact)) = resolve(s, &mut flows, value) else {
             out.push(missing());
             continue;

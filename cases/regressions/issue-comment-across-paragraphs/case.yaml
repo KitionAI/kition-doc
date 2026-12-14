@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-comment-across-paragraphs
+feature: doc.review.comments
+intent: >-
+  A comment whose range runs across paragraphs or a table is shaded over all of its text, every
+  paragraph and cell between its two ends included, and a caret anywhere in that range (in a
+  paragraph that holds neither end) is in the comment, so Resolve and Delete without an id act on
+  it.
+layer: gate
+tags: [comments]
+source:
+  kind: probe
+  from: a code audit (only the paragraphs holding a range's ends were shaded, and a caret between them was in no comment)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: tests::commented_text_is_shaded_across_paragraphs_and_tables
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: a_caret_anywhere_in_a_range_across_paragraphs_is_in_its_comment
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

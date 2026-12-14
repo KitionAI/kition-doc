@@ -348,7 +348,8 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
                 ("mc:Ignorable", "w15"),
             ],
         );
-        let pid_of = |cid: u32| comment_paras.iter().find(|(c, _)| *c == cid).map(|(_, p)| p.clone());
+        let para_of: HashMap<u32, &String> = comment_paras.iter().map(|(c, p)| (*c, p)).collect();
+        let pid_of = |cid: u32| para_of.get(&cid).map(|p| (*p).clone());
         for (cid, c) in &doc.comments {
             let Some(pid) = pid_of(*cid) else { continue };
             let done = if c.resolved { "1" } else { "0" };

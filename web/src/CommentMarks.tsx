@@ -29,7 +29,8 @@ export function marksOf(places: CommentPlaces, pages: readonly RasterRect[], sel
  */
 export function CommentPlacesOf({ query, revision, onPlaces, onThreads }: {
   query: Query
-  revision: number | undefined
+  /** Changes when a thread's place may have: the content or the pages changed (not the caret). */
+  revision: string | number | undefined
   onPlaces: (places: CommentPlaces) => void
   /** How many threads the document has, and the one selected in the comments panel. */
   onThreads: (count: number, selected: string | null, available: boolean) => void

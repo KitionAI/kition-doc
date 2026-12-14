@@ -9,6 +9,8 @@
 - Every reply is saved with its own comment range and reference, beside its thread's.
 - Editing a comment keeps the formatting, links and pictures of the text it leaves unchanged.
 - Deleting all of a comment's text deletes its thread (Undo brings it back); deleting part of it narrows the range. Copied text brings copies of its comments, cut text moves them.
+- A comment across paragraphs or a table is shaded over all of its text, and a caret anywhere in it is in the comment.
+- Documents with thousands of comments: every thread gets its marker, the comment list reads the document once, and markers are placed again only when the content or the pages change.
 
 ## 0.2.2
 

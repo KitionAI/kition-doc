@@ -4579,3 +4579,39 @@ fn turned_text_wraps_at_an_at_least_row_height() {
     let b = it.turned_bounds().unwrap();
     assert!(b.h <= 72.0, "{b:?}");
 }
+
+#[test]
+fn commented_text_is_shaded_across_paragraphs_and_tables() {
+    use kition_doc_doc::para_block;
+    // A range from the first paragraph, over a table, into the last.
+    let mut d = Document::from_text("Alpha one\nBeta two");
+    let mut t = Table::new(1, 2, 100.0);
+    for (c, text) in ["Cell A", "Cell B"].iter().enumerate() {
+        if let Some(cell) = t.rows.first_mut().and_then(|r| r.cells.get_mut(c)) {
+            cell.blocks = vec![para_block(kition_doc_doc::Paragraph::with_text(text, Default::default()))];
+        }
+    }
+    d.body.insert(1, std::sync::Arc::new(kition_doc_doc::Block::Table(t)));
+    d.insert_object(&Pos::body(2, 4), InlineObject::CommentEnd { id: 0 }, &Default::default()).unwrap();
+    d.insert_object(&Pos::body(0, 6), InlineObject::CommentStart { id: 0 }, &Default::default()).unwrap();
+    let part = d.add_part(kition_doc_doc::PartKind::Comment, vec![para_block(kition_doc_doc::Paragraph::with_text("Note", Default::default()))]);
+    d.comments.insert(0, kition_doc_doc::Comment { author: "Ann".into(), part, ..Default::default() });
+    let l = lay(&d);
+    let shade = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default())
+        .into_iter()
+        .filter_map(|item| match item {
+            display::Draw::Fill { rect, color: kition_doc_doc::props::Rgb(0xEF, 0xE3, 0xF7), .. } => Some(rect),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    // The first paragraph from the start, both cells whole, the last paragraph to the end.
+    assert_eq!(shade.len(), 4, "{shade:?}");
+    let caret = |pos: Pos| l.caret(&pos).unwrap();
+    let in_shade = |pos: Pos| {
+        let c = caret(pos);
+        shade.iter().any(|r| c.x + 0.5 >= r.x && c.x + 0.5 <= r.x + r.w && c.top + c.height / 2.0 >= r.y && c.top + c.height / 2.0 <= r.y + r.h)
+    };
+    assert!(in_shade(Pos::new(StoryRef::Body, Path(vec![1, 0, 0, 0]), 2)), "the first cell");
+    assert!(in_shade(Pos::new(StoryRef::Body, Path(vec![1, 0, 1, 0]), 2)), "the second cell");
+    assert!(!in_shade(Pos::body(0, 1)), "before the range");
+}

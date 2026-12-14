@@ -411,3 +411,97 @@ fn copied_comments_are_new_comments_and_cut_ones_move() {
     run(&mut s, "edit.paste", json!({}));
     assert_eq!(threads(&mut s).len(), 2);
 }
+
+#[test]
+fn a_caret_anywhere_in_a_range_across_paragraphs_is_in_its_comment() {
+    let mut s = Session::new(Document::new());
+    for (i, t) in ["First paragraph.", "Middle paragraph.", "Last paragraph."].iter().enumerate() {
+        if i > 0 {
+            run(&mut s, "text.newParagraph", json!({}));
+        }
+        run(&mut s, "text.insert", json!({ "text": t }));
+    }
+    let anchor = serde_json::to_value(Pos::body(0, 6)).unwrap_or_default();
+    let focus = serde_json::to_value(Pos::body(2, 4)).unwrap_or_default();
+    run(&mut s, "caret.set", json!({ "pos": anchor }));
+    run(&mut s, "caret.set", json!({ "pos": focus, "extend": true }));
+    run(&mut s, "comment.add", json!({ "body": "Across", "name": "Ann" }));
+    // A caret in the middle paragraph, which holds neither end, is in the comment.
+    select(&mut s, 1, 3, 3);
+    run(&mut s, "comment.resolve", json!({}));
+    assert_eq!(threads(&mut s)[0]["resolved"], json!(true));
+    // Outside the range it is in none.
+    select(&mut s, 2, 12, 12);
+    assert!(s.run("comment.resolve", &json!({ "resolved": false })).is_err());
+    select(&mut s, 1, 0, 0);
+    run(&mut s, "comment.delete", json!({}));
+    assert!(threads(&mut s).is_empty());
+}
+
+/// A document of 2,000 comment threads, a third with a reply and a quarter resolved, as a `.docx`.
+fn many_threads() -> Vec<u8> {
+    use kition_doc_engine::doc::{Comment, InlineObject, Paragraph, PartKind, para_block};
+    let mut d = Document::new();
+    d.body =
+        (0..2000).map(|i| para_block(Paragraph::with_text(&format!("Paragraph {i} with some words to comment on."), Default::default()))).collect();
+    let mut next = 0u32;
+    for i in 0..2000usize {
+        let root = next;
+        let part = d.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(&format!("Comment {i}"), Default::default()))]);
+        d.comments
+            .insert(root, Comment { author: "Ann".into(), date: "2026-12-14T10:00:00Z".into(), resolved: i % 4 == 0, part, ..Default::default() });
+        next += 1;
+        if i % 3 == 0 {
+            let part = d.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text("Reply", Default::default()))]);
+            d.comments.insert(next, Comment { author: "Bo".into(), parent: Some(root), part, ..Default::default() });
+            next += 1;
+        }
+        let at = |off| Pos::body(i, off);
+        d.insert_object(&at(14), InlineObject::CommentEnd { id: root }, &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        d.insert_object(&at(10), InlineObject::CommentStart { id: root }, &Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    }
+    kition_doc_docx::write(&d).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The scale case: a document of 2,000 threads opens, lists its threads, takes an edit and lists
+/// them again, and saves, each well within its budget (generous: the real times are printed).
+#[test]
+fn two_thousand_threads_open_list_edit_and_save_in_time() {
+    use std::time::{Duration, Instant};
+    let file = many_threads();
+    let budget = Duration::from_secs(20);
+    let timed = |what: &str, at: Instant| {
+        let took = at.elapsed();
+        println!("{what}: {took:?}");
+        assert!(took < budget, "{what} took {took:?}");
+    };
+    let at = Instant::now();
+    let doc = kition_doc_docx::read(&file).unwrap_or_else(|e| panic!("{e}"));
+    let mut s = Session::new(doc);
+    s.version().unwrap_or_else(|e| panic!("{e}"));
+    timed("open", at);
+    let at = Instant::now();
+    let found = threads(&mut s);
+    timed("comment.list", at);
+    assert_eq!(found.len(), 2000);
+    assert_eq!(found.iter().filter(|t| t["resolved"] == json!(true)).count(), 500);
+    assert_eq!(found.iter().filter(|t| t["comments"].as_array().map_or(0, Vec::len) == 2).count(), 667);
+    // Every thread's place at once, for its marker: none left out.
+    let at = Instant::now();
+    let anchors: Vec<Value> = found.iter().map(|t| t["anchor"].clone()).collect();
+    let located = run(&mut s, "comment.locate", json!({ "anchors": anchors }));
+    timed("comment.locate", at);
+    let located = located.as_array().cloned().unwrap_or_default();
+    assert_eq!(located.len(), 2000);
+    assert!(located.iter().all(|l| l["found"] == json!(true)), "every thread is found");
+    let at = Instant::now();
+    select(&mut s, 1000, 0, 0);
+    run(&mut s, "text.insert", json!({ "text": "New " }));
+    let again = threads(&mut s);
+    timed("an edit and comment.list again", at);
+    assert_eq!(again.len(), 2000);
+    let at = Instant::now();
+    let saved = kition_doc_docx::write(&s.doc).unwrap_or_else(|e| panic!("{e}"));
+    timed("save", at);
+    assert_eq!(kition_doc_docx::read(&saved).unwrap_or_else(|e| panic!("{e}")).comments.len(), 2667);
+}

@@ -1,0 +1,27 @@
+format: 1
+id: doc.review.comments/scale-2000-threads
+feature: doc.review.comments
+intent: >-
+  A document of 2,000 comment threads (a third with a reply, a quarter resolved) opens, lists
+  every thread (comment.list reads each story once, not once a thread), finds every thread's place
+  at once for its marker (none left out past a fixed number), takes an edit and lists them again,
+  and saves, each step within a generous budget; the test prints the real times.
+layer: gate
+dimension: performance
+tags: [comments, large]
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/comment_threads.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: two_thousand_threads_open_list_edit_and_save_in_time
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

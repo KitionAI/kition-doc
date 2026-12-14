@@ -187,6 +187,38 @@ pub struct DisplayOptions {
     pub proofing: bool,
     /// How tracked changes and comments are marked when `markup` is on (Track Changes Options).
     pub revisions: MarkupOptions,
+    /// The comment ranges that run across paragraphs (found by [`page_display`] for the page it
+    /// draws): each comment's id, its story and the paragraphs it starts and ends in.
+    pub comment_spans: std::sync::Arc<Vec<(u32, StoryRef, Path, Path)>>,
+}
+
+/// The comment ranges of `doc` that run across paragraphs (tables included): each comment's id,
+/// its story, and the paths of the paragraphs its start and its end are in.
+pub fn comment_spans(doc: &Document) -> Vec<(u32, StoryRef, Path, Path)> {
+    let mut ends: std::collections::HashMap<u32, (Option<(StoryRef, Path)>, Option<(StoryRef, Path)>)> = std::collections::HashMap::new();
+    let stories = std::iter::once(StoryRef::Body)
+        .chain(doc.parts.iter().filter(|(_, p)| p.kind != kition_doc_doc::PartKind::Comment).map(|(id, _)| StoryRef::Part(*id)));
+    for story in stories {
+        for path in doc.para_paths(story) {
+            let Some(p) = doc.para(story, &path) else { continue };
+            for o in p.objects.iter() {
+                match o {
+                    InlineObject::CommentStart { id } => ends.entry(*id).or_default().0.get_or_insert_with(|| (story, path.clone())),
+                    InlineObject::CommentEnd { id } => ends.entry(*id).or_default().1.get_or_insert_with(|| (story, path.clone())),
+                    _ => continue,
+                };
+            }
+        }
+    }
+    let mut out: Vec<(u32, StoryRef, Path, Path)> = ends
+        .into_iter()
+        .filter_map(|(id, ends)| match ends {
+            (Some((sa, a)), Some((sb, b))) if sa == sb && a < b => Some((id, sa, a, b)),
+            _ => None,
+        })
+        .collect();
+    out.sort_by(|x, y| x.0.cmp(&y.0));
+    out
 }
 
 impl Default for DisplayOptions {
@@ -201,6 +233,7 @@ impl Default for DisplayOptions {
             hide_ink: false,
             proofing: false,
             revisions: MarkupOptions::default(),
+            comment_spans: Default::default(),
         }
     }
 }
@@ -345,6 +378,14 @@ fn stroke_of(u: Underline) -> Stroke {
 
 /// Draw items for a page.
 pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<Draw> {
+    // Commented text is shaded across paragraphs: the ranges that run across them, once a page.
+    let spanned;
+    let opts = if opts.markup && opts.revisions.comments && !doc.comments.is_empty() && opts.comment_spans.is_empty() {
+        spanned = DisplayOptions { comment_spans: std::sync::Arc::new(comment_spans(doc)), ..opts.clone() };
+        &spanned
+    } else {
+        opts
+    };
     let mut out = Vec::new();
     let ha = if opts.dim_header { 0.45 } else { 1.0 };
     let ba = if opts.dim_body { 0.45 } else { 1.0 };
@@ -672,24 +713,40 @@ fn lines(
         let top = y + (line.top - first.top);
         let base = top + (line.baseline - line.top);
         let bottom = top + line.height;
-        // Commented text gets a soft shade (comment anchors are object markers).
+        // Commented text gets a soft shade (comment anchors are object markers), across every
+        // paragraph a range runs over.
         if opts.markup
             && opts.revisions.comments
             && let Some(p) = para
         {
-            let mut open: Option<usize> = None;
+            // The ranges this paragraph starts inside of.
+            let mut active: Vec<u32> =
+                opts.comment_spans.iter().filter(|(_, st, a, b)| *st == story && a < path && path <= b).map(|(id, ..)| *id).collect();
+            let mut open: Option<usize> = if active.is_empty() { None } else { Some(0) };
             let mut ranges = Vec::new();
             for off in p.object_offsets() {
                 match p.object_at(off) {
-                    Some(InlineObject::CommentStart { .. }) => open = open.or(Some(off)),
-                    Some(InlineObject::CommentEnd { .. }) => {
-                        ranges.push((open.take().unwrap_or(0), off));
+                    Some(InlineObject::CommentStart { id }) if !active.contains(id) => {
+                        if active.is_empty() {
+                            open = Some(off);
+                        }
+                        active.push(*id);
                     }
+                    Some(InlineObject::CommentEnd { id }) => match active.iter().position(|a| a == id) {
+                        Some(i) => {
+                            active.remove(i);
+                            if active.is_empty() {
+                                ranges.push((open.take().unwrap_or(0), off));
+                            }
+                        }
+                        // An end whose start is nowhere before it: from the paragraph's start.
+                        None => ranges.push((0, off)),
+                    },
                     _ => {}
                 }
             }
-            if let Some(o) = open {
-                ranges.push((o, p.len()));
+            if !active.is_empty() {
+                ranges.push((open.unwrap_or(0), p.len()));
             }
             for (a, b) in ranges {
                 if b <= line.start || a >= line.stop {

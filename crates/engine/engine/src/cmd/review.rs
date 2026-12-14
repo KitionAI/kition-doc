@@ -294,6 +294,15 @@ fn insert_comment(
 /// caret is): what Delete and Resolve act on without an `id`.
 pub fn comment_at_caret(s: &Session) -> Option<u32> {
     let (a, b) = s.sel.ordered();
+    // A range across paragraphs holds a caret in any of them, between its two ends.
+    let across = comment_ends(s)
+        .into_iter()
+        .filter_map(|(id, ends)| match ends {
+            (Some(start), Some(end)) if start.path != end.path && start.story == b.story && end.story == b.story => Some((id, start, end)),
+            _ => None,
+        })
+        .filter(|(_, start, end)| *start < b && a <= *end)
+        .max_by(|x, y| x.1.cmp(&y.1));
     let p = s.doc.para_at(&b)?;
     let from = if a.story == b.story && a.path == b.path { a.off } else { 0 };
     let to = b.off;
@@ -310,7 +319,13 @@ pub fn comment_at_caret(s: &Session) -> Option<u32> {
             _ => {}
         }
     }
-    ranges.into_iter().filter(|(_, start, end)| *start < to && from <= *end).max_by_key(|(_, start, _)| *start).map(|(id, _, _)| id)
+    // The innermost: one with an end in this paragraph, else one running across it.
+    ranges
+        .into_iter()
+        .filter(|(_, start, end)| *start < to && from <= *end)
+        .max_by_key(|(_, start, _)| *start)
+        .map(|(id, _, _)| id)
+        .or(across.map(|(id, _, _)| id))
 }
 
 /// Takes the range markers of comments `ids` out of the content (body, notes, headers, text boxes).
@@ -468,7 +483,11 @@ pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Do
 
 /// Thread roots in document order with where their range starts (threads without a range last).
 pub fn comment_list(s: &Session) -> Vec<(u32, Option<Pos>)> {
-    let ends = comment_ends(s);
+    comment_list_from(s, &comment_ends(s))
+}
+
+/// [`comment_list`] from every comment's range ends, as [`comment_ends`] finds them.
+fn comment_list_from(s: &Session, ends: &std::collections::HashMap<u32, (Option<Pos>, Option<Pos>)>) -> Vec<(u32, Option<Pos>)> {
     let mut roots: Vec<(Option<Pos>, u32)> = s
         .doc
         .comments
@@ -1173,18 +1192,30 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
     let ends = comment_ends(s);
     let only_resolved = p::bool(v, "resolved");
     let only_author = p::str(v, "author").filter(|a| !a.is_empty()).map(str::to_owned);
-    // Each thread's anchor first (finding its page lays the document out).
-    let mut anchors: Vec<(u32, Option<Value>)> = Vec::new();
-    for (root, _) in comment_list(s) {
-        let (start, end) = ends.get(&root).cloned().unwrap_or_default();
-        let anchor = match (start, end) {
-            (Some(a), Some(b)) if a.story == b.story && a <= b => super::anchors::anchor_of(s, &a, &b),
-            (Some(a), _) | (None, Some(a)) => super::anchors::anchor_of(s, &a, &a),
-            (None, None) => None,
-        };
-        anchors.push((root, anchor));
-    }
+    // Each thread's anchor first (finding its page lays the document out, once; each story's text
+    // is read once for them all).
+    let layout = s.layout();
     let s = &*s;
+    let mut flows = super::anchors::Flows::default();
+    let mut anchors: Vec<(u32, Option<Value>)> = Vec::new();
+    for (root, _) in comment_list_from(s, &ends) {
+        let (start, end) = ends.get(&root).cloned().unwrap_or_default();
+        let (a, b) = match (start, end) {
+            (Some(a), Some(b)) if a.story == b.story && a <= b => (a, b),
+            (Some(a), _) | (None, Some(a)) => (a.clone(), a),
+            (None, None) => {
+                anchors.push((root, None));
+                continue;
+            }
+        };
+        let page = layout.caret_on(&a, s.page_hint).map_or(s.page_hint, |c| c.page);
+        anchors.push((root, super::anchors::anchor_in(s, &mut flows, &a, &b, page)));
+    }
+    // Each thread's comments, in comment order, found once.
+    let mut members: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for id in s.doc.comments.keys() {
+        members.entry(thread_root(s, *id)).or_default().push(*id);
+    }
     let comment_json = |id: u32| -> Option<Value> {
         let c = s.doc.comments.get(&id)?;
         let author = if c.author_id.is_empty() { c.author.clone() } else { c.author_id.clone() };
@@ -1202,9 +1233,9 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
         if only_resolved.is_some_and(|resolved| resolved != c.resolved) {
             continue;
         }
-        let mut members: Vec<u32> = vec![root];
-        members.extend(s.doc.comments.keys().filter(|id| **id != root && thread_root(s, **id) == root));
-        let comments: Vec<Value> = members.into_iter().filter_map(comment_json).collect();
+        let mut thread: Vec<u32> = vec![root];
+        thread.extend(members.get(&root).into_iter().flatten().filter(|id| **id != root));
+        let comments: Vec<Value> = thread.into_iter().filter_map(comment_json).collect();
         if let Some(author) = &only_author
             && !comments.iter().any(|c| c["author"] == author.as_str() || c["name"] == author.as_str())
         {
