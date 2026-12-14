@@ -359,6 +359,84 @@ pub fn clock_ms() -> f64 {
     }
 }
 
+/// Seconds since the Unix epoch of an ISO 8601 time (`2026-05-04T10:30:00Z`, `…+08:00`,
+/// `…-0530`, or without a zone, read as UTC; fractions of a second dropped); `None` when it is none.
+pub fn unix_from_iso(iso: &str) -> Option<i64> {
+    let iso = iso.trim();
+    let num = |from: usize, to: usize| -> Option<i64> {
+        let part = iso.get(from..to)?;
+        part.bytes().all(|b| b.is_ascii_digit()).then(|| part.parse().ok()).flatten()
+    };
+    if iso.get(4..5)? != "-" || iso.get(7..8)? != "-" || !matches!(iso.get(10..11)?, "T" | "t" | " ") {
+        return None;
+    }
+    let (y, mo, d, h, mi) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?);
+    let (sec, mut rest) = if iso.get(16..17) == Some(":") { (num(17, 19)?, iso.get(19..)?) } else { (0, iso.get(16..)?) };
+    if let Some(frac) = rest.strip_prefix('.') {
+        rest = frac.trim_start_matches(|c: char| c.is_ascii_digit());
+    }
+    let zone = match rest {
+        "" | "Z" | "z" => 0,
+        _ => {
+            let sign = match rest.get(..1)? {
+                "+" => 1,
+                "-" => -1,
+                _ => return None,
+            };
+            let digits: String = rest.get(1..)?.chars().filter(|c| *c != ':').collect();
+            if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let (zh, zm): (i64, i64) = (digits.get(..2)?.parse().ok()?, digits.get(2..)?.parse().ok()?);
+            sign * (zh * 3600 + zm * 60)
+        }
+    };
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 {
+        return None;
+    }
+    // Days from the civil date (the inverse of `civil_from_days`, Howard Hinnant's algorithm).
+    let y = if mo <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + h * 3600 + mi * 60 + sec - zone)
+}
+
+/// How far the local time zone is ahead of UTC at `unix` (seconds): the browser's zone on the web;
+/// UTC elsewhere (the headless kit names no zone), and in reproducible runs (`SOURCE_DATE_EPOCH`).
+pub fn local_offset_secs(unix: i64) -> i64 {
+    if kition_doc_doc::source_date_epoch().is_some() {
+        return 0;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let date = js_sys::Date::new_0();
+        date.set_time(unix as f64 * 1000.0);
+        let minutes = date.get_timezone_offset();
+        if minutes.is_finite() { -(minutes as i64) * 60 } else { 0 }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = unix;
+        0
+    }
+}
+
+/// The local wall-clock time of UTC time `utc`, written as WordprocessingML writes a comment's
+/// `w:date` (ISO 8601 with a `Z`, the local time's digits); `utc` itself when it is no time.
+pub fn local_time(utc: &str) -> String {
+    match unix_from_iso(utc) {
+        Some(unix) => {
+            let local = unix + local_offset_secs(unix);
+            u64::try_from(local).map(iso_from_unix_secs).unwrap_or_else(|_| utc.to_owned())
+        }
+        None => utc.to_owned(),
+    }
+}
+
 /// ISO-8601 timestamp (UTC, seconds).
 pub fn now_iso() -> String {
     iso_from_unix_secs(now_unix())
@@ -386,6 +464,23 @@ pub fn story_param(s: &Session, v: &Value) -> StoryRef {
 #[cfg(test)]
 mod iso_tests {
     use super::iso_from_unix_secs;
+
+    #[test]
+    fn reads_iso_times_in_any_zone() {
+        use super::unix_from_iso;
+        assert_eq!(unix_from_iso("2025-10-10T07:53:05Z"), Some(1_760_082_785));
+        assert_eq!(unix_from_iso("2025-10-10T15:53:05+08:00"), Some(1_760_082_785));
+        assert_eq!(unix_from_iso("2025-10-10T02:23:05-0530"), Some(1_760_082_785));
+        assert_eq!(unix_from_iso("2025-10-10T07:53:05.250Z"), Some(1_760_082_785));
+        assert_eq!(unix_from_iso("2025-10-10T07:53Z"), Some(1_760_082_780));
+        assert_eq!(unix_from_iso("2024-02-29T00:00:00"), Some(1_709_164_800));
+        assert_eq!(unix_from_iso("1970-01-01T00:00:00Z"), Some(0));
+        for bad in ["", "yesterday", "2025-13-01T00:00:00Z", "2025-10-10", "2025-10-10T07:53:05+8"] {
+            assert_eq!(unix_from_iso(bad), None, "{bad}");
+        }
+        assert_eq!(super::local_time("2025-10-10T07:53:05Z"), "2025-10-10T07:53:05Z", "UTC off the web");
+        assert_eq!(super::local_time("soon"), "soon");
+    }
 
     #[test]
     fn formats_epoch_and_known_timestamps() {

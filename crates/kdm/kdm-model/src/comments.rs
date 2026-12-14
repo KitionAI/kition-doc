@@ -544,8 +544,13 @@ fn registers(
     // spelling of its local time is kept beside it (written back) only where it differs.
     let created = if c.date_utc.is_empty() { c.date.clone() } else { c.date_utc.clone() };
     let mut props = Map::new();
-    if c.date != created {
+    // Beside a UTC time the local one is kept even when the two read alike (a writer in UTC), so
+    // the UTC time is still known as one.
+    if c.date != created || !c.date_utc.is_empty() {
         props.insert("date".into(), json!(c.date));
+    }
+    if c.made_here {
+        props.insert("madeHere".into(), json!(true));
     }
     if !c.para_id.is_empty() {
         props.insert("paraId".into(), json!(c.para_id));
@@ -873,6 +878,7 @@ pub(crate) fn read(
                 durable_id: string(&props, "durableId").unwrap_or_default(),
                 // A local time kept beside `created` says the file gave a UTC time too.
                 date_utc: if props.get("date").is_some() { created.clone() } else { String::new() },
+                made_here: props.get("madeHere").and_then(Value::as_bool).unwrap_or(false),
             };
             doc.comments.insert(*id, comment);
             ids.comments.insert(*id, item.clone());

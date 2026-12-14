@@ -95,3 +95,33 @@ fn comment_ids_survive_edits_on_two_replicas() {
         assert_eq!((d.comments[&1].para_id.as_str(), d.comments[&1].durable_id.as_str()), ("1A2B3C4D", "5E6F7081"));
     }
 }
+
+/// A comment written in Kition keeps its UTC time when its local time reads the same (a writer
+/// in UTC), and that it was written here, so a save still writes `w16cex:dateUtc` and lists its
+/// author among the people.
+#[test]
+fn a_comment_made_here_keeps_its_utc_time_and_its_origin() {
+    let mut d = Document::new();
+    d.body = vec![para("Commented")];
+    let text = d.add_part(PartKind::Comment, vec![para("New")]);
+    d.comments.insert(
+        1,
+        Comment {
+            author: "Cy".into(),
+            date: "2026-05-04T10:30:00Z".into(),
+            date_utc: "2026-05-04T10:30:00Z".into(),
+            part: text,
+            made_here: true,
+            ..Default::default()
+        },
+    );
+    let blobs = SharedBlobs::default();
+    let (replica, _) = new_replica(&d, &blobs);
+    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    assert_eq!(read.comments, d.comments);
+    let bytes = encode("Comments.docx", &read).unwrap_or_else(|error| panic!("encode: {error}"));
+    let again = decode("Comments.docx", &bytes).unwrap_or_else(|error| panic!("decode: {error}"));
+    assert_eq!(again.comments[&1].date_utc, "2026-05-04T10:30:00Z");
+    let people = again.passthrough.get("word/people.xml").map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    assert!(people.contains(r#"w15:author="Cy""#), "{people}");
+}

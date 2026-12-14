@@ -1,0 +1,38 @@
+format: 1
+id: regressions/issue-new-comment-parts
+feature: doc.review.comments
+intent: >-
+  A comment made in Kition is saved with every part a comment has: comments.xml (id, author,
+  initials, and w:date in the writer's local time), commentsExtended (paragraph id, the reply's
+  parent, done), commentsIds (durable id) and commentsExtensible (the UTC time), and its author is
+  listed in people.xml (providerId None, the name as userId) unless the file lists them; comments
+  read from a file add no one. The UTC time and the comment's origin survive the replica.
+layer: gate
+tags: [comments, conversion]
+source:
+  kind: probe
+  from: a code audit (new comments had no UTC time, no durable id unless the file had some, and no person)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: a_thread_made_here_fills_every_comment_part
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: a_new_author_joins_the_people_the_file_lists
+  - cargo-test:
+      package: kdm-model
+      test: comment_ids
+      filter: a_comment_made_here_keeps_its_utc_time_and_its_origin
+  - cargo-test:
+      package: kition-doc-engine
+      filter: cmd::iso_tests::reads_iso_times_in_any_zone
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

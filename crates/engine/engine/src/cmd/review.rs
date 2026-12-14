@@ -148,9 +148,21 @@ fn insert_comment(
     let id = s.doc.comments.keys().next_back().map(|k| k + 1).unwrap_or(0);
     let (name, author, created) = who;
     let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).collect();
-    s.doc
-        .comments
-        .insert(id, Comment { author: name, author_id: author, initials, date: created, parent, resolved: false, part, ..Default::default() });
+    // `created` is a UTC time (`w16cex:dateUtc`); the comment's own date is the writer's local time.
+    let date = super::local_time(&created);
+    let comment = Comment {
+        author: name,
+        author_id: author,
+        initials,
+        date,
+        date_utc: created,
+        parent,
+        resolved: false,
+        part,
+        made_here: true,
+        ..Default::default()
+    };
+    s.doc.comments.insert(id, comment);
     if let Some((a, b)) = range {
         let props = Default::default();
         s.doc.insert_object(&b, InlineObject::CommentEnd { id }, &props)?;

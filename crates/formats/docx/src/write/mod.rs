@@ -328,10 +328,10 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
             PartRels::default(),
         );
 
-        // Durable ids and UTC dates, when the file had them: every comment gets an entry (kept ids
-        // while unique, fresh ones for comments made since), so the parts name the same comments
-        // as comments.xml.
-        if doc.comments.values().any(|c| !c.durable_id.is_empty()) {
+        // Durable ids (commentsIds) and UTC dates (commentsExtensible): every comment gets an
+        // entry (kept ids while unique, fresh ones for comments made since), so the parts name the
+        // same comments as comments.xml.
+        {
             // Kept while valid and unique, else derived from what the comment is, as a session
             // gives them (`Document::comment_durable_ids`: a comment's tool id).
             let durable = doc.comment_durable_ids();
@@ -385,10 +385,11 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
             );
         }
     }
-    // The people part, as the file had it (it names authors, not comments, so edits keep it valid).
-    if let Some(people) = doc.passthrough.get(PEOPLE_PART).filter(|b| !b.is_empty()) {
+    // The people part, as the file had it (it names authors, not comments, so edits keep it
+    // valid), with the authors of comments written in Kition it does not list yet.
+    if let Some(people) = people_xml(doc) {
         rels.add(rt::PEOPLE, "people.xml", false);
-        push_part(&mut entries, &mut overrides, "word/people.xml", people.to_vec(), &format!("{CT_WML}people+xml"), PartRels::default());
+        push_part(&mut entries, &mut overrides, "word/people.xml", people, &format!("{CT_WML}people+xml"), PartRels::default());
     }
 
     rels.add(rt::STYLES, "styles.xml", false);
@@ -557,6 +558,49 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     entries.insert(0, ("[Content_Types].xml".into(), w.into_bytes()));
 
     zip_entries(&entries)
+}
+
+/// The people part (`w15:people`, [MS-DOCX]): the file's, as it was, with a `w15:person` for each
+/// author of a comment written in Kition it does not list. A new person has no account the file
+/// could name, so it is listed as a person without one: `w15:providerId="None"` and its name as
+/// `w15:userId`. `None` when there is no part to write.
+fn people_xml(doc: &Document) -> Option<Vec<u8>> {
+    let kept = doc.passthrough.get(PEOPLE_PART).filter(|b| !b.is_empty());
+    let listed: HashSet<String> = kept
+        .and_then(|b| xml::parse(b).ok())
+        .map(|root| root.children("w15:person").filter_map(|p| p.attr("w15:author").map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let mut new: Vec<&str> = Vec::new();
+    for c in doc.comments.values().filter(|c| c.made_here && !c.author.is_empty()) {
+        if !listed.contains(&c.author) && !new.contains(&c.author.as_str()) {
+            new.push(&c.author);
+        }
+    }
+    if new.is_empty() {
+        return kept.map(|b| b.to_vec());
+    }
+    let mut persons = String::new();
+    for author in new {
+        let name = xml::esc(author);
+        persons.push_str(&format!(r#"<w15:person w15:author="{name}"><w15:presenceInfo w15:providerId="None" w15:userId="{name}"/></w15:person>"#));
+    }
+    let Some(kept) = kept else {
+        return Some(
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{}<w15:people xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" mc:Ignorable="w15">{persons}</w15:people>"#,
+                "\r\n"
+            )
+            .into_bytes(),
+        );
+    };
+    // Into the file's part, before its end tag (or in place of a root that closes itself).
+    let text = String::from_utf8_lossy(kept);
+    if let Some(at) = text.rfind("</w15:people>") {
+        return Some(format!("{}{persons}{}", &text[..at], &text[at..]).into_bytes());
+    }
+    let open = text.find("<w15:people")?;
+    let close = open + text[open..].find("/>")?;
+    Some(format!("{}>{persons}</w15:people>{}", &text[..close], &text[close + 2..]).into_bytes())
 }
 
 fn push_part(entries: &mut Vec<(String, Vec<u8>)>, overrides: &mut Vec<(String, String)>, path: &str, bytes: Vec<u8>, ct: &str, rels: PartRels) {

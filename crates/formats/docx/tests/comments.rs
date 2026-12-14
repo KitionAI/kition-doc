@@ -150,3 +150,134 @@ fn comment_ranges_in_notes_and_headers_are_read_and_written() {
     assert_eq!(anchors(&again, note_story(&again, NoteKind::Endnote)).len(), 2);
     assert_eq!(anchors(&again, header_story(&again)).len(), 2);
 }
+
+/// The value of attribute `name` in each `<tag …>` element of `xml`, in order.
+fn attrs(xml: &str, tag: &str, name: &str) -> Vec<String> {
+    xml.split(&format!("<{tag} "))
+        .skip(1)
+        .map(|e| {
+            let e = e.split('>').next().unwrap_or("");
+            e.split(&format!(" {name}=\""))
+                .nth(1)
+                .or_else(|| e.strip_prefix(&format!("{name}=\"")))
+                .and_then(|r| r.split('"').next())
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect()
+}
+
+/// A document with a thread made in Kition on "beta": Ann Lee's comment and Bo's reply, each with
+/// its local and UTC times.
+fn thread_made_here() -> Document {
+    let mut d = Document::new();
+    d.body = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text("Alpha beta", Default::default()))];
+    let props = Default::default();
+    d.insert_object(&kition_doc_doc::Pos::body(0, 10), InlineObject::CommentEnd { id: 0 }, &props).unwrap();
+    d.insert_object(&kition_doc_doc::Pos::body(0, 6), InlineObject::CommentStart { id: 0 }, &props).unwrap();
+    let text = |d: &mut Document, t: &str| {
+        d.add_part(PartKind::Comment, vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text(t, Default::default()))])
+    };
+    let part = text(&mut d, "Why beta?");
+    d.comments.insert(
+        0,
+        kition_doc_doc::Comment {
+            author: "Ann Lee".into(),
+            initials: "AL".into(),
+            date: "2026-05-04T18:30:00Z".into(),
+            date_utc: "2026-05-04T10:30:00Z".into(),
+            part,
+            made_here: true,
+            ..Default::default()
+        },
+    );
+    let part = text(&mut d, "Because.");
+    d.comments.insert(
+        1,
+        kition_doc_doc::Comment {
+            author: "Bo".into(),
+            initials: "B".into(),
+            date: "2026-05-04T18:31:00Z".into(),
+            date_utc: "2026-05-04T10:31:00Z".into(),
+            parent: Some(0),
+            part,
+            made_here: true,
+            ..Default::default()
+        },
+    );
+    d
+}
+
+#[test]
+fn a_thread_made_here_fills_every_comment_part() {
+    let written = kition_doc_docx::write(&thread_made_here()).unwrap();
+    let comments = part(&written, "word/comments.xml").unwrap();
+    assert_eq!(attrs(&comments, "w:comment", "w:id"), ["0", "1"]);
+    assert_eq!(attrs(&comments, "w:comment", "w:author"), ["Ann Lee", "Bo"]);
+    assert_eq!(attrs(&comments, "w:comment", "w:initials"), ["AL", "B"]);
+    assert_eq!(attrs(&comments, "w:comment", "w:date"), ["2026-05-04T18:30:00Z", "2026-05-04T18:31:00Z"], "w:date is the local time");
+    assert_eq!(comments.matches("<w:annotationRef/>").count(), 2);
+    let para_ids = attrs(&comments, "w:p", "w14:paraId");
+    assert_eq!(para_ids.len(), 2);
+
+    let ext = part(&written, "word/commentsExtended.xml").unwrap();
+    assert_eq!(attrs(&ext, "w15:commentEx", "w15:paraId"), para_ids);
+    assert_eq!(attrs(&ext, "w15:commentEx", "w15:paraIdParent"), ["", para_ids[0].as_str()], "the reply names its thread's comment");
+    assert_eq!(attrs(&ext, "w15:commentEx", "w15:done"), ["0", "0"]);
+
+    let ids = part(&written, "word/commentsIds.xml").expect("every comment has a durable id");
+    assert_eq!(attrs(&ids, "w16cid:commentId", "w16cid:paraId"), para_ids);
+    let durable = attrs(&ids, "w16cid:commentId", "w16cid:durableId");
+    assert!(durable.iter().all(|d| d.len() == 8 && u32::from_str_radix(d, 16).is_ok_and(|v| v < 0x8000_0000)), "{durable:?}");
+    assert_ne!(durable[0], durable[1]);
+    let extensible = part(&written, "word/commentsExtensible.xml").expect("every comment has its UTC time");
+    assert_eq!(attrs(&extensible, "w16cex:commentExtensible", "w16cex:durableId"), durable);
+    assert_eq!(attrs(&extensible, "w16cex:commentExtensible", "w16cex:dateUtc"), ["2026-05-04T10:30:00Z", "2026-05-04T10:31:00Z"]);
+
+    let people = part(&written, "word/people.xml").expect("the authors are the document's people");
+    assert_eq!(attrs(&people, "w15:person", "w15:author"), ["Ann Lee", "Bo"]);
+    assert_eq!(attrs(&people, "w15:presenceInfo", "w15:providerId"), ["None", "None"]);
+    assert_eq!(attrs(&people, "w15:presenceInfo", "w15:userId"), ["Ann Lee", "Bo"]);
+
+    let rels = part(&written, "word/_rels/document.xml.rels").unwrap();
+    let types = part(&written, "[Content_Types].xml").unwrap();
+    for (rel, ct) in [
+        ("2006/relationships/comments", "comments+xml"),
+        ("2011/relationships/commentsExtended", "commentsExtended+xml"),
+        ("2016/09/relationships/commentsIds", "commentsIds+xml"),
+        ("2018/08/relationships/commentsExtensible", "commentsExtensible+xml"),
+        ("2011/relationships/people", "people+xml"),
+    ] {
+        assert!(rels.contains(rel), "{rel}: {rels}");
+        assert!(types.contains(ct), "{ct}: {types}");
+    }
+
+    let again = kition_doc_docx::read(&written).unwrap();
+    let (a, b) = (&again.comments[&0], &again.comments[&1]);
+    assert_eq!((a.date.as_str(), a.date_utc.as_str()), ("2026-05-04T18:30:00Z", "2026-05-04T10:30:00Z"));
+    assert_eq!((b.date_utc.as_str(), b.parent), ("2026-05-04T10:31:00Z", Some(0)));
+    assert_eq!((a.durable_id.as_str(), b.durable_id.as_str()), (durable[0].as_str(), durable[1].as_str()));
+}
+
+#[test]
+fn a_new_author_joins_the_people_the_file_lists() {
+    let w15 = r#"xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml""#;
+    let people = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:people {w15}><w15:person w15:author="Ann Lee"><w15:presenceInfo w15:providerId="AD" w15:userId="S::ann@example.com::1"/></w15:person></w15:people>"#
+    );
+    let mut d = thread_made_here();
+    d.passthrough.insert("word/people.xml".into(), std::sync::Arc::new(people.clone().into_bytes()));
+    let written = kition_doc_docx::write(&d).unwrap();
+    let out = part(&written, "word/people.xml").unwrap();
+    assert_eq!(attrs(&out, "w15:person", "w15:author"), ["Ann Lee", "Bo"], "a listed author is not listed twice");
+    assert_eq!(attrs(&out, "w15:presenceInfo", "w15:providerId"), ["AD", "None"], "the file's person as it was");
+    assert!(out.starts_with(people.trim_end_matches("</w15:people>")), "{out}");
+
+    // Comments read from a file add no one: their authors are listed as the file lists them.
+    let mut read = d.clone();
+    for c in read.comments.values_mut() {
+        c.made_here = false;
+    }
+    let out = part(&kition_doc_docx::write(&read).unwrap(), "word/people.xml").unwrap();
+    assert_eq!(out, people);
+}

@@ -265,9 +265,13 @@ pub struct Comment {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub durable_id: String,
     /// When the comment was made, in UTC (`w16cex:dateUtc` in `commentsExtensible.xml`; `date` is
-    /// local time). Empty when the file had none.
+    /// the writer's local time). Empty when the file had none.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub date_utc: String,
+    /// Written in Kition, not read from a file: a save lists its author among the document's
+    /// people (`people.xml`) when the file does not yet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub made_here: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
