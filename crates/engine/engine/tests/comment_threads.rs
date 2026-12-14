@@ -156,3 +156,93 @@ fn a_commenter_comments_but_cannot_edit_and_writes_only_comments() {
     assert_eq!(bodies(&found[0]), ["Nice", "And this"]);
     assert_eq!(found[0]["comments"][0]["author"], json!("user:bob"));
 }
+
+#[test]
+fn a_person_writes_as_the_session_identity_and_an_agent_as_it_says() {
+    let mut s = new_session();
+    s.host_comment_identity = Some(("user:ann".into(), "Ann".into()));
+    select(&mut s, 0, 0, 5);
+    // A person's call names someone else: the comment is the session identity's all the same.
+    let thread = run(&mut s, "comment.add", json!({ "body": "Mine", "author": "user:eve", "name": "Eve" }))["id"].clone();
+    run(&mut s, "comment.reply", json!({ "id": thread, "body": "Also mine", "name": "Eve" }));
+    // An agent says who writes.
+    let agent = kition_doc_engine::Origin::agent("agent:helper");
+    s.execute_as("comment.reply", &json!({ "id": thread, "body": "The agent's", "author": "agent:helper", "name": "Helper" }), &agent)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let found = threads(&mut s);
+    let who: Vec<(Value, Value)> = found[0]["comments"].as_array().into_iter().flatten().map(|c| (c["author"].clone(), c["name"].clone())).collect();
+    assert_eq!(
+        who,
+        [(json!("user:ann"), json!("Ann")), (json!("user:ann"), json!("Ann")), (json!("agent:helper"), json!("Helper"))],
+        "a person writes as the session's identity; an agent as it names itself"
+    );
+}
+
+/// Ann's thread written by name only (as a comment read from a file is), and Cy's with a principal.
+fn others_threads(a: &mut Session) {
+    select(a, 0, 0, 5);
+    run(a, "comment.add", json!({ "body": "Ann's", "name": "Ann" }));
+    select(a, 1, 0, 4);
+    run(a, "comment.add", json!({ "body": "Cy's", "author": "user:cy", "name": "Cy" }));
+}
+
+/// The id of the thread whose first comment says `first` (comment numbers are a session's own).
+fn thread_saying(s: &mut Session, first: &str) -> Value {
+    threads(s)
+        .into_iter()
+        .find(|t| bodies(t).first().map(String::as_str) == Some(first))
+        .map(|t| t["id"].clone())
+        .unwrap_or_else(|| panic!("no thread {first}"))
+}
+
+#[test]
+fn a_commenter_edits_and_deletes_only_their_own_comments() {
+    let mut a = new_session();
+    others_threads(&mut a);
+    let mut b = peer(&mut a);
+    let (ann, cy) = (thread_saying(&mut b, "Ann's"), thread_saying(&mut b, "Cy's"));
+    b.set_comment_only(true);
+    b.host_comment_identity = Some(("user:bob".into(), "Bob".into()));
+    select(&mut b, 0, 6, 15);
+    let own = run(&mut b, "comment.add", json!({ "body": "Bob's" }))["id"].clone();
+    let reply = run(&mut b, "comment.reply", json!({ "id": cy, "body": "Bob replies" }))["comment"].clone();
+    // Their own: edited and deleted.
+    run(&mut b, "comment.edit", json!({ "id": own, "body": "Bob's, edited" }));
+    run(&mut b, "comment.delete", json!({ "id": cy, "comment": reply }));
+    // Another's, by principal or by name: refused, and so is deleting every comment, or a thread
+    // whose comments are not all theirs.
+    for (id, params) in [
+        ("comment.edit", json!({ "id": cy, "body": "x" })),
+        ("comment.edit", json!({ "id": ann, "body": "x" })),
+        ("comment.delete", json!({ "id": cy })),
+        ("comment.delete", json!({ "id": ann })),
+        ("comment.delete", json!({ "all": true })),
+    ] {
+        let error = b.run(id, &params).err().unwrap_or_else(|| panic!("{id} {params} ran"));
+        assert!(error.to_string().contains("commenting only"), "{id}: {error}");
+    }
+    let run_ok = run(&mut b, "comment.reply", json!({ "id": ann, "body": "Bob answers Ann" }));
+    assert!(run_ok["comment"].is_string(), "a commenter replies to anyone");
+    let found = threads(&mut b);
+    assert_eq!(found.len(), 3);
+    assert!(found.iter().any(|t| bodies(t) == ["Bob's, edited"]));
+    assert!(found.iter().any(|t| bodies(t) == ["Cy's"]));
+    assert!(found.iter().any(|t| bodies(t) == ["Ann's", "Bob answers Ann"]));
+    run(&mut b, "comment.delete", json!({ "id": own }));
+
+    // A comment with no principal is its writer's by the name people see.
+    let mut c = peer(&mut a);
+    let (ann, cy) = (thread_saying(&mut c, "Ann's"), thread_saying(&mut c, "Cy's"));
+    c.set_comment_only(true);
+    c.host_comment_identity = Some(("user:ann".into(), "Ann".into()));
+    run(&mut c, "comment.edit", json!({ "id": ann, "body": "Ann's, edited" }));
+    assert!(c.run("comment.edit", &json!({ "id": cy, "body": "x" })).is_err());
+
+    // An editor edits and deletes any comment.
+    let (ann, cy) = (thread_saying(&mut a, "Ann's"), thread_saying(&mut a, "Cy's"));
+    a.host_comment_identity = Some(("user:dee".into(), "Dee".into()));
+    run(&mut a, "comment.edit", json!({ "id": cy, "body": "Edited by Dee" }));
+    run(&mut a, "comment.delete", json!({ "id": ann }));
+    run(&mut a, "comment.delete", json!({ "all": true }));
+    assert!(threads(&mut a).is_empty());
+}

@@ -69,6 +69,7 @@ import { ReadModeBar } from './ReadModeBar'
 import { TableDesignGroups, TableLayoutGroups, TABLE_DESIGN_OWN, TABLE_LAYOUT_OWN } from './ribbon/TableGroups'
 import { flowLabels } from './flowLabels'
 import { LayoutOptionsButton, LayoutOptionsPanel, PictureArrangeGroup, buttonPlace } from './LayoutOptions'
+import { commentRights } from './commentRights'
 
 const NO_PAGES: RasterRect[] = []
 const NO_PLACES: CommentPlaces = { threads: [], located: [] }
@@ -842,8 +843,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       },
       markerVariant: () => 'range',
       markers: 'kit',
+      // An editor edits and deletes any comment, a commenter only their own (the engine checks the same).
+      ...commentRights(readOnly ? (commenter ? 'commenter' : 'reader') : 'editor', {
+        me: host.init.document.comments?.me ?? '',
+        name: host.init.document.comments?.name ?? '',
+      }),
     }),
-    [commentRevision, ownEditor.query, t],
+    [commentRevision, ownEditor.query, t, readOnly, commenter, host],
   )
   // Sent or dropped, a new comment gives the keyboard back to the text.
   useEffect(() => {

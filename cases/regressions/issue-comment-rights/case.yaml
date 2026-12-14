@@ -1,0 +1,36 @@
+format: 1
+id: regressions/issue-comment-rights
+feature: doc.review.comments
+intent: >-
+  An editor edits and deletes any comment, including comments read from a file (whose author is
+  only a name); a commenter edits and deletes only their own (by principal id, or by name for a
+  comment without one), and deleting every comment is an editor's. The engine refuses what the
+  panel does not offer. A person writes comments as the session's identity whatever the call
+  names; an agent names who writes.
+layer: gate
+tags: [comments, security]
+source:
+  kind: probe
+  from: a code audit (the panel let only the comment's own principal edit, so no one could edit a comment read from a file; the engine checked no author)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: a_commenter_edits_and_deletes_only_their_own_comments
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: a_person_writes_as_the_session_identity_and_an_agent_as_it_says
+  - exec:
+      cmd: [node, --test, web/src/commentRights.test.mjs]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

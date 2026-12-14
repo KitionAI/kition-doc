@@ -4,6 +4,7 @@
 
 - The manifest declares KHP 202612. The document format is unchanged.
 - Comments whose range is in a footnote or an endnote keep their range when a `.docx` is opened.
+- An editor can edit and delete every comment, including those read from a file; a commenter only their own, and the engine checks it too. A person's comments are written as the host's identity.
 
 ## 0.2.2
 

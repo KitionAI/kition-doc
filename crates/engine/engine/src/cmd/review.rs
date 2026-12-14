@@ -985,13 +985,49 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
     Ok(Value::Array(out))
 }
 
+/// Who the session writes comments as: the host's identity (principal id, shown name; CM-C5),
+/// else the name the caller set with `file.setAuthor`.
+fn identity(s: &Session) -> (&str, &str) {
+    s.host_comment_identity.as_ref().map_or(("", s.author.as_str()), |(id, name)| (id.as_str(), name.as_str()))
+}
+
+/// Whether a comment command may name who writes (`author`, `name`): an agent's, an extension's
+/// or the host's own call, or any call in a session the host gave no identity. A person in a
+/// session with the host's identity writes as that identity, whatever the call says (D5).
+fn names_its_writer(s: &Session) -> bool {
+    s.host_comment_identity.is_none() || s.origin.as_ref().is_some_and(|o| o.kind != kdm_model::kition_kit::kdm::OriginKind::Person)
+}
+
+/// Whether comment `c` is the session's identity's own: by its principal id, or, for a comment
+/// that has none (read from a file, or written by name only), by the name people see.
+fn is_own(s: &Session, c: &Comment) -> bool {
+    let (principal, name) = identity(s);
+    if !c.author_id.is_empty() {
+        return !principal.is_empty() && c.author_id == principal;
+    }
+    (!name.is_empty() && c.author == name) || (!principal.is_empty() && c.author == principal)
+}
+
+/// Refuses a change to comments `ids` that are not the session's own when the document is open
+/// for commenting only: a commenter edits and deletes only their own comments; an editor any (D4).
+fn may_change(s: &Session, ids: &[u32], what: &str) -> Result<(), CmdError> {
+    if !s.comment_only {
+        return Ok(());
+    }
+    if ids.iter().filter_map(|id| s.doc.comments.get(id)).all(|c| is_own(s, c)) {
+        return Ok(());
+    }
+    Err(CmdError::Disabled(format!("{what}: the document is open for commenting only, and a commenter changes only their own comments")))
+}
+
 /// Who writes a comment: `name` (shown) and the principal id `author` (when it is not the name),
-/// from the call, then the host (CM-C5), then any name the caller set with `file.setAuthor`.
+/// from the call where it may name them ([`names_its_writer`]), else the session's identity.
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
-    let (author, name) = match (p::str(v, "author"), p::str(v, "name")) {
+    let given = if names_its_writer(s) { (p::str(v, "author"), p::str(v, "name")) } else { (None, None) };
+    let (author, name) = match given {
         (Some(principal), name) => (principal, name.unwrap_or("")),
         (None, Some(name)) => ("", name),
-        (None, None) => s.host_comment_identity.as_ref().map_or(("", s.author.as_str()), |(id, name)| (id.as_str(), name.as_str())),
+        (None, None) => identity(s),
     };
     let created = p::str(v, "created").filter(|c| !c.is_empty()).map(str::to_owned).unwrap_or_else(now_iso);
     (name.to_owned(), if author == name { String::new() } else { author.to_owned() }, created)
@@ -1070,6 +1106,7 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     if thread_root(s, id) != root {
         return Err(CmdError::Params("`comment` is not in this thread".into()));
     }
+    may_change(s, &[id], "comment.edit")?;
     let text = body(v)?;
     let part = s
         .doc
@@ -1094,6 +1131,9 @@ fn resolve_thread(s: &mut Session, v: &Value) -> CmdResult {
 /// or with `all` every thread.
 fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
     if p::bool(v, "all").unwrap_or(false) {
+        if s.comment_only {
+            return Err(CmdError::Disabled("comment.delete: deleting every comment is an editor's; the document is open for commenting only".into()));
+        }
         let ids: Vec<u32> = s.doc.comments.keys().copied().collect();
         remove_comments(s, &ids)?;
         return Ok(json!({ "deleted": ids.iter().map(|id| thread_key(*id)).collect::<Vec<_>>() }));
@@ -1103,12 +1143,15 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
     if comment == root {
         let mut ids: Vec<u32> = s.doc.comments.keys().copied().filter(|id| thread_root(s, *id) == root).collect();
         ids.sort_unstable();
+        // A thread goes with its replies: a commenter deletes it only when every comment is theirs.
+        may_change(s, &ids, "comment.delete")?;
         remove_comments(s, &ids)?;
         return Ok(json!({ "deleted": ids.iter().map(|id| thread_key(*id)).collect::<Vec<_>>() }));
     }
     if thread_root(s, comment) != root {
         return Err(CmdError::Params("`comment` is not in this thread".into()));
     }
+    may_change(s, &[comment], "comment.delete")?;
     // Its own replies answer the thread from now on.
     let parent = s.doc.comments.get(&comment).and_then(|c| c.parent);
     for c in s.doc.comments.values_mut() {
