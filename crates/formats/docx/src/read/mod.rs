@@ -225,11 +225,84 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         r.doc.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(manifest));
     }
     let mut doc = r.doc;
+    fold_reply_ranges(&mut doc);
     // Notes nothing refers to are never shown, and a save would not write them.
     doc.prune_notes();
     doc.ensure_nonempty();
     plain_stacking(&mut doc);
     Ok(doc)
+}
+
+/// A reply whose range is its thread's (its start beside the start of the comment that opens the
+/// thread, its end beside that comment's end, with only comment markers between) has no range of
+/// its own in the document: its markers are taken out, and a save writes them again beside its
+/// thread's. A reply's range anywhere else is its own and stays.
+fn fold_reply_ranges(doc: &mut Document) {
+    use kition_doc_doc::para::OBJ;
+    let root_of = |doc: &Document, id: u32| {
+        let mut at = id;
+        for _ in 0..64 {
+            match doc.comments.get(&at).and_then(|c| c.parent) {
+                Some(parent) if parent != at && doc.comments.contains_key(&parent) => at = parent,
+                _ => break,
+            }
+        }
+        at
+    };
+    let replies: HashMap<u32, u32> = doc.comments.keys().map(|id| (*id, root_of(doc, *id))).filter(|(id, root)| id != root).collect();
+    if replies.is_empty() {
+        return;
+    }
+    // Where each comment's markers are: (story, paragraph, byte offset), for comments with one of each.
+    type At = (StoryRef, kition_doc_doc::Path, usize);
+    let mut starts: HashMap<u32, Vec<At>> = HashMap::new();
+    let mut ends: HashMap<u32, Vec<At>> = HashMap::new();
+    let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body)
+        .chain(doc.parts.iter().filter(|(_, p)| p.kind != PartKind::Comment).map(|(id, _)| StoryRef::Part(*id)))
+        .collect();
+    for story in &stories {
+        for path in doc.para_paths(*story) {
+            let Some(p) = doc.para(*story, &path) else { continue };
+            for off in p.object_offsets() {
+                match p.object_at(off) {
+                    Some(InlineObject::CommentStart { id }) => starts.entry(*id).or_default().push((*story, path.clone(), off)),
+                    Some(InlineObject::CommentEnd { id }) => ends.entry(*id).or_default().push((*story, path.clone(), off)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let one = |m: &HashMap<u32, Vec<At>>, id: u32| m.get(&id).filter(|v| v.len() == 1).and_then(|v| v.first().cloned());
+    // Only comment markers between two places of one paragraph.
+    let beside = |doc: &Document, a: &At, b: &At| {
+        if a.0 != b.0 || a.1 != b.1 {
+            return false;
+        }
+        let Some(p) = doc.para(a.0, &a.1) else { return false };
+        let (from, to) = if a.2 <= b.2 { (a.2, b.2) } else { (b.2, a.2) };
+        p.text.get(from..to).is_some_and(|between| {
+            between
+                .char_indices()
+                .all(|(i, c)| c == OBJ && matches!(p.object_at(from + i), Some(InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. })))
+        })
+    };
+    let mut fold: Vec<At> = Vec::new();
+    for (reply, root) in &replies {
+        let (Some(rs), Some(re), Some(s), Some(e)) = (one(&starts, *root), one(&ends, *root), one(&starts, *reply), one(&ends, *reply)) else {
+            continue;
+        };
+        if beside(doc, &rs, &s) && beside(doc, &re, &e) {
+            fold.push(s);
+            fold.push(e);
+        }
+    }
+    // Last first, so the offsets still before them stay right.
+    fold.sort_by(|a, b| b.cmp(a));
+    for (story, path, off) in fold {
+        if let Ok(p) = doc.para_mut(story, &path) {
+            let _ = p.delete(off, off + OBJ.len_utf8());
+        }
+    }
 }
 
 /// Floating objects stacked in document order (as most files have them, and as a save writes

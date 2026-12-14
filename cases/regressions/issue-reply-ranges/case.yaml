@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-reply-ranges
+feature: doc.review.comments
+intent: >-
+  Every reply is saved with its own commentRangeStart, commentRangeEnd and commentReference: a
+  reply without a range of its own gets its thread's (its markers beside those of the comment that
+  opens the thread). Read back, such a range is the thread's and the document shows it once; a
+  reply's range elsewhere stays its own.
+layer: gate
+tags: [comments, conversion]
+source:
+  kind: probe
+  from: a code audit (replies made in Kition were saved without range markers or a reference)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: a_reply_has_its_own_range_where_its_thread_has
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: a_reply_with_a_range_elsewhere_keeps_it
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

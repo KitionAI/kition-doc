@@ -390,22 +390,30 @@ impl Writer<'_> {
                 let id = self.bookmark_id(name);
                 w.empty("w:bookmarkEnd", &[("w:id", &id)]);
             }
+            // A reply without a range of its own has its thread's: its markers and its reference
+            // follow those of the comment that opens the thread.
             InlineObject::CommentStart { id } => {
                 if self.doc.comments.contains_key(id) {
-                    w.empty("w:commentRangeStart", &[("w:id", &id.to_string())]);
+                    let followers = self.comment_followers.get(id).cloned().unwrap_or_default();
+                    for c in std::iter::once(*id).chain(followers) {
+                        w.empty("w:commentRangeStart", &[("w:id", &c.to_string())]);
+                    }
                 }
             }
             InlineObject::CommentEnd { id } => {
                 if self.doc.comments.contains_key(id) {
-                    let s = id.to_string();
-                    w.empty("w:commentRangeEnd", &[("w:id", &s)]);
-                    w.open("w:r", &[]);
-                    // The reference run's own formatting (Word's is its comment reference style).
-                    if super::props::has_rpr(props) {
-                        self.rpr(w, props);
+                    let followers = self.comment_followers.get(id).cloned().unwrap_or_default();
+                    for c in std::iter::once(*id).chain(followers) {
+                        let s = c.to_string();
+                        w.empty("w:commentRangeEnd", &[("w:id", &s)]);
+                        w.open("w:r", &[]);
+                        // The reference run's own formatting (Word's is its comment reference style).
+                        if super::props::has_rpr(props) {
+                            self.rpr(w, props);
+                        }
+                        w.empty("w:commentReference", &[("w:id", &s)]);
+                        w.close("w:r");
                     }
-                    w.empty("w:commentReference", &[("w:id", &s)]);
-                    w.close("w:r");
                 }
             }
             InlineObject::Equation { linear, display, math, .. } => {

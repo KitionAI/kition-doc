@@ -281,3 +281,65 @@ fn a_new_author_joins_the_people_the_file_lists() {
     let out = part(&kition_doc_docx::write(&read).unwrap(), "word/people.xml").unwrap();
     assert_eq!(out, people);
 }
+
+/// The comment markers of `xml` in order: (`rs` start, `re` end, `ref` reference, comment id).
+fn markers(xml: &str) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(at) = rest.find("<w:comment") {
+        rest = &rest[at + 10..];
+        let kind = if rest.starts_with("RangeStart ") {
+            "rs"
+        } else if rest.starts_with("RangeEnd ") {
+            "re"
+        } else if rest.starts_with("Reference ") {
+            "ref"
+        } else {
+            continue;
+        };
+        let id = rest.split("w:id=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("").to_string();
+        out.push((kind, id));
+    }
+    out
+}
+
+#[test]
+fn a_reply_has_its_own_range_where_its_thread_has() {
+    let written = kition_doc_docx::write(&thread_made_here()).unwrap();
+    let body = part(&written, "word/document.xml").unwrap();
+    let m = |k: &'static str, id: &str| (k, id.to_string());
+    assert_eq!(markers(&body), [m("rs", "0"), m("rs", "1"), m("re", "0"), m("ref", "0"), m("re", "1"), m("ref", "1")]);
+    // Read back, the reply's range is its thread's: the document shows the thread's alone, and a
+    // save writes the reply's beside it again.
+    let again = kition_doc_docx::read(&written).unwrap();
+    assert_eq!(anchors(&again, StoryRef::Body), [(0, true), (0, false)]);
+    assert_eq!(again.comments[&1].parent, Some(0));
+    let twice = part(&kition_doc_docx::write(&again).unwrap(), "word/document.xml").unwrap();
+    assert_eq!(markers(&twice), markers(&body));
+}
+
+#[test]
+fn a_reply_with_a_range_elsewhere_keeps_it() {
+    let w15 = r#"xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml""#;
+    let comments = format!(
+        r#"<w:comments {W_NS}><w:comment w:id="0" w:author="Ann" w:initials="A"><w:p w14:paraId="00000011"><w:r><w:t>Root</w:t></w:r></w:p></w:comment><w:comment w:id="1" w:author="Bo" w:initials="B"><w:p w14:paraId="00000012"><w:r><w:t>Reply</w:t></w:r></w:p></w:comment></w:comments>"#
+    );
+    let ext = format!(
+        r#"<w15:commentsEx {w15}><w15:commentEx w15:paraId="00000011" w15:done="0"/><w15:commentEx w15:paraId="00000012" w15:paraIdParent="00000011" w15:done="0"/></w15:commentsEx>"#
+    );
+    let body = r#"<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>Alpha </w:t></w:r><w:commentRangeStart w:id="1"/><w:r><w:t>beta</w:t></w:r><w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>"#;
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/></Relationships>"#;
+    let bytes = zip(&[
+        ("_rels/.rels", ROOT_RELS.into()),
+        ("word/document.xml", document(body)),
+        ("word/_rels/document.xml.rels", rels.into()),
+        ("word/comments.xml", comments),
+        ("word/commentsExtended.xml", ext),
+    ]);
+    let d = kition_doc_docx::read(&bytes).unwrap();
+    assert_eq!(d.comments[&1].parent, Some(0));
+    assert_eq!(anchors(&d, StoryRef::Body), [(0, true), (1, true), (1, false), (0, false)], "the reply's own range");
+    let m = |k: &'static str, id: &str| (k, id.to_string());
+    let written = part(&kition_doc_docx::write(&d).unwrap(), "word/document.xml").unwrap();
+    assert_eq!(markers(&written), [m("rs", "0"), m("rs", "1"), m("re", "1"), m("ref", "1"), m("re", "0"), m("ref", "0")]);
+}

@@ -106,6 +106,45 @@ pub(crate) struct Writer<'d> {
     boxes: kition_doc_doc::BoxBudget,
     /// Charts, diagrams and OLE objects kept from a file: the parts they need.
     embeds: embed::EmbedWriter<'d>,
+    /// The replies without a range of their own, by the comment that opens their thread: each
+    /// gets its own range markers and reference where its thread's are.
+    pub(crate) comment_followers: HashMap<u32, Vec<u32>>,
+}
+
+/// The replies that have no range markers of their own, by the comment that opens their thread
+/// (when it has markers), in comment order.
+fn comment_followers(doc: &Document) -> HashMap<u32, Vec<u32>> {
+    let mut marked: HashSet<u32> = HashSet::new();
+    let stories = std::iter::once(kition_doc_doc::StoryRef::Body)
+        .chain(doc.parts.iter().filter(|(_, p)| p.kind != PartKind::Comment).map(|(id, _)| kition_doc_doc::StoryRef::Part(*id)));
+    for story in stories {
+        for path in doc.para_paths(story) {
+            let Some(p) = doc.para(story, &path) else { continue };
+            for o in &p.objects {
+                if let kition_doc_doc::InlineObject::CommentStart { id } | kition_doc_doc::InlineObject::CommentEnd { id } = o {
+                    marked.insert(*id);
+                }
+            }
+        }
+    }
+    let root_of = |id: u32| {
+        let mut at = id;
+        for _ in 0..64 {
+            match doc.comments.get(&at).and_then(|c| c.parent) {
+                Some(parent) if parent != at && doc.comments.contains_key(&parent) => at = parent,
+                _ => break,
+            }
+        }
+        at
+    };
+    let mut out: HashMap<u32, Vec<u32>> = HashMap::new();
+    for id in doc.comments.keys().filter(|id| !marked.contains(id)) {
+        let root = root_of(*id);
+        if root != *id && marked.contains(&root) {
+            out.entry(root).or_default().push(*id);
+        }
+    }
+    out
 }
 
 /// Most bytes of kept text effects on one run (see `CharProps::text_effects`).
@@ -161,6 +200,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         used_media: Default::default(),
         boxes: kition_doc_doc::BoxBudget::default(),
         embeds: embed::EmbedWriter::new(doc),
+        comment_followers: comment_followers(doc),
     };
     wr.assign_media();
     wr.embeds.reserve_media(wr.media_files.values());
