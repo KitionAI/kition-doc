@@ -21,8 +21,7 @@ doc_run { "path": "<file>", "steps": [{ "command": "<command id>", "params": { â
 A run is one step in the document's history. `doc_commands` finds commands by words; the
 lists below are the whole catalogue. A parameter marked required must be given; a parameter left out
 takes the engine's default (listed where the engine states one). Commands marked (reads) answer
-without changing the document. Every time and duration is a number of seconds (`1.5`), as the
-parameters marked seconds below say; Kition converts it to the kit's own ticks.
+without changing the document.
 
 ## Value lists
 
@@ -813,7 +812,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### File > Info
 
-- `file.properties` (writes): Reads the document's facts (pages, words, paragraphs, sections, comments, dates) and its metadata (title, subject, author, keywords, comments, category), or with `set` changes metadata; `custom` sets or removes custom properties.
+- `file.properties` (reads, writes with `set`): Reads the document's facts (pages, words, paragraphs, sections, comments, dates) and its metadata (title, subject, author, keywords, comments, category), or with `set` changes metadata; `custom` sets or removes custom properties.
   - `custom` object, Custom properties to set (a string) or remove (null), by name.
   - `set` object, The metadata to change, by name (each a string): title, subject, author, keywords, comments, category.
 - `file.removeHiddenContent` (writes): Removes chosen kinds of hidden content (comments, revisions, properties, hidden text, headers) and answers what was found.
