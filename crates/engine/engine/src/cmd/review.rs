@@ -474,11 +474,39 @@ pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Do
     if gone.is_empty() {
         return;
     }
+    let _ = delete_threads(s, gone);
+}
+
+/// Deletes comments `gone` whose text went: a thread with its replies; a reply's own range only
+/// (the reply stays in its thread).
+fn delete_threads(s: &mut Session, mut gone: Vec<u32>) -> Result<(), CmdError> {
     gone.sort_unstable();
     let (roots, replies): (Vec<u32>, Vec<u32>) = gone.into_iter().partition(|id| thread_root(s, *id) == *id);
-    let _ = remove_anchors(s, &replies);
+    remove_anchors(s, &replies)?;
     let thread: Vec<u32> = s.doc.comments.keys().copied().filter(|id| roots.contains(&thread_root(s, *id))).collect();
-    let _ = remove_comments(s, &thread);
+    remove_comments(s, &thread)
+}
+
+/// Deletes the comments whose whole range is in `a`..`b` of one paragraph (as
+/// [`follow_comment_ranges`] does when their text goes): replaced text keeps no comment.
+pub(crate) fn delete_comments_within(s: &mut Session, a: &Pos, b: &Pos) -> Result<(), CmdError> {
+    if a.story != b.story || a.path != b.path {
+        return Ok(());
+    }
+    let Some(p) = s.doc.para_at(a) else { return Ok(()) };
+    let mut ends: std::collections::HashMap<u32, (bool, bool)> = std::collections::HashMap::new();
+    for off in p.object_offsets().into_iter().filter(|off| *off >= a.off && *off < b.off) {
+        match p.object_at(off) {
+            Some(InlineObject::CommentStart { id }) => ends.entry(*id).or_default().0 = true,
+            Some(InlineObject::CommentEnd { id }) => ends.entry(*id).or_default().1 = true,
+            _ => {}
+        }
+    }
+    let within: Vec<u32> = ends.into_iter().filter(|(_, (start, end))| *start && *end).map(|(id, _)| id).collect();
+    if within.is_empty() {
+        return Ok(());
+    }
+    delete_threads(s, within)
 }
 
 /// Thread roots in document order with where their range starts (threads without a range last).

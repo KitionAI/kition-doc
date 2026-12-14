@@ -170,6 +170,12 @@ fn para_text(s: &mut Session, v: &Value) -> CmdResult {
     let len = para_len(s, index)?;
     if len > 0 {
         s.run("select.range", &json!({"anchor": {"block": index, "off": 0}, "focus": {"block": index, "off": len}}))?;
+        // The paragraph's text is replaced, not typed over: the comments on it go with it, as its
+        // bookmarks and note references do.
+        let (a, b) = s.sel.ordered();
+        super::review::delete_comments_within(s, &a, &b)?;
+        let len = para_len(s, index)?;
+        s.run("select.range", &json!({"anchor": {"block": index, "off": 0}, "focus": {"block": index, "off": len}}))?;
     } else {
         s.run("caret.set", &json!({"pos": {"block": index, "off": 0}}))?;
     }

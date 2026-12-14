@@ -980,14 +980,8 @@ impl Paragraph {
     /// Whether `from..to` (byte offsets) holds nothing but comment range markers.
     pub fn only_comment_markers(&self, from: usize, to: usize) -> bool {
         let Some(between) = self.text.get(from..to) else { return false };
-        let mut k = self.text.get(..from).map_or(0, |t| t.matches(OBJ).count());
-        for c in between.chars() {
-            if c != OBJ || !self.objects.get(k).is_some_and(InlineObject::is_comment_marker) {
-                return false;
-            }
-            k += 1;
-        }
-        true
+        let first = self.text.get(..from).map_or(0, |t| t.matches(OBJ).count());
+        between.chars().zip(first..).all(|(c, k)| c == OBJ && self.objects.get(k).is_some_and(InlineObject::is_comment_marker))
     }
 
     pub fn plain_text(&self) -> String {
