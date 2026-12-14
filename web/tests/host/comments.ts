@@ -3,6 +3,7 @@
  * `comment-anchors`), for `tests/host-comments.mjs`: it serves `comment.create` (a new thread on
  * the anchor a kit sends, shown back with `comments/show`), hears `comments/activated`, keeps the
  * document's replica and records the bytes a save writes. The Doc kit takes no part in it (D2).
+ * `tests/comments.mjs` opens it on the bytes it saved (`kition-doc-reopen` in session storage).
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
 import type { KitCommentAnchor, KitShownThread, StoredReplica } from '@kition/sdk/protocol'
@@ -40,7 +41,12 @@ let replica: StoredReplica | null = null
 /** The file's version on the mocked disk. */
 let version = 1
 
-const bytes = await (await fetch('/sample/Sample.docx')).arrayBuffer()
+// The sample, or the bytes a test saved and opens again (base64, in this tab's session storage).
+const saved = sessionStorage.getItem('kition-doc-reopen')
+sessionStorage.removeItem('kition-doc-reopen')
+const bytes = saved
+  ? Uint8Array.from(atob(saved), (c) => c.charCodeAt(0)).buffer
+  : await (await fetch('/sample/Sample.docx')).arrayBuffer()
 frame.src = `/index.html?${Date.now()}`
 mock.connection = await mountKit(frame, {
   origin: location.origin,

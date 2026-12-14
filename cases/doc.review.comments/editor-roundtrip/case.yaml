@@ -1,0 +1,29 @@
+format: 1
+id: doc.review.comments/editor-roundtrip
+feature: doc.review.comments
+intent: >-
+  Comments work by hand in the editor and survive save and reopen: the person adds two threads on
+  selections from the comments panel, goes to one from the panel (its text selected), replies,
+  edits the first comment, resolves the thread and deletes the other; the saved .docx holds the
+  thread, its reply, its edited text and its resolved state in comments.xml, commentsExtended,
+  commentsIds, commentsExtensible and the document's ranges, and opened again the editor lists
+  the same thread.
+layer: gate
+tags: [comments, browser]
+source:
+  kind: synthetic
+  from: web/tests/comments.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+timeout_s: 60
+since: "2026-12-14"

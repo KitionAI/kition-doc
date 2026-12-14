@@ -20,6 +20,7 @@
     "test:export": "node tests/export.mjs chromium && node tests/export.mjs webkit",
     "test:common": "node tests/common.mjs chromium && node tests/common.mjs webkit",
     "test:host-comments": "node tests/host-comments.mjs chromium && node tests/host-comments.mjs webkit",
+    "test:comments": "node tests/comments.mjs chromium && node tests/comments.mjs webkit",
     "test:live-engine": "node tests/live-engine.mjs",
     "test:live-colours": "node tests/live-colours.mjs chromium && node tests/live-colours.mjs webkit",
     "test:replica-merge": "node tests/replica-merge.mjs chromium && node tests/replica-merge.mjs webkit",
