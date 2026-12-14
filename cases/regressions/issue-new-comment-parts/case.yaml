@@ -24,6 +24,10 @@ steps:
       test: comments
       filter: a_new_author_joins_the_people_the_file_lists
   - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: a_comment_is_among_the_people_as_the_people_part_lists_its_author
+  - cargo-test:
       package: kdm-model
       test: comment_ids
       filter: a_comment_made_here_keeps_its_utc_time_and_its_origin

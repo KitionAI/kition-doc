@@ -21,7 +21,7 @@ mod xml;
 
 pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt, encrypt, encrypt_with_spin_count, is_encrypted};
 pub use doc_id::{DOC_ID_KEY, doc_id_of, with_doc_id};
-pub use package::{KeptPart, kept_part_info};
+pub use package::{KeptPart, PEOPLE_PART, kept_part_info};
 pub use read::{chart_edited, chart_part, chart_part_items, read, stored_chart};
 pub use write::{write, write_as};
 
@@ -112,4 +112,21 @@ pub enum DocxError {
     /// (or encrypting failed).
     #[error("encrypted document: {0}")]
     Encryption(String),
+}
+
+/// The people a people part (`word/people.xml`, `w15:people`) lists, by author name, each with
+/// whether it names an account (a `w15:providerId` other than `None`). Empty when the bytes are no
+/// people part.
+pub fn people_accounts(bytes: &[u8]) -> std::collections::HashMap<String, bool> {
+    let Ok(root) = xml::parse(bytes) else { return Default::default() };
+    if root.name != "w15:people" {
+        return Default::default();
+    }
+    root.children("w15:person")
+        .filter_map(|p| {
+            let author = p.attr("w15:author")?.to_owned();
+            let provider = p.child("w15:presenceInfo").and_then(|i| i.attr("w15:providerId")).unwrap_or("None");
+            Some((author, provider != "None"))
+        })
+        .collect()
 }

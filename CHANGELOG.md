@@ -8,6 +8,7 @@
 - A new comment is saved with its UTC time (`commentsExtensible`) and durable id (`commentsIds`), `w:date` in the writer's local time, and its author listed in `people.xml`.
 - Every reply is saved with its own comment range and reference, beside its thread's.
 - Editing a comment keeps the formatting, links and pictures of the text it leaves unchanged.
+- Deleting all of a comment's text deletes its thread (Undo brings it back); deleting part of it narrows the range. Copied text brings copies of its comments, cut text moves them.
 
 ## 0.2.2
 

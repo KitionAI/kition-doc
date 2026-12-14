@@ -154,11 +154,11 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     if let Some(p) = part(rt::NUMBERING) {
         lenient("numbering", r.read_numbering(&p));
     }
-    // The comments before every story that may hold their ranges (notes, headers, footers, text
-    // boxes, the body): a range's markers name a comment by its id in the comments part.
-    if let Some(p) = part(rt::COMMENTS) {
-        let ext = CommentExtras { ex: part(rt::COMMENTS_EX), ids: part(rt::COMMENTS_IDS), extensible: part(rt::COMMENTS_EXTENSIBLE) };
-        lenient("comments", r.read_comments(&p, &ext));
+    // The comments' ids before every story that may hold their ranges (notes, headers, footers,
+    // text boxes, the body): a range's markers name a comment by its id in the comments part.
+    let comments = part(rt::COMMENTS);
+    if let Some(p) = &comments {
+        lenient("comment ids", r.read_comment_ids(p));
     }
     if let Some(p) = part(rt::FOOTNOTES) {
         lenient("footnotes", r.read_notes(&p, true));
@@ -166,10 +166,19 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     if let Some(p) = part(rt::ENDNOTES) {
         lenient("endnotes", r.read_notes(&p, false));
     }
-    // The people part (comment and revision authors' identities), verbatim while it is one.
+    if let Some(p) = &comments {
+        let ext = CommentExtras { ex: part(rt::COMMENTS_EX), ids: part(rt::COMMENTS_IDS), extensible: part(rt::COMMENTS_EXTENSIBLE) };
+        lenient("comments", r.read_comments(p, &ext));
+    }
+    // The people part (comment and revision authors' identities), verbatim while it is one; a
+    // comment whose author it lists without an account is among the people.
     if let Some(p) = part(rt::PEOPLE)
         && let Some(b) = pkg.get(&p).filter(|b| crate::xml::parse(b).is_ok_and(|e| e.name == "w15:people"))
     {
+        let accounts = crate::people_accounts(b);
+        for c in r.doc.comments.values_mut() {
+            c.in_people = accounts.get(&c.author) == Some(&false);
+        }
         r.doc.passthrough.insert(PEOPLE_PART.into(), Arc::new(b.to_vec()));
     }
 
@@ -1019,29 +1028,47 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn read_comments(&mut self, path: &str, ext: &CommentExtras) -> Result<(), DocxError> {
+    /// Each comment's id in the document, by its id in the comments part (the first of ids the
+    /// part repeats): what the stories' range markers name.
+    fn read_comment_ids(&mut self, path: &str) -> Result<(), DocxError> {
         let Some(root) = self.xml(path)? else { return Ok(()) };
-        let rels = self.pkg.rels(path);
-        let mut by_para: HashMap<String, u32> = HashMap::new();
         let mut next_id = 0u32;
-        let mut entries: BTreeMap<u32, Comment> = BTreeMap::new();
-        for c in root.children("w:comment") {
-            if self.doc.parts.len() >= MAX_PARTS {
-                break;
-            }
+        let mut taken: HashSet<u32> = HashSet::new();
+        for c in root.children("w:comment").take(MAX_PARTS) {
             let file_id = c.attr("w:id").unwrap_or("").to_string();
             if self.comment_map.contains_key(&file_id) {
                 continue;
             }
             let id = match file_id.parse::<u32>() {
-                Ok(v) if !entries.contains_key(&v) => v,
+                Ok(v) if !taken.contains(&v) => v,
                 _ => {
-                    while entries.contains_key(&next_id) || self.comment_map.values().any(|v| *v == next_id) {
+                    while taken.contains(&next_id) {
                         next_id += 1;
                     }
                     next_id
                 }
             };
+            taken.insert(id);
+            self.comment_map.insert(file_id, id);
+        }
+        Ok(())
+    }
+
+    fn read_comments(&mut self, path: &str, ext: &CommentExtras) -> Result<(), DocxError> {
+        let Some(root) = self.xml(path)? else { return Ok(()) };
+        let rels = self.pkg.rels(path);
+        let mut by_para: HashMap<String, u32> = HashMap::new();
+        let mut entries: BTreeMap<u32, Comment> = BTreeMap::new();
+        let mut read: HashSet<String> = HashSet::new();
+        for c in root.children("w:comment") {
+            if self.doc.parts.len() >= MAX_PARTS {
+                break;
+            }
+            let file_id = c.attr("w:id").unwrap_or("").to_string();
+            let Some(id) = self.comment_map.get(&file_id).copied() else { continue };
+            if !read.insert(file_id.clone()) {
+                continue;
+            }
             let mut sc = StoryCtx::default();
             let mut blocks = Blocks::new();
             self.read_blocks(&mut sc, c, &rels, &mut blocks, 0);
@@ -1063,7 +1090,6 @@ impl Reader<'_> {
                     ..Comment::default()
                 },
             );
-            self.comment_map.insert(file_id, id);
         }
         if let Some(ext) = &ext.ex
             && let Ok(Some(x)) = self.xml(ext)

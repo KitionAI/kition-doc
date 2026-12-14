@@ -187,7 +187,7 @@ fn thread_made_here() -> Document {
             date: "2026-05-04T18:30:00Z".into(),
             date_utc: "2026-05-04T10:30:00Z".into(),
             part,
-            made_here: true,
+            in_people: true,
             ..Default::default()
         },
     );
@@ -201,7 +201,7 @@ fn thread_made_here() -> Document {
             date_utc: "2026-05-04T10:31:00Z".into(),
             parent: Some(0),
             part,
-            made_here: true,
+            in_people: true,
             ..Default::default()
         },
     );
@@ -276,7 +276,7 @@ fn a_new_author_joins_the_people_the_file_lists() {
     // Comments read from a file add no one: their authors are listed as the file lists them.
     let mut read = d.clone();
     for c in read.comments.values_mut() {
-        c.made_here = false;
+        c.in_people = false;
     }
     let out = part(&kition_doc_docx::write(&read).unwrap(), "word/people.xml").unwrap();
     assert_eq!(out, people);
@@ -342,4 +342,27 @@ fn a_reply_with_a_range_elsewhere_keeps_it() {
     let m = |k: &'static str, id: &str| (k, id.to_string());
     let written = part(&kition_doc_docx::write(&d).unwrap(), "word/document.xml").unwrap();
     assert_eq!(markers(&written), [m("rs", "0"), m("rs", "1"), m("re", "1"), m("ref", "1"), m("re", "0"), m("ref", "0")]);
+}
+
+#[test]
+fn a_comment_is_among_the_people_as_the_people_part_lists_its_author() {
+    let w15 = r#"xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml""#;
+    let people = format!(
+        r#"<w15:people {w15}><w15:person w15:author="Ann"><w15:presenceInfo w15:providerId="None" w15:userId="Ann"/></w15:person><w15:person w15:author="Ben"><w15:presenceInfo w15:providerId="AD" w15:userId="S::ben@example.com::2"/></w15:person></w15:people>"#
+    );
+    let comments =
+        format!(r#"<w:comments {W_NS}>{}{}{}</w:comments>"#, comment(0, "Ann", "One"), comment(1, "Ben", "Two"), comment(2, "Cy", "Three"));
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/people" Target="people.xml"/></Relationships>"#;
+    let bytes = zip(&[
+        ("_rels/.rels", ROOT_RELS.into()),
+        ("word/document.xml", document("<w:p><w:r><w:t>Text</w:t></w:r></w:p>")),
+        ("word/_rels/document.xml.rels", rels.into()),
+        ("word/comments.xml", comments),
+        ("word/people.xml", people.clone()),
+    ]);
+    let d = kition_doc_docx::read(&bytes).unwrap();
+    let among: Vec<bool> = d.comments.values().map(|c| c.in_people).collect();
+    assert_eq!(among, [true, false, false], "listed without an account; with one; not listed");
+    // Saved again, the people part is the file's: no one is added for comments read from it.
+    assert_eq!(part(&kition_doc_docx::write(&d).unwrap(), "word/people.xml").as_deref(), Some(people.as_str()));
 }

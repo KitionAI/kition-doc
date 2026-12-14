@@ -268,10 +268,11 @@ pub struct Comment {
     /// the writer's local time). Empty when the file had none.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub date_utc: String,
-    /// Written in Kition, not read from a file: a save lists its author among the document's
-    /// people (`people.xml`) when the file does not yet.
+    /// Its author is among the document's people (`people.xml`) as a person without an account
+    /// (`w15:providerId="None"`): read so from the file, or written in Kition by someone the
+    /// file does not list with an account. A save lists the author when the file does not yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub made_here: bool,
+    pub in_people: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]

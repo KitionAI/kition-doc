@@ -216,6 +216,8 @@ fn adopt(s: &mut Session, src: Document) -> Fragment {
         });
     }
     // Text box stories the imported shapes show; pasting gives each a new story of its own.
-    let parts = src.parts.into_iter().filter(|(_, p)| p.kind == kition_doc_doc::PartKind::TextBox).collect();
-    Fragment { blocks, parts }
+    let parts = src.parts.iter().filter(|(_, p)| p.kind == kition_doc_doc::PartKind::TextBox).map(|(id, p)| (*id, p.clone())).collect();
+    // The pasted document's comments come with it (new comments here).
+    let comment_texts = src.comments.iter().filter_map(|(id, c)| src.parts.get(&c.part).map(|p| (*id, p.clone()))).collect();
+    Fragment { blocks, parts, comments: src.comments, comment_texts }
 }

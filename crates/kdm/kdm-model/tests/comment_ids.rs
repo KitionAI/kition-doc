@@ -111,7 +111,7 @@ fn a_comment_made_here_keeps_its_utc_time_and_its_origin() {
             date: "2026-05-04T10:30:00Z".into(),
             date_utc: "2026-05-04T10:30:00Z".into(),
             part: text,
-            made_here: true,
+            in_people: true,
             ..Default::default()
         },
     );

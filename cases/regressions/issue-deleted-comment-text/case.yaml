@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-deleted-comment-text
+feature: doc.review.comments
+intent: >-
+  A comment follows its text: deleting all of the text a thread is on (with Go to Comment's
+  selection, or a selection around it) deletes the thread with its replies in the same undo step,
+  and Undo brings it back; deleting part of it narrows the range to what is left, Backspace and
+  Delete beside the range take its characters, and typing over the whole range keeps the comment
+  on what is typed. No thread is left without its text.
+layer: gate
+tags: [comments]
+source:
+  kind: probe
+  from: a code audit (deleting a comment's text left the thread without a range)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: deleting_a_comments_whole_text_deletes_its_thread_and_undo_brings_it_back
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: deleting_part_of_a_comments_text_narrows_its_range
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

@@ -19,6 +19,53 @@ pub struct Fragment {
     /// gives each box a new story made from these.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<u32, Part>,
+    /// The comment threads whose whole range it holds, by the source document's comment id: each
+    /// thread's comments (its first and its replies), and their texts. Pasting gives a copy new
+    /// comments; a cut's comments come back as they were ([`Document::insert_fragment`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub comments: BTreeMap<u32, crate::Comment>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub comment_texts: BTreeMap<u32, Part>,
+}
+
+/// Calls `f` on every comment range marker in `blocks` (tables descended).
+fn each_marker(blocks: &[Block], f: &mut dyn FnMut(u32, bool)) {
+    for b in blocks {
+        each_para(b, 0, &mut |p| {
+            for o in &p.objects {
+                match o {
+                    InlineObject::CommentStart { id } => f(*id, true),
+                    InlineObject::CommentEnd { id } => f(*id, false),
+                    _ => {}
+                }
+            }
+        });
+    }
+}
+
+/// `blocks` with each comment marker's id as `map` maps it, and the markers of comments `map`
+/// leaves out taken out.
+fn remap_markers(blocks: &mut [Block], map: &BTreeMap<u32, u32>) {
+    for b in blocks.iter_mut() {
+        each_para_mut(b, 0, &mut |p| {
+            if !p.objects.iter().any(InlineObject::is_comment_marker) {
+                return;
+            }
+            let mut drop = Vec::new();
+            for (off, o) in p.object_offsets().into_iter().zip(p.objects.iter_mut()) {
+                if let InlineObject::CommentStart { id } | InlineObject::CommentEnd { id } = o {
+                    match map.get(id) {
+                        Some(new) => *id = *new,
+                        None => drop.push(off),
+                    }
+                }
+            }
+            for off in drop.into_iter().rev() {
+                let _ = p.delete(off, off + crate::para::OBJ.len_utf8());
+            }
+            p.touch();
+        });
+    }
 }
 
 impl Fragment {
@@ -277,12 +324,57 @@ impl Document {
         self.para_paths(a.story).into_iter().filter(|p| *p >= a.path && *p <= b.path).collect()
     }
 
-    /// Delete `a..b`. Returns the position where the deletion collapsed to.
+    /// The comment range markers in `a..b` (same story), in document order, with their run
+    /// properties.
+    fn comment_markers_in(&self, a: &Pos, b: &Pos) -> Vec<(InlineObject, CharProps)> {
+        let paths = if a.path == b.path { vec![a.path.clone()] } else { self.paths_between(a, b) };
+        let mut out = Vec::new();
+        for path in paths {
+            let Some(p) = self.para(a.story, &path) else { continue };
+            if !p.objects.iter().any(InlineObject::is_comment_marker) {
+                continue;
+            }
+            let from = if path == a.path { a.off } else { 0 };
+            let to = if path == b.path { b.off } else { p.len() };
+            for off in p.object_offsets() {
+                if off >= from
+                    && off < to
+                    && let Some(o) = p.object_at(off).filter(|o| o.is_comment_marker())
+                {
+                    out.push((o.clone(), p.props_of_char(off).clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Delete `a..b`. Returns the position where the deletion collapsed to. Comment range markers
+    /// in it are not deleted with the text: they close up at that position, the starts before it
+    /// and the ends after it, so a comment keeps what is left of its range (and text typed there
+    /// goes into it). A comment's text all deleted leaves its two markers side by side.
     pub fn delete_range(&mut self, a: &Pos, b: &Pos) -> Result<Pos> {
         let (a, b) = order(a, b);
         if a == b {
             return Ok(a);
         }
+        let markers = if a.story == b.story { self.comment_markers_in(&a, &b) } else { Vec::new() };
+        let mut at = self.delete_text_range(&a, &b)?;
+        if markers.is_empty() {
+            return Ok(at);
+        }
+        let (starts, ends): (Vec<_>, Vec<_>) = markers.into_iter().partition(|(o, _)| matches!(o, InlineObject::CommentStart { .. }));
+        for (o, props) in starts {
+            at = self.insert_object(&at, o, &props)?;
+        }
+        let mut end = at.clone();
+        for (o, props) in ends {
+            end = self.insert_object(&end, o, &props)?;
+        }
+        Ok(at)
+    }
+
+    fn delete_text_range(&mut self, a: &Pos, b: &Pos) -> Result<Pos> {
+        let (a, b) = (a.clone(), b.clone());
         if a.story != b.story {
             return Err(DocError::Invalid("range spans stories".into()));
         }
@@ -379,18 +471,227 @@ impl Document {
         Ok(())
     }
 
-    /// Copy `a..b` into a fragment (with copies of the text boxes in it).
+    /// Copy `a..b` into a fragment (with copies of the text boxes and the comment threads in it).
     pub fn copy_range(&self, a: &Pos, b: &Pos) -> Fragment {
-        let blocks = self.copy_blocks(a, b);
+        let mut blocks = self.copy_blocks(a, b);
         let parts = self.text_box_parts(&blocks);
-        Fragment { blocks, parts }
+        let (comments, comment_texts) = self.fragment_comments(&mut blocks);
+        Fragment { blocks, parts, comments, comment_texts }
     }
 
-    /// The whole body as a fragment (with its text boxes), to insert into another document.
+    /// The whole body as a fragment (with its text boxes and comment threads), to insert into
+    /// another document.
     pub fn body_fragment(&self) -> Fragment {
-        let blocks: Vec<Block> = self.body.iter().map(|b| (**b).clone()).collect();
+        let mut blocks: Vec<Block> = self.body.iter().map(|b| (**b).clone()).collect();
         let parts = self.text_box_parts(&blocks);
-        Fragment { blocks, parts }
+        let (comments, comment_texts) = self.fragment_comments(&mut blocks);
+        Fragment { blocks, parts, comments, comment_texts }
+    }
+
+    /// The comment that opens comment `id`'s thread.
+    pub fn comment_root(&self, id: u32) -> u32 {
+        let mut at = id;
+        for _ in 0..64 {
+            match self.comments.get(&at).and_then(|c| c.parent) {
+                Some(parent) if parent != at && self.comments.contains_key(&parent) => at = parent,
+                _ => break,
+            }
+        }
+        at
+    }
+
+    /// The comment threads whose whole range `blocks` (copied from this document) holds, with
+    /// their texts; the markers of every other comment are taken out of `blocks` (a range copied
+    /// in part is no range).
+    fn fragment_comments(&self, blocks: &mut [Block]) -> (BTreeMap<u32, crate::Comment>, BTreeMap<u32, Part>) {
+        let mut ends: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+        each_marker(blocks, &mut |id, start| {
+            let e = ends.entry(id).or_default();
+            if start {
+                e.0 = true;
+            } else {
+                e.1 = true;
+            }
+        });
+        if ends.is_empty() {
+            return Default::default();
+        }
+        let roots: std::collections::BTreeSet<u32> = ends
+            .iter()
+            .filter(|(id, e)| e.0 && e.1 && self.comment_root(**id) == **id && self.comments.contains_key(id))
+            .map(|(id, _)| *id)
+            .collect();
+        let mut comments = BTreeMap::new();
+        let mut texts = BTreeMap::new();
+        for (id, c) in &self.comments {
+            if roots.contains(&self.comment_root(*id)) {
+                comments.insert(*id, c.clone());
+                if let Some(part) = self.parts.get(&c.part) {
+                    texts.insert(*id, part.clone());
+                }
+            }
+        }
+        // A reply's own range goes with its thread; any other marker is left out.
+        let keep: BTreeMap<u32, u32> = ends.keys().filter(|id| comments.contains_key(id) && ends[id].0 && ends[id].1).map(|id| (*id, *id)).collect();
+        if keep.len() != ends.len() {
+            remap_markers(blocks, &keep);
+        }
+        (comments, texts)
+    }
+
+    /// Where each comment's markers are in the content, for comments `ids`: whether it has a
+    /// range with something in it (its start and its end, not side by side).
+    fn comment_ranges_filled(&self, ids: &std::collections::BTreeSet<u32>) -> std::collections::BTreeSet<u32> {
+        let mut at: BTreeMap<u32, (Option<(crate::StoryRef, Path, usize)>, Option<(crate::StoryRef, Path, usize)>)> = BTreeMap::new();
+        let stories: Vec<crate::StoryRef> = std::iter::once(crate::StoryRef::Body)
+            .chain(self.parts.iter().filter(|(_, p)| p.kind != PartKind::Comment).map(|(id, _)| crate::StoryRef::Part(*id)))
+            .collect();
+        for story in stories {
+            for path in self.para_paths(story) {
+                let Some(p) = self.para(story, &path) else { continue };
+                if !p.objects.iter().any(InlineObject::is_comment_marker) {
+                    continue;
+                }
+                for off in p.object_offsets() {
+                    match p.object_at(off) {
+                        Some(InlineObject::CommentStart { id }) if ids.contains(id) => {
+                            at.entry(*id).or_default().0 = Some((story, path.clone(), off))
+                        }
+                        Some(InlineObject::CommentEnd { id }) if ids.contains(id) => at.entry(*id).or_default().1 = Some((story, path.clone(), off)),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        at.into_iter()
+            .filter(|(_, (s, e))| match (s, e) {
+                (Some(s), Some(e)) if s.0 == e.0 && s.1 == e.1 => {
+                    self.para(s.0, &s.1).is_some_and(|p| !p.only_comment_markers(s.2.min(e.2), s.2.max(e.2)))
+                }
+                (Some(_), Some(_)) => true,
+                _ => false,
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Takes comment `id`'s range markers out of the content.
+    fn remove_comment_markers(&mut self, ids: &std::collections::BTreeSet<u32>) {
+        let stories: Vec<crate::StoryRef> = std::iter::once(crate::StoryRef::Body)
+            .chain(self.parts.iter().filter(|(_, p)| p.kind != PartKind::Comment).map(|(id, _)| crate::StoryRef::Part(*id)))
+            .collect();
+        for story in stories {
+            for path in self.para_paths(story) {
+                let has = self.para(story, &path).is_some_and(|p| {
+                    p.objects.iter().any(|o| matches!(o, InlineObject::CommentStart { id } | InlineObject::CommentEnd { id } if ids.contains(id)))
+                });
+                if !has {
+                    continue;
+                }
+                let Ok(p) = self.para_mut(story, &path) else { continue };
+                let offs: Vec<usize> = p
+                    .object_offsets()
+                    .into_iter()
+                    .filter(
+                        |o| matches!(p.object_at(*o), Some(InlineObject::CommentStart { id } | InlineObject::CommentEnd { id }) if ids.contains(id)),
+                    )
+                    .collect();
+                for off in offs.into_iter().rev() {
+                    let _ = p.delete(off, off + crate::para::OBJ.len_utf8());
+                }
+            }
+        }
+    }
+
+    /// The comment threads of fragment `frag` made this document's, with `blocks`' markers
+    /// renamed to them: a thread whose comment still has its range here is copied (new comments,
+    /// with no file ids, so a save gives them their own); a thread whose range is gone (cut, or
+    /// moved) comes back as it was, under its own ids where they are free.
+    fn adopt_comments(&mut self, blocks: &mut [Block], frag: &Fragment) {
+        let mut marked = std::collections::BTreeSet::new();
+        each_marker(blocks, &mut |id, _| {
+            marked.insert(id);
+        });
+        if marked.is_empty() {
+            return;
+        }
+        let roots: std::collections::BTreeSet<u32> = frag
+            .comments
+            .iter()
+            .filter(|(id, c)| marked.contains(id) && c.parent.is_none_or(|p| !frag.comments.contains_key(&p)))
+            .map(|(id, _)| *id)
+            .collect();
+        let held: std::collections::BTreeSet<u32> = roots.iter().copied().filter(|r| self.comments.contains_key(r)).collect();
+        let filled = self.comment_ranges_filled(&held);
+        let root_in_frag = |id: u32| {
+            let mut at = id;
+            for _ in 0..64 {
+                match frag.comments.get(&at).and_then(|c| c.parent) {
+                    Some(p) if p != at && frag.comments.contains_key(&p) => at = p,
+                    _ => break,
+                }
+            }
+            at
+        };
+        let mut map: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut next = self.comments.keys().next_back().map_or(0, |k| k + 1).max(frag.comments.keys().next_back().map_or(0, |k| k + 1));
+        // A thread back where it was cut from (or moved here in one step): its markers left
+        // behind, side by side, give way to the ones pasted.
+        let back: std::collections::BTreeSet<u32> = held.difference(&filled).copied().collect();
+        if !back.is_empty() {
+            self.remove_comment_markers(&back);
+        }
+        // Whether comment `id` of the fragment is this document's own, still here.
+        let own = |doc: &Document, id: u32, root: u32| back.contains(&root) && doc.comments.contains_key(&id) && doc.comment_root(id) == root;
+        for id in frag.comments.keys() {
+            let root = root_in_frag(*id);
+            if !roots.contains(&root) {
+                continue;
+            }
+            let copy = filled.contains(&root);
+            let new = if !copy && (!self.comments.contains_key(id) || own(self, *id, root)) {
+                *id
+            } else {
+                let n = next;
+                next += 1;
+                n
+            };
+            map.insert(*id, new);
+        }
+        for (id, new) in &map {
+            let Some(c) = frag.comments.get(id) else { continue };
+            if *new == *id && own(self, *id, root_in_frag(*id)) {
+                // Its own comment, still here: it stays as it is.
+                continue;
+            }
+            let copy = *new != *id;
+            // Its text, its own paragraphs (a copy's never share the source's, nor their ids).
+            let in_use = if copy { self.para_ids_in_use() } else { Default::default() };
+            let blocks: Blocks = frag
+                .comment_texts
+                .get(id)
+                .map(|p| {
+                    p.blocks
+                        .iter()
+                        .map(|b| {
+                            let mut b = (**b).clone();
+                            clear_ids_in_use(&mut b, &in_use, 0);
+                            Arc::new(b)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let part = self.add_part(PartKind::Comment, if blocks.is_empty() { vec![para_block(Paragraph::new())] } else { blocks });
+            let mut comment = c.clone();
+            comment.part = part;
+            comment.parent = c.parent.and_then(|p| map.get(&p).copied());
+            if copy {
+                comment.para_id.clear();
+                comment.durable_id.clear();
+            }
+            self.comments.insert(*new, comment);
+        }
+        remap_markers(blocks, &map);
     }
 
     /// Copies of the text box stories shapes in `blocks` show, nested boxes included.
@@ -513,6 +814,8 @@ impl Document {
         // Pasted text boxes get stories of their own (never shared with the copy's source).
         let mut budget = MAX_PASTED_BOXES;
         self.adopt_text_boxes(&mut blocks, &frag.parts, 0, &mut budget);
+        // Pasted comments: a copy's are new comments, a cut's come back.
+        self.adopt_comments(&mut blocks, frag);
         // Single paragraph: inline insert keeping runs.
         if blocks.len() == 1
             && let Some(Block::Para(src)) = blocks.first()

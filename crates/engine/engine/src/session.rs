@@ -1148,6 +1148,10 @@ impl Session {
                     // Formatting changed while tracking becomes a formatting revision.
                     if let Some((before, ..)) = &before_doc {
                         crate::cmd::fmt_revisions::record(self, id, before);
+                        // Comments follow their text: one whose text went goes too (one undo step).
+                        if self.depth == 1 && !is_comment_command(id) && family != "file" && !matches!(id, "edit.undo" | "edit.redo") {
+                            crate::cmd::review::follow_comment_ranges(self, before);
+                        }
                     }
                     self.touch();
                     self.doc.ensure_nonempty();

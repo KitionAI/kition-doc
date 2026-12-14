@@ -263,6 +263,10 @@ fn insert_comment(
     let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).collect();
     // `created` is a UTC time (`w16cex:dateUtc`); the comment's own date is the writer's local time.
     let date = super::local_time(&created);
+    // Among the document's people as a person without an account, unless the file lists them
+    // with one (a comment without a name names no one).
+    let in_people = !name.is_empty()
+        && s.doc.passthrough.get(kition_doc_docx::PEOPLE_PART).is_none_or(|b| kition_doc_docx::people_accounts(b).get(&name) != Some(&true));
     let comment = Comment {
         author: name,
         author_id: author,
@@ -272,7 +276,7 @@ fn insert_comment(
         parent,
         resolved: false,
         part,
-        made_here: true,
+        in_people,
         ..Default::default()
     };
     s.doc.comments.insert(id, comment);
@@ -347,6 +351,119 @@ fn remove_comments(s: &mut Session, ids: &[u32]) -> Result<(), CmdError> {
     }
     s.clamp_selection();
     Ok(())
+}
+
+/// What one edit's blocks hold of a comment's range: its start, its end, and both side by side
+/// with nothing between (its text all gone).
+#[derive(Default, Clone, Copy)]
+struct Seen {
+    start: bool,
+    end: bool,
+    empty: bool,
+}
+
+/// The comment markers of `blocks` (tables descended), by comment.
+fn seen_in<'a>(blocks: impl Iterator<Item = &'a kition_doc_doc::Block>, out: &mut std::collections::HashMap<u32, Seen>) {
+    fn para(p: &Paragraph, out: &mut std::collections::HashMap<u32, Seen>) {
+        if !p.objects.iter().any(InlineObject::is_comment_marker) {
+            return;
+        }
+        let mut here: std::collections::HashMap<u32, (Option<usize>, Option<usize>)> = std::collections::HashMap::new();
+        for off in p.object_offsets() {
+            match p.object_at(off) {
+                Some(InlineObject::CommentStart { id }) => here.entry(*id).or_default().0 = Some(off),
+                Some(InlineObject::CommentEnd { id }) => here.entry(*id).or_default().1 = Some(off),
+                _ => {}
+            }
+        }
+        for (id, (a, b)) in here {
+            let seen = out.entry(id).or_default();
+            seen.start |= a.is_some();
+            seen.end |= b.is_some();
+            if let (Some(a), Some(b)) = (a, b) {
+                seen.empty |= p.only_comment_markers(a.min(b), a.max(b));
+            }
+        }
+    }
+    fn block(b: &kition_doc_doc::Block, out: &mut std::collections::HashMap<u32, Seen>, depth: usize) {
+        match b {
+            kition_doc_doc::Block::Para(p) => para(p, out),
+            kition_doc_doc::Block::Table(t) if depth < 16 => {
+                for cell in t.rows.iter().flat_map(|r| r.cells.iter()) {
+                    for b in &cell.blocks {
+                        block(b, out, depth + 1);
+                    }
+                }
+            }
+            kition_doc_doc::Block::Table(_) => {}
+        }
+    }
+    for b in blocks {
+        block(b, out, 0);
+    }
+}
+
+/// The blocks of the content (body, notes, headers, text boxes) of `doc`, as shared pointers.
+fn content_blocks(doc: &kition_doc_doc::Document) -> impl Iterator<Item = &std::sync::Arc<kition_doc_doc::Block>> {
+    doc.body.iter().chain(doc.parts.values().filter(|p| p.kind != PartKind::Comment).flat_map(|p| p.blocks.iter()))
+}
+
+/// After an edit that is no comment command, comments follow what happened to their text: a
+/// thread whose text the edit deleted whole (its markers now side by side, or both gone) is
+/// deleted with its replies, in the edit's own undo step; a range that lost one end keeps the
+/// rest, to the end (or from the start) of the paragraph its other end is in. A reply's own range
+/// deleted leaves the reply in its thread. Only the blocks the edit changed are read.
+pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Document) {
+    if s.doc.comments.is_empty() {
+        return;
+    }
+    let ptr = |b: &std::sync::Arc<kition_doc_doc::Block>| std::sync::Arc::as_ptr(b) as usize;
+    let had: std::collections::HashSet<usize> = content_blocks(before).map(ptr).collect();
+    let has: std::collections::HashSet<usize> = content_blocks(&s.doc).map(ptr).collect();
+    let mut was = std::collections::HashMap::new();
+    seen_in(content_blocks(before).filter(|b| !has.contains(&ptr(b))).map(|b| &**b), &mut was);
+    if was.is_empty() {
+        return;
+    }
+    let mut now = std::collections::HashMap::new();
+    seen_in(content_blocks(&s.doc).filter(|b| !had.contains(&ptr(b))).map(|b| &**b), &mut now);
+    let mut gone: Vec<u32> = Vec::new();
+    let mut lost: Vec<u32> = Vec::new();
+    for (id, w) in &was {
+        if !s.doc.comments.contains_key(id) {
+            continue;
+        }
+        let n = now.get(id).copied().unwrap_or_default();
+        if n.empty && !w.empty {
+            gone.push(*id);
+        } else if (w.start && !n.start) || (w.end && !n.end) {
+            lost.push(*id);
+        }
+    }
+    if !lost.is_empty() {
+        let ends = comment_ends(s);
+        for id in lost {
+            match ends.get(&id).cloned().unwrap_or_default() {
+                (None, None) => gone.push(id),
+                (Some(start), None) => {
+                    let end = s.doc.para_at(&start).map_or(start.off, Paragraph::len);
+                    let _ = s.doc.insert_object(&Pos { off: end, ..start }, InlineObject::CommentEnd { id }, &Default::default());
+                }
+                (None, Some(end)) => {
+                    let _ = s.doc.insert_object(&Pos { off: 0, ..end }, InlineObject::CommentStart { id }, &Default::default());
+                }
+                (Some(_), Some(_)) => {}
+            }
+        }
+    }
+    if gone.is_empty() {
+        return;
+    }
+    gone.sort_unstable();
+    let (roots, replies): (Vec<u32>, Vec<u32>) = gone.into_iter().partition(|id| thread_root(s, *id) == *id);
+    let _ = remove_anchors(s, &replies);
+    let thread: Vec<u32> = s.doc.comments.keys().copied().filter(|id| roots.contains(&thread_root(s, *id))).collect();
+    let _ = remove_comments(s, &thread);
 }
 
 /// Thread roots in document order with where their range starts (threads without a range last).

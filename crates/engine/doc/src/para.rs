@@ -832,6 +832,12 @@ impl InlineObject {
         }
     }
     /// The text this object contributes to plain-text extraction.
+    /// A comment's range marker ([`InlineObject::CommentStart`], [`InlineObject::CommentEnd`]).
+    /// See also [`Paragraph::only_comment_markers`].
+    pub fn is_comment_marker(&self) -> bool {
+        matches!(self, InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. })
+    }
+
     pub fn plain_text(&self) -> &str {
         match self {
             InlineObject::Field { result, .. } => result,
@@ -971,6 +977,19 @@ impl Paragraph {
         self.text.char_indices().take_while(|(at, _)| *at < off).count()
     }
     /// The text with objects removed or replaced by their text (fields → result).
+    /// Whether `from..to` (byte offsets) holds nothing but comment range markers.
+    pub fn only_comment_markers(&self, from: usize, to: usize) -> bool {
+        let Some(between) = self.text.get(from..to) else { return false };
+        let mut k = self.text.get(..from).map_or(0, |t| t.matches(OBJ).count());
+        for c in between.chars() {
+            if c != OBJ || !self.objects.get(k).is_some_and(InlineObject::is_comment_marker) {
+                return false;
+            }
+            k += 1;
+        }
+        true
+    }
+
     pub fn plain_text(&self) -> String {
         let mut out = String::with_capacity(self.text.len());
         let mut k = 0;

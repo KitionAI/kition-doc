@@ -601,17 +601,14 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
 }
 
 /// The people part (`w15:people`, [MS-DOCX]): the file's, as it was, with a `w15:person` for each
-/// author of a comment written in Kition it does not list. A new person has no account the file
+/// author of a comment among the people ([`kition_doc_doc::Comment::in_people`]) it does not list. A new person has no account the file
 /// could name, so it is listed as a person without one: `w15:providerId="None"` and its name as
 /// `w15:userId`. `None` when there is no part to write.
 fn people_xml(doc: &Document) -> Option<Vec<u8>> {
     let kept = doc.passthrough.get(PEOPLE_PART).filter(|b| !b.is_empty());
-    let listed: HashSet<String> = kept
-        .and_then(|b| xml::parse(b).ok())
-        .map(|root| root.children("w15:person").filter_map(|p| p.attr("w15:author").map(str::to_owned)).collect())
-        .unwrap_or_default();
+    let listed: HashSet<String> = kept.map(|b| crate::people_accounts(b).into_keys().collect()).unwrap_or_default();
     let mut new: Vec<&str> = Vec::new();
-    for c in doc.comments.values().filter(|c| c.made_here && !c.author.is_empty()) {
+    for c in doc.comments.values().filter(|c| c.in_people && !c.author.is_empty()) {
         if !listed.contains(&c.author) && !new.contains(&c.author.as_str()) {
             new.push(&c.author);
         }

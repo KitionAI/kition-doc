@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-copied-comments
+feature: doc.review.comments
+intent: >-
+  Copying text with a whole comment thread on it and pasting it makes a second thread, its own
+  comments with their own texts and ids, saved as separate comments; cutting and pasting moves the
+  thread (the same comment); a range copied only in part is not copied. No two comments share an
+  id or a range marker.
+layer: gate
+tags: [comments]
+source:
+  kind: probe
+  from: a code audit (a copy pasted the source comment's range markers, under the same comment id)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: copied_comments_are_new_comments_and_cut_ones_move
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

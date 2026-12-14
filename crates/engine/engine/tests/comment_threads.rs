@@ -276,3 +276,138 @@ fn editing_a_comment_keeps_the_formatting_of_what_it_leaves() {
     run(&mut s, "comment.edit", json!({ "id": "c0", "body": "Bold start\nSee the new site\nLast\nAdded" }));
     assert_eq!(s.doc.parts[&part].blocks, before);
 }
+
+/// A session (no replica) on "Alpha beta gamma." with a thread on "beta" and a reply.
+fn commented_beta() -> Session {
+    let mut s = Session::new(Document::new());
+    run(&mut s, "text.insert", json!({ "text": "Alpha beta gamma." }));
+    select(&mut s, 0, 6, 10);
+    let thread = run(&mut s, "comment.add", json!({ "body": "Why beta?", "name": "Ann" }))["id"].clone();
+    run(&mut s, "comment.reply", json!({ "id": thread, "body": "Because.", "name": "Bo" }));
+    s
+}
+
+/// Where the `n`-th character of the first paragraph's visible text is (comment markers
+/// skipped), in characters of the paragraph (markers counted), as `caret.set` takes it.
+fn visible(s: &Session, n: usize) -> usize {
+    let p = s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(0)).unwrap_or_else(|| panic!("a paragraph"));
+    let mut seen = 0;
+    let mut k = 0;
+    for (at, c) in p.text.chars().enumerate() {
+        if c == kition_doc_engine::doc::para::OBJ {
+            let marker = p.objects.get(k).is_some_and(|o| o.is_comment_marker());
+            k += 1;
+            if marker {
+                continue;
+            }
+        }
+        if seen == n {
+            return at;
+        }
+        seen += 1;
+    }
+    p.text.chars().count()
+}
+
+fn quotes(s: &mut Session) -> Vec<Value> {
+    threads(s).iter().map(|t| t["anchor"]["quote"].clone()).collect()
+}
+
+#[test]
+fn deleting_a_comments_whole_text_deletes_its_thread_and_undo_brings_it_back() {
+    // The commented text alone, as Go to Comment selects it.
+    let mut s = commented_beta();
+    run(&mut s, "comment.goto", json!({ "id": "c0" }));
+    run(&mut s, "text.backspace", json!({}));
+    assert!(threads(&mut s).is_empty(), "the thread went with its text");
+    assert!(s.doc.comments.is_empty() && !s.doc.parts.values().any(|p| p.kind == kition_doc_engine::doc::PartKind::Comment));
+    run(&mut s, "edit.undo", json!({}));
+    let back = threads(&mut s);
+    assert_eq!(back.len(), 1);
+    assert_eq!(bodies(&back[0]), ["Why beta?", "Because."]);
+    assert_eq!(back[0]["anchor"]["quote"], json!("beta"));
+
+    // A selection around it, markers and all.
+    let mut s = commented_beta();
+    let (from, to) = (visible(&s, 4), visible(&s, 12));
+    select(&mut s, 0, from, to);
+    run(&mut s, "text.delete", json!({}));
+    assert!(threads(&mut s).is_empty());
+    assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body), "Alphamma.");
+}
+
+#[test]
+fn deleting_part_of_a_comments_text_narrows_its_range() {
+    // From before the range into it: the range starts where the deletion did.
+    let mut s = commented_beta();
+    let (from, to) = (visible(&s, 3), visible(&s, 8));
+    select(&mut s, 0, from, to);
+    run(&mut s, "text.backspace", json!({}));
+    assert_eq!(quotes(&mut s), [json!("ta")]);
+    // From inside it past its end.
+    let mut s = commented_beta();
+    let (from, to) = (visible(&s, 8), visible(&s, 13));
+    select(&mut s, 0, from, to);
+    run(&mut s, "text.delete", json!({}));
+    assert_eq!(quotes(&mut s), [json!("be")]);
+    // Backspace just after the range takes its last character; Delete just before it its first.
+    let mut s = commented_beta();
+    let after = visible(&s, 10);
+    select(&mut s, 0, after, after);
+    run(&mut s, "text.backspace", json!({}));
+    let before = visible(&s, 6);
+    select(&mut s, 0, before, before);
+    run(&mut s, "text.delete", json!({}));
+    assert_eq!(quotes(&mut s), [json!("et")]);
+    // Typing over the whole range, markers and all, keeps the comment on what is typed.
+    let mut s = commented_beta();
+    let (from, to) = (visible(&s, 6), visible(&s, 10));
+    select(&mut s, 0, from - 1, to + 1);
+    run(&mut s, "text.insert", json!({ "text": "BETA" }));
+    assert_eq!(quotes(&mut s), [json!("BETA")]);
+}
+
+#[test]
+fn copied_comments_are_new_comments_and_cut_ones_move() {
+    // Copy and paste: a second thread, its own comments and ids, the first one unchanged.
+    let mut s = commented_beta();
+    let end = visible(&s, 17);
+    select(&mut s, 0, 0, end);
+    run(&mut s, "edit.copy", json!({}));
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "edit.paste", json!({}));
+    let found = threads(&mut s);
+    assert_eq!(found.len(), 2);
+    assert_ne!(found[0]["id"], found[1]["id"]);
+    for t in &found {
+        assert_eq!(bodies(t), ["Why beta?", "Because."]);
+        assert_eq!(t["anchor"]["quote"], json!("beta"));
+    }
+    assert_eq!(s.doc.comments.len(), 4);
+    let parts: BTreeSet<u32> = s.doc.comments.values().map(|c| c.part).collect();
+    assert_eq!(parts.len(), 4, "each comment its own text");
+    // Saved, every comment is its own, with ids of its own.
+    let bytes = kition_doc_docx::write(&s.doc).unwrap_or_else(|e| panic!("{e}"));
+    let again = kition_doc_docx::read(&bytes).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(again.comments.len(), 4);
+    let durable: BTreeSet<String> = again.comments.values().map(|c| c.durable_id.clone()).collect();
+    assert_eq!(durable.len(), 4, "{durable:?}");
+
+    // Cut and paste: the same thread, moved.
+    let mut s = commented_beta();
+    let end = visible(&s, 17);
+    select(&mut s, 0, 0, end);
+    run(&mut s, "edit.cut", json!({}));
+    assert!(threads(&mut s).is_empty(), "cut, the thread is on the clipboard");
+    run(&mut s, "text.insert", json!({ "text": "Before. " }));
+    run(&mut s, "edit.paste", json!({}));
+    let found = threads(&mut s);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["id"], json!("c0"), "the same comment");
+    assert_eq!(bodies(&found[0]), ["Why beta?", "Because."]);
+    assert_eq!(found[0]["anchor"]["quote"], json!("beta"));
+    // Pasted again, it is a copy.
+    run(&mut s, "edit.paste", json!({}));
+    assert_eq!(threads(&mut s).len(), 2);
+}
