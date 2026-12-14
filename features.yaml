@@ -979,7 +979,7 @@ features:
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
-    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges]
+    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting]
   - id: doc.comments.host
     title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]

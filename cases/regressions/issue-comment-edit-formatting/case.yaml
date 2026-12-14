@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-comment-edit-formatting
+feature: doc.review.comments
+intent: >-
+  Editing a comment's text changes only what changed: a paragraph whose text is unchanged stays
+  as it was (formatting, links, pictures), a changed paragraph keeps the formatting of what it
+  still reads at its start and end, and only new lines are new paragraphs. The same text again
+  changes nothing.
+layer: gate
+tags: [comments]
+source:
+  kind: probe
+  from: a code audit (comment.edit replaced the comment with plain paragraphs, dropping its formatting)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: editing_a_comment_keeps_the_formatting_of_what_it_leaves
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

@@ -246,3 +246,33 @@ fn a_commenter_edits_and_deletes_only_their_own_comments() {
     run(&mut a, "comment.delete", json!({ "all": true }));
     assert!(threads(&mut a).is_empty());
 }
+
+#[test]
+fn editing_a_comment_keeps_the_formatting_of_what_it_leaves() {
+    use kition_doc_engine::doc::{Comment, Paragraph, PartKind, para_block};
+    let mut doc = Document::new();
+    doc.body = vec![para_block(Paragraph::with_text("Alpha", Default::default()))];
+    let mut first = Paragraph::with_text("Bold start", Default::default());
+    first.format(0, 4, &|c| c.bold = Some(true)).unwrap_or_else(|e| panic!("{e}"));
+    let mut second = Paragraph::with_text("See the site", Default::default());
+    second.format(8, 12, &|c| c.link = Some("https://example.com".into())).unwrap_or_else(|e| panic!("{e}"));
+    let mut third = Paragraph::with_text("Last", Default::default());
+    third.format(0, 4, &|c| c.italic = Some(true)).unwrap_or_else(|e| panic!("{e}"));
+    let part = doc.add_part(PartKind::Comment, vec![para_block(first.clone()), para_block(second), para_block(third.clone())]);
+    doc.comments.insert(0, Comment { author: "Ann".into(), part, ..Default::default() });
+    let mut s = Session::new(doc);
+    run(&mut s, "comment.edit", json!({ "id": "c0", "body": "Bold start\nSee the new site\nLast\nAdded" }));
+    let blocks = &s.doc.parts[&part].blocks;
+    assert_eq!(blocks.len(), 4);
+    assert_eq!(blocks[0].as_para(), Some(&first), "an unchanged paragraph stays as it was");
+    let changed = blocks[1].as_para().unwrap_or_else(|| panic!("a paragraph"));
+    assert_eq!(changed.plain_text(), "See the new site");
+    assert_eq!(changed.props_of_char(changed.text.find("site").unwrap_or(0)).link.as_deref(), Some("https://example.com"), "the link stays");
+    assert_eq!(changed.props_of_char(changed.text.find("new").unwrap_or(0)).link, None, "new words outside the link");
+    assert_eq!(blocks[2].as_para(), Some(&third));
+    assert_eq!(blocks[3].as_para().map(Paragraph::plain_text).as_deref(), Some("Added"));
+    // The same text again changes nothing.
+    let before = s.doc.parts[&part].blocks.clone();
+    run(&mut s, "comment.edit", json!({ "id": "c0", "body": "Bold start\nSee the new site\nLast\nAdded" }));
+    assert_eq!(s.doc.parts[&part].blocks, before);
+}

@@ -135,6 +135,119 @@ fn comment_blocks(text: &str) -> Vec<std::sync::Arc<kition_doc_doc::Block>> {
     text.split('\n').take(10_000).map(|l| para_block(Paragraph::with_text(l.trim_end_matches('\r'), Default::default()))).collect()
 }
 
+/// What one character or inline object of a paragraph reads as in its plain text, with where it is.
+struct Unit {
+    at: usize,
+    len: usize,
+    text: String,
+}
+
+fn units(p: &Paragraph) -> Vec<Unit> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    for (at, c) in p.text.char_indices() {
+        let text = if c == kition_doc_doc::para::OBJ {
+            let t = p.objects.get(k).map(|o| o.plain_text().to_owned()).unwrap_or_default();
+            k += 1;
+            t
+        } else {
+            c.to_string()
+        };
+        out.push(Unit { at, len: c.len_utf8(), text });
+    }
+    out
+}
+
+/// `p` changed to read `line`: the characters and objects at its start and its end that `line`
+/// still reads keep their formatting; only what lies between is replaced, the new text in the
+/// formatting of the character before it (or after it, at the paragraph's start).
+fn edit_paragraph(p: &Paragraph, line: &str) -> Paragraph {
+    let units = units(p);
+    let mut head = 0;
+    let mut used = 0;
+    while let Some(u) = units.get(head) {
+        if !line[used..].starts_with(u.text.as_str()) {
+            break;
+        }
+        used += u.text.len();
+        head += 1;
+    }
+    let mut tail = units.len();
+    let mut left = line.len();
+    while tail > head {
+        let Some(u) = units.get(tail - 1) else { break };
+        if left < used + u.text.len() || !line[..left].ends_with(u.text.as_str()) {
+            break;
+        }
+        left -= u.text.len();
+        tail -= 1;
+    }
+    let from = units.get(head).map_or(p.text.len(), |u| u.at);
+    let to = units.get(tail.saturating_sub(1)).filter(|_| tail > head).map_or(from, |u| u.at + u.len);
+    let props = if from > 0 {
+        p.props_of_char(p.text[..from].char_indices().next_back().map_or(0, |(i, _)| i)).clone()
+    } else if !p.text.is_empty() {
+        p.props_of_char(0).clone()
+    } else {
+        Default::default()
+    };
+    let mut out = p.clone();
+    let middle = line.get(used..left).unwrap_or("");
+    if to > from {
+        let _ = out.delete(from, to);
+    }
+    if !middle.is_empty() {
+        let _ = out.insert_text(from, middle, &props);
+    }
+    out
+}
+
+/// A comment's text `blocks` changed to read `text` (each line a paragraph): the paragraphs whose
+/// text is unchanged stay as they are, formatting, links and pictures and all; a changed one keeps
+/// what it still reads at its start and end; only new lines are new paragraphs. `None` when the
+/// text reads `text` already.
+fn edited_blocks(blocks: &[std::sync::Arc<kition_doc_doc::Block>], text: &str) -> Option<Vec<std::sync::Arc<kition_doc_doc::Block>>> {
+    let lines: Vec<&str> = text.split('\n').take(10_000).map(|l| l.trim_end_matches('\r')).collect();
+    let paras: Vec<Option<&Paragraph>> = blocks.iter().map(|b| b.as_para()).collect();
+    let reads = |i: usize, line: &str| paras.get(i).copied().flatten().is_some_and(|p| p.plain_text() == line);
+    if paras.len() == lines.len() && lines.iter().enumerate().all(|(i, l)| reads(i, l)) {
+        return None;
+    }
+    // The lines that still read as the paragraphs at the start and at the end.
+    let mut head = 0;
+    while head < lines.len() && head < blocks.len() && reads(head, lines[head]) {
+        head += 1;
+    }
+    let mut tail = 0;
+    while tail < lines.len() - head && tail < blocks.len() - head && reads(blocks.len() - 1 - tail, lines[lines.len() - 1 - tail]) {
+        tail += 1;
+    }
+    let mut out: Vec<std::sync::Arc<kition_doc_doc::Block>> = blocks[..head].to_vec();
+    let (old, new) = (head..blocks.len() - tail, &lines[head..lines.len() - tail]);
+    let mut last: Option<&Paragraph> = None;
+    for (k, line) in new.iter().enumerate() {
+        let i = old.start + k;
+        match paras.get(i).copied().flatten().filter(|_| old.contains(&i)) {
+            Some(p) => {
+                out.push(para_block(edit_paragraph(p, line)));
+                last = Some(p);
+            }
+            None => {
+                // A new paragraph like the one before it.
+                let props = last.and_then(|p| p.text.char_indices().next_back().map(|(i, _)| p.props_of_char(i).clone())).unwrap_or_default();
+                let mut p = Paragraph::with_text(line, props);
+                if let Some(before) = last {
+                    p.props = before.props.clone();
+                    p.props.para_id = None;
+                }
+                out.push(para_block(p));
+            }
+        }
+    }
+    out.extend(blocks[blocks.len() - tail..].iter().cloned());
+    Some(out)
+}
+
 /// A new comment by `who` (shown name, principal id, time), the first of a thread on `a`..`b`
 /// (`range`), or a reply to `parent`.
 fn insert_comment(
@@ -1126,7 +1239,10 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
         .get(&id)
         .map(|c| c.part)
         .ok_or_else(|| CmdError::Params("`comment` names no comment of the document; comment.list lists them (`toolId`)".into()))?;
-    s.doc.set_story(StoryRef::Part(part), comment_blocks(&text))?;
+    let old = s.doc.parts.get(&part).map(|p| p.blocks.clone()).unwrap_or_default();
+    if let Some(blocks) = edited_blocks(&old, &text) {
+        s.doc.set_story(StoryRef::Part(part), blocks)?;
+    }
     Ok(json!({ "id": thread_key(root), "comment": thread_key(id) }))
 }
 

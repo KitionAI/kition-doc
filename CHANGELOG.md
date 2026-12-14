@@ -7,6 +7,7 @@
 - An editor can edit and delete every comment, including those read from a file; a commenter only their own, and the engine checks it too. A person's comments are written as the host's identity.
 - A new comment is saved with its UTC time (`commentsExtensible`) and durable id (`commentsIds`), `w:date` in the writer's local time, and its author listed in `people.xml`.
 - Every reply is saved with its own comment range and reference, beside its thread's.
+- Editing a comment keeps the formatting, links and pictures of the text it leaves unchanged.
 
 ## 0.2.2
 
