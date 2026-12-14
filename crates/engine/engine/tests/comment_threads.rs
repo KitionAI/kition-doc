@@ -122,6 +122,18 @@ fn a_thread_on_a_selection_with_replies_resolve_delete_and_go_to() {
 }
 
 #[test]
+fn a_snapshot_cannot_reinstate_an_earlier_roles_history() {
+    let mut s = new_session();
+    let before = s.edit_snapshot();
+    select(&mut s, 0, 0, 5);
+    run(&mut s, "comment.add", json!({"body": "Keep me"}));
+    s.protect_file_comments();
+    s.restore(before);
+    assert_eq!(s.doc.comments.len(), 1);
+    assert!(!s.can_undo());
+}
+
+#[test]
 fn a_commenter_comments_but_cannot_edit_and_writes_only_comments() {
     let mut a = new_session();
     let mut b = peer(&mut a);

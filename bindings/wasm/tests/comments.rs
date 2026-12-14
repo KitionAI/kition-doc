@@ -129,3 +129,153 @@ fn host_discussions_protect_native_comment_stories_during_content_edits() {
     exec(&mut reopened, "comment.delete", json!({ "all": true }));
     assert!(threads(&mut reopened).is_empty(), "without host ownership the file can still be reviewed");
 }
+
+fn reviewed() -> DocDocument {
+    let mut doc = first();
+    select_words(&mut doc, 7, 12);
+    exec(&mut doc, "comment.add", json!({ "body": "Keep me" }));
+    doc
+}
+
+#[test]
+fn protected_commands_and_model_agree_on_file_comment_writes() {
+    use kition_kit::session::model::Exchange;
+
+    let mut doc = reviewed();
+    let thread = threads(&mut doc).remove(0);
+    let mut existing = Exchange::new();
+    existing.describe(&mut doc).unwrap();
+    let version = doc.version().unwrap();
+    doc.protect_file_comments();
+    let disabled = doc.disabled_commands();
+    for command in doc.commands().iter().filter(|c| c.id.starts_with("comment.")) {
+        assert_eq!(command.enabled, !command.mutates, "{}", command.id);
+        assert_eq!(disabled.contains(&command.id), command.mutates, "{}", command.id);
+    }
+    let mut model = Exchange::new();
+    for op in [
+        json!({"op": "set", "target": thread["toolId"], "field": "resolved", "value": true}),
+        json!({"op": "text.set", "target": thread["comments"][0]["toolId"], "field": "body", "text": "Changed"}),
+        json!({"op": "delete", "target": thread["toolId"]}),
+        json!({"op": "create", "type": "Comment", "fields": {"author": "reviewer"}}),
+    ] {
+        let error = model.batch(&mut doc, &json!({"ops": [op]}), false).unwrap_err();
+        assert_eq!(error.code.as_str(), "read-only", "{op}: {error:?}");
+        assert_eq!(doc.version().unwrap(), version);
+    }
+    assert_eq!(threads(&mut doc), [thread.clone()]);
+    let resolve = json!({"op": "set", "target": thread["toolId"], "field": "resolved", "value": true});
+    assert!(existing.batch(&mut doc, &json!({"ops": [resolve]}), false).is_err());
+    let load = json!({"ops": [], "load": [{"target": "root", "fields": ["body"]}]});
+    let block = model.batch(&mut doc, &load, false).unwrap()["loaded"][0]["fields"]["body"][0].clone();
+    let insert = json!({"op": "text.insert", "target": block, "field": "text", "index": 0, "text": "Prefix "});
+    assert!(model.batch(&mut doc, &json!({"ops": [insert, resolve]}), false).is_err());
+    assert_eq!(doc.version().unwrap(), version);
+    model.batch(&mut doc, &json!({"ops": [insert]}), false).unwrap();
+    assert_ne!(doc.version().unwrap(), version);
+    doc.set_comment_only(true);
+    assert!(doc.execute("text.insert", json!({"text": "No"})).is_err());
+    doc.set_comment_only(false);
+    exec(&mut doc, "text.insert", json!({"text": "Yes"}));
+    assert!(doc.execute("comment.delete", json!({"all":true})).is_err());
+}
+
+#[test]
+fn protected_local_changes_preserve_file_comments_but_peers_still_sync() {
+    let mut doc = reviewed();
+    let mut draft = join(&mut doc);
+    let origin = kition_kit::kdm::Origin::person("reviewer");
+    let base = doc.version().unwrap();
+    doc.protect_file_comments();
+    let original = threads(&mut doc);
+    exec(&mut draft, "comment.delete", json!({"all": true}));
+    let changes = draft.export_changes(&base).unwrap();
+    assert!(doc.compare_changes(&changes).is_err());
+    assert!(doc.merge_changes(&changes, &origin).is_err());
+    assert!(doc.restore_state(&draft.snapshot().unwrap(), &origin).is_err());
+    assert_eq!(doc.version().unwrap(), base);
+    assert_eq!(threads(&mut doc), original);
+
+    let mut edit = join(&mut doc);
+    select_words(&mut edit, 0, 0);
+    exec(&mut edit, "text.insert", json!({"text": "Prefix "}));
+    let checkpoint = doc.snapshot().unwrap();
+    doc.merge_changes(&edit.export_changes(&base).unwrap(), &origin).unwrap();
+    assert_ne!(doc.version().unwrap(), base);
+    doc.restore_state(&checkpoint, &origin).unwrap();
+    assert_eq!(threads(&mut doc), original);
+    let mut peer = join(&mut doc);
+    let peer_id = threads(&mut peer)[0]["id"].clone();
+    exec(&mut peer, "comment.resolve", json!({"id": peer_id}));
+    send(&mut peer, &mut doc);
+    assert_eq!(threads(&mut doc)[0]["resolved"], true);
+}
+
+#[test]
+fn protection_keeps_content_history_without_replaying_comment_edits() {
+    let mut doc = reviewed();
+    let original = threads(&mut doc);
+    select_words(&mut doc, 0, 0);
+    exec(&mut doc, "text.insert", json!({"text": "Prefix "}));
+    doc.protect_file_comments();
+    let version = doc.version().unwrap();
+    exec(&mut doc, "edit.undo", json!({}));
+    assert_ne!(doc.version().unwrap(), version);
+    let boundary = doc.version().unwrap();
+    exec(&mut doc, "edit.undo", json!({}));
+    assert_eq!(doc.version().unwrap(), boundary);
+    assert_eq!(threads(&mut doc), original);
+    doc.protect_file_comments();
+    exec(&mut doc, "edit.redo", json!({}));
+    assert_ne!(doc.version().unwrap(), boundary);
+
+    let mut doc = reviewed();
+    exec(&mut doc, "edit.undo", json!({}));
+    doc.protect_file_comments();
+    exec(&mut doc, "edit.redo", json!({}));
+    assert!(threads(&mut doc).is_empty());
+}
+
+#[test]
+fn protection_also_bounds_the_live_replicas_own_history() {
+    use kition_kit::kdm::live_port::LiveRequest;
+
+    let mut doc = first();
+    LiveRequest::Start(0).through(|ticket| doc.import_changes(ticket), str::to_owned).unwrap();
+    select_words(&mut doc, 7, 12);
+    exec(&mut doc, "comment.add", json!({"body": "Keep"}));
+    let id = threads(&mut doc)[0]["id"].clone();
+    exec(&mut doc, "comment.reply", json!({"id": id, "body": "Reply"}));
+    assert!(doc.undo().unwrap().0);
+    let original = threads(&mut doc);
+    doc.protect_file_comments();
+    assert!(!doc.can_undo() && !doc.can_redo());
+    exec(&mut doc, "edit.undo", json!({}));
+    exec(&mut doc, "edit.redo", json!({}));
+    assert_eq!(threads(&mut doc), original);
+    select_words(&mut doc, 0, 0);
+    exec(&mut doc, "text.insert", json!({"text": "Prefix "}));
+    assert!(doc.undo().unwrap().0);
+    assert!(doc.redo().unwrap().0);
+    assert!(doc.undo().unwrap().0);
+    assert!(!doc.undo().unwrap().0);
+    assert_eq!(threads(&mut doc), original);
+}
+
+#[test]
+fn tightening_access_cannot_replay_a_move_or_an_earlier_content_edit() {
+    let mut doc = reviewed();
+    let id = threads(&mut doc)[0]["id"].clone();
+    exec(&mut doc, "select.text", json!({"text": "Shared"}));
+    let anchor = exec(&mut doc, "comment.anchor", json!({}));
+    exec(&mut doc, "comment.move", json!({"id": id, "anchor": anchor}));
+    doc.protect_file_comments();
+    assert!(!doc.undo().unwrap().0);
+    assert_eq!(threads(&mut doc)[0]["anchor"]["quote"], "Shared");
+    select_words(&mut doc, 0, 0);
+    exec(&mut doc, "text.insert", json!({"text": "Prefix "}));
+    assert!(doc.can_undo());
+    doc.set_comment_only(true);
+    assert!(!doc.undo().unwrap().0);
+    assert!(!doc.redo().unwrap().0);
+}

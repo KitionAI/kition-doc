@@ -879,7 +879,7 @@ impl KitDocument for DocDocument {
                         shortcut: shortcut(spec.shortcut_on(self.platform)),
                         params: Some(spec.params.to_owned()),
                         mutates: changes_document(spec),
-                        enabled: (spec.enabled)(&session).is_none(),
+                        enabled: session.command_disabled_reason(spec).is_none(),
                         ..Default::default()
                     }
                     .with_kit_schema()
@@ -1000,7 +1000,7 @@ impl KitDocument for DocDocument {
 
     fn disabled_commands(&self) -> Vec<String> {
         let session = self.session.borrow();
-        session.registry.all().iter().filter(|spec| (spec.enabled)(&session).is_some()).map(|spec| spec.id.to_owned()).collect()
+        session.registry.all().iter().filter(|spec| session.command_disabled_reason(spec).is_some()).map(|spec| spec.id.to_owned()).collect()
     }
 
     /// The document as `.docx`, or in the format `name`'s extension asks for. A

@@ -352,11 +352,7 @@ impl DocDocument {
     /// What merging a draft's changes would change in the document now, as `StateDiff` JSON;
     /// nothing changes. Refuses what [`DocDocument::merge_changes`] refuses.
     pub fn compare_changes(&self, bytes: &[u8]) -> Result<Value, String> {
-        let session = self.session();
-        let kdm = session.kdm().ok_or("the document has no replica, so no draft of it")?;
-        let before = kdm.replica().state_json().map_err(engine_error)?;
-        let after = kdm.merged_state(bytes).map_err(engine_error)?;
-        Ok(kition_kit::kdm::diff::diff_states(&before, &after).to_json())
+        Ok(self.session.borrow().compare_changes(bytes).map_err(engine_error)?.to_json())
     }
 
     /// Writes the state a snapshot holds (a checkpoint of this document, the Kit UI protocol's
@@ -447,8 +443,15 @@ fn check_no_blobs(blobs: &[u8]) -> Result<(), String> {
 /// `model.describe` and `model.batch` headless through `kition_kit::session::model::Exchange`,
 /// and `model.open`, `model.import` and `model.export` with the media the changes reference.
 impl kition_kit::session::model::ReplicaPort for DocDocument {
-    fn model_schema(&self) -> std::sync::Arc<kition_kit::kdm::Schema> {
-        <kdm_model::DocModel as kition_kit::session::KitModel>::schema()
+    fn model_schema(&self) -> Arc<kition_kit::kdm::Schema> {
+        let mut schema = <kdm_model::DocModel as kition_kit::session::KitModel>::schema();
+        let session = self.session.borrow();
+        if session.file_comments_read_only() || session.comment_only() {
+            for (ty, def) in &mut Arc::make_mut(&mut schema).types {
+                def.read_only |= session.model_write_refusal(ty).is_some();
+            }
+        }
+        schema
     }
 
     fn model_export(&mut self, since: &[u8]) -> Result<Vec<u8>, String> {
@@ -456,6 +459,8 @@ impl kition_kit::session::model::ReplicaPort for DocDocument {
     }
 
     fn model_import(&mut self, bytes: &[u8]) -> Result<(), String> {
+        // A long-lived exchange can still hold a schema from before protection.
+        self.session().check_model_changes(bytes).map_err(engine_error)?;
         self.import_changes(bytes).map(|_| ())
     }
 

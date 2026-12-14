@@ -146,7 +146,9 @@ try {
     await openWithHostComments('edit')
     if (!await page.evaluate(() => typeof window.mock.connection.hostComments?.reveal === 'function')) throw new Error('Host review was not negotiated')
     step('anchor support is negotiated', (await mock()).capabilities.includes('comment-anchors'))
+    await kit.getByTestId('ribbon-tab-review').click()
     await selectAsPerson('a wide lens')
+    step('Review can still start a host discussion', await kit.getByTestId('doc-cmd-comment.add').isEnabled())
     const button = kit.getByTestId('doc-host-comment-add')
     await button.waitFor()
     const captured = await page.evaluate(() => window.mock.connection.hostComments.captureSelection())
@@ -176,7 +178,8 @@ try {
     // Same text and thread id, different owners. Each flag has its own click target.
     await selectAsPerson('charged particles')
     const shared = await page.evaluate(() => window.mock.connection.hostComments.captureSelection())
-    const nativeId = (await comments()).find((thread) => thread.comments[0].body === 'Why charged?').id
+    const native = (await comments()).find((thread) => thread.comments[0].body === 'Why charged?')
+    const nativeId = native.id
     await page.evaluate(({ id, anchor }) => window.mock.show([{ id, anchor, resolved: false, count: 1 }]), { id: nativeId, anchor: shared })
     const fileFlag = kit.getByTestId(`doc-comment-marker-${nativeId}-flag`)
     const hostFlag = kit.getByTestId(`doc-host-comment-marker-${nativeId}-flag`)
@@ -222,6 +225,21 @@ try {
       }
     })
     step('batch edits also protect the comment story', batchRefused)
+    const modelRefused = await page.evaluate(async (thread) => {
+      for (const op of [
+        { op: 'set', target: thread.toolId, field: 'resolved', value: true },
+        { op: 'text.set', target: thread.comments[0].toolId, field: 'body', text: 'Changed' },
+      ]) {
+        try {
+          await window.mock.connection.model.batch({ ops: [op] })
+          return false
+        } catch (error) {
+          if (error.data?.code !== 'read-only') throw error
+        }
+      }
+      return true
+    }, native)
+    step('the object model keeps the file comment and its thread read-only', modelRefused)
     const unchanged = await comments()
     step('the document still holds only the two original comments', unchanged.length === 2 && unchanged.some((thread) => thread.comments[0].body === 'Why charged?'))
     await openWithHostComments('viewer')
