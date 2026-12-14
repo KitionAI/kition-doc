@@ -1,6 +1,6 @@
 format: 1
 kit: doc
-updated: "2026-12-09"
+updated: "2026-12-14"
 gate_budget_s: 600
 protected: []
 features:
@@ -981,13 +981,22 @@ features:
     since: "2026-11-17"
     cases: [regressions/issue-comment-by-caret]
   - id: doc.comments.host
-    title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
+    title: "Document comments are file threads (CommentThread/Comment) by default: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]
     priority: P0
     status: has
     paths: [crates/kdm/kdm-model/src/comments.rs, crates/formats/docx/src/write/mod.rs, bindings/wasm/tests/file_formats.rs, web/src/main.tsx, web/src/DocFrame.tsx, web/src/CommentMarks.tsx, web/tests/host-comments.mjs]
     cases: [doc.comments.host/word-export, doc.comments.host/editor-on-anchor-host]
     since: "2026-12-03"
+  - id: doc.comments.external
+    title: "Review selected text with host-managed threads in the viewer or editor while keeping file comments readable"
+    dimension: [function, collab, data-safety]
+    priority: P1
+    status: has
+    commands: [comment.anchor, comment.locate]
+    paths: [crates/engine/engine/src/cmd/anchors.rs, web/src/App.tsx, web/src/CommentMarks.tsx, web/src/hostAnchors.ts, web/src/main.tsx, web/src/queries.tsx]
+    cases: [doc.comments.external/story-range, doc.comments.external/host-review]
+    since: "2026-12-14"
   - id: doc.review.host-comments
     title: "A comment thread's anchor follows its text: select a passage, comment, and the thread's marker follows the words through edits and page breaks"
     dimension: [function, collab]
@@ -995,7 +1004,7 @@ features:
     status: partial
     commands: [comment.anchor, comment.locate]
     paths: [crates/engine/engine/src/cmd/anchors.rs, web/src/hostAnchors.ts, web/src/CommentMarks.tsx, web/src/App.tsx]
-    target: "KitCommon CM-C3, CM-C8 (the threads are the document's own, D2; the kit does not list comment-anchors)"
+    target: "KitCommon CM-C3, CM-C8"
     gap: The engine tests follow anchors through edits; no case shows a marker following its text in the editor.
     cases: [doc.review.host-comments/anchors-through-edits]
     since: "2026-11-17"

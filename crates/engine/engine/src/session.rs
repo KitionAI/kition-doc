@@ -9,7 +9,7 @@ use kition_doc_layout::{DocLayout, LayoutCache, LayoutOptions, ViewMode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{CmdError, Registry};
+use crate::{CmdError, CommandSpec, Registry};
 use kdm_model::kition_kit::kdm::UndoScope;
 
 /// A selection: anchor (where it started) and focus (where the caret is).
@@ -142,6 +142,8 @@ pub struct FindState {
 #[derive(Clone)]
 pub(crate) struct Undo {
     pub(crate) label: String,
+    /// An explicit comment command can move just the markers in a body paragraph.
+    pub(crate) comment_edit: bool,
     pub(crate) doc: Document,
     pub(crate) sel: Selection,
     /// How many of the document replica's undo steps this step took ([`crate::kdm_bridge`]):
@@ -159,6 +161,7 @@ pub(crate) struct Undo {
 /// open typing group, a pending [`Session::join_next_undo`] and the dirty flag. See
 /// [`Session::edit_snapshot`].
 pub struct EditSnapshot {
+    access: CommentAccess,
     doc: Document,
     sel: Selection,
     history_len: usize,
@@ -192,6 +195,32 @@ impl EditSnapshot {
     pub fn undo_depth(&self) -> usize {
         self.history_len
     }
+}
+
+pub(crate) const READ_ONLY_COMMENTS: &str = "file comments are read-only";
+
+/// Commenters can only review the file. A host can independently reserve all
+/// discussions for itself, even when the file's content is editable.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct CommentAccess {
+    comment_only: bool,
+    file_comments_read_only: bool,
+}
+
+impl CommentAccess {
+    fn write_refusal(self, comment: bool) -> Option<&'static str> {
+        if comment {
+            self.file_comments_read_only.then_some(READ_ONLY_COMMENTS)
+        } else {
+            self.comment_only.then_some("the document is open for commenting only")
+        }
+    }
+}
+
+/// A comment's text lives in its own part. Its markers in the body can move
+/// when someone edits the surrounding text.
+fn file_comments_changed(before: &Document, after: &Document) -> bool {
+    before.comments != after.comments || before.comments.values().any(|c| before.parts.get(&c.part) != after.parts.get(&c.part))
 }
 
 /// An editing session.
@@ -302,9 +331,7 @@ pub struct Session {
     pub(crate) link: crate::kdm_bridge::Link,
     /// Who the commands act for on the replica; `None`: the local person.
     pub(crate) origin: Option<kdm_model::kition_kit::kdm::Origin>,
-    /// Only comments may be written (a commenter of a shared document, Kit UI protocol
-    /// `document.comments`): [`Session::set_comment_only`].
-    pub(crate) comment_only: bool,
+    comment_access: CommentAccess,
     /// Every file belongs to the host ([`Session::for_host`]: a kit's document; KHP A29): the
     /// engine reads only what the host lends and reaches nothing else by path ([`crate::disk`]).
     host_files: Option<crate::disk::HostFiles>,
@@ -415,7 +442,7 @@ impl Session {
         fork.agent_gate = self.agent_gate;
         fork.stable_ids = self.stable_ids;
         fork.stamp_edits = self.stamp_edits;
-        fork.comment_only = self.comment_only;
+        fork.comment_access = self.comment_access;
         fork.link.kdm = self.link.kdm.as_ref().map(kdm_model::DocSession::fork).transpose().map_err(|error| CmdError::Failed(error.to_string()))?;
         Ok(fork)
     }
@@ -429,7 +456,7 @@ impl Session {
             depth: 0,
             run_pushed: false,
             origin: None,
-            comment_only: false,
+            comment_access: CommentAccess::default(),
             host_files: None,
             agent_gate: None,
             stable_ids: false,
@@ -602,7 +629,7 @@ impl Session {
         }
         self.typing_open = label == "Typing";
         let scope = self.undo_scope();
-        self.push_step(Undo { label: label.to_string(), doc: self.doc.clone(), sel: self.sel.clone(), steps: Some(0), scope });
+        self.push_step(Undo { label: label.to_string(), comment_edit: false, doc: self.doc.clone(), sel: self.sel.clone(), steps: Some(0), scope });
         // A new step clears its own history's redo, never the other scope's.
         self.redo.retain(|u| u.scope != scope);
     }
@@ -630,7 +657,7 @@ impl Session {
     /// Undo right after an automatic change (AutoFormat, AutoCorrect) reverts only that change.
     pub fn push_undo(&mut self, label: &str, doc: Document, sel: Selection) {
         let scope = self.undo_scope();
-        self.push_step(Undo { label: label.to_string(), doc, sel, steps: Some(0), scope });
+        self.push_step(Undo { label: label.to_string(), comment_edit: false, doc, sel, steps: Some(0), scope });
         self.typing_open = false;
     }
     /// Make the next mutating command part of the previous undo step instead of a new one, so a
@@ -760,6 +787,7 @@ impl Session {
         let reference = u.doc.clone();
         let cur = Undo {
             label: u.label.clone(),
+            comment_edit: u.comment_edit,
             doc: std::mem::replace(&mut self.doc, u.doc),
             sel: std::mem::replace(&mut self.sel, u.sel),
             steps: u.steps,
@@ -789,7 +817,7 @@ impl Session {
         let from = if redo { &mut self.redo } else { &mut self.history };
         let u = Arc::unwrap_or_clone(from.remove(i));
         self.consume_older(!redo, scope, past);
-        let cur = Undo { label: u.label, doc: before, sel: self.sel.clone(), steps: Some(taken), scope };
+        let cur = Undo { label: u.label, comment_edit: u.comment_edit, doc: before, sel: self.sel.clone(), steps: Some(taken), scope };
         if redo {
             self.history.push(Arc::new(cur))
         } else {
@@ -919,11 +947,11 @@ impl Session {
             run_pushed: _,
             link,
             origin: _,
-            // Who may edit: fixed for the session, not an edit.
-            comment_only: _,
+            comment_access,
         } = self;
         let head = if history.len() + SNAPSHOT_HEAD > *undo_limit { history.iter().take(SNAPSHOT_HEAD).cloned().collect() } else { Vec::new() };
         EditSnapshot {
+            access: *comment_access,
             doc: doc.clone(),
             sel: sel.clone(),
             history_len: history.len(),
@@ -943,9 +971,13 @@ impl Session {
     ///
     /// On a document with a replica, the replica undoes the transactions the commands took (a
     /// collaborator's edit since stays, and then the document is the replica's result).
+    /// Snapshots taken under different permissions cannot restore the old history.
     pub fn restore(&mut self, snap: EditSnapshot) {
+        if self.comment_access != snap.access {
+            return;
+        }
         self.sync_kdm();
-        let EditSnapshot { doc, sel, history_len, evicted, head, redo, typing_open, join_next, dirty, kdm } = snap;
+        let EditSnapshot { access: _, doc, sel, history_len, evicted, head, redo, typing_open, join_next, dirty, kdm } = snap;
         let gone = usize::try_from(self.undo_evicted.saturating_sub(evicted)).unwrap_or(usize::MAX);
         if gone > 0 {
             let back = gone.min(head.len());
@@ -993,7 +1025,55 @@ impl Session {
     /// redo take back one's own comments. Only comment objects change then (what a sync server
     /// lets a commenter push).
     pub fn set_comment_only(&mut self, comment_only: bool) {
-        self.comment_only = comment_only;
+        if comment_only && !self.comment_only() {
+            // Only comments made in this role may be taken back.
+            self.reset_history();
+            self.restrict_history();
+        }
+        self.comment_access.comment_only = comment_only;
+    }
+
+    /// Keep file comments read-only for the rest of this session and its forks.
+    pub fn protect_file_comments(&mut self) {
+        if self.file_comments_read_only() {
+            return;
+        }
+        self.comment_access.file_comments_read_only = true;
+        // Keep content edits back to the first step that would change a file comment.
+        for stack in [&mut self.history, &mut self.redo] {
+            if let Some(i) = stack.iter().rposition(|step| step.comment_edit || file_comments_changed(&step.doc, &self.doc)) {
+                stack.drain(..=i);
+            }
+        }
+        self.restrict_history();
+    }
+
+    fn restrict_history(&mut self) {
+        self.close_typing();
+        self.join_next = false;
+        if let Some(kdm) = self.link.kdm.as_mut() {
+            kdm.mark_live_history();
+        }
+        self.trim_kdm();
+    }
+
+    pub fn file_comments_read_only(&self) -> bool {
+        self.comment_access.file_comments_read_only
+    }
+
+    /// The object model and the command catalog share the session's write policy.
+    pub fn model_write_refusal(&self, ty: &str) -> Option<&'static str> {
+        self.comment_access.write_refusal(kition_kdm::comment::is_comment_type(ty))
+    }
+
+    /// The catalog describes the command's advertised edit, before it has arguments.
+    pub fn command_disabled_reason(&self, spec: &CommandSpec) -> Option<&'static str> {
+        self.command_refusal(spec, spec.mutates)
+    }
+
+    fn command_refusal(&self, spec: &CommandSpec, mutates: bool) -> Option<&'static str> {
+        let disabled = (spec.enabled)(self);
+        if mutates { disabled.or_else(|| self.comment_access.write_refusal(is_comment_command(spec.id))) } else { disabled }
     }
 
     /// Whether Read Mode (`view.readMode`) keeps the edit `id` from the person: in Read Mode the
@@ -1008,7 +1088,7 @@ impl Session {
 
     /// Whether only comments may be written ([`Session::set_comment_only`]).
     pub fn comment_only(&self) -> bool {
-        self.comment_only
+        self.comment_access.comment_only
     }
 
     /// Run a command by id with JSON params (the single entry point for the editor and for
@@ -1061,15 +1141,11 @@ impl Session {
         {
             crate::cmd::objects::select_ids(self, id, ids)?;
         }
-        if let Some(why) = (spec.enabled)(self) {
-            return Err(CmdError::Disabled(format!("{id}: {why}")));
-        }
         // A run that only moves the selection (Tab to the next cell) is no edit: no undo step.
         let moves_only = spec.only_moves(self, params);
         let mutates = spec.mutates && !moves_only;
-        // Open for commenting only: comments, and taking back one's own (rule M23).
-        if mutates && self.comment_only && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo") {
-            return Err(CmdError::Disabled(format!("{id}: the document is open for commenting only")));
+        if let Some(why) = self.command_refusal(spec, mutates) {
+            return Err(CmdError::Disabled(format!("{id}: {why}")));
         }
         // Read Mode: what the person does edits nothing (the bar says so).
         if mutates && self.depth <= 1 && self.read_mode_refuses(id) {
@@ -1136,6 +1212,13 @@ impl Session {
         let run = spec.run;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::cmd::cells::dispatch(self, id, mutates, run, params)));
         let result = match result {
+            // Generic edits can target a comment story too. Reject the transaction before
+            // committing its undo step or writing to the replica. Anchors in body text may move.
+            Ok(Ok(_))
+                if self.file_comments_read_only() && before_doc.as_ref().is_some_and(|(before, ..)| file_comments_changed(before, &self.doc)) =>
+            {
+                Err(CmdError::Disabled(format!("{id}: {READ_ONLY_COMMENTS}")))
+            }
             Ok(r) => r,
             Err(p) => {
                 let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
@@ -1145,6 +1228,11 @@ impl Session {
         match &result {
             Ok(_) => {
                 if mutates {
+                    if is_comment_command(id)
+                        && let Some(step) = self.history.last_mut()
+                    {
+                        Arc::make_mut(step).comment_edit = true;
+                    }
                     // Formatting changed while tracking becomes a formatting revision.
                     if let Some((before, ..)) = &before_doc {
                         crate::cmd::fmt_revisions::record(self, id, before);

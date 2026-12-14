@@ -27,10 +27,11 @@
 
 use kdm_model::DocSession;
 use kdm_model::kition_kit::kdm::{ObjectId, Origin, OriginKind, UndoScope, Version};
-use kdm_model::kition_kit::session::{Damage, MemoryBlobs};
+use kdm_model::kition_kit::session::{Damage, KitError, MemoryBlobs};
 use kition_doc_doc::{Block, Document, Path, Pos, StoryRef};
+use kition_kdm::comment::is_comment_type;
 
-use crate::session::Undo;
+use crate::session::{READ_ONLY_COMMENTS, Undo};
 use crate::{CmdError, Session};
 
 /// The origin of the local person's commands (used when nothing else was set with
@@ -249,6 +250,26 @@ impl Session {
         result.map_err(kdm_error)
     }
 
+    /// Local model writes and accepted drafts must respect the current restrictions.
+    /// Changes received from another editor go straight to [`Session::import_changes`].
+    pub fn check_model_changes(&mut self, bytes: &[u8]) -> Result<(), CmdError> {
+        if !self.file_comments_read_only() && !self.comment_only() {
+            return Ok(());
+        }
+        self.active_kdm()?;
+        self.compare_changes(bytes).map(drop)
+    }
+
+    /// Preview the repaired changes under the session's object write policy.
+    pub fn compare_changes(&self, bytes: &[u8]) -> Result<kition_kdm::diff::StateDiff, CmdError> {
+        let diff = self.kdm().ok_or_else(no_replica)?.compare_changes(bytes).map_err(kdm_error)?;
+        let types = diff.created.iter().chain(&diff.changed).chain(&diff.deleted).map(|object| &object.ty);
+        if let Some(reason) = types.chain(diff.moved.iter().map(|object| &object.ty)).find_map(|ty| self.model_write_refusal(ty)) {
+            return Err(CmdError::Disabled(reason.into()));
+        }
+        Ok(diff)
+    }
+
     /// Takes a draft's changes (made on a replica forked from this one, `mergeChanges`) into the
     /// document as one undo step, as a command's edit is: local edits not written yet are written
     /// first, the document and its selection follow the replica, and one Undo takes the whole
@@ -257,6 +278,7 @@ impl Session {
     /// approved it, M12a). Add the draft's blobs first ([`Session::add_blobs`]). A refused merge
     /// changes nothing. Answers the scope and the damage.
     pub fn merge_changes(&mut self, bytes: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage), CmdError> {
+        self.check_model_changes(bytes)?;
         self.take_in("Merge Draft", origin, |kdm| kdm.merge_changes(bytes, origin))
     }
 
@@ -265,7 +287,20 @@ impl Session {
     /// is ([`Session::merge_changes`]). Nothing changes when the states are equal; another
     /// document's snapshot is refused.
     pub fn restore_state(&mut self, snapshot: &[u8], origin: &Origin) -> Result<Damage, CmdError> {
-        self.take_in("Restore Version", origin, |kdm| kdm.restore_state(snapshot, origin)).map(|(_, damage)| damage)
+        let protect = self.file_comments_read_only();
+        self.take_in("Restore Version", origin, |kdm| {
+            kdm.restore_state_checked(snapshot, origin, |now, then| {
+                if protect
+                    && now.iter().chain(then).any(|(id, object)| {
+                        object.get("$type").and_then(serde_json::Value::as_str).is_some_and(is_comment_type) && now.get(id) != then.get(id)
+                    })
+                {
+                    return Err(KitError::new(READ_ONLY_COMMENTS));
+                }
+                Ok(())
+            })
+        })
+        .map(|(_, damage)| damage)
     }
 
     /// One transaction `write` makes on the replica (for `origin`), taken into the document as a
@@ -277,7 +312,7 @@ impl Session {
         origin: &Origin,
         write: impl FnOnce(&mut DocSession) -> kdm_model::kition_kit::session::Result<(Option<UndoScope>, Damage)>,
     ) -> Result<(Option<UndoScope>, Damage), CmdError> {
-        if self.comment_only {
+        if self.comment_only() {
             return Err(CmdError::Disabled(
                 "the document is open for commenting only: a draft or an earlier version is not a commenter's to take in".into(),
             ));
@@ -300,7 +335,16 @@ impl Session {
         }
         let scope = result.as_ref().ok().and_then(|(scope, _)| *scope);
         if let (true, Some(scope)) = (follow, scope) {
-            self.push_step(Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope });
+            // A draft may have moved a thread without changing the comment text.
+            let comment_edit = !self.doc.comments.is_empty()
+                && self.kdm().is_some_and(|kdm| {
+                    let replica = kdm.replica();
+                    replica
+                        .undo_touches_in(scope)
+                        .iter()
+                        .any(|touch| replica.object_type(&ObjectId::from_string(&touch.id)).is_ok_and(|ty| is_comment_type(&ty)))
+                });
+            self.push_step(Undo { label: label.to_owned(), comment_edit, doc: before, sel, steps: Some(1), scope });
             // A new step clears its own history's redo, never the other scope's.
             self.redo.retain(|u| u.scope != scope);
             self.link.recorded = self.link.recorded.saturating_add(1);

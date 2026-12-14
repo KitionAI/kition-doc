@@ -275,3 +275,97 @@ fn an_anchor_of_another_document_or_malformed_is_not_found() {
     let quoted = locate(&mut s, &json!({ "ids": ["elsewhere"], "quote": "Gamma" }));
     assert_eq!((quoted["found"].clone(), quoted["text"].clone()), (json!(true), json!("Gamma")), "{quoted}");
 }
+
+#[test]
+fn story_anchors_survive_a_new_replica_and_require_an_unambiguous_quote() {
+    let mut s = new_session();
+    type_at(&mut s, 0, 0, "🌙 ");
+    run(&mut s, "select.text", json!({ "text": "Beta paragraph" }));
+    let anchor = run(&mut s, "comment.anchor", json!({ "space": "document" }));
+    let start = "🌙 Alpha paragraph one.\n".chars().count();
+    assert_eq!(anchor["ids"], json!(["doc:body"]));
+    assert_eq!(anchor["range"], json!({ "start": start, "end": start + "Beta paragraph".len() }));
+    let mut reopened = new_session();
+    type_at(&mut reopened, 0, 0, "🌙 ");
+    let find = |session: &mut Session| run(session, "comment.locate", json!({ "space": "document", "anchors": [anchor] }))[0].clone();
+    assert_eq!(find(&mut reopened)["exact"], true);
+    type_at(&mut reopened, 0, 0, "An introduction. ");
+    let moved = find(&mut reopened);
+    assert_eq!(moved["text"], "Beta paragraph");
+    assert_eq!(moved["exact"], false);
+    type_at(&mut reopened, 2, 0, "Beta paragraph ");
+    assert_eq!(find(&mut reopened)["found"], false, "do not guess between two moved quotes");
+    let lost = run(
+        &mut reopened,
+        "comment.locate",
+        json!({ "space": "document", "anchors": [
+            { "ids": ["doc:body"], "quote": "Beta paragraph five", "range": { "start": 0, "end": 19 } },
+            { "ids": ["unknown"], "quote": "Gamma", "range": { "start": 0, "end": 5 } },
+            { "ids": ["doc:body"], "range": { "start": 0, "end": 1 } },
+            { "ids": ["doc:body"], "quote": "Beta paragraph" }
+        ] }),
+    );
+    for index in 0..4 {
+        assert_eq!(lost[index]["found"], false, "no partial, foreign, or unquoted match");
+    }
+}
+
+#[test]
+fn unknown_anchor_spaces_are_rejected() {
+    let mut s = new_session();
+    for space in [json!("other"), json!(true), Value::Null] {
+        for command in ["comment.anchor", "comment.locate"] {
+            assert!(matches!(s.run(command, &json!({ "space": space })), Err(kition_doc_engine::CmdError::Params(_))));
+        }
+    }
+}
+
+#[test]
+fn document_anchors_follow_named_parts_after_docx_renumbering_and_detachment() {
+    let mut s = new_session();
+    // A new file numbers the footer first. DOCX reads the header first.
+    let mut capture = |command: &str| {
+        run(&mut s, command, json!({ "text": "Same text" }));
+        run(&mut s, "edit.selectAll", json!({}));
+        let anchor = run(&mut s, "comment.anchor", json!({ "space": "document" }));
+        run(&mut s, "header.close", json!({}));
+        anchor
+    };
+    let footer = capture("footer.insert");
+    let header = capture("header.insert");
+    assert_ne!(header["ids"], footer["ids"]);
+    let bytes = kition_doc_engine::io::save_bytes("Stories.docx", &s.doc).unwrap();
+    let mut reopened = Session::new(kition_doc_engine::io::open_bytes("Stories.docx", &bytes).unwrap());
+    reopened.version().unwrap();
+    let find = |session: &mut Session| run(session, "comment.locate", json!({ "space": "document", "anchors": [header, footer] }));
+    let found = find(&mut reopened);
+    assert_eq!(found[0]["exact"], true);
+    assert_eq!(found[1]["exact"], true);
+    assert!(found[0]["at"]["y"].as_f64().unwrap() < found[1]["at"]["y"].as_f64().unwrap(), "{found}");
+    run(&mut reopened, "header.remove", json!({}));
+    let found = find(&mut reopened);
+    assert_eq!(found[0]["found"], false, "the detached header is not a visible story");
+    assert_eq!(found[1]["found"], true);
+}
+
+#[test]
+fn document_anchors_verify_the_whole_selection_past_the_quote_limit() {
+    let mut s = Session::new(Document::new());
+    let text = format!("{}🌙{} end", "a".repeat(499), "b".repeat(795));
+    type_at(&mut s, 0, 0, &text);
+    run(&mut s, "edit.selectAll", json!({}));
+    let anchor = run(&mut s, "comment.anchor", json!({ "space": "document" }));
+    assert_eq!(anchor["quote"], "a".repeat(499));
+    assert_eq!(anchor["range"]["end"], text.chars().count());
+    let find = |session: &mut Session| run(session, "comment.locate", json!({ "space": "document", "anchors": [anchor] }))[0].clone();
+    let exact = find(&mut s);
+    assert_eq!(exact["text"], text);
+    assert_eq!(exact["exact"], true);
+    type_at(&mut s, 0, 0, "Introduction. ");
+    let moved = find(&mut s);
+    assert_eq!(moved["text"], text);
+    assert_eq!(moved["exact"], false);
+    run(&mut s, "select.text", json!({ "text": "end" }));
+    run(&mut s, "text.insert", json!({ "text": "new" }));
+    assert_eq!(find(&mut s)["found"], false, "the quoted prefix alone cannot verify the edited tail");
+}

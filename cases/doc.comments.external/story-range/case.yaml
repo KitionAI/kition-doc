@@ -1,0 +1,20 @@
+format: 1
+id: doc.comments.external/story-range
+feature: doc.comments.external
+intent: A discussion on selected text survives reopening with a fresh replica. Only its verified range or a unique matching quote can identify the text.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/comment_anchors.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_anchors
+      filter: story_anchors_survive_a_new_replica_and_require_an_unambiguous_quote
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-14"

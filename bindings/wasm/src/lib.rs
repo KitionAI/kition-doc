@@ -879,7 +879,7 @@ impl KitDocument for DocDocument {
                         shortcut: shortcut(spec.shortcut_on(self.platform)),
                         params: Some(spec.params.to_owned()),
                         mutates: changes_document(spec),
-                        enabled: (spec.enabled)(&session).is_none(),
+                        enabled: session.command_disabled_reason(spec).is_none(),
                         ..Default::default()
                     }
                     .with_kit_schema()
@@ -1000,7 +1000,7 @@ impl KitDocument for DocDocument {
 
     fn disabled_commands(&self) -> Vec<String> {
         let session = self.session.borrow();
-        session.registry.all().iter().filter(|spec| (spec.enabled)(&session).is_some()).map(|spec| spec.id.to_owned()).collect()
+        session.registry.all().iter().filter(|spec| session.command_disabled_reason(spec).is_some()).map(|spec| spec.id.to_owned()).collect()
     }
 
     /// The document as `.docx`, or in the format `name`'s extension asks for. A
@@ -1278,6 +1278,11 @@ impl DocDocument {
         self.session().set_comment_only(comment_only);
     }
 
+    /// Protect file comments when the host owns discussions for this document.
+    pub fn protect_file_comments(&mut self) {
+        self.session().protect_file_comments();
+    }
+
     /// Draws pages with the editor's editing look (headers and footers dimmed, spelling and
     /// grammar squiggles) instead of as printed. Only the kit's own editor turns it on.
     pub fn set_editing(&mut self, editing: bool) {
@@ -1376,6 +1381,12 @@ pub mod web {
         #[wasm_bindgen(js_name = setCommentIdentity)]
         pub fn set_comment_identity(&mut self, principal: String, name: String) {
             self.0.session().host_comment_identity = Some((principal, name));
+        }
+
+        /// Protects native comments after host ownership was negotiated.
+        #[wasm_bindgen(js_name = protectFileComments)]
+        pub fn protect_file_comments(&mut self) {
+            self.0.protect_file_comments();
         }
 
         /// Opens the document for commenting only (see `DocDocument::set_comment_only`).

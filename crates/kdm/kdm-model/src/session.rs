@@ -9,7 +9,7 @@
 //! [`DocSession::record`] writes what changed as one transaction ([`write_changes`]), then
 //! adopts it as the view. Everything here is `Send`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use kition_doc_doc::Document;
@@ -23,11 +23,18 @@ use crate::{DocModel, Ids, Result, kit_err, normalize, read_document, write_chan
 pub struct DocSession {
     replica: Replica,
     live: bool,
+    /// The live replica groups its own steps independently of the editor's stacks.
+    live_boundary: HashMap<UndoScope, HistoryBoundary>,
     received: u64,
     model: DocModel,
     blobs: MemoryBlobs,
     /// Which blobs are still needed ([`crate::blob_gc`]); the rest are dropped after each change.
     index: BlobIndex,
+}
+
+struct HistoryBoundary {
+    undo: usize,
+    redo: usize,
 }
 
 impl std::fmt::Debug for DocSession {
@@ -59,7 +66,7 @@ impl DocSession {
         replica.take_changed();
         let index = BlobIndex::build(&replica);
         let model = DocModel::from_parts(document.clone(), ids);
-        Ok(Self { replica, live: false, received: 0, model, blobs, index })
+        Ok(Self { replica, live: false, live_boundary: HashMap::new(), received: 0, model, blobs, index })
     }
 
     /// Opens a snapshot (or a full change export) of another replica as a new replica of a fresh
@@ -69,7 +76,7 @@ impl DocSession {
         replica.take_changed();
         let model = DocModel::load(&replica, &blobs)?;
         let index = BlobIndex::build(&replica);
-        let mut session = Self { replica, live: false, received: 0, model, blobs, index };
+        let mut session = Self { replica, live: false, live_boundary: HashMap::new(), received: 0, model, blobs, index };
         // Best effort: a replica merged elsewhere may need the read repair; a failure leaves it.
         let _ = session.repair_read();
         session.index.collect_garbage(&mut session.blobs);
@@ -191,6 +198,10 @@ impl DocSession {
         if !can {
             return Ok((UndoOutcome::default(), Damage::None));
         }
+        if let Some(boundary) = self.live_boundary.get_mut(&scope) {
+            // A fresh edit clears the old redo stack. Its own redo must remain available.
+            boundary.redo = boundary.redo.min(self.replica.redo_depth(scope));
+        }
         let outcome = if undo { self.replica.undo_in(scope) } else { self.replica.redo_in(scope) }.map_err(kit_err)?;
         let (damage, moved) = self.settle();
         if outcome.steps() > 0 {
@@ -216,12 +227,21 @@ impl DocSession {
         self.can_redo_in(UndoScope::Person)
     }
 
+    /// When permissions change during live editing, only later steps may be replayed.
+    pub fn mark_live_history(&mut self) {
+        if self.live {
+            for scope in [UndoScope::Person, UndoScope::Agent] {
+                self.live_boundary.insert(scope, HistoryBoundary { undo: self.replica.undo_depth(scope), redo: self.replica.redo_depth(scope) });
+            }
+        }
+    }
+
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_undo_in(scope) && (self.live || self.index.undo_steps() > 0)
+        self.replica.undo_depth(scope) > self.live_boundary.get(&scope).map_or(0, |b| b.undo) && (self.live || self.index.undo_steps() > 0)
     }
 
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_redo_in(scope) && (self.live || self.index.redo_steps() > 0)
+        self.replica.redo_depth(scope) > self.live_boundary.get(&scope).map_or(0, |b| b.redo) && (self.live || self.index.redo_steps() > 0)
     }
 
     /// Keeps only the newest `undo` undo steps and the next `redo` redo steps reachable (the
@@ -306,12 +326,27 @@ impl DocSession {
         self.replica.merged_state_repaired(bytes, repair).map_err(kit_err)
     }
 
+    /// The object changes a draft and its repairs would commit.
+    pub fn compare_changes(&self, bytes: &[u8]) -> Result<kition_kit::kdm::diff::StateDiff> {
+        self.replica.compare_changes_repaired(bytes, repair).map_err(kit_err)
+    }
+
     /// Writes the state `snapshot` holds (a snapshot or content of this document, as a host's
     /// checkpoint keeps it) over the replica as one transaction of `origin`, keyed by object id
     /// (`kition_kit::session::write_state`), so every object the two share keeps its id: one undo
     /// step of its scope unless `origin` is a `system` or `import` one. Nothing changes when the
     /// states are equal, or when the repair takes back all the restore wrote. Refuses another document's snapshot. Add the blobs it references first.
     pub fn restore_state(&mut self, snapshot: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage)> {
+        self.restore_state_checked(snapshot, origin, |_, _| Ok(()))
+    }
+
+    /// As [`DocSession::restore_state`], checking the proposed state before the first write.
+    pub fn restore_state_checked(
+        &mut self,
+        snapshot: &[u8],
+        origin: &Origin,
+        check: impl FnOnce(&kition_kit::session::State, &kition_kit::session::State) -> Result<()>,
+    ) -> Result<(Option<UndoScope>, Damage)> {
         let schema = DocModel::schema();
         let loaded = Replica::load(Arc::clone(&schema), snapshot, ActorId::random()).map_err(kit_err)?;
         if loaded.doc_id() != self.replica.doc_id() {
@@ -321,6 +356,7 @@ impl DocSession {
         if now == then {
             return Ok((None, Damage::None));
         }
+        check(&now, &then)?;
         let before = self.replica.version();
         // The repair of the restored state (its text included) is part of the same change and undo
         // step, as a merge's: no set of changed objects, so it checks every paragraph.

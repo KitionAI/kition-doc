@@ -1,8 +1,8 @@
-// Comment anchors (the document's threads, D2): the anchor of a new thread on the selection, where
+// Comment anchors for file and host threads: the anchor of a new thread on the selection, where
 // each thread's anchor is now, and the marks drawn there.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { anchorOf, hostMarks, locatedList } from './hostAnchors.ts'
+import { anchorOf, hostMarks, hostOwnsComments, locateAnchors, locatedList, selectionLine } from './hostAnchors.ts'
 
 const answer = { ids: ['p1', 'p2'], field: 'text', range: { start: 4, end: 12 }, quote: 'one.\nBeta', page: '2', at: { page: 1, x: 72, y: 90, height: 14 } }
 
@@ -36,4 +36,37 @@ test('open threads found in the document are marked on their page; resolved and 
   const located = locatedList([{ found: true, at, rects: [{ page: 'page:2', x: 72, y: 100, width: 50, height: 14 }] }, { found: true, at, rects: [] }, { found: false }], 3)
   const marks = hostMarks(threads, located, pages, 't1')
   assert.deepEqual(marks, [{ id: 't1', count: 2, active: true, rects: [{ x: 72, y: 912, width: 50, height: 14 }], line: { x: 72, y: 912, height: 14 }, right: 612 }])
+})
+
+test('a host selection needs a quote and a page, and a long quote keeps complete characters', () => {
+  const at = { ...answer.at, page: 'page:2' }
+  assert.deepEqual(selectionLine({ ...answer, at }), answer.at)
+  assert.equal(selectionLine({ ...answer, at, quote: '' }), null)
+  assert.equal(selectionLine({ ...answer, at: { ...at, page: 'page:0' } }), null)
+  const prefix = 'q'.repeat(499)
+  assert.equal(anchorOf({ ...answer, quote: prefix + '🌱' }).quote, prefix)
+})
+
+test('an old host offering comment anchors leaves ownership with the file', () => {
+  assert.equal(hostOwnsComments({ commentAnchors: true }), false)
+  assert.equal(hostOwnsComments({ commentAnchors: true, hostComments: false }), false)
+  assert.equal(hostOwnsComments({ commentAnchors: true, hostComments: true }), true)
+})
+
+test('location batches keep each result next to its anchor even after a short answer', async () => {
+  const calls = []
+  const query = async (id, { anchors, space }) => {
+    assert.equal(id, 'comment.locate')
+    assert.equal(space, 'document')
+    calls.push(anchors.length)
+    return anchors.slice(0, 1023).map(({ quote }) => ({ found: true, text: quote }))
+  }
+  const anchors = Array.from({ length: 2049 }, (_, index) => ({ ids: ['doc:body'], quote: String(index) }))
+  const places = await locateAnchors(query, anchors, 'document')
+  assert.deepEqual(calls, [1024, 1024, 1])
+  assert.deepEqual(places.map((place) => place.text), anchors.map(({ quote }, index) => index % 1024 === 1023 ? '' : quote))
+  await locateAnchors(async (_, params) => {
+    assert.equal('space' in params, false)
+    return []
+  }, [answer])
 })

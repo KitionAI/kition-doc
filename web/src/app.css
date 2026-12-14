@@ -41,6 +41,12 @@
   pointer-events: auto;
 }
 
+/* Shared ranges keep one clickable flag per thread, above the range tints. */
+.doc-comment-marks .kui-comment-flag {
+  z-index: 1;
+  transform: translateX(var(--doc-comment-offset, 0px));
+}
+
 /* The page renderer already shades the file's comment ranges in the document's markup style. */
 .doc-file-comment-mark:not([data-selected]) .kui-comment-rect {
   background: transparent;

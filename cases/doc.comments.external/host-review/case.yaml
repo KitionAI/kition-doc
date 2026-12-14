@@ -1,0 +1,21 @@
+format: 1
+id: doc.comments.external/host-review
+feature: doc.comments.external
+intent: A host can explicitly own discussions on a document in editing and reading views. It receives anchored requests, controls creation and reveals markers while the file's own comments stay readable and protected.
+layer: gate
+source:
+  kind: probe
+  from: web/tests/host-comments.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, web/tests/host-comments.mjs, chromium, --host-comments]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-14"

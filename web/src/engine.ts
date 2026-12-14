@@ -1,12 +1,14 @@
 import type { HostConnection, KitModuleManifest } from '@kition/sdk/editor'
 import { canvasColor } from './backdrop'
 import { onMac } from './keys'
+import { hostOwnsComments } from './hostAnchors'
 import kit from '../../kit.json'
 
 /** The engine, from this package's own folder, on the host's canvas color. Called after the theme is applied. */
 export function engineManifest(host: HostConnection): KitModuleManifest {
   const identity = host.init.document.comments
   const readOnly = host.readOnly === true
+  const hostComments = hostOwnsComments(host)
   const canvas = canvasColor()
   return {
     kitId: 'kit.doc',
@@ -21,7 +23,8 @@ export function engineManifest(host: HostConnection): KitModuleManifest {
       // Option+Right a word (the engine has no platform of its own).
       ...(onMac() ? [{ method: 'setMac', args: [true] }] : []),
       ...(canvas ? [{ method: 'setBackdrop', args: [canvas] }] : []),
-      ...(readOnly && identity?.canComment ? [{ method: 'setCommentOnly', args: [true] }] : []),
+      ...(hostComments ? [{ method: 'protectFileComments', args: [] }] : []),
+      ...(readOnly && !hostComments && identity?.canComment ? [{ method: 'setCommentOnly', args: [true] }] : []),
     ],
     // The web build embeds no CJK face: Chinese, and the metric-compatible stand-ins for Office's
     // fonts (decision F1), copied from kition-fonts by build-engine.sh.
