@@ -1332,6 +1332,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         hang: crate::compression::hangers(&pl.clusters, &pl.styles, &p.text, pl.rp.overflow_punct),
         gaps,
         reach,
+        spread: crate::compression::spreads(&pl.clusters, &p.text),
     };
     for index in 0..pl.clusters.len() {
         if fit.contains(index) {
@@ -1457,6 +1458,54 @@ fn line_spacing_heights(natural: f32, paragraph: &ResolvedPara, pitch: Option<f3
             (height, height)
         }
         LineSpacing::Exactly(height) => (height, height),
+    }
+}
+
+/// Shares a justified line's `slack` between the boundaries of its East Asian characters and
+/// inline objects (a boundary with one of them on either side), when the line has no spaces to
+/// widen. Boundaries inside a group that keeps together (a manual run width, two lines in one) and
+/// between other text (the letters of a Latin word) take nothing; marks, spaces and breaks at the
+/// line's end are not content.
+#[allow(clippy::too_many_arguments)]
+fn spread_east_asian(
+    pl: &ParaLayout,
+    xs: &mut [f32],
+    c0: usize,
+    from: usize,
+    c1: usize,
+    slack: f32,
+    fit: &crate::inline_groups::Groups,
+    spread: &[bool],
+) {
+    let visible: Vec<usize> = (from..c1)
+        .filter(|k| {
+            pl.clusters
+                .get(*k)
+                .is_some_and(|c| !matches!(c.kind, ClKind::Marker | ClKind::Space | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak))
+        })
+        .collect();
+    let boundaries: Vec<usize> = visible
+        .windows(2)
+        .filter(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            // Only between neighbours: a space or tab between them would have widened instead.
+            (a + 1..b).all(|k| pl.clusters.get(k).is_some_and(|c| c.kind == ClKind::Marker))
+                && !(a..b).any(|k| fit.internal_after(k))
+                && (spread.get(a).copied().unwrap_or(false) || spread.get(b).copied().unwrap_or(false))
+        })
+        .map(|pair| pair[0])
+        .collect();
+    if boundaries.is_empty() {
+        return;
+    }
+    let per = slack / boundaries.len() as f32;
+    let mut count = 0;
+    for (q, value) in xs.iter_mut().enumerate() {
+        let k = q + c0;
+        while boundaries.get(count).is_some_and(|boundary| *boundary < k) {
+            count += 1;
+        }
+        *value += per * count as f32;
     }
 }
 
@@ -2011,7 +2060,9 @@ fn break_lines(
                         && xs.get(k - c0).copied().unwrap_or(f32::MAX) < content_end - 0.01
                 })
                 .collect();
-            if by_character || spaces.is_empty() {
+            if !by_character && spaces.is_empty() {
+                spread_east_asian(pl, &mut xs, c0, align_from, c1, slack, fit, &marks.spread);
+            } else if by_character || spaces.is_empty() {
                 if by_character {
                     if (align_from..c1).any(|k| fit.contains(k)) {
                         let boundaries: Vec<usize> = (align_from..c1.saturating_sub(1)).filter(|k| !fit.internal_after(*k)).collect();

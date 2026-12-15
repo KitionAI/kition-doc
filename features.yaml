@@ -869,10 +869,10 @@ features:
     priority: P0
     status: has
     commands: [format.alignLeft, format.alignCenter, format.alignRight, format.justify, paragraph.distribute, paragraph.align, paragraph.rtl, paragraph.ltr, paragraph.indent, paragraph.outdent, paragraph.hangingIndent, paragraph.removeHanging, paragraph.indents, paragraph.lineSpacing, paragraph.single, paragraph.double, paragraph.oneAndHalf, paragraph.spacing, paragraph.addSpaceBefore, paragraph.removeSpaceAfter, paragraph.shading, paragraph.borders, paragraph.sort, paragraph.keepNext, paragraph.keepLines, paragraph.pageBreakBefore, paragraph.widowControl, paragraph.asianTypography, paragraph.tabs, paragraph.outlineLevel, paragraph.set, paragraph.dialog]
-    paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/tests_bidi.rs, crates/engine/engine/src/cmd/review.rs]
+    paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/tests_bidi.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/layout/src/tests_east_asian_justify.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for alignment, indent and line spacing; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.paragraph/save-reopen]
+    cases: [doc.format.paragraph/save-reopen, regressions/issue-east-asian-justify]
     since: "2026-11-17"
   - id: doc.lists.bullets-numbering
     title: "Bullets, numbering, multilevel lists and list levels"

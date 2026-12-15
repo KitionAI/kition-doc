@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-east-asian-justify
+feature: doc.format.paragraph
+intent: >-
+  A justified line that wraps and has no spaces is spread between its East Asian characters and
+  inline objects, so its content reaches the right edge; a line of two inline pictures puts the
+  second at the right edge. The letters of a Latin word on such a line keep their own advances,
+  and the paragraph's last line and left-aligned lines are not spread.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_east_asian_justify.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_wrapped_chinese_line_reaches_the_right_edge_and_the_last_line_does_not
+  - cargo-test:
+      package: kition-doc-layout
+      filter: latin_letters_inside_a_word_stay_together_on_a_spread_line
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_justified_line_of_inline_pictures_spreads_the_pictures_to_the_edges
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-14"

@@ -127,6 +127,22 @@ pub(super) struct Marks {
     /// cluster may reach for the gaps to bring it back ([`gaps`]).
     pub gaps: Vec<f32>,
     pub reach: Vec<f32>,
+    /// Whether each cluster spreads when a justified line has no spaces ([`spreads`]).
+    pub spread: Vec<bool>,
+}
+
+/// Whether each cluster takes part in spreading a justified line that has no spaces: East Asian
+/// text and inline objects do, as East Asian justification shares the slack between them; Latin
+/// letters, digits and other text keep together, so a word is never pulled apart.
+pub(super) fn spreads(clusters: &[Cluster], text: &str) -> Vec<bool> {
+    clusters
+        .iter()
+        .map(|cluster| match cluster.kind {
+            ClKind::Object(_) => true,
+            ClKind::Text => text.get(cluster.start..cluster.end).and_then(|s| s.chars().next()).is_some_and(crate::kinsoku::is_east_asian),
+            _ => false,
+        })
+        .collect()
 }
 
 /// Whether each cluster is a closing mark that may hang past the right edge at a line's end

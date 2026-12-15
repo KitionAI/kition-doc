@@ -3409,6 +3409,8 @@ mod tests_compression;
 #[cfg(test)]
 mod tests_control_marks;
 #[cfg(test)]
+mod tests_east_asian_justify;
+#[cfg(test)]
 mod tests_field_tabs;
 #[cfg(test)]
 mod tests_font_slots;
