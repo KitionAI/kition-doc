@@ -392,6 +392,13 @@ impl Float {
         let (bw, bh) = self.spin().extent(w, h);
         ((bw - w) / 2.0, (bh - h) / 2.0)
     }
+    /// The room a `.docx` effect extent read may hold for a rotated object's overhang (x, y):
+    /// [`Self::spin_pad`] where the rotated bounds reach past the frame, nothing where they fall
+    /// inside it (a file may write that as a negative extent or as none).
+    pub fn spin_overhang(&self, w: f32, h: f32) -> (f32, f32) {
+        let (px, py) = self.spin_pad(w, h);
+        (px.max(0.0), py.max(0.0))
+    }
     /// The effect extents, finite and clamped (left, top, right, bottom).
     pub fn effect_extent(&self) -> [f32; 4] {
         self.effect.map(|v| if v.is_finite() { v.clamp(0.0, 1584.0) } else { 0.0 })

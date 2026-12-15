@@ -667,7 +667,46 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             if kition_doc_doc::effects::drawn(&fx) {
                 shape_effects(ctx, geometry, r, &fx, true, line.is_some(), line_width, opts);
             }
-            picture(ctx, doc, r, media, crop, *alpha, adjust, geometry, view, opts);
+            // A reflection straight down: the picture mirrored below it, fading out over its height.
+            if let Some(rf) = fx.reflection.as_ref().filter(|rf| rf.sy < 0.0 && (rf.angle - 90.0).abs() < 1.0) {
+                let h = r.height() * rf.sy.abs();
+                let top = r.y1 + rf.distance.max(0.0);
+                // Mirror about the line halfway between the picture's bottom and the reflection's top.
+                let mirror =
+                    view * Affine::translate((0.0, r.y1 + top)) * Affine::scale_non_uniform(1.0, -rf.sy) * Affine::scale_non_uniform(1.0, -1.0);
+                let (from, to) = (rf.start_pos.clamp(0.0, 1.0), rf.end_pos.clamp(0.0, 1.0).max(rf.start_pos.clamp(0.0, 1.0)));
+                let strips = 24;
+                for i in 0..strips {
+                    let (t0, t1) = (to * f64::from(i) / f64::from(strips), to * f64::from(i + 1) / f64::from(strips));
+                    let t = (t0 + t1) / 2.0;
+                    let k = if to > from { ((t - from) / (to - from)).clamp(0.0, 1.0) } else { 1.0 };
+                    let a = (rf.start_alpha + (rf.end_alpha - rf.start_alpha) * k).clamp(0.0, 1.0) as f32 * *alpha;
+                    if a < 0.004 {
+                        continue;
+                    }
+                    ctx.set_transform(view);
+                    ctx.push_clip_layer(&kurbo::Rect::new(r.x0, top + h * t0, r.x1, top + h * t1).to_path(0.1));
+                    picture(ctx, doc, r, media, crop, a, adjust, geometry, mirror, opts);
+                    ctx.pop_layer();
+                }
+            }
+            match fx.soft_edge {
+                // Soft edges: the picture fades out toward its outline, drawn in bands that each
+                // keep less of its edge.
+                Some(rad) if rad > 0.0 => {
+                    let rad = rad.min(r.width().min(r.height()) / 2.0);
+                    for (g, a) in kition_doc_doc::effects::bands(-(rad as f32), 0.0, 1.0) {
+                        let rr = r.inflate(f64::from(g), f64::from(g));
+                        if rr.width() > 0.0 && rr.height() > 0.0 {
+                            ctx.set_transform(view);
+                            ctx.push_clip_layer(&shape_path(geometry, rr));
+                            picture(ctx, doc, r, media, crop, *alpha * a, adjust, geometry, view, opts);
+                            ctx.pop_layer();
+                        }
+                    }
+                }
+                _ => picture(ctx, doc, r, media, crop, *alpha, adjust, geometry, view, opts),
+            }
             if let Some((c, w)) = line {
                 ctx.set_transform(view);
                 ctx.set_paint(color(opts.ink(*c), *alpha));
@@ -797,6 +836,11 @@ fn picture(
         return;
     }
     let Some(pm) = adjusted_pixmap_for(doc, media, adjust) else {
+        // A picture whose data is missing from the file draws nothing; one that is there but
+        // does not decode shows a grey box.
+        if !doc.media.contains_key(media) {
+            return;
+        }
         ctx.set_transform(view);
         ctx.set_paint(color(opts.ink(Rgb(0xD0, 0xD0, 0xD0)), 1.0));
         ctx.fill_rect(&r);
@@ -1130,6 +1174,58 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_fades_at_its_soft_edges_and_reflects_below_itself() {
+        let draw = |effects: Effects| {
+            let mut d = Document::from_text("");
+            let mut png = Vec::new();
+            // An opaque picture (effects are drawn on pictures without see-through pixels).
+            image::RgbImage::from_pixel(4, 4, image::Rgb([200, 0, 0]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            let media = d.add_media(png, "png");
+            let obj = kition_doc_doc::para::InlineObject::Image {
+                stroke: Default::default(),
+                effects,
+                geometry: kition_doc_doc::drawing::rect(),
+                media,
+                w: 200.0,
+                h: 100.0,
+                alt: String::new(),
+                float: Default::default(),
+                crop: kition_doc_doc::drawing::NO_CROP,
+                ole: None,
+                adjust: Default::default(),
+                uid: 0,
+            };
+            let at = kition_doc_doc::Pos { story: kition_doc_doc::StoryRef::Body, path: kition_doc_doc::Path::top(0), off: 0 };
+            d.insert_object(&at, obj, &Default::default()).unwrap();
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let rect = page_display(&d, &l.pages[0], &DisplayOptions::default())
+                .iter()
+                .find_map(|i| if let Draw::Image { rect, .. } = i { Some(*rect) } else { None })
+                .unwrap();
+            (render_page(&d, &l.pages[0], 1.0, &RenderOptions::default()), rect)
+        };
+        let centre = |x: f32, y: f32, w: f32, h: f32| ((x + w / 2.0) as u32, (y + h / 2.0) as u32);
+        // Soft edges: full colour inside, fading toward the outline.
+        let (img, r) = draw(Effects { soft_edge: Some(10.0), ..Default::default() });
+        let (x, y) = centre(r.x, r.y, r.w, r.h);
+        assert_eq!(img.pixel(x, y)[1], 0, "the middle keeps its colour");
+        let edge = img.pixel(x, r.y as u32 + 1);
+        assert!(edge[1] > 100, "the edge fades: {edge:?}");
+        // A reflection: a fading mirror image right below the picture, nothing further down.
+        let mut fx = Effects { reflection: Some(Default::default()), ..Default::default() };
+        if let Some(rf) = &mut fx.reflection {
+            (rf.start_alpha, rf.end_alpha, rf.end_pos) = (0.5, 0.0, 0.5);
+        }
+        let (img, r) = draw(fx);
+        let bottom = (r.y + r.h) as u32;
+        let just_below = img.pixel(x, bottom + 2);
+        assert!(just_below[0] > 200 && (80..200).contains(&just_below[1]), "half-strength red just below: {just_below:?}");
+        assert_eq!(img.pixel(x, bottom + (r.h * 0.75) as u32), [255, 255, 255, 255], "faded out by half its height");
+    }
+
+    #[test]
     fn pictures_draw_with_their_colour_adjustments() {
         // A red picture in grey scale is drawn grey; washed out, light; at 40 % opacity, pale.
         let red = |adjust: PictureAdjust| {
@@ -1397,6 +1493,36 @@ mod tests {
         let darkest = (y - 3..=y + 3).map(|y| img.pixel(x, y)[0]).min().unwrap_or(255);
         // A 0.1 pt line would cover a fifth of a pixel (about 204); one device pixel covers at least half of one.
         assert!(darkest < 140, "the hairline should be clearly visible: {darkest}");
+    }
+
+    #[test]
+    fn a_picture_missing_from_the_file_draws_nothing() {
+        let mut d = Document::new();
+        let mut p = kition_doc_doc::Paragraph::new();
+        let obj = kition_doc_doc::para::InlineObject::Image {
+            stroke: Default::default(),
+            effects: Default::default(),
+            geometry: kition_doc_doc::drawing::rect(),
+            media: "media/absent.png".into(),
+            w: 100.0,
+            h: 70.0,
+            alt: String::new(),
+            float: Default::default(),
+            crop: kition_doc_doc::drawing::NO_CROP,
+            ole: None,
+            adjust: Default::default(),
+            uid: 0,
+        };
+        p.insert_object(0, obj, &Default::default()).unwrap();
+        d.body = vec![kition_doc_doc::para_block(p)];
+        let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+        let opts = RenderOptions::default();
+        let rect = page_display(&d, &l.pages[0], &opts.display)
+            .iter()
+            .find_map(|i| if let Draw::Image { rect, .. } = i { Some(*rect) } else { None })
+            .expect("a picture on the page");
+        let img = render_page(&d, &l.pages[0], 1.0, &opts);
+        assert_eq!(img.pixel((rect.x + rect.w / 2.0) as u32, (rect.y + rect.h / 2.0) as u32), [255, 255, 255, 255]);
     }
 
     #[test]

@@ -993,6 +993,11 @@ impl Exporter<'_> {
             return;
         }
         let Some(img) = self.adjusted_image(media, adjust) else {
+            // A picture whose data is missing from the file draws nothing; one that is there but
+            // does not decode shows a grey box.
+            if !self.doc.media.contains_key(media) {
+                return;
+            }
             s.set_stroke(None);
             s.set_fill(Some(fill(Rgb(0xD0, 0xD0, 0xD0), 1.0)));
             s.draw_path(&clip);

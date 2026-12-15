@@ -1281,6 +1281,22 @@ fn rotated_ole_objects_round_trip() {
     assert_eq!(o.frame().unwrap().2.effect, [0.0; 4], "the rotated overhang is not kept as effects room");
 }
 
+/// A wide picture turned 90° whose effect extent is written as none (rather than as a negative
+/// overhang): its rotated bounds fall inside its frame, so it keeps no effects room.
+#[test]
+fn a_narrower_rotated_picture_written_without_an_overhang_keeps_no_effects_room() {
+    let types =
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/></Types>"#;
+    let parts = [("[Content_Types].xml", types), ("word/media/image1.png", "\u{89}PNG stand-in")];
+    let doc_rels = [("rId8", "image", "media/image1.png")];
+    let dml = r##"<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="914400" cy="457200"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="7" name="Picture 7"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name=""/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId8"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm rot="16200000"><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"##;
+    let d = kition_doc_docx::read(&docx(dml, &doc_rels, &parts)).unwrap();
+    let o = &paras(&d)[0].objects[0];
+    let (_, _, float) = o.frame().unwrap();
+    assert_eq!(float.spin(), kition_doc_geom::Spin::new(270.0, false, false));
+    assert_eq!(float.effect, [0.0; 4], "a 72 × 36 pt picture turned 90° reaches past its frame only above and below");
+}
+
 /// Tracked formatting changes (ECMA-376 §17.13.5) survive open and save — run,
 /// paragraph mark, paragraph, numbering, table, row, cell and section — each written last in
 /// its parent, holding the properties before the change.

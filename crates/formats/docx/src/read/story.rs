@@ -963,7 +963,7 @@ impl Reader<'_> {
         // Word's effect extent also covers a rotated object's overhang; the model keeps that
         // apart (it follows from the angle), so take it back out.
         if let Some(f) = obj.float_mut() {
-            let (px, py) = f.spin_pad(w, h);
+            let (px, py) = f.spin_overhang(w, h);
             for (e, p) in f.effect.iter_mut().zip([px, py, px, py]) {
                 *e = (*e - p).clamp(0.0, 1584.0);
             }
