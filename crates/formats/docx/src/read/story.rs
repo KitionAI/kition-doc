@@ -1119,7 +1119,26 @@ impl Reader<'_> {
                 let (cw, ch) = x.ch_ext.filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((ew.max(1.0), eh.max(1.0)));
                 let (kx, ky) = (ew / cw, eh / ch);
                 let nt = (x0 + (ox - cox * kx) * sx, y0 + (oy - coy * ky) * sy, sx * kx, sy * ky);
-                self.group_members(sc, e, rels, nt, depth + 1, out);
+                let spin = xfrm_spin(e.child("wpg:grpSpPr"));
+                if spin.is_identity() {
+                    self.group_members(sc, e, rels, nt, depth + 1, out);
+                    continue;
+                }
+                // A turned or flipped group inside the group turns and flips its members about
+                // its centre: each moves there and takes the turn on top of its own.
+                let mut inner = Vec::new();
+                self.group_members(sc, e, rels, nt, depth + 1, &mut inner);
+                let (gx, gy) = (x0 + (ox + ew / 2.0) * sx, y0 + (oy + eh / 2.0) * sy);
+                for mut c in inner {
+                    if let Some((w, h, _)) = c.obj.frame() {
+                        let (cx, cy) = spin.apply(gx, gy, c.x + w / 2.0, c.y + h / 2.0);
+                        (c.x, c.y) = (cx - w / 2.0, cy - h / 2.0);
+                    }
+                    if let Some(f) = c.obj.float_mut() {
+                        f.set_spin(f.spin().within(spin));
+                    }
+                    out.push(c);
+                }
                 continue;
             }
             let max = crate::units::MAX_LEN_PT;

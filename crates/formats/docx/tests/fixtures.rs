@@ -1051,6 +1051,21 @@ fn a_flat_group_keeps_its_members_width_scale() {
 }
 
 #[test]
+fn a_turned_group_inside_a_group_turns_its_members_about_its_centre() {
+    // A 200 × 100 pt group holding a group turned 180°, which holds a 50 pt wide shape at its left:
+    // turned, the shape stands at the right, turned 180° itself.
+    let body = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="2540000" cy="1270000"/><wp:docPr id="1" name="Group 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/><a:chOff x="0" y="0"/><a:chExt cx="2540000" cy="1270000"/></a:xfrm></wpg:grpSpPr><wpg:grpSp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm rot="10800000"><a:off x="0" y="0"/><a:ext cx="2540000" cy="1270000"/><a:chOff x="0" y="0"/><a:chExt cx="2540000" cy="1270000"/></a:xfrm></wpg:grpSpPr><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="1270000"/></a:xfrm><a:prstGeom prst="triangle"/></wps:spPr><wps:bodyPr/></wps:wsp></wpg:grpSp></wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
+    let d = read_body(body);
+    let group = paras(&d)[0].objects.iter().find(|o| matches!(o, InlineObject::Group { .. })).cloned().expect("a group");
+    let members = group.group_rects(0.0, 0.0, 200.0, 100.0);
+    assert_eq!(members.len(), 1);
+    let ([x, y, w, h], member) = &members[0];
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    assert!(near(*x, 150.0) && near(*y, 0.0) && near(*w, 50.0) && near(*h, 100.0), "{:?}", members[0].0);
+    assert_eq!(member.frame().map(|f| f.2.spin()), Some(kition_doc_geom::Spin::new(180.0, false, false)));
+}
+
+#[test]
 fn chart_inside_a_group_round_trips_with_its_parts() {
     // A group of a rectangle and a chart (`wpg:graphicFrame`), the usual form of a grouped chart.
     let body = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="3657600" cy="1828800"/><wp:docPr id="1" name="Group 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3657600" cy="1828800"/><a:chOff x="0" y="0"/><a:chExt cx="3657600" cy="1828800"/></a:xfrm></wpg:grpSpPr>
