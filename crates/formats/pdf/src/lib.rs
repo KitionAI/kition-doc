@@ -831,7 +831,7 @@ impl Exporter<'_> {
                 s.draw_path(&p);
                 s.set_stroke(None);
             }
-            Draw::Shape { rect, geometry, fill: f, stroke, stroke_width, effects, gradient, dash } => {
+            Draw::Shape { rect, geometry, fill: f, fill_alpha, stroke, stroke_width, effects, gradient, dash } => {
                 let Some(p) = shape_path(geometry, rect) else { return };
                 let can_fill = !kition_doc_doc::drawing::is_line(geometry);
                 let fx = kition_doc_doc::effects::sanitized(effects);
@@ -844,7 +844,7 @@ impl Exporter<'_> {
                     s.set_stroke(None);
                     for (g, a) in kition_doc_doc::effects::bands(-rad, 0.0, 1.0) {
                         if let Some(p) = shape_path(geometry, &grown(rect, g, 0.0, 0.0)) {
-                            s.set_fill(Some(fill(*c, a)));
+                            s.set_fill(Some(fill(*c, a * *fill_alpha)));
                             s.draw_path(&p);
                         }
                     }
@@ -852,9 +852,11 @@ impl Exporter<'_> {
                     return;
                 }
                 let gradient = gradient.as_deref().filter(|g| g.stops.len() >= 2 && can_fill);
+                // A shape with holes (a donut, a frame) leaves them open.
+                let rule = if kition_doc_doc::outline::fills_even_odd(geometry) { FillRule::EvenOdd } else { FillRule::NonZero };
                 match gradient {
-                    Some(g) => s.set_fill(Some(Fill { paint: gradient_paint(g, rect), opacity: norm(1.0), rule: FillRule::NonZero })),
-                    None => s.set_fill(f.filter(|_| can_fill).map(|c| fill(c, 1.0))),
+                    Some(g) => s.set_fill(Some(Fill { paint: gradient_paint(g, rect), opacity: norm(1.0), rule })),
+                    None => s.set_fill(f.filter(|_| can_fill).map(|c| Fill { rule, ..fill(c, *fill_alpha) })),
                 }
                 let width = if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 };
                 s.set_stroke(stroke.map(|c| Stroke {

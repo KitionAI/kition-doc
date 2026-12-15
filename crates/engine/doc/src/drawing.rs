@@ -112,6 +112,14 @@ pub fn line_rgb(l: &Line, palette: &Palette) -> Option<Rgb> {
     l.fill.as_ref().and_then(|f| fill_rgb(f, palette))
 }
 
+/// A fill's opacity (its solid colour's `alpha`, 1 for other fills), 0..1.
+pub fn fill_alpha(f: &Fill) -> f32 {
+    match f {
+        Fill::Solid(c) => crate::effects::opacity(c),
+        _ => 1.0,
+    }
+}
+
 /// A line's opacity (its colour's `alpha`), 0..1.
 pub fn line_alpha(l: &Line) -> f32 {
     match &l.fill {

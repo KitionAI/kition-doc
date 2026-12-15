@@ -23,6 +23,15 @@ pub fn shape_outline(geom: &Geom, x: f64, y: f64, w: f64, h: f64) -> Option<BezP
     Some(Affine::translate(Vec2::new(x, y)) * g.outline())
 }
 
+/// Whether a shape's outline is filled even-odd (its holes left open, as a donut's or a frame's).
+pub fn fills_even_odd(geom: &Geom) -> bool {
+    let name = match geom {
+        Geom::Preset { preset, .. } if !preset.is_empty() => preset.as_str(),
+        _ => return false,
+    };
+    preset_geometry(name, &geom.adjust_values(), 100.0, 100.0).is_some_and(|g| g.paths.iter().any(|p| p.even_odd))
+}
+
 /// The geometry of preset `name` in a `w` × `h` box at the origin: its sub-paths, each with how
 /// it is filled and whether it is stroked, and its text box. Adjust values not given (or not
 /// finite) take the preset's defaults; an unknown preset is a rectangle.

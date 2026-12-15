@@ -743,7 +743,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             ctx.set_stroke(kurbo::Stroke::new(w as f64).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round));
             ctx.stroke_path(&path);
         }
-        Draw::Shape { rect, geometry, fill, stroke, stroke_width, effects, gradient, dash } => {
+        Draw::Shape { rect, geometry, fill, fill_alpha, stroke, stroke_width, effects, gradient, dash } => {
             let r = kurbo::Rect::new(rect.x as f64, rect.y as f64, rect.right() as f64, rect.bottom() as f64);
             let path = shape_path(geometry, r);
             ctx.set_transform(view);
@@ -758,23 +758,27 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 for (g, a) in kition_doc_doc::effects::bands(-rad, 0.0, 1.0) {
                     let rr = r.inflate(g as f64, g as f64);
                     if rr.width() > 0.0 && rr.height() > 0.0 {
-                        ctx.set_paint(color(opts.ink(*f), a));
+                        ctx.set_paint(color(opts.ink(*f), a * *fill_alpha));
                         ctx.fill_path(&shape_path(geometry, rr));
                     }
                 }
                 return;
             }
+            // A shape with holes (a donut, a frame) leaves them open.
+            let even_odd = kition_doc_doc::outline::fills_even_odd(geometry);
+            ctx.set_fill_rule(if even_odd { peniko::Fill::EvenOdd } else { peniko::Fill::NonZero });
             match (gradient.as_deref().filter(|g| g.stops.len() >= 2 && can_fill), fill) {
                 (Some(g), _) => {
                     ctx.set_paint(gradient_paint(g, r, opts));
                     ctx.fill_path(&path);
                 }
                 (None, Some(f)) if can_fill => {
-                    ctx.set_paint(color(opts.ink(*f), 1.0));
+                    ctx.set_paint(color(opts.ink(*f), *fill_alpha));
                     ctx.fill_path(&path);
                 }
                 _ => {}
             }
+            ctx.set_fill_rule(peniko::Fill::NonZero);
             if let Some(s) = stroke {
                 ctx.set_paint(color(opts.ink(*s), 1.0));
                 let w = stroke_width.max(0.25) as f64;
@@ -1060,6 +1064,33 @@ mod tests {
         let img = draw(Effects { glow: Some(Glow { color: Rgb(255, 0, 0).into(), size: 6.0 }), ..Default::default() });
         let reddish = |x: u32, y: u32| matches!(img.pixel(x, y), [r, g, _, _] if r > 200 && g < 200);
         assert!(reddish(x1 + 2, (y0 + y1) / 2) && reddish(x0 - 2, (y0 + y1) / 2), "glow on both sides");
+    }
+
+    #[test]
+    fn a_donut_keeps_its_hole_and_a_see_through_fill_shows_the_paper() {
+        use kition_doc_doc::drawing::{DrawingKind, Fill};
+        use kition_doc_doc::para::InlineObject;
+        let mut d = Document::from_text("");
+        let mut shape = InlineObject::new_shape(DrawingKind::Shape, Geom::preset("donut"), 100.0, 100.0);
+        if let InlineObject::Shape { fill, stroke, .. } = &mut shape {
+            // Black at half opacity, no outline.
+            let mut c = kition_doc_doc::Color::from(Rgb(0, 0, 0));
+            c.alpha = Some(0.5);
+            *fill = Fill::Solid(c);
+            *stroke = kition_doc_doc::drawing::no_line(1.0);
+        }
+        let at = kition_doc_doc::Pos { story: kition_doc_doc::StoryRef::Body, path: kition_doc_doc::Path::top(0), off: 0 };
+        d.insert_object(&at, shape, &Default::default()).unwrap();
+        let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+        let rect = page_display(&d, &l.pages[0], &DisplayOptions::default())
+            .iter()
+            .find_map(|i| if let Draw::Shape { rect, .. } = i { Some(*rect) } else { None })
+            .unwrap();
+        let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+        let (cx, cy) = ((rect.x + rect.w / 2.0) as u32, (rect.y + rect.h / 2.0) as u32);
+        assert_eq!(img.pixel(cx, cy), [255, 255, 255, 255], "the hole shows the paper");
+        let ring = img.pixel(rect.x as u32 + 6, cy);
+        assert!((110..150).contains(&ring[0]), "the ring is half see-through: {ring:?}");
     }
 
     #[test]

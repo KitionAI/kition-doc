@@ -78,6 +78,8 @@ pub enum Draw {
         /// Its outline: a preset ([`kition_doc_doc::outline`]).
         geometry: Box<Geom>,
         fill: Option<Rgb>,
+        /// The fill's opacity.
+        fill_alpha: f32,
         stroke: Option<Rgb>,
         stroke_width: f32,
         /// Shadow, glow and soft edges, their colours resolved (drawn with
@@ -1332,6 +1334,7 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32) -> Vec<Dra
                 rect: inside(r),
                 geometry: Box::new(geometry.clone()),
                 fill: kition_doc_doc::drawing::fill_rgb(fill, &pal),
+                fill_alpha: kition_doc_doc::drawing::fill_alpha(fill),
                 stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
                 stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
                 effects: Box::default(),
@@ -1458,6 +1461,7 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
         rect,
         geometry: Box::new(look.geometry.clone()),
         fill,
+        fill_alpha: dr::fill_alpha(look.fill),
         stroke,
         stroke_width: width,
         effects: Box::new(kition_doc_doc::effects::resolved(look.effects, pal)),
