@@ -142,7 +142,7 @@ impl Stripped {
             sources: sources.clone(),
             custom_props_kept: custom_props_kept.clone(),
             theme: theme.clone(),
-            color_map: color_map.clone(),
+            color_map: *color_map,
             media: media.clone(),
             passthrough: passthrough.clone(),
         }

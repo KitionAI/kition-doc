@@ -290,42 +290,45 @@ pub struct Comment {
 /// change, so the copies share one map until one of them changes it (`DerefMut` copies it then).
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Comments(Arc<BTreeMap<u32, Comment>>);
+pub struct Comments {
+    /// Keyed by the comment's local id (the bridge writes each as its own `Comment` object).
+    by_id: Arc<BTreeMap<u32, Comment>>,
+}
 
 impl std::ops::Deref for Comments {
     type Target = BTreeMap<u32, Comment>;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.by_id
     }
 }
 
 impl std::ops::DerefMut for Comments {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(&mut self.0)
+        Arc::make_mut(&mut self.by_id)
     }
 }
 
 impl PartialEq for Comments {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+        Arc::ptr_eq(&self.by_id, &other.by_id) || self.by_id == other.by_id
     }
 }
 
 impl std::fmt::Debug for Comments {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
+        self.by_id.fmt(f)
     }
 }
 
 impl From<BTreeMap<u32, Comment>> for Comments {
     fn from(map: BTreeMap<u32, Comment>) -> Self {
-        Self(Arc::new(map))
+        Self { by_id: Arc::new(map) }
     }
 }
 
 impl FromIterator<(u32, Comment)> for Comments {
     fn from_iter<I: IntoIterator<Item = (u32, Comment)>>(iter: I) -> Self {
-        Self(Arc::new(iter.into_iter().collect()))
+        Self { by_id: Arc::new(iter.into_iter().collect()) }
     }
 }
 
@@ -333,7 +336,7 @@ impl<'a> IntoIterator for &'a Comments {
     type Item = (&'a u32, &'a Comment);
     type IntoIter = std::collections::btree_map::Iter<'a, u32, Comment>;
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        self.by_id.iter()
     }
 }
 
@@ -341,7 +344,7 @@ impl<'a> IntoIterator for &'a mut Comments {
     type Item = (&'a u32, &'a mut Comment);
     type IntoIter = std::collections::btree_map::IterMut<'a, u32, Comment>;
     fn into_iter(self) -> Self::IntoIter {
-        Arc::make_mut(&mut self.0).iter_mut()
+        Arc::make_mut(&mut self.by_id).iter_mut()
     }
 }
 
@@ -349,7 +352,7 @@ impl IntoIterator for Comments {
     type Item = (u32, Comment);
     type IntoIter = std::collections::btree_map::IntoIter<u32, Comment>;
     fn into_iter(self) -> Self::IntoIter {
-        Arc::unwrap_or_clone(self.0).into_iter()
+        Arc::unwrap_or_clone(self.by_id).into_iter()
     }
 }
 

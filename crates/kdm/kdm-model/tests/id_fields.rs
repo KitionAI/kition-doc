@@ -20,7 +20,8 @@ const SOURCES: &[(&str, &str)] = &[
 const HANDLED: &[&str] = &[
     // Definitions: each is an object's own local id, minted by the reader (never replicated).
     "lib.rs: parts: BTreeMap<u32, Part>",
-    "lib.rs: comments: BTreeMap<u32, Comment>",
+    // The document's comments (`Comments`, shared between copies of the document).
+    "lib.rs: by_id: Arc<BTreeMap<u32, Comment>>",
     "lib.rs: media: BTreeMap<String, Arc<Vec<u8>>>",
     // `Num::id`: the UUID key of the list's `lists` entry; `AbstractNum::id` and
     // `Num::abstract_id`: the abstract list's UUID (`Writer::write_lists`, `Reader::lists`).
