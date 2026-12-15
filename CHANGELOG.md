@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.3
+
 - The manifest declares KHP 202612. The document format is unchanged.
 - A justified line without spaces is spread between its Chinese, Japanese or Korean characters and inline pictures, so it reaches the right margin; the letters of a Latin word on it stay together.
 - On a line grid, a line of only pictures has them in the middle of its rows, and a picture line whose pictures end above the bottom margin stays on the page.
