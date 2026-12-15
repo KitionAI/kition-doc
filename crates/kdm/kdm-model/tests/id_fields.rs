@@ -27,6 +27,9 @@ const HANDLED: &[&str] = &[
     // `Num::abstract_id`: the abstract list's UUID (`Writer::write_lists`, `Reader::lists`).
     "numbering.rs: id: u32",
     "numbering.rs: abstract_id: u32",
+    // Mention.start and Mention.length: places in a comment's text (UTF-16 units), not ids.
+    "lib.rs: start: u32",
+    "lib.rs: length: u32",
     // Comment.parent and Comment.part: the Comment object's `parent` and `part` ref fields.
     "lib.rs: parent: Option<u32>",
     "lib.rs: part: u32",

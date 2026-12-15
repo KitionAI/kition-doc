@@ -337,7 +337,8 @@ impl Mention {
                 .min_by_key(|at| at.abs_diff(m.start as usize));
             if let Some(at) = best {
                 taken.push((at, at + needle.len()));
-                out.push(Mention { start: at as u32, length: needle.len() as u32, ..m.clone() });
+                let (start, length) = (u32::try_from(at).unwrap_or(u32::MAX), u32::try_from(needle.len()).unwrap_or(u32::MAX));
+                out.push(Mention { start, length, ..m.clone() });
             }
         }
         out.sort_by_key(|m| m.start);
