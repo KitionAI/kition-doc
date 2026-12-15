@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-comment-edit-by-author
+feature: doc.review.comments
+intent: >-
+  A comment's text is edited only by its author, editors included (by principal id, or by name for
+  a comment without one, such as a comment read from a file); an editor still resolves and deletes
+  any comment, and an agent keeps its rights. The comments panel offers editing to the author only.
+layer: gate
+tags: [comments, security]
+source:
+  kind: probe
+  from: an owner decision on who edits comments (an editor could rewrite another person's comment)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: a_comments_text_is_edited_only_by_its_author_and_any_editor_resolves_or_deletes_it
+  - exec:
+      cmd: [node, --test, web/src/commentRights.test.mjs]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

@@ -844,7 +844,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       },
       markerVariant: () => 'range',
       markers: 'kit',
-      // An editor edits and deletes any comment, a commenter only their own (the engine checks the same).
+      // A comment's text is its author's to edit; an editor deletes any comment, a commenter their own (the engine checks the same).
       ...commentRights(readOnly ? (commenter ? 'commenter' : 'reader') : 'editor', {
         me: host.init.document.comments?.me ?? '',
         name: host.init.document.comments?.name ?? '',

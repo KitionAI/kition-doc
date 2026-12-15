@@ -1,9 +1,10 @@
 import type { CommentData, CommentThreadData } from '@kition/tessera/ui'
 
 /**
- * Who may edit and delete which comment in the comments panel (the engine checks the same): an
- * editor any comment; a commenter only their own (a thread with its replies only when every
- * comment in it is theirs); a reader none.
+ * Who may edit and delete which comment in the comments panel (the engine checks the same): a
+ * comment's text is edited only by its author, editors included; an editor deletes any comment, a
+ * commenter only their own (a thread with its replies only when every comment in it is theirs);
+ * a reader neither.
  */
 export type CommentRole = 'editor' | 'commenter' | 'reader'
 
@@ -25,7 +26,9 @@ export function isOwnComment(comment: Pick<CommentData, 'author' | 'name'>, who:
 /** The panel's `canEdit` and `canDelete` for `role`. */
 export function commentRights(role: CommentRole, who: CommentIdentity) {
   const own = (comment: CommentData) => isOwnComment(comment, who)
-  const canEdit = (comment: CommentData) => role === 'editor' || (role === 'commenter' && own(comment))
+  // A host that names no one: the editor's person is whoever wrote (the engine checks no author then).
+  const anonymous = who.me === '' && who.name === ''
+  const canEdit = (comment: CommentData) => role !== 'reader' && (anonymous ? role === 'editor' : own(comment))
   const canDelete = (comment: CommentData, thread: CommentThreadData) => {
     if (role === 'editor') return true
     if (role !== 'commenter') return false

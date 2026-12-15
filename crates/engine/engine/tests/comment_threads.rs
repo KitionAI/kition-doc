@@ -238,10 +238,10 @@ fn a_commenter_edits_and_deletes_only_their_own_comments() {
     run(&mut c, "comment.edit", json!({ "id": ann, "body": "Ann's, edited" }));
     assert!(c.run("comment.edit", &json!({ "id": cy, "body": "x" })).is_err());
 
-    // An editor edits and deletes any comment.
+    // An editor resolves and deletes any comment (its text is its author's to edit).
     let (ann, cy) = (thread_saying(&mut a, "Ann's"), thread_saying(&mut a, "Cy's"));
     a.host_comment_identity = Some(("user:dee".into(), "Dee".into()));
-    run(&mut a, "comment.edit", json!({ "id": cy, "body": "Edited by Dee" }));
+    run(&mut a, "comment.resolve", json!({ "id": cy }));
     run(&mut a, "comment.delete", json!({ "id": ann }));
     run(&mut a, "comment.delete", json!({ "all": true }));
     assert!(threads(&mut a).is_empty());
@@ -504,4 +504,37 @@ fn two_thousand_threads_open_list_edit_and_save_in_time() {
     let saved = kition_doc_docx::write(&s.doc).unwrap_or_else(|e| panic!("{e}"));
     timed("save", at);
     assert_eq!(kition_doc_docx::read(&saved).unwrap_or_else(|e| panic!("{e}")).comments.len(), 2667);
+}
+
+#[test]
+fn a_comments_text_is_edited_only_by_its_author_and_any_editor_resolves_or_deletes_it() {
+    let mut a = new_session();
+    others_threads(&mut a);
+    let (ann, cy) = (thread_saying(&mut a, "Ann's"), thread_saying(&mut a, "Cy's"));
+    // An editor signed in as Dee: another's comment is not Dee's to edit, by principal or by name.
+    a.host_comment_identity = Some(("user:dee".into(), "Dee".into()));
+    for id in [&cy, &ann] {
+        let error = a.run("comment.edit", &json!({ "id": id, "body": "Edited by Dee" })).err().unwrap_or_else(|| panic!("Dee edited {id}"));
+        assert!(error.to_string().contains("author"), "{error}");
+    }
+    select(&mut a, 0, 6, 15);
+    let own = run(&mut a, "comment.add", json!({ "body": "Dee's" }))["id"].clone();
+    run(&mut a, "comment.edit", json!({ "id": own, "body": "Dee's, edited" }));
+    // An agent keeps its rights.
+    let agent = kition_doc_engine::Origin::agent("agent:helper");
+    a.execute_as("comment.edit", &json!({ "id": cy, "body": "Fixed by the agent" }), &agent).unwrap_or_else(|e| panic!("{e}"));
+    // Any comment is the editor's to resolve and delete.
+    run(&mut a, "comment.resolve", json!({ "id": ann }));
+    run(&mut a, "comment.delete", json!({ "id": ann }));
+    let found = threads(&mut a);
+    assert!(found.iter().any(|t| bodies(t) == ["Fixed by the agent"]));
+    assert!(found.iter().any(|t| bodies(t) == ["Dee's, edited"]));
+    run(&mut a, "comment.delete", json!({ "all": true }));
+    assert!(threads(&mut a).is_empty());
+    // Signed in as Ann, the comment written by name is Ann's (no principal is kept in a file).
+    let mut b = new_session();
+    others_threads(&mut b);
+    let ann = thread_saying(&mut b, "Ann's");
+    b.host_comment_identity = Some(("user:ann".into(), "Ann".into()));
+    run(&mut b, "comment.edit", json!({ "id": ann, "body": "Ann's, edited" }));
 }

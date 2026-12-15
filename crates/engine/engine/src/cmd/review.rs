@@ -1321,6 +1321,17 @@ fn may_change(s: &Session, ids: &[u32], what: &str) -> Result<(), CmdError> {
     Err(CmdError::Disabled(format!("{what}: the document is open for commenting only, and a commenter changes only their own comments")))
 }
 
+/// Refuses an edit of comment `id`'s text by anyone but its author: a person in a session with the
+/// host's identity edits only their own comments, an editor too (D4); a commenter without one only
+/// their own as well. An agent's, an extension's or the host's own call keeps its rights.
+fn may_edit(s: &Session, id: u32) -> Result<(), CmdError> {
+    may_change(s, &[id], "comment.edit")?;
+    if !names_its_writer(s) && s.doc.comments.get(&id).is_some_and(|c| !is_own(s, c)) {
+        return Err(CmdError::Disabled("comment.edit: a comment's text is edited only by its author".into()));
+    }
+    Ok(())
+}
+
 /// Who writes a comment: `name` (shown) and the principal id `author` (when it is not the name),
 /// from the call where it may name them ([`names_its_writer`]), else the session's identity.
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
@@ -1407,7 +1418,7 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     if thread_root(s, id) != root {
         return Err(CmdError::Params("`comment` is not in this thread".into()));
     }
-    may_change(s, &[id], "comment.edit")?;
+    may_edit(s, id)?;
     let text = body(v)?;
     let part = s
         .doc

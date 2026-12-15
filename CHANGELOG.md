@@ -5,7 +5,7 @@
 - The manifest declares KHP 202612. The document format is unchanged.
 - A justified line without spaces is spread between its Chinese, Japanese or Korean characters and inline pictures, so it reaches the right margin; the letters of a Latin word on it stay together.
 - Comments whose range is in a footnote or an endnote keep their range when a `.docx` is opened.
-- An editor can edit and delete every comment, including those read from a file; a commenter only their own, and the engine checks it too. A person's comments are written as the host's identity.
+- A comment's text is edited only by its author; an editor can resolve and delete every comment, including those read from a file, a commenter delete only their own, and the engine checks it too. A person's comments are written as the host's identity.
 - A new comment is saved with its UTC time (`commentsExtensible`) and durable id (`commentsIds`), `w:date` in the writer's local time, and its author listed in `people.xml`.
 - Every reply is saved with its own comment range and reference, beside its thread's.
 - Editing a comment keeps the formatting, links and pictures of the text it leaves unchanged.
