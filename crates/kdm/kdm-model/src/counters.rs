@@ -9,6 +9,8 @@ thread_local! {
     static THREAD_ANCHORS: Cell<u64> = const { Cell::new(0) };
     static LIST_SHAPES: Cell<u64> = const { Cell::new(0) };
     static BLOCK_INDEXES: Cell<u64> = const { Cell::new(0) };
+    static RELOADS: Cell<u64> = const { Cell::new(0) };
+    static PATCHES: Cell<u64> = const { Cell::new(0) };
 }
 
 fn bump(counter: &'static std::thread::LocalKey<Cell<u64>>) {
@@ -35,9 +37,19 @@ pub(crate) fn block_index() {
     bump(&BLOCK_INDEXES);
 }
 
+pub(crate) fn reload() {
+    bump(&RELOADS);
+}
+
+pub(crate) fn patch() {
+    bump(&PATCHES);
+}
+
 /// The counts so far on this thread: transactions that compared the view with the replica
 /// (`write_changes`), comments whose registers were built, threads whose anchor was worked out
-/// again, block lists whose text shape was built, and object-to-place indexes built.
+/// again, block lists whose text shape was built, object-to-place indexes built, and views read
+/// again from the replica after a change it took (an undo, a redo, another writer's change): in
+/// full, or only the paragraphs it changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub writes: u64,
@@ -45,6 +57,8 @@ pub struct Counts {
     pub thread_anchors: u64,
     pub list_shapes: u64,
     pub block_indexes: u64,
+    pub reloads: u64,
+    pub patches: u64,
 }
 
 pub fn counts() -> Counts {
@@ -54,6 +68,8 @@ pub fn counts() -> Counts {
         thread_anchors: THREAD_ANCHORS.with(Cell::get),
         list_shapes: LIST_SHAPES.with(Cell::get),
         block_indexes: BLOCK_INDEXES.with(Cell::get),
+        reloads: RELOADS.with(Cell::get),
+        patches: PATCHES.with(Cell::get),
     }
 }
 
@@ -66,6 +82,8 @@ impl Counts {
             thread_anchors: self.thread_anchors.saturating_sub(before.thread_anchors),
             list_shapes: self.list_shapes.saturating_sub(before.list_shapes),
             block_indexes: self.block_indexes.saturating_sub(before.block_indexes),
+            reloads: self.reloads.saturating_sub(before.reloads),
+            patches: self.patches.saturating_sub(before.patches),
         }
     }
 }

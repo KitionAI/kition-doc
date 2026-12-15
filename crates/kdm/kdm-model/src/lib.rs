@@ -299,7 +299,17 @@ impl KitModel for DocModel {
     /// Reloads the whole view (keeping every surviving object's local id, the blob bytes it
     /// already holds, and the old `Arc` of every block that reads back unchanged, so its
     /// paragraphs keep their `rev` and the engine's layout cache stays warm).
-    fn apply(&mut self, replica: &Replica, _changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage> {
+    /// A change of a few text paragraphs only (an undo or redo of typing, another writer's
+    /// typing) reads just those paragraphs again ([`read::patch_paragraphs`]).
+    fn apply(&mut self, replica: &Replica, changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage> {
+        let (mut document, mut ids) = (std::mem::take(&mut self.document), std::mem::take(&mut self.ids));
+        let patched = read::patch_paragraphs(replica, changed, &mut document, &mut ids);
+        (self.document, self.ids) = (document, ids);
+        if patched.map_err(kit_err)? {
+            crate::counters::patch();
+            return Ok(Damage::Full);
+        }
+        crate::counters::reload();
         self.reload(replica, blobs)?;
         Ok(Damage::Full)
     }

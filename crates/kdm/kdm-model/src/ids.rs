@@ -142,6 +142,27 @@ impl Ids {
         }
     }
 
+    /// The ids of the block at `path` of the body (`None`) or part `id`, to change.
+    pub(crate) fn block_ids_mut(&mut self, part: Option<u32>, path: &[u32]) -> Option<&mut BlockIds> {
+        let mut blocks: &mut Vec<BlockIds> = match part {
+            None => &mut self.body,
+            Some(id) => &mut self.parts.get_mut(&id)?.blocks,
+        };
+        let mut rest = path;
+        loop {
+            let (&b, tail) = rest.split_first()?;
+            match tail {
+                [] => return blocks.get_mut(b as usize),
+                [r, c, more @ ..] => {
+                    let row = blocks.get_mut(b as usize)?.table.as_mut()?.rows.get_mut(*r as usize)?;
+                    blocks = &mut row.cells.get_mut(*c as usize)?.blocks;
+                    rest = more;
+                }
+                _ => return None,
+            }
+        }
+    }
+
     /// Where block `object` is: its story (`None`: the body) and path, as [`Ids::block_at`] takes.
     pub fn find_block(&self, object: &ObjectId) -> Option<(Option<u32>, Vec<u32>)> {
         fn search(blocks: &[BlockIds], object: &ObjectId, path: &mut Vec<u32>, depth: usize) -> bool {

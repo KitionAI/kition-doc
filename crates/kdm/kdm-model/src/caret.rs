@@ -114,7 +114,7 @@ impl<'a> ListShape<'a> {
 impl Ids {
     /// The block list holding the block at `path` of the body (`None`) or part `id`, and the
     /// block's index in it.
-    fn list_at(&self, part: Option<u32>, path: &[u32]) -> Option<(&[BlockIds], usize)> {
+    pub(crate) fn list_at(&self, part: Option<u32>, path: &[u32]) -> Option<(&[BlockIds], usize)> {
         let mut blocks = self.story_blocks(part)?;
         let mut rest = path;
         for _ in 0..=MAX_DEPTH {

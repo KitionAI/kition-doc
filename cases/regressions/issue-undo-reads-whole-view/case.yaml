@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-undo-reads-whole-view
+feature: doc.review.comments
+intent: >-
+  With 2,000 comment threads, undoing or redoing typing reads only the paragraph it changes back
+  from the replica (its comment ranges placed again from their threads), not the whole document,
+  and the view is then the same as the replica read whole. Counted, not timed; the real times are
+  printed.
+layer: gate
+dimension: performance
+tags: [comments, large]
+source:
+  kind: probe
+  from: a release-build measurement of 2,000 threads (every undo read the whole document back from the replica, about 45 ms)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_scale
+      filter: undo_and_redo_of_typing_read_only_its_paragraph_again
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-15"

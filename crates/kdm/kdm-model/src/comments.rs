@@ -1316,7 +1316,7 @@ fn locate(run: &[((StoryRef, Path), usize)], pos: usize) -> ((StoryRef, Path), u
 
 /// Places the anchors (`(comment object, anchor, its .docx details, comment)`) in `doc`'s
 /// paragraphs.
-fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, Value, u32)], locals: &Locals) {
+pub(crate) fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, Value, u32)], locals: &Locals) {
     if anchors.is_empty() {
         return;
     }

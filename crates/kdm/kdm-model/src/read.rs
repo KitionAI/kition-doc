@@ -430,25 +430,7 @@ impl Reader<'_> {
 
     /// A paragraph: its register (`meta`, translated) and its text field's runs.
     fn paragraph(&self, meta: &Value, runs: &[TextRun]) -> KdmResult<Paragraph> {
-        let mut p = para_from_meta(meta)?;
-        let (replica, locals) = (self.replica, &self.locals);
-        let mut inline = |id: &str| -> Option<InlineObject> {
-            let object = ObjectId::from_string(id);
-            if !replica.exists(&object) || replica.object_type(&object).ok()?.as_str() != INLINE {
-                return None;
-            }
-            let v = replica.get(&object, "value").ok()?;
-            let v = crate::frames::join_members(v, replica, &object);
-            let v = crate::charts::join(replica, &object, v);
-            let mut v = crate::frames::join(v, &replica.get(&object, "frame").unwrap_or(serde_json::Value::Null));
-            locals.translate(&mut v);
-            inline_from(&v).ok()
-        };
-        let (text, runs, objects) = para_parts(runs, locals, &mut inline);
-        p.text = text;
-        p.runs = runs;
-        p.objects = objects;
-        Ok(p)
+        paragraph_of(self.replica, &self.locals, meta, runs)
     }
 
     fn table(&mut self, object: ObjectId, depth: usize) -> KdmResult<(Table, TableIds)> {
@@ -473,4 +455,111 @@ impl Reader<'_> {
         }
         Ok((t, TableIds { object, cols, rows: row_ids }))
     }
+}
+
+/// A paragraph: its register (`meta`, translated) and its text field's runs, its inline objects
+/// read from `replica`.
+fn paragraph_of(replica: &Replica, locals: &Locals, meta: &Value, runs: &[TextRun]) -> KdmResult<Paragraph> {
+    let mut p = para_from_meta(meta)?;
+    let mut inline = |id: &str| -> Option<InlineObject> {
+        let object = ObjectId::from_string(id);
+        if !replica.exists(&object) || replica.object_type(&object).ok()?.as_str() != INLINE {
+            return None;
+        }
+        let v = replica.get(&object, "value").ok()?;
+        let v = crate::frames::join_members(v, replica, &object);
+        let v = crate::charts::join(replica, &object, v);
+        let mut v = crate::frames::join(v, &replica.get(&object, "frame").unwrap_or(serde_json::Value::Null));
+        locals.translate(&mut v);
+        inline_from(&v).ok()
+    };
+    let (text, runs, objects) = para_parts(runs, locals, &mut inline);
+    p.text = text;
+    p.runs = runs;
+    p.objects = objects;
+    Ok(p)
+}
+
+/// Most paragraphs a change may name for [`patch_paragraphs`] to read them alone.
+const MOST_PATCHED: usize = 64;
+
+/// When a change the replica took (an undo, a redo, another writer's edit) changed only text
+/// paragraphs, each still where it was in its list and holding no split or merged text (`pieces`),
+/// and none of their comment ranges runs on into another paragraph: those paragraphs read again
+/// into `doc` and `ids` (their comment ranges placed again from their threads), and `true`.
+/// `false`, changing nothing, when the view is to be read whole.
+pub(crate) fn patch_paragraphs(replica: &Replica, changed: &BTreeSet<ObjectId>, doc: &mut Document, ids: &mut Ids) -> KdmResult<bool> {
+    if changed.is_empty() || changed.len() > MOST_PATCHED {
+        return Ok(false);
+    }
+    let mut positions = crate::caret::Positions::new(ids);
+    let mut found = Vec::new();
+    for object in changed {
+        if !replica.exists(object) || replica.object_type(object)? != "Block" || replica.get(object, "kind")?.as_str() == Some("table") {
+            return Ok(false);
+        }
+        let Some((part, path)) = positions.find_block(object) else { return Ok(false) };
+        found.push((object.clone(), part, path));
+    }
+    let locals = Locals::of_ids(ids);
+    let mut read = Vec::with_capacity(found.len());
+    let mut anchors: Vec<(ObjectId, Value, Value, u32)> = Vec::new();
+    for (object, part, path) in found {
+        let story = part.map_or(kition_doc_doc::StoryRef::Body, kition_doc_doc::StoryRef::Part);
+        let Some((blocks, index)) = ids.list_at(part, &path) else { return Ok(false) };
+        let Some(was) = blocks.get(index) else { return Ok(false) };
+        let composed = blocks.iter().any(|b| !b.merged.is_empty() || b.text.as_ref().is_some_and(|t| has_anchor(t.runs())));
+        if was.object != object || was.table.is_some() || composed {
+            return Ok(false);
+        }
+        let runs = replica.text_delta(&object, TEXT)?;
+        if has_anchor(&runs) {
+            return Ok(false);
+        }
+        // Its comment ranges, both ends in it (else the view is read whole).
+        let Some(old) = doc.para(story, &kition_doc_doc::Path(path.clone())) else { return Ok(false) };
+        let mut ends: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
+        for o in &old.objects {
+            match o {
+                InlineObject::CommentStart { id } => ends.entry(*id).or_default().0 = true,
+                InlineObject::CommentEnd { id } => ends.entry(*id).or_default().1 = true,
+                _ => {}
+            }
+        }
+        for (comment, (start, end)) in ends {
+            let Some(item) = ids.comments.get(&comment) else { return Ok(false) };
+            if !(start && end) || changed.contains(item) {
+                return Ok(false);
+            }
+            let (anchor, details) = match ids.threads.get(&comment) {
+                Some(thread) => (replica.get(thread, "anchor")?, replica.get(thread, "props")?),
+                None => {
+                    let props = replica.get(item, "props")?;
+                    (props.get("anchor").cloned().unwrap_or(Value::Null), props.get("anchorProps").cloned().unwrap_or(Value::Null))
+                }
+            };
+            if anchor.is_object() {
+                anchors.push((item.clone(), anchor, details, comment));
+            }
+        }
+        let meta = {
+            let mut v = replica.get(&object, "paragraph")?;
+            locals.translate(&mut v);
+            v
+        };
+        let mut p = paragraph_of(replica, &locals, &meta, &runs)?;
+        p.wrap = crate::refs::wrap_from(&replica.get(&object, "wrap")?);
+        read.push((story, part, path, object, p, runs));
+    }
+    // Every paragraph read: the view takes them (nothing above can fail any more).
+    for (story, part, path, object, p, runs) in read {
+        if let Some(b) = ids.block_ids_mut(part, &path) {
+            *b = BlockIds::new(object, None, Some(ParaText::new(runs)));
+        }
+        if let Ok(slot) = doc.para_mut(story, &kition_doc_doc::Path(path)) {
+            *slot = p;
+        }
+    }
+    crate::comments::place(doc, ids, &anchors, &locals);
+    Ok(true)
 }

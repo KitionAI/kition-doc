@@ -126,3 +126,39 @@ fn edits_at_two_thousand_threads_touch_only_what_they_change() {
     assert_eq!(located.len(), listed.len());
     assert!(located.iter().all(|l| l["found"] == json!(true)), "every thread is found");
 }
+
+/// The view as the replica reads it whole, against the session's view.
+fn reads_the_same(s: &mut Session) {
+    use kition_doc_engine::kdm_model::kition_kit::kdm::{ActorId, Replica};
+    use kition_doc_engine::kdm_model::kition_kit::session::KitModel;
+    use kition_doc_engine::kdm_model::{normalize, read_document};
+    let snapshot = s.snapshot().unwrap_or_else(|e| panic!("{e}"));
+    let blobs = s.blobs().unwrap_or_else(|e| panic!("{e}"));
+    let replica = Replica::load(kition_doc_engine::kdm_model::DocModel::schema(), &snapshot, ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
+    let (whole, _) = read_document(&replica, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    assert!(normalize(&whole) == normalize(&s.doc), "the view read in part is the view read whole");
+}
+
+#[test]
+fn undo_and_redo_of_typing_read_only_its_paragraph_again() {
+    let mut s = many_threads();
+    let quotes = |s: &mut Session| -> Vec<Value> {
+        run(s, "comment.list", json!({})).as_array().into_iter().flatten().map(|t| t["anchor"]["quote"].clone()).collect()
+    };
+    let before = quotes(&mut s);
+    for (what, block) in [("a commented paragraph", 1000), ("a paragraph without comments", 2000)] {
+        caret(&mut s, block, 2);
+        run(&mut s, "text.insert", json!({ "text": "z" }));
+        let undo = counted(&format!("edit.undo of typing in {what}"), &mut s, |s| {
+            run(s, "edit.undo", json!({}));
+        });
+        assert_eq!((undo.reloads, undo.patches), (0, 1), "{what}: undo {undo:?}");
+        reads_the_same(&mut s);
+        let redo = counted(&format!("edit.redo of typing in {what}"), &mut s, |s| {
+            run(s, "edit.redo", json!({}));
+        });
+        assert_eq!((redo.reloads, redo.patches), (0, 1), "{what}: redo {redo:?}");
+        reads_the_same(&mut s);
+    }
+    assert_eq!(quotes(&mut s), before, "every range still on its words");
+}

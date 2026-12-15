@@ -230,6 +230,18 @@ pub(crate) struct Locals {
 }
 
 impl Locals {
+    /// The local ids `ids` gives the objects a reference can name (parts, comments, revisions,
+    /// lists, media), as a read made them.
+    pub(crate) fn of_ids(ids: &crate::ids::Ids) -> Self {
+        Self {
+            parts: ids.parts.iter().map(|(id, part)| (part.object.as_str().to_owned(), *id)).collect(),
+            comments: ids.comments.iter().map(|(id, object)| (object.as_str().to_owned(), *id)).collect(),
+            revisions: ids.revisions.iter().enumerate().map(|(i, o)| (o.as_str().to_owned(), u32::try_from(i).unwrap_or(u32::MAX))).collect(),
+            nums: ids.nums.iter().map(|(id, key)| (key.clone(), *id)).collect(),
+            media: ids.media.iter().map(|(key, object)| (object.as_str().to_owned(), key.clone())).collect(),
+        }
+    }
+
     pub(crate) fn translate(&self, value: &mut Value) {
         join_missing(value, 0);
         walk(value, &mut |kind, v| {
