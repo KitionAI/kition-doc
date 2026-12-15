@@ -672,7 +672,7 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
             shape_draws(&doc.palette(), *rect, &look, opts, &mut items);
             spun(*spin, *rect, items, out)
         }
-        Placed::Graphic { rect, graphic, spin, .. } => spun(*spin, *rect, graphic_draws(doc, graphic, *rect, alpha), out),
+        Placed::Graphic { rect, graphic, spin, .. } => spun(*spin, *rect, graphic_draws(doc, graphic, *rect, alpha, opts.placeholders), out),
         // Drawn with the items it bends (`placed`).
         Placed::Cell { .. } | Placed::Object { .. } | Placed::Warp { .. } | Placed::Flat { .. } | Placed::Clip { .. } => {}
         Placed::Lines { story, path, para, l0, l1, x, y, turn } if turn.is_turned() => {
@@ -1140,7 +1140,7 @@ fn lines(
                 }
                 Some(InlineObject::Graphic { graphic, alt, .. }) => {
                     let mut draws = Vec::new();
-                    spun(spin, rect, graphic_draws(doc, graphic, rect, alpha), &mut draws);
+                    spun(spin, rect, graphic_draws(doc, graphic, rect, alpha, opts.placeholders), &mut draws);
                     out.push(Draw::Figure { alt: alt.clone(), kind: graphic.kind, draws })
                 }
                 Some(InlineObject::Equation { .. }) => {
@@ -1322,7 +1322,7 @@ fn equation(items: &[MItem], x: f32, base: f32, alpha: f32, screen: bool, out: &
 /// The draws of a chart or diagram's items inside `rect` (page coordinates). The items were built
 /// for the size `g.w` × `g.h` (0: `rect`'s own size), so they are scaled to `rect`; strokes and text
 /// by the mean of the two scales.
-fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32) -> Vec<Draw> {
+fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: bool) -> Vec<Draw> {
     let (sx, sy) = (scale_of(rect.w, g.w), scale_of(rect.h, g.h));
     let k = (sx + sy) / 2.0;
     let inside = |r: &[f32; 4]| Rect::new(rect.x + r[0] * sx, rect.y + r[1] * sy, r[2] * sx, r[3] * sy);
@@ -1351,6 +1351,8 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32) -> Vec<Dra
                     stroke_alpha: 1.0,
                 })
             }
+            // An empty placeholder's prompt shows on screen only, never in print.
+            GraphicItem::Text { prompt: true, .. } if !prompts => {}
             GraphicItem::Text { rect: r, .. } => out.extend(text_glyphs(doc, inside(r), it, alpha, k)),
             GraphicItem::Image { rect: r, media } => out.push(Draw::Image {
                 rect: inside(r),
@@ -1640,7 +1642,7 @@ fn object_draws(doc: &Document, o: &InlineObject, rect: Rect, outer: Spin, alpha
         // A chart or diagram member of a group.
         InlineObject::Graphic { graphic, alt, .. } => {
             let mut draws = Vec::new();
-            spun(own, rect, graphic_draws(doc, graphic, rect, alpha), &mut draws);
+            spun(own, rect, graphic_draws(doc, graphic, rect, alpha, opts.placeholders), &mut draws);
             out.push(Draw::Figure { alt: alt.clone(), kind: graphic.kind, draws })
         }
         _ => {}

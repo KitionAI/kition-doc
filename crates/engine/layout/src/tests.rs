@@ -3665,7 +3665,7 @@ fn graphic_items_draw_inside_the_object() {
 }
 
 #[test]
-fn graphic_prompts_are_drawn_as_outlines_not_text() {
+fn graphic_prompts_are_drawn_as_outlines_on_screen_and_left_out_of_print() {
     use kition_doc_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
     use kition_doc_doc::props::Rgb;
     let text = |text: &str, prompt: bool| GraphicItem::Text {
@@ -3684,12 +3684,18 @@ fn graphic_prompts_are_drawn_as_outlines_not_text() {
     let obj = InlineObject::Graphic { w: 216.0, h: 144.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
     d.insert_object(&Pos::body(0, 0), obj, &Default::default()).unwrap();
     let l = lay(&d);
-    let draws = flat(display::page_display(&d, &l.pages[0], &Default::default()));
-    // The node's own text is text; the placeholder's prompt shows, but only as ink.
+    let ink =
+        |draws: &[display::Draw]| draws.iter().filter(|x| matches!(x, display::Draw::Path { fill: Some(_), segs, .. } if segs.len() > 8)).count();
+    // On screen: the node's own text is text; the placeholder's prompt shows, but only as ink.
+    let screen = display::DisplayOptions { placeholders: true, ..Default::default() };
+    let draws = flat(display::page_display(&d, &l.pages[0], &screen));
     assert!(draws.iter().any(|x| matches!(x, display::Draw::Glyphs { text, .. } if text == "Node")));
     assert!(!draws.iter().any(|x| matches!(x, display::Draw::Glyphs { text, .. } if text.contains("Text"))), "the prompt is not text");
-    let ink = draws.iter().filter(|x| matches!(x, display::Draw::Path { fill: Some(_), segs, .. } if segs.len() > 8)).count();
-    assert!(ink > 0, "the prompt's letters are outlines: {draws:?}");
+    assert!(ink(&draws) > 0, "the prompt's letters are outlines: {draws:?}");
+    // In print the prompt is left out; the node's text stays.
+    let print = flat(display::page_display(&d, &l.pages[0], &Default::default()));
+    assert!(print.iter().any(|x| matches!(x, display::Draw::Glyphs { text, .. } if text == "Node")));
+    assert_eq!(ink(&print), 0, "no prompt in print: {print:?}");
 }
 
 #[test]
