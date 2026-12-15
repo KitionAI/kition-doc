@@ -111,7 +111,9 @@ fn substitutes(family: &str) -> &'static [&'static str] {
         "times new roman" | "times" => TIMES,
         "courier new" | "courier" => COURIER,
         "consolas" | "lucida console" | "cascadia code" | "cascadia mono" => MONO,
-        "symbol" | "wingdings" | "segoe ui symbol" | "webdings" => SYMBOL,
+        // Symbol-encoded fonts keep a symbol face; Segoe UI Symbol, which holds text too, is a
+        // missing Latin family like the others.
+        "symbol" | "wingdings" | "webdings" => SYMBOL,
         "cambria"
         | "georgia"
         | "garamond"
@@ -582,6 +584,17 @@ mod tests {
         assert_ne!(substitutes("Cambria Math").first(), Some(&"PingFang SC"));
         assert_eq!(substitutes("Courier New").first(), Some(&"Courier New"));
         assert_eq!(substitutes("Times New Roman").first(), Some(&"Tinos"));
+    }
+
+    #[test]
+    fn segoe_ui_symbol_is_a_missing_latin_family_and_symbol_fonts_keep_their_symbol_faces() {
+        // Segoe UI Symbol holds ordinary text as well as symbols: missing, it is drawn in
+        // PingFang SC like any other missing Latin family, so its lines are PingFang's height.
+        // The symbol-encoded Symbol, Wingdings and Webdings keep a symbol face.
+        assert_eq!(substitutes("Segoe UI Symbol").first(), Some(&"PingFang SC"));
+        for family in ["Symbol", "Wingdings", "Webdings"] {
+            assert_eq!(substitutes(family).first(), Some(&"Apple Symbols"), "{family}");
+        }
     }
 
     #[test]

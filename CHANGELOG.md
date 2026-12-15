@@ -5,6 +5,7 @@
 - The manifest declares KHP 202612. The document format is unchanged.
 - A justified line without spaces is spread between its Chinese, Japanese or Korean characters and inline pictures, so it reaches the right margin; the letters of a Latin word on it stay together.
 - On a line grid, a line of only pictures has them in the middle of its rows, and a picture line whose pictures end above the bottom margin stays on the page.
+- A missing Segoe UI Symbol is drawn in PingFang SC like other missing Latin families, so its lines are PingFang's height.
 - Comments whose range is in a footnote or an endnote keep their range when a `.docx` is opened.
 - A comment's text is edited only by its author; an editor can resolve and delete every comment, including those read from a file, a commenter delete only their own, and the engine checks it too. A person's comments are written as the host's identity.
 - A new comment is saved with its UTC time (`commentsExtensible`) and durable id (`commentsIds`), `w:date` in the writer's local time, and its author listed in `people.xml`.

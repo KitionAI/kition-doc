@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-segoe-ui-symbol-substitute
+feature: doc.layout.font-substitution
+intent: >-
+  A missing Segoe UI Symbol is a missing Latin family like any other and is drawn in PingFang SC,
+  so text in it takes PingFang's line height; the symbol-encoded Symbol, Wingdings and Webdings
+  keep a symbol face.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/support/fonts/src/word.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-fonts
+      filter: segoe_ui_symbol_is_a_missing_latin_family_and_symbol_fonts_keep_their_symbol_faces
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-14"
