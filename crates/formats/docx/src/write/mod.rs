@@ -241,7 +241,17 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let ns_refs: Vec<(&str, &str)> = ns.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.open("w:document", &ns_refs);
     if let Some(c) = &doc.settings.page_color {
-        w.empty("w:background", &[("w:color", &props::color_val(c))]);
+        match &doc.settings.page_gradient {
+            Some(g) => {
+                w.open("w:background", &[("w:color", &props::color_val(c))]);
+                w.open("v:background", &[("id", "_x0000_s1025")]);
+                let (angle, focus) = (format!("{}", g.angle), format!("{}%", g.focus));
+                w.empty("v:fill", &[("type", "gradient"), ("on", "t"), ("color2", &g.color2), ("angle", &angle), ("focus", &focus)]);
+                w.close("v:background");
+                w.close("w:background");
+            }
+            None => w.empty("w:background", &[("w:color", &props::color_val(c))]),
+        }
     }
     w.open("w:body", &[]);
     wr.blocks(&mut w, &doc.body, &mut rels, true, 0);

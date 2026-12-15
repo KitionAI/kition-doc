@@ -437,6 +437,14 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     let pal = doc.palette();
     ctx.set_paint(color(opts.ink(pal.opt(doc.settings.page_color.as_ref()).unwrap_or(opts.paper)), 1.0));
     ctx.fill_rect(&kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64));
+    // A gradient background runs across the page itself.
+    if let (Some(g), Some(base)) = (&doc.settings.page_gradient, pal.opt(doc.settings.page_color.as_ref())) {
+        let g = g.over(base, page.w, page.h);
+        ctx.set_transform(view);
+        ctx.set_paint(gradient_paint(&g, kurbo::Rect::new(0.0, 0.0, f64::from(page.w), f64::from(page.h)), opts));
+        ctx.fill_rect(&kurbo::Rect::new(0.0, 0.0, f64::from(page.w), f64::from(page.h)));
+        ctx.set_transform(Affine::IDENTITY);
+    }
     let items = page_display(doc, page, &opts.display);
     let visible = view.inverse().transform_rect_bbox(kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64)).inflate(40.0, 40.0);
     if let Some(wm) = &doc.settings.watermark {

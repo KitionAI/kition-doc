@@ -583,9 +583,16 @@ impl Exporter<'_> {
         if let Some(c) = self.doc.palette().opt(self.doc.settings.page_color.as_ref())
             && let Some(p) = rect_path(&Rect::new(0.0, 0.0, w, h))
         {
+            let gradient = self.doc.settings.page_gradient.as_ref().map(|g| g.over(c, w, h));
             self.tagged(s, Role::Artifact(ArtifactType::Other), None, |_, s| {
                 s.set_stroke(None);
-                s.set_fill(Some(fill(c, 1.0)));
+                match &gradient {
+                    // A gradient background runs across the page itself.
+                    Some(g) => {
+                        s.set_fill(Some(Fill { paint: gradient_paint(g, &Rect::new(0.0, 0.0, w, h)), opacity: norm(1.0), rule: FillRule::NonZero }))
+                    }
+                    None => s.set_fill(Some(fill(c, 1.0))),
+                }
                 s.draw_path(&p);
                 s.set_fill(None);
             });

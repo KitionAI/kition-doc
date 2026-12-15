@@ -1269,6 +1269,18 @@ fn settings_core_theme_round_trip() {
     assert_eq!(rt(&w).settings.watermark, None);
 }
 
+#[test]
+fn a_gradient_page_background_round_trips() {
+    let mut d = Document::new();
+    d.settings.page_color = Some(Rgb(0xE2, 0xF0, 0xD9).into());
+    d.settings.page_gradient = Some(kition_doc_doc::PageGradient { color2: "fill lighten(24)".into(), angle: -135.0, focus: 100.0 });
+    assert_eq!(rt(&d).settings, d.settings);
+    // A solid page colour stays solid.
+    let mut solid = d.clone();
+    solid.settings.page_gradient = None;
+    assert_eq!(rt(&solid).settings.page_gradient, None);
+}
+
 /// A document that uses everything, for second-generation stability checks.
 fn kitchen_sink() -> Document {
     let mut d = Document::new();

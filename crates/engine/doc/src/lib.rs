@@ -514,6 +514,9 @@ pub struct Settings {
     pub auto_hyphenation: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_color: Option<Color>,
+    /// The page colour blends into a second colour across the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_gradient: Option<PageGradient>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub watermark: Option<Watermark>,
     pub footnote_format: section::NumFormat,
@@ -587,6 +590,65 @@ pub const COMPAT_MODE_CURRENT: u32 = 15;
 
 /// ECMA-376 §17.15.1.44/45: 180 twentieths of a point when a document doesn't say.
 pub const DEFAULT_GRID: f32 = 9.0;
+
+/// A page background blending from the page colour to a second colour (a `.docx` background's
+/// gradient fill), kept as written: the second colour (`#RRGGBB`, or the page colour lightened or
+/// darkened, `fill lighten(N)` / `fill darken(N)`), the angle in degrees and the focus in percent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PageGradient {
+    pub color2: String,
+    pub angle: f32,
+    pub focus: f32,
+}
+
+impl PageGradient {
+    /// The second colour against page colour `base`.
+    pub fn second(&self, base: Rgb) -> Rgb {
+        let spec = self.color2.trim();
+        let amount = |name: &str| {
+            spec.strip_prefix("fill")
+                .map(str::trim)
+                .and_then(|rest| rest.strip_prefix(name))
+                .and_then(|rest| rest.trim().strip_prefix('('))
+                .and_then(|rest| rest.split(')').next())
+                .and_then(|n| n.trim().parse::<f32>().ok())
+                .map(|n| n.clamp(0.0, 255.0) / 255.0)
+        };
+        let each = |f: &dyn Fn(u8) -> f32| Rgb(f(base.0).round() as u8, f(base.1).round() as u8, f(base.2).round() as u8);
+        if let Some(k) = amount("lighten") {
+            each(&|c| 255.0 - (255.0 - f32::from(c)) * k)
+        } else if let Some(k) = amount("darken") {
+            each(&|c| f32::from(c) * k)
+        } else {
+            Rgb::parse(spec.trim_start_matches('#')).unwrap_or(base)
+        }
+    }
+
+    /// The gradient over a `w` x `h` page from page colour `base`. It runs along the angle in the
+    /// page's own proportions (corner to corner at ±45 and ±135 degrees), from the page colour to
+    /// the second one, easing out as a quarter sine wave; a focus of 0 runs it the other way.
+    pub fn over(&self, base: Rgb, w: f32, h: f32) -> drawing::Gradient {
+        let a = self.angle.to_radians();
+        let (du, dv) = (-a.sin(), -a.cos());
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        let angle = (dv / h).atan2(du / w).to_degrees();
+        let (from, to) = if self.focus < 50.0 { (self.second(base), base) } else { (base, self.second(base)) };
+        let mix = |k: f32| {
+            let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * k).round() as u8;
+            Rgb(m(from.0, to.0), m(from.1, to.1), m(from.2, to.2))
+        };
+        let stops = (0..10)
+            .map(|i| {
+                let t = i as f32 / 9.0;
+                let k =
+                    if self.focus < 50.0 { 1.0 - ((1.0 - t) * std::f32::consts::FRAC_PI_2).sin() } else { (t * std::f32::consts::FRAC_PI_2).sin() };
+                drawing::GradientStop { pos: f64::from(t), color: mix(k).into() }
+            })
+            .collect();
+        drawing::Gradient { stops, angle: f64::from(angle), path: None, focus: [0.5; 4], scaled: false, tile_rect: None, rotate_with_shape: true }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -667,6 +729,7 @@ impl Default for Settings {
             mirror_margins: false,
             auto_hyphenation: false,
             page_color: None,
+            page_gradient: None,
             watermark: None,
             footnote_format: section::NumFormat::Decimal,
             endnote_format: section::NumFormat::LowerRoman,

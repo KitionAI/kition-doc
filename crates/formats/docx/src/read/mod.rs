@@ -185,6 +185,18 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     if let Some(bg) = root.child("w:background").and_then(|b| b.attr("w:color")).and_then(Rgb::parse) {
         r.doc.settings.page_color = Some(bg.into());
     }
+    // A background shape's gradient fill blends the page colour into a second one.
+    if let Some(fill) = root.child("w:background").and_then(|b| b.child("v:background")).and_then(|b| b.child("v:fill"))
+        && fill.attr("type") == Some("gradient")
+        && fill.attr("on").is_none_or(|on| !matches!(on, "f" | "false"))
+    {
+        let percent = |v: &str| v.trim().trim_end_matches('%').trim().parse::<f32>().ok();
+        r.doc.settings.page_gradient = Some(kition_doc_doc::PageGradient {
+            color2: fill.attr("color2").unwrap_or("white").to_string(),
+            angle: fill.attr("angle").and_then(|a| a.trim().parse().ok()).filter(|a: &f32| a.is_finite()).unwrap_or(0.0),
+            focus: fill.attr("focus").and_then(percent).filter(|f| f.is_finite()).unwrap_or(0.0),
+        });
+    }
     if let Some(body) = root.child("w:body") {
         let mut sc = StoryCtx::default();
         let mut blocks = Blocks::new();
