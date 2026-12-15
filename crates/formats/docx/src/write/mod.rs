@@ -428,7 +428,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     }
     // The people part, as the file had it (it names authors, not comments, so edits keep it
     // valid), with the authors of comments written in Kition it does not list yet.
-    if let Some(people) = people_xml(doc) {
+    if let Some(people) = people_xml(doc, &body, &entries) {
         rels.add(rt::PEOPLE, "people.xml", false);
         push_part(&mut entries, &mut overrides, "word/people.xml", people, &format!("{CT_WML}people+xml"), PartRels::default());
     }
@@ -604,8 +604,11 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
 /// The people part (`w15:people`, [MS-DOCX]): the file's, as it was, with a `w15:person` for each
 /// author of a comment among the people ([`kition_doc_doc::Comment::in_people`]) it does not list. A new person has no account the file
 /// could name, so it is listed as a person without one: `w15:providerId="None"` and its name as
-/// `w15:userId`. `None` when there is no part to write.
-fn people_xml(doc: &Document) -> Option<Vec<u8>> {
+/// `w15:userId`. A person of the file's who writes no comment or tracked change in the package
+/// (`body` and the parts in `entries`) any more is left out (2.5.3.5), and one with a presence
+/// provider [MS-DOCX] does not allow is listed without an account (2.5.3.6). `None` when there is no
+/// one to list.
+fn people_xml(doc: &Document, body: &[u8], entries: &[(String, Vec<u8>)]) -> Option<Vec<u8>> {
     let kept = doc.passthrough.get(PEOPLE_PART).filter(|b| !b.is_empty());
     let listed: HashSet<String> = kept.map(|b| crate::people_accounts(b).into_keys().collect()).unwrap_or_default();
     let mut new: Vec<&str> = Vec::new();
@@ -614,8 +617,16 @@ fn people_xml(doc: &Document) -> Option<Vec<u8>> {
             new.push(&c.author);
         }
     }
+    let kept = kept.map(|b| {
+        let parts: Vec<std::borrow::Cow<'_, str>> = std::iter::once(body)
+            .chain(entries.iter().filter(|(name, _)| name.starts_with("word/") && name.ends_with(".xml")).map(|(_, b)| b.as_slice()))
+            .map(String::from_utf8_lossy)
+            .collect();
+        kept_people(&String::from_utf8_lossy(b), |author| writes_in(&parts, author))
+    });
+    let kept = kept.filter(|text| text.contains("<w15:person") || !new.is_empty());
     if new.is_empty() {
-        return kept.map(|b| b.to_vec());
+        return kept.map(String::into_bytes);
     }
     let mut persons = String::new();
     for author in new {
@@ -632,13 +643,96 @@ fn people_xml(doc: &Document) -> Option<Vec<u8>> {
         );
     };
     // Into the file's part, before its end tag (or in place of a root that closes itself).
-    let text = String::from_utf8_lossy(kept);
-    if let Some(at) = text.rfind("</w15:people>") {
-        return Some(format!("{}{persons}{}", &text[..at], &text[at..]).into_bytes());
+    if let Some(at) = kept.rfind("</w15:people>") {
+        return Some(format!("{}{persons}{}", &kept[..at], &kept[at..]).into_bytes());
     }
-    let open = text.find("<w15:people")?;
-    let close = open + text[open..].find("/>")?;
-    Some(format!("{}>{persons}</w15:people>{}", &text[..close], &text[close + 2..]).into_bytes())
+    let open = kept.find("<w15:people")?;
+    let close = open + kept[open..].find("/>")?;
+    Some(format!("{}>{persons}</w15:people>{}", &kept[..close], &kept[close + 2..]).into_bytes())
+}
+
+/// The presence providers a `w15:presenceInfo` may name ([MS-DOCX] 2.5.3.6).
+const PRESENCE_PROVIDERS: [&str; 3] = ["None", "AD", "Windows Live"];
+
+/// The file's people part `text` as it was, without the `w15:person`s whose author does not
+/// `write` anything, and with `w15:providerId="None"` for a provider [`PRESENCE_PROVIDERS`] lacks.
+fn kept_people(text: &str, write: impl Fn(&str) -> bool) -> String {
+    let Ok(root) = xml::parse(text.as_bytes()) else { return text.to_owned() };
+    // (kept, with an allowed provider) of each person, in order.
+    let persons: Vec<(bool, bool)> = root
+        .children("w15:person")
+        .map(|p| {
+            let provider = p.child("w15:presenceInfo").and_then(|info| info.attr("w15:providerId"));
+            (p.attr("w15:author").is_some_and(&write), provider.is_none_or(|p| PRESENCE_PROVIDERS.contains(&p)))
+        })
+        .collect();
+    let spans = person_spans(text);
+    if spans.len() != persons.len() {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for ((start, end), (kept, allowed)) in spans.into_iter().zip(persons) {
+        out.push_str(&text[from..start]);
+        if kept {
+            let element = &text[start..end];
+            out.push_str(&if allowed { element.to_owned() } else { without_provider(element) });
+        }
+        from = end;
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
+/// Where each `w15:person` element of a people part is in its text: (start, end) in bytes.
+fn person_spans(text: &str) -> Vec<(usize, usize)> {
+    const OPEN: &str = "<w15:person";
+    const CLOSE: &str = "</w15:person>";
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while let Some(found) = text[at..].find(OPEN) {
+        let start = at + found;
+        let after = start + OPEN.len();
+        at = after;
+        if !text[after..].starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/') {
+            continue;
+        }
+        let Some(tag_end) = text[after..].find('>').map(|i| after + i) else { break };
+        let end = if text[..tag_end].ends_with('/') {
+            tag_end + 1
+        } else {
+            match text[tag_end..].find(CLOSE) {
+                Some(i) => tag_end + i + CLOSE.len(),
+                None => break,
+            }
+        };
+        spans.push((start, end));
+        at = end;
+    }
+    spans
+}
+
+/// A `w15:person` element with its `w15:providerId` attribute's value replaced by `None`.
+fn without_provider(element: &str) -> String {
+    let name = "w15:providerId=";
+    let Some(at) = element.find(name) else { return element.to_owned() };
+    let value = &element[at + name.len()..];
+    let Some(quote) = value.chars().next().filter(|q| *q == '"' || *q == '\'') else { return element.to_owned() };
+    let Some(len) = value[1..].find(quote) else { return element.to_owned() };
+    format!("{}{name}{quote}None{quote}{}", &element[..at], &value[len + 2..])
+}
+
+/// Whether `author` writes a comment or a tracked change in `parts`: some element of theirs has
+/// `w:author` set to their name, as Kition writes it or with only `&`, `<` and the quote escaped.
+fn writes_in(parts: &[std::borrow::Cow<'_, str>], author: &str) -> bool {
+    let full = xml::esc(author);
+    let least = author.replace('&', "&amp;").replace('<', "&lt;");
+    let forms = [
+        format!("w:author=\"{full}\""),
+        format!("w:author=\"{}\"", least.replace('"', "&quot;")),
+        format!("w:author='{}'", least.replace('\'', "&apos;")),
+    ];
+    parts.iter().any(|part| forms.iter().any(|form| part.contains(form.as_str())))
 }
 
 fn push_part(entries: &mut Vec<(String, Vec<u8>)>, overrides: &mut Vec<(String, String)>, path: &str, bytes: Vec<u8>, ct: &str, rels: PartRels) {
