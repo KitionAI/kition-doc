@@ -3424,3 +3424,5 @@ mod tests_keep_list;
 mod tests_keep_table;
 #[cfg(test)]
 mod tests_paragraph_borders;
+#[cfg(test)]
+mod tests_picture_grid_lines;

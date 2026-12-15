@@ -1986,13 +1986,19 @@ fn break_lines(
         // the grid.
         let at_least_floor =
             matches!(rp.line_spacing, LineSpacing::AtLeast(m) if gridded && m > grid_line_height(text_height.max(rows), &rp, env.grid_pitch) + 0.01);
+        // A gridded line of only pictures has them in the middle of its rows, with nothing below
+        // them: the room the rows add below may reach into the bottom margin.
+        let centred = flush > 0.0 && !exact && !at_least_floor;
         let baseline = if below {
             top + unsnapped.min(natural.max(pictures)) - desc
         } else if at_least_floor {
             top + height - desc
+        } else if centred {
+            top + flush + (height - flush).max(0.0) / 2.0
         } else {
             (top + unsnapped - desc + (height - unsnapped) / 2.0).max(top + flush)
         };
+        let desc = if centred { 0.0 } else { desc };
 
         // Alignment / justification (trailing spaces hang).
         let mut content_end = xs.last().copied().unwrap_or(line_start_x);

@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-picture-grid-centre
+feature: doc.layout.document-grid
+intent: >-
+  On a line grid, a line holding only pictures is rounded up to whole rows with its pictures in
+  the middle of the rows and no font descent below them; the room the rows add below the pictures
+  may reach into the bottom margin, so a picture line whose pictures end above the bottom margin
+  stays on the page.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/tests_picture_grid_lines.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_line_of_only_pictures_has_its_pictures_in_the_middle_of_its_rows
+  - cargo-test:
+      package: kition-doc-layout
+      filter: the_room_below_a_line_of_pictures_may_reach_into_the_bottom_margin
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-14"
