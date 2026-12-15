@@ -1,6 +1,6 @@
 format: 1
 kit: doc
-updated: "2026-12-09"
+updated: "2026-12-14"
 gate_budget_s: 600
 protected: []
 features:
@@ -977,11 +977,11 @@ features:
     priority: P1
     status: has
     commands: [comment.add, comment.reply, comment.edit, comment.resolve, comment.delete, comment.move, comment.list, comment.goto, comment.next, comment.previous, view.comments]
-    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/comments.rs, web/src/commentRights.ts, web/src/App.tsx, crates/kdm/kdm-model/src/comments.rs, crates/engine/doc/src/edit.rs, crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/layout/src/display.rs, crates/engine/engine/tests/comment_threads.rs, web/src/CommentMarks.tsx, web/tests/comments.mjs]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/comments.rs, web/src/commentRights.ts, web/src/App.tsx, crates/kdm/kdm-model/src/comments.rs, crates/engine/doc/src/edit.rs, crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/layout/src/display.rs, crates/engine/engine/tests/comment_threads.rs, web/src/CommentMarks.tsx, web/tests/comments.mjs, bindings/wasm/examples/comment-samples/*.rs, bindings/wasm/tests/comment_samples.rs]
     target: "Word"
     gap: "Behaviour the OOXML specification leaves open (what copying, cutting and deleting commented text does to a comment) follows the specification; the comment author's principal id is not kept in a .docx, so after reopening a file a comment is its author's by display name."
     since: "2026-11-17"
-    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting, regressions/issue-deleted-comment-text, regressions/issue-copied-comments, regressions/issue-comment-across-paragraphs, doc.review.comments/scale-2000-threads, doc.review.comments/editor-roundtrip, regressions/issue-comment-edit-by-author]
+    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting, regressions/issue-deleted-comment-text, regressions/issue-copied-comments, regressions/issue-comment-across-paragraphs, doc.review.comments/scale-2000-threads, doc.review.comments/editor-roundtrip, regressions/issue-comment-edit-by-author, doc.review.comments/sample-matrix]
   - id: doc.comments.host
     title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]

@@ -1,0 +1,31 @@
+format: 1
+id: doc.review.comments/sample-matrix
+feature: doc.review.comments
+intent: >-
+  The comment sample generator (examples/comment-samples, which writes Kition Doc's own .docx for
+  each comment scenario for a conformance checker) keeps working: every scenario but the
+  2,000-thread one makes its document through the engine's commands (threads, replies, resolve,
+  reopen, edits of formatted comments, deletions, ranges across paragraphs and tables, in notes,
+  headers and footers, deleted and pasted commented text, CJK, emoji, RTL and XML special
+  characters, a 10,000-character body, commenter and editor sessions), holds the threads it should,
+  and its saved file opens again with the same threads; a saved sample opened, given a reply and
+  saved again does too.
+layer: gate
+dimension: conversion
+tags: [comments, cjk, rtl]
+source:
+  kind: synthetic
+  from: bindings/wasm/examples/comment-samples/matrix.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: comment_samples
+      filter: every_comment_sample_reopens_with_its_threads
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

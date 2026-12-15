@@ -1278,6 +1278,13 @@ impl DocDocument {
         self.session().set_comment_only(comment_only);
     }
 
+    /// The person the host signed in (principal id and display name): the comments a person's
+    /// commands write are theirs, whatever the call names, and their own comments are the ones
+    /// they may edit (an agent's call still names who writes).
+    pub fn set_comment_identity(&mut self, principal: &str, name: &str) {
+        self.session().host_comment_identity = Some((principal.to_owned(), name.to_owned()));
+    }
+
     /// Draws pages with the editor's editing look (headers and footers dimmed, spelling and
     /// grammar squiggles) instead of as printed. Only the kit's own editor turns it on.
     pub fn set_editing(&mut self, editing: bool) {
@@ -1375,7 +1382,7 @@ pub mod web {
         /// The host's identity for comment commands that omit their author.
         #[wasm_bindgen(js_name = setCommentIdentity)]
         pub fn set_comment_identity(&mut self, principal: String, name: String) {
-            self.0.session().host_comment_identity = Some((principal, name));
+            self.0.set_comment_identity(&principal, &name);
         }
 
         /// Opens the document for commenting only (see `DocDocument::set_comment_only`).

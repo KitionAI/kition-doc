@@ -78,6 +78,23 @@ The ids are counted per process, so a test that writes a document this way runs 
 The editor's sample, `web/public/sample/Sample.docx`, is written by `web/scripts/sample.mjs` from a
 WebAssembly build (`pnpm engine` first).
 
+### Write the comment samples
+
+`examples/comment-samples` of `kition-doc-kit` writes Kition Doc's own `.docx` for each comment
+scenario (threads, replies, resolving, edits, deletions, ranges across paragraphs and tables, in
+notes, headers and footers, pasted text, CJK, emoji, RTL and XML special characters, a long body,
+2,000 threads, commenter and editor sessions), one file per scenario, for a conformance checker
+to read. Each scenario runs through the engine's commands; every file is opened again and must
+list the threads it listed before the save. With `--inputs`, it writes no scenario: every `.docx`
+in the folder is opened, given a reply on its first thread and saved under its own name.
+
+```sh
+cargo run -p kition-doc-kit --example comment-samples -- <out-dir> [scenario ...]
+cargo run -p kition-doc-kit --example comment-samples -- <out-dir> --inputs <folder>
+```
+
+`tests/comment_samples.rs` runs the scenarios in-process (case `doc.review.comments/sample-matrix`).
+
 ### The headless kit for an agent
 
 `kition`, the Kition command line (`npm install -g @kition/cli`), serves `kition-doc` as MCP tools
