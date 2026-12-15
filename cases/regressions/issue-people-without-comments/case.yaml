@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-people-without-comments
+feature: doc.review.comments
+intent: >-
+  A saved .docx lists in its people part only people who write a comment or a tracked change
+  there ([MS-DOCX] 2.5.3.5): a person the file listed whose last comment was deleted is left out,
+  and when no one is left the part is not written.
+layer: gate
+tags: [comments, conversion]
+source:
+  kind: probe
+  from: the comment sample matrix (examples/comment-samples, editor-session) checked against [MS-DOCX] 2.5.3.5
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: the_people_part_lists_only_authors_of_comments_or_revisions
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"

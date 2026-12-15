@@ -366,3 +366,60 @@ fn a_comment_is_among_the_people_as_the_people_part_lists_its_author() {
     // Saved again, the people part is the file's: no one is added for comments read from it.
     assert_eq!(part(&kition_doc_docx::write(&d).unwrap(), "word/people.xml").as_deref(), Some(people.as_str()));
 }
+
+/// A package whose people part lists `people` (author, provider), with comments by `commenters`
+/// and a tracked insertion by `reviser`.
+fn with_people(people: &[(&str, &str)], commenters: &[&str], reviser: &str) -> Vec<u8> {
+    let w15 = r#"xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml""#;
+    let persons: String = people
+        .iter()
+        .map(|(author, provider)| {
+            format!(r#"<w15:person w15:author="{author}"><w15:presenceInfo w15:providerId="{provider}" w15:userId="{author}"/></w15:person>"#)
+        })
+        .collect();
+    let comments: String = commenters.iter().enumerate().map(|(i, author)| comment(i as u32, author, "Note")).collect();
+    let body = format!(
+        r#"<w:p><w:r><w:t>Text </w:t></w:r><w:ins w:id="90" w:author="{reviser}" w:date="2026-05-04T10:00:00Z"><w:r><w:t>added</w:t></w:r></w:ins></w:p>"#
+    );
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/people" Target="people.xml"/></Relationships>"#;
+    zip(&[
+        ("_rels/.rels", ROOT_RELS.into()),
+        ("word/document.xml", document(&body)),
+        ("word/_rels/document.xml.rels", rels.into()),
+        ("word/comments.xml", format!(r#"<w:comments {W_NS}>{comments}</w:comments>"#)),
+        ("word/people.xml", format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:people {w15}>{persons}</w15:people>"#)),
+    ])
+}
+
+/// [MS-DOCX] 2.5.3.5: a `w15:person` names the author of at least one comment or revision. A save
+/// leaves out a person the file listed who no longer writes anything (their last comment deleted),
+/// and keeps those who write a comment or a tracked change.
+#[test]
+fn the_people_part_lists_only_authors_of_comments_or_revisions() {
+    let bytes = with_people(&[("Ann", "None"), ("Gone", "None"), ("Rev", "AD"), ("Bo", "None")], &["Ann", "Bo"], "Rev");
+    let mut d = kition_doc_docx::read(&bytes).unwrap();
+    let out = part(&kition_doc_docx::write(&d).unwrap(), "word/people.xml").unwrap();
+    assert_eq!(attrs(&out, "w15:person", "w15:author"), ["Ann", "Rev", "Bo"], "{out}");
+    // Bo's only comment deleted: Bo is no longer among the people.
+    let bo = d.comments.iter().find(|(_, c)| c.author == "Bo").map(|(id, _)| *id).unwrap();
+    d.comments.remove(&bo);
+    let out = part(&kition_doc_docx::write(&d).unwrap(), "word/people.xml").unwrap();
+    assert_eq!(attrs(&out, "w15:person", "w15:author"), ["Ann", "Rev"], "{out}");
+    // No one left: no people part.
+    let bytes = with_people(&[("Gone", "None")], &["Ann"], "Ann");
+    let d = kition_doc_docx::read(&bytes).unwrap();
+    assert_eq!(part(&kition_doc_docx::write(&d).unwrap(), "word/people.xml"), None);
+}
+
+/// [MS-DOCX] 2.5.3.6: `w15:providerId` is `None`, `AD` or `Windows Live`. A person the file lists
+/// with another provider is saved as a person without an account (`None`), the rest of it as it
+/// was.
+#[test]
+fn a_person_with_an_unknown_presence_provider_is_saved_without_one() {
+    let bytes = with_people(&[("Ann", "Other Service"), ("Ben", "AD"), ("Cy", "Windows Live")], &["Ann", "Ben", "Cy"], "Ann");
+    let d = kition_doc_docx::read(&bytes).unwrap();
+    let out = part(&kition_doc_docx::write(&d).unwrap(), "word/people.xml").unwrap();
+    assert_eq!(attrs(&out, "w15:person", "w15:author"), ["Ann", "Ben", "Cy"], "{out}");
+    assert_eq!(attrs(&out, "w15:presenceInfo", "w15:providerId"), ["None", "AD", "Windows Live"], "{out}");
+    assert_eq!(attrs(&out, "w15:presenceInfo", "w15:userId"), ["Ann", "Ben", "Cy"], "{out}");
+}

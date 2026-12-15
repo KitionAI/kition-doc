@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-people-presence-provider
+feature: doc.review.comments
+intent: >-
+  A saved .docx names only the presence providers [MS-DOCX] 2.5.3.6 allows (None, AD, Windows
+  Live): a person a file listed with another provider is saved as a person without an account,
+  their name and user id kept.
+layer: gate
+tags: [comments, conversion]
+source:
+  kind: probe
+  from: the comment sample matrix (examples/comment-samples --inputs) checked against [MS-DOCX] 2.5.3.6
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: a_person_with_an_unknown_presence_provider_is_saved_without_one
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-14"
