@@ -66,6 +66,10 @@ struct Flow {
     at: Vec<(usize, usize)>,
     /// Where each paragraph is in `paths`.
     index: std::collections::HashMap<Path, usize>,
+    /// Each paragraph's length as a range counts it (replica characters: objects included,
+    /// comment anchors not), and how many such characters and breaks come before it.
+    lens: Vec<usize>,
+    starts: Vec<usize>,
 }
 
 impl Flow {
@@ -79,16 +83,24 @@ impl Flow {
         let mut chars = Vec::new();
         let mut at = Vec::new();
         let mut before = 0usize;
+        let (mut lens, mut starts) = (Vec::with_capacity(paths.len()), Vec::with_capacity(paths.len()));
+        let mut counted = 0usize;
         for (i, path) in paths.iter().enumerate() {
             if i > 0 {
                 // The break is the end of the paragraph before it.
                 chars.push('\n');
                 at.push((i - 1, before));
+                counted = counted.saturating_add(1);
             }
+            starts.push(counted);
             let Some(p) = s.doc.para(story, path) else {
+                lens.push(0);
                 before = 0;
                 continue;
             };
+            let len = to_chars(p, p.text.len());
+            lens.push(len);
+            counted = counted.saturating_add(len);
             before = p.text.len();
             for (off, c) in p.text.char_indices() {
                 if c == OBJ || left_out(c) {
@@ -102,7 +114,7 @@ impl Flow {
         let last = paths.len().saturating_sub(1);
         at.push((last, paths.last().and_then(|path| s.doc.para(story, path)).map_or(0, |p| p.text.len())));
         let index = paths.iter().enumerate().map(|(i, p)| (p.clone(), i)).collect();
-        Self { story, paths, chars, at, index }
+        Self { story, paths, chars, at, index, lens, starts }
     }
 
     /// The flow index of byte offset `off` of paragraph `para`: its first character at or after it.
@@ -141,11 +153,11 @@ impl Flow {
         if a == b {
             return para(a).map_or(0, |p| to_chars(p, to.off).saturating_sub(to_chars(p, from.off)));
         }
-        let mut n = para(a).map_or(0, |p| to_chars(p, p.text.len()).saturating_sub(to_chars(p, from.off)));
-        for i in a + 1..b {
-            n = n.saturating_add(1).saturating_add(para(i).map_or(0, |p| to_chars(p, p.text.len())));
-        }
-        n.saturating_add(1).saturating_add(para(b).map_or(0, |p| to_chars(p, to.off)))
+        // Through the paragraphs' running counts, not each paragraph between.
+        let start = |i: usize| self.starts.get(i).copied().unwrap_or(0);
+        let from_at = start(a).saturating_add(para(a).map_or(0, |p| to_chars(p, from.off)));
+        let to_at = start(b).saturating_add(para(b).map_or(0, |p| to_chars(p, to.off)));
+        to_at.saturating_sub(from_at)
     }
 }
 
@@ -166,16 +178,12 @@ fn story_of(id: &str) -> Option<StoryRef> {
 
 /// Replica offset `chars` of `story`'s text read as one (paragraphs joined by a break) as a place.
 fn story_offset(s: &Session, flow: &Flow, chars: usize) -> Option<(usize, usize)> {
-    let mut left = chars;
-    for (i, path) in flow.paths.iter().enumerate() {
-        let p = s.doc.para(flow.story, path)?;
-        let len = to_chars(p, p.text.len());
-        if left <= len {
-            return Some((i, to_bytes(p, left)));
-        }
-        left = left.saturating_sub(len + 1);
-    }
-    None
+    // The first paragraph that ends at or after it (found by the running counts).
+    let i = (0..flow.paths.len())
+        .collect::<Vec<_>>()
+        .partition_point(|&j| flow.starts.get(j).copied().unwrap_or(0).saturating_add(flow.lens.get(j).copied().unwrap_or(0)) < chars);
+    let p = s.doc.para(flow.story, flow.paths.get(i)?)?;
+    Some((i, to_bytes(p, chars.saturating_sub(flow.starts.get(i).copied().unwrap_or(0)))))
 }
 
 /// `a`..`b` (one story) as an anchor (KitCommon CM-C3): the paragraph objects it covers, the
@@ -191,20 +199,24 @@ pub fn anchor_of(s: &mut Session, a: &Pos, b: &Pos) -> Option<Value> {
 
 /// [`anchor_of`] on page `page` (from 0), with the stories' flows `flows` read once for many
 /// anchors (`comment.list`'s every thread).
-pub(crate) fn anchor_in(s: &Session, flows: &mut Flows, a: &Pos, b: &Pos, page: usize) -> Option<Value> {
+pub(crate) fn anchor_in<'s>(s: &'s Session, flows: &mut Flows<'s>, a: &Pos, b: &Pos, page: usize) -> Option<Value> {
     if a.story != b.story {
         return None;
     }
-    let flow = flows.of(s, a.story);
-    let pa = flow.para(&a.path)?;
-    let pb = flow.para(&b.path)?;
-    let (fa, fb) = (flow.index(pa, a.off), flow.index(pb, b.off));
-    let quote: String = flow.text(fa, fb).chars().take(MAX_QUOTE).collect();
-    let length = flow.range_len(s, a, b);
+    let (pa, pb, quote, length) = {
+        let flow = flows.of(s, a.story);
+        let pa = flow.para(&a.path)?;
+        let pb = flow.para(&b.path)?;
+        let (fa, fb) = (flow.index(pa, a.off), flow.index(pb, b.off));
+        let quote: String = flow.text(fa, fb).chars().take(MAX_QUOTE).collect();
+        (pa, pb, quote, flow.range_len(s, a, b))
+    };
     let mut ids: Vec<String> = Vec::new();
     let start;
     let replica = s.kdm().map(|kdm| kdm.model().ids());
-    let first = replica.and_then(|ids| ids.text_position(part_of(a.story), &a.path.0, s.doc.para_at(a).map_or(0, |p| to_chars(p, a.off))));
+    let offset = s.doc.para_at(a).map_or(0, |p| to_chars(p, a.off));
+    let first = flows.positions(s).and_then(|positions| positions.text_position(part_of(a.story), &a.path.0, offset));
+    let flow = flows.of(s, a.story);
     if let (Some(model), Some((object, offset))) = (replica, first) {
         start = offset;
         ids.push(object.as_str().to_owned());
@@ -272,11 +284,20 @@ fn anchor(s: &mut Session, _: &Value) -> CmdResult {
     Ok(anchor)
 }
 
-/// The stories' flows a call has read, each read once.
+/// The stories' flows a call has read, each read once, and the replica's text positions found
+/// through one shared [`Positions`] (each block list's shape built once).
 #[derive(Default)]
-pub(crate) struct Flows(Vec<Flow>);
+pub(crate) struct Flows<'s>(Vec<Flow>, Option<kdm_model::Positions<'s>>);
 
-impl Flows {
+impl<'s> Flows<'s> {
+    /// The replica's text positions, when the document has a replica.
+    fn positions(&mut self, s: &'s Session) -> Option<&mut kdm_model::Positions<'s>> {
+        if self.1.is_none() {
+            self.1 = s.kdm().map(|kdm| kdm_model::Positions::new(kdm.model().ids()));
+        }
+        self.1.as_mut()
+    }
+
     fn of(&mut self, s: &Session, story: StoryRef) -> &Flow {
         let i = match self.0.iter().position(|f| f.story == story) {
             Some(i) => i,
@@ -291,7 +312,7 @@ impl Flows {
 
 /// Where an anchor's range says it is now: its story, and where the range starts and ends in
 /// that story's flow (`None` for an anchor whose ids name nothing shown here).
-fn expected(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, Option<usize>, Option<usize>)> {
+fn expected<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(StoryRef, Option<usize>, Option<usize>)> {
     let ids: Vec<&str> = value.get("ids").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let first = *ids.first()?;
     let range = value.get("range");
@@ -306,8 +327,9 @@ fn expected(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, 
         let at = story_offset(s, flow, start.unwrap_or(0)).map(|(p, off)| flow.index(p, off));
         return Some((story, at, at.map(|i| i.saturating_add(length.unwrap_or(0)))));
     }
-    let model = s.kdm()?.model().ids();
-    let (part, path, chars) = model.view_position(&ObjectId::from_string(first), start.unwrap_or(0))?;
+    let positions = flows.positions(s)?;
+    let (part, path, chars) = positions.view_position(&ObjectId::from_string(first), start.unwrap_or(0))?;
+    let last = ids.last().and_then(|id| positions.view_position(&ObjectId::from_string(*id), usize::MAX)).map(|(_, path, _)| path);
     let story = part.map_or(StoryRef::Body, StoryRef::Part);
     let flow = flows.of(s, story);
     let para = flow.para(&Path(path))?;
@@ -317,12 +339,7 @@ fn expected(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, 
         Some(length) => at.saturating_add(length),
         // No range: the paragraphs the ids name, whole.
         None => {
-            let last = ids
-                .last()
-                .and_then(|id| model.view_position(&ObjectId::from_string(*id), usize::MAX))
-                .and_then(|(_, path, _)| flow.para(&Path(path)))
-                .filter(|&last| last >= para)
-                .unwrap_or(para);
+            let last = last.and_then(|path| flow.para(&Path(path))).filter(|&last| last >= para).unwrap_or(para);
             let len = flow.paths.get(last).and_then(|path| s.doc.para(story, path)).map_or(0, |p| p.text.len());
             flow.index(last, len)
         }
@@ -341,7 +358,7 @@ fn nearest(found: &[usize], near: Option<usize>) -> Option<usize> {
 
 /// Where `value` (an anchor) is in this view: its story, and the start and end in the story's
 /// flow, and whether its quote is still exactly where its range says.
-fn resolve(s: &Session, flows: &mut Flows, value: &Value) -> Option<(StoryRef, usize, usize, bool)> {
+fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(StoryRef, usize, usize, bool)> {
     let quote: Vec<char> = value.get("quote").and_then(Value::as_str).unwrap_or("").chars().filter(|&c| !left_out(c) && c != OBJ).collect();
     let place = expected(s, flows, value);
     let story = place.map_or(StoryRef::Body, |(story, _, _)| story);
@@ -399,6 +416,7 @@ fn locate(s: &mut Session, v: &Value) -> CmdResult {
     let anchors = v.get("anchors").and_then(Value::as_array).cloned().unwrap_or_default();
     let most = MAX_ANCHORS.max(s.doc.comments.len());
     let layout = s.layout();
+    let s = &*s;
     let mut flows = Flows::default();
     let mut out = Vec::with_capacity(anchors.len().min(most));
     let missing = || json!({ "found": false, "exact": false, "text": "", "page": null, "at": null, "rects": [] });

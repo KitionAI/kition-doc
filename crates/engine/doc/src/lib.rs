@@ -141,6 +141,17 @@ impl BoxBudget {
     }
 }
 
+thread_local! {
+    static TOOL_ID_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times [`Document::ensure_tool_ids`] went over a document on this thread (the guard
+/// tests count it per command).
+#[doc(hidden)]
+pub fn tool_id_passes() -> u64 {
+    TOOL_ID_PASSES.with(std::cell::Cell::get)
+}
+
 pub fn para_block(p: Paragraph) -> Arc<Block> {
     Arc::new(Block::Para(p))
 }
@@ -273,6 +284,73 @@ pub struct Comment {
     /// file does not list with an account. A save lists the author when the file does not yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub in_people: bool,
+}
+
+/// A document's comments by id. A document is copied for every undo step and comments rarely
+/// change, so the copies share one map until one of them changes it (`DerefMut` copies it then).
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Comments(Arc<BTreeMap<u32, Comment>>);
+
+impl std::ops::Deref for Comments {
+    type Target = BTreeMap<u32, Comment>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Comments {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl PartialEq for Comments {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+
+impl std::fmt::Debug for Comments {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl From<BTreeMap<u32, Comment>> for Comments {
+    fn from(map: BTreeMap<u32, Comment>) -> Self {
+        Self(Arc::new(map))
+    }
+}
+
+impl FromIterator<(u32, Comment)> for Comments {
+    fn from_iter<I: IntoIterator<Item = (u32, Comment)>>(iter: I) -> Self {
+        Self(Arc::new(iter.into_iter().collect()))
+    }
+}
+
+impl<'a> IntoIterator for &'a Comments {
+    type Item = (&'a u32, &'a Comment);
+    type IntoIter = std::collections::btree_map::Iter<'a, u32, Comment>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Comments {
+    type Item = (&'a u32, &'a mut Comment);
+    type IntoIter = std::collections::btree_map::IterMut<'a, u32, Comment>;
+    fn into_iter(self) -> Self::IntoIter {
+        Arc::make_mut(&mut self.0).iter_mut()
+    }
+}
+
+impl IntoIterator for Comments {
+    type Item = (u32, Comment);
+    type IntoIter = std::collections::btree_map::IntoIter<u32, Comment>;
+    fn into_iter(self) -> Self::IntoIter {
+        Arc::unwrap_or_clone(self.0).into_iter()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -540,7 +618,7 @@ pub struct Document {
     pub parts: BTreeMap<u32, Part>,
     pub styles: StyleSheet,
     pub numbering: Numbering,
-    pub comments: BTreeMap<u32, Comment>,
+    pub comments: Comments,
     pub revisions: Vec<Revision>,
     pub settings: Settings,
     /// The document's properties (title, author, dates, custom properties): the shared
@@ -580,7 +658,7 @@ impl Document {
             parts: BTreeMap::new(),
             styles: StyleSheet::builtin(),
             numbering: Numbering::default(),
-            comments: BTreeMap::new(),
+            comments: Comments::default(),
             revisions: Vec::new(),
             settings: Settings::default(),
             properties: DocProps::default(),
@@ -1050,23 +1128,39 @@ fn walk(bl: &Blocks, prefix: &mut Vec<u32>, out: &mut Vec<Path>, depth: usize) {
         return;
     }
     for (i, b) in bl.iter().enumerate() {
-        prefix.push(i as u32);
-        match &**b {
-            Block::Para(_) => out.push(Path(prefix.clone())),
-            Block::Table(t) => {
-                for (r, row) in t.rows.iter().enumerate() {
-                    for (c, cell) in row.cells.iter().enumerate() {
-                        prefix.push(r as u32);
-                        prefix.push(c as u32);
-                        walk(&cell.blocks, prefix, out, depth + 1);
-                        prefix.pop();
-                        prefix.pop();
-                    }
+        walk_block(b, i, prefix, out, depth);
+    }
+}
+
+/// [`walk`] of block `b`, the `i`-th of its list.
+fn walk_block(b: &Block, i: usize, prefix: &mut Vec<u32>, out: &mut Vec<Path>, depth: usize) {
+    prefix.push(i as u32);
+    match b {
+        Block::Para(_) => out.push(Path(prefix.clone())),
+        Block::Table(t) => {
+            for (r, row) in t.rows.iter().enumerate() {
+                for (c, cell) in row.cells.iter().enumerate() {
+                    prefix.push(r as u32);
+                    prefix.push(c as u32);
+                    walk(&cell.blocks, prefix, out, depth + 1);
+                    prefix.pop();
+                    prefix.pop();
                 }
             }
         }
-        prefix.pop();
     }
+    prefix.pop();
+}
+
+/// The paragraph paths of `story`'s top-level blocks `first..=last` (as [`Document::para_paths`]
+/// gives them for those blocks).
+pub(crate) fn paths_of_blocks(bl: &Blocks, first: usize, last: usize) -> Vec<Path> {
+    let mut out = Vec::new();
+    let mut prefix = Vec::new();
+    for (i, b) in bl.iter().enumerate().skip(first).take(last.saturating_add(1).saturating_sub(first)) {
+        walk_block(b, i, &mut prefix, &mut out, 0);
+    }
+    out
 }
 
 fn text_of(bl: &Blocks, out: &mut String, depth: usize) {
@@ -1350,6 +1444,16 @@ impl Document {
     /// and probed upward past every id in use, so one file always reads with the same ids and two
     /// replicas give a comment they both got the same one. Answers whether it changed anything.
     pub fn ensure_comment_ids(&mut self) -> bool {
+        // Every comment with a durable id of its own, none twice (nearly always): nothing to do.
+        let mut used = std::collections::HashSet::new();
+        let fine = self.comments.values().all(|c| {
+            c.durable_id.len() == 8
+                && c.durable_id.bytes().all(|b| b.is_ascii_hexdigit())
+                && u32::from_str_radix(&c.durable_id, 16).is_ok_and(|v| v > 0 && v < 0x8000_0000 && used.insert(v))
+        });
+        if fine {
+            return false;
+        }
         let mut changed = false;
         for (id, durable) in self.comment_durable_ids() {
             if let Some(c) = self.comments.get_mut(&id)
@@ -1457,25 +1561,50 @@ impl Document {
     /// numbers of drawing objects, pictures and equations ([`Self::assign_object_ids`]). Answers
     /// whether it changed anything.
     pub fn ensure_tool_ids(&mut self) -> bool {
+        TOOL_ID_PASSES.with(|n| n.set(n.get().wrapping_add(1)));
         let paragraphs = self.ensure_para_ids();
         let mut comment_paragraphs = false;
-        for comment in self.comments.values_mut() {
-            if let Some(id) = self
-                .parts
-                .get(&comment.part)
-                .and_then(|part| part.blocks.iter().rev().find_map(|block| block.as_para()))
-                .and_then(|p| p.props.para_id)
-            {
-                let id = format!("{id:08X}");
-                if comment.para_id != id {
-                    comment.para_id = id;
-                    comment_paragraphs = true;
-                }
+        // Only the comments whose paragraph id is not written yet are changed (the map, shared
+        // with the undo steps' copies, is copied only then).
+        let stale: Vec<(u32, u32)> = self
+            .comments
+            .iter()
+            .filter_map(|(cid, comment)| {
+                let id = self.parts.get(&comment.part)?.blocks.iter().rev().find_map(|block| block.as_para())?.props.para_id?;
+                // As eight upper-case hex digits, compared without writing them out.
+                let written = comment.para_id.len() == 8
+                    && comment.para_id.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+                    && u32::from_str_radix(&comment.para_id, 16) == Ok(id);
+                (!written).then_some((*cid, id))
+            })
+            .collect();
+        for (cid, id) in stale {
+            if let Some(comment) = self.comments.get_mut(&cid) {
+                comment.para_id = format!("{id:08X}");
+                comment_paragraphs = true;
             }
         }
         let comments = self.ensure_comment_ids();
         let objects = self.assign_object_ids();
         paragraphs || comment_paragraphs || comments || objects
+    }
+
+    /// Whether some story holds a numbered object ([`InlineObject::tool_uid`]).
+    fn has_numbered(&self) -> bool {
+        self.any_object(|o| o.tool_uid().is_some())
+    }
+
+    /// Whether some paragraph of some story holds an inline object `f` holds true of, found
+    /// without listing every paragraph's path.
+    pub fn any_object(&self, f: impl Fn(&InlineObject) -> bool) -> bool {
+        fn any(blocks: &Blocks, f: &dyn Fn(&InlineObject) -> bool, depth: usize) -> bool {
+            depth <= 16
+                && blocks.iter().any(|b| match &**b {
+                    Block::Para(p) => p.objects.iter().any(f),
+                    Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).any(|c| any(&c.blocks, f, depth + 1)),
+                })
+        }
+        any(&self.body, &f, 0) || self.parts.values().any(|p| any(&p.blocks, &f, 0))
     }
 
     /// The numbered objects ([`InlineObject::tool_uid`]: drawing objects, pictures, equations) of
@@ -1504,6 +1633,10 @@ impl Document {
     /// one file reads with the same numbers every time and the document in memory has the
     /// numbers its save reads back with. Answers whether it changed anything.
     pub fn assign_object_ids(&mut self) -> bool {
+        // Nothing numbered anywhere (most documents): nothing to look at.
+        if !self.has_numbered() {
+            return false;
+        }
         let numbered: Vec<(Pos, u32, bool)> =
             self.numbered().into_iter().filter_map(|(p, o)| o.tool_uid().map(|u| (p, u, matches!(o, InlineObject::Equation { .. })))).collect();
         // Groups' members keep their ids too: a new id is above theirs, and theirs are taken.

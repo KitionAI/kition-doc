@@ -131,7 +131,7 @@ pub(crate) fn read_with(
         parts: BTreeMap::new(),
         styles: r.styles(&root)?,
         numbering,
-        comments: BTreeMap::new(),
+        comments: Default::default(),
         revisions: Vec::new(),
         settings: from(replica.get(&root, "settings")?)?,
         properties: from(replica.get(&root, "properties")?)?,

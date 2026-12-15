@@ -60,6 +60,8 @@ mod caret;
 mod charts;
 mod comments;
 mod compare;
+#[doc(hidden)]
+pub mod counters;
 mod frames;
 mod ids;
 pub mod kdoc;
@@ -81,6 +83,7 @@ use kition_doc_doc::Document;
 use kition_kit::kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Schema, Tx};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel};
 
+pub use caret::Positions;
 pub use compare::normalize;
 pub use ids::{BlockIds, CellIds, Ids, Known, PartIds, RowIds, TableIds};
 pub use read::{read_document, read_document_known};

@@ -197,15 +197,21 @@ pub struct Known {
 impl Known {
     /// Remembers the local ids of `doc`, whose objects are `ids`.
     pub fn remember(&mut self, doc: &Document, ids: &Ids) {
+        // Each written only when it is new (most are remembered already: no copy of their ids).
         for (id, part) in &ids.parts {
-            self.parts.insert(part.object.clone(), *id);
+            if self.parts.get(&part.object) != Some(id) {
+                self.parts.insert(part.object.clone(), *id);
+            }
         }
         for (id, object) in &ids.comments {
-            self.comments.insert(object.clone(), *id);
+            if self.comments.get(object) != Some(id) {
+                self.comments.insert(object.clone(), *id);
+            }
             // A comment's text is a part of the view but no object of its own (rule M23): its
             // part id is remembered by the comment's object.
             if let Some(c) = doc.comments.get(id)
                 && !ids.parts.contains_key(&c.part)
+                && self.parts.get(object) != Some(&c.part)
             {
                 self.parts.insert(object.clone(), c.part);
             }

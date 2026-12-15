@@ -1027,7 +1027,9 @@ impl Session {
         let result = self.run_command(id, params);
         self.depth = self.depth.saturating_sub(1);
         if self.depth == 0 {
-            if self.stable_ids && self.doc.ensure_tool_ids() {
+            // Only a command that changed the document can have made a block or comment without
+            // its tool id (the document had them all before it).
+            if self.stable_ids && self.rev != rev && self.doc.ensure_tool_ids() {
                 self.rev = self.rev.wrapping_add(1);
             }
             if self.stamp_edits && self.rev != rev {
@@ -1167,7 +1169,7 @@ impl Session {
                     if self.depth == 1
                         && !matches!(family, "drawing" | "text")
                         && !matches!(id, "edit.undo" | "edit.redo")
-                        && self.doc.shapes().iter().any(|(_, o)| matches!(o, kition_doc_doc::para::InlineObject::Shape { connection: Some(_), .. }))
+                        && self.doc.any_object(|o| matches!(o, kition_doc_doc::para::InlineObject::Shape { connection: Some(_), .. }))
                     {
                         let _ = crate::cmd::drawing::reroute_connectors(self);
                     }

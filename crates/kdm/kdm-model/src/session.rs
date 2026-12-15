@@ -17,7 +17,9 @@ use kition_kit::kdm::{ActorId, DocId, KdmError, ObjectId, Origin, OriginKind, Re
 use kition_kit::session::{BlobSource, Damage, KitModel, MemoryBlobs};
 
 use crate::blob_gc::{BlobIndex, Moved};
-use crate::{DocModel, Ids, Result, kit_err, normalize, read_document, write_changes, write_document};
+use crate::comments::Stripped;
+use crate::write::write_changes_with;
+use crate::{DocModel, Ids, Result, kit_err, normalize, read_document, write_document};
 
 /// One open document as a KDM replica and the engine's view of it. See the module docs.
 pub struct DocSession {
@@ -28,6 +30,8 @@ pub struct DocSession {
     blobs: MemoryBlobs,
     /// Which blobs are still needed ([`crate::blob_gc`]); the rest are dropped after each change.
     index: BlobIndex,
+    /// The blocks without their comment anchors, kept from one write to the next.
+    stripped: Stripped,
 }
 
 impl std::fmt::Debug for DocSession {
@@ -59,7 +63,7 @@ impl DocSession {
         replica.take_changed();
         let index = BlobIndex::build(&replica);
         let model = DocModel::from_parts(document.clone(), ids);
-        Ok(Self { replica, live: false, received: 0, model, blobs, index })
+        Ok(Self { replica, live: false, received: 0, model, blobs, index, stripped: Stripped::default() })
     }
 
     /// Opens a snapshot (or a full change export) of another replica as a new replica of a fresh
@@ -69,7 +73,7 @@ impl DocSession {
         replica.take_changed();
         let model = DocModel::load(&replica, &blobs)?;
         let index = BlobIndex::build(&replica);
-        let mut session = Self { replica, live: false, received: 0, model, blobs, index };
+        let mut session = Self { replica, live: false, received: 0, model, blobs, index, stripped: Stripped::default() };
         // Best effort: a replica merged elsewhere may need the read repair; a failure leaves it.
         let _ = session.repair_read();
         session.index.collect_garbage(&mut session.blobs);
@@ -90,10 +94,15 @@ impl DocSession {
     /// replicated changed or `origin` is a `system`/`import` one (never an undo step). On failure
     /// nothing is written and the view is unchanged.
     pub fn record(&mut self, origin: &Origin, after: &Document) -> Result<u32> {
+        // The view itself (the engine records the document before a command onto the step below
+        // it): nothing to write.
+        if crate::write::same_document(&self.model.document, after) {
+            return Ok(0);
+        }
         let mut ids = self.model.ids().clone();
         let before = self.replica.version();
-        let (model, blobs) = (&self.model, &mut self.blobs);
-        let result = self.replica.transact(origin, |tx| write_changes(tx, &model.document, after, &mut ids, blobs).map(|_| ()));
+        let (model, blobs, stripped) = (&self.model, &mut self.blobs, &mut self.stripped);
+        let result = self.replica.transact(origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped).map(|_| ()));
         let changed = self.replica.take_changed();
         if let Err(error) = result {
             if !self.live {
@@ -122,8 +131,9 @@ impl DocSession {
     /// the step, with this write, changes nothing any more and was dropped.
     pub fn record_in_step(&mut self, scope: UndoScope, origin: &Origin, after: &Document) -> Result<Option<UndoScope>> {
         let mut ids = self.model.ids().clone();
-        let (model, blobs) = (&self.model, &mut self.blobs);
-        let result = self.replica.transact_in_step(scope, origin, |tx| write_changes(tx, &model.document, after, &mut ids, blobs).map(|_| ()));
+        let (model, blobs, stripped) = (&self.model, &mut self.blobs, &mut self.stripped);
+        let result =
+            self.replica.transact_in_step(scope, origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped).map(|_| ()));
         let changed = self.replica.take_changed();
         let joined = match result {
             Ok(((), joined)) => joined,

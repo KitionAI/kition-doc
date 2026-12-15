@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-comments-at-scale
+feature: doc.review.comments
+intent: >-
+  With 2,000 comment threads an edit costs what it touches: a caret move goes over no document,
+  a character typed writes the replica once and writes no comment or thread again (in a commented
+  paragraph only its thread), each comment command writes only the thread it acts on, and listing
+  or locating every thread builds each block list's text shape once and finds blocks through one
+  index. Counted, not timed; the real times are printed.
+layer: gate
+dimension: performance
+tags: [comments, large]
+source:
+  kind: probe
+  from: a release-build measurement of 2,000 threads (every edit rewrote every comment into the replica, twice; listing and locating threads read the whole document per thread)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_scale
+      filter: edits_at_two_thousand_threads_touch_only_what_they_change
+  - cargo-test:
+      package: kition-doc-doc
+      filter: paths_between_reads_only_between_and_answers_the_same
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-15"

@@ -321,7 +321,15 @@ impl Document {
         if a.story != b.story {
             return Vec::new();
         }
-        self.para_paths(a.story).into_iter().filter(|p| *p >= a.path && *p <= b.path).collect()
+        // One paragraph: itself, when it is one.
+        if a.path == b.path {
+            return if self.para(a.story, &a.path).is_some() { vec![a.path.clone()] } else { Vec::new() };
+        }
+        // Only the top-level blocks the two ends are in, and those between.
+        let Some(blocks) = self.story(a.story) else { return Vec::new() };
+        let first = a.path.0.first().map_or(0, |i| *i as usize);
+        let last = b.path.0.first().map_or(0, |i| *i as usize);
+        crate::paths_of_blocks(blocks, first, last).into_iter().filter(|p| *p >= a.path && *p <= b.path).collect()
     }
 
     /// The comment range markers in `a..b` (same story), in document order, with their run
@@ -903,6 +911,25 @@ mod tests {
 
     fn doc(lines: &[&str]) -> Document {
         Document::from_text(&lines.join("\n"))
+    }
+
+    /// `paths_between` reads only the blocks between its ends, and answers what filtering every
+    /// paragraph path of the story answers.
+    #[test]
+    fn paths_between_reads_only_between_and_answers_the_same() {
+        let mut d = doc(&["a", "b", "c", "d", "e"]);
+        d.insert_block(StoryRef::Body, &Path::top(2), Block::Table(Table::new(2, 2, 200.0))).unwrap();
+        let all = d.para_paths(StoryRef::Body);
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i..] {
+                let (from, to) = (Pos { story: StoryRef::Body, path: a.clone(), off: 0 }, Pos { story: StoryRef::Body, path: b.clone(), off: 0 });
+                let want: Vec<Path> = all.iter().filter(|p| *p >= a && *p <= b).cloned().collect();
+                assert_eq!(d.paths_between(&from, &to), want, "{a:?}..{b:?}");
+                assert_eq!(d.paths_between(&to, &from), want, "reversed");
+            }
+        }
+        let nowhere = Pos { story: StoryRef::Body, path: Path(vec![40]), off: 0 };
+        assert!(d.paths_between(&nowhere, &nowhere).is_empty());
     }
 
     #[test]

@@ -96,7 +96,7 @@ pub fn write_document(tx: &mut Tx<'_>, doc: &Document, ids: &mut Ids, blobs: &mu
     let mut writer = Writer::new(tx, blobs);
     writer.write(None, &content, ids)?;
     let objects = std::mem::take(&mut writer.objects);
-    comments::write(tx, None, doc, ids, &objects)?;
+    comments::write(tx, None, doc, ids, &objects, false)?;
     Ok(root)
 }
 
@@ -107,13 +107,30 @@ pub fn write_document(tx: &mut Tx<'_>, doc: &Document, ids: &mut Ids, blobs: &mu
 /// (rule M23): the comments are written as `CommentThread` and `Comment` objects beside the
 /// content (`comments`), so a change that only comments touches only those.
 pub fn write_changes(tx: &mut Tx<'_>, before: &Document, after: &Document, ids: &mut Ids, blobs: &mut dyn BlobSink) -> KdmResult<bool> {
-    let mut stripped = Stripped::default();
+    write_changes_with(tx, before, after, ids, blobs, &mut Stripped::default())
+}
+
+/// [`write_changes`] with the blocks `stripped` kept without their comment anchors from earlier
+/// writes (a session's: each block is stripped once, not on every edit).
+pub(crate) fn write_changes_with(
+    tx: &mut Tx<'_>,
+    before: &Document,
+    after: &Document,
+    ids: &mut Ids,
+    blobs: &mut dyn BlobSink,
+    stripped: &mut Stripped,
+) -> KdmResult<bool> {
+    crate::counters::wrote();
+    stripped.next_write();
     let (content_before, content_after) = (stripped.doc(before), stripped.doc(after));
+    stripped.forget_unused();
     let mut writer = Writer::new(tx, blobs);
     writer.write(Some(&content_before), &content_after, ids)?;
     let mut wrote = writer.wrote;
+    // Local ids that name other objects now: every comment's references are written again.
+    let remap = writer.remap;
     let objects = std::mem::take(&mut writer.objects);
-    wrote |= comments::write(tx, Some(before), after, ids, &objects)?;
+    wrote |= comments::write(tx, Some(before), after, ids, &objects, remap)?;
     Ok(wrote)
 }
 
@@ -1579,4 +1596,48 @@ pub(crate) fn tool_id(o: &InlineObject, uid: u32) -> String {
 /// The object id of the drawing object numbered `uid` (its tool id): the same on every read.
 pub(crate) fn inline_id(uid: u32) -> ObjectId {
     ObjectId::from_string(format!("inline-{uid}"))
+}
+
+/// Whether two documents are the same: their blocks the same `Arc`s or equal, every other member
+/// equal (media and kept parts the same bytes). Cheap for a document and its clone.
+pub(crate) fn same_document(a: &Document, b: &Document) -> bool {
+    fn same_blocks(x: &[Arc<Block>], y: &[Arc<Block>]) -> bool {
+        x.len() == y.len() && x.iter().zip(y).all(|(p, q)| Arc::ptr_eq(p, q) || p == q)
+    }
+    fn same_bytes(x: &BTreeMap<String, Arc<Vec<u8>>>, y: &BTreeMap<String, Arc<Vec<u8>>>) -> bool {
+        x.len() == y.len() && x.iter().zip(y).all(|((k, v), (l, w))| k == l && (Arc::ptr_eq(v, w) || v == w))
+    }
+    let Document {
+        body,
+        last_section,
+        parts,
+        styles,
+        numbering,
+        comments,
+        revisions,
+        settings,
+        properties,
+        sources,
+        custom_props_kept,
+        theme,
+        color_map,
+        media,
+        passthrough,
+    } = a;
+    same_blocks(body, &b.body)
+        && parts.len() == b.parts.len()
+        && parts.iter().zip(&b.parts).all(|((k, p), (l, q))| k == l && p.kind == q.kind && same_blocks(&p.blocks, &q.blocks))
+        && *comments == b.comments
+        && *revisions == b.revisions
+        && *settings == b.settings
+        && *properties == b.properties
+        && *last_section == b.last_section
+        && *numbering == b.numbering
+        && *sources == b.sources
+        && *custom_props_kept == b.custom_props_kept
+        && *color_map == b.color_map
+        && same_bytes(media, &b.media)
+        && same_bytes(passthrough, &b.passthrough)
+        && *theme == b.theme
+        && *styles == b.styles
 }

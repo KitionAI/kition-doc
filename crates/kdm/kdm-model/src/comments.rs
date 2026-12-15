@@ -83,10 +83,26 @@ fn marker(o: &InlineObject) -> Option<(u32, bool)> {
 /// texts, no comments. A block without anchors stays the same `Arc` (so the writer still pairs
 /// untouched blocks by identity), and one block is stripped into the same `Arc` every time (so a
 /// block both `before` and `after` hold stays one).
+/// Each entry keeps its source block (so its address names no other block while it is here) and
+/// the write that last used it; a write forgets the entries neither of its documents used.
 #[derive(Default)]
-pub(crate) struct Stripped(HashMap<usize, Arc<Block>>);
+pub(crate) struct Stripped {
+    done: HashMap<usize, (Arc<Block>, Arc<Block>, u64)>,
+    write: u64,
+}
 
 impl Stripped {
+    /// A new write: [`Stripped::forget_unused`] keeps what it uses from here on.
+    pub(crate) fn next_write(&mut self) {
+        self.write = self.write.wrapping_add(1);
+    }
+
+    /// Forgets the blocks this write did not use.
+    pub(crate) fn forget_unused(&mut self) {
+        let write = self.write;
+        self.done.retain(|_, (_, _, used)| *used == write);
+    }
+
     pub(crate) fn doc(&mut self, doc: &Document) -> Document {
         let body = self.blocks(&doc.body, 0);
         let parts = doc
@@ -95,7 +111,41 @@ impl Stripped {
             .filter(|(_, part)| part.kind != PartKind::Comment)
             .map(|(id, part)| (*id, Part { kind: part.kind, blocks: self.blocks(&part.blocks, 0) }))
             .collect();
-        Document { body, parts, comments: BTreeMap::new(), ..doc.clone() }
+        // Every other member as it is (the comments not even copied).
+        let Document {
+            body: _,
+            last_section,
+            parts: _,
+            styles,
+            numbering,
+            comments: _,
+            revisions,
+            settings,
+            properties,
+            sources,
+            custom_props_kept,
+            theme,
+            color_map,
+            media,
+            passthrough,
+        } = doc;
+        Document {
+            body,
+            last_section: last_section.clone(),
+            parts,
+            styles: styles.clone(),
+            numbering: numbering.clone(),
+            comments: Default::default(),
+            revisions: revisions.clone(),
+            settings: settings.clone(),
+            properties: properties.clone(),
+            sources: sources.clone(),
+            custom_props_kept: custom_props_kept.clone(),
+            theme: theme.clone(),
+            color_map: color_map.clone(),
+            media: media.clone(),
+            passthrough: passthrough.clone(),
+        }
     }
 
     fn blocks(&mut self, blocks: &Blocks, depth: usize) -> Blocks {
@@ -104,7 +154,10 @@ impl Stripped {
 
     fn block(&mut self, b: &Arc<Block>, depth: usize) -> Arc<Block> {
         let key = Arc::as_ptr(b) as usize;
-        if let Some(done) = self.0.get(&key) {
+        if let Some((source, done, used)) = self.done.get_mut(&key)
+            && Arc::ptr_eq(source, b)
+        {
+            *used = self.write;
             return done.clone();
         }
         let out = match &**b {
@@ -126,7 +179,7 @@ impl Stripped {
             }
             Block::Table(_) => b.clone(),
         };
-        self.0.insert(key, out.clone());
+        self.done.insert(key, (b.clone(), out.clone(), self.write));
         out
     }
 }
@@ -195,11 +248,14 @@ struct Marker {
 struct Placed {
     markers: Vec<Marker>,
     texts: HashMap<ObjectId, Vec<char>>,
+    wanted: Option<HashSet<u32>>,
 }
 
 impl Placed {
-    fn of(doc: &Document, ids: &Ids) -> Self {
-        let mut placed = Self::default();
+    /// The anchors of `doc` (only the paragraphs holding an anchor of a comment `wanted` names,
+    /// when it is given).
+    fn of(doc: &Document, ids: &Ids, wanted: Option<&HashSet<u32>>) -> Self {
+        let mut placed = Self { wanted: wanted.cloned(), ..Self::default() };
         placed.blocks(&doc.body, &ids.body, 0);
         for (id, part) in &doc.parts {
             if let Some(part_ids) = ids.parts.get(id) {
@@ -229,7 +285,8 @@ impl Placed {
     }
 
     fn para(&mut self, p: &Paragraph, object: &ObjectId) {
-        if !p.objects.iter().any(|o| marker(o).is_some()) {
+        let wanted = |o: &InlineObject| marker(o).is_some_and(|(id, _)| self.wanted.as_ref().is_none_or(|w| w.contains(&id)));
+        if !p.objects.iter().any(wanted) {
             return;
         }
         let mut text = Vec::with_capacity(p.text.len());
@@ -502,6 +559,244 @@ fn blocks_of(text: &str) -> Blocks {
 
 // --- write -------------------------------------------------------------------------------------
 
+/// [`write`] when only ranges may have moved (`same`'s comments and their texts are `after`'s):
+/// the anchors of the threads, and the own ranges of the replies, whose markers are in a paragraph
+/// that changed. `None` (nothing written) when `ids` does not know every comment and thread.
+fn ranges_only(tx: &mut Tx<'_>, same: &Same<'_>, after: &Document, ids: &Ids, objects: &Objects) -> KdmResult<Option<bool>> {
+    let known = after.comments.keys().all(|id| {
+        ids.comments.get(id).is_some_and(|o| tx.exists(o)) && (root_of(after, *id) != *id || ids.threads.get(id).is_some_and(|t| tx.exists(t)))
+    });
+    if !known {
+        return Ok(None);
+    }
+    let moved: HashSet<u32> = same.moved.iter().copied().filter(|id| after.comments.contains_key(id)).collect();
+    if moved.is_empty() {
+        return Ok(Some(false));
+    }
+    let placed = Placed::of(after, ids, Some(&moved));
+    let ends = placed.ends();
+    let across = ends.values().any(|(s, e)| matches!((s, e), (Some(s), Some(e)) if s.object != e.object));
+    let flow = across.then(|| Flow::of(after, ids));
+    let anchor = |id: u32| -> KdmResult<Option<(Value, Option<Value>)>> {
+        match ends.get(&id) {
+            Some((s, e)) => anchor_of(*s, *e, &placed, flow.as_ref(), objects).map(Some),
+            None => Ok(None),
+        }
+    };
+    let empty: Blocks = Vec::new();
+    let mut wrote = false;
+    for id in &moved {
+        let Some(c) = after.comments.get(id) else { continue };
+        let root = root_of(after, *id);
+        if root == *id {
+            let Some(thread) = ids.threads.get(id) else { continue };
+            crate::counters::thread_anchor();
+            let (fresh_anchor, fresh_props) = anchor(*id)?.unwrap_or_else(|| (json!({ "ids": [root_id().as_str()] }), None));
+            let stored = tx.get(thread, "anchor")?;
+            wrote |= set(tx, thread, "anchor", keep_stored(&stored, fresh_anchor, &placed.texts))?;
+            wrote |= set(tx, thread, ANCHOR_PROPS, fresh_props.unwrap_or(Value::Null))?;
+            continue;
+        }
+        // A reply's own range is in its registers.
+        let Some(object) = ids.comments.get(id) else { continue };
+        let parent = c.parent.filter(|p| *p != root && after.comments.contains_key(p)).and_then(|p| ids.comments.get(&p));
+        let blocks = after.parts.get(&c.part).map_or(&empty, |p| &p.blocks);
+        let mut fields = registers(c, ids.threads.get(&root), parent, anchor(*id)?, blocks, objects, false)?;
+        if let Some(Value::Object(props)) = fields.get_mut("props")
+            && let Some(fresh_anchor) = props.get("anchor").cloned()
+        {
+            let stored = tx.get(object, "props")?.get("anchor").cloned().unwrap_or(Value::Null);
+            props.insert("anchor".into(), keep_stored(&stored, fresh_anchor, &placed.texts));
+        }
+        for (field, v) in fields {
+            wrote |= set(tx, object, &field, v)?;
+        }
+    }
+    Ok(Some(wrote))
+}
+
+/// Each thread's comments in `doc`, by the comment that opens it, in comment order.
+fn members_of(doc: &Document) -> BTreeMap<u32, Vec<u32>> {
+    let mut members: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for id in doc.comments.keys() {
+        members.entry(root_of(doc, *id)).or_default().push(*id);
+    }
+    members
+}
+
+/// What two views of a document have alike for the comments (see [`write`]).
+struct Same<'a> {
+    before: &'a Document,
+    after: &'a Document,
+    /// Comments whose range markers are in a paragraph that is not the same in both (an edit
+    /// there, or the markers come or gone), or whose range runs across paragraphs.
+    moved: HashSet<u32>,
+}
+
+/// A paragraph holding comment markers: by its tool id, else by its `Arc`'s address.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum ParaKey {
+    Id(u32),
+    At(usize),
+}
+
+impl<'a> Same<'a> {
+    fn of(before: Option<&'a Document>, after: &'a Document, remap: bool) -> Option<Self> {
+        let before = before.filter(|_| !remap)?;
+        let mut moved = HashSet::new();
+        // The usual edit: the same stories with the same number of blocks, most the same `Arc`s.
+        if let Some(changed) = Self::side_by_side(before, after, &mut moved) {
+            if changed {
+                // A range across paragraphs reads the paragraphs between its ends too.
+                Self::across(before, &mut moved);
+                Self::across(after, &mut moved);
+            }
+            return Some(Self { before, after, moved });
+        }
+        let (was, now) = (Self::paragraphs(before, &mut moved), Self::paragraphs(after, &mut moved));
+        for (mine, other) in [(&was, &now), (&now, &was)] {
+            for (key, (block, markers)) in mine {
+                let same = other.get(key).is_some_and(|(o, _)| Arc::ptr_eq(o, block) || o == block);
+                if !same {
+                    moved.extend(markers.iter().map(|(id, _)| *id));
+                }
+            }
+        }
+        // A range across paragraphs: its quote reads the paragraphs between, which are not
+        // looked at here.
+        for markers in [&was, &now] {
+            let mut first: HashMap<u32, ParaKey> = HashMap::new();
+            for (key, (_, list)) in markers.iter() {
+                for (id, _) in list {
+                    if *first.entry(*id).or_insert(*key) != *key {
+                        moved.insert(*id);
+                    }
+                }
+            }
+        }
+        Some(Self { before, after, moved })
+    }
+
+    /// Compares the stories block by block when they have the same blocks in number (else `None`):
+    /// the comments with a marker in a block that is not the same `Arc` go into `moved`. Answers
+    /// whether some block differs.
+    fn side_by_side(before: &Document, after: &Document, moved: &mut HashSet<u32>) -> Option<bool> {
+        fn markers(b: &Block, moved: &mut HashSet<u32>, depth: usize) {
+            match b {
+                Block::Para(p) => moved.extend(p.objects.iter().filter_map(marker).map(|(id, _)| id)),
+                Block::Table(t) if depth <= MAX_DEPTH => {
+                    t.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks).for_each(|b| markers(b, moved, depth + 1))
+                }
+                Block::Table(_) => {}
+            }
+        }
+        fn stories(doc: &Document) -> impl Iterator<Item = &Blocks> {
+            std::iter::once(&doc.body).chain(doc.parts.iter().filter(|(_, p)| p.kind != PartKind::Comment).map(|(_, p)| &p.blocks))
+        }
+        let keys = |doc: &Document| {
+            doc.parts.iter().filter(|(_, p)| p.kind != PartKind::Comment).map(|(k, p)| (*k, p.kind, p.blocks.len())).collect::<Vec<_>>()
+        };
+        if before.body.len() != after.body.len() || keys(before) != keys(after) {
+            return None;
+        }
+        let mut changed = false;
+        for (was, now) in stories(before).zip(stories(after)) {
+            for (x, y) in was.iter().zip(now) {
+                if !Arc::ptr_eq(x, y) {
+                    changed = true;
+                    markers(x, moved, 0);
+                    markers(y, moved, 0);
+                }
+            }
+        }
+        Some(changed)
+    }
+
+    /// The comments of `doc` whose markers are in two paragraphs go into `moved`.
+    fn across(doc: &Document, moved: &mut HashSet<u32>) {
+        fn walk(blocks: &Blocks, first: &mut HashMap<u32, usize>, moved: &mut HashSet<u32>, n: &mut usize, depth: usize) {
+            if depth > MAX_DEPTH {
+                return;
+            }
+            for b in blocks {
+                match &**b {
+                    Block::Para(p) => {
+                        *n += 1;
+                        for (id, _) in p.objects.iter().filter_map(marker) {
+                            if *first.entry(id).or_insert(*n) != *n {
+                                moved.insert(id);
+                            }
+                        }
+                    }
+                    Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).for_each(|c| walk(&c.blocks, first, moved, n, depth + 1)),
+                }
+            }
+        }
+        let (mut first, mut n) = (HashMap::new(), 0usize);
+        walk(&doc.body, &mut first, moved, &mut n, 0);
+        for part in doc.parts.values().filter(|p| p.kind != PartKind::Comment) {
+            walk(&part.blocks, &mut first, moved, &mut n, 0);
+        }
+    }
+
+    /// Whether every comment's text is the same blocks in both.
+    fn texts(&self) -> bool {
+        self.after.comments.values().all(|c| match (self.before.parts.get(&c.part), self.after.parts.get(&c.part)) {
+            (Some(x), Some(y)) => x.blocks.len() == y.blocks.len() && x.blocks.iter().zip(&y.blocks).all(|(p, q)| Arc::ptr_eq(p, q) || p == q),
+            (None, None) => true,
+            _ => false,
+        })
+    }
+
+    /// The paragraphs holding comment markers, with their markers. Comments in two paragraphs with one tool id go into `clash` (neither is known to be as it
+    /// was).
+    fn paragraphs<'d>(doc: &'d Document, clash: &mut HashSet<u32>) -> HashMap<ParaKey, (&'d Arc<Block>, Vec<(u32, bool)>)> {
+        type Out<'d> = HashMap<ParaKey, (&'d Arc<Block>, Vec<(u32, bool)>)>;
+        fn walk<'d>(blocks: &'d Blocks, out: &mut Out<'d>, clash: &mut HashSet<u32>, depth: usize) {
+            if depth > MAX_DEPTH {
+                return;
+            }
+            for b in blocks {
+                match &**b {
+                    Block::Para(p) => {
+                        let markers: Vec<(u32, bool)> = p.objects.iter().filter_map(marker).collect();
+                        if !markers.is_empty() {
+                            let key = p.props.para_id.map_or(ParaKey::At(Arc::as_ptr(b) as usize), ParaKey::Id);
+                            clash.extend(markers.iter().map(|(id, _)| *id).filter(|_| out.contains_key(&key)));
+                            if let Some((_, other)) = out.get(&key) {
+                                clash.extend(other.iter().map(|(id, _)| *id));
+                            }
+                            out.entry(key).or_insert((b, markers));
+                        }
+                    }
+                    Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).for_each(|c| walk(&c.blocks, out, clash, depth + 1)),
+                }
+            }
+        }
+        let mut out = HashMap::new();
+        walk(&doc.body, &mut out, clash, 0);
+        for part in doc.parts.values().filter(|p| p.kind != PartKind::Comment) {
+            walk(&part.blocks, &mut out, clash, 0);
+        }
+        out
+    }
+
+    /// Whether comment `id` is in both, the same, with the same text, its range where it was.
+    fn comment(&self, id: u32) -> bool {
+        let (Some(was), Some(now)) = (self.before.comments.get(&id), self.after.comments.get(&id)) else { return false };
+        fn text(doc: &Document, part: u32) -> Option<&Blocks> {
+            doc.parts.get(&part).map(|p| &p.blocks)
+        }
+        was == now
+            && !self.moved.contains(&id)
+            && match (text(self.before, was.part), text(self.after, now.part)) {
+                (Some(x), Some(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| Arc::ptr_eq(p, q) || p == q),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
 /// The comment that opens `id`'s thread: up its parents while they are comments of `doc`.
 fn root_of(doc: &Document, id: u32) -> u32 {
     let mut at = id;
@@ -537,6 +832,7 @@ fn registers(
     objects: &Objects,
     root: bool,
 ) -> KdmResult<Map<String, Value>> {
+    crate::counters::registers();
     // The author is who wrote it (a principal id); a comment read from a file has only the name
     // people see (D2), so its author is empty and the name is `name`.
     let author = c.author_id.clone();
@@ -594,15 +890,49 @@ fn registers(
 /// Writes the comments of `after` (the view; `before` the view `ids` described) as threads, with
 /// `ids`' content objects already those of `after`; leaves `ids`' comment maps describing `after`.
 /// Answers whether it wrote.
-pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document, ids: &mut Ids, objects: &Objects) -> KdmResult<bool> {
-    let placed = Placed::of(after, ids);
+pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document, ids: &mut Ids, objects: &Objects, remap: bool) -> KdmResult<bool> {
+    // What `before` and `after` have alike is not written again: a comment whose fields and text
+    // are the same and whose range markers sit in the same paragraphs (the same `Arc`s), a thread
+    // whose comments all are. With no comment changed, nothing is read either.
+    let same = Same::of(before, after, remap);
+    // The comments and their texts as they were, each known: only the threads and replies whose
+    // markers sit in a paragraph that changed are written, and nothing else is read.
+    if let Some(same) = &same
+        && same.before.comments == after.comments
+        && same.texts()
+        && let Some(wrote) = ranges_only(tx, same, after, ids, objects)?
+    {
+        return Ok(wrote);
+    }
+    let kept: HashSet<u32> = same.as_ref().map(|same| after.comments.keys().copied().filter(|id| same.comment(*id)).collect()).unwrap_or_default();
+    let unchanged = |id: u32| kept.contains(&id);
+    // Threads: one per comment that opens one, holding it and its replies.
+    let members = members_of(after);
+    // A thread all of whose comments are as they were, the same ones as before.
+    let before_members = before.map(members_of).unwrap_or_default();
+    let thread_unchanged = |root: u32, members: &[u32]| {
+        before_members.get(&root).is_some_and(|was| was.as_slice() == members) && members.iter().all(|id| unchanged(*id))
+    };
+    if same.is_some()
+        && before.is_some_and(|b| b.comments.len() == after.comments.len())
+        && kept.len() == after.comments.len()
+        && after.comments.keys().all(|id| ids.comments.contains_key(id))
+        && members.keys().all(|root| ids.threads.contains_key(root))
+    {
+        return Ok(false);
+    }
+    // Only the anchors of the threads written again are worked out.
+    let wanted: Option<HashSet<u32>> = same
+        .as_ref()
+        .map(|_| members.iter().filter(|(root, list)| !thread_unchanged(**root, list)).flat_map(|(_, list)| list.iter().copied()).collect());
+    let placed = Placed::of(after, ids, wanted.as_ref());
     let ends = placed.ends();
     // The paragraphs in order, when a range crosses paragraphs.
     let across = ends.values().any(|(s, e)| matches!((s, e), (Some(s), Some(e)) if s.object != e.object));
     let flow = across.then(|| Flow::of(after, ids));
     let old_comments = std::mem::take(&mut ids.comments);
     let old_threads = std::mem::take(&mut ids.threads);
-    let old_bodies = std::mem::take(&mut ids.comment_bodies);
+    let mut old_bodies = std::mem::take(&mut ids.comment_bodies);
     let mut wrote = false;
     let anchor = |id: u32| -> KdmResult<Option<(Value, Option<Value>)>> {
         match ends.get(&id) {
@@ -624,16 +954,16 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
         }
     }
 
-    // Threads: one per comment that opens one, holding it and its replies.
-    let mut members: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for id in after.comments.keys() {
-        members.entry(root_of(after, *id)).or_default().push(*id);
-    }
     let mut threads: BTreeMap<u32, ObjectId> = BTreeMap::new();
-    for root in members.keys() {
+    for (root, list) in &members {
         let Some(c) = after.comments.get(root) else { continue };
-        let (fresh_anchor, fresh_props) = anchor(*root)?.unwrap_or_else(|| (json!({ "ids": [root_id().as_str()] }), None));
         let kept = old_threads.get(root).filter(|t| comments.contains_key(root) && tx.exists(t)).cloned();
+        if let Some(thread) = kept.as_ref().filter(|_| thread_unchanged(*root, list)) {
+            threads.insert(*root, thread.clone());
+            continue;
+        }
+        crate::counters::thread_anchor();
+        let (fresh_anchor, fresh_props) = anchor(*root)?.unwrap_or_else(|| (json!({ "ids": [root_id().as_str()] }), None));
         // Its tool id: its first comment's durable id.
         let thread_id = if c.durable_id.is_empty() { Value::Null } else { json!(c.durable_id) };
         let thread = match kept {
@@ -680,6 +1010,17 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
         let Some(object) = comments.get(id).cloned() else { continue };
         let is_new = fresh_set.contains(id);
         let root = root_of(after, *id);
+        // As it was, in the thread and under the parent it was: its registers and text are.
+        let parent_kept = c.parent.is_none_or(|p| p == root || !after.comments.contains_key(&p) || unchanged(p));
+        if !is_new
+            && unchanged(*id)
+            && parent_kept
+            && threads.get(&root) == old_threads.get(&root)
+            && let Some(body) = old_bodies.remove(id)
+        {
+            bodies.insert(*id, body);
+            continue;
+        }
         let parent = c.parent.filter(|p| *p != root && after.comments.contains_key(p)).and_then(|p| comments.get(&p));
         let blocks = blocks_for(c);
         let mut fields = registers(c, thread_of(*id), parent, if root == *id { None } else { anchor(*id)? }, blocks, objects, root == *id)?;
@@ -715,6 +1056,9 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
     // view's order; the comment that opens it first.
     for (root, members) in &members {
         let Some(thread) = threads.get(root) else { continue };
+        if threads.get(root) == old_threads.get(root) && thread_unchanged(*root, members) {
+            continue;
+        }
         let wanted: Vec<ObjectId> = members.iter().filter_map(|id| comments.get(id).cloned()).collect();
         let wanted_set: HashSet<&ObjectId> = wanted.iter().collect();
         let opener = comments.get(root).cloned();
@@ -981,9 +1325,17 @@ fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, Value, u32)
         // The paragraph and the ones after it in its story or cell, joined by a break: a
         // paragraph split since the anchor was made (here or concurrently) holds the rest of its
         // text in the next ones.
+        // A range across paragraphs is found by its part in the first one; its end moves with it.
+        let (from, to, quote) = first_part(anchor, range);
+        // The paragraph alone when the range is still exactly where it says (nearly always), so
+        // the paragraphs after it are not read for every thread.
+        let alone = text(doc, &at).is_some_and(|t| match quote.filter(|q| !q.is_empty()) {
+            Some(q) => t.get(from..to).is_some_and(|s| s.iter().copied().eq(q.chars())),
+            None => from.max(to) <= t.len(),
+        });
         let mut run: Vec<((StoryRef, Path), usize)> = Vec::new();
         let mut chars: Vec<char> = Vec::new();
-        for i in 0..FOLLOWING {
+        for i in 0..if alone { 1 } else { FOLLOWING } {
             let next = (at.0, at.1.with_last(at.1.last() + i));
             let Some(t) = text(doc, &next) else { break };
             if i > 0 {
@@ -992,8 +1344,6 @@ fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, Value, u32)
             run.push((next, t.len()));
             chars.extend(t);
         }
-        // A range across paragraphs is found by its part in the first one; its end moves with it.
-        let (from, to, quote) = first_part(anchor, range);
         let Some((start, found_to)) = relocate(from, to, quote, &chars) else { continue };
         let end = if ids.len() > 1 { (range.1 + start).saturating_sub(range.0) } else { found_to };
         let ranks = details.get("ranks").and_then(Value::as_array);

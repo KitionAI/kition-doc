@@ -219,5 +219,5 @@ fn adopt(s: &mut Session, src: Document) -> Fragment {
     let parts = src.parts.iter().filter(|(_, p)| p.kind == kition_doc_doc::PartKind::TextBox).map(|(id, p)| (*id, p.clone())).collect();
     // The pasted document's comments come with it (new comments here).
     let comment_texts = src.comments.iter().filter_map(|(id, c)| src.parts.get(&c.part).map(|p| (*id, p.clone()))).collect();
-    Fragment { blocks, parts, comments: src.comments, comment_texts }
+    Fragment { blocks, parts, comments: src.comments.into_iter().collect(), comment_texts }
 }

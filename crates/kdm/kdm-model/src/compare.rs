@@ -201,7 +201,7 @@ fn renumbered(doc: &Document) -> KdmResult<Document> {
         let key = parts.get(id).copied().unwrap_or(*id);
         out.parts.insert(key, Part { kind: part.kind, blocks: mapped.blocks(&part.blocks, 0)? });
     }
-    out.comments = BTreeMap::new();
+    out.comments = Default::default();
     for (id, c) in &doc.comments {
         let mut c = c.clone();
         c.part = parts.get(&c.part).copied().unwrap_or(c.part);

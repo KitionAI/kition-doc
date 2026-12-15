@@ -1131,7 +1131,7 @@ impl Reader<'_> {
                 }
             }
         }
-        self.doc.comments = entries;
+        self.doc.comments = entries.into();
         Ok(())
     }
 

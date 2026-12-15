@@ -58,6 +58,7 @@ fn is_text(b: &BlockIds) -> bool {
 
 impl<'a> ListShape<'a> {
     fn new(blocks: &'a [BlockIds]) -> Self {
+        crate::counters::list_shape();
         // The list as read: each block, then the paragraphs merged into it.
         let flat: Vec<&BlockIds> = blocks.iter().flat_map(|b| std::iter::once(b).chain(b.merged.iter())).collect();
         if !flat.iter().any(|b| b.text.as_ref().is_some_and(|t| has_anchor(t.runs()))) {
@@ -137,8 +138,83 @@ impl Ids {
     /// it is the end of the first (where typed text would go). `None` for no paragraph in the text
     /// form there.
     pub fn text_position(&self, part: Option<u32>, path: &[u32], offset: usize) -> Option<(ObjectId, usize)> {
-        let (blocks, index) = self.list_at(part, path)?;
-        let segments = ListShape::new(blocks).segments(blocks.get(index)?);
+        Positions::new(self).text_position(part, path, offset)
+    }
+
+    /// Where the replica's text position (`object`'s text field, offset `offset`) shows in the
+    /// view: the paragraph's story (`None`: the body) and path, and the view offset (characters,
+    /// comment anchors left out). An offset on an anchor, or past what the field shows, is the
+    /// nearest place before it that shows. `None` for an object that is no shown paragraph.
+    pub fn view_position(&self, object: &ObjectId, offset: usize) -> Option<(Option<u32>, Vec<u32>, usize)> {
+        Positions::new(self).view_position(object, offset)
+    }
+}
+
+/// Text positions of many places at once ([`Ids::text_position`], [`Ids::view_position`]): each
+/// block list's shape is built once, and blocks are found by object through one index, so a
+/// thread list or a batch of anchors costs one pass over the document, not one per place.
+pub struct Positions<'a> {
+    ids: &'a Ids,
+    shapes: HashMap<(usize, usize), ListShape<'a>>,
+    index: Option<HashMap<&'a ObjectId, (Option<u32>, Vec<u32>)>>,
+}
+
+impl<'a> Positions<'a> {
+    pub fn new(ids: &'a Ids) -> Self {
+        Self { ids, shapes: HashMap::new(), index: None }
+    }
+
+    fn shape(&mut self, blocks: &'a [BlockIds]) -> &ListShape<'a> {
+        self.shapes.entry((blocks.as_ptr() as usize, blocks.len())).or_insert_with(|| ListShape::new(blocks))
+    }
+
+    /// [`Ids::find_block`], through an index of every block (built on first use).
+    pub fn find_block(&mut self, object: &ObjectId) -> Option<(Option<u32>, Vec<u32>)> {
+        fn walk<'b>(
+            blocks: &'b [BlockIds],
+            part: Option<u32>,
+            path: &mut Vec<u32>,
+            out: &mut HashMap<&'b ObjectId, (Option<u32>, Vec<u32>)>,
+            depth: usize,
+        ) {
+            if depth > MAX_DEPTH {
+                return;
+            }
+            for (i, block) in blocks.iter().enumerate() {
+                path.push(u32::try_from(i).unwrap_or(u32::MAX));
+                // A merged paragraph is where its holder is.
+                for object in std::iter::once(&block.object).chain(block.merged.iter().map(|m| &m.object)) {
+                    out.entry(object).or_insert_with(|| (part, path.clone()));
+                }
+                for (r, row) in block.table.iter().flat_map(|t| t.rows.iter().enumerate()) {
+                    for (c, cell) in row.cells.iter().enumerate() {
+                        path.push(u32::try_from(r).unwrap_or(u32::MAX));
+                        path.push(u32::try_from(c).unwrap_or(u32::MAX));
+                        walk(&cell.blocks, part, path, out, depth + 1);
+                        path.truncate(path.len().saturating_sub(2));
+                    }
+                }
+                path.pop();
+            }
+        }
+        let ids = self.ids;
+        let index = self.index.get_or_insert_with(|| {
+            crate::counters::block_index();
+            let mut out = HashMap::new();
+            walk(&ids.body, None, &mut Vec::new(), &mut out, 0);
+            for (id, part) in &ids.parts {
+                walk(&part.blocks, Some(*id), &mut Vec::new(), &mut out, 0);
+            }
+            out
+        });
+        index.get(object).cloned()
+    }
+
+    /// [`Ids::text_position`].
+    pub fn text_position(&mut self, part: Option<u32>, path: &[u32], offset: usize) -> Option<(ObjectId, usize)> {
+        let ids = self.ids;
+        let (blocks, index) = ids.list_at(part, path)?;
+        let segments = self.shape(blocks).segments(blocks.get(index)?);
         let mut at = 0usize;
         for segment in &segments {
             if offset <= at.saturating_add(segment.len) {
@@ -150,15 +226,13 @@ impl Ids {
         segments.last().map(|s| (s.object.clone(), s.start.saturating_add(s.len)))
     }
 
-    /// Where the replica's text position (`object`'s text field, offset `offset`) shows in the
-    /// view: the paragraph's story (`None`: the body) and path, and the view offset (characters,
-    /// comment anchors left out). An offset on an anchor, or past what the field shows, is the
-    /// nearest place before it that shows. `None` for an object that is no shown paragraph.
-    pub fn view_position(&self, object: &ObjectId, offset: usize) -> Option<(Option<u32>, Vec<u32>, usize)> {
+    /// [`Ids::view_position`].
+    pub fn view_position(&mut self, object: &ObjectId, offset: usize) -> Option<(Option<u32>, Vec<u32>, usize)> {
         let (part, path) = self.find_block(object)?;
         let (&last, parent) = path.split_last()?;
-        let (blocks, _) = self.list_at(part, &path)?;
-        let shape = ListShape::new(blocks);
+        let ids = self.ids;
+        let (blocks, _) = ids.list_at(part, &path)?;
+        let shape = self.shape(blocks);
         // A field's text shows in its own paragraph, or (its tails) in others of its list.
         let shown: Vec<(usize, Vec<Segment>)> = if shape.composed() {
             blocks.iter().enumerate().map(|(index, b)| (index, shape.segments(b))).collect()
