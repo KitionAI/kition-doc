@@ -1,5 +1,9 @@
-//! The Kition document id a `.docx` carries (D5): a custom XML part of Kition's own,
-//! `customXml/item<N>.xml` holding `<kition xmlns="urn:kition:doc:1"><docId>…</docId></kition>`,
+//! The Kition document id a `.docx` carries (D5), and what Kition keeps of its comments that
+//! OOXML has no place for (who a comment mentions, what a thread suggests): a custom XML part of
+//! Kition's own, `customXml/item<N>.xml` holding `<kition xmlns="urn:kition:doc:1"><docId>…</docId>
+//! <comments><comment paraId="…"><mention person="…" name="…" start="…" length="…"/><suggest
+//! text="…" quote="…" outcome="…"/></comment></comments></kition>` (each part optional; a comment
+//! named by the `w14:paraId` of its last paragraph, as `commentsExtended` names it),
 //! with its properties part (`itemProps<N>.xml`, a fixed `ds:itemID`), related from the main
 //! document by a `customXml` relationship. This is where OOXML keeps a program's own data: it is
 //! not shown, and other programs keep it when they save. Opened, the id is the document's
@@ -41,8 +45,85 @@ pub(crate) fn read_part(bytes: &[u8]) -> Option<String> {
 
 /// Kition's part holding `id`.
 pub(crate) fn item_xml(id: &str) -> Vec<u8> {
-    format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{}<kition xmlns="{NAMESPACE}"><docId>{}</docId></kition>"#, "\n", esc(id))
-        .into_bytes()
+    part_xml(Some(id), &[])
+}
+
+/// Most mentions read for one comment.
+const MAX_MENTIONS: usize = 256;
+
+/// Kition's part holding `id` (when there is one) and, for each comment by its paragraph id, who
+/// it mentions and what it suggests.
+pub(crate) fn part_xml(id: Option<&str>, comments: &[(&str, &kition_doc_doc::Comment)]) -> Vec<u8> {
+    let mut out = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{}<kition xmlns="{NAMESPACE}">"#, "\n");
+    if let Some(id) = id {
+        out.push_str(&format!("<docId>{}</docId>", esc(id)));
+    }
+    let comments: Vec<_> = comments.iter().filter(|(_, c)| !c.mentions.is_empty() || c.suggest.is_some()).collect();
+    if !comments.is_empty() {
+        out.push_str("<comments>");
+        for (para_id, c) in comments {
+            out.push_str(&format!(r#"<comment paraId="{}">"#, esc(para_id)));
+            for m in &c.mentions {
+                out.push_str(&format!(r#"<mention person="{}" name="{}" start="{}" length="{}"/>"#, esc(&m.person), esc(&m.name), m.start, m.length));
+            }
+            if let Some(suggest) = &c.suggest {
+                out.push_str(&format!(r#"<suggest text="{}" quote="{}""#, esc(&suggest.text), esc(&suggest.quote)));
+                if !suggest.outcome.is_empty() {
+                    out.push_str(&format!(r#" outcome="{}""#, esc(&suggest.outcome)));
+                }
+                out.push_str("/>");
+            }
+            out.push_str("</comment>");
+        }
+        out.push_str("</comments>");
+    }
+    out.push_str("</kition>");
+    out.into_bytes()
+}
+
+/// What Kition's part keeps of one comment: its paragraph id, who it mentions, what it suggests.
+pub(crate) type CommentExtra = (String, Vec<kition_doc_doc::Mention>, Option<kition_doc_doc::Suggestion>);
+
+/// What Kition's part `bytes` keeps of comments (nothing when they are not Kition's part).
+pub(crate) fn read_comments(bytes: &[u8]) -> Vec<CommentExtra> {
+    let Ok(root) = crate::xml::parse(bytes) else { return Vec::new() };
+    if root.name != "kdoc:kition" {
+        return Vec::new();
+    }
+    let number = |e: &crate::xml::El, name: &str| e.attr(name).and_then(|v| v.trim().parse::<u32>().ok());
+    root.children("kdoc:comments")
+        .flat_map(|list| list.children("kdoc:comment"))
+        .filter_map(|c| {
+            let para_id = c.attr("paraId")?.to_owned();
+            let mentions = c
+                .children("kdoc:mention")
+                .take(MAX_MENTIONS)
+                .filter_map(|m| {
+                    Some(kition_doc_doc::Mention {
+                        person: m.attr("person")?.to_owned(),
+                        name: m.attr("name")?.to_owned(),
+                        start: number(m, "start")?,
+                        length: number(m, "length")?,
+                    })
+                })
+                .collect();
+            let suggest = c.child("kdoc:suggest").map(|e| kition_doc_doc::Suggestion {
+                text: e.attr("text").unwrap_or("").to_owned(),
+                quote: e.attr("quote").unwrap_or("").to_owned(),
+                outcome: e.attr("outcome").filter(|o| matches!(*o, "accepted" | "rejected")).unwrap_or("").to_owned(),
+            });
+            Some((para_id, mentions, suggest))
+        })
+        .collect()
+}
+
+/// Kition's part in `pkg` (the main document's `customXml` relationship whose target is Kition's
+/// part, with a document id or not), its part name and bytes.
+pub(crate) fn find_own<'p>(pkg: &'p Package, main_rels: &crate::package::Rels) -> Option<(String, &'p [u8])> {
+    main_rels.list.iter().filter(|r| !r.external && rel_is(&r.kind, CUSTOM_XML)).find_map(|r| {
+        let bytes = pkg.get(&r.target)?;
+        crate::xml::parse(bytes).ok().filter(|root| root.name == "kdoc:kition").map(|_| (r.target.clone(), bytes))
+    })
 }
 
 /// Kition's part's properties part.
@@ -97,13 +178,22 @@ pub fn with_doc_id(package: &[u8], id: &str) -> Result<Vec<u8>, DocxError> {
             drop(raw);
             let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
             out.start_file(name.as_str(), options).map_err(zip_err)?;
-            out.write_all(&item_xml(id)).map_err(|e| DocxError::Zip(e.to_string()))?;
+            out.write_all(&with_id(pkg.get(&part).unwrap_or_default(), id)).map_err(|e| DocxError::Zip(e.to_string()))?;
         } else {
             // Every other entry is copied as it is, compressed bytes and all.
             out.raw_copy_file(raw).map_err(zip_err)?;
         }
     }
     Ok(out.finish().map_err(|e| DocxError::Zip(e.to_string()))?.into_inner())
+}
+
+/// Kition's part `bytes` holding document id `id` instead of its own, the rest as it was.
+fn with_id(bytes: &[u8], id: &str) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes);
+    match (text.find("<docId>"), text.find("</docId>")) {
+        (Some(open), Some(close)) if open < close => format!("{}<docId>{}{}", &text[..open], esc(id), &text[close..]).into_bytes(),
+        _ => item_xml(id),
+    }
 }
 
 #[cfg(test)]

@@ -64,6 +64,10 @@ pub const SCENARIOS: &[Scenario] = &[
     Scenario { name: "long-body-10000", threads: 1, comments: 1, make: long_body },
     Scenario { name: "threads-2000", threads: 2000, comments: 2667, make: threads_2000 },
     Scenario { name: "commenter-session", threads: 2, comments: 3, make: commenter_session },
+    Scenario { name: "mentions", threads: 1, comments: 2, make: mentions },
+    Scenario { name: "suggestion-made", threads: 1, comments: 1, make: suggestion_made },
+    Scenario { name: "suggestion-accepted", threads: 1, comments: 1, make: suggestion_accepted },
+    Scenario { name: "suggestion-rejected", threads: 1, comments: 1, make: suggestion_rejected },
     Scenario { name: "editor-session", threads: 2, comments: 3, make: editor_session },
 ];
 
@@ -510,17 +514,70 @@ fn editor_session() -> Result<DocDocument, String> {
     Ok(doc)
 }
 
+/// A mention as the commands take it: `@name` at `start` (UTF-16 units).
+fn mention(who: Who, start: usize) -> Value {
+    json!({ "person": who.0, "name": who.1, "start": start, "length": who.1.encode_utf16().count() + 1 })
+}
+
+/// Comments that mention people (CJK and emoji before them, so UTF-16 units differ from
+/// characters), one edited so its mention moves.
+fn mentions() -> Result<DocDocument, String> {
+    let mut doc = written(&["Please check the totals."])?;
+    select(&mut doc, &body(), &[0], 17, 23)?;
+    let text = "数字 🎉 @Bo Chen can you check?";
+    let made = run(&mut doc, "comment.add", json!({ "body": text, "author": ANN.0, "name": ANN.1, "mentions": [mention(BO, 6)] }))?;
+    let thread = made["id"].clone();
+    run(
+        &mut doc,
+        "comment.reply",
+        json!({ "id": thread, "body": "Done, @Ann Lee and @王小明.", "author": BO.0, "name": BO.1, "mentions": [mention(ANN, 6), mention(WANG, 19)] }),
+    )?;
+    run(&mut doc, "comment.edit", json!({ "id": thread, "body": "Totals: 数字 🎉 @Bo Chen can you check them?" }))?;
+    Ok(doc)
+}
+
+/// Ann suggests that "beta" in "Alpha beta gamma." become "delta".
+fn suggested() -> Result<(DocDocument, Value), String> {
+    let mut doc = written(&["Alpha beta gamma."])?;
+    select(&mut doc, &body(), &[0], 6, 10)?;
+    let made = run(&mut doc, "comment.add", json!({ "body": "A better word?", "author": ANN.0, "name": ANN.1, "suggest": { "text": "delta" } }))?;
+    Ok((doc, made["id"].clone()))
+}
+
+fn suggestion_made() -> Result<DocDocument, String> {
+    Ok(suggested()?.0)
+}
+
+/// An editor (Dee) accepts Ann's suggestion: Ann's tracked deletion and insertion.
+fn suggestion_accepted() -> Result<DocDocument, String> {
+    let (mut doc, thread) = suggested()?;
+    doc.set_comment_identity(DEE.0, DEE.1);
+    run(&mut doc, "comment.accept", json!({ "id": thread }))?;
+    Ok(doc)
+}
+
+fn suggestion_rejected() -> Result<DocDocument, String> {
+    let (mut doc, thread) = suggested()?;
+    doc.set_comment_identity(DEE.0, DEE.1);
+    run(&mut doc, "comment.reject", json!({ "id": thread }))?;
+    Ok(doc)
+}
+
 // --- Samples and their check --------------------------------------------------------------------
 
 /// What a thread list says that a `.docx` keeps: each thread's quote and resolved flag, and its
-/// comments' names and texts (a principal id is not kept in a `.docx`; ids are a session's own),
+/// comments' names, texts, mentions and suggestions (a principal id is not kept in a `.docx`; ids are a session's own),
 /// sorted.
 pub fn summary(doc: &mut DocDocument) -> Result<Vec<Value>, String> {
     let mut list: Vec<Value> = threads(doc)?
         .iter()
         .map(|t| {
-            let comments: Vec<Value> =
-                t["comments"].as_array().into_iter().flatten().map(|c| json!({ "name": c["name"], "body": c["body"] })).collect();
+            let comments: Vec<Value> = t["comments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| json!({ "name": c["name"], "body": c["body"], "mentions": c["mentions"], "suggest": c["suggest"] }))
+                .collect();
             json!({ "quote": t["anchor"]["quote"], "resolved": t["resolved"], "comments": comments })
         })
         .collect();

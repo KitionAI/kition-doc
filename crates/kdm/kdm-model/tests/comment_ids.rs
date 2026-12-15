@@ -125,3 +125,39 @@ fn a_comment_made_here_keeps_its_utc_time_and_its_origin() {
     let people = again.passthrough.get("word/people.xml").map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     assert!(people.contains(r#"w15:author="Cy""#), "{people}");
 }
+
+/// Who a comment mentions and what a thread suggests are the `Comment`'s own `mentions` and
+/// `suggest` (optional fields a kit may add, rule M23): they replicate, survive an edit on
+/// another replica, and are saved with the comment.
+#[test]
+fn mentions_and_suggestions_replicate_and_save() {
+    let mut d = document();
+    let part = d.comments[&1].part;
+    d.parts.get_mut(&part).unwrap_or_else(|| panic!("part")).blocks = vec![para("Check this, @Bo")];
+    let first_comment = d.comments.get_mut(&1).unwrap_or_else(|| panic!("comment"));
+    first_comment.mentions = vec![kition_doc_doc::Mention { person: "user:bo".into(), name: "Bo".into(), start: 12, length: 3 }];
+    first_comment.suggest = Some(kition_doc_doc::Suggestion { text: "Commented!".into(), quote: "Commented".into(), outcome: String::new() });
+    let blobs = SharedBlobs::default();
+    let (replica, _) = new_replica(&d, &blobs);
+    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    assert_eq!(read.comments, d.comments);
+
+    let mut a = first(&d, &blobs);
+    let mut b = peer(&a, 2, &blobs);
+    edit(&mut b, &blobs, |d| {
+        let c = d.comments.get_mut(&1).unwrap_or_else(|| panic!("comment"));
+        c.resolved = true;
+        if let Some(suggest) = c.suggest.as_mut() {
+            suggest.outcome = "rejected".into();
+        }
+    });
+    sync(&mut a, &mut b);
+    let c = &a.model().document.comments[&1];
+    assert_eq!(c.mentions, d.comments[&1].mentions);
+    assert_eq!(c.suggest.as_ref().map(|s| s.outcome.as_str()), Some("rejected"));
+
+    let bytes = encode("Comments.docx", &a.model().document).unwrap_or_else(|error| panic!("encode: {error}"));
+    let again = decode("Comments.docx", &bytes).unwrap_or_else(|error| panic!("decode: {error}"));
+    assert_eq!(again.comments[&1].mentions, d.comments[&1].mentions);
+    assert_eq!(again.comments[&1].suggest.as_ref().map(|s| (s.text.as_str(), s.outcome.as_str())), Some(("Commented!", "rejected")));
+}

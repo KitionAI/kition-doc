@@ -538,3 +538,187 @@ fn a_comments_text_is_edited_only_by_its_author_and_any_editor_resolves_or_delet
     b.host_comment_identity = Some(("user:ann".into(), "Ann".into()));
     run(&mut b, "comment.edit", json!({ "id": ann, "body": "Ann's, edited" }));
 }
+
+/// A mention as the commands take it.
+fn mention(person: &str, name: &str, start: usize) -> Value {
+    json!({ "person": person, "name": name, "start": start, "length": name.encode_utf16().count() + 1 })
+}
+
+fn mentions_of(thread: &Value, n: usize) -> Value {
+    thread["comments"][n]["mentions"].clone()
+}
+
+#[test]
+fn mentions_are_checked_listed_followed_and_kept_in_the_file() {
+    let mut s = new_session();
+    select(&mut s, 1, 0, 4);
+    // UTF-16 units: "😀 " is three before "@Bo Chen".
+    let body = "😀 @Bo Chen, see @Ann.";
+    let made = run(
+        &mut s,
+        "comment.add",
+        json!({ "body": body, "name": "Cy", "mentions": [mention("user:bo", "Bo Chen", 3), mention("user:ann", "Ann", 17)] }),
+    );
+    let thread = made["id"].clone();
+    let found = threads(&mut s);
+    assert_eq!(
+        mentions_of(&found[0], 0),
+        json!([{ "person": "user:bo", "name": "Bo Chen", "start": 3, "length": 8 }, { "person": "user:ann", "name": "Ann", "start": 17, "length": 4 }])
+    );
+    // A range that does not say "@" and the name, one past the end, overlapping ones: refused.
+    for bad in [
+        json!([mention("user:bo", "Bo Chen", 2)]),
+        json!([mention("user:ann", "Ann", 30)]),
+        json!([{ "person": "user:bo", "name": "Bo Chen", "start": 3, "length": 8 }, { "person": "user:x", "name": "Bo", "start": 3, "length": 3 }]),
+        json!([{ "name": "Ann", "start": 17, "length": 4 }]),
+    ] {
+        let error = s.run("comment.reply", &json!({ "id": thread, "body": body, "mentions": bad })).err().unwrap_or_else(|| panic!("{bad} ran"));
+        assert!(error.to_string().contains("mentions"), "{error}");
+    }
+    run(&mut s, "comment.reply", json!({ "id": thread, "body": "Thanks @Cy", "name": "Bo Chen", "mentions": [mention("user:cy", "Cy", 7)] }));
+    assert_eq!(mentions_of(&threads(&mut s)[0], 1), json!([{ "person": "user:cy", "name": "Cy", "start": 7, "length": 3 }]));
+
+    // Edited without `mentions`: a mention the text still says moves with it; one it no longer
+    // says goes.
+    run(&mut s, "comment.edit", json!({ "id": thread, "body": "Hello there @Bo Chen." }));
+    assert_eq!(mentions_of(&threads(&mut s)[0], 0), json!([{ "person": "user:bo", "name": "Bo Chen", "start": 12, "length": 8 }]));
+    // With `mentions`, the call's.
+    run(&mut s, "comment.edit", json!({ "id": thread, "body": "Hello there @Bo Chen.", "mentions": [] }));
+    assert!(threads(&mut s)[0]["comments"][0].get("mentions").is_none());
+    run(
+        &mut s,
+        "comment.edit",
+        json!({ "id": thread, "body": "@Ann and @Bo Chen", "mentions": [mention("user:ann", "Ann", 0), mention("user:bo", "Bo Chen", 9)] }),
+    );
+    let listed = threads(&mut s);
+
+    // Saved and opened again, the text says "@Ann" and the mentions are there.
+    let bytes = kition_doc_docx::write(&s.doc).unwrap_or_else(|e| panic!("{e}"));
+    let mut again = Session::new(kition_doc_docx::read(&bytes).unwrap_or_else(|e| panic!("{e}")));
+    let reread = threads(&mut again);
+    assert_eq!(reread[0]["comments"][0]["body"], json!("@Ann and @Bo Chen"));
+    assert_eq!(mentions_of(&reread[0], 0), mentions_of(&listed[0], 0));
+    assert_eq!(mentions_of(&reread[0], 1), mentions_of(&listed[0], 1));
+
+    // Copied and pasted, the copy mentions the same people.
+    let end = s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(1)).map_or(0, |p| p.text.chars().count());
+    select(&mut s, 1, 0, end);
+    run(&mut s, "edit.copy", json!({}));
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "edit.paste", json!({}));
+    let found = threads(&mut s);
+    assert_eq!(found.len(), 2);
+    assert_eq!(mentions_of(&found[1], 0), mentions_of(&found[0], 0));
+}
+
+/// "Alpha beta gamma." with Ann's suggestion that "beta" become "delta", in a session signed in
+/// as Dee, an editor.
+fn suggested() -> (Session, Value) {
+    let mut s = Session::new(Document::new());
+    run(&mut s, "text.insert", json!({ "text": "Alpha beta gamma." }));
+    select(&mut s, 0, 6, 10);
+    let thread =
+        run(&mut s, "comment.add", json!({ "body": "Better word?", "author": "user:ann", "name": "Ann", "suggest": { "text": "delta" } }))["id"]
+            .clone();
+    s.host_comment_identity = Some(("user:dee".into(), "Dee".into()));
+    (s, thread)
+}
+
+#[test]
+fn an_accepted_suggestion_is_a_tracked_change_by_its_suggester() {
+    let (mut s, thread) = suggested();
+    let found = threads(&mut s);
+    assert_eq!(found[0]["comments"][0]["suggest"], json!({ "text": "delta", "quote": "beta" }));
+    assert!(!s.doc.settings.track_changes);
+    let answer = run(&mut s, "comment.accept", json!({ "id": thread }));
+    assert_eq!(answer["outcome"], json!("accepted"));
+    assert!(!s.doc.settings.track_changes, "tracking stays as it was");
+    let found = threads(&mut s);
+    assert_eq!(found[0]["resolved"], json!(true));
+    assert_eq!(found[0]["comments"][0]["suggest"]["outcome"], json!("accepted"));
+    let kinds: Vec<(kition_doc_engine::doc::RevisionKind, String)> = s.doc.revisions.iter().map(|r| (r.kind, r.author.clone())).collect();
+    assert!(kinds.iter().all(|(_, author)| author == "Ann"), "{kinds:?}");
+    assert!(kinds.iter().any(|(k, _)| *k == kition_doc_engine::doc::RevisionKind::Insert), "{kinds:?}");
+    assert!(kinds.iter().any(|(k, _)| *k == kition_doc_engine::doc::RevisionKind::Delete), "{kinds:?}");
+    // Saved, a standard deletion and insertion by Ann.
+    let bytes = kition_doc_docx::write(&s.doc).unwrap_or_else(|e| panic!("{e}"));
+    let again = kition_doc_docx::read(&bytes).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(again.revisions.iter().filter(|r| r.author == "Ann").count(), again.revisions.len());
+    // Accepting every change leaves the suggested text.
+    let mut t = Session::new(again);
+    run(&mut t, "change.acceptAll", json!({}));
+    assert_eq!(t.doc.plain_text(kition_doc_engine::doc::StoryRef::Body), "Alpha delta gamma.");
+    // Not twice; and one Undo takes it all back.
+    assert!(s.run("comment.accept", &json!({ "id": thread })).is_err());
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.doc.revisions.is_empty());
+    assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body), "Alpha beta gamma.");
+    assert_eq!(threads(&mut s)[0]["resolved"], json!(false));
+    assert_eq!(threads(&mut s)[0]["comments"][0]["suggest"], json!({ "text": "delta", "quote": "beta" }));
+}
+
+#[test]
+fn a_rejected_suggestion_resolves_its_thread_and_leaves_the_text() {
+    let (mut s, thread) = suggested();
+    run(&mut s, "comment.reject", json!({ "id": thread }));
+    let found = threads(&mut s);
+    assert_eq!(found[0]["resolved"], json!(true));
+    assert_eq!(found[0]["comments"][0]["suggest"]["outcome"], json!("rejected"));
+    assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body), "Alpha beta gamma.");
+    assert!(s.doc.revisions.is_empty());
+    assert!(s.run("comment.accept", &json!({ "id": thread })).is_err(), "a rejected suggestion is not accepted");
+    // Saved and opened again, the suggestion and its outcome are there.
+    let bytes = kition_doc_docx::write(&s.doc).unwrap_or_else(|e| panic!("{e}"));
+    let mut again = Session::new(kition_doc_docx::read(&bytes).unwrap_or_else(|e| panic!("{e}")));
+    assert_eq!(threads(&mut again)[0]["comments"][0]["suggest"], json!({ "text": "delta", "quote": "beta", "outcome": "rejected" }));
+}
+
+#[test]
+fn a_suggestion_on_text_that_changed_is_not_accepted() {
+    let (mut s, thread) = suggested();
+    // "beta" becomes "betas": a character typed into the range.
+    run(&mut s, "comment.goto", json!({ "id": thread }));
+    let at = s.sel.ordered().1;
+    s.sel = kition_doc_engine::Selection::caret(at);
+    run(&mut s, "text.insert", json!({ "text": "s" }));
+    let error = s.run("comment.accept", &json!({ "id": thread })).err().unwrap_or_else(|| panic!("accepted"));
+    assert!(error.to_string().contains("changed"), "{error}");
+    // A thread without a suggestion has nothing to accept or reject.
+    select(&mut s, 0, 0, 5);
+    let plain = run(&mut s, "comment.add", json!({ "body": "No suggestion", "name": "Ann" }))["id"].clone();
+    assert!(s.run("comment.accept", &json!({ "id": plain })).is_err());
+    assert!(s.run("comment.reject", &json!({ "id": plain })).is_err());
+    // A suggestion that says what the text already says is refused ("Alpha", after the new
+    // thread's start marker).
+    select(&mut s, 0, 1, 6);
+    assert!(s.run("comment.add", &json!({ "body": "x", "name": "Ann", "suggest": { "text": "Alpha" } })).is_err());
+}
+
+#[test]
+fn a_commenter_suggests_but_only_an_editor_accepts_or_rejects() {
+    let mut a = new_session();
+    let mut b = peer(&mut a);
+    b.set_comment_only(true);
+    b.host_comment_identity = Some(("user:bob".into(), "Bob".into()));
+    select(&mut b, 0, 0, 5);
+    let thread = run(&mut b, "comment.add", json!({ "body": "Shorter?", "suggest": { "text": "A" } }))["id"].clone();
+    for command in ["comment.accept", "comment.reject"] {
+        let error = b.run(command, &json!({ "id": thread })).err().unwrap_or_else(|| panic!("{command} ran"));
+        assert!(error.to_string().contains("commenting only"), "{error}");
+    }
+    sync(&mut a, &mut b);
+    // The editor accepts Bob's suggestion: Bob's tracked change.
+    let id = thread_saying(&mut a, "Shorter?");
+    assert_eq!(threads(&mut a)[0]["comments"][0]["suggest"], json!({ "text": "A", "quote": "Alpha" }), "the suggestion travels with the comment");
+    run(&mut a, "comment.accept", json!({ "id": id }));
+    assert!(a.doc.revisions.iter().all(|r| r.author == "Bob"));
+    // An agent suggests under its own name.
+    let agent = kition_doc_engine::Origin::agent("agent:helper");
+    select(&mut a, 1, 0, 4);
+    a.execute_as("comment.add", &json!({ "body": "Rename", "author": "agent:helper", "name": "Helper", "suggest": { "text": "Gamma" } }), &agent)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let helper = thread_saying(&mut a, "Rename");
+    run(&mut a, "comment.accept", json!({ "id": helper }));
+    assert!(a.doc.revisions.iter().any(|r| r.author == "Helper"));
+}

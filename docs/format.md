@@ -447,8 +447,10 @@ tool id `comment:` + `id`.
 | `created` | string |  | optional |
 | `id` | string |  | optional, read-only |
 | `initials` | string |  | optional |
+| `mentions` | json | array of [`Mention`](#mention) | optional, The people its text mentions, in order: `@` and the name at `start` (UTF-16 units of `body`), `length` units long. |
 | `name` | string |  | optional |
 | `props` | json | members `date`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor`, `anchorProps` and 2 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
+| `suggest` | json | [`Suggestion`](#suggestion) | optional, What the first comment of a thread suggests the thread's anchored text become. |
 
 `Comment.props` members:
 
@@ -1124,6 +1126,17 @@ A list: its definition and what it overrides.
 | `level` | integer |  | required |  |
 | `definition` | [`Level`](#level) |  | required |  |
 
+### `Mention`
+
+A person a comment's text mentions.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `person` | string |  | required | Who: a principal id. |
+| `name` | string |  | required | The name the text shows after `@`. |
+| `start` | integer |  | required | Where `@` is in the comment's `body`, in UTF-16 units. |
+| `length` | integer |  | required | How long the mention is in the `body`, in UTF-16 units: `@` and the name. |
+
 ### `NoteRefObject`
 
 A footnote or endnote reference.
@@ -1382,6 +1395,16 @@ A style.
 | `hidden` | boolean |  | required |  |
 | `builtIn` | boolean |  | required | A built-in style. |
 | `table` | [`TableStyleParts`](#tablestyleparts) |  |  |  |
+
+### `Suggestion`
+
+A suggested change of a comment thread's anchored text.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `text` | string |  | required | What the anchored text becomes. |
+| `quote` | string |  | required | The anchored text when the suggestion was made. |
+| `outcome` | one of `accepted`, `rejected` |  |  | Whether it was accepted or rejected; left out while it is open. |
 
 ### `TabStop`
 

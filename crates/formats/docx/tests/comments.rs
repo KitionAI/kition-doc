@@ -423,3 +423,83 @@ fn a_person_with_an_unknown_presence_provider_is_saved_without_one() {
     assert_eq!(attrs(&out, "w15:presenceInfo", "w15:providerId"), ["None", "AD", "Windows Live"], "{out}");
     assert_eq!(attrs(&out, "w15:presenceInfo", "w15:userId"), ["Ann", "Ben", "Cy"], "{out}");
 }
+
+/// The custom XML parts of a package: (name, text).
+fn custom_parts(bytes: &[u8]) -> Vec<(String, String)> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let names: Vec<String> = zip.file_names().filter(|n| n.starts_with("customXml/item") && !n.contains("Props")).map(str::to_owned).collect();
+    names
+        .into_iter()
+        .map(|n| {
+            let mut text = String::new();
+            zip.by_name(&n).unwrap().read_to_string(&mut text).unwrap();
+            (n, text)
+        })
+        .collect()
+}
+
+/// Who a comment mentions and what a thread suggests have no place in OOXML: the text says
+/// "@Name" and the comments part is standard; Kition's own custom XML part (the one that carries
+/// the document id) keeps them, by the comment's paragraph id, with no document id when there is
+/// none. Read back, they are the comments' again; a mention the text no longer says is dropped,
+/// and an entry no comment has is ignored. Changing the document id keeps them.
+#[test]
+fn mentions_and_suggestions_ride_in_kitions_own_part() {
+    let mut d = thread_made_here();
+    let edit = |d: &mut Document, id: u32, text: &str| {
+        let part = d.comments[&id].part;
+        d.parts.get_mut(&part).unwrap().blocks = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text(text, Default::default()))];
+    };
+    edit(&mut d, 0, "Why beta, @Bo & <Cy>?");
+    let mention = |person: &str, name: &str, start: u32| kition_doc_doc::Mention {
+        person: person.into(),
+        name: name.into(),
+        start,
+        length: name.encode_utf16().count() as u32 + 1,
+    };
+    d.comments.get_mut(&0).unwrap().mentions = vec![mention("user:bo", "Bo & <Cy>", 10)];
+    d.comments.get_mut(&0).unwrap().suggest =
+        Some(kition_doc_doc::Suggestion { text: "delta \"x\"\nnext".into(), quote: "beta".into(), outcome: String::new() });
+    edit(&mut d, 1, "Because, @Ann Lee.");
+    d.comments.get_mut(&1).unwrap().mentions = vec![mention("user:ann", "Ann Lee", 9)];
+
+    let written = kition_doc_docx::write(&d).unwrap();
+    let comments = part(&written, "word/comments.xml").unwrap();
+    assert!(comments.contains("Why beta, @Bo &amp; &lt;Cy&gt;?"), "the text says the mention: {comments}");
+    assert!(!comments.contains("mention"), "nothing of Kition's in the comments part: {comments}");
+    let own = custom_parts(&written);
+    assert_eq!(own.len(), 1, "{own:?}");
+    assert!(own[0].1.contains("urn:kition:doc:1") && !own[0].1.contains("<docId>"), "{}", own[0].1);
+    let types = part(&written, "[Content_Types].xml").unwrap();
+    assert!(types.contains("customXmlProperties+xml"), "{types}");
+
+    let again = kition_doc_docx::read(&written).unwrap();
+    assert_eq!(again.comments[&0].mentions, d.comments[&0].mentions);
+    assert_eq!(again.comments[&0].suggest, d.comments[&0].suggest);
+    assert_eq!(again.comments[&1].mentions, d.comments[&1].mentions);
+    assert_eq!(again.comments[&1].suggest, None);
+    assert_eq!(kition_doc_docx::doc_id_of(&written), None, "no document id");
+    // Saved again, one part of Kition's, not two.
+    let twice = kition_doc_docx::write(&again).unwrap();
+    assert_eq!(custom_parts(&twice).len(), 1);
+
+    // With a document id, the same part holds both, and a new id keeps the comments.
+    let mut with_id = again.clone();
+    with_id.passthrough.insert(kition_doc_docx::DOC_ID_KEY.into(), std::sync::Arc::new(b"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".to_vec()));
+    let bytes = kition_doc_docx::write(&with_id).unwrap();
+    assert_eq!(custom_parts(&bytes).len(), 1);
+    let forked = kition_doc_docx::with_doc_id(&bytes, "0190a1b2-0000-7e5f-8a9b-0c1d2e3f4a5b").unwrap();
+    assert_eq!(kition_doc_docx::doc_id_of(&forked).as_deref(), Some("0190a1b2-0000-7e5f-8a9b-0c1d2e3f4a5b"));
+    assert_eq!(kition_doc_docx::read(&forked).unwrap().comments[&0].mentions, d.comments[&0].mentions);
+
+    // The text changed where Kition's part was not kept up (another program's edit): the mention
+    // it no longer says is dropped.
+    let mut edited = again.clone();
+    edit(&mut edited, 1, "Because.");
+    edited.comments.get_mut(&1).unwrap().para_id = again.comments[&1].para_id.clone();
+    let mut kept = edited.clone();
+    kept.comments.get_mut(&1).unwrap().mentions = d.comments[&1].mentions.clone();
+    let reread = kition_doc_docx::read(&kition_doc_docx::write(&kept).unwrap()).unwrap();
+    assert!(reread.comments[&1].mentions.is_empty(), "the text no longer says @Ann Lee");
+    assert_eq!(reread.comments[&0].mentions, d.comments[&0].mentions);
+}

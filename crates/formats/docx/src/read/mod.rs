@@ -221,10 +221,25 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         r.doc.passthrough.insert(VBA_PROJECT_PART.into(), Arc::new(b.to_vec()));
         r.read_vba_related(&v);
     }
-    // Kition's own part: the document id the file carries (D5).
-    let own = crate::doc_id::find(&pkg, &rels);
-    if let Some((_, id)) = &own {
-        r.doc.passthrough.insert(crate::DOC_ID_KEY.into(), Arc::new(id.clone().into_bytes()));
+    // Kition's own part: the document id the file carries (D5), and who comments mention and
+    // what threads suggest (each kept while the comment's text still says it).
+    if let Some((_, id)) = crate::doc_id::find(&pkg, &rels) {
+        r.doc.passthrough.insert(crate::DOC_ID_KEY.into(), Arc::new(id.into_bytes()));
+    }
+    let own = crate::doc_id::find_own(&pkg, &rels);
+    if let Some((_, bytes)) = &own {
+        let by_para: HashMap<String, u32> =
+            r.doc.comments.iter().filter(|(_, c)| !c.para_id.is_empty()).map(|(id, c)| (c.para_id.clone(), *id)).collect();
+        for (para_id, mentions, suggest) in crate::doc_id::read_comments(bytes) {
+            let Some(id) = by_para.get(&para_id).copied() else { continue };
+            let body = r.doc.comments.get(&id).map(|c| r.doc.plain_text(StoryRef::Part(c.part))).unwrap_or_default();
+            let root = r.doc.comments.get(&id).is_some_and(|c| c.parent.is_none());
+            if let Some(c) = r.doc.comments.get_mut(&id) {
+                c.mentions = mentions.into_iter().filter(|m| m.fits(&body)).collect();
+                c.mentions.sort_by_key(|m| m.start);
+                c.suggest = suggest.filter(|_| root);
+            }
+        }
     }
     // Every other part the package or the document relates to, as the file had it.
     let skip: Vec<String> = own.into_iter().map(|(part, _)| part).collect();

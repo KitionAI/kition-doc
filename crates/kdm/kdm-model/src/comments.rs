@@ -884,6 +884,15 @@ fn registers(
     out.insert("created".into(), if created.is_empty() { Value::Null } else { json!(created) });
     out.insert("initials".into(), if c.initials.is_empty() { Value::Null } else { json!(c.initials) });
     out.insert("props".into(), if props.is_empty() { Value::Null } else { Value::Object(props) });
+    // Who its text mentions, and what it suggests its thread's text become.
+    out.insert("mentions".into(), if c.mentions.is_empty() { Value::Null } else { serde_json::to_value(&c.mentions).map_err(kdm_err)? });
+    out.insert(
+        "suggest".into(),
+        match &c.suggest {
+            Some(suggest) => serde_json::to_value(suggest).map_err(kdm_err)?,
+            None => Value::Null,
+        },
+    );
     Ok(out)
 }
 
@@ -1225,6 +1234,8 @@ pub(crate) fn read(
                 // A local time kept beside `created` says the file gave a UTC time too.
                 date_utc: if props.get("date").is_some() { created.clone() } else { String::new() },
                 in_people: props.get("inPeople").and_then(Value::as_bool).unwrap_or(false),
+                mentions: serde_json::from_value(replica.get(item, "mentions")?).unwrap_or_default(),
+                suggest: serde_json::from_value(replica.get(item, "suggest")?).ok().flatten(),
             };
             doc.comments.insert(*id, comment);
             ids.comments.insert(*id, item.clone());

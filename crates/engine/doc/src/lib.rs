@@ -284,6 +284,77 @@ pub struct Comment {
     /// file does not list with an account. A save lists the author when the file does not yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub in_people: bool,
+    /// The people the comment's text mentions (`@Name` in its text), in order. Kept in Kition's
+    /// own part of a `.docx`; the text itself says `@Name` there.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<Mention>,
+    /// What the comment suggests its anchored text become (the first comment of a thread only).
+    /// Kept in Kition's own part of a `.docx`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggest: Option<Suggestion>,
+}
+
+/// A person a comment's text mentions: `@` and their `name` at `start` (UTF-16 units of the
+/// comment's plain text, paragraphs joined by a line break), `length` units long.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Mention {
+    /// Who: a principal id.
+    pub person: String,
+    /// The name the text shows after `@`.
+    pub name: String,
+    pub start: u32,
+    pub length: u32,
+}
+
+impl Mention {
+    /// Whether `body` (a comment's plain text) shows this mention: `@` and the name, exactly
+    /// `start` to `start + length` in UTF-16 units.
+    pub fn fits(&self, body: &str) -> bool {
+        let units: Vec<u16> = body.encode_utf16().collect();
+        let (start, end) = (self.start as usize, self.start as usize + self.length as usize);
+        !self.person.is_empty()
+            && !self.name.is_empty()
+            && end <= units.len()
+            && units.get(start..end).is_some_and(|at| String::from_utf16(at).is_ok_and(|text| text == format!("@{}", self.name)))
+    }
+
+    /// `mentions` of a comment whose text was `old` and is now `text`: each kept where its `@Name`
+    /// still is (the occurrence of it nearest its old place no other mention took), and dropped
+    /// when the text no longer says it.
+    pub fn follow(mentions: &[Mention], text: &str) -> Vec<Mention> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut taken: Vec<(usize, usize)> = Vec::new();
+        let mut out = Vec::new();
+        for m in mentions {
+            let needle: Vec<u16> = format!("@{}", m.name).encode_utf16().collect();
+            if needle.len() < 2 || needle.len() > units.len() {
+                continue;
+            }
+            let free = |at: usize| taken.iter().all(|(a, b)| at + needle.len() <= *a || at >= *b);
+            let best = (0..=units.len() - needle.len())
+                .filter(|at| units.get(*at..*at + needle.len()) == Some(needle.as_slice()) && free(*at))
+                .min_by_key(|at| at.abs_diff(m.start as usize));
+            if let Some(at) = best {
+                taken.push((at, at + needle.len()));
+                out.push(Mention { start: at as u32, length: needle.len() as u32, ..m.clone() });
+            }
+        }
+        out.sort_by_key(|m| m.start);
+        out
+    }
+}
+
+/// A suggested change of a comment thread's text: its anchored text (`quote`, as it was when the
+/// suggestion was made) becomes `text`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Suggestion {
+    pub text: String,
+    pub quote: String,
+    /// `accepted` or `rejected` once it was; empty while it is open.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub outcome: String,
 }
 
 /// A document's comments by id. A document is copied for every undo step and comments rarely

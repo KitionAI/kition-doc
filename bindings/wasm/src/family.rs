@@ -624,8 +624,10 @@ fn named_comment(session: &kition_doc_engine::Session, command: &str, params: &V
         "comment.edit" => review::comment_param(session, params, "id").ok().map(|id| review::thread_root(session, id)),
         "comment.delete" if params.get("all").and_then(Value::as_bool) == Some(true) => None,
         "comment.delete" if given("comment") => review::comment_param(session, params, "comment").ok(),
-        "comment.delete" | "comment.resolve" if given("id") => review::comment_param(session, params, "id").ok(),
-        "comment.delete" | "comment.resolve" => review::comment_at_caret(session),
+        "comment.delete" | "comment.resolve" | "comment.accept" | "comment.reject" if given("id") => {
+            review::comment_param(session, params, "id").ok()
+        }
+        "comment.delete" | "comment.resolve" | "comment.accept" | "comment.reject" => review::comment_at_caret(session),
         _ => None,
     }
 }
@@ -718,6 +720,29 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
             if let Some((a, _)) = params.get("anchor").and_then(|anchor| kition_doc_engine::cmd::anchors::range_of(session, anchor)) {
                 for id in story_paragraphs(&session.doc, a.story) {
                     under.premises.push(Premise::on(id.as_str()).fields(["text"]).positions(Vec::<String>::new()));
+                }
+            }
+        }
+        // A suggestion: the thread's first comment (its parent chain, its suggestion); an open
+        // one is resolved, and accepted, its range's text (the quote it was made on) becomes the
+        // suggested text as a tracked change recorded in the root's revisions.
+        "comment.accept" | "comment.reject" => {
+            chain.iter().for_each(|c| comment(*c, &["props"], under));
+            comment(root, &["suggest"], under);
+            let open = comments.get(&root).and_then(|c| c.suggest.as_ref()).is_some_and(|suggest| suggest.outcome.is_empty());
+            if open && !session.comment_only() {
+                thread(&["resolved"], under);
+                if command == "comment.accept"
+                    && let Some((a, b, _)) = review::inside_range(session, root)
+                {
+                    for path in session.doc.para_paths(a.story).into_iter().filter(|p| *p >= a.path && *p <= b.path) {
+                        if let Some(v) = session.doc.para(a.story, &path).and_then(|p| p.props.para_id) {
+                            under
+                                .premises
+                                .push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["text"]).positions(Vec::<String>::new()));
+                        }
+                    }
+                    under.premises.push(Premise::on(ROOT).fields(["revisions"]).positions(Vec::<String>::new()));
                 }
             }
         }

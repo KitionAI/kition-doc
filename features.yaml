@@ -982,6 +982,26 @@ features:
     gap: "Behaviour the OOXML specification leaves open (what copying, cutting and deleting commented text does to a comment) follows the specification; the comment author's principal id is not kept in a .docx, so after reopening a file a comment is its author's by display name."
     since: "2026-11-17"
     cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting, regressions/issue-deleted-comment-text, regressions/issue-copied-comments, regressions/issue-comment-across-paragraphs, doc.review.comments/scale-2000-threads, doc.review.comments/editor-roundtrip, regressions/issue-comment-edit-by-author, doc.review.comments/sample-matrix, regressions/issue-people-without-comments, regressions/issue-people-presence-provider, regressions/issue-comments-at-scale]
+  - id: doc.review.comment-mentions
+    title: "Comments mention people: @Name in the text, the people and their places kept with the comment"
+    dimension: [function, conversion, collab]
+    priority: P1
+    status: partial
+    commands: [comment.add, comment.reply, comment.edit, comment.list]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/kdm/kdm-model/src/comments.rs, crates/kdm/kdm-model/model/schema.json]
+    gap: "The editor's comments panel does not record or highlight mentions yet: it comes with the next Tessera and SDK release."
+    since: "2026-12-15"
+    cases: [doc.review.comment-mentions/engine-docx-replica]
+  - id: doc.review.comment-suggestions
+    title: "Suggested changes in comments: accepted as a tracked change by who suggested it, or rejected"
+    dimension: [function, collab]
+    priority: P1
+    status: partial
+    commands: [comment.add, comment.accept, comment.reject, comment.list]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/kdm/kdm-model/src/comments.rs, bindings/wasm/src/family.rs]
+    gap: "The editor's comments panel has no Accept and Reject buttons yet: they come with the next Tessera and SDK release."
+    since: "2026-12-15"
+    cases: [doc.review.comment-suggestions/accept-reject]
   - id: doc.comments.host
     title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]

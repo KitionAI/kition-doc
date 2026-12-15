@@ -512,6 +512,18 @@
             },
             "inPeople": { "const": true, "description": "Its author is among the document's people (`people.xml`) as a person without an account; a save lists the author when the file does not yet.", "optional": true }
           }
+        },
+        "mentions": {
+          "kind": "json",
+          "optional": true,
+          "items": { "type": "Mention" },
+          "description": "The people its text mentions, in order: `@` and the name at `start` (UTF-16 units of `body`), `length` units long."
+        },
+        "suggest": {
+          "kind": "json",
+          "optional": true,
+          "type": "Suggestion",
+          "description": "What the first comment of a thread suggests the thread's anchored text become."
         }
       }
     },
@@ -536,6 +548,23 @@
     }
   },
   "definitions": {
+    "Mention": {
+      "description": "A person a comment's text mentions.",
+      "members": {
+        "person": { "kind": "string", "description": "Who: a principal id." },
+        "name": { "kind": "string", "description": "The name the text shows after `@`." },
+        "start": { "kind": "integer", "description": "Where `@` is in the comment's `body`, in UTF-16 units." },
+        "length": { "kind": "integer", "description": "How long the mention is in the `body`, in UTF-16 units: `@` and the name." }
+      }
+    },
+    "Suggestion": {
+      "description": "A suggested change of a comment thread's anchored text.",
+      "members": {
+        "text": { "kind": "string", "description": "What the anchored text becomes." },
+        "quote": { "kind": "string", "description": "The anchored text when the suggestion was made." },
+        "outcome": { "values": ["accepted", "rejected"], "optional": true, "description": "Whether it was accepted or rejected; left out while it is open." }
+      }
+    },
     "ObjectRef": {
       "description": "An object's id; an id that named no object when it was written (a file's dangling reference) is kept as the number it was.",
       "oneOf": [

@@ -125,6 +125,24 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
+## Comments: mentions and suggestions
+
+- **Mention** someone in a comment: write `@` and their name in the text, and give `mentions`, one
+  `{"person": "<principal id>", "name": "<name>", "start": n, "length": n}` for each, `start` and
+  `length` in UTF-16 units of the text (JavaScript's string indexes), where the text says `@` and
+  the name: `comment.add {"body": "@Ann Lee, please check", "mentions": [{"person": "user:ann",
+  "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that does not say `@Name` is refused.
+  `comment.reply` and `comment.edit` take them too; `comment.edit` without `mentions` keeps the
+  ones its new text still says. `comment.list` answers each comment's `mentions`.
+- **Suggest** a change of the commented text: `comment.add {"body": "Shorter?", "suggest": {"text":
+  "new words"}}` on the selection (`""` suggests deleting it). It is a comment like any other; the
+  suggestion (`suggest: {text, quote, outcome?}` in `comment.list`) is applied only when an editor
+  runs `comment.accept {"id": "thread:…"}`: the commented text becomes the suggested text as a
+  tracked change by who suggested it, and the thread is resolved. `comment.reject` resolves the
+  thread and leaves the text. Accepting is refused when the commented text changed since the
+  suggestion (`quote`); a commenter can suggest but not accept or reject. An agent's suggestion
+  is the agent's own (its name on the comment and on the tracked change).
+
 ## Workflow
 
 1. `doc_inspect` the document: blocks with their ids and texts, the pages, the word count, and a
@@ -238,7 +256,7 @@ whose handlers read the same things; it is not always one namespace):
 | the commands that insert at the caret (`page.break`, `table.insert`, `drawing.insert`, `link.insert`, `header.insert`, `field.insert`, …) | tracked changes; cross-references, captions, tables of contents, indexes, Quick Parts, fields: every paragraph's text and properties and the document |
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
 | `change`, `spelling`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
-| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`; without `id`, Resolve and Delete act on the thread the selection is in) | the comments |
+| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Resolve, Delete, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
 | the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
 | `arrange.align`, `arrange.wrap`, `shape.effects`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |

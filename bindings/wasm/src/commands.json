@@ -1225,6 +1225,15 @@
  "citation.style": {
   "description": "Sets the citation and bibliography style: `apa`, `mla`, `chicago` or `ieee`."
  },
+ "comment.accept": {
+  "description": "Accepts a comment thread's suggested change: the thread's anchored text becomes the suggested text as a tracked change (a deletion and an insertion) whose author is who suggested it, whether or not changes are being tracked, and the thread is resolved. Refused when the anchored text changed since the suggestion was made, and for a commenter.",
+  "params": {
+   "id": {
+    "type": "string",
+    "description": "The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in."
+   }
+  }
+ },
  "comment.add": {
   "description": "Starts a comment thread with its first comment on the selection (or the word at the caret), or on an anchor; answers the thread id.",
   "params": {
@@ -1245,6 +1254,43 @@
    "name": {
     "type": "string",
     "description": "The author's display name."
+   },
+   "mentions": {
+    "type": "array",
+    "description": "The people the text mentions: each {person (a principal id), name, start, length}, where the text says \"@\" and the name, `start` and `length` in UTF-16 units of the text (as JavaScript counts). The text stays plain \"@Name\"; the mentions are Kition's.",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "person": {
+       "type": "string",
+       "required": true
+      },
+      "name": {
+       "type": "string",
+       "required": true
+      },
+      "start": {
+       "type": "integer",
+       "required": true
+      },
+      "length": {
+       "type": "integer",
+       "required": true
+      }
+     }
+    }
+   },
+   "suggest": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "type": "string",
+      "required": true
+     }
+    },
+    "description": "A suggested change: the thread's anchored text becomes `text` (\"\" deletes it) when an editor accepts it (comment.accept)."
    }
   }
  },
@@ -1315,6 +1361,32 @@
     "type": "string",
     "required": true,
     "description": "The new text; each line a paragraph."
+   },
+   "mentions": {
+    "type": "array",
+    "description": "The people the new text mentions, as comment.add takes them; without it, the mentions the text still says are kept (moved with their names) and the others dropped.",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "person": {
+       "type": "string",
+       "required": true
+      },
+      "name": {
+       "type": "string",
+       "required": true
+      },
+      "start": {
+       "type": "integer",
+       "required": true
+      },
+      "length": {
+       "type": "integer",
+       "required": true
+      }
+     }
+    }
    }
   }
  },
@@ -1378,7 +1450,7 @@
   }
  },
  "comment.list": {
-  "description": "Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created).",
+  "description": "Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created); a comment's `mentions` ({person, name, start, length}) and a thread's first comment's `suggest` ({text, quote, outcome?}) when it has them.",
   "output": {
    "type": "array"
   },
@@ -1537,6 +1609,15 @@
    }
   }
  },
+ "comment.reject": {
+  "description": "Rejects a comment thread's suggested change: the thread is resolved and the text stays as it is. Refused for a commenter.",
+  "params": {
+   "id": {
+    "type": "string",
+    "description": "The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in."
+   }
+  }
+ },
  "comment.reply": {
   "description": "Adds a reply to a comment thread.",
   "params": {
@@ -1556,6 +1637,32 @@
     "type": "string",
     "required": true,
     "description": "The reply text."
+   },
+   "mentions": {
+    "type": "array",
+    "description": "The people the text mentions: each {person (a principal id), name, start, length}, where the text says \"@\" and the name, `start` and `length` in UTF-16 units of the text (as JavaScript counts). The text stays plain \"@Name\"; the mentions are Kition's.",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "person": {
+       "type": "string",
+       "required": true
+      },
+      "name": {
+       "type": "string",
+       "required": true
+      },
+      "start": {
+       "type": "integer",
+       "required": true
+      },
+      "length": {
+       "type": "integer",
+       "required": true
+      }
+     }
+    }
    }
   }
  },

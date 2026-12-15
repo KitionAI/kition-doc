@@ -1,0 +1,37 @@
+format: 1
+id: doc.review.comment-mentions/engine-docx-replica
+feature: doc.review.comment-mentions
+intent: >-
+  A comment mentions people: comment.add, comment.reply and comment.edit take `mentions`
+  ({person, name, start, length} in UTF-16 units of the text) only where the text says "@" and the
+  name, and refuse ranges that do not, run past the text or overlap; comment.list answers them;
+  an edit without `mentions` keeps those its new text still says (moved with their names) and
+  drops the others; a pasted copy mentions the same people. In a .docx the text stays plain
+  "@Name" and the mentions ride in Kition's own custom XML part, by the comment's paragraph id,
+  so they reopen; the replica carries them as the Comment's `mentions`.
+layer: gate
+tags: [comments, conversion, collab]
+source:
+  kind: synthetic
+  from: kition-plan plans/2026-12-14-office-comments-ooxml.md section 12 (I1)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: comment_threads
+      filter: mentions_are_checked_listed_followed_and_kept_in_the_file
+  - cargo-test:
+      package: kition-doc-docx
+      test: comments
+      filter: mentions_and_suggestions_ride_in_kitions_own_part
+  - cargo-test:
+      package: kdm-model
+      test: comment_ids
+      filter: mentions_and_suggestions_replicate_and_save
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-15"

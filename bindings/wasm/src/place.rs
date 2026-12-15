@@ -608,7 +608,8 @@ impl DocDocument {
         if crate::family::new_unlinked_list(command, params) && params.get("apply").and_then(Value::as_bool) == Some(false) {
             return false;
         }
-        if (matches!(command, "comment.delete" | "comment.resolve") && params.get("id").is_some_and(|v| !v.is_null()))
+        if (matches!(command, "comment.delete" | "comment.resolve" | "comment.accept" | "comment.reject")
+            && params.get("id").is_some_and(|v| !v.is_null()))
             || (command == "comment.delete" && params.get("all").and_then(Value::as_bool) == Some(true))
         {
             // The comment id or all-comments branch chooses the target without

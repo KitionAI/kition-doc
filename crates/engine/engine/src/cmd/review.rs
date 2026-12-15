@@ -12,13 +12,17 @@ pub fn specs() -> Vec<CommandSpec> {
         // Comment threads (KitCommon 1.0 section 3, kept as KitModel M23's threads): one set of
         // commands, for the editor's comments panel, the Review tab and agents alike.
         CommandSpec::new("comment.add", "New Comment", "Review › Comments", add_thread).key("Mod+Alt+A").params(
-            r#"{"body": string, "anchor"?: object (where: default the selection, or the word at the caret), "author"?: string (principal id), "name"?: string, "created"?: string (ISO 8601 UTC)} → {id, threadId?}"#,
+            r#"{"body": string, "anchor"?: object (where: default the selection, or the word at the caret), "author"?: string (principal id), "name"?: string, "created"?: string (ISO 8601 UTC), "mentions"?: [{person, name, start, length}] (UTF-16 units of body), "suggest"?: {text} (the anchored text becomes text)} → {id, threadId?}"#,
         ),
         CommandSpec::new("comment.reply", "Reply", "Review › Comments", reply_thread).params(
-            r#"{"id": string (the thread: `c<n>`, or a tool id `thread:<id>`/`comment:<id>`), "body": string, "author"?: string, "name"?: string, "created"?: string} → {id, comment, threadId?, commentId?}"#,
+            r#"{"id": string (the thread: `c<n>`, or a tool id `thread:<id>`/`comment:<id>`), "body": string, "author"?: string, "name"?: string, "created"?: string, "mentions"?: [{person, name, start, length}]} → {id, comment, threadId?, commentId?}"#,
         ),
         CommandSpec::new("comment.edit", "Edit Comment", "Review › Comments", edit_comment)
-            .params(r#"{"id": string (the thread), "comment"?: string (one of its comments; default its first), "body": string}"#),
+            .params(r#"{"id": string (the thread), "comment"?: string (one of its comments; default its first), "body": string, "mentions"?: [{person, name, start, length}] (default: the ones its text still says)}"#),
+        CommandSpec::new("comment.accept", "Accept Suggestion", "Review › Comments", accept_suggestion)
+            .params(r#"{"id"?: string (the thread; default the one the selection is in)}"#),
+        CommandSpec::new("comment.reject", "Reject Suggestion", "Review › Comments", reject_suggestion)
+            .params(r#"{"id"?: string (the thread; default the one the selection is in)}"#),
         CommandSpec::new("comment.resolve", "Resolve", "Review › Comments", resolve_thread)
             .params(r#"{"id"?: string (the thread; default the one the selection is in), "resolved"?: bool (default true; false reopens)}"#),
         CommandSpec::new("comment.delete", "Delete Comment", "Review › Comments", delete_from_thread).params(
@@ -26,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("comment.move", "Move Comment", "Comments", move_thread).params(r#"{"id": string, "anchor": object}"#),
         CommandSpec::new("comment.list", "Comment Threads", "Comments", threads)
-            .params(r#"{"resolved"?: bool, "author"?: string} → [{id, anchor: {ids, field, range, page, quote}, resolved, orphaned?, comments: [{id, author, name, body, created}]}]"#)
+            .params(r#"{"resolved"?: bool, "author"?: string} → [{id, anchor: {ids, field, range, page, quote}, resolved, orphaned?, comments: [{id, author, name, body, created, mentions?, suggest?: {text, quote, outcome?}}]}]"#)
             .pure(),
         CommandSpec::new("comment.goto", "Go to Comment", "Comments", goto_thread).params(r#"{"id": string}"#).pure(),
         CommandSpec::new("comment.next", "Next", "Review › Comments", |s, v| nav_comment(s, v, 1)).params(r#"{"id"?: string}"#).pure(),
@@ -1253,6 +1257,12 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
         if let Some(tool) = comment_tool_id(c) {
             out["toolId"] = json!(tool);
         }
+        if !c.mentions.is_empty() {
+            out["mentions"] = serde_json::to_value(&c.mentions).unwrap_or(Value::Null);
+        }
+        if let Some(suggest) = &c.suggest {
+            out["suggest"] = serde_json::to_value(suggest).unwrap_or(Value::Null);
+        }
         Some(out)
     };
     let mut out = Vec::new();
@@ -1364,11 +1374,167 @@ fn anchored_range(s: &Session, v: &Value) -> Result<Option<(Pos, Pos)>, CmdError
 /// `comment.add`: a thread on `anchor`, else on the selection (or the word at the caret).
 fn add_thread(s: &mut Session, v: &Value) -> CmdResult {
     let text = body(v)?;
+    let mentions = mentions_param(v, &text)?;
     let range = anchored_range(s, v)?.unwrap_or_else(|| selection_range(s));
+    let suggest = suggest_param(s, v, &range)?;
     let who = writer(s, v);
     let id = insert_comment(s, &text, who, Some(range), None)?;
+    if let Some(c) = s.doc.comments.get_mut(&id) {
+        c.mentions = mentions.unwrap_or_default();
+        c.suggest = suggest;
+    }
     s.view.comments_pane = true;
     Ok(with_tool_ids(s, json!({ "id": thread_key(id) }), id, None))
+}
+
+/// The most people one comment mentions (UI-V5).
+const MAX_MENTIONS: usize = 256;
+
+/// The text a comment's `body` is kept as (its lines its paragraphs, a line's `\r` dropped), whose
+/// UTF-16 units `mentions` count.
+fn kept_body(text: &str) -> String {
+    text.split('\n').take(10_000).map(|l| l.trim_end_matches('\r')).collect::<Vec<_>>().join("\n")
+}
+
+/// A comment command's `mentions` for `text` (its `body`): each `{person, name, start, length}`
+/// with `@` and the name exactly at `start` to `start + length` in UTF-16 units of the text, in
+/// order, none overlapping. `None` when the call gives none.
+fn mentions_param(v: &Value, text: &str) -> Result<Option<Vec<kition_doc_doc::Mention>>, CmdError> {
+    let Some(given) = v.get("mentions").filter(|m| !m.is_null()) else { return Ok(None) };
+    let wrong = |what: String| {
+        CmdError::Params(format!(
+            "`mentions`: {what}; write each as {{\"person\": \"user:ann\", \"name\": \"Ann\", \"start\": 6, \"length\": 4}}, `start` and `length` in UTF-16 units of `body`, where the body says \"@Ann\""
+        ))
+    };
+    let list = given.as_array().ok_or_else(|| wrong("not a list".into()))?;
+    if list.len() > MAX_MENTIONS {
+        return Err(wrong(format!("{} mentions, more than {MAX_MENTIONS}", list.len())));
+    }
+    let body = kept_body(text);
+    let units = body.encode_utf16().count();
+    let mut out: Vec<kition_doc_doc::Mention> = Vec::new();
+    for (i, m) in list.iter().enumerate() {
+        let string = |key: &str| m.get(key).and_then(Value::as_str).filter(|x| !x.is_empty()).map(str::to_owned);
+        let number = |key: &str| m.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+        let (Some(person), Some(name), Some(start), Some(length)) = (string("person"), string("name"), number("start"), number("length")) else {
+            return Err(wrong(format!("mention {i} lacks `person`, `name`, `start` or `length`")));
+        };
+        let mention = kition_doc_doc::Mention { person, name, start, length };
+        if start as usize + length as usize > units {
+            return Err(wrong(format!("mention {i} runs past the end of the body ({units} UTF-16 units)")));
+        }
+        if !mention.fits(&body) {
+            return Err(wrong(format!("mention {i}: the body does not say \"@{}\" at {start}, {length} units long", mention.name)));
+        }
+        out.push(mention);
+    }
+    out.sort_by_key(|m| m.start);
+    if out.windows(2).any(|w| w.first().zip(w.get(1)).is_some_and(|(a, b)| a.start + a.length > b.start)) {
+        return Err(wrong("two mentions overlap".into()));
+    }
+    Ok(Some(out))
+}
+
+/// `comment.add`'s `suggest` (`{text}`: what the anchored text becomes) on `range`, with the text
+/// the range holds now.
+fn suggest_param(s: &Session, v: &Value, range: &(Pos, Pos)) -> Result<Option<kition_doc_doc::Suggestion>, CmdError> {
+    let Some(given) = v.get("suggest").filter(|g| !g.is_null()) else { return Ok(None) };
+    let text = given
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CmdError::Params("`suggest` is {\"text\": string}: what the anchored text becomes (\"\" deletes it)".into()))?;
+    let (a, b) = range;
+    if a.story != b.story || b < a {
+        return Err(CmdError::Params("`suggest`: the thread's range must run forward in one story".into()));
+    }
+    let quote = s.doc.copy_range(a, b).plain_text();
+    if text == quote {
+        return Err(CmdError::Params("`suggest`: the text is what the range already says".into()));
+    }
+    Ok(Some(kition_doc_doc::Suggestion { text: text.to_owned(), quote, outcome: String::new() }))
+}
+
+/// The text a thread's range holds between its two markers: the range inside them, and its plain
+/// text. `None` when the thread has no range in one story.
+pub fn inside_range(s: &Session, root: u32) -> Option<(Pos, Pos, String)> {
+    let (Some(a), Some(b)) = comment_ends(s).get(&root).cloned()? else { return None };
+    if a.story != b.story || b < a {
+        return None;
+    }
+    let a = Pos { off: a.off + kition_doc_doc::para::OBJ.len_utf8(), ..a };
+    if b < a {
+        return None;
+    }
+    let text = s.doc.copy_range(&a, &b).plain_text();
+    Some((a, b, text))
+}
+
+/// The open suggestion of thread `root` for `command`, refused for a commenter (accepting and
+/// rejecting is an editor's, D4) and when there is none.
+fn open_suggestion(s: &Session, root: u32, command: &str) -> Result<kition_doc_doc::Suggestion, CmdError> {
+    if s.comment_only {
+        return Err(CmdError::Disabled(format!(
+            "{command}: the document is open for commenting only; accepting or rejecting a suggestion is an editor's"
+        )));
+    }
+    let suggest = s
+        .doc
+        .comments
+        .get(&root)
+        .and_then(|c| c.suggest.clone())
+        .ok_or_else(|| CmdError::Params(format!("{command}: the thread suggests no change; comment.list shows a suggestion as `suggest`")))?;
+    if !suggest.outcome.is_empty() {
+        return Err(CmdError::Params(format!("{command}: the suggestion was {} already", suggest.outcome)));
+    }
+    Ok(suggest)
+}
+
+/// `comment.accept`: the thread's anchored text becomes its suggestion's text, as a tracked change
+/// (a deletion and an insertion) by who suggested it, whether or not changes are being tracked;
+/// the thread is resolved. One undo step. Refused when the anchored text is no longer what the
+/// suggestion was made on.
+fn accept_suggestion(s: &mut Session, v: &Value) -> CmdResult {
+    let root = named_thread(s, v, true)?;
+    let suggest = open_suggestion(s, root, "comment.accept")?;
+    let Some((a, b, now)) = inside_range(s, root) else {
+        return Err(CmdError::Params("comment.accept: the thread's text is no longer in the document; reject the suggestion".into()));
+    };
+    if now != suggest.quote {
+        return Err(CmdError::Params(format!(
+            "comment.accept: the text the suggestion was made on changed: it was {:?} and is {:?}; change it by hand, or reject the suggestion",
+            suggest.quote, now
+        )));
+    }
+    let suggester = s.doc.comments.get(&root).map(|c| c.author.clone()).unwrap_or_default();
+    let author = std::mem::replace(&mut s.author, suggester);
+    let tracking = std::mem::replace(&mut s.doc.settings.track_changes, true);
+    s.sel = Selection { anchor: a, focus: b };
+    let made =
+        if suggest.text.is_empty() { s.run("text.delete", &json!({})) } else { s.run("text.insert", &json!({ "text": suggest.text, "raw": true })) };
+    s.author = author;
+    s.doc.settings.track_changes = tracking;
+    made?;
+    if let Some(c) = s.doc.comments.get_mut(&root) {
+        c.resolved = true;
+        if let Some(suggest) = c.suggest.as_mut() {
+            suggest.outcome = "accepted".into();
+        }
+    }
+    Ok(json!({ "id": thread_key(root), "resolved": true, "outcome": "accepted" }))
+}
+
+/// `comment.reject`: the thread's suggestion is turned down and the thread resolved; the text
+/// stays as it is.
+fn reject_suggestion(s: &mut Session, v: &Value) -> CmdResult {
+    let root = named_thread(s, v, true)?;
+    open_suggestion(s, root, "comment.reject")?;
+    if let Some(c) = s.doc.comments.get_mut(&root) {
+        c.resolved = true;
+        if let Some(suggest) = c.suggest.as_mut() {
+            suggest.outcome = "rejected".into();
+        }
+    }
+    Ok(json!({ "id": thread_key(root), "resolved": true, "outcome": "rejected" }))
 }
 
 /// `answer` with the tool ids of thread `root` (`threadId`) and of comment `comment`
@@ -1405,8 +1571,12 @@ fn named_thread(s: &Session, v: &Value, at_caret: bool) -> Result<u32, CmdError>
 fn reply_thread(s: &mut Session, v: &Value) -> CmdResult {
     let root = named_thread(s, v, false)?;
     let text = body(v)?;
+    let mentions = mentions_param(v, &text)?;
     let who = writer(s, v);
     let id = insert_comment(s, &text, who, None, Some(root))?;
+    if let Some(c) = s.doc.comments.get_mut(&id) {
+        c.mentions = mentions.unwrap_or_default();
+    }
     Ok(with_tool_ids(s, json!({ "id": thread_key(root), "comment": thread_key(id) }), root, Some(id)))
 }
 
@@ -1420,6 +1590,7 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     }
     may_edit(s, id)?;
     let text = body(v)?;
+    let mentions = mentions_param(v, &text)?;
     let part = s
         .doc
         .comments
@@ -1429,6 +1600,14 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     let old = s.doc.parts.get(&part).map(|p| p.blocks.clone()).unwrap_or_default();
     if let Some(blocks) = edited_blocks(&old, &text) {
         s.doc.set_story(StoryRef::Part(part), blocks)?;
+    }
+    // The people it mentions: the ones the call gives, else the ones its text still says.
+    let body = s.doc.plain_text(StoryRef::Part(part));
+    if let Some(c) = s.doc.comments.get_mut(&id) {
+        let mentions = mentions.unwrap_or_else(|| kition_doc_doc::Mention::follow(&c.mentions, &body));
+        if c.mentions != mentions {
+            c.mentions = mentions;
+        }
     }
     Ok(json!({ "id": thread_key(root), "comment": thread_key(id) }))
 }
