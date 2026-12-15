@@ -1929,14 +1929,16 @@ fn break_lines(
                         // An equation is text: its ascent and descent count like the text's.
                         (c.obj_h, c.obj_d)
                     } else {
-                        obj_asc = obj_asc.max(c.obj_h);
-                        (st.ascent, st.descent)
+                        // A raised or lowered run moves its picture with it.
+                        obj_asc = obj_asc.max((c.obj_h + st.shift).max(0.0));
+                        ((st.ascent + st.shift).max(0.0), (st.descent - st.shift).max(0.0))
                     }
                 } else {
                     texted |= c.kind == ClKind::Text;
                     // A character border's line stands above and below the text.
                     let border = st.rc.border.as_ref().filter(|b| b.is_visible()).map_or(0.0, |b| b.width.clamp(0.0, 100.0));
-                    (st.ascent + st.shift.max(0.0) + border, st.descent + (-st.shift).max(0.0) + border)
+                    // Raised or lowered text moves its whole box: lowered text reaches less far up.
+                    ((st.ascent + st.shift).max(0.0) + border, (st.descent - st.shift).max(0.0) + border)
                 };
                 asc = asc.max(a);
                 desc = desc.max(d);

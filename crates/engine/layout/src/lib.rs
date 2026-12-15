@@ -3426,3 +3426,5 @@ mod tests_keep_table;
 mod tests_paragraph_borders;
 #[cfg(test)]
 mod tests_picture_grid_lines;
+#[cfg(test)]
+mod tests_raised_lines;
