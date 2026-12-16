@@ -343,12 +343,22 @@ const check = (name, ok, detail = '') => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${name}${!ok && detail ? ` - ${detail}` : ''}`)
   return !!ok
 }
+/**
+ * A picture of the moment a step's result is on screen, `<id>-<what>.png` (recording only); `main`
+ * makes it the step's picture in result.json.
+ */
+const snap = async (what, main = false) => {
+  if (!recordDir) return
+  const name = `${current.id}-${what}.png`
+  await page.screenshot({ path: path.join(recordDir, name) }).catch(() => undefined)
+  if (main) current.shot = name
+}
 const missing = (note) => {
   current.missing = note
   console.log(`  MISSING ${note}`)
 }
 async function step(id, rule, title, body) {
-  current = { id, rule, title, checks: [], missing: null }
+  current = { id, rule, title, checks: [], missing: null, shot: null }
   console.log(`${id}: ${title}`)
   try {
     await body()
@@ -359,8 +369,9 @@ async function step(id, rule, title, body) {
   const failed = current.checks.find((c) => !c.ok)
   const status = current.missing ? 'missing' : failed ? 'fail' : 'pass'
   const note = current.missing ?? (failed ? `${failed.name}${failed.detail ? `: ${failed.detail}` : ''}`.slice(0, 300) : '')
-  const shot = `${id}.png`
-  if (recordDir) await page.screenshot({ path: path.join(recordDir, shot) }).catch(() => undefined)
+  // The step's picture: the moment it chose, else the screen at its end.
+  const shot = current.shot ?? `${id}.png`
+  if (recordDir && !current.shot) await page.screenshot({ path: path.join(recordDir, shot) }).catch(() => undefined)
   steps.push({ id, rule, title, status, ...(note ? { note } : {}), ...(recordDir ? { shot } : {}) })
   console.log(`${status.toUpperCase()} ${id}`)
   // A test stops at its first failed step; a recording goes on.
@@ -397,6 +408,7 @@ try {
     const share = await shaded(await textBoxes(SAMPLE))
     check('the selected text stays marked while the field has the keyboard', share > 0.4, `shaded ${share.toFixed(2)}`)
     check('the selection is still the text', (await selectionText()) === SAMPLE, await selectionText())
+    await snap('field', true)
     if (!button) check("the selection's own comment button", false, 'the floating toolbar has no comment button; started from the right-click menu')
   })
 
@@ -414,10 +426,12 @@ try {
     const text = await textBoxes(SAMPLE)
     const share = await shaded(text)
     check('the commented text is shaded', share > 0.4, `shaded ${share.toFixed(2)}`)
+    await snap('marked', true)
     // Review › Display for Review at No Markup (set by the host here): the text is still marked.
     await run('change.markup', { value: 'noMarkup' })
     await page.waitForTimeout(500)
     const plain = await shaded(await textBoxes(SAMPLE))
+    await snap('no-markup')
     check('with No Markup shown, the commented text is still shaded', plain > 0.4, `shaded ${plain.toFixed(2)}`)
     await run('change.markup', { value: 'allMarkup' })
     await page.waitForTimeout(300)
@@ -432,8 +446,11 @@ try {
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     const popover = kit.getByTestId(`doc-comment-marker-${firstThread}-popover`)
     check('the thread shows beside the mark', await until(() => popover.isVisible(), 30))
-    check('it is the thread', ((await popover.textContent().catch(() => '')) ?? '').includes(FIRST_COMMENT))
+    check('it is the thread', await until(async () => ((await popover.textContent().catch(() => '')) ?? '').includes(FIRST_COMMENT), 20))
     check('the panel stays closed', !(await panelShown()))
+    check('the click put the caret in the text (nothing selected)', await until(async () => (await selectionText()) === '', 20), await selectionText())
+    await page.waitForTimeout(300)
+    await snap('thread', true)
     await page.keyboard.press('Escape')
     await until(async () => !(await popover.isVisible().catch(() => false)), 20)
   })
@@ -447,12 +464,15 @@ try {
     }
     await page.waitForTimeout(400)
     check('scrolled away: the commented text is out of view', !(await inView(await textBoxes(SAMPLE))))
+    await snap('away')
     await showPanel(true)
     const row = kit.getByTestId('doc-comments-panel-thread').filter({ hasText: FIRST_COMMENT }).first()
     await row.click()
     check('the commented text comes into view', await until(async () => inView(await textBoxes(SAMPLE)), 30), JSON.stringify({ text: await textBoxes(SAMPLE), view: await view() }))
     const marker = kit.getByTestId(`doc-comment-marker-${firstThread}`)
     check('the mark is stronger (selected)', await until(async () => (await marker.getAttribute('data-selected').catch(() => null)) != null, 20))
+    await page.waitForTimeout(300)
+    await snap('back', true)
     await showPanel(false)
   })
 
@@ -461,6 +481,7 @@ try {
     await clickAfter('Auroras appear')
     await page.keyboard.type(' only')
     check('typed before: the thread keeps its text', await until(async () => (await threadOn(SAMPLE))?.id === firstThread, 30), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
+    await snap('before')
     check('the mark moved with the text', await until(async () => sameBoxes(await markBoxes(firstThread), await textBoxes(SAMPLE)), 30), JSON.stringify({ marks: await markBoxes(firstThread), text: await textBoxes(SAMPLE) }))
     // Inside it: " solar" after "charged".
     await clickAfter('only when charged')
@@ -468,18 +489,22 @@ try {
     const wider = 'charged solar particles from the Sun'
     check('typed inside: the thread widens', await until(async () => (await threadOn(wider))?.id === firstThread, 30), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
     check('the mark widens', await until(async () => sameBoxes(await markBoxes(firstThread), await textBoxes(wider)), 30))
+    await snap('widened', true)
     // Part of it: " from the Sun" deleted from after "particles".
     await clickAfter('solar particles')
     for (let i = 0; i < ' from the Sun'.length; i += 1) await page.keyboard.press('Delete')
     const narrower = 'charged solar particles'
     check('deleted a part: the thread narrows', await until(async () => (await threadOn(narrower))?.id === firstThread, 30), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
     check('the mark narrows', await until(async () => sameBoxes(await markBoxes(firstThread), await textBoxes(narrower)), 30))
+    await snap('narrowed')
     // All of it: the thread goes with its text, and comes back with Undo (doc's own rule, D2).
     await dragOver(narrower)
     await page.keyboard.press('Backspace')
     check('deleted all of it: the thread is deleted with its text', await until(async () => (await threads()).every((t) => t.id !== firstThread), 30), JSON.stringify(await threads()))
+    await snap('deleted')
     await page.keyboard.press('ControlOrMeta+z')
     check('Undo brings the text and the thread back', await until(async () => (await threadOn(narrower)) != null, 30), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
+    await snap('undone')
     firstThread = (await threadOn(narrower))?.id ?? firstThread
   })
 
@@ -501,11 +526,13 @@ try {
     await page.waitForTimeout(400)
     const share = await shaded(await textBoxes(COMMENTER_TEXT))
     check('the selected text stays marked while the field has the keyboard', share > 0.4, `shaded ${share.toFixed(2)}`)
+    await snap('field')
     await typeAndSend(COMMENTER_COMMENT)
     check('the commenter\'s thread is posted on the text', await until(async () => (await threadOn(COMMENTER_TEXT))?.comments?.[0]?.body === COMMENTER_COMMENT, 50), JSON.stringify(await threads()))
     await showPanel(false)
     const id = (await threadOn(COMMENTER_TEXT))?.id
     check('its mark covers exactly the text', id != null && (await until(async () => sameBoxes(await markBoxes(id), await textBoxes(COMMENTER_TEXT)), 30)))
+    await snap('posted', true)
   })
 
   await step('8-reopen', ['H5'], "Save, reopen: the threads, their places and their marks are the same (the editor's file; a commenter's session cannot save)", async () => {
@@ -525,12 +552,13 @@ try {
 
   const ENTRY_TEXT = 'A tripod and a wide lens'
   await step('9-entries', ['H3'], 'Each way to start a comment on a selection: panel New, the shortcut, the right-click menu, the selection button', async () => {
-    const opensOn = async (name, start) => {
+    const opensOn = async (name, start, picture) => {
       const boxes = await dragOver(ENTRY_TEXT)
       const started = await start(boxes)
       if (started === false) return
       const ok = await until(async () => (await composerQuote()) === ENTRY_TEXT, 30)
       check(`${name}: the field opens on the selection`, ok, await composerQuote())
+      await snap(`${picture}-field`)
       if (await composer().isVisible().catch(() => false)) {
         await composer().click()
         await page.keyboard.press('Escape')
@@ -542,24 +570,25 @@ try {
       const button = kit.getByTestId('doc-comments-panel-new')
       if (!check("the panel's New is there", (await button.count()) > 0)) return false
       await button.click()
-    })
+    }, 'panel-new')
     await opensOn('the shortcut (Cmd/Ctrl+Alt+A)', async () => {
       await page.keyboard.press('ControlOrMeta+Alt+a')
-    })
+    }, 'shortcut')
     await showPanel(false)
     await opensOn('the right-click menu', async (boxes) => {
       const menu = await contextMenuOn(boxes)
-      if (recordDir) await page.screenshot({ path: path.join(recordDir, '9-entries-menu.png') })
+      await snap('menu', true)
       const row = menu.getByTestId('doc-menu-new-comment')
       if (!check('the menu has New Comment', (await row.count()) > 0)) return false
       await row.click()
-    })
+    }, 'menu')
     await showPanel(false)
     await opensOn("the selection's button", async () => {
       const button = await selectionButton()
       if (!check("the selection has a comment button", button != null, 'the floating toolbar has no comment button')) return false
+      await snap('button')
       await button.click()
-    })
+    }, 'button')
     await showPanel(false)
   })
 
@@ -569,6 +598,8 @@ try {
     await page.keyboard.press('ControlOrMeta+Alt+a')
     check('the field opens', await until(() => composer().isVisible(), 30))
     check('the field shows the word', await until(async () => (await composerQuote()) === 'oxygen', 20), await composerQuote())
+    await page.waitForTimeout(300)
+    await snap('field', true)
     await typeAndSend('Which kind of oxygen?')
     check('the thread is on the word', await until(async () => (await threadOn('oxygen')) != null, 50), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
     await showPanel(false)
@@ -587,6 +618,8 @@ try {
     check('sent, the caret is after the commented word (nothing selected to type over)', await until(async () => (await selectionText()) === '', 30), await selectionText())
     await page.keyboard.type('X')
     check('after sending, the next key types in the document', await until(async () => (await bodyText()).includes('X'), 20))
+    await page.waitForTimeout(300)
+    await snap('typed-after-send', true)
     await page.keyboard.press('Backspace')
     await page.keyboard.press('ControlOrMeta+Alt+a')
     await until(() => composer().isVisible(), 30)
@@ -597,6 +630,8 @@ try {
     check('dropped, the word New Comment selected is let go', await until(async () => (await selectionText()) === '', 30), await selectionText())
     await page.keyboard.type('Y')
     check('after Escape, the next key types in the document', await until(async () => (await bodyText()).includes('Y'), 20))
+    await page.waitForTimeout(300)
+    await snap('typed-after-escape')
     await page.keyboard.press('Backspace')
     await showPanel(false)
   })
@@ -614,12 +649,15 @@ try {
     await flag.click()
     const popover = kit.getByTestId(`doc-comment-marker-${one.id}-popover`)
     check('pressing a mark opens its thread', await until(() => popover.isVisible(), 30))
+    await page.waitForTimeout(400)
+    await snap('thread', true)
     await page.keyboard.press('Escape')
     await showPanel(true)
     check("the panel has no New", (await kit.getByTestId('doc-comments-panel-new').count()) === 0)
     const boxes = await dragOver(ENTRY_TEXT)
     const menu = await contextMenuOn(boxes)
     check('the right-click menu has no New Comment', (await menu.getByTestId('doc-menu-new-comment').count()) === 0)
+    await snap('menu')
     await page.keyboard.press('Escape')
     check('no comment button by the selection', (await selectionButton()) == null)
     await page.keyboard.press('ControlOrMeta+Alt+a')
@@ -628,10 +666,9 @@ try {
   })
 
   /** The person suggests `text` for `quote` by hand (the selection's button, else the right-click menu), with `comment`. */
-  const suggestByHand = async (quote, text, comment) => {
+  const suggestByHand = async (quote, text, comment, picture) => {
     const boxes = await dragOver(quote)
     check(`"${quote}" is selected`, (await selectionText()) === quote, JSON.stringify({ selected: await selectionText(), boxes, view: await view(), panel: await panelShown() }))
-    if (recordDir) await page.screenshot({ path: path.join(recordDir, `13-suggest-${quote.split(' ')[0]}.png`) })
     const button = await selectionButton('doc-mini-suggest')
     if (button) await button.click()
     else {
@@ -650,6 +687,7 @@ try {
     await page.keyboard.type(text)
     await kit.getByTestId('doc-suggest-comment').click()
     await page.keyboard.type(comment)
+    await snap(`box-${picture}`, picture === 'editor')
     await kit.getByTestId('doc-suggest-send').click()
     check(`the suggestion on "${quote}" is posted`, await until(async () => (await threadOn(quote))?.comments?.[0]?.suggest?.text === text, 50), JSON.stringify(await threads()))
     return true
@@ -657,7 +695,7 @@ try {
   await step('13-suggest', ['H3', 'H9'], 'Suggest a change for a selection by hand: an editor, who may accept it, then a commenter, who may not', async () => {
     // The editor's file as step 12 saved it.
     await openAs('editor', saved)
-    if (!(await suggestByHand('Colors by height', 'Colours by height', 'British spelling, as elsewhere.'))) {
+    if (!(await suggestByHand('Colors by height', 'Colours by height', 'British spelling, as elsewhere.', 'editor'))) {
       missing('No way to write a suggestion by hand: neither the selection nor the right-click menu has "Suggest a change".')
       return
     }
@@ -666,15 +704,21 @@ try {
     await row.click()
     const accept = row.getByTestId('doc-suggestion-accept')
     check('an editor has Accept', await until(async () => (await accept.count()) > 0, 30))
+    await snap('accept')
     if ((await accept.count()) > 0) await accept.click()
     check('accepted: the text changes', await until(async () => (await bodyText()).includes('Colours by height'), 30))
+    await snap('accepted')
     saved = await hostSave()
     await openAs('commenter', saved)
-    await suggestByHand('A red flashlight', 'A red headlamp', 'Hands free.')
+    await suggestByHand('A red flashlight', 'A red headlamp', 'Hands free.', 'commenter')
     await showPanel(true)
     const mine = kit.getByTestId('doc-comments-panel-thread').filter({ hasText: 'Hands free.' }).first()
     check('a commenter sees the suggestion in the panel', await until(async () => (await mine.count()) > 0 && (await mine.getByTestId('doc-suggestion').count()) > 0, 50))
+    // Chosen in the panel, the thread shows its change.
+    await mine.click()
+    await page.waitForTimeout(300)
     check('with no Accept', (await mine.getByTestId('doc-suggestion-accept').count()) === 0)
+    await snap('commenter-panel')
   })
 
   if (!recordDir) {

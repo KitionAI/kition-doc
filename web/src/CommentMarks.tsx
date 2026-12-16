@@ -82,6 +82,9 @@ export function CommentPlacesOf({ query, revision, onPlaces, onThreads, onCompos
   return null
 }
 
+/** A caret moved redraws its overlay, not the pages. */
+const NO_PAGE_DAMAGE = { x0: 0, y0: 0, x1: 0, y1: 0 }
+
 /** How far a press on commented text moves before it is a drag that selects, in pixels. */
 const DRAG = 3
 /**
@@ -99,7 +102,7 @@ const SETTLE_MS = 500
  */
 export function CommentMarks({ view, marks, pages }: { view: KitCanvasView; marks: readonly HostMark[]; pages: readonly RasterRect[] }) {
   const comments = useFrameComments()
-  const { run } = useKitEditor()
+  const { session } = useKitEditor()
   const { zoom } = view
   // The text's place under a pointer (a page index and page points), as the canvas sends a press.
   const latest = useRef({ view, pages })
@@ -113,7 +116,8 @@ export function CommentMarks({ view, marks, pages }: { view: KitCanvasView; mark
     const y = now.y + (clientY - box.top) / now.zoom
     const page = list.findIndex((p) => y >= p.y0 && y <= p.y1)
     if (page < 0) return
-    void run('caret.set', { page, x: x - list[page].x0, y: y - list[page].y0, extend }).catch(() => undefined)
+    // In the session's order, after the thread's own `comment.goto` when a click selects it too.
+    void session.run('caret.set', { page, x: x - list[page].x0, y: y - list[page].y0, extend }, NO_PAGE_DAMAGE).catch(() => undefined)
   }
   // A press on commented text, while it is held: where it started and whether it became a drag.
   const press = useRef<{ x: number; y: number; dragged: boolean } | null>(null)
