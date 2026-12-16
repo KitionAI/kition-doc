@@ -1118,9 +1118,24 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                             let avail = (env.width - rp.indent_left.max(0.0) - rp.indent_right.max(0.0)).max(12.0);
                             let ml =
                                 crate::math::layout_equation_in(&doc.palette(), math, linear, &rc, *display, avail, &math_props, &mut eq_counter);
-                            let st = b.styles.get(si as usize);
-                            // The line is at least as tall as the text around it.
-                            let (a, d) = st.map(|s| (s.ascent, s.descent)).unwrap_or((0.0, 0.0));
+                            // The equation sets the line's height (see `equation_line_metrics`); an
+                            // empty one is as tall as the text around it.
+                            let (a, d) = match crate::math::text_size(&ml) {
+                                Some(size) => {
+                                    let eq = kition_doc_fonts::math::EquationLine {
+                                        size: size as f64,
+                                        // Its structures are spaced by their own text (see the shared layout).
+                                        base: size as f64,
+                                        ascent: ml.ascent as f64,
+                                        descent: ml.descent as f64,
+                                        letters: crate::math::has_letters(&ml),
+                                        plain: math.nodes.iter().all(|n| matches!(n, kition_office_core::math::MNode::Run(_))),
+                                    };
+                                    let (a, d) = kition_doc_fonts::math::equation_line_metrics("Cambria Math", eq);
+                                    (a as f32, d as f32)
+                                }
+                                None => b.styles.get(si as usize).map(|s| (s.ascent, s.descent)).unwrap_or((0.0, 0.0)),
+                            };
                             b.clusters.push(Cluster {
                                 start,
                                 end,

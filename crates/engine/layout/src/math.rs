@@ -52,6 +52,9 @@ impl MathFonts for DocFonts {
     fn weight(&self, face: &FaceRef) -> f32 {
         face.get().weight
     }
+    fn stands_in(&self, family: &str) -> bool {
+        kition_doc_fonts::word::resolve(family, false, false).substituted
+    }
     fn shape(&self, face: &FaceRef, text: &str, script_level: u8) -> Vec<Shaped> {
         let feats = if script_level > 0 { vec![kition_doc_fonts::feature_value(b"ssty", script_level as u32)] } else { Vec::new() };
         kition_doc_fonts::shape(face, text, &feats, |c| c)
@@ -86,6 +89,23 @@ pub fn layout_equation_in(
     let color = palette.or(&rc.color, Rgb::BLACK);
     let text = Base { size: rc.draw_size(), color: kition_kdm::color::Rgb(color.0, color.1, color.2), font: rc.font.clone() };
     layout::layout_equation(&DocFonts, math, linear, &text, display, avail, props, counter)
+}
+
+/// The equation's text size: the largest size it sets glyphs in (scripts and limits are smaller).
+/// `None` for an equation with no glyphs.
+pub fn text_size(math: &MathLayout) -> Option<f32> {
+    math.items
+        .iter()
+        .filter_map(|item| match item {
+            MItem::Glyphs { size, glyphs, .. } if !glyphs.is_empty() => Some(*size),
+            _ => None,
+        })
+        .reduce(f32::max)
+}
+
+/// Whether the equation sets any letter (not only digits, operators and other signs).
+pub fn has_letters(math: &MathLayout) -> bool {
+    math.items.iter().any(|item| matches!(item, MItem::Glyphs { text, .. } if text.chars().any(char::is_alphabetic)))
 }
 
 #[cfg(test)]

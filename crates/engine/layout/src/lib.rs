@@ -2870,8 +2870,11 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
                 - if pb.notes.is_empty() && !new_notes.is_empty() { NOTE_SEP } else { 0.0 }
                 - extra;
             // A line fits when its text ends above the limit; the room a grid or line spacing
-            // adds below the text may reach into the bottom margin.
-            let bottom = pb.y + lead + (l.top + l.height - first.top).min(l.baseline + l.descent - first.top);
+            // adds below the text may reach into the bottom margin. A line holding a display
+            // equation fits only whole.
+            let display = pl.displays.iter().any(|(ci, _)| (l.c0..l.c1).contains(ci));
+            let text_bottom = if display { l.top + l.height } else { (l.top + l.height).min(l.baseline + l.descent) };
+            let bottom = pb.y + lead + text_bottom - first.top;
             // The paragraph's last line fits with its bottom border's room below it.
             let bottom = if l1 + 1 >= n { bottom + room.bottom } else { bottom };
             // Notes too long for the rest of the page continue on the next one: the line still
@@ -3410,6 +3413,8 @@ mod tests_compression;
 mod tests_control_marks;
 #[cfg(test)]
 mod tests_east_asian_justify;
+#[cfg(test)]
+mod tests_equation_lines;
 #[cfg(test)]
 mod tests_field_tabs;
 #[cfg(test)]
