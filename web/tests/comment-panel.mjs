@@ -76,6 +76,8 @@ try {
   }
   const comments = async () => (await run('comment.list')) ?? []
   const first = (thread) => thread?.comments?.[0]
+  // A comment's mentions, each with its members in one order.
+  const mentionsOf = (comment) => JSON.stringify((comment?.mentions ?? []).map(({ person, name, start, length }) => ({ person, name, start, length })))
   const threadOf = async (start) => (await comments()).find((thread) => first(thread)?.body?.startsWith(start))
   const mock = (key) => page.evaluate((key) => window.mock[key], key)
   // The person selects `text` with Find (the engine's edit.find selects the first match after the caret).
@@ -130,7 +132,7 @@ try {
   await kit.getByTestId(`${composer}-send`).click()
   const PLEASE = 'Please check @Ann Lee today'
   step('the host was asked for the people', (await mock('mentionQueries')).some((query) => query === 'An'), JSON.stringify(await mock('mentionQueries')))
-  step('the comment lists the mention', await until(async () => JSON.stringify(first(await threadOf('Please check'))?.mentions) === JSON.stringify([{ person: 'user:ann', name: 'Ann Lee', start: 13, length: 8 }])), JSON.stringify(await threadOf('Please check')))
+  step('the comment lists the mention', await until(async () => mentionsOf(first(await threadOf('Please check'))) === JSON.stringify([{ person: 'user:ann', name: 'Ann Lee', start: 13, length: 8 }])), JSON.stringify(await threadOf('Please check')))
   step('it is Mia\'s', first(await threadOf('Please check'))?.author === 'user:mia', JSON.stringify(first(await threadOf('Please check'))))
   step('the panel marks the mention', await until(async () => (await marked(thread('Please check'), 'user:ann').textContent({ timeout: 1000 })) === '@Ann Lee'))
   step('the host is told once, of Ann', await until(async () => (await mock('notified')).length === 1) && JSON.stringify((await mock('notified'))[0]?.people) === JSON.stringify(['user:ann']) && (await mock('notified'))[0]?.message.includes(PLEASE), JSON.stringify(await mock('notified')))
@@ -179,7 +181,7 @@ try {
   await mention(reply, 'Bo', 'Bob Stone')
   await kit.getByTestId(`${reply}-send`).click()
   const replyOf = async () => (await threadOf('Please check'))?.comments?.[1]
-  step('the reply lists its mention', await until(async () => JSON.stringify((await replyOf())?.mentions) === JSON.stringify([{ person: 'user:bob', name: 'Bob Stone', start: 7, length: 10 }])), JSON.stringify(await replyOf()))
+  step('the reply lists its mention', await until(async () => mentionsOf(await replyOf()) === JSON.stringify([{ person: 'user:bob', name: 'Bob Stone', start: 7, length: 10 }])), JSON.stringify(await replyOf()))
   step('the host is told of Bob, once', await until(async () => (await mock('notified')).length === 2) && JSON.stringify((await mock('notified'))[1]?.people) === JSON.stringify(['user:bob']), JSON.stringify(await mock('notified')))
 
   // An edit adding Cy: the host is told of Cy only.
@@ -191,7 +193,7 @@ try {
   await kit.getByTestId(`${editor}-send`).click()
   const EDITED = 'Please check @Ann Lee today and @Cy Wu'
   const edited = [{ person: 'user:ann', name: 'Ann Lee', start: 13, length: 8 }, { person: 'user:cy', name: 'Cy Wu', start: EDITED.indexOf('@Cy Wu'), length: 6 }]
-  step('the edited comment lists both mentions', await until(async () => first(await threadOf('Please check'))?.body === EDITED && JSON.stringify(first(await threadOf('Please check'))?.mentions) === JSON.stringify(edited)), JSON.stringify(await threadOf('Please check')))
+  step('the edited comment lists both mentions', await until(async () => first(await threadOf('Please check'))?.body === EDITED && mentionsOf(first(await threadOf('Please check'))) === JSON.stringify(edited)), JSON.stringify(await threadOf('Please check')))
   step('the edit tells the host of Cy only', await until(async () => (await mock('notified')).length === 3) && JSON.stringify((await mock('notified'))[2]?.people) === JSON.stringify(['user:cy']), JSON.stringify(await mock('notified')))
   step('the panel marks both', await until(async () => (await marked(thread('Please check'), 'user:ann').count()) === 1 && (await marked(thread('Please check'), 'user:cy').textContent({ timeout: 1000 })) === '@Cy Wu'))
 

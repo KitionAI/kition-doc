@@ -102,7 +102,7 @@ try {
   await suggest('charged particles', ACCEPT, 'ionized particles')
   await suggest('Spare batteries', REJECT, 'Extra batteries')
   await suggest('A red flashlight', OPEN, 'A red headlamp')
-  step('the agent\'s three suggestions are listed', JSON.stringify((await comments()).map((t) => t.comments?.[0]?.suggest)) === JSON.stringify([{ text: 'ionized particles', quote: 'charged particles' }, { text: 'Extra batteries', quote: 'Spare batteries' }, { text: 'A red headlamp', quote: 'A red flashlight' }]), JSON.stringify(await comments()))
+  step('the agent\'s three suggestions are listed', JSON.stringify((await comments()).map((t) => t.comments?.[0]?.suggest).map((each) => each && { text: each.text, quote: each.quote, ...(each.outcome ? { outcome: each.outcome } : {}) })) === JSON.stringify([{ text: 'ionized particles', quote: 'charged particles' }, { text: 'Extra batteries', quote: 'Spare batteries' }, { text: 'A red headlamp', quote: 'A red flashlight' }]), JSON.stringify(await comments()))
   await run('caret.docStart')
 
   // The panel shows each change, with Accept and Reject.
