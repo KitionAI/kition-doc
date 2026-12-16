@@ -2,7 +2,7 @@
 //! record (bitmap info and bits) are relative to the record start, so each handler reads the record slice.
 
 use crate::bytes::Bytes;
-use crate::canvas::{BS_NULL, Brush, Canvas, Obj, PS_NULL, PS_STYLE_MASK, Pen, Xform, colorref};
+use crate::canvas::{BS_NULL, Brush, Canvas, Font, Obj, PS_NULL, PS_STYLE_MASK, Pen, Xform, colorref};
 use crate::dib::{self, Blend};
 use crate::geom::{self, ArcKind, P};
 use crate::{Error, Frame, MAX_PATH_OPS};
@@ -15,6 +15,12 @@ const SRCCOPY: u32 = 0x00CC_0020;
 /// LogPenEx pen type bits; PS_COSMETIC pens are one device pixel wide.
 const PS_TYPE_MASK: u32 = 0x000F_0000;
 const PS_COSMETIC: u32 = 0;
+/// EXTTEXTOUT option: the string holds glyph indices of the font, not characters.
+const ETO_GLYPH_INDEX: u32 = 0x10;
+/// Longest text record read, in characters.
+const MAX_TEXT_CHARS: usize = 8192;
+/// EMR_EXTTEXTOUTA and EMR_EXTTEXTOUTW.
+const TEXT_RECORDS: [u32; 2] = [83, 84];
 
 pub(crate) fn is_emf(b: Bytes) -> bool {
     b.u32(0) == Some(1) && b.u32(40) == Some(EMF_SIGNATURE)
@@ -23,6 +29,31 @@ pub(crate) fn is_emf(b: Bytes) -> bool {
 /// The picture frame: `rclFrame` (0.01 mm) mapped to device units through `szlDevice` and
 /// `szlMillimeters`, sized in points. Without a usable frame, the device bounds stand in (1 unit = 1 point).
 pub(crate) fn parse(input: Bytes) -> Result<(Canvas, Option<Frame>), Error> {
+    parse_with(input, false)
+}
+
+/// Whether the records include text, read without drawing anything.
+pub(crate) fn has_text(input: Bytes) -> bool {
+    is_emf(input) && records(input).any(|(typ, _)| TEXT_RECORDS.contains(&typ))
+}
+
+/// The records after the header as (type, record), up to the end-of-file record or the first
+/// malformed one.
+fn records(input: Bytes) -> impl Iterator<Item = (u32, Bytes)> {
+    let mut pos = input.u32(4).map_or(usize::MAX, |h| (h as usize).max(88));
+    std::iter::from_fn(move || {
+        let (typ, size) = (input.u32(pos)?, input.u32(pos.checked_add(4)?)? as usize);
+        if size < 8 || !size.is_multiple_of(4) || typ == 14 {
+            return None;
+        }
+        let rec = input.slice(pos, size)?;
+        pos = pos.checked_add(size)?;
+        Some((typ, Bytes(rec)))
+    })
+}
+
+/// [`parse`], keeping only what text needs when `text_only`.
+pub(crate) fn parse_with(input: Bytes, text_only: bool) -> Result<(Canvas, Option<Frame>), Error> {
     if !is_emf(input) {
         return Err(Error::BadHeader);
     }
@@ -31,6 +62,7 @@ pub(crate) fn parse(input: Bytes) -> Result<(Canvas, Option<Frame>), Error> {
     let [l, t, r, b] = bounds;
     let frame = frame_from_header(input).or_else(|| (r > l && b > t).then_some(Frame { rect: [l, t, r - l, b - t], size: None }));
     let mut cv = Canvas::new();
+    cv.text_only = text_only;
     if let Some(px_mm) = device_px_per_mm(input) {
         cv.set_device_mm(px_mm);
     }
@@ -161,6 +193,10 @@ fn record(cv: &mut Canvas, typ: u32, r: Bytes) {
         80 => set_dibits(cv, r),
         81 => stretch_dibits(cv, r),
         114 => alphablend(cv, r),
+        82 => create_font(cv, r),
+        24 => r.u32(8).map(|c| cv.text_color = colorref(c)),
+        22 => r.u32(8).map(|a| cv.text_align = a),
+        83 | 84 => ext_text_out(cv, r, typ == 84),
         _ => Some(()),
     };
 }
@@ -249,6 +285,49 @@ fn create_brush(cv: &mut Canvas, r: Bytes) -> Option<()> {
     Some(())
 }
 
+/// EMR_CREATEFONTINDIRECTW: handle, then a LogFont: height, width, escapement, orientation,
+/// weight, italic, underline, strike-out, charset, four precision and pitch bytes, and a face name
+/// of up to 32 UTF-16 units ending at the first NUL.
+fn create_font(cv: &mut Canvas, r: Bytes) -> Option<()> {
+    let slot = r.u32(8)? as usize;
+    let face = r.slice(40, 64)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&u| u != 0);
+    let font = Font {
+        height: f64::from(r.i32(12)?),
+        escapement: f64::from(r.i32(20)?),
+        weight: r.u32(28)?,
+        italic: *r.0.get(32)? != 0,
+        underline: *r.0.get(33)? != 0,
+        face: char::decode_utf16(face).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect(),
+    };
+    cv.add_object(Some(slot), Obj::Font(Box::new(font)));
+    Some(())
+}
+
+/// EMR_EXTTEXTOUTA (`wide` false) and EMR_EXTTEXTOUTW: bounds, graphics mode and scales, then an
+/// EmrText: reference point at 36, character count at 44, string offset at 48, options at 52. A
+/// string of glyph indices is left out (it names no characters), as is an 8-bit string beyond
+/// ASCII (its code page is not known here).
+fn ext_text_out(cv: &mut Canvas, r: Bytes, wide: bool) -> Option<()> {
+    let at = xy32(r, 36)?;
+    let n = (r.u32(44)? as usize).min(MAX_TEXT_CHARS);
+    let (off, options) = (r.u32(48)? as usize, r.u32(52)?);
+    if n == 0 || options & ETO_GLYPH_INDEX != 0 {
+        return None;
+    }
+    let text: String = if wide {
+        let units = r.slice(off, n.checked_mul(2)?)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c));
+        char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+    } else {
+        let bytes = r.slice(off, n)?;
+        if !bytes.is_ascii() {
+            return None;
+        }
+        bytes.iter().map(|&b| char::from(b)).collect()
+    };
+    cv.text(at, &text);
+    Some(())
+}
+
 /// BITBLT (76) and STRETCHBLT (77): dest at 24..40, rop at 40, source x/y at 44, bmi at 84, bits at
 /// 92; STRETCHBLT adds the source w/h at 100. A source-less rop fills the destination instead.
 fn bitblt(cv: &mut Canvas, r: Bytes, stretch: bool) -> Option<()> {
@@ -303,6 +382,10 @@ fn blit(cv: &mut Canvas, r: Bytes, dst: [f64; 4], src: [f64; 4], at: (usize, usi
     let (po, pl) = (r.u32(at.1)? as usize, r.u32(at.1 + 4)? as usize);
     if pl == 0 {
         return None;
+    }
+    if cv.text_only {
+        cv.bitmap_place(dst);
+        return Some(());
     }
     let info = Bytes(r.slice(bo, bl)?);
     let pixels = Bytes(r.slice(po, pl)?);

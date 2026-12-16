@@ -13,7 +13,7 @@ only depend on crates in lower layers.
 | L0 | `geom` | Units (points, twips, EMU, inches, cm), rectangles, measurement parsing |
 | L1 | `doc` | Document model: stories, paragraphs, runs, tables, sections, styles, numbering, fields, notes, comments, revisions, equations (OMML-shaped math tree, linear/LaTeX input); edit primitives; bidi |
 | L1 | `fonts` | Font database (bundled OFL + system fonts), metrics, outlines, shaping with HarfRust, Word font substitution (`word.rs`: Carlito ↔ Calibri, Caladea ↔ Cambria, Liberation ↔ Arial/Times/Courier), OpenType MATH |
-| L1 | `metafile` | Windows Metafiles (WMF) and Enhanced Metafiles (EMF) read into a neutral vector model of paths and bitmaps |
+| L1 | `metafile` | Windows Metafiles (WMF) and Enhanced Metafiles (EMF) read into a neutral vector model of paths, bitmaps and lines of text |
 | L1 | `proof` | Spelling (public-domain English word list), suggestions, rule-based grammar, hyphenation patterns |
 | L2 | `layout` | Shaping runs, line breaking, tabs, lists, tables (row splitting, floating tables), pagination, headers/footers, notes, floating objects and wrap, math layout, fields, hit testing; produces a display list |
 | L2 | `docx` | OOXML WordprocessingML reader and writer (Transitional and Strict namespaces, `.docx/.docm/.dotx/.dotm`), OMML, custom properties, VBA parts preserved |

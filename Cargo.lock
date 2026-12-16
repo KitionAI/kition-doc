@@ -1307,6 +1307,7 @@ dependencies = [
  "kition-doc-doc",
  "kition-doc-fonts",
  "kition-doc-geom",
+ "kition-doc-metafile",
  "kition-doc-proof",
  "kition-kdm",
  "kition-office-core",

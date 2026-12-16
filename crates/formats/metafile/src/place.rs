@@ -3,7 +3,7 @@
 
 use kurbo::{Affine, BezPath, Rect, Shape};
 
-use crate::{Item, Picture, Seg};
+use crate::{Item, Picture, Seg, Text};
 
 /// Largest bitmap side the renderers draw: within the PDF image limit and the rasteriser's 16-bit sides.
 pub const MAX_BITMAP_SIDE: u32 = 30_000;
@@ -63,6 +63,30 @@ impl Picture {
                         out.push(PlacedItem::Bitmap { index, rect });
                     }
                 }
+                Item::Text(_) => {}
+            }
+        }
+        out
+    }
+
+    /// The picture's lines of text placed into `r` with `crop` applied: their reference points and
+    /// heights in target units, their width scale changed by a non-uniform fit. Lines whose point
+    /// lands past ±1e6 target units are left out.
+    pub fn place_texts(&self, r: Rect, crop: [f32; 4]) -> Vec<Text> {
+        let Some(tf) = self.fit(r, crop) else { return Vec::new() };
+        let c = tf.as_coeffs();
+        let (sx, sy) = (c[0].abs(), c[3].abs());
+        let mut out = Vec::new();
+        for item in &self.items {
+            let Item::Text(t) = item else { continue };
+            let at = tf * kurbo::Point::new(f64::from(t.x), f64::from(t.y));
+            if !in_range(Rect::from_points(at, at)) {
+                continue;
+            }
+            let height = (f64::from(t.height) * sy) as f32;
+            let x_scale = (f64::from(t.x_scale) * sx / sy) as f32;
+            if height.is_finite() && height > 0.0 && x_scale.is_finite() && x_scale > 0.0 {
+                out.push(Text { x: at.x as f32, y: at.y as f32, height, x_scale, ..(**t).clone() });
             }
         }
         out

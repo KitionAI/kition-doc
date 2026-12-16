@@ -664,7 +664,7 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
         Placed::Fill { rect, color } => out.push(Draw::Fill { rect: *rect, color: *color, alpha }),
         Placed::Rule { x0, y0, x1, y1, border } => out.push(rule(&doc.palette(), *x0, *y0, *x1, *y1, border, alpha)),
         Placed::Image { rect, media, crop, spin, adjust, geometry, stroke, effects, .. } => {
-            spun(*spin, *rect, vec![picture_draw(doc, *rect, media, crop, adjust, geometry, stroke, effects, alpha)], out)
+            spun(*spin, *rect, picture_draw(doc, *rect, media, crop, adjust, geometry, stroke, effects, alpha), out)
         }
         Placed::Shape { rect, kind, geometry, fill, stroke, effects, ink, spin } => {
             let mut items = Vec::new();
@@ -1472,8 +1472,9 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
     });
 }
 
-/// A picture's draw at `rect`: its opacity, its line's colour and width, and its effects (none for
-/// a picture that may have see-through pixels), colours resolved.
+/// A picture's draws at `rect`: the picture with its opacity, its line's colour and width, and its
+/// effects (none for a picture that may have see-through pixels), colours resolved; then a
+/// metafile's lines of text.
 #[allow(clippy::too_many_arguments)]
 fn picture_draw(
     doc: &Document,
@@ -1485,20 +1486,24 @@ fn picture_draw(
     stroke: &Line,
     effects: &Effects,
     alpha: f32,
-) -> Draw {
+) -> Vec<Draw> {
     use kition_doc_doc::drawing as dr;
     let pal = doc.palette();
     let effects = dr::picture_effects(effects, doc.media.get(media).map(|m| m.as_slice()));
-    Draw::Image {
+    let alpha = alpha * dr::picture_alpha(adjust);
+    let image = Draw::Image {
         rect,
         media: media.to_string(),
         crop: *crop,
-        alpha: alpha * dr::picture_alpha(adjust),
+        alpha,
         adjust: Box::new(adjust.clone()),
         geometry: Box::new(geometry.clone()),
         line: dr::line_rgb(stroke, &pal).map(|c| (c, dr::line_width(stroke))),
         effects: Box::new(kition_doc_doc::effects::resolved(&effects, &pal)),
-    }
+    };
+    let mut out = vec![image];
+    out.extend(metafile_text_draws(doc, rect, crop, media, alpha));
+    out
 }
 
 pub fn seg_path(segs: &[PathSeg]) -> BezPath {
@@ -1528,9 +1533,37 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
     }
     let family = font.as_deref().filter(|f| !f.is_empty()).unwrap_or(doc.minor_font());
     let size = size.clamp(1.0, 400.0);
-    let resolved = kition_doc_fonts::word::resolve_with_charset(family, doc.settings.font_charset(family), *bold, false);
+    let line = LineStyle { family, size, bold: *bold, italic: false, x_scale: 1.0, color: *color, alpha };
+    let out = line_draws(doc, text, &line, |width, ascent, descent| {
+        let x = match align {
+            TextAlign::Left => r.x,
+            TextAlign::Center => r.x + (r.w - width) / 2.0,
+            TextAlign::Right => r.x + r.w - width,
+        };
+        (x, r.y + r.h / 2.0 + (ascent - descent) / 2.0)
+    });
+    if *prompt { outlined(out) } else { out }
+}
+
+/// How a line of text outside the body is set: its font, size in points, width scale and colour.
+struct LineStyle<'a> {
+    family: &'a str,
+    size: f32,
+    bold: bool,
+    italic: bool,
+    x_scale: f32,
+    color: Rgb,
+    alpha: f32,
+}
+
+/// One line of `text` shaped in its font (letters it lacks in a fallback face, as body text takes
+/// them): one draw per face. `place` takes the line's width and its font's ascent and descent (in
+/// points) and gives where it starts and its baseline.
+fn line_draws(doc: &Document, text: &str, line: &LineStyle, place: impl FnOnce(f32, f32, f32) -> (f32, f32)) -> Vec<Draw> {
+    let LineStyle { family, size, bold, italic, x_scale, color, alpha } = *line;
+    let resolved = kition_doc_fonts::word::resolve_with_charset(family, doc.settings.font_charset(family), bold, italic);
     let primary = resolved.face;
-    // Runs of the text by the face that draws them (`None`: the item's own).
+    // Runs of the text by the face that draws them (`None`: the line's own).
     let mut runs: Vec<(usize, usize, Option<kition_doc_fonts::FaceRef>)> = Vec::new();
     for (i, c) in text.char_indices() {
         let last = runs.last().map(|(_, _, f)| *f);
@@ -1539,7 +1572,7 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
         } else if let Some(Some(f)) = last.filter(|f| f.is_some_and(|f| f.covers(c))) {
             Some(f)
         } else {
-            kition_doc_fonts::FontDb::global().fallback_styled(c, primary.id(), *bold, false).map(|f| kition_doc_fonts::FaceRef::of(&f))
+            kition_doc_fonts::FontDb::global().fallback_styled(c, primary.id(), bold, italic).map(|f| kition_doc_fonts::FaceRef::of(&f))
         };
         match runs.last_mut() {
             Some((_, end, f)) if f.map(|x| x.id()) == face.map(|x| x.id()) => *end = i + c.len_utf8(),
@@ -1548,7 +1581,6 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
     }
     let (ascent, descent) = kition_doc_fonts::word::line_metrics(primary.get());
     let em = size / primary.get().upem.max(1.0) as f32;
-    let baseline = r.y + r.h / 2.0 + (ascent - descent) as f32 * em / 2.0;
     let shaped: Vec<_> = runs
         .iter()
         .filter_map(|(a, b, f)| {
@@ -1559,35 +1591,86 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
             (!glyphs.is_empty()).then_some((face, f.is_none(), part, glyphs, k))
         })
         .collect();
-    let width: f32 = shaped.iter().map(|(_, _, _, glyphs, k)| glyphs.iter().map(|g| g.x_advance as f32 * k).sum::<f32>()).sum();
-    let mut pen = match align {
-        TextAlign::Left => r.x,
-        TextAlign::Center => r.x + (r.w - width) / 2.0,
-        TextAlign::Right => r.x + r.w - width,
-    };
+    let width: f32 = shaped.iter().map(|(_, _, _, glyphs, k)| glyphs.iter().map(|g| g.x_advance as f32 * k * x_scale).sum::<f32>()).sum();
+    let (mut pen, baseline) = place(width, ascent as f32 * em, descent as f32 * em);
     let mut out = Vec::with_capacity(shaped.len());
     for (face, own, part, glyphs, k) in shaped {
         let mut placed = Vec::with_capacity(glyphs.len());
         for g in &glyphs {
-            placed.push((g.gid, pen + g.x_offset as f32 * k, baseline - g.y_offset as f32 * k));
-            pen += g.x_advance as f32 * k;
+            placed.push((g.gid, pen + g.x_offset as f32 * k * x_scale, baseline - g.y_offset as f32 * k));
+            pen += g.x_advance as f32 * k * x_scale;
         }
         out.push(Draw::Glyphs {
             face,
             size,
-            horizontal_scale: 1.0,
+            horizontal_scale: x_scale,
             glyphs: placed,
-            color: *color,
+            color,
             alpha,
             // A fallback face is emboldened when it has no bold of its own, as in body text.
-            synth_bold: if own { resolved.synth_bold } else { *bold && face.get().weight < 600.0 },
-            synth_italic: false,
+            synth_bold: if own { resolved.synth_bold } else { bold && face.get().weight < 600.0 },
+            synth_italic: own && resolved.synth_italic,
             text: part.to_string(),
             link: None,
             ranges: Vec::new(),
         });
     }
-    if *prompt { outlined(out) } else { out }
+    out
+}
+
+/// The lines of text of a metafile picture (an EMF's text records) drawn in `rect` with `crop`, in
+/// the document's fonts, so they show, can be found and are text in a PDF. Nothing for any other
+/// picture.
+fn metafile_text_draws(doc: &Document, rect: Rect, crop: &kition_doc_doc::drawing::Crop, media: &str, alpha: f32) -> Vec<Draw> {
+    let Some(bytes) = doc.media.get(media) else { return Vec::new() };
+    if !kition_doc_metafile::has_text(bytes) {
+        return Vec::new();
+    }
+    let Ok(picture) = kition_doc_metafile::parse_text(bytes) else { return Vec::new() };
+    let target = kurbo::Rect::new(f64::from(rect.x), f64::from(rect.y), f64::from(rect.x + rect.w), f64::from(rect.y + rect.h));
+    let mut out = Vec::new();
+    for t in picture.place_texts(target, crop.map(|v| v as f32)) {
+        let family = if t.family.is_empty() { doc.minor_font() } else { t.family.as_str() };
+        // A cell height is the font's ascent plus descent.
+        let size = if t.cell {
+            let face = kition_doc_fonts::word::resolve(family, t.bold, t.italic).face;
+            let (ascent, descent) = kition_doc_fonts::word::line_metrics(face.get());
+            let cell = (ascent + descent) as f32 / face.get().upem.max(1.0) as f32;
+            if cell > 0.0 { t.height / cell } else { t.height }
+        } else {
+            t.height
+        };
+        let [red, green, blue, _] = t.color;
+        let line = LineStyle {
+            family,
+            size: size.clamp(0.5, 1000.0),
+            bold: t.bold,
+            italic: t.italic,
+            x_scale: t.x_scale,
+            color: Rgb(red, green, blue),
+            alpha,
+        };
+        let draws = line_draws(doc, &t.text, &line, |width, ascent, descent| {
+            let x = match t.align {
+                kition_doc_metafile::TextAlign::Left => t.x,
+                kition_doc_metafile::TextAlign::Center => t.x - width / 2.0,
+                kition_doc_metafile::TextAlign::Right => t.x - width,
+            };
+            let baseline = match t.anchor {
+                kition_doc_metafile::TextAnchor::Top => t.y + ascent,
+                kition_doc_metafile::TextAnchor::Baseline => t.y,
+                kition_doc_metafile::TextAnchor::Bottom => t.y - descent,
+            };
+            (x, baseline)
+        });
+        // The angle turns the line counterclockwise about its reference point.
+        if t.angle == 0.0 {
+            out.extend(draws);
+        } else {
+            out.push(Draw::Rotated { cx: t.x, cy: t.y, spin: Spin::new(-t.angle, false, false), items: draws });
+        }
+    }
+    out
 }
 
 fn author_index(doc: &Document, author: &str) -> u32 {
@@ -1622,7 +1705,7 @@ fn object_draws(doc: &Document, o: &InlineObject, rect: Rect, outer: Spin, alpha
     let own = o.frame().map(|(_, _, f)| f.spin()).unwrap_or_default();
     match o {
         InlineObject::Image { media, crop, adjust, geometry, stroke, effects, .. } => {
-            spun(own, rect, vec![picture_draw(doc, rect, media, crop, adjust, geometry, stroke, effects, alpha)], out)
+            spun(own, rect, picture_draw(doc, rect, media, crop, adjust, geometry, stroke, effects, alpha), out)
         }
         InlineObject::Shape { kind, geometry, fill, stroke, effects, .. } => {
             let effects = effects_in(effects, own.within(outer));

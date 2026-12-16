@@ -1,5 +1,6 @@
 //! Kition Doc metafiles: reads Windows Metafiles (WMF) and Enhanced Metafiles (EMF) into a neutral
-//! vector model of filled and stroked paths and RGBA bitmaps, in a picture frame with y down.
+//! vector model of filled and stroked paths, RGBA bitmaps and lines of text, in a picture frame with
+//! y down.
 //!
 //! The reader is pure Rust over byte slices (no file system), so it builds for wasm. Every read is
 //! bounds-checked and every count is capped; hostile input yields a shorter picture or an [`Error`],
@@ -24,6 +25,8 @@ use bytes::Bytes;
 use canvas::Raw;
 use geom::{Op, P};
 pub use place::{MAX_BITMAP_SIDE, PlacedItem};
+
+use canvas::{TA_BASELINE, TA_BOTTOM, TA_CENTER, TA_RIGHT};
 
 /// Items kept from one file. Past the cap the parse stops and keeps what it has.
 pub(crate) const MAX_ITEMS: usize = 200_000;
@@ -60,6 +63,50 @@ pub enum Item {
     },
     /// A bitmap stretched into `rect` = `[x, y, w, h]` (picture units), RGBA8 rows top-down.
     Bitmap { rect: [f32; 4], width: u32, height: u32, rgba: Vec<u8> },
+    /// A line of text. The renderers leave it out: the host lays it out in its own fonts
+    /// ([`Picture::place_texts`]).
+    Text(Box<Text>),
+}
+
+/// A line of text drawn by a metafile, set from its reference point in its font.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Text {
+    /// The reference point (picture units, or target units once placed).
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+    /// The font's height in the same units: its em height, or with `cell` the height of its cell
+    /// (ascent plus descent).
+    pub height: f32,
+    pub cell: bool,
+    /// Width of the letters relative to their normal width.
+    pub x_scale: f32,
+    /// Angle of the baseline in degrees, counterclockwise.
+    pub angle: f32,
+    pub family: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub color: [u8; 4],
+    /// Where the reference point is on the line, across and up and down.
+    pub align: TextAlign,
+    pub anchor: TextAnchor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextAnchor {
+    /// The top of the letters' cell.
+    Top,
+    Baseline,
+    /// The bottom of the cell.
+    Bottom,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,6 +147,24 @@ pub fn parse(bytes: &[u8]) -> Result<Picture, Error> {
     Ok(build(cv.items, frame))
 }
 
+/// Parses only the text of a metafile ([`Item::Text`]); its bitmaps are not decoded. The picture
+/// keeps the size [`parse`] gives it.
+pub fn parse_text(bytes: &[u8]) -> Result<Picture, Error> {
+    let b = Bytes(bytes);
+    if !emf::is_emf(b) {
+        return Err(Error::NotMetafile);
+    }
+    let (cv, frame) = emf::parse_with(b, true)?;
+    let mut picture = build(cv.items, frame);
+    picture.items.retain(|item| matches!(item, Item::Text(_)));
+    Ok(picture)
+}
+
+/// Whether a metafile has text records, without parsing it: only EMF text is read.
+pub fn has_text(bytes: &[u8]) -> bool {
+    emf::has_text(Bytes(bytes))
+}
+
 /// True when the bytes start like a WMF (placeable or plain header) or an EMF.
 pub fn is_metafile(bytes: &[u8]) -> bool {
     let b = Bytes(bytes);
@@ -136,6 +201,36 @@ fn build(raw: Vec<Raw>, frame: Option<Frame>) -> Picture {
             let (x, y) = tf((r[0], r[1]));
             let rect = [f(x)?, f(y)?, f(r[2] * sx)?, f(r[3] * sy)?];
             Some(Item::Bitmap { rect, width: img.w as u32, height: img.h as u32, rgba: img.px })
+        }
+        Raw::Text(t) => {
+            let (x, y) = tf(t.at);
+            let align = match t.align & TA_CENTER {
+                TA_CENTER => TextAlign::Center,
+                TA_RIGHT => TextAlign::Right,
+                _ => TextAlign::Left,
+            };
+            let anchor = match t.align & TA_BASELINE {
+                TA_BASELINE => TextAnchor::Baseline,
+                TA_BOTTOM => TextAnchor::Bottom,
+                _ => TextAnchor::Top,
+            };
+            let font = t.font;
+            Some(Item::Text(Box::new(Text {
+                x: f(x)?,
+                y: f(y)?,
+                text: t.text,
+                height: f(t.height * sy.abs())?,
+                cell: t.cell,
+                x_scale: f(t.x_scale * sx.abs() / sy.abs())?,
+                angle: f(font.escapement / 10.0)?,
+                family: font.face,
+                bold: font.weight >= 600,
+                italic: font.italic,
+                underline: font.underline,
+                color: t.color,
+                align,
+                anchor,
+            })))
         }
     });
     let items = items.collect();
@@ -201,6 +296,7 @@ fn bbox(raw: &[Raw]) -> Option<[f64; 4]> {
                 grow((rect[0], rect[1]));
                 grow((rect[0] + rect[2], rect[1] + rect[3]));
             }
+            Raw::Text(t) => grow(t.at),
         }
     }
     b

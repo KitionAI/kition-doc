@@ -227,7 +227,7 @@ struct Vector {
 }
 
 impl Vector {
-    /// Approximate memory held: pixels and path segments.
+    /// Approximate memory held: pixels, path segments and text.
     fn bytes(&self) -> usize {
         let px: usize = self.pixmaps.iter().flatten().map(|p| p.width() as usize * p.height() as usize * 4).sum();
         let segs: usize = self
@@ -237,6 +237,7 @@ impl Vector {
             .map(|it| match it {
                 Item::Path { segs, .. } => segs.len() * std::mem::size_of::<Seg>(),
                 Item::Bitmap { .. } => 0,
+                Item::Text(t) => t.text.len() + t.family.len(),
             })
             .sum();
         px + segs

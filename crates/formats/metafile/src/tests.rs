@@ -2,7 +2,7 @@
 
 use crate::canvas::Canvas;
 use crate::dib::Rgba;
-use crate::{Error, Item, MAX_BYTES, MAX_ITEMS, Seg, is_metafile, parse};
+use crate::{Error, Item, MAX_BYTES, MAX_ITEMS, Seg, TextAlign, TextAnchor, has_text, is_metafile, parse, parse_text};
 
 fn h16(v: i32) -> Vec<u8> {
     (v as i16).to_le_bytes().to_vec()
@@ -120,7 +120,7 @@ const DIB24_RGBA: [u8; 16] = [255, 0, 0, 255, 255, 255, 255, 255, 0, 0, 255, 255
 fn path_segs(item: &Item) -> (&Vec<Seg>, Option<[u8; 4]>, Option<([u8; 4], f32)>, bool) {
     match item {
         Item::Path { segs, fill, stroke, even_odd } => (segs, *fill, *stroke, *even_odd),
-        Item::Bitmap { .. } => panic!("expected a path"),
+        Item::Bitmap { .. } | Item::Text(_) => panic!("expected a path"),
     }
 }
 
@@ -926,4 +926,72 @@ fn take_pixels_returns_only_drawable_bitmaps() {
     let pic = |width: f32, height: f32| crate::Picture { width, height, items: Vec::new() };
     assert!(pic(1.0, 2.0).has_size());
     assert!(!pic(0.0, 2.0).has_size() && !pic(f32::NAN, 2.0).has_size() && !pic(1.0, f32::INFINITY).has_size());
+}
+
+/// EMR_CREATEFONTINDIRECTW in `slot`: logical `height`, `weight`, italic, `escapement` and `face`.
+fn font_rec(slot: u32, height: i32, weight: u32, italic: bool, escapement: i32, face: &str) -> Vec<u8> {
+    let name: Vec<u8> = face.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let fields = [(8, slot), (12, height as u32), (20, escapement as u32), (28, weight), (32, u32::from(italic))];
+    erec_at(82, 104, &fields, &[(40, &name)])
+}
+
+/// EMR_EXTTEXTOUTW (or A, `wide` false) of `text` at logical point `at`, with `options`.
+fn text_rec(at: [i32; 2], text: &str, wide: bool, options: u32) -> Vec<u8> {
+    let (bytes, n): (Vec<u8>, usize) = if wide {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        (units.iter().flat_map(|u| u.to_le_bytes()).collect(), units.len())
+    } else {
+        (text.bytes().collect(), text.len())
+    };
+    let fields = [(36, at[0] as u32), (40, at[1] as u32), (44, n as u32), (48, 76), (52, options)];
+    erec_at(if wide { 84 } else { 83 }, (76 + bytes.len()).next_multiple_of(4), &fields, &[(76, &bytes)])
+}
+
+#[test]
+fn emf_text_keeps_its_font_colour_and_alignment() {
+    let recs = [
+        font_rec(1, -20, 700, true, 0, "宋体"),
+        erec(37, &h32(1)),
+        erec(24, &h32(0x0000_00FF)),
+        // TA_CENTER | TA_BASELINE.
+        erec(22, &h32(0x06 | 0x18)),
+        text_rec([100, 50], "导入页眉.docx\0", true, 0),
+    ];
+    // 1000 device units span a 250 mm frame (708.66 points): 0.70866 points per unit.
+    let file = emf(&recs, [0, 0, 1000, 500], [0, 0, 25000, 12500]);
+    assert!(has_text(&file));
+    let k = 25000.0 * 72.0 / 2540.0 / 1000.0;
+    for p in [parse(&file).unwrap(), parse_text(&file).unwrap()] {
+        let Some(Item::Text(t)) = p.items.last() else { panic!("expected a line of text") };
+        assert_eq!((t.text.as_str(), t.family.as_str()), ("导入页眉.docx", "宋体"));
+        assert!(close(t.x, 100.0 * k) && close(t.y, 50.0 * k) && close(t.height, 20.0 * k) && close(t.x_scale, 1.0));
+        assert!(t.bold && t.italic && !t.cell && t.angle == 0.0);
+        assert_eq!((t.color, t.align, t.anchor), ([255, 0, 0, 255], TextAlign::Center, TextAnchor::Baseline));
+    }
+    // Placed twice as large, the line's point and height double.
+    let p = parse_text(&file).unwrap();
+    let placed = p.place_texts(kurbo::Rect::new(0.0, 0.0, f64::from(p.width) * 2.0, f64::from(p.height) * 2.0), [0.0; 4]);
+    assert!(close(placed[0].x, 200.0 * k) && close(placed[0].height, 40.0 * k));
+    // The renderers' placement leaves text to the host.
+    assert!(p.place(kurbo::Rect::new(0.0, 0.0, 100.0, 100.0), [0.0; 4]).is_empty());
+}
+
+#[test]
+fn emf_text_without_characters_is_left_out() {
+    let recs = [
+        // Glyph indices (ETO_GLYPH_INDEX) name no characters.
+        text_rec([0, 0], "AB", true, 0x10),
+        // An 8-bit string beyond ASCII is in an unknown code page.
+        erec_at(83, 80, &[(44, 2), (48, 76)], &[(76, &[0xB5, 0xBC])]),
+        text_rec([0, 0], "   ", true, 0),
+        text_rec([10, 20], "Total", false, 0),
+    ];
+    let file = emf(&recs, [0, 0, 1000, 500], [0, 0, 25000, 12500]);
+    let p = parse_text(&file).unwrap();
+    assert_eq!(p.items.len(), 1);
+    let Item::Text(t) = &p.items[0] else { panic!("expected a line of text") };
+    // No font selected: the default height, from the top left of its cell.
+    assert_eq!((t.text.as_str(), t.anchor, t.align), ("Total", TextAnchor::Top, TextAlign::Left));
+    assert!(t.height > 0.0 && t.family.is_empty());
+    assert!(!has_text(&emf(&[erec(24, &h32(0))], [0, 0, 1000, 500], [0, 0, 25000, 12500])));
 }

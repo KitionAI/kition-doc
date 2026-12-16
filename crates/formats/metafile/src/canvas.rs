@@ -1,5 +1,6 @@
 //! Drawing state shared by the WMF and EMF readers: window/viewport mapping and the EMF world
-//! transform, pen and brush selection through an object table, the DC save stack and path brackets.
+//! transform, pen, brush and font selection through an object table, the text colour and
+//! alignment, the DC save stack and path brackets.
 //! Output is device-space items; `lib.rs` maps them into the picture frame.
 
 use crate::dib::Rgba;
@@ -18,6 +19,15 @@ const WINDING: u32 = 2;
 const PATCOPY: u32 = 0x00F0_0021;
 const BLACKNESS: u32 = 0x0000_0042;
 const WHITENESS: u32 = 0x00FF_0062;
+/// Text alignment flags: the current position as the reference point, and the horizontal and
+/// vertical anchors (`TA_LEFT` and `TA_TOP` are 0).
+const TA_UPDATECP: u32 = 0x01;
+pub(crate) const TA_RIGHT: u32 = 0x02;
+pub(crate) const TA_CENTER: u32 = 0x06;
+pub(crate) const TA_BOTTOM: u32 = 0x08;
+pub(crate) const TA_BASELINE: u32 = 0x18;
+/// Height of the text of a DC with no font selected, in logical units.
+const DEFAULT_TEXT_HEIGHT: f64 = 12.0;
 /// Device pixels per millimetre assumed for WMF (96 dpi), and for EMF files without a device size.
 const DEFAULT_PX_PER_MM: f64 = 96.0 / 25.4;
 
@@ -51,11 +61,26 @@ pub(crate) struct Brush {
     pub color: [u8; 4],
 }
 
-#[derive(Clone, Copy, Debug)]
+/// A logical font (LOGFONT): what text records draw with.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub(crate) struct Font {
+    /// Logical height: negative is the letters' em height, positive the cell height (ascent plus
+    /// descent), 0 the default.
+    pub height: f64,
+    /// Angle of the text's baseline, in tenths of a degree counterclockwise.
+    pub escapement: f64,
+    pub weight: u32,
+    pub italic: bool,
+    pub underline: bool,
+    pub face: String,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum Obj {
     Pen(Pen),
     Brush(Brush),
-    /// Fonts, palettes, pattern brushes and regions: they take a table slot but draw nothing.
+    Font(Box<Font>),
+    /// Palettes, pattern brushes and regions: they take a table slot but draw nothing.
     Other,
 }
 
@@ -152,6 +177,21 @@ fn ratio(num: f64, den: f64) -> f64 {
 pub(crate) enum Raw {
     Path { ops: Vec<Op>, fill: Option<[u8; 4]>, stroke: Option<([u8; 4], f64)>, even_odd: bool },
     Bitmap { rect: [f64; 4], img: Rgba },
+    Text(Box<RawText>),
+}
+
+/// A line of text in device units: its reference point, its font's height on the device (`cell`:
+/// the cell height rather than the em height) and its width scale (device width per device height
+/// of a logical unit).
+pub(crate) struct RawText {
+    pub at: P,
+    pub text: String,
+    pub height: f64,
+    pub cell: bool,
+    pub x_scale: f64,
+    pub font: Font,
+    pub color: [u8; 4],
+    pub align: u32,
 }
 
 #[derive(Clone)]
@@ -160,6 +200,9 @@ struct Saved {
     pen: Pen,
     brush: Brush,
     even_odd: bool,
+    font: Option<Font>,
+    text_color: [u8; 4],
+    text_align: u32,
 }
 
 pub(crate) struct Canvas {
@@ -174,6 +217,12 @@ pub(crate) struct Canvas {
     pen: Pen,
     brush: Brush,
     even_odd: bool,
+    /// The selected font (`None`: the default one).
+    font: Option<Font>,
+    pub text_color: [u8; 4],
+    pub text_align: u32,
+    /// Keep only text: bitmaps are not decoded (their place still counts for the frame).
+    pub text_only: bool,
     pos: P,
     in_path: bool,
     path: Vec<Op>,
@@ -192,6 +241,10 @@ impl Canvas {
             pen: Pen { style: 0, width: 0.0, color: [0, 0, 0, 255] },
             brush: Brush { style: BS_SOLID, color: [255, 255, 255, 255] },
             even_odd: true,
+            font: None,
+            text_color: [0, 0, 0, 255],
+            text_align: 0,
+            text_only: false,
             pos: (0.0, 0.0),
             in_path: false,
             path: Vec::new(),
@@ -208,6 +261,7 @@ impl Canvas {
         let cost = match &raw {
             Raw::Path { ops, .. } => ops.len() * std::mem::size_of::<Op>(),
             Raw::Bitmap { img, .. } => img.px.len(),
+            Raw::Text(t) => t.text.len() + t.font.face.len(),
         };
         if self.items.len() >= MAX_ITEMS || self.used.saturating_add(cost) > MAX_BYTES {
             self.full = true;
@@ -265,7 +319,15 @@ impl Canvas {
     /// could no longer match the file.
     pub fn save_dc(&mut self) {
         if self.saved.len() < MAX_STACK {
-            self.saved.push(Saved { map: self.map, pen: self.pen, brush: self.brush, even_odd: self.even_odd });
+            self.saved.push(Saved {
+                map: self.map,
+                pen: self.pen,
+                brush: self.brush,
+                even_odd: self.even_odd,
+                font: self.font.clone(),
+                text_color: self.text_color,
+                text_align: self.text_align,
+            });
         } else {
             self.full = true;
         }
@@ -281,6 +343,9 @@ impl Canvas {
         self.pen = s.pen;
         self.brush = s.brush;
         self.even_odd = s.even_odd;
+        self.font = s.font;
+        self.text_color = s.text_color;
+        self.text_align = s.text_align;
     }
 
     /// Stores an object in `slot` (EMF index), or in the first free slot (WMF handle table).
@@ -318,9 +383,10 @@ impl Canvas {
         if i & STOCK != 0 {
             return self.select_stock(i & !STOCK);
         }
-        match self.objects.get(i as usize).copied().flatten() {
+        match self.objects.get(i as usize).cloned().flatten() {
             Some(Obj::Pen(p)) => self.pen = p,
             Some(Obj::Brush(b)) => self.brush = b,
+            Some(Obj::Font(f)) => self.font = Some(*f),
             Some(Obj::Other) | None => {}
         }
     }
@@ -339,6 +405,8 @@ impl Canvas {
             6 => self.pen = Pen { style: 0, width: 0.0, color: white },
             7 | 19 => self.pen = Pen { style: 0, width: 0.0, color: black },
             8 => self.pen = Pen { style: PS_NULL, width: 0.0, color: black },
+            // The stock fonts (OEM, ANSI, system, device default).
+            10..=17 => self.font = None,
             _ => {}
         }
     }
@@ -497,6 +565,39 @@ impl Canvas {
             WHITENESS => self.fill_rect_with(rect, [255, 255, 255, 255]),
             _ => {}
         }
+    }
+
+    /// A line of text at logical point `at` (the current position instead when the alignment says
+    /// so), in the selected font, colour and alignment. Control characters are left out; nothing
+    /// is kept for blank text.
+    pub fn text(&mut self, at: P, text: &str) {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        if text.trim().is_empty() {
+            return;
+        }
+        let at = if self.text_align & TA_UPDATECP != 0 { self.pos } else { at };
+        let font = self.font.clone().unwrap_or_default();
+        let o = self.map.device((0.0, 0.0));
+        let unit = |p: P| {
+            let d = self.map.device(p);
+            (d.0 - o.0).hypot(d.1 - o.1)
+        };
+        let (wide, high) = (unit((1.0, 0.0)), unit((0.0, 1.0)));
+        let logical = if font.height == 0.0 { -DEFAULT_TEXT_HEIGHT } else { font.height };
+        let height = logical.abs() * high;
+        if !(height.is_finite() && height > 0.0 && wide.is_finite() && wide > 0.0) {
+            return;
+        }
+        let (color, align) = (self.text_color, self.text_align);
+        let raw = RawText { at: self.map.device(at), text, height, cell: logical > 0.0, x_scale: wide / high, font, color, align };
+        self.push(Raw::Text(Box::new(raw)));
+    }
+
+    /// Room for a bitmap in a logical rectangle `[x, y, w, h]` without its pixels (a text-only parse).
+    pub fn bitmap_place(&mut self, [x, y, w, h]: [f64; 4]) {
+        let (a, b) = (self.map.device((x, y)), self.map.device((x + w, y + h)));
+        let dev = [a.0.min(b.0), a.1.min(b.1), (b.0 - a.0).abs(), (b.1 - a.1).abs()];
+        self.push(Raw::Bitmap { rect: dev, img: Rgba { w: 0, h: 0, bottom_up: false, px: Vec::new() } });
     }
 
     /// A bitmap stretched into a logical rectangle `[x, y, w, h]`. A negative extent mirrors the
