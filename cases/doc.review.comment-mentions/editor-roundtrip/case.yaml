@@ -1,0 +1,30 @@
+format: 1
+id: doc.review.comment-mentions/editor-roundtrip
+feature: doc.review.comment-mentions
+intent: >-
+  Mentions work by hand in the editor's comments panel and survive save and reopen: with a host
+  that finds people (`people.mention`), "@" and a few letters in a new comment, a reply and an edit
+  offer them; the posted comment lists `mentions` where its text says "@" and the name, the panel
+  marks them, and the host's `people.notify` is called once per posted comment with the people it
+  mentions (an edit: only the people it adds). The saved .docx's comment text says "@Name" as
+  plain text and Kition's own custom XML part holds the people and their places; opened again,
+  comment.list gives the same mentions and the panel marks them.
+layer: gate
+tags: [comments, browser, conversion]
+source:
+  kind: synthetic
+  from: web/tests/comment-panel.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-panel.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-panel.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+timeout_s: 60
+since: "2026-12-15"

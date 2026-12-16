@@ -977,31 +977,31 @@ features:
     priority: P1
     status: has
     commands: [comment.add, comment.reply, comment.edit, comment.resolve, comment.delete, comment.move, comment.list, comment.goto, comment.next, comment.previous, view.comments]
-    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/comments.rs, web/src/commentRights.ts, web/src/App.tsx, crates/kdm/kdm-model/src/comments.rs, crates/engine/doc/src/edit.rs, crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/layout/src/display.rs, crates/engine/engine/tests/comment_threads.rs, web/src/CommentMarks.tsx, web/tests/comments.mjs, bindings/wasm/examples/comment-samples/*.rs, bindings/wasm/tests/comment_samples.rs, crates/engine/engine/tests/comment_scale.rs, crates/kdm/kdm-model/src/caret.rs]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/comments.rs, web/src/commentRights.ts, web/src/App.tsx, crates/kdm/kdm-model/src/comments.rs, crates/engine/doc/src/edit.rs, crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/layout/src/display.rs, crates/engine/engine/tests/comment_threads.rs, web/src/CommentMarks.tsx, web/tests/comments.mjs, web/tests/comment-panel.mjs, web/tests/host/comments.ts, bindings/wasm/examples/comment-samples/*.rs, bindings/wasm/tests/comment_samples.rs, crates/engine/engine/tests/comment_scale.rs, crates/kdm/kdm-model/src/caret.rs]
     target: "Word"
     gap: "Behaviour the OOXML specification leaves open (what copying, cutting and deleting commented text does to a comment) follows the specification; the comment author's principal id is not kept in a .docx, so after reopening a file a comment is its author's by display name."
     since: "2026-11-17"
-    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting, regressions/issue-deleted-comment-text, regressions/issue-copied-comments, regressions/issue-comment-across-paragraphs, doc.review.comments/scale-2000-threads, doc.review.comments/editor-roundtrip, regressions/issue-comment-edit-by-author, doc.review.comments/sample-matrix, regressions/issue-people-without-comments, regressions/issue-people-presence-provider, regressions/issue-comments-at-scale, regressions/issue-undo-reads-whole-view]
+    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting, regressions/issue-deleted-comment-text, regressions/issue-copied-comments, regressions/issue-comment-across-paragraphs, doc.review.comments/scale-2000-threads, doc.review.comments/editor-roundtrip, regressions/issue-comment-edit-by-author, doc.review.comments/sample-matrix, regressions/issue-people-without-comments, regressions/issue-people-presence-provider, regressions/issue-comments-at-scale, regressions/issue-undo-reads-whole-view, doc.review.comments/panel-search-filter-sort]
   - id: doc.review.comment-mentions
     title: "Comments mention people: @Name in the text, the people and their places kept with the comment"
     dimension: [function, conversion, collab]
     priority: P1
-    status: partial
+    status: has
     commands: [comment.add, comment.reply, comment.edit, comment.list]
-    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/kdm/kdm-model/src/comments.rs, crates/kdm/kdm-model/model/schema.json]
-    gap: "The editor's comments panel does not record or highlight mentions yet: it comes with the next Tessera and SDK release."
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/kdm/kdm-model/src/comments.rs, crates/kdm/kdm-model/model/schema.json, web/src/App.tsx, web/tests/comment-panel.mjs, web/tests/host/comments.ts]
+    gap: "The panel offers people to mention only on a host that finds them (`people.mention`). A .docx has no place for mentions in its comments: another word processor shows the plain text \"@Name\", and the people are Kition's own (its custom XML part)."
     since: "2026-12-15"
-    cases: [doc.review.comment-mentions/engine-docx-replica]
+    cases: [doc.review.comment-mentions/engine-docx-replica, doc.review.comment-mentions/editor-roundtrip]
   - id: doc.review.comment-suggestions
     title: "Suggested changes in comments: accepted as a tracked change by who suggested it, or rejected"
     dimension: [function, collab]
     priority: P1
-    status: partial
+    status: has
     commands: [comment.add, comment.accept, comment.reject, comment.list]
-    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/kdm/kdm-model/src/comments.rs, bindings/wasm/src/family.rs]
-    gap: "The editor's comments panel has no Accept and Reject buttons yet: they come with the next Tessera and SDK release."
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/kdm/kdm-model/src/comments.rs, bindings/wasm/src/family.rs, web/src/SuggestionActions.tsx, web/src/suggestions.ts, web/src/App.tsx, web/tests/comment-suggestions.mjs]
+    gap: "A suggestion is made by a command (an agent's, or the command search), not typed in the panel. In the panel, the change and its Accept and Reject sit among the thread's first comment's tools, which show in the selected thread, on hover and with the keyboard inside; the change is cut short there (whole in its tooltip)."
     since: "2026-12-15"
-    cases: [doc.review.comment-suggestions/accept-reject]
+    cases: [doc.review.comment-suggestions/accept-reject, doc.review.comment-suggestions/editor-accept-reject]
   - id: doc.comments.host
     title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]

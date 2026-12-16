@@ -1,0 +1,30 @@
+format: 1
+id: doc.review.comment-suggestions/editor-accept-reject
+feature: doc.review.comment-suggestions
+intent: >-
+  Suggested changes work by hand in the editor's comments panel: a thread whose first comment an
+  agent wrote with `suggest` shows the text and what it would become, with Accept and Reject.
+  Accept makes the change (the saved .docx holds it as a w:del and a w:ins whose author is who
+  suggested it) and resolves the thread, which then says Accepted; Reject resolves it and leaves
+  the text and the tracked changes as they were, and the thread says Rejected. Kition's custom XML
+  part keeps each suggestion and its outcome, and opened again by a commenter, an open suggestion
+  shows without Accept or Reject.
+layer: gate
+tags: [comments, browser, collab]
+source:
+  kind: synthetic
+  from: web/tests/comment-suggestions.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-suggestions.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-suggestions.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+timeout_s: 60
+since: "2026-12-15"

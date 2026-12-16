@@ -1,0 +1,28 @@
+format: 1
+id: doc.review.comments/panel-search-filter-sort
+feature: doc.review.comments
+intent: >-
+  The comments panel finds and orders threads: its search lists only the threads whose comment
+  text, authors' names or quoted text say every word typed (none for words no thread says, all
+  again when it is cleared); its filters list the open threads, the resolved ones, all of them, and
+  the person's own (those they wrote in or that mention them); its sort lists them in the
+  document's order or newest first, and back.
+layer: gate
+tags: [comments, browser]
+source:
+  kind: synthetic
+  from: web/tests/comment-panel.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-panel.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-panel.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+timeout_s: 60
+since: "2026-12-15"

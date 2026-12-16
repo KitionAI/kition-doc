@@ -4,6 +4,12 @@
  * the anchor a kit sends, shown back with `comments/show`), hears `comments/activated`, keeps the
  * document's replica and records the bytes a save writes. The Doc kit takes no part in it (D2).
  * `tests/comments.mjs` opens it on the bytes it saved (`kition-doc-reopen` in session storage).
+ *
+ * Its address may ask for more (`comments.html?as=editor&people`, for `tests/comment-panel.mjs`
+ * and `tests/comment-suggestions.mjs`): `as=editor` or `as=commenter` gives the session the
+ * person Mia Park (`user:mia`), editing or commenting only (a read-only document that takes
+ * comments); `people` offers the services `people.mention` (the people below whose names hold
+ * what is typed) and `people.notify` (each call recorded in `mock.notified`).
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
 import type { KitCommentAnchor, KitShownThread, StoredReplica } from '@kition/sdk/protocol'
@@ -15,6 +21,9 @@ declare global {
       created: Array<{ anchor: KitCommentAnchor; text?: string }>
       activated: string[]
       threads: KitShownThread[]
+      /** What `people.mention` was asked, and each `people.notify` call. */
+      mentionQueries: string[]
+      notified: Array<{ people: string[]; message: string; anchor?: KitCommentAnchor }>
       /** The bytes of the last write (a save), base64. */
       written: string | null
       show: (threads: KitShownThread[]) => void
@@ -30,6 +39,8 @@ const mock: Window['mock'] = {
   created: [],
   activated: [],
   threads: [],
+  mentionQueries: [],
+  notified: [],
   written: null,
   show: (threads) => {
     mock.threads = threads
@@ -40,6 +51,31 @@ window.mock = mock
 let replica: StoredReplica | null = null
 /** The file's version on the mocked disk. */
 let version = 1
+
+const asked = new URLSearchParams(location.search)
+const role = asked.get('as')
+/** The person of a session the address asks for (`as`), editing or commenting only. */
+const person = role === 'editor' || role === 'commenter' ? { me: 'user:mia', name: 'Mia Park', canComment: true, othersReadOnly: false } : null
+/** The people `people.mention` finds. */
+const PEOPLE = [
+  { id: 'user:ann', name: 'Ann Lee' },
+  { id: 'user:bob', name: 'Bob Stone' },
+  { id: 'user:cy', name: 'Cy Wu' },
+  { id: 'user:mia', name: 'Mia Park' },
+]
+const people = asked.has('people')
+  ? {
+      'people.mention': ({ query, limit }: { query: string; limit?: number }) => {
+        mock.mentionQueries.push(query)
+        const wanted = query.toLowerCase()
+        return { people: PEOPLE.filter((each) => each.name.toLowerCase().includes(wanted)).slice(0, limit ?? PEOPLE.length) }
+      },
+      'people.notify': (notice: { people: string[]; message: string; anchor?: KitCommentAnchor }) => {
+        mock.notified.push(notice)
+        return { notified: notice.people }
+      },
+    }
+  : {}
 
 // The sample, or the bytes a test saved and opens again (base64, in this tab's session storage).
 const saved = sessionStorage.getItem('kition-doc-reopen')
@@ -56,6 +92,7 @@ mock.connection = await mountKit(frame, {
     name: 'Sample.docx',
     bytes,
     version: '1',
+    ...(person ? { readOnly: role === 'commenter', comments: person } : {}),
   },
   theme,
   locale: 'en-US',
@@ -85,6 +122,7 @@ mock.connection = await mountKit(frame, {
         mock.show([...mock.threads, { id, anchor, resolved: false, count: 1 }])
         return { thread: id }
       },
+      ...people,
     },
     comments: { activated: (id) => mock.activated.push(id) },
   },
