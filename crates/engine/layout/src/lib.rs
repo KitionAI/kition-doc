@@ -1029,8 +1029,9 @@ struct PageBuilder<'a> {
     balance_at: Option<(usize, f32)>,
     /// Wrap areas of the floating tables on this page, which others may not overlap.
     float_tables: Vec<Rect>,
-    /// Line numbering counter.
-    line_no: u32,
+    /// The last line number given (`None` until a line is numbered after a restart: the next
+    /// one is the section's start value).
+    line_no: Option<u32>,
     /// Index of the first body item of the current page (vertical alignment shifts from here).
     page_items_start: usize,
     /// The current section's first block.
@@ -1358,7 +1359,7 @@ impl PageBuilder<'_> {
         self.float_tables.clear();
         self.apart.clear();
         if self.sect.line_numbers.as_ref().is_some_and(|l| l.restart == kition_doc_doc::section::LineNumberRestart::Page) {
-            self.line_no = 0;
+            self.line_no = None;
         }
         let s = self.sect;
         self.number = self.next_number.take().unwrap_or_else(|| self.number.saturating_add(1));
@@ -1526,7 +1527,7 @@ struct PageSnapshot {
     bottom: f32,
     orig_bottom: f32,
     number: u32,
-    line_no: u32,
+    line_no: Option<u32>,
     page_items_start: usize,
     mid_page: bool,
     after_break: bool,
@@ -1824,7 +1825,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
             .map(|(i, _)| i)
             .collect(),
         float_tables: Vec::new(),
-        line_no: 0,
+        line_no: None,
         page_items_start: 0,
         section_first: 0,
         next_continuous: false,
@@ -1872,7 +1873,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         pb.section_start = true;
         let restart = sect.page_number_start;
         if sect.line_numbers.as_ref().is_some_and(|l| l.restart == kition_doc_doc::section::LineNumberRestart::Section) {
-            pb.line_no = 0;
+            pb.line_no = None;
         }
         let start = if si == 0 { SectionStart::NextPage } else { sect.start };
         if web && si > 0 {
@@ -2982,8 +2983,10 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         {
             for li in l0..l1 {
                 let Some(line) = pl.lines.get(li).filter(|l| !l.beside) else { continue };
-                pb.line_no = pb.line_no.saturating_add(1);
-                let n = pb.line_no.saturating_add(ln.start.saturating_sub(1));
+                // The start value counts from a restart; a continuous section goes on from the last
+                // number.
+                let n = pb.line_no.unwrap_or(ln.start.saturating_sub(1)).saturating_add(1);
+                pb.line_no = Some(n);
                 if ln.count_by > 1 && !n.is_multiple_of(ln.count_by) {
                     continue;
                 }

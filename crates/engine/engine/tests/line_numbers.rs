@@ -8,11 +8,19 @@ use kition_doc_engine::{
 
 fn document() -> Document {
     let para = |t: &str| format!(r#"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>"#);
-    let xml = format!(
-        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{}{}{}<w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:lnNumType w:countBy="1" w:restart="continuous"/></w:sectPr></w:pPr></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
+    let body = format!(
+        r#"{}{}{}<w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:lnNumType w:countBy="1" w:restart="continuous"/></w:sectPr></w:pPr></w:p>"#,
         para("One"),
         para("Two"),
         para("Three")
+    );
+    open(&body)
+}
+
+/// A document of `body` (its sections' breaks included) and a last, unnumbered section.
+fn open(body: &str) -> Document {
+    let xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>"#
     );
     let styles = r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#;
     let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
@@ -62,4 +70,40 @@ fn line_numbers_are_drawn_as_selectable_text() {
     for n in ["1", "2", "3"] {
         assert!(text.contains(n), "{n} in {text:?}");
     }
+}
+
+/// The line numbers drawn on the first page, in order.
+fn numbers(doc: &Document) -> Vec<String> {
+    let result = layout::layout(doc, &mut layout::LayoutCache::new(), &Default::default());
+    layout::display::page_display(doc, &result.pages[0], &Default::default())
+        .into_iter()
+        .filter_map(|draw| match draw {
+            Draw::Glyphs { text, .. } if text.chars().all(|c| c.is_ascii_digit()) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_start_value_counts_from_a_restart_and_a_continuous_section_goes_on() {
+    // A section numbered from 1, a continuous section that says `w:start="1"` (start at 2) but
+    // goes on from the last number, and a section that restarts at 3.
+    let para = |t: &str| format!(r#"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>"#);
+    let section = |numbering: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>{numbering}</w:sectPr></w:pPr></w:p>"#
+        )
+    };
+    let body = [
+        para("One"),
+        para("Two"),
+        section(r#"<w:lnNumType w:countBy="1" w:restart="newSection"/>"#),
+        para("Three"),
+        para("Four"),
+        section(r#"<w:lnNumType w:countBy="1" w:start="1" w:restart="continuous"/>"#),
+        para("Five"),
+        section(r#"<w:lnNumType w:countBy="1" w:start="2" w:restart="newSection"/>"#),
+    ]
+    .concat();
+    assert_eq!(numbers(&open(&body)), ["1", "2", "3", "4", "3"]);
 }
