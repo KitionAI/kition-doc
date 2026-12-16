@@ -772,9 +772,12 @@ fn lines(
             let band = crate::two_lines::cluster_box(pl, line, k);
             let band_top = band.map_or(top, |rect| top + rect.y - line.top);
             let band_bottom = band.map_or(bottom, |rect| band_top + rect.h);
-            let band_height = band.map_or(line.height, |rect| rect.h);
             if let Some(h) = st.rc.highlight.or_else(|| pal.opt(st.rc.shading.as_ref())) {
-                out.push(Draw::Fill { rect: Rect::new(x + cx, band_top, (nx - cx).max(0.0), band_height), color: h, alpha });
+                // A highlight ends where the line's text does: room a line grid or line spacing
+                // adds below the text stays clear.
+                let fill_bottom = if band.is_some() || line.descent <= 0.0 { band_bottom } else { band_bottom.min(base + line.descent) };
+                let rect = Rect::new(x + cx, band_top, (nx - cx).max(0.0), (fill_bottom - band_top).max(0.0));
+                out.push(Draw::Fill { rect, color: h, alpha });
             }
             let b = st.rc.border.clone();
             if let Some((ob, x0, x1, y0, y1)) = open.as_mut()

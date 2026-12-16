@@ -621,6 +621,27 @@ fn symbol_label_text_exports_unicode_without_changing_glyphs_or_source() {
 }
 
 #[test]
+fn a_highlight_ends_where_the_line_s_text_does() {
+    // Double spacing puts its room below the text: the highlight covers the text, not that room.
+    let mut d = Document::from_text("Marked");
+    d.format_range(&Pos::body(0, 0), &Pos::body(0, 6), &|c| c.highlight = Some(kition_doc_doc::props::Highlight::Yellow)).unwrap();
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.line_spacing = Some(kition_doc_doc::props::LineSpacing::Multiple(2.0))).unwrap();
+    let l = lay(&d);
+    let Some(Placed::Lines { para, y, .. }) = l.pages[0].items.iter().find(|it| matches!(it, Placed::Lines { .. })) else { panic!() };
+    let line = &para.lines[0];
+    assert!(line.top + line.height > line.baseline + line.descent + 1.0, "double spacing adds room below the text");
+    let fills: Vec<Rect> = display::page_display(&d, &l.pages[0], &Default::default())
+        .into_iter()
+        .filter_map(|it| if let display::Draw::Fill { rect, color: Rgb(255, 255, 0), .. } = it { Some(rect) } else { None })
+        .collect();
+    assert!(!fills.is_empty());
+    for rect in fills {
+        assert!((rect.y - y).abs() < 0.01, "{rect:?} from the line's top {y}");
+        assert!((rect.y + rect.h - (y + line.baseline - line.top + line.descent)).abs() < 0.01, "{rect:?} to the text's bottom");
+    }
+}
+
+#[test]
 fn symbol_font_bullet_without_the_font_draws_a_bullet() {
     // The default bullet: U+F0B7 in Symbol.
     let mut d = Document::from_text("one");
