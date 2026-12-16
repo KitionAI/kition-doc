@@ -621,6 +621,37 @@ fn symbol_label_text_exports_unicode_without_changing_glyphs_or_source() {
 }
 
 #[test]
+fn a_label_with_letters_from_two_faces_draws_each_in_its_own() {
+    // "1．" in Arial: the digit in Arial's face, the full-width full stop (which it lacks) in a
+    // fallback face. Each glyph is drawn in the face that shaped it.
+    let mut d = Document::from_text("Item");
+    let id = d.numbering.add_list(kition_doc_doc::ListKind::Numbered);
+    for a in &mut d.numbering.abstracts {
+        if let Some(l) = a.levels.first_mut() {
+            l.text = "%1\u{FF0E}".into();
+            l.chr.font = Some("Arial".into());
+        }
+    }
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(kition_doc_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    let l = lay(&d);
+    let label = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { para.label.clone() } else { None }).unwrap();
+    assert_eq!(label.text, "1\u{FF0E}");
+    let draws = display::page_display(&d, &l.pages[0], &Default::default());
+    let mut drawn = String::new();
+    for draw in &draws {
+        let display::Draw::Glyphs { face, glyphs, text, .. } = draw else { continue };
+        if !text.chars().all(|c| c == '1' || c == '\u{FF0E}') {
+            continue;
+        }
+        let ids: Vec<u32> = glyphs.iter().map(|g| g.0).collect();
+        let want: Vec<u32> = text.chars().map(|c| face.glyph_for(c)).collect();
+        assert_eq!(ids, want, "{text:?} in {}", face.family);
+        drawn.push_str(text);
+    }
+    assert_eq!(drawn, "1\u{FF0E}");
+}
+
+#[test]
 fn a_highlight_ends_where_the_line_s_text_does() {
     // Double spacing puts its room below the text: the highlight covers the text, not that room.
     let mut d = Document::from_text("Marked");

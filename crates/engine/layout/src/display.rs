@@ -799,24 +799,33 @@ fn lines(
             char_box(&pal, &ob, x0, x1, y0, y1, alpha, out);
         }
         // Label.
+        // Label: each run in the face that shaped it.
         if li == 0
             && let Some(lab) = &pl.label
-            && let Some(st) = pl.styles.get(lab.style as usize)
         {
             let gx = x + lab.x;
-            out.push(Draw::Glyphs {
-                face: st.face,
-                size: st.size,
-                horizontal_scale: st.width_scale,
-                glyphs: lab.glyphs.iter().map(|g| (g.gid, gx + g.dx, base - st.shift - st.row_shift - g.dy)).collect(),
-                color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
-                alpha,
-                synth_bold: st.synth_bold,
-                synth_italic: st.synth_italic,
-                text: lab.text.chars().map(|c| kition_doc_fonts::word::symbol_font_char(&st.rc.font, c).unwrap_or(c)).collect(),
-                link: None,
-                ranges: Vec::new(),
-            });
+            for run in &lab.runs {
+                let (Some(st), Some(glyphs)) = (pl.styles.get(run.style as usize), lab.glyphs.get(run.glyphs.clone())) else { continue };
+                out.push(Draw::Glyphs {
+                    face: st.face,
+                    size: st.size,
+                    horizontal_scale: st.width_scale,
+                    glyphs: glyphs.iter().map(|g| (g.gid, gx + g.dx, base - st.shift - st.row_shift - g.dy)).collect(),
+                    color: text_color(&pal, &st.rc.color, pal.opt(st.rc.shading.as_ref()).or(st.rc.highlight).or(background)),
+                    alpha,
+                    synth_bold: st.synth_bold,
+                    synth_italic: st.synth_italic,
+                    text: lab
+                        .text
+                        .get(run.text.clone())
+                        .unwrap_or("")
+                        .chars()
+                        .map(|c| kition_doc_fonts::word::symbol_font_char(&st.rc.font, c).unwrap_or(c))
+                        .collect(),
+                    link: None,
+                    ranges: Vec::new(),
+                });
+            }
         }
         // Hyphen at a hyphenated line end.
         if let Some((si, gid, adv)) = line.hyphen

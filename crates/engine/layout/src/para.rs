@@ -226,10 +226,22 @@ impl Line {
 #[derive(Clone, Debug)]
 pub struct Label {
     pub text: String,
+    /// The style of its last letter (its size and spacing).
     pub style: u16,
     pub glyphs: Vec<Glyph>,
+    /// Its glyphs by the style (and so the face) that shapes them: a label in a Latin font
+    /// takes the letters it lacks (a full-width `．`) from a fallback face.
+    pub runs: Vec<LabelRun>,
     pub x: f32,
     pub width: f32,
+}
+
+/// Glyphs of a list label in one style, and the bytes of its text they show.
+#[derive(Clone, Debug)]
+pub struct LabelRun {
+    pub style: u16,
+    pub glyphs: std::ops::Range<usize>,
+    pub text: std::ops::Range<usize>,
 }
 
 /// A laid-out paragraph.
@@ -1233,17 +1245,27 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             cl = order.iter().filter_map(|&i| cl.get(i).cloned()).collect();
         }
         let mut glyphs = Vec::new();
+        let mut runs: Vec<LabelRun> = Vec::new();
         let mut x = 0.0;
         let mut style = mark_style;
         for c in &cl {
             style = c.style;
+            let first = glyphs.len();
             for g in b.glyphs.get(c.g0 as usize..c.g1 as usize).into_iter().flatten() {
                 glyphs.push(Glyph { dx: g.dx + x, ..*g });
+            }
+            // Right-to-left, the clusters come in visual order: a run's text spans them all.
+            match runs.last_mut() {
+                Some(run) if run.style == c.style && run.glyphs.end == first => {
+                    run.glyphs.end = glyphs.len();
+                    run.text = run.text.start.min(c.start)..run.text.end.max(c.end);
+                }
+                _ => runs.push(LabelRun { style: c.style, glyphs: first..glyphs.len(), text: c.start..c.end }),
             }
             x += c.adv;
         }
         b.glyphs.truncate(before_g);
-        Label { text, style, glyphs, x: 0.0, width: x }
+        Label { text, style, glyphs, runs, x: 0.0, width: x }
     });
 
     // A space beside Chinese text or another space, with single-byte and double-byte widths
