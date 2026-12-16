@@ -3,16 +3,20 @@
  * triple click, a Shift+click, the selection bar) brings a small two-row bar up about 11 px above
  * the line the pointer let go on, centred where it let go: Copy, Paste, the Font and Font Size
  * boxes, Increase and Decrease Font Size; Cut, Format Painter, Bold, Italic, Underline, Text
- * Highlight Color, Font Color, Line Spacing, Alignment. Text selected with the keys brings none.
- * Each button runs the ribbon's command on the selection; the text keeps the keyboard and the
- * selection (but in the Font and Font Size boxes, which give it back after Enter).
+ * Highlight Color, Font Color, Line Spacing, Alignment, and, for a person who may comment, New
+ * Comment and Suggest a Change (the comments panel's new thread on the selection; SuggestBox.tsx).
+ * Text selected with the keys brings none. Each button runs the ribbon's command on the selection;
+ * the text keeps the keyboard and the selection (but in the Font and Font Size boxes, which give it
+ * back after Enter, and the comment buttons, whose fields take it).
  *
  * The engine places it: the caret it reports (the selection's moving end, `inspect().caret`) gives
  * the line (the pointer's own when the caret is on another, as after a paragraph selected), the
  * pointer's place the middle. It goes away when the pointer moves away from it, at a
  * key that types or moves (not a shortcut with Cmd or Ctrl), an input method starting, Escape, a
  * press elsewhere, and when the selection goes (or becomes a picture or a block of cells). None
- * shows while the format painter is held, over a picture or a block of whole cells, or read-only.
+ * shows while the format painter is held, or over a picture or a block of whole cells. A person who
+ * may only comment (a read-only document that takes comments) gets a bar of Copy, New Comment and
+ * Suggest a Change; a person who may only read gets none.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
@@ -25,7 +29,9 @@ import {
   CopyIcon as Copy,
   HighlighterIcon as Highlighter,
   ItalicIcon as Italic,
+  MessageSquarePlusIcon as MessageSquarePlus,
   PaintbrushIcon as Paintbrush,
+  PencilLineIcon as PencilLine,
   ScissorsIcon as Scissors,
   TextAlignCenterIcon as AlignCenter,
   TextAlignJustifyIcon as AlignJustify,
@@ -35,7 +41,7 @@ import {
   UnfoldVerticalIcon as UnfoldVertical,
   type IconComponent,
 } from '@kition/tessera/icons/react'
-import { Button, IconButton, MenuButton, MenuItem, useKitEditor, type KitCanvasHandle, type KitCanvasView } from '@kition/sdk/editor'
+import { Button, IconButton, MenuButton, MenuItem, useFrameComments, useKitEditor, type KitCanvasHandle, type KitCanvasView } from '@kition/sdk/editor'
 import type { DocInfo, FormatState } from './doc'
 import { useDocQueries } from './queries'
 import { FontBox } from './FontBox'
@@ -64,11 +70,18 @@ const inside = (element: RefObject<HTMLElement | null>, target: EventTarget | nu
 const hasText = (state: DocInfo | null) => state != null && state.selected > 0 && !state.picture && !state.shape && !state.chart && !state.cells && !state.preedit && !state.equation && state.caret != null
 
 /**
+ * What the bar offers: everything to an editor, the comment buttons and Copy to a person who may
+ * only comment, nothing to a person who may only read (no bar).
+ */
+export type BarMode = 'edit' | 'comment' | 'none'
+
+/**
  * Whether the bar shows and where, kept in step with the person's presses and the selection:
  * `state` the editor's, `pending` whether the engine still has the person's input to answer,
- * `readOnly` whether the document can be changed here (no bar when not).
+ * `mode` what the person may do here (`none`: no bar).
  */
-export function useFloatingBar({ state, pending, canvas, readOnly }: { state: DocInfo | null; pending: () => boolean; canvas: RefObject<KitCanvasHandle | null>; readOnly: boolean }) {
+export function useFloatingBar({ state, pending, canvas, mode }: { state: DocInfo | null; pending: () => boolean; canvas: RefObject<KitCanvasHandle | null>; mode: BarMode }) {
+  const readOnly = mode === 'none'
   const [anchor, setAnchor] = useState<BarAnchor | null>(null)
   // A press let go, its answers in: the selection it made is looked at then.
   const [asked, setAsked] = useState<{ ticket: number; at: BarAnchor } | null>(null)
@@ -188,8 +201,28 @@ const ALIGNS: Array<[string, string, IconComponent, string]> = [
  * The bar over the selected text, on the canvas's overlay (`view`, the canvas's view now): centred
  * on `anchor`, `GAP` above the caret's line, below it when there is no room above, inside the view.
  */
-export function FloatingBar({ view, anchor, caret, element, onClipboard, onHide }: { view: KitCanvasView; anchor: BarAnchor; caret: NonNullable<DocInfo['caret']>; element: RefObject<HTMLDivElement | null>; onClipboard: (action: ClipboardAction) => void; onHide: () => void }) {
+export function FloatingBar({ view, anchor, caret, element, mode, onClipboard, onHide, onComment, onSuggest }: {
+  view: KitCanvasView
+  anchor: BarAnchor
+  caret: NonNullable<DocInfo['caret']>
+  element: RefObject<HTMLDivElement | null>
+  mode: BarMode
+  onClipboard: (action: ClipboardAction) => void
+  onHide: () => void
+  /** New Comment and Suggest a Change on the selection (each opens its own field). */
+  onComment: () => void
+  onSuggest: () => void
+}) {
   const { run, enabled, phrase: p, t, host } = useKitEditor()
+  const comments = useFrameComments()
+  // The comment buttons, for a person who may comment.
+  const commenting = comments?.canComment === true && enabled('comment.add')
+  const commentButtons = commenting ? (
+    <>
+      <BarButton icon={MessageSquarePlus} label={t('commonNewComment')} onClick={() => { onHide(); onComment() }} testId="doc-mini-comment" />
+      <BarButton icon={PencilLine} label={t('suggestChange')} onClick={() => { onHide(); onSuggest() }} testId="doc-mini-suggest" />
+    </>
+  ) : null
   const chinese = host.init.locale.toLowerCase().startsWith('zh')
   const format: FormatState = useDocQueries().format ?? {}
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
@@ -215,6 +248,34 @@ export function FloatingBar({ view, anchor, caret, element, onClipboard, onHide 
     <BarButton key={id} icon={icon} label={p(label)} pressed={pressed} disabled={!enabled(id)} onClick={() => void run(id)} testId={`doc-mini-${id.slice(id.indexOf('.') + 1)}`} />
   )
   const alignIcon = ALIGNS.find(([, , , value]) => value === format.align)?.[2] ?? AlignLeft
+  const own = (rows: ReactNode) => (
+    <div className="doc-layout-options">
+      <div
+        ref={element}
+        className="doc-mini"
+        role="toolbar"
+        aria-label={t('miniToolbar')}
+        style={place ?? { left: 0, top: 0, visibility: 'hidden' }}
+        // A press on the bar keeps the keyboard in the text (the selection stays), but in a box.
+        onMouseDown={(event) => {
+          if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
+        }}
+        onContextMenu={(event) => event.preventDefault()}
+        data-testid="doc-mini"
+      >
+        {rows}
+      </div>
+    </div>
+  )
+  // A person who may only comment: Copy and the comment buttons.
+  if (mode === 'comment') {
+    return own(
+      <div className="doc-mini-row">
+        <BarButton icon={Copy} label={p('Copy')} disabled={!enabled('edit.copy')} onClick={() => onClipboard('copy')} testId="doc-mini-copy" />
+        {commentButtons}
+      </div>,
+    )
+  }
   return (
     <div className="doc-layout-options">
       <div
@@ -237,6 +298,7 @@ export function FloatingBar({ view, anchor, caret, element, onClipboard, onHide 
           <SizeBox size={format.fontSize ?? null} chinese={chinese} testId="doc-mini-size" />
           {command('format.increaseFontSize', AArrowUp, 'Increase Font Size')}
           {command('format.decreaseFontSize', AArrowDown, 'Decrease Font Size')}
+          {commentButtons}
         </div>
         <div className="doc-mini-row">
           <BarButton icon={Scissors} label={p('Cut')} disabled={!enabled('edit.cut')} onClick={() => onClipboard('cut')} testId="doc-mini-cut" />

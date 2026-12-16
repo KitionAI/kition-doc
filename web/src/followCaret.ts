@@ -41,7 +41,9 @@ export function showCaret(canvas: KitCanvasHandle, caret: CaretRect) {
  * Keeps the caret in view after the person's own moves (see the file's comment). `editedBy` is the
  * session's: an agent's or the host's edit comes with one of its own. `held` says the view stays
  * put for now (after Select All). Answers `acted`, for the editor's own runs (the ribbon, the keys
- * table, dialogs), which come with no key or press on the text.
+ * table, dialogs), which come with no key or press on the text; `acted(true)` also brings the caret
+ * into view at once, for a move that may leave the caret where it is (a comment thread chosen in the
+ * panel whose text is already selected).
  */
 export function useFollowCaret({ canvas, caret, editedBy, held }: { canvas: RefObject<KitCanvasHandle | null>; caret: CaretRect | null | undefined; editedBy: unknown; held: () => boolean }) {
   // Whether the person did something since they last moved the view themselves.
@@ -101,7 +103,11 @@ export function useFollowCaret({ canvas, caret, editedBy, held }: { canvas: RefO
     seenEdit.current = editedBy
     follow()
   }, [caret, editedBy, follow])
-  return useCallback(() => {
-    acted.current = true
-  }, [])
+  return useCallback(
+    (now = false) => {
+      acted.current = true
+      if (now) follow()
+    },
+    [follow],
+  )
 }

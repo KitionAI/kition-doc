@@ -23,6 +23,7 @@
     "test:comments": "node tests/comments.mjs chromium && node tests/comments.mjs webkit",
     "test:comment-panel": "node tests/comment-panel.mjs chromium && node tests/comment-panel.mjs webkit",
     "test:comment-suggestions": "node tests/comment-suggestions.mjs chromium && node tests/comment-suggestions.mjs webkit",
+    "test:comments-by-hand": "node tests/comments-by-hand.mjs chromium && node tests/comments-by-hand.mjs webkit",
     "test:live-engine": "node tests/live-engine.mjs",
     "test:live-colours": "node tests/live-colours.mjs chromium && node tests/live-colours.mjs webkit",
     "test:replica-merge": "node tests/replica-merge.mjs chromium && node tests/replica-merge.mjs webkit",

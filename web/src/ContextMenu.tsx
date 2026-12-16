@@ -44,12 +44,14 @@ const NUMBERING: Array<[string, string]> = [
 const WRAPS = ['inline', 'square', 'tight', 'through', 'topAndBottom', 'behindText', 'inFrontOfText'] as const
 const ALIGNS = ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight'] as const
 
-export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
+export function DocContextMenu({ menu, onClose, onClipboard, onNewComment, onSuggest }: {
   menu: OpenMenu | null
   onClose: () => void
   onClipboard: (action: ClipboardAction) => void
   /** New Comment on the selection (the editor frame's: the comments panel's new thread). */
   onNewComment: () => void
+  /** Suggest a Change for the selected text (SuggestBox.tsx). */
+  onSuggest: () => void
 }) {
   const { run, enabled, t } = useKitEditor()
   const readOnly = useReadOnly()
@@ -79,6 +81,10 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
   // running the editor's own clipboard (the system clipboard, written while the press is the
   // person's); Delete is there for an object.
   const nothing = menu != null && !menu.selected && menu.target === 'text'
+  // Suggest a Change, beside New Comment, for selected text and a person who may comment.
+  const suggest = menu != null && menu.selected && menu.target === 'text' && comments?.canComment === true && enabled('comment.add') ? (
+    <MenuItem label={t('suggestChange')} onSelect={onSuggest} testId="doc-menu-suggest" />
+  ) : null
   if (readOnly) {
     return (
       <ContextMenu at={menu?.client ?? null} onClose={close} label={t('contextMenu')} testId="doc-context-menu">
@@ -86,6 +92,7 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
         <CommandItem command="edit.selectAll" />
         {menu?.table && !object && <CommandItem command="table.selectTable" label={t('menuSelectTable')} />}
         {comments?.canComment && enabled('comment.add') && <MenuItem label={t('commonNewComment')} onSelect={onNewComment} testId="doc-menu-new-comment" />}
+        {suggest}
       </ContextMenu>
     )
   }
@@ -216,6 +223,7 @@ export function DocContextMenu({ menu, onClose, onClipboard, onNewComment }: {
           <MenuSeparator />
           <CommandItem command="link.insert" ask label={t('menuHyperlink')} />
           <MenuItem label={t('commonNewComment')} disabled={!enabled('comment.add')} onSelect={onNewComment} testId="doc-menu-new-comment" />
+          {suggest}
         </>
       ) : null}
     </ContextMenu>

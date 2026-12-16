@@ -182,6 +182,18 @@ Comments are the document's `CommentThread` and `Comment` objects (D2), the same
 as threads whose comments have the file's author name (`name`) and no principal (`author` empty);
 saved as a `.docx`, every thread is written as Word comments under its authors' names.
 
+By hand (`web/tests/comments-by-hand.mjs`), a person comments on exactly the text they select. New
+Comment is in the floating toolbar over text selected with the mouse, the right-click menu, the
+panel, Review and Insert, and on Cmd/Ctrl+Alt+A; with nothing selected it selects the word at the
+caret first. The thread's place is fixed when the field opens (`comment.anchor`), the field quotes
+it and the text stays selected. Commented text is shaded on the page whatever the review display,
+with a flag at its start (`CommentMarks.tsx`); the flag or a click on the text shows the thread
+beside it, and the click also puts the caret there, so the text can be edited, and a drag from it
+selects. A thread chosen in the panel selects its text and brings it into view. Suggest a Change
+(the floating toolbar, the right-click menu; `SuggestBox.tsx`) writes `comment.add` with `suggest`.
+A commenter (a read-only document that takes comments) has the same entries, with a floating
+toolbar of Copy, New Comment and Suggest a Change; a reader has none.
+
 ### Pictures and kept parts are the host's assets
 
 The replica never holds bytes. A picture is a `Media { key, asset, mime }` object and a package

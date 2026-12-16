@@ -1,0 +1,35 @@
+format: 1
+id: doc.review.comments/by-hand
+feature: doc.review.comments
+intent: >-
+  A person comments on exactly what they select, with the real mouse and keyboard: a drag over text
+  and the floating toolbar's comment button (or the right-click menu) open the field quoting the
+  text while the text stays marked; the posted thread's mark covers that text with the panel
+  closed; a press on the mark shows the thread beside it; a thread chosen in the panel with the
+  mouse brings its text back into view, its mark the selected one; a click in commented text puts
+  the caret there, and typing before, inside and deleting from it moves, widens and narrows the
+  mark, deleting all of it deletes the thread and Undo brings it back; a commenter does the same
+  from the read-only document; saved and reopened the marks are on the same text; the panel's New,
+  Cmd/Ctrl+Alt+A, the menu row and the toolbar button each open the field on the selection; with
+  nothing selected the word at the caret is selected and quoted; the keyboard returns to the text
+  after sending and after Escape; a viewer sees and opens threads but has no New; and a suggestion
+  is written by hand (Suggest a Change), accepted by an editor, never offered to a commenter.
+layer: gate
+tags: [comments, browser]
+source:
+  kind: synthetic
+  from: web/tests/comments-by-hand.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments-by-hand.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comments-by-hand.mjs, webkit]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium, webkit]
+timeout_s: 60
+since: "2026-12-16"

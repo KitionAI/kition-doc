@@ -56,6 +56,7 @@ import { keyMatches, pressKey, type KeyContext } from './keys'
 import { clipOf, copySelection, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
 import { PasteOptions, type PasteChoice } from './PasteOptions'
 import { FloatingBar, useFloatingBar } from './FloatingBar'
+import { SuggestBox, type Suggesting } from './SuggestBox'
 import { MAX_ZOOM, MIN_ZOOM, pageWidthArea, wholePage, zoomKeepingMiddle } from './zoom'
 import { useFollowCaret } from './followCaret'
 import { useInputMethod } from './inputMethod'
@@ -168,6 +169,34 @@ function viewerCommand(id: string, commenter: boolean, commentsAvailable: boolea
     (id.startsWith('view.') && !['view.stylesPane', 'view.marks', 'view.ruler', 'view.gridlines'].includes(id))
 }
 
+/**
+ * A new thread being written by hand: whether New Comment selected the word at the caret for it,
+ * whether it was sent, whether its field has gone, and whether the caret was put after its text.
+ */
+type Writing = { word: boolean; sent: boolean; ended: boolean; collapsed: boolean }
+
+/**
+ * Selects the word at the caret without the spaces after it (`select.word`, then its end moved back
+ * over them, while `wanted`): the text `comment.add` comments on when nothing is selected. Answers
+ * whether a word is selected now.
+ */
+async function selectWordAtCaret(editor: { run: (id: string, params?: Record<string, unknown>) => Promise<string | null>; query: <R>(id: string, params?: Record<string, unknown>) => Promise<R | null> }, wanted: () => boolean) {
+  try {
+    await editor.run('select.word')
+    type Place = { story: unknown; path: unknown; off: number }
+    const selection = await editor.query<{ text?: string; anchor?: Place; focus?: Place }>('file.selection')
+    const text = selection?.text ?? ''
+    const { anchor, focus } = selection ?? {}
+    if (!text.trim() || !anchor || !focus) return false
+    // The spaces after the word, in bytes of its text (one each).
+    const spaces = text.length - text.trimEnd().length
+    if (spaces > 0 && focus.off >= anchor.off && wanted()) await editor.run('select.range', { anchor, focus: { ...focus, off: focus.off - spaces } })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** A commenter's session (read-only content, comments allowed; Kit UI protocol `document.comments`). */
 function commenting(host: HostConnection) {
   return host.readOnly === true && host.init.document.comments?.canComment === true
@@ -237,7 +266,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const tableMade = useRef(false)
   // The editor's own runs (the ribbon, the keys table, dialogs) are the person's moves: the view
   // follows the caret after them (followCaret.ts).
-  const personActed = useRef<() => void>(() => undefined)
+  const personActed = useRef<(now?: boolean) => void>(() => undefined)
   // What the dialogs a person asks for open (dialogs/asks.ts); filled in below, once the parts exist.
   const asks = useRef<AskContext | null>(null)
   // The engine's requests wait in the tool's next answer: asked for after a run that may make one.
@@ -386,6 +415,21 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   allSelected.current = state?.all === true
   const holding = useCallback(() => holdView.current || allSelected.current, [])
   personActed.current = useFollowCaret({ canvas, caret: state?.caret, editedBy: session.editedBy, held: holding })
+  // A thread chosen in the comments panel (with the mouse or the keys) or by its mark: the panel's
+  // `comment.goto` selects its text, and the view goes there as after the person's own move. The
+  // selection is how Doc shows the place (the text selected, its mark the selected one).
+  useEffect(() => {
+    if (selectedThread) personActed.current(true)
+  }, [selectedThread])
+  // A press on a thread in the panel, the thread already the selected one (its text selected, the
+  // view scrolled away since): the view goes back to it all the same.
+  useEffect(() => {
+    const press = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('.kui-comments-panel .kui-comment-thread:not([data-new])')) personActed.current(true)
+    }
+    document.addEventListener('click', press, true)
+    return () => document.removeEventListener('click', press, true)
+  }, [])
 
   // An input method composes in the text at the caret, its candidate window under the line
   // (inputMethod.ts).
@@ -510,12 +554,28 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       .then(() => latestMenu.current.tools.refresh())
       .catch((error: unknown) => void toast('error', t('pasteFailed'), error instanceof Error ? error.message : String(error)))
   }
-  // The floating toolbar over text selected with the mouse (FloatingBar.tsx).
-  const floating = useFloatingBar({ state, pending: session.pending, canvas, readOnly })
+  // The floating toolbar over text selected with the mouse (FloatingBar.tsx): all of it for an
+  // editor, Copy and the comment buttons for a commenter, none for a reader.
+  const floating = useFloatingBar({ state, pending: session.pending, canvas, mode: !readOnly ? 'edit' : commenter ? 'comment' : 'none' })
 
-  // New Comment (Cmd+Alt+A, Review, Insert, the right-click menu): the comments panel's new thread
-  // on the selection, which takes the keyboard; the text stays selected.
+  // New Comment (Cmd+Alt+A, Review, Insert, the right-click menu, the floating toolbar): the
+  // comments panel's new thread on the selection, which takes the keyboard; the text stays selected.
   const newComment = () => void editor.run('comment.add')
+
+  // Suggest a Change (the floating toolbar, the right-click menu): the box under the selection, on
+  // the selection as it is now (SuggestBox.tsx).
+  const [suggesting, setSuggesting] = useState<Suggesting | null>(null)
+  const closeSuggest = useCallback(() => setSuggesting(null), [])
+  const startSuggest = () => {
+    void ownEditor.query<unknown>('comment.anchor').then((answer) => {
+      const anchor = anchorOf(answer) as CommentAnchor | null
+      const at = (answer as { at?: { page?: unknown; x?: unknown; y?: unknown; height?: unknown } } | null)?.at
+      const index = typeof at?.page === 'string' ? Number(at.page.replace(/^page:/, '')) - 1 : -1
+      const on = pages[index]
+      if (!anchor?.quote || !on || typeof at?.x !== 'number' || typeof at.y !== 'number' || typeof at.height !== 'number') return
+      setSuggesting({ anchor, line: { x: on.x0 + at.x, y: on.y0 + at.y, height: at.height } })
+    })
+  }
 
   // Layout Options (LayoutOptions.tsx): the panel by the selected picture, from its button or a
   // Wrap Text button; another object gets the command's parameters.
@@ -837,6 +897,21 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // A thread's suggested change (`comment.add`'s `suggest`), with Accept and Reject for a person the
   // engine lets decide it (an editor; not a commenter or a reader); read by SuggestionsOf below.
   const [suggestions, setSuggestions] = useState(NO_SUGGESTIONS)
+  // The new thread being written: whether New Comment selected the word at the caret for it, and
+  // whether it was sent. When its field goes, a sent comment leaves the caret at its text's end (the
+  // mark shows what it is on, and the next key does not type over it), and so does a dropped one on
+  // a word New Comment selected; a person's own selection stays when they drop the comment.
+  const writing = useRef<Writing | null>(null)
+  const composingEnded = (composing: boolean) => {
+    const ended = writing.current
+    if (composing || !ended) return
+    writing.current = null
+    ended.ended = true
+    if ((ended.sent || ended.word) && !ended.collapsed) {
+      ended.collapsed = true
+      void editor.run('caret.right')
+    }
+  }
   const decider = useRef(editor)
   decider.current = editor
   const commentOptions = useMemo<CommentsOptions>(
@@ -862,7 +937,21 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         )
       },
       selectionAnchor: async () => {
-        const answer = await ownEditor.query<unknown>('comment.anchor')
+        const mine: Writing = { word: false, sent: false, ended: false, collapsed: false }
+        writing.current = mine
+        let answer = await ownEditor.query<unknown>('comment.anchor')
+        // Nothing selected: the word at the caret (without the spaces after it), which
+        // `comment.add` comments on too, is selected, so the person sees what the comment is on and
+        // the field quotes it.
+        if (answer == null) {
+          mine.word = await selectWordAtCaret(ownEditor, () => !mine.ended)
+          if (mine.word && !mine.ended) answer = await ownEditor.query<unknown>('comment.anchor')
+          // The field went while the word was being selected: the word is let go all the same.
+          if (mine.word && mine.ended && !mine.collapsed) {
+            mine.collapsed = true
+            void ownEditor.run('caret.right')
+          }
+        }
         const page = (answer as { page?: unknown } | null)?.page
         // The page by its part id (`page:2`): the label shows its number.
         return anchorOf(answer, typeof page === 'string' ? t('commentAnchorLabel', { page: page.replace(/^page:/, '') }) : undefined) as CommentAnchor | null
@@ -875,21 +964,31 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         name: host.init.document.comments?.name ?? '',
       }),
     }),
-    [commentRevision, ownEditor.query, t, readOnly, commenter, host, suggestions],
+    [commentRevision, ownEditor.query, ownEditor.run, t, readOnly, commenter, host, suggestions],
   )
   // Sent or dropped, a new comment gives the keyboard back to the text.
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       const target = event.target
       if (!(target instanceof HTMLTextAreaElement) || !target.closest('.kui-comments-panel') || event.isComposing) return
-      if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && target.closest('[data-new]'))) {
+      const sending = event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && target.closest('[data-new]') != null
+      if (sending && writing.current) writing.current.sent = true
+      if (event.key === 'Escape' || sending) {
         window.setTimeout(() => {
           if (keyboardLost()) focusText()
         }, 0)
       }
     }
+    // The new thread's Send button.
+    const onSend = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-new] [data-testid$="-composer-send"]') && writing.current) writing.current.sent = true
+    }
     document.addEventListener('keydown', onKey, true)
-    return () => document.removeEventListener('keydown', onKey, true)
+    document.addEventListener('click', onSend, true)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('click', onSend, true)
+    }
   }, [])
 
   return (
@@ -928,7 +1027,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       >
         <PaletteAction action={palette} />
         <ReadModeBar />
-        <CommentPlacesOf query={editor.query} revision={placesRevision} onPlaces={setPlaces} onThreads={(count, selected, available) => {
+        <CommentPlacesOf query={editor.query} revision={placesRevision} onPlaces={setPlaces} onComposing={composingEnded} onThreads={(count, selected, available) => {
           setCommentsAvailable(available)
           setThreadCount(count)
           setSelectedThread(selected)
@@ -955,15 +1054,16 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           overlay={(view) => (
             <>
               {doc && <Collaboration doc={doc} revision={change.revision} pages={pages} view={view} local={local} />}
-              <CommentMarks view={view} marks={commentMarks} />
+              <CommentMarks view={view} marks={commentMarks} pages={pages} />
               {!readOnly && picture && !layoutAt ? <LayoutOptionsButton view={view} picture={picture} onOpen={setLayoutAt} /> : null}
               {!readOnly && <PasteOptions view={view} pasted={state?.pasted ?? null} onChoose={pasteAgain} />}
-              {floating.anchor && state?.caret ? <FloatingBar view={view} anchor={floating.anchor} caret={state.caret} element={floating.element} onClipboard={clipboard} onHide={floating.hide} /> : null}
+              {floating.anchor && state?.caret ? <FloatingBar view={view} anchor={floating.anchor} caret={state.caret} element={floating.element} mode={!readOnly ? 'edit' : 'comment'} onClipboard={clipboard} onHide={floating.hide} onComment={newComment} onSuggest={startSuggest} /> : null}
+              {suggesting ? <SuggestBox view={view} suggesting={suggesting} onClose={closeSuggest} /> : null}
             </>
           )}
         />
         {!readOnly && <LayoutOptionsPanel at={layoutAt} wrap={picture?.wrap ?? null} onClose={closeLayout} />}
-        <DocContextMenu menu={menu} onClose={closeMenu} onClipboard={clipboard} onNewComment={newComment} />
+        <DocContextMenu menu={menu} onClose={closeMenu} onClipboard={clipboard} onNewComment={newComment} onSuggest={startSuggest} />
         <DocDialogs pick={pickPicture} />
       </DocFrame>
       </DocQueriesProvider>

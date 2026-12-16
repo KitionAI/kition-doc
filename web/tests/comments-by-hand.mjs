@@ -197,17 +197,18 @@ async function bringIntoView(quote) {
 /** The person drags over `quote` (its first occurrence) with the mouse, from its first letter to its last. */
 async function dragOver(quote) {
   let boxes = await bringIntoView(quote)
-  const first = boxes[0]
-  const last = boxes[boxes.length - 1]
-  const from = { x: first.x + 1, y: first.y + first.height / 2 }
-  const to = { x: last.x + last.width - 1, y: last.y + last.height / 2 }
   // A click elsewhere first (after the title), as a press inside a selection would drag the
   // selected text away; then a pause, so the press that starts the drag is no double click.
   const [title] = await textBoxes('Field Notes: Northern Lights')
   if (title && (await inView([title]))) await page.mouse.click(title.x + title.width + 30, title.y + title.height / 2)
-  else await page.mouse.click(from.x, from.y)
+  else await page.mouse.click(boxes[0].x + 1, boxes[0].y + boxes[0].height / 2)
   await page.waitForTimeout(900)
-  boxes = await textBoxes(quote)
+  // Where the text is now (the click may have brought the view along).
+  boxes = await bringIntoView(quote)
+  const first = boxes[0]
+  const last = boxes[boxes.length - 1]
+  const from = { x: first.x + 1, y: first.y + first.height / 2 }
+  const to = { x: last.x + last.width - 1, y: last.y + last.height / 2 }
   await page.mouse.move(from.x, from.y)
   await page.mouse.down()
   await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 })
@@ -234,11 +235,24 @@ async function clickInside(word) {
 
 const panel = () => kit.getByTestId('doc-comments-panel')
 const panelShown = async () => (await panel().count()) > 0 && (await panel().isVisible())
+/** Until the canvas, its view and the panel have stayed as they are for a second. */
+async function settle() {
+  let before = ''
+  let same = 0
+  for (let i = 0; i < 40 && same < 4; i += 1) {
+    await page.waitForTimeout(250)
+    const now = JSON.stringify([await surface(), await view(), await panelShown()])
+    same = now === before ? same + 1 : 0
+    before = now
+  }
+}
 /** The person presses the top bar's Comments button until the panel is `shown`. */
 async function showPanel(shown) {
   if ((await panelShown()) === shown) return
   await kit.getByTestId('doc-comments').click()
   await until(async () => (await panelShown()) === shown, 30)
+  // The page moves over as the panel comes or goes.
+  await settle()
 }
 const composer = () => kit.getByTestId('doc-comments-panel-composer-input')
 const newThread = () => kit.getByTestId('doc-comments-panel-new-thread')
@@ -309,7 +323,8 @@ async function openAs(as, bytes = null) {
   await page.waitForFunction(() => document.getElementById('status')?.textContent === 'ready', null, { timeout: 90_000 })
   await until(() => kit.getByTestId('kit-canvas-surface').isVisible(), 100)
   await until(async () => ((await details()).pages ?? []).length > 0, 100)
-  await page.waitForTimeout(800)
+  // The comments panel may open a moment later and move the page.
+  await settle()
 }
 /** The host saves the document (as a host's Save does) and answers the bytes written, base64. */
 async function hostSave() {
@@ -395,9 +410,8 @@ try {
     const [where] = await textBoxes('Colors by height')
     if (where) await page.mouse.click(where.x + where.width + 30, where.y + where.height / 2)
     await page.waitForTimeout(300)
-    const marks = firstThread ? await markBoxes(firstThread) : []
+    check('the mark covers exactly the text', await until(async () => firstThread != null && sameBoxes(await markBoxes(firstThread), await textBoxes(SAMPLE)), 30), JSON.stringify({ marks: firstThread ? await markBoxes(firstThread) : [], text: await textBoxes(SAMPLE) }))
     const text = await textBoxes(SAMPLE)
-    check('the mark covers exactly the text', sameBoxes(marks, text), JSON.stringify({ marks, text }))
     const share = await shaded(text)
     check('the commented text is shaded', share > 0.4, `shaded ${share.toFixed(2)}`)
     // Review › Display for Review at No Markup (set by the host here): the text is still marked.
@@ -447,22 +461,19 @@ try {
     await clickAfter('Auroras appear')
     await page.keyboard.type(' only')
     check('typed before: the thread keeps its text', await until(async () => (await threadOn(SAMPLE))?.id === firstThread, 30), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
-    await page.waitForTimeout(300)
-    check('the mark moved with the text', sameBoxes(await markBoxes(firstThread), await textBoxes(SAMPLE)), JSON.stringify({ marks: await markBoxes(firstThread), text: await textBoxes(SAMPLE) }))
+    check('the mark moved with the text', await until(async () => sameBoxes(await markBoxes(firstThread), await textBoxes(SAMPLE)), 30), JSON.stringify({ marks: await markBoxes(firstThread), text: await textBoxes(SAMPLE) }))
     // Inside it: " solar" after "charged".
     await clickAfter('only when charged')
     await page.keyboard.type(' solar')
     const wider = 'charged solar particles from the Sun'
     check('typed inside: the thread widens', await until(async () => (await threadOn(wider))?.id === firstThread, 30), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
-    await page.waitForTimeout(300)
-    check('the mark widens', sameBoxes(await markBoxes(firstThread), await textBoxes(wider)))
+    check('the mark widens', await until(async () => sameBoxes(await markBoxes(firstThread), await textBoxes(wider)), 30))
     // Part of it: " from the Sun" deleted from after "particles".
     await clickAfter('solar particles')
     for (let i = 0; i < ' from the Sun'.length; i += 1) await page.keyboard.press('Delete')
     const narrower = 'charged solar particles'
     check('deleted a part: the thread narrows', await until(async () => (await threadOn(narrower))?.id === firstThread, 30), JSON.stringify((await threads()).map((t) => t.anchor?.quote)))
-    await page.waitForTimeout(300)
-    check('the mark narrows', sameBoxes(await markBoxes(firstThread), await textBoxes(narrower)))
+    check('the mark narrows', await until(async () => sameBoxes(await markBoxes(firstThread), await textBoxes(narrower)), 30))
     // All of it: the thread goes with its text, and comes back with Undo (doc's own rule, D2).
     await dragOver(narrower)
     await page.keyboard.press('Backspace')
@@ -494,7 +505,7 @@ try {
     check('the commenter\'s thread is posted on the text', await until(async () => (await threadOn(COMMENTER_TEXT))?.comments?.[0]?.body === COMMENTER_COMMENT, 50), JSON.stringify(await threads()))
     await showPanel(false)
     const id = (await threadOn(COMMENTER_TEXT))?.id
-    check('its mark covers exactly the text', id != null && sameBoxes(await markBoxes(id), await textBoxes(COMMENTER_TEXT)))
+    check('its mark covers exactly the text', id != null && (await until(async () => sameBoxes(await markBoxes(id), await textBoxes(COMMENTER_TEXT)), 30)))
   })
 
   await step('8-reopen', ['H5'], "Save, reopen: the threads, their places and their marks are the same (the editor's file; a commenter's session cannot save)", async () => {
@@ -568,19 +579,22 @@ try {
     await page.keyboard.press('ControlOrMeta+Alt+a')
     await until(() => composer().isVisible(), 30)
     await until(focusedInComposer, 20)
+    // The person reads what the field is on (the word at the caret), then writes.
+    await until(async () => (await composerQuote()) === 'flashlight', 30)
     await page.keyboard.type('Bring two.')
     await page.keyboard.press('ControlOrMeta+Enter')
     check('sent', await until(async () => (await threads()).some((t) => t.comments?.[0]?.body === 'Bring two.'), 50))
-    await page.waitForTimeout(300)
+    check('sent, the caret is after the commented word (nothing selected to type over)', await until(async () => (await selectionText()) === '', 30), await selectionText())
     await page.keyboard.type('X')
     check('after sending, the next key types in the document', await until(async () => (await bodyText()).includes('X'), 20))
     await page.keyboard.press('Backspace')
     await page.keyboard.press('ControlOrMeta+Alt+a')
     await until(() => composer().isVisible(), 30)
     await until(focusedInComposer, 20)
+    await until(async () => (await composerQuote()) === 'flashlight', 30)
     await page.keyboard.type('Never mind')
     await page.keyboard.press('Escape')
-    await page.waitForTimeout(300)
+    check('dropped, the word New Comment selected is let go', await until(async () => (await selectionText()) === '', 30), await selectionText())
     await page.keyboard.type('Y')
     check('after Escape, the next key types in the document', await until(async () => (await bodyText()).includes('Y'), 20))
     await page.keyboard.press('Backspace')
@@ -616,6 +630,8 @@ try {
   /** The person suggests `text` for `quote` by hand (the selection's button, else the right-click menu), with `comment`. */
   const suggestByHand = async (quote, text, comment) => {
     const boxes = await dragOver(quote)
+    check(`"${quote}" is selected`, (await selectionText()) === quote, JSON.stringify({ selected: await selectionText(), boxes, view: await view(), panel: await panelShown() }))
+    if (recordDir) await page.screenshot({ path: path.join(recordDir, `13-suggest-${quote.split(' ')[0]}.png`) })
     const button = await selectionButton('doc-mini-suggest')
     if (button) await button.click()
     else {
@@ -657,7 +673,8 @@ try {
     await suggestByHand('A red flashlight', 'A red headlamp', 'Hands free.')
     await showPanel(true)
     const mine = kit.getByTestId('doc-comments-panel-thread').filter({ hasText: 'Hands free.' }).first()
-    check('a commenter sees the suggestion with no Accept', (await mine.count()) > 0 && (await mine.getByTestId('doc-suggestion-accept').count()) === 0)
+    check('a commenter sees the suggestion in the panel', await until(async () => (await mine.count()) > 0 && (await mine.getByTestId('doc-suggestion').count()) > 0, 50))
+    check('with no Accept', (await mine.getByTestId('doc-suggestion-accept').count()) === 0)
   })
 
   if (!recordDir) {

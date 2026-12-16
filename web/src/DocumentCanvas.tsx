@@ -26,9 +26,11 @@ export function DocumentCanvas({ page, viewMemory, canvas, panBounds, onView, ov
   const [view, setView] = useState<KitCanvasView | null>(null)
   const { session, t } = useKitEditor()
   const readOnly = useReadOnly()
-  // Only the page surface and its hidden keyboard input are inside this viewport.
-  // Find and the comment composer keep their own text-field clipboard behaviour.
+  // The page surface and its hidden keyboard input refuse edits here; a field over the pages
+  // (Suggest a Change's), like Find and the comment composer outside, keeps its own clipboard.
   const blockEdit = readOnly ? (event: SyntheticEvent) => {
+    const field = event.target
+    if (field instanceof HTMLInputElement || (field instanceof HTMLTextAreaElement && !field.classList.contains('kui-text-sink'))) return
     event.preventDefault()
     event.stopPropagation()
   } : undefined

@@ -41,6 +41,11 @@
   pointer-events: auto;
 }
 
+/* A drag that started on the pages selects on over commented text. */
+.doc-comment-marks[data-passive] .kui-comment-rect {
+  pointer-events: none;
+}
+
 /* The page renderer already shades the file's comment ranges in the document's markup style. */
 .doc-file-comment-mark:not([data-selected]) .kui-comment-rect {
   background: transparent;
@@ -354,6 +359,44 @@
 }
 
 /* The floating toolbar over selected text: two rows over the pages. */
+/*
+ * Suggest a Change (SuggestBox.tsx): a box under the selection with the text it changes (struck
+ * through), the text it becomes, an optional comment, Cancel and Suggest.
+ */
+.doc-suggest {
+  position: absolute;
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 280px;
+  padding: 10px;
+  border: 1px solid var(--kit-border);
+  border-radius: var(--kui-radius-md);
+  background: var(--kit-surface);
+  box-shadow: var(--kit-shadow-card);
+  color: var(--kit-text);
+  font-size: var(--kui-font-size-sm);
+  pointer-events: auto;
+}
+
+.doc-suggest-title {
+  font-weight: 600;
+}
+
+.doc-suggest-quote {
+  overflow: hidden;
+  color: var(--kit-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-suggest-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .doc-mini {
   position: absolute;
   z-index: 30;
