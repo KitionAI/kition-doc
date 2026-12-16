@@ -55,6 +55,9 @@ fn format_switch(instr: &str) -> Option<NumFormat> {
                 "OrdText" | "ordtext" => NumFormat::OrdinalText,
                 "Ordinal" | "ordinal" => NumFormat::Ordinal,
                 "Arabic" | "arabic" => NumFormat::Decimal,
+                "CHINESENUM1" | "chinesenum1" => NumFormat::ChineseCountingThousand,
+                "CHINESENUM2" | "chinesenum2" => NumFormat::ChineseLegalSimplified,
+                "CHINESENUM3" | "chinesenum3" => NumFormat::IdeographDigital,
                 _ => continue,
             });
         }
@@ -89,11 +92,12 @@ pub fn field_text_with(instr: &str, code_fields: &[CodeField], result: &str, ctx
     }
 }
 
-/// The value of a formula field's arithmetic (`= 4 + 1`), formatted as a plain number;
-/// `None` for anything else (functions, bookmarks, comparisons, number pictures, errors).
+/// The value of a formula field's arithmetic (`= 4 + 1`), formatted as a plain number or in its
+/// `\*` number format (a whole number, `\* CHINESENUM2`); `None` for anything else (functions,
+/// bookmarks, comparisons, number pictures, errors).
 fn formula_value(code: &str) -> Option<String> {
     let body = code.trim_start().strip_prefix('=')?;
-    // Only the general-format switch is ignored; a `\#` picture would change how the number shows.
+    // A `\#` picture would change how the number shows: not computed.
     let (expression, switches) = body.split_once('\\').unwrap_or((body, ""));
     if !switches.is_empty() && !switches.trim_start().starts_with('*') {
         return None;
@@ -105,7 +109,12 @@ fn formula_value(code: &str) -> Option<String> {
         return None;
     }
     let rounded = (value * 1e10).round() / 1e10;
-    Some(if rounded.fract() == 0.0 && rounded.abs() < 1e15 { format!("{}", rounded as i64) } else { format!("{rounded}") })
+    let whole = rounded.fract() == 0.0 && rounded.abs() < 1e15;
+    let switches = format!("\\{switches}");
+    if whole && (0.0..=f64::from(u32::MAX)).contains(&rounded) && format_switch(&switches).is_some() {
+        return Some(field_number(&switches, NumFormat::Decimal, rounded as u32));
+    }
+    Some(if whole { format!("{}", rounded as i64) } else { format!("{rounded}") })
 }
 
 /// Recursive-descent arithmetic over `+ - * / ^`, parentheses and decimal numbers.
@@ -192,15 +201,22 @@ impl Formula<'_> {
     }
 }
 
+/// `n` in the field's `\*` number format (`fallback` without one). A field's financial Chinese
+/// numerals (`CHINESENUM2`) write ten thousand as 萬.
+fn field_number(instr: &str, fallback: NumFormat, n: u32) -> String {
+    let fmt = format_switch(instr).unwrap_or(fallback);
+    let text = fmt.format(n);
+    if fmt == NumFormat::ChineseLegalSimplified { text.replace('\u{4E07}', "\u{842C}") } else { text }
+}
+
 /// Display text for a field and whether it depends on the page it lands on.
 pub fn field_text(instr: &str, result: &str, ctx: &FieldCtx) -> (String, bool) {
     let name = field_name(instr);
-    let fmt = format_switch(instr);
     match name.as_str() {
-        "PAGE" => (fmt.unwrap_or(ctx.page_format).format(ctx.page), true),
-        "NUMPAGES" => (fmt.unwrap_or(NumFormat::Decimal).format(ctx.pages), true),
-        "SECTIONPAGES" => (fmt.unwrap_or(NumFormat::Decimal).format(ctx.section_pages), true),
-        "SECTION" => (fmt.unwrap_or(NumFormat::Decimal).format(ctx.section), true),
+        "PAGE" => (field_number(instr, ctx.page_format, ctx.page), true),
+        "NUMPAGES" => (field_number(instr, NumFormat::Decimal, ctx.pages), true),
+        "SECTIONPAGES" => (field_number(instr, NumFormat::Decimal, ctx.section_pages), true),
+        "SECTION" => (field_number(instr, NumFormat::Decimal, ctx.section), true),
         "TITLE" if result.is_empty() => (ctx.title.to_string(), false),
         "AUTHOR" if result.is_empty() => (ctx.author.to_string(), false),
         "FILENAME" if result.is_empty() => (ctx.filename.to_string(), false),
@@ -230,6 +246,10 @@ mod tests {
         assert_eq!(field_text_with("= + 1", &page(1, 0), "7", &ctx), ("5".into(), true));
         assert_eq!(field_text_with("=2*(3+1)-1.5 \\* MERGEFORMAT", &[], "x", &ctx), ("6.5".into(), false));
         // Functions, bookmarks and errors keep the saved result.
+        // A whole number shows in the `\*` number format.
+        assert_eq!(field_text_with("= 237840 \\* CHINESENUM2", &[], "x", &ctx).0, "贰拾叁萬柒仟捌佰肆拾");
+        assert_eq!(field_text_with("=12 \\* CHINESENUM1 \\* MERGEFORMAT", &[], "x", &ctx).0, "十二");
+        assert_eq!(field_text_with("=1.5 \\* CHINESENUM2", &[], "x", &ctx).0, "1.5");
         assert_eq!(field_text_with("=SUM(ABOVE)", &[], "42", &ctx), ("42".into(), false));
         assert_eq!(field_text_with("=1/0", &[], "x", &ctx), ("x".into(), false));
         assert_eq!(field_text_with("=", &[], "x", &ctx), ("x".into(), false));
