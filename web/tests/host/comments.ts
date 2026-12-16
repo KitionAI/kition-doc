@@ -8,7 +8,8 @@
  * Its address may ask for more (`comments.html?as=editor&people`, for `tests/comment-panel.mjs`
  * and `tests/comment-suggestions.mjs`): `as=editor` or `as=commenter` gives the session the
  * person Mia Park (`user:mia`), editing or commenting only (a read-only document that takes
- * comments); `people` offers the services `people.mention` (the people below whose names hold
+ * comments); `as=viewer` gives her a read-only document she may not comment on
+ * (`tests/comments-by-hand.mjs`); `people` offers the services `people.mention` (the people below whose names hold
  * what is typed) and `people.notify` (each call recorded in `mock.notified`).
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
@@ -54,8 +55,8 @@ let version = 1
 
 const asked = new URLSearchParams(location.search)
 const role = asked.get('as')
-/** The person of a session the address asks for (`as`), editing or commenting only. */
-const person = role === 'editor' || role === 'commenter' ? { me: 'user:mia', name: 'Mia Park', canComment: true, othersReadOnly: false } : null
+/** The person of a session the address asks for (`as`): editing, commenting only, or viewing only. */
+const person = role === 'editor' || role === 'commenter' || role === 'viewer' ? { me: 'user:mia', name: 'Mia Park', canComment: role !== 'viewer', othersReadOnly: false } : null
 /** The people `people.mention` finds. */
 const PEOPLE = [
   { id: 'user:ann', name: 'Ann Lee' },
@@ -92,7 +93,7 @@ mock.connection = await mountKit(frame, {
     name: 'Sample.docx',
     bytes,
     version: '1',
-    ...(person ? { readOnly: role === 'commenter', comments: person } : {}),
+    ...(person ? { readOnly: role === 'commenter' || role === 'viewer', comments: person } : {}),
   },
   theme,
   locale: 'en-US',
