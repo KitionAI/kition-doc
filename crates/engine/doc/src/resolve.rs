@@ -162,6 +162,7 @@ pub struct ResolvedPara {
     pub justify_by: JustifyBy,
     pub indent_left: f32,
     pub indent_right: f32,
+    #[serde(rename = "indentFirstLine")]
     pub indent_first: f32,
     pub space_before: f32,
     pub space_after: f32,
