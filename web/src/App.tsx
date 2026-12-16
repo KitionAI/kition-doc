@@ -70,7 +70,7 @@ import { TableDesignGroups, TableLayoutGroups, TABLE_DESIGN_OWN, TABLE_LAYOUT_OW
 import { flowLabels } from './flowLabels'
 import { LayoutOptionsButton, LayoutOptionsPanel, PictureArrangeGroup, buttonPlace } from './LayoutOptions'
 import { commentRights } from './commentRights'
-import { SuggestionActions, useSuggestions } from './SuggestionActions'
+import { NO_SUGGESTIONS, SuggestionActions, SuggestionsOf } from './SuggestionActions'
 
 const NO_PAGES: RasterRect[] = []
 const NO_PLACES: CommentPlaces = { threads: [], located: [] }
@@ -835,8 +835,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // a new thread's place is the selection (`comment.anchor`), labelled with its page.
   const commentRevision = doc?.info.replica?.join(',') ?? state?.documentRevision
   // A thread's suggested change (`comment.add`'s `suggest`), with Accept and Reject for a person the
-  // engine lets decide it (an editor; not a commenter or a reader).
-  const suggestions = useSuggestions(ownEditor.query, doc, commentRevision)
+  // engine lets decide it (an editor; not a commenter or a reader); read by SuggestionsOf below.
+  const [suggestions, setSuggestions] = useState(NO_SUGGESTIONS)
   const decider = useRef(editor)
   decider.current = editor
   const commentOptions = useMemo<CommentsOptions>(
@@ -933,6 +933,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
           setThreadCount(count)
           setSelectedThread(selected)
         }} />
+        <SuggestionsOf query={editor.query} onSuggestions={setSuggestions} />
         <ToolCanvas
           viewer={readOnly ? { pages, selected: (state?.selected ?? 0) > 0 || state?.cells === true } : undefined}
           store={toolsStore}

@@ -1,53 +1,55 @@
-import { useEffect, useRef, useState } from 'react'
-import { Button } from '@kition/tessera/ui'
-import type { Strings } from '@kition/sdk/editor'
+import { useEffect, useRef } from 'react'
+import { Button, type CommentThreadData } from '@kition/tessera/ui'
+import { useFrameComments, type Strings } from '@kition/sdk/editor'
 import { suggestionsOf, type Suggestion } from './suggestions'
 
-const NONE: ReadonlyMap<string, Suggestion> = new Map()
-
-/** How long the document rests after a change before the suggestions are read again (typing). */
-const READ_PAUSE_MS = 250
+export const NO_SUGGESTIONS: ReadonlyMap<string, Suggestion> = new Map()
 
 type Query = <R>(id: string, params?: Record<string, unknown>) => Promise<R | null>
 
 /**
- * The suggestions of the document's threads, by thread id. The comments panel's threads do not
- * carry them, so they are read from `comment.list` here, again whenever `revision` (the one the
- * panel reads its threads by) moves: at once for a document just opened, after a short rest when
- * the document changes.
+ * What can change a thread's suggestion in the panel's threads: which threads there are, their
+ * first comments, and whether each is resolved (an accept or a reject resolves it; undone, it is
+ * open again). Typing in the document changes none of it.
  */
-export function useSuggestions(query: Query, doc: unknown, revision: unknown): ReadonlyMap<string, Suggestion> {
-  const [found, setFound] = useState(NONE)
+function suggestionKey(threads: readonly CommentThreadData[]): string {
+  return JSON.stringify(threads.map((thread) => [thread.id, thread.resolved, thread.comments[0]?.id, thread.comments[0]?.created]))
+}
+
+/**
+ * Reads the suggestions of the document's threads, by thread id (rendered inside the editor frame,
+ * whose comments it follows). The panel's threads do not carry them, so they are read from
+ * `comment.list` when the panel's threads change in a way that can change a suggestion; an edit
+ * of the text reads nothing more than the panel does.
+ */
+export function SuggestionsOf({ query, onSuggestions }: { query: Query; onSuggestions: (found: ReadonlyMap<string, Suggestion>) => void }) {
+  const comments = useFrameComments()
+  const key = suggestionKey(comments?.threads ?? [])
   const ask = useRef(query)
   ask.current = query
-  const readFor = useRef<unknown>(null)
+  const tell = useRef(onSuggestions)
+  tell.current = onSuggestions
   const kept = useRef('')
   useEffect(() => {
-    if (!doc) return undefined
     let stale = false
-    const timer = window.setTimeout(
-      () => {
-        void ask.current<unknown>('comment.list', {})
-          .then((answer) => {
-            if (stale) return
-            const next = answer === null ? NONE : suggestionsOf(answer)
-            // The same suggestions keep the same map, so the panel draws nothing again.
-            const key = JSON.stringify([...next])
-            if (key === kept.current) return
-            kept.current = key
-            setFound(next)
-          })
-          .catch(() => undefined)
-      },
-      readFor.current === doc ? READ_PAUSE_MS : 0,
-    )
-    readFor.current = doc
+    // No threads: no suggestions, nothing to read.
+    const read = key === '[]' ? Promise.resolve(null) : ask.current<unknown>('comment.list', {})
+    void read
+      .then((answer) => {
+        if (stale) return
+        const found = answer === null ? NO_SUGGESTIONS : suggestionsOf(answer)
+        // The same suggestions keep the same map, so the panel draws nothing again.
+        const same = JSON.stringify([...found])
+        if (same === kept.current) return
+        kept.current = same
+        tell.current(found)
+      })
+      .catch(() => undefined)
     return () => {
       stale = true
-      window.clearTimeout(timer)
     }
-  }, [doc, revision])
-  return found
+  }, [key])
+  return null
 }
 
 /**
