@@ -1378,13 +1378,32 @@ fn add_thread(s: &mut Session, v: &Value) -> CmdResult {
     let range = anchored_range(s, v)?.unwrap_or_else(|| selection_range(s));
     let suggest = suggest_param(s, v, &range)?;
     let who = writer(s, v);
+    let (start, end) = range.clone();
     let id = insert_comment(s, &text, who, Some(range), None)?;
     if let Some(c) = s.doc.comments.get_mut(&id) {
         c.mentions = mentions.unwrap_or_default();
         c.suggest = suggest;
     }
+    // The selection stays on the same text, the marks now around it.
+    s.sel.anchor = past_marks(&s.sel.anchor, &start, &end);
+    s.sel.focus = past_marks(&s.sel.focus, &start, &end);
     s.view.comments_pane = true;
     Ok(with_tool_ids(s, json!({ "id": thread_key(id) }), id, None))
+}
+
+/// `pos` after a comment's marks went in at `start` and `end` ([`insert_comment`]): the end mark
+/// first, which a place at `end` stays before, then the start mark, which a place at `start`
+/// goes after, so a place keeps the character it was at, inside the range when it was at an end.
+fn past_marks(pos: &Pos, start: &Pos, end: &Pos) -> Pos {
+    let mark = kition_doc_doc::para::OBJ.len_utf8();
+    let mut out = pos.clone();
+    if out.story == end.story && out.path == end.path && out.off > end.off {
+        out.off += mark;
+    }
+    if out.story == start.story && out.path == start.path && out.off >= start.off {
+        out.off += mark;
+    }
+    out
 }
 
 /// The most people one comment mentions (UI-V5).
@@ -1762,6 +1781,22 @@ mod tests {
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 3}, "focus": {"block": 0, "off": 3}})).unwrap();
         s.run("comment.delete", &json!({})).unwrap();
         assert!(s.doc.comments.is_empty());
+    }
+
+    /// A new comment's marks go in around the selected text, and the selection stays on that
+    /// text: it ran one character short of it (the start mark counts one), so Right put the
+    /// caret inside the word and the next key typed there.
+    #[test]
+    fn the_commented_text_stays_selected_after_a_new_comment() {
+        let mut s = Session::new(Document::new());
+        s.run("file.setText", &json!({"text": "words to talk about"})).unwrap();
+        s.run("select.range", &json!({"anchor": {"block": 0, "off": 9}, "focus": {"block": 0, "off": 13}})).unwrap();
+        s.run("comment.add", &json!({"body": "first"})).unwrap();
+        assert_eq!(s.run("file.selection", &json!({})).unwrap()["text"], "talk");
+        s.run("caret.right", &json!({})).unwrap();
+        s.run("text.insert", &json!({"text": "X"})).unwrap();
+        let text: String = body_para(&s).text.chars().filter(|&c| c != kition_doc_doc::para::OBJ).collect();
+        assert_eq!(text, "words to talkX about");
     }
 
     /// Resolving a reply resolves its thread: the flag is the thread's (Word keeps it on

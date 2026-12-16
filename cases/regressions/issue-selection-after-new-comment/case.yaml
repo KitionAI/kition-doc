@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-selection-after-new-comment
+feature: doc.review.comments
+intent: >-
+  After a new comment the selection is still exactly the commented text, its marks around it: it
+  ran one character short (the start mark counts one), so Right after commenting put the caret
+  inside the word and the next key typed there.
+layer: gate
+tags: [comments]
+source:
+  kind: probe
+  from: web/tests/comments-by-hand.mjs (step 11-keyboard, comments-by-hand-1216)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: "cmd::review::tests::the_commented_text_stays_selected_after_a_new_comment"
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-16"
