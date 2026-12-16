@@ -70,6 +70,7 @@ import { TableDesignGroups, TableLayoutGroups, TABLE_DESIGN_OWN, TABLE_LAYOUT_OW
 import { flowLabels } from './flowLabels'
 import { LayoutOptionsButton, LayoutOptionsPanel, PictureArrangeGroup, buttonPlace } from './LayoutOptions'
 import { commentRights } from './commentRights'
+import { SuggestionActions, useSuggestions } from './SuggestionActions'
 
 const NO_PAGES: RasterRect[] = []
 const NO_PLACES: CommentPlaces = { threads: [], located: [] }
@@ -833,9 +834,33 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // Comments (KitCommon CM-C): the editor frame's panel and button over the engine's `comment.*`;
   // a new thread's place is the selection (`comment.anchor`), labelled with its page.
   const commentRevision = doc?.info.replica?.join(',') ?? state?.documentRevision
+  // A thread's suggested change (`comment.add`'s `suggest`), with Accept and Reject for a person the
+  // engine lets decide it (an editor; not a commenter or a reader).
+  const suggestions = useSuggestions(ownEditor.query, doc, commentRevision)
+  const decider = useRef(editor)
+  decider.current = editor
   const commentOptions = useMemo<CommentsOptions>(
     () => ({
       revisionKey: commentRevision,
+      // The panel's search, its filters and its sort (in the document's order, or newest first).
+      searchable: true,
+      filters: ['open', 'resolved', 'all', 'mine'],
+      sort: 'position',
+      threadActions: (thread) => {
+        const suggestion = suggestions.get(thread.id)
+        if (!suggestion) return null
+        const { enabled, run } = decider.current
+        return (
+          <SuggestionActions
+            suggestion={suggestion}
+            canAccept={enabled('comment.accept')}
+            canReject={enabled('comment.reject')}
+            onAccept={() => void run('comment.accept', { id: thread.id })}
+            onReject={() => void run('comment.reject', { id: thread.id })}
+            t={t}
+          />
+        )
+      },
       selectionAnchor: async () => {
         const answer = await ownEditor.query<unknown>('comment.anchor')
         const page = (answer as { page?: unknown } | null)?.page
@@ -850,7 +875,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         name: host.init.document.comments?.name ?? '',
       }),
     }),
-    [commentRevision, ownEditor.query, t, readOnly, commenter, host],
+    [commentRevision, ownEditor.query, t, readOnly, commenter, host, suggestions],
   )
   // Sent or dropped, a new comment gives the keyboard back to the text.
   useEffect(() => {

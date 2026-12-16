@@ -59,6 +59,42 @@
   box-shadow: var(--kit-shadow-card);
 }
 
+/*
+ * A comment thread's suggested change (SuggestionActions.tsx), among its first comment's tools: the
+ * text it changes struck through and the text it becomes (cut short; the whole change in its
+ * title), then Accept and Reject, or what came of it.
+ */
+.doc-suggestion {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--kui-font-size-xs);
+}
+
+.doc-suggestion-change {
+  display: inline-block;
+  max-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kit-text-muted);
+}
+
+.doc-suggestion-change del {
+  color: var(--kit-danger);
+}
+
+.doc-suggestion-change ins {
+  color: var(--kit-primary);
+  text-decoration: underline;
+}
+
+.doc-suggestion-outcome {
+  color: var(--kit-text-muted);
+  white-space: nowrap;
+}
+
 .doc-page-workspace > .kui-scrollbar[aria-orientation='horizontal'] {
   grid-column: 1;
   grid-row: 2;
