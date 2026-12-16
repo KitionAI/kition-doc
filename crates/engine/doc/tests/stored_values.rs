@@ -59,7 +59,7 @@ fn table_row_and_cell_properties_leave_out_what_is_unset_and_store_shares_as_fra
     stored(&row, r#"{"height":{"atLeast":14.0}}"#);
     stored(&RowProps::default(), "{}");
     let cell = CellProps { width_pct: Some(25.0), span: 2, ..Default::default() };
-    stored(&cell, r#"{"width":{"share":0.25},"span":2,"vmerge":"none","verticalAlign":"top","textDirection":"horizontal"}"#);
+    stored(&cell, r#"{"width":{"share":0.25},"columnSpan":2,"vmerge":"none","verticalAlign":"top","textDirection":"horizontal"}"#);
     let float = TableFloat {
         h_rel: Anchor::Margin,
         v_rel: Anchor::Paragraph,
@@ -81,6 +81,38 @@ fn line_spacing_names_its_kind() {
     stored(&LineSpacing::Exactly(14.0), r#"{"points":14.0}"#);
     stored(&LineSpacing::Multiple(1.5), r#"1.5"#);
     stored(&LineSpacing::AtLeast(12.0), r#"{"atLeast":12.0}"#);
+}
+
+/// A paragraph's first-line indent is `indentFirstLine` (points; negative hangs), as the shared
+/// paragraph properties name it, and reads back.
+#[test]
+fn a_first_line_indent_is_indent_first_line() {
+    stored(&ParaProps { indent_first: Some(-18.0), ..Default::default() }, r#"{"indentFirstLine":-18.0}"#);
+    stored(&ParaProps { indent_left: Some(36.0), indent_first: Some(24.0), ..Default::default() }, r#"{"indentLeft":36.0,"indentFirstLine":24.0}"#);
+}
+
+/// A picture's and a chart's alternative text is `altText`, and reads back.
+#[test]
+fn alternative_text_is_alt_text() {
+    let picture = serde_json::to_value(InlineObject::Image {
+        media: "image1.png".into(),
+        w: 60.0,
+        h: 40.0,
+        alt: "A red box".into(),
+        float: Float::default(),
+        crop: Default::default(),
+        adjust: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
+        stroke: Default::default(),
+        effects: Default::default(),
+        ole: None,
+        uid: 0,
+    })
+    .unwrap();
+    assert_eq!(picture.get("altText"), Some(&json!("A red box")), "{picture}");
+    assert_eq!(picture.get("alt"), None, "{picture}");
+    let back: InlineObject = serde_json::from_value(picture.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&back).unwrap(), picture);
 }
 
 #[test]
@@ -278,7 +310,7 @@ fn a_bordered_shaded_cell_stores_shared_colours() {
     };
     stored(
         &cell,
-        r##"{"span":1,"vmerge":"none","fill":{"theme":"accent4","mods":[{"kind":"luminanceMultiply","amount":0.2},{"kind":"luminanceOffset","amount":0.8}]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal"}"##,
+        r##"{"columnSpan":1,"vmerge":"none","fill":{"theme":"accent4","mods":[{"kind":"luminanceMultiply","amount":0.2},{"kind":"luminanceOffset","amount":0.8}]},"borders":{"bottom":{"style":"single","width":1.0,"color":{"rgb":"#C00000"},"space":0.0}},"verticalAlign":"top","textDirection":"horizontal"}"##,
     );
 }
 

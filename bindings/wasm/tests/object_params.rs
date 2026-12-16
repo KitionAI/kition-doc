@@ -69,7 +69,7 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("page.size", "name", "a paper size name (letter, a4)"),
     ("list.define", "name", "the new list's name"),
     ("bookmark.insert", "name", "the new bookmark's name, made at the selection"),
-    ("field.insertDocProperty", "name", "a document property by its name (Title, Author): a member of the root's `core` register"),
+    ("field.insertDocProperty", "name", "a document property by its name (title, author): a member of the root's `core` register"),
     ("edit.goto", "bookmark", "moves the caret only (no edit): navigation an agent's later step reads through the selection"),
     (
         "comment.delete",

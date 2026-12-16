@@ -426,12 +426,12 @@ const list = [
     await e.kit.getByTestId('doc-paragraph-dialog-rule').selectOption('multiple')
     await e.kit.getByTestId('doc-paragraph-dialog-at').fill('1.5')
     await e.kit.getByTestId('doc-paragraph-dialog-ok').click()
-    assert(await e.until(async () => (await e.paragraph(0)).resolved?.indentFirst === 24), `2 characters of 12 pt: 24 pt (${(await e.paragraph(0)).resolved?.indentFirst})`)
+    assert(await e.until(async () => (await e.paragraph(0)).resolved?.indentFirstLine === 24), `2 characters of 12 pt: 24 pt (${(await e.paragraph(0)).resolved?.indentFirstLine})`)
     assert(Math.abs((await e.paragraph(0)).resolved.lineSpacing - 1.5) < 0.01, `1.5 lines (${JSON.stringify((await e.paragraph(0)).resolved.lineSpacing)})`)
     // Tab at the start of a paragraph: its first line indents, no tab goes in.
     await clicks(e, await e.textPoint(1, 0))
     await press(e, 'Tab')
-    assert(await e.until(async () => ((await e.paragraph(1)).resolved?.indentFirst ?? 0) > 0), 'Tab at the start indents the first line')
+    assert(await e.until(async () => ((await e.paragraph(1)).resolved?.indentFirstLine ?? 0) > 0), 'Tab at the start indents the first line')
     assert.equal(await text(e, 1), LONG, 'and puts no tab in the text')
   }],
   ['heading', async (e) => {

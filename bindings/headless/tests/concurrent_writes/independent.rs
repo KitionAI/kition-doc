@@ -238,8 +238,22 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             // The editor's single-property commands are a person's; an agent sets each property with
             // `paragraph.set` (`the_editors_commands_are_refused_for_an_agent_naming_the_kept_one`).
             ("paragraph.set", json!({ "props": { "indentLeft": 36 } }), json!({ "indentLeft": 72 }), "/props/indentLeft", json!(36.0), true),
-            ("paragraph.set", json!({ "props": { "indentFirst": -36 } }), json!({ "indentLeft": 72 }), "/props/indentFirst", json!(-36.0), true),
-            ("paragraph.set", json!({ "props": { "indentFirst": 0 } }), json!({ "indentFirst": -72 }), "/props/indentFirst", json!(0.0), true),
+            (
+                "paragraph.set",
+                json!({ "props": { "indentFirstLine": -36 } }),
+                json!({ "indentLeft": 72 }),
+                "/props/indentFirstLine",
+                json!(-36.0),
+                true,
+            ),
+            (
+                "paragraph.set",
+                json!({ "props": { "indentFirstLine": 0 } }),
+                json!({ "indentFirstLine": -72 }),
+                "/props/indentFirstLine",
+                json!(0.0),
+                true,
+            ),
             ("paragraph.set", json!({ "props": { "rightToLeft": true } }), json!({ "rightToLeft": false }), "/props/rightToLeft", json!(true), true),
             ("paragraph.set", json!({ "props": { "rightToLeft": false } }), json!({ "rightToLeft": true }), "/props/rightToLeft", json!(false), true),
             ("paragraph.set", json!({ "props": { "lineSpacing": 1.25 } }), json!({ "lineSpacing": 3 }), "/props/lineSpacing", json!(1.25), true),
@@ -2412,7 +2426,7 @@ async fn a_command_reading_no_selection_does_not_rest_on_the_calls_selection() {
 /// elsewhere must not.
 #[tokio::test]
 async fn a_title_field_rests_on_the_title_only() {
-    let write = json!([by_index(4, 0, 0), { "command": "field.insertDocProperty", "params": { "name": "Title" } }]);
+    let write = json!([by_index(4, 0, 0), { "command": "field.insertDocProperty", "params": { "name": "title" } }]);
     for outside in [false, true] {
         let f = Fixture::new(Guard::Premise);
         let basis = f.basis().await;
@@ -3935,7 +3949,7 @@ async fn picture_properties_do_not_hold_unrelated_bitmaps() {
                     let p = saved.execute("file.paragraph", json!({ "path": [4] })).unwrap()["paragraph"].clone();
                     let target = p["objects"].as_array().unwrap().iter().find(|o| o["uid"] == picture).unwrap();
                     match command {
-                        "image.altText" => assert_eq!(target["alt"], "Agent description"),
+                        "image.altText" => assert_eq!(target["altText"], "Agent description"),
                         "image.crop" => assert_eq!(target["crop"]["left"], json!(0.1)),
                         "image.size" => assert_eq!(target["width"].as_f64(), Some(100.0)),
                         _ => assert_eq!(target["crop"], Value::Null, "no crop is left out"),

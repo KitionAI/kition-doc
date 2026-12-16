@@ -21,7 +21,7 @@ async function plain(e) {
     { command: 'text.insert', params: { text: 'second paragraph here' } },
     { command: 'edit.selectAll', params: {} },
     { command: 'format.set', params: { props: { fontSize: 12 } } },
-    { command: 'paragraph.set', params: { props: { indentFirst: 0, indentLeft: 0, align: 'left' } } },
+    { command: 'paragraph.set', params: { props: { indentFirstLine: 0, indentLeft: 0, align: 'left' } } },
   ])
   await e.until(async () => (await e.paragraphs()).join('|') === 'alpha beta gamma|second paragraph here')
   // The person's own session has the agent's edit too (it arrives there a moment later).
@@ -98,10 +98,10 @@ const list = [
     await e.kit.getByTestId('doc-paragraph-dialog-by').fill('2')
     await e.kit.getByTestId('doc-paragraph-dialog-ok').click()
     await gone(e, 'doc-paragraph-dialog')
-    assert(await e.until(async () => (await e.paragraph(1))?.resolved?.indentFirst === 24), `2 characters of 12 pt text are 24 pt (${(await e.paragraph(1))?.resolved?.indentFirst})`)
-    assert.equal((await e.paragraph(0))?.resolved?.indentFirst ?? 0, 0, 'the other paragraph is as it was')
+    assert(await e.until(async () => (await e.paragraph(1))?.resolved?.indentFirstLine === 24), `2 characters of 12 pt text are 24 pt (${(await e.paragraph(1))?.resolved?.indentFirstLine})`)
+    assert.equal((await e.paragraph(0))?.resolved?.indentFirstLine ?? 0, 0, 'the other paragraph is as it was')
     await e.page.keyboard.press('ControlOrMeta+z')
-    assert(await e.until(async () => ((await e.paragraph(1))?.resolved?.indentFirst ?? 0) === 0), 'one undo step takes it back')
+    assert(await e.until(async () => ((await e.paragraph(1))?.resolved?.indentFirstLine ?? 0) === 0), 'one undo step takes it back')
   }],
   ['layout-indents', async (e) => {
     await plain(e)

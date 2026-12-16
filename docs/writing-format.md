@@ -59,7 +59,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `mode` | `sentence`, `lower`, `upper`, `title`, `toggle` | `format.changeCase` |
 | `mode` | `grayscale`, `sepia`, `washout`, `blackAndWhite`, `saturation`, `tint` | `image.color` |
 | `mode` | `contents`, `window`, `fixed` | `table.autofit` |
-| `name` | `Title`, `Author`, `Subject`, `Keywords`, `Comments`, `Category` | `field.insertDocProperty` |
+| `name` | `title`, `author`, `subject`, `keywords`, `comments`, `category` | `field.insertDocProperty` |
 | `name` | `default`, `basic`, `lines`, `shaded`, `casual`, `centered`, `minimalist`, `title` | `theme.styleSet` |
 | `order` | `front`, `back`, `forward`, `backward` | `drawing.arrange` |
 | `position` | `top`, `bottom`, `current` | `pageNumber.insert` |
@@ -521,7 +521,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `field.insert` (writes): Inserts a field code (PAGE, DATE, REF…) at the caret with an optional result text.
   - `code` string, the field code
   - `result` string
-- `field.insertDocProperty` (writes): Inserts a document property (Title, Author, Subject…) as a field at the caret.
+- `field.insertDocProperty` (writes): Inserts a document property (`title`, `author`, `subject`…) as a field at the caret.
   - `name` string, one of `Title` | `Author` | `Subject` | `Keywords` | `Comments` | `Category`
 
 ### Home > Paragraph > Borders

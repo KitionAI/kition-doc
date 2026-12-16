@@ -1229,7 +1229,7 @@ impl DocDocument {
         if name == "Tab" && plain && !self.session.borrow().read_mode_refuses("paragraph.set") {
             let indent = kition_doc_engine::cmd::text::tab_indents_first_line(&self.session.borrow());
             if let Some(indent) = indent {
-                self.session().run("paragraph.set", &json!({ "props": { "indentFirst": indent } })).map_err(|error| error.to_string())?;
+                self.session().run("paragraph.set", &json!({ "props": { "indentFirstLine": indent } })).map_err(|error| error.to_string())?;
                 return Ok(self.respond());
             }
         }

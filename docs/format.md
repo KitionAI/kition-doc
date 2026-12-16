@@ -515,7 +515,7 @@ tool id `` + `uid`.
 
 Told apart by `kind`:
 - `image`: [`ImageObject`](#imageobject)
-- `graphic`: `alt`: string (optional); `graphic`: [`Graphic`](#graphic)
+- `graphic`: `altText`: string (optional); `graphic`: [`Graphic`](#graphic)
 - `group`: [`GroupObject`](#groupobject)
 - `field`: [`FieldObject`](#fieldobject)
 - `fieldStart`: `code`: string; `locked`: boolean (optional)
@@ -602,9 +602,16 @@ A comment range's `.docx` details beside its anchor (`ids`, `range` and `quote`,
 | --- | --- | --- | --- | --- |
 | `end` | integer |  |  | Characters into the last paragraph the anchor names, where a range across paragraphs ends. |
 | `only` | one of `start`, `end` |  |  | A `.docx` range with only one end. |
-| `ranks` | [integer, integer] |  |  | The order of the start and end among comment anchors at the same place. |
+| `ranks` | object: `start`, `end` |  |  | The order of the start and of the end among comment anchors at the same place. |
 | `startMarks` | [`CharProps`](#charprops) |  |  | The run properties of the range's start in the `.docx`. |
 | `endMarks` | [`CharProps`](#charprops) |  |  | The run properties of its end. |
+
+`AnchorProps.ranks` members:
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `start` | integer |  | required | The start's place among them. |
+| `end` | integer |  | required | The end's place among them. |
 
 ### `BlockValue`
 
@@ -661,7 +668,7 @@ A tracked change of a cell's properties: the properties before it and the revisi
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `width` | [`Width`](#width) |  |  | The preferred width: points, or a share of the table's `{share}`; left out, automatic. |
-| `span` | integer |  | required | The grid columns it spans. |
+| `columnSpan` | integer |  | required | The grid columns it spans. |
 | `vmerge` | one of `none`, `restart`, `continue` |  | required | Merged with the cells above and below. |
 | `fill` | [`kdm.Color`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#kdmcolor) |  |  |  |
 | `borders` | [`Borders`](#borders) |  |  |  |
@@ -957,7 +964,7 @@ A chart or a diagram, whole.
 | --- | --- | --- | --- | --- |
 | `width` | number | points | required |  |
 | `height` | number | points | required |  |
-| `alt` | string |  | `""` |  |
+| `altText` | string |  | `""` |  |
 | `float` | [`Float`](#float) |  | required |  |
 | `graphic` | [`Graphic`](#graphic) |  | required |  |
 
@@ -1003,7 +1010,7 @@ A picture.
 | `missingKey` | string |  |  | For a picture whose bytes were missing (no `media`): the key it had. |
 | `width` | number | points | required |  |
 | `height` | number | points | required |  |
-| `alt` | string |  | `""` | Its alternative text. |
+| `altText` | string |  | `""` | Its alternative text. |
 | `float` | [`Float`](#float) |  | required |  |
 | `crop` | [`office.Crop`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officecrop) |  |  |  |
 | `adjust` | [`office.Picture.Adjust`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officepictureadjust) |  |  |  |
@@ -1202,7 +1209,7 @@ Paragraph properties, each inherited when left out.
 | `justifyBy` | one of `space`, `character`, `kashida` |  |  | How a justified paragraph's lines are spread: between words (the default), between characters, or with kashida. |
 | `indentLeft` | number | points |  |  |
 | `indentRight` | number | points |  |  |
-| `indentFirst` | number | points |  | The first line's indent; negative for a hanging indent. |
+| `indentFirstLine` | number | points |  | The first line's indent; negative for a hanging indent. |
 | `spaceBefore` | number | points |  |  |
 | `spaceAfter` | number | points |  |  |
 | `spaceBeforeLines` | number |  |  | Space before in lines; it takes the place of `spaceBefore`. |

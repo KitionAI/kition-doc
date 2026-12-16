@@ -130,10 +130,10 @@ const list = [
     await park(e)
     await e.setup('caret.set', { pos: at([0]) })
     await e.page.keyboard.press('Tab')
-    assert(await e.until(async () => Math.abs(((await e.paragraph(0))?.resolved?.indentFirst ?? 0) - 24) < 0.01), `two characters of 12 pt text: 24 pt (${(await e.paragraph(0))?.resolved?.indentFirst})`)
+    assert(await e.until(async () => Math.abs(((await e.paragraph(0))?.resolved?.indentFirstLine ?? 0) - 24) < 0.01), `two characters of 12 pt text: 24 pt (${(await e.paragraph(0))?.resolved?.indentFirstLine})`)
     assert.equal((await e.paragraphs())[0], PARK, 'no tab character in the paragraph')
     await e.page.keyboard.press('Backspace')
-    assert(await e.until(async () => ((await e.paragraph(0))?.resolved?.indentFirst ?? 0) === 0), 'Backspace takes the indent away')
+    assert(await e.until(async () => ((await e.paragraph(0))?.resolved?.indentFirstLine ?? 0) === 0), 'Backspace takes the indent away')
     assert.equal((await e.paragraphs())[0], PARK, 'and deletes nothing')
     // Inside the text Tab is a tab character.
     await e.setup('caret.set', { pos: at([0], 2) })

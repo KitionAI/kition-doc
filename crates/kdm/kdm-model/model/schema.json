@@ -373,7 +373,7 @@
           "tag": "kind",
           "variants": {
             "image": { "type": "ImageObject" },
-            "graphic": { "members": { "alt": { "kind": "string", "default": "" }, "graphic": { "type": "Graphic" } } },
+            "graphic": { "members": { "altText": { "kind": "string", "default": "" }, "graphic": { "type": "Graphic" } } },
             "group": { "type": "GroupObject" },
             "field": { "type": "FieldObject" },
             "fieldStart": { "members": { "code": { "kind": "string" }, "locked": { "kind": "boolean", "default": false } } },
@@ -596,8 +596,11 @@
         },
         "only": { "values": ["start", "end"], "description": "A `.docx` range with only one end.", "optional": true },
         "ranks": {
-          "tuple": [{ "kind": "integer" }, { "kind": "integer" }],
-          "description": "The order of the start and end among comment anchors at the same place.",
+          "members": {
+            "start": { "kind": "integer", "description": "The start's place among them." },
+            "end": { "kind": "integer", "description": "The end's place among them." }
+          },
+          "description": "The order of the start and of the end among comment anchors at the same place.",
           "optional": true
         },
         "startMarks": { "type": "CharProps", "description": "The run properties of the range's start in the `.docx`.", "optional": true },
@@ -815,7 +818,7 @@
         },
         "indentLeft": { "kind": "number", "unit": "pt", "optional": true },
         "indentRight": { "kind": "number", "unit": "pt", "optional": true },
-        "indentFirst": { "kind": "number", "unit": "pt", "description": "The first line's indent; negative for a hanging indent.", "optional": true },
+        "indentFirstLine": { "kind": "number", "unit": "pt", "description": "The first line's indent; negative for a hanging indent.", "optional": true },
         "spaceBefore": { "kind": "number", "unit": "pt", "optional": true },
         "spaceAfter": { "kind": "number", "unit": "pt", "optional": true },
         "spaceBeforeLines": { "kind": "number", "description": "Space before in lines; it takes the place of `spaceBefore`.", "optional": true },
@@ -1059,7 +1062,7 @@
     "CellProps": {
       "members": {
         "width": { "type": "Width", "description": "The preferred width: points, or a share of the table's `{share}`; left out, automatic.", "optional": true },
-        "span": { "kind": "integer", "description": "The grid columns it spans." },
+        "columnSpan": { "kind": "integer", "description": "The grid columns it spans." },
         "vmerge": { "values": ["none", "restart", "continue"], "description": "Merged with the cells above and below." },
         "fill": { "type": "kdm.Color", "optional": true },
         "borders": { "type": "Borders", "optional": true },
@@ -1225,7 +1228,7 @@
         "missingKey": { "kind": "string", "description": "For a picture whose bytes were missing (no `media`): the key it had.", "optional": true },
         "width": { "kind": "number", "unit": "pt" },
         "height": { "kind": "number", "unit": "pt" },
-        "alt": { "kind": "string", "default": "", "description": "Its alternative text." },
+        "altText": { "kind": "string", "default": "", "description": "Its alternative text." },
         "float": { "type": "Float" },
         "crop": { "type": "office.Crop", "optional": true },
         "adjust": { "type": "office.Picture.Adjust", "optional": true },
@@ -1339,7 +1342,7 @@
       "members": {
         "width": { "kind": "number", "unit": "pt" },
         "height": { "kind": "number", "unit": "pt" },
-        "alt": { "kind": "string", "default": "" },
+        "altText": { "kind": "string", "default": "" },
         "float": { "type": "Float" },
         "graphic": { "type": "Graphic" }
       }

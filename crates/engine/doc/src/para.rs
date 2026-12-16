@@ -426,7 +426,8 @@ pub enum InlineObject {
         w: f32,
         #[serde(rename = "height")]
         h: f32,
-        #[serde(default)]
+        /// The alternative text, stored as `altText`.
+        #[serde(default, rename = "altText")]
         alt: String,
         #[serde(default)]
         float: Float,
@@ -462,7 +463,8 @@ pub enum InlineObject {
         w: f32,
         #[serde(rename = "height")]
         h: f32,
-        #[serde(default)]
+        /// The alternative text, stored as `altText`.
+        #[serde(default, rename = "altText")]
         alt: String,
         #[serde(default)]
         float: Float,

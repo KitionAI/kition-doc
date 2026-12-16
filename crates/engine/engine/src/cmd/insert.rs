@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         CommandSpec::new("page.insertCover", "Cover Page", "Insert › Pages", cover_page).params(r#"{"title"?: string, "subtitle"?: string, "author"?: string, "date"?: string}"#),
         CommandSpec::new("table.insert", "Table", "Insert › Tables", table).params(r#"{"rows"?: n, "columns"?: n, "style"?: string, "cells"?: [[string]]}"#),
-        CommandSpec::new("image.insert", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "alt"?: string}"#),
+        CommandSpec::new("image.insert", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "altText"?: string}"#),
         CommandSpec::new("shape.insert", "Shapes", "Insert › Illustrations", shape)
             .params(r##"{"kind"?: "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|textBox", "preset"?: DrawingML preset name, "width"?: pt, "height"?: pt, "fill"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}, "stroke"?: {"rgb": "#RRGGBB"} | {"theme": "accent1"}}"##),
         CommandSpec::new("textBox.insert", "Text Box", "Insert › Text", text_box)
@@ -270,7 +270,7 @@ fn picture(s: &mut Session, v: &Value) -> CmdResult {
         s.ui_requests.push(json!({"open": "insertPicture"}));
         return sel_result(s);
     };
-    picture_from(s, bytes, p::f32(v, "width"), p::str(v, "alt").unwrap_or(""))
+    picture_from(s, bytes, p::f32(v, "width"), p::str(v, "altText").unwrap_or(""))
 }
 
 /// The picture of image `bytes` at the selection, `width` points wide (its own size at 96 ppi

@@ -163,9 +163,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"save"?: name (from the selection), "insert"?: name, "delete"?: name} → list"#),
         CommandSpec::new("autoText.insert", "AutoText", "Insert › Text › Quick Parts", quick_parts).params(r#"{"save"?: name, "insert"?: name}"#),
         CommandSpec::new("field.insertDocProperty", "Document Property", "Insert › Text › Quick Parts", |s, v| {
-            let name = p::str(v, "name").unwrap_or("Title").to_string();
+            let name = p::str(v, "name").unwrap_or("title").to_string();
             let c = &s.doc.properties;
-            let val = match name.to_lowercase().as_str() {
+            let val = match name.as_str() {
                 "title" => c.title.clone(),
                 "author" | "creator" => c.author.clone(),
                 "subject" => c.subject.clone(),
@@ -178,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     )));
                 }
             };
-            let instr = match name.to_lowercase().as_str() {
+            let instr = match name.as_str() {
                 "author" | "creator" => "AUTHOR".to_string(),
                 "title" => "TITLE".to_string(),
                 other => format!("DOCPROPERTY {other}"),
@@ -193,7 +193,7 @@ pub fn specs() -> Vec<CommandSpec> {
             s.sel = Selection::caret(end);
             sel_result(s)
         })
-        .params(r#"{"name": "Title|Author|Subject|Keywords|Comments|Category"}"#),
+        .params(r#"{"name": "title|author|subject|keywords|comments|category"}"#),
         CommandSpec::new("signatureLine.insert", "Signature Line", "Insert › Text", |s, v| {
             let signer = p::str(v, "signer").unwrap_or("").to_string();
             let title = p::str(v, "title").unwrap_or("").to_string();

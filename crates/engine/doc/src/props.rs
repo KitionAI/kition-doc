@@ -1127,8 +1127,8 @@ pub struct ParaProps {
     pub indent_left: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent_right: Option<f32>,
-    /// First-line indent, points; negative = hanging.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// First-line indent, points; negative = hanging. Stored as `indentFirstLine`.
+    #[serde(rename = "indentFirstLine", skip_serializing_if = "Option::is_none")]
     pub indent_first: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub space_before: Option<f32>,
@@ -1501,7 +1501,8 @@ pub struct CellProps {
     /// Preferred width as a percentage of the table's (`w:tcW w:type="pct"`).
     #[serde(skip)]
     pub width_pct: Option<f32>,
-    /// Number of grid columns spanned (1 = no horizontal merge).
+    /// Number of grid columns spanned (1 = no horizontal merge). Stored as `columnSpan`.
+    #[serde(rename = "columnSpan")]
     pub span: u32,
     pub vmerge: VMerge,
     /// The cell's fill, stored as `fill` (as a table style's regions name it).

@@ -485,7 +485,7 @@ fn drawing_objects_store_the_shared_types() {
     assert_eq!(
         value,
         parsed(&format!(
-            r##"{{"kind":"image","width":60,"height":40,"alt":"chart","float":{FLOAT},"crop":{{"left":0.1,"right":0.25,"bottom":0.05}},"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":"shape:23"}}"##
+            r##"{{"kind":"image","width":60,"height":40,"altText":"chart","float":{FLOAT},"crop":{{"left":0.1,"right":0.25,"bottom":0.05}},"stroke":{{"color":{{"rgb":"#FF0000"}},"width":2}},"uid":"shape:23"}}"##
         ))
     );
 
@@ -520,7 +520,7 @@ fn a_chart_stores_the_shared_chart_member_by_member() {
         .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("shape:25"))
         .unwrap_or_else(|| panic!("no chart 25"));
     let (value, frame, _) = registers(&replica, 25);
-    assert_eq!(value, parsed(r#"{"kind":"graphic","alt":"","graphic":{"kind":"chart","width":300,"height":200,"uid":"shape:25"}}"#));
+    assert_eq!(value, parsed(r#"{"kind":"graphic","altText":"","graphic":{"kind":"chart","width":300,"height":200,"uid":"shape:25"}}"#));
     assert_eq!(frame, parsed(&format!(r#"{{"width":300,"height":200,"float":{FLOAT}}}"#)));
     let chart = replica.get(&object, "chart").ok().and_then(|v| v.as_str().map(kition_kit::kdm::ObjectId::from_string));
     let chart = chart.unwrap_or_else(|| panic!("the chart object"));
@@ -770,6 +770,29 @@ fn conforms(replica: &kition_kit::kdm::Replica) -> (bool, String) {
     let report = kition_kit::kdm::testing::conformance(replica).unwrap_or_else(|e| panic!("conformance: {e}"));
     let clean = report.undescribed == UNDESCRIBED && report.unresolved.is_empty() && report.violations.is_empty();
     (clean, report.to_string())
+}
+
+/// A comment anchor's order among the anchors at one place is stored by end, `ranks: {start, end}`,
+/// not as a pair whose order is a convention.
+#[test]
+fn a_comment_anchors_ranks_name_their_ends() {
+    let doc = every_stored_value();
+    let blobs = SharedBlobs::default();
+    let (replica, _) = new_replica(&doc, &blobs);
+    let content: Value = serde_json::from_slice(&replica.content_snapshot().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    let ranks: Vec<&Value> = content["objects"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, o)| o["$type"] == "CommentThread")
+        .filter_map(|(_, o)| o["props"].get("ranks"))
+        .collect();
+    assert!(!ranks.is_empty(), "a comment thread with `ranks`");
+    for r in ranks {
+        let members: Vec<&String> = r.as_object().map(|m| m.keys().collect()).unwrap_or_default();
+        assert_eq!(members, ["end", "start"], "{r}");
+        assert!(r["start"].is_u64() && r["end"].is_u64(), "{r}");
+    }
 }
 
 /// The schema describes every value a document stores (`KitModel` M31), and a document using every

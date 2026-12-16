@@ -505,7 +505,7 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
     if let (Some(given), Some(cl)) = (object("cell")?, row.and_then(|row| row.cells.get(c)))
         && let Some((value, changed)) = patched(&serde_json::to_value(&cl.props).unwrap_or(Value::Null), given)
     {
-        if let Some(k) = changed.iter().find(|k| *k == "span" || *k == "vmerge") {
+        if let Some(k) = changed.iter().find(|k| *k == "columnSpan" || *k == "vmerge") {
             return Err(CmdError::Params(format!(
                 "table.properties: `cell.{k}` is how the cells are merged: use table.merge or table.split (give it as read, or leave it out)"
             )));

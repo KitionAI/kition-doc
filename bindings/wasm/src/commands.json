@@ -2681,7 +2681,7 @@
   "description": "Inserts the current date or time at the caret in a format, as fixed text or as a field that updates."
  },
  "field.insertDocProperty": {
-  "description": "Inserts a document property (Title, Author, Subject…) as a field at the caret."
+  "description": "Inserts a document property (`title`, `author`, `subject`…) as a field at the caret."
  },
  "field.updateAll": {
   "description": "Updates the fields in the selection (or the whole document): page numbers, dates, cross-references, tables of contents."
@@ -3316,7 +3316,7 @@
       "dropCap": {
        "type": "number"
       },
-      "indentFirst": {
+      "indentFirstLine": {
        "type": "number"
       },
       "indentLeft": {

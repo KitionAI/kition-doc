@@ -26,8 +26,8 @@
 //!   (`quote`, paragraphs joined by a line break). What a `.docx` needs beside it is the thread's
 //!   `props` ([`ANCHOR_PROPS`]): `end` (characters into the last paragraph) for a range ending in
 //!   another paragraph, `only` (`start` or `end`) for a file's range with one end only, `ranks`
-//!   (the order of comment anchors at one place), `startMarks`/`endMarks` (the anchors' run
-//!   properties). A reply's own range is the same pair in its `props` (`anchor`, `anchorProps`).
+//!   (`{start, end}`: the order of each end among the comment anchors at one place),
+//!   `startMarks`/`endMarks` (the anchors' run properties). A reply's own range is the same pair in its `props` (`anchor`, `anchorProps`).
 //!   A comment with no range is anchored on the document (`{ids: ["document"]}`).
 //!
 //! Reading places each anchor back into its paragraph: at its range while the text there still
@@ -453,7 +453,7 @@ fn anchor_of(
     }
     let ranks = (start.map_or(0, |m| m.rank), end.map_or(0, |m| m.rank));
     if ranks != (0, 0) {
-        props.insert("ranks".into(), json!([ranks.0, ranks.1]));
+        props.insert("ranks".into(), json!({ "start": ranks.0, "end": ranks.1 }));
     }
     for (key, m) in [("startMarks", start), ("endMarks", end)] {
         if let Some(m) = m
@@ -1357,14 +1357,14 @@ pub(crate) fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, 
         }
         let Some((start, found_to)) = relocate(from, to, quote, &chars) else { continue };
         let end = if ids.len() > 1 { (range.1 + start).saturating_sub(range.0) } else { found_to };
-        let ranks = details.get("ranks").and_then(Value::as_array);
-        let rank = |i: usize| ranks.and_then(|r| r.get(i)).and_then(Value::as_u64).and_then(|r| u32::try_from(r).ok()).unwrap_or(0);
+        let ranks = details.get("ranks");
+        let rank = |end: &str| ranks.and_then(|r| r.get(end)).and_then(Value::as_u64).and_then(|r| u32::try_from(r).ok()).unwrap_or(0);
         let only = details.get("only").and_then(Value::as_str);
         if only != Some("end") {
             let (place, offset) = locate(&run, start);
             by_para.entry(place).or_default().push(Placement {
                 offset,
-                rank: rank(0),
+                rank: rank("start"),
                 key: key.as_str().to_owned(),
                 comment: *comment,
                 start: true,
@@ -1386,7 +1386,7 @@ pub(crate) fn place(doc: &mut Document, ids: &Ids, anchors: &[(ObjectId, Value, 
         };
         by_para.entry(place).or_default().push(Placement {
             offset,
-            rank: rank(1),
+            rank: rank("end"),
             key: key.as_str().to_owned(),
             comment: *comment,
             start: false,

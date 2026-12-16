@@ -388,7 +388,7 @@ fn core_reads(command: &str, params: &Value) -> Vec<&'static str> {
         })
     };
     match command {
-        "field.insertDocProperty" => member(params.get("name").and_then(Value::as_str).unwrap_or("Title")).into_iter().collect(),
+        "field.insertDocProperty" => member(params.get("name").and_then(Value::as_str).unwrap_or("title")).into_iter().collect(),
         "page.insertCover" => vec!["properties.title", "properties.subject", "properties.author"],
         "header.insert" => vec!["properties.title"],
         "field.insert" | "field.updateAll" | "text.updateFields" => vec!["properties.title", "properties.author"],

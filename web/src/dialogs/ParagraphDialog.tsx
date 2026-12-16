@@ -21,7 +21,7 @@ type Special = (typeof SPECIALS)[number]
 const RULES = ['single', 'oneAndHalf', 'double', 'multiple', 'atLeast', 'exactly'] as const
 type Rule = (typeof RULES)[number]
 
-type Resolved = { align?: string; alignLast?: string; justifyBy?: string; indentLeft?: number; indentRight?: number; indentFirst?: number; spaceBefore?: number; spaceAfter?: number; lineSpacing?: LineSpacing }
+type Resolved = { align?: string; alignLast?: string; justifyBy?: string; indentLeft?: number; indentRight?: number; indentFirstLine?: number; spaceBefore?: number; spaceAfter?: number; lineSpacing?: LineSpacing }
 /** A line spacing as stored: lines (1 is single), exactly `points`, or `atLeast` so many points. */
 type LineSpacing = number | { points: number } | { atLeast: number }
 type Fields = { align: string; left: string; right: string; leftUnit: Unit; rightUnit: Unit; special: Special; by: string; byUnit: Unit; before: string; after: string; rule: Rule; at: string }
@@ -46,7 +46,7 @@ export function ParagraphDialog() {
       const p = paragraph?.resolved ?? {}
       const unit: Unit = chinese ? 'char' : 'pt'
       const inUnit = (points: number, which: Unit) => shown(which === 'char' ? points / at : which === 'cm' ? points / CM : points)
-      const first = p.indentFirst ?? 0
+      const first = p.indentFirstLine ?? 0
       const special: Special = first > 0 ? 'firstLine' : first < 0 ? 'hanging' : 'none'
       const line: LineSpacing = p.lineSpacing ?? 1
       const multiple = typeof line === 'number'
@@ -96,7 +96,7 @@ export function ParagraphDialog() {
     }
     if (fields.special !== start.special || fields.by !== start.by || fields.byUnit !== start.byUnit) {
       const by = fields.special === 'none' ? 0 : Math.abs(points(fields.by || '0', fields.byUnit) ?? 0)
-      props.indentFirst = fields.special === 'hanging' ? -by : by
+      props.indentFirstLine = fields.special === 'hanging' ? -by : by
     }
     if (fields.before !== start.before) {
       const value = numberOf(fields.before)

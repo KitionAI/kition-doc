@@ -157,7 +157,7 @@ fn each_edit_replicates_and_reproduces_in_a_peer() {
         }),
         ("image insert", |s| {
             caret_at(s, 2, 0);
-            run(s, "image.insert", json!({ "data": png(), "alt": "red" }));
+            run(s, "image.insert", json!({ "data": png(), "altText": "red" }));
         }),
         ("new list", |s| {
             caret_at(s, 1, 0);
@@ -467,7 +467,7 @@ fn random_command(s: &mut Session, rng: &mut Rng, picture: &str) -> String {
         }
         16 => ("style.set", json!({"style": "Normal", "marks": {"italic": rng.below(2) == 0}})),
         17 => ("header.insert", json!({ "text": format!("Header {}", rng.below(100)) })),
-        18 => ("image.insert", json!({ "data": picture, "alt": "p" })),
+        18 => ("image.insert", json!({ "data": picture, "altText": "p" })),
         19 => match rng.below(3) {
             0 => ("change.track", json!({ "value": rng.below(2) == 0 })),
             1 => ("change.acceptAll", json!({})),
