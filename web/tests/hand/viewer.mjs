@@ -172,7 +172,7 @@ await segments('viewer', [
     await e.page.keyboard.press('ControlOrMeta+c')
     if (e.which === 'chromium') assert.ok(await e.until(async () => (await e.clipboardText()) === TEXT))
 
-    for (const key of ['ControlOrMeta+d', 'ControlOrMeta+Alt+m', 'ControlOrMeta+k', 'Control+h',
+    for (const key of ['ControlOrMeta+d', 'ControlOrMeta+Alt+p', 'ControlOrMeta+Alt+m', 'ControlOrMeta+k', 'Control+h',
       'ControlOrMeta+Alt+v', 'ControlOrMeta+v']) {
       await e.page.keyboard.press(key)
       assert.equal(await popups.count(), 0, key)

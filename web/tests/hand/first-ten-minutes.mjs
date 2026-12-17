@@ -417,8 +417,8 @@ const list = [
     await press(e, 'ControlOrMeta+e')
     assert(await e.until(async () => (await e.paragraph(0)).resolved?.align === 'center'), 'Cmd+E centres')
     assert.equal(await (await e.ribbon('doc-cmd-format.alignCenter')).getAttribute('aria-pressed'), 'true', 'and the ribbon shows Center pressed')
-    // Paragraph… (Option+Cmd+M): line spacing, and a first line indent of 2 characters.
-    await press(e, 'ControlOrMeta+Alt+KeyM', 400)
+    // Paragraph… (Option+Cmd+P): line spacing, and a first line indent of 2 characters.
+    await press(e, 'ControlOrMeta+Alt+KeyP', 400)
     await e.until(() => shown(e.kit.getByTestId('doc-paragraph-dialog')), 40)
     await e.kit.getByTestId('doc-paragraph-dialog-special').selectOption('firstLine')
     await e.kit.getByTestId('doc-paragraph-dialog-by-unit').selectOption('char')

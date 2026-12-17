@@ -184,7 +184,7 @@ saved as a `.docx`, every thread is written as Word comments under its authors' 
 
 By hand (`web/tests/comments-by-hand.mjs`), a person comments on exactly the text they select. New
 Comment is in the floating toolbar over text selected with the mouse, the right-click menu, the
-panel, Review and Insert, and on Cmd/Ctrl+Alt+A; with nothing selected it selects the word at the
+panel, Review and Insert, and on Cmd/Ctrl+Alt+M (New Comment's key in every kit); with nothing selected it selects the word at the
 caret first. The thread's place is fixed when the field opens (`comment.anchor`), the field quotes
 it and the text stays selected. Commented text is shaded on the page whatever the review display,
 with a flag at its start (`CommentMarks.tsx`); the flag or a click on the text shows the thread

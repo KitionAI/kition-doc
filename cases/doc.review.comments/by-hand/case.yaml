@@ -10,9 +10,10 @@ intent: >-
   the caret there, and typing before, inside and deleting from it moves, widens and narrows the
   mark, deleting all of it deletes the thread and Undo brings it back; a commenter does the same
   from the read-only document; saved and reopened the marks are on the same text; the panel's New,
-  Cmd/Ctrl+Alt+A, the menu row and the toolbar button each open the field on the selection; with
+  Cmd/Ctrl+Alt+M, the menu row and the toolbar button each open the field on the selection; with
   nothing selected the word at the caret is selected and quoted; the keyboard returns to the text
-  after sending and after Escape; a viewer sees and opens threads but has no New; and a suggestion
+  after sending (the caret after the comment, so what is typed on is not commented) and after
+  Escape; a viewer sees and opens threads but has no New; and a suggestion
   is written by hand (Suggest a Change), accepted by an editor, never offered to a commenter.
 layer: gate
 tags: [comments, browser]

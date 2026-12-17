@@ -178,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"props": ParaProps}"#),
         CommandSpec::new("paragraph.dialog", "Paragraph Settings", "Home › Paragraph", dialog)
-            .key("Mod+Alt+M")
+            .key("Mod+Alt+P")
             .params(r#"{"path"?: [n] (default: the caret's paragraph), "story"?: Story} → {"props": the paragraph's own settings as paragraph.set takes them, "effective": its formatting over its style (read only), "anchor", "focus"}"#)
             .pure(),
         CommandSpec::new("style.add", "Create a Style", "Home › Styles", create_style).params(r#"{"name": string, "basedOn"?: string, "fromSelection"?: bool}"#),

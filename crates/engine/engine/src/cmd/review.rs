@@ -11,7 +11,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         // Comment threads (KitCommon 1.0 section 3, kept as KitModel M23's threads): one set of
         // commands, for the editor's comments panel, the Review tab and agents alike.
-        CommandSpec::new("comment.add", "New Comment", "Review › Comments", add_thread).key("Mod+Alt+A").params(
+        CommandSpec::new("comment.add", "New Comment", "Review › Comments", add_thread).key("Mod+Alt+M").params(
             r#"{"body": string, "anchor"?: object (where: default the selection, or the word at the caret), "author"?: string (principal id), "name"?: string, "created"?: string (ISO 8601 UTC), "mentions"?: [{person, name, start, length}] (UTF-16 units of body), "suggest"?: {text} (the anchored text becomes text)} → {id, threadId?}"#,
         ),
         CommandSpec::new("comment.reply", "Reply", "Review › Comments", reply_thread).params(

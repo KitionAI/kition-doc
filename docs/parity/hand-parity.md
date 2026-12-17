@@ -72,7 +72,7 @@ Formatting pastes as Keep Text Only (Word keeps bold, italic and underline).
 | Clipboard | System clipboard both ways (text, HTML, pictures); Cmd+Shift+C / V formatting; paste options after a paste, a change of option one more step | done | `clipboard.mjs`, `floating.mjs` |
 | Dragging text | Moves, dashed bar, stays selected, one step; Cmd copies | done | `drag-text.mjs` |
 | Format keys | Cmd+B / I / U; Cmd+] and Cmd+[ by the size list | done | `mac-keys.mjs` |
-| Dialogs | Cmd+D Font, Option+Cmd+M Paragraph, Cmd+K Link; Cmd+Option+A new comment | done | `dialogs.mjs` |
+| Dialogs | Cmd+D Font, Option+Cmd+P Paragraph, Cmd+K Link; Cmd+Option+M new comment | done | `dialogs.mjs` |
 | Format painter | One click once, double click held, Escape; pressed while held; on the Classic ribbon's Home tab | done | `cursors.mjs`, `first-ten-minutes.mjs` s21 |
 | Lists | Enter, empty Enter, Backspace in three steps, Tab and Shift+Tab, "1. " | done | `first-ten-minutes.mjs` s17 |
 | Tables | Tab selects, last Tab adds a row; blocks of cells by dragging; rows from the margin, columns from above, the table from its handle; Backspace empties, Delete removes a whole table; column borders dragged with a dashed preview | done | `table-select.mjs`, `table-resize.mjs` |

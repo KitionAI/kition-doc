@@ -5,8 +5,9 @@ intent: >-
   kition-sdk's shared editor test of KitCommon 1.0 on the Doc kit's sample, through the
   development host: the frame's status bar; the export button in the top bar and the export
   dialog with the two formats of `exports` and Cancel before Export; the File menu's rows in the
-  order of CM-S1; the comments button; Mod+F opening the find bar; the zoom control with its typed
-  percentage. The keys this kit's commands hold (Mod+Shift+E, Mod+Alt+M, Mod+Shift+P) stay theirs.
+  order of CM-S1; the comments button and Mod+Alt+M opening a new comment; Mod+F opening the find
+  bar; the zoom control with its typed percentage. The keys this kit's commands hold (Mod+Shift+E,
+  Mod+Shift+P) stay theirs.
 layer: gate
 dimension: function
 source:

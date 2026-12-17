@@ -32,8 +32,6 @@ export type KeyContext = {
   contextMenu: () => void
   /** Cmd+A: the table the caret is in first, everything at the second. */
   selectAll: () => void
-  /** New Comment on the selection: the editor frame's (`comment.add` run without values). */
-  newComment: () => void
 }
 
 export type KeyEvent = { key: string; code: string; shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean; keyCode?: number; isComposing?: boolean; nativeEvent?: { isComposing?: boolean } }
@@ -65,12 +63,11 @@ export const KEYS: KeyRow[] = [
   { keys: ['Ctrl+G'], when: onMac, act: (c) => c.ask('edit.goto') },
   // Show/Hide ¶ (both of the engine's keys).
   { keys: ['Cmd+8', 'Cmd+Shift+8'], act: (c) => c.run('view.marks') },
-  // The dialogs' keys: Font, Paragraph, Hyperlink; New Comment on Cmd+Alt+A (the comments panel's
-  // new thread). Each runs its command without values, which opens its window.
+  // The dialogs' keys: Font, Paragraph (Cmd+Alt+P: Cmd+Alt+M is New Comment, the editor frame's
+  // shared key in every kit), Hyperlink. Each runs its command without values, which opens its window.
   { keys: ['Cmd+D'], act: (c) => c.run('format.fontDialog') },
-  { keys: ['Cmd+Alt+M'], act: (c) => c.run('paragraph.dialog') },
+  { keys: ['Cmd+Alt+P'], act: (c) => c.run('paragraph.dialog') },
   { keys: ['Cmd+K'], act: (c) => c.run('link.insert') },
-  { keys: ['Cmd+Alt+A'], act: (c) => c.newComment() },
   // Cmd+Y and Cmd+Shift+Z both redo (the catalogue gives the frame one of them).
   { keys: ['Cmd+Y', 'Cmd+Shift+Z'], act: (c) => c.run('edit.redo') },
   // Cmd+] and Cmd+Shift+> grow the text through the size list, Cmd+[ and Cmd+Shift+< shrink it

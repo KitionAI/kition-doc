@@ -4,7 +4,7 @@ import type { FormatStateAnswer } from '../doc'
 import { DialogShell, Row, numberOf, shown } from './Shell'
 
 /**
- * Paragraph (Alt+Cmd+M; Layout › Indents and Paragraph Spacing): the alignment, the left and right
+ * Paragraph (Alt+Cmd+P; Layout › Indents and Paragraph Spacing): the alignment, the left and right
  * indents, the special indent (first line or hanging) and by how much, the space before and after,
  * and the line spacing. An indent can be in characters (the default unit in Chinese): it is stored
  * as a length at the caret's font size (two characters of 12 pt text are 24 pt), no new field in

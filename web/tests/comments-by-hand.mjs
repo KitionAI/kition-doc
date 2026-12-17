@@ -571,8 +571,8 @@ try {
       if (!check("the panel's New is there", (await button.count()) > 0)) return false
       await button.click()
     }, 'panel-new')
-    await opensOn('the shortcut (Cmd/Ctrl+Alt+A)', async () => {
-      await page.keyboard.press('ControlOrMeta+Alt+a')
+    await opensOn('the shortcut (Cmd/Ctrl+Alt+M)', async () => {
+      await page.keyboard.press('ControlOrMeta+Alt+m')
     }, 'shortcut')
     await showPanel(false)
     await opensOn('the right-click menu', async (boxes) => {
@@ -595,7 +595,7 @@ try {
   await step('10-nothing', ['H2'], 'Nothing selected (caret in "oxygen"), New Comment: the word at the caret', async () => {
     await clickInside('oxygen')
     check('nothing is selected', (await selectionText()) === '', await selectionText())
-    await page.keyboard.press('ControlOrMeta+Alt+a')
+    await page.keyboard.press('ControlOrMeta+Alt+m')
     check('the field opens', await until(() => composer().isVisible(), 30))
     check('the field shows the word', await until(async () => (await composerQuote()) === 'oxygen', 20), await composerQuote())
     await page.waitForTimeout(300)
@@ -607,7 +607,7 @@ try {
 
   await step('11-keyboard', ['H10'], 'After sending (Cmd/Ctrl+Enter) and after Escape, the next key goes to the document', async () => {
     await clickAfter('A red flashlight')
-    await page.keyboard.press('ControlOrMeta+Alt+a')
+    await page.keyboard.press('ControlOrMeta+Alt+m')
     await until(() => composer().isVisible(), 30)
     await until(focusedInComposer, 20)
     // The person reads what the field is on (the word at the caret), then writes.
@@ -618,10 +618,13 @@ try {
     check('sent, the caret is after the commented word (nothing selected to type over)', await until(async () => (await selectionText()) === '', 30), await selectionText())
     await page.keyboard.type('X')
     check('after sending, the next key types in the document', await until(async () => (await bodyText()).includes('X'), 20))
+    // The caret is after the comment's end mark: what is typed on is not commented.
+    const sent = (await threads()).find((t) => t.comments?.[0]?.body === 'Bring two.')
+    check('the key typed after sending is outside the comment', sent?.anchor?.quote === 'flashlight', sent?.anchor?.quote)
     await page.waitForTimeout(300)
     await snap('typed-after-send', true)
     await page.keyboard.press('Backspace')
-    await page.keyboard.press('ControlOrMeta+Alt+a')
+    await page.keyboard.press('ControlOrMeta+Alt+m')
     await until(() => composer().isVisible(), 30)
     await until(focusedInComposer, 20)
     await until(async () => (await composerQuote()) === 'flashlight', 30)
@@ -660,7 +663,7 @@ try {
     await snap('menu')
     await page.keyboard.press('Escape')
     check('no comment button by the selection', (await selectionButton()) == null)
-    await page.keyboard.press('ControlOrMeta+Alt+a')
+    await page.keyboard.press('ControlOrMeta+Alt+m')
     await page.waitForTimeout(400)
     check('the shortcut opens no field', !(await composer().isVisible().catch(() => false)))
   })

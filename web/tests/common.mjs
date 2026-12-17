@@ -4,9 +4,10 @@
 // bar, the export button and the export dialog with the manifest's formats and Cancel before
 // Export, the File menu's rows in their order, the comments button and panel, the find bar, the
 // command palette and the zoom control. Keys this kit's commands hold (Mod+Shift+E Track Changes,
-// Mod+Alt+M Paragraph, Mod+Shift+P Font Size, Mod+Alt+F Footnote) stay the kit's, and the shared
-// test does not press them. It runs once the frame says it is ready (`data-ready`). Prints PASS or
-// FAIL per step. Run it with no HTTP proxy set: the dev server is on loopback.
+// Mod+Shift+P Font Size, Mod+Alt+F Footnote) stay the kit's, and the shared test does not press
+// them; Mod+Alt+M is New Comment, as in every kit, and the shared test presses it. It runs once the
+// frame says it is ready (`data-ready`). Prints PASS or FAIL per step. Run it with no HTTP proxy
+// set: the dev server is on loopback.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'

@@ -171,9 +171,17 @@ function viewerCommand(id: string, commenter: boolean, commentsAvailable: boolea
 
 /**
  * A new thread being written by hand: whether New Comment selected the word at the caret for it,
- * whether it was sent, whether its field has gone, and whether the caret was put after its text.
+ * whether it was sent, whether its field has gone, whether the caret was put after its text, and
+ * how many threads the document had when it started.
  */
-type Writing = { word: boolean; sent: boolean; ended: boolean; collapsed: boolean }
+type Writing = { word: boolean; sent: boolean; ended: boolean; collapsed: boolean; threads: Promise<number | null> }
+
+/** How many threads `comment.list` lists, or null when it answers nothing. */
+async function countThreads(query: <R>(id: string, params?: Record<string, unknown>) => Promise<R | null>) {
+  const answer = await query<unknown>('comment.list').catch(() => null)
+  const list = Array.isArray(answer) ? answer : (answer as { threads?: unknown } | null)?.threads
+  return Array.isArray(list) ? list.length : null
+}
 
 /**
  * Selects the word at the caret without the spaces after it (`select.word`, then its end moved back
@@ -558,7 +566,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // editor, Copy and the comment buttons for a commenter, none for a reader.
   const floating = useFloatingBar({ state, pending: session.pending, canvas, mode: !readOnly ? 'edit' : commenter ? 'comment' : 'none' })
 
-  // New Comment (Cmd+Alt+A, Review, Insert, the right-click menu, the floating toolbar): the
+  // New Comment (Cmd/Ctrl+Alt+M, the editor frame's key; Review, Insert, the right-click menu, the floating toolbar): the
   // comments panel's new thread on the selection, which takes the keyboard; the text stays selected.
   const newComment = () => void editor.run('comment.add')
 
@@ -731,7 +739,6 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     run: (command, params = {}) => void editor.run(command, params),
     ask: (command) => editor.ask(command),
     openFind,
-    newComment,
     clipboard,
     // Page Up and Page Down go a screen (the canvas's height), the view with them, so the caret
     // keeps its place on the screen; with Cmd, to the page before or after.
@@ -898,19 +905,31 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // engine lets decide it (an editor; not a commenter or a reader); read by SuggestionsOf below.
   const [suggestions, setSuggestions] = useState(NO_SUGGESTIONS)
   // The new thread being written: whether New Comment selected the word at the caret for it, and
-  // whether it was sent. When its field goes, a sent comment leaves the caret at its text's end (the
-  // mark shows what it is on, and the next key does not type over it), and so does a dropped one on
-  // a word New Comment selected; a person's own selection stays when they drop the comment.
+  // whether it was sent. When its field goes, a sent comment leaves the caret after the comment's end
+  // mark (the mark shows what it is on, and the next key neither types over the text nor widens the
+  // comment), and a dropped one on a word New Comment selected leaves it at the word's end; a
+  // person's own selection stays when they drop the comment.
   const writing = useRef<Writing | null>(null)
   const composingEnded = (composing: boolean) => {
     const ended = writing.current
     if (composing || !ended) return
     writing.current = null
     ended.ended = true
-    if ((ended.sent || ended.word) && !ended.collapsed) {
-      ended.collapsed = true
+    if (ended.collapsed || !(ended.sent || ended.word)) return
+    ended.collapsed = true
+    if (!ended.sent) {
       void editor.run('caret.right')
+      return
     }
+    // The panel ran `comment.add` on the selection before its field went, so this collapse comes
+    // after it: the caret at the commented text's end, just before the end mark the comment put
+    // there. When the comment is in (one thread more than at the start), the caret steps over it.
+    void (async () => {
+      await editor.run('select.collapse', { end: true })
+      const before = await ended.threads
+      const at = (await ownEditor.query<{ focus?: { story?: unknown; path?: number[]; off: number } }>('file.selection'))?.focus
+      if (at && before != null && ((await countThreads(ownEditor.query)) ?? 0) > before) await editor.run('caret.set', { pos: { ...at, off: at.off + 1 } })
+    })().catch(() => undefined)
   }
   const decider = useRef(editor)
   decider.current = editor
@@ -937,7 +956,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         )
       },
       selectionAnchor: async () => {
-        const mine: Writing = { word: false, sent: false, ended: false, collapsed: false }
+        const mine: Writing = { word: false, sent: false, ended: false, collapsed: false, threads: countThreads(ownEditor.query) }
         writing.current = mine
         let answer = await ownEditor.query<unknown>('comment.anchor')
         // Nothing selected: the word at the caret (without the spaces after it), which

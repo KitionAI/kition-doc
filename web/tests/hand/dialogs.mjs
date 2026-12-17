@@ -1,6 +1,6 @@
 // The editor's dialogs and the buttons that showed nothing: Cmd+D opens Font, a size typed
-// there is the selection's after OK, one undo step back; Paragraph (Alt+Cmd+M, Layout › Indents)
-// takes a first-line indent of 2 characters, 24 pt for 12 pt text; Cmd+Alt+A on a selected word
+// there is the selection's after OK, one undo step back; Paragraph (Alt+Cmd+P, Layout › Indents)
+// takes a first-line indent of 2 characters, 24 pt for 12 pt text; Cmd+Alt+M on a selected word
 // opens the new comment's box with the keyboard in it, the word stays, Cmd+Enter adds the comment;
 // Cmd+K makes the selected word a link; Track Changes is pressed while on; Show/Hide ¶ draws the
 // marks; Table Design's Shading is a menu; Read Mode says so and has a way out; the alignment
@@ -90,7 +90,7 @@ const list = [
     await plain(e)
     await e.setup('caret.set', { pos: at([1], 3) })
     await e.wait(200)
-    await e.page.keyboard.press('ControlOrMeta+Alt+KeyM')
+    await e.page.keyboard.press('ControlOrMeta+Alt+KeyP')
     await shown(e, 'doc-paragraph-dialog')
     await e.until(async () => (await e.kit.getByTestId('doc-paragraph-dialog-special').count()) > 0)
     await e.kit.getByTestId('doc-paragraph-dialog-special').selectOption('firstLine')
@@ -125,7 +125,7 @@ const list = [
     await plain(e)
     const before = (await threads(e))?.length ?? 0
     await selectBeta(e)
-    await e.page.keyboard.press('ControlOrMeta+Alt+KeyA')
+    await e.page.keyboard.press('ControlOrMeta+Alt+KeyM')
     const box = e.kit.getByTestId('doc-comments-panel-composer-input')
     assert(await e.until(() => box.isVisible(), 40), 'the new comment box opens')
     assert(await e.until(async () => (await focused(e)) === 'doc-comments-panel-composer-input'), `the box has the keyboard (${await focused(e)})`)
@@ -140,7 +140,7 @@ const list = [
     assert.equal(made?.comments?.[0]?.body ?? made?.comments?.[0]?.text, 'check this', `the comment says what was typed (${JSON.stringify(made).slice(0, 200)})`)
     assert.equal((await e.paragraphs())[0], 'alpha beta gamma', 'the word is still there')
     // Escape on a new box drops it: no empty comment.
-    await e.page.keyboard.press('ControlOrMeta+Alt+KeyA')
+    await e.page.keyboard.press('ControlOrMeta+Alt+KeyM')
     assert(await e.until(() => box.isVisible(), 40))
     // The box takes the keyboard a moment after it shows: Escape is pressed in it.
     assert(await e.until(async () => (await focused(e)) === 'doc-comments-panel-composer-input'), `the box has the keyboard (${await focused(e)})`)
@@ -315,7 +315,7 @@ const list = [
     try {
       await plain(zh)
       await selectBeta(zh)
-      for (const [key, id] of [['ControlOrMeta+d', 'doc-font-dialog'], ['ControlOrMeta+Alt+KeyM', 'doc-paragraph-dialog'], ['ControlOrMeta+k', 'doc-link-dialog']]) {
+      for (const [key, id] of [['ControlOrMeta+d', 'doc-font-dialog'], ['ControlOrMeta+Alt+KeyP', 'doc-paragraph-dialog'], ['ControlOrMeta+k', 'doc-link-dialog']]) {
         await zh.page.keyboard.press(key)
         await shown(zh, id)
         await zh.until(async () => (await dialog(zh, id).locator('.doc-dialog-row').count()) > 0)
