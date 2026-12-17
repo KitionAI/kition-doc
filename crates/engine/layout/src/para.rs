@@ -551,7 +551,10 @@ impl<'a> Builder<'a> {
         let rc_ea = ea_sample.map(|_| Arc::new(rc.east_asian()));
         let primary_ea = ea_sample.map(|c| {
             let requested = kition_doc_fonts::word::resolve(&rc.font_ea, rc.bold, rc.italic);
-            if requested.substituted { self.east_asian_font(rc, c, rc.bold, rc.italic).face } else { requested.face }
+            // A missing family's stand-in is chosen for Han text as a whole, not by its first
+            // character: the characters the stand-in lacks fall back one by one.
+            let sample = if is_han(c) { '\u{4e2d}' } else { c };
+            if requested.substituted { self.east_asian_font(rc, sample, rc.bold, rc.italic).face } else { requested.face }
         });
         let primary = self.requested_font(&rc.font, rc.bold, rc.italic).face;
         let primary_cs = rc_cs.as_ref().map(|r| self.requested_font(&r.font, r.bold, r.italic).face);
@@ -2658,4 +2661,9 @@ fn ea_spaces(text: &str) -> Vec<usize> {
         })
         .map(|(_, (i, _))| *i)
         .collect()
+}
+
+/// A CJK unified ideograph (the base block and extensions A and B).
+fn is_han(c: char) -> bool {
+    matches!(u32::from(c), 0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0x20000..=0x2A6DF)
 }
