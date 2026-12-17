@@ -281,6 +281,21 @@ pub fn resolve_with_charset(family: &str, charset: Option<u8>, bold: bool, itali
     charset.and_then(|value| charset_fallback(FontDb::global(), value, bold, italic)).unwrap_or(requested)
 }
 
+/// Whether a missing family of no known style is drawn as Song for Chinese text: the document's
+/// font table declares it a Simplified Chinese font (`charset` 0x86) of the Song kind of PANOSE
+/// classification (text family, serif style "no fit", a weight). Others go to the sans fallback.
+pub fn declared_song(family: &str, charset: Option<u8>, panose: Option<&str>) -> bool {
+    let lower = family.to_ascii_lowercase();
+    let byte = |i: usize| panose.and_then(|p| p.get(2 * i..2 * i + 2)).and_then(|h| u8::from_str_radix(h, 16).ok());
+    charset == Some(0x86)
+        && (byte(0), byte(1)) == (Some(2), Some(1))
+        && byte(2).is_some_and(|weight| weight != 0)
+        && regional_list(&lower).is_none()
+        && !matches!(lower.as_str(), "kaiti_gb2312" | "fangsong_gb2312")
+        && !lower.contains("雅黑")
+        && resolve(family, false, false).substituted
+}
+
 /// Resolve an East Asian font slot before falling back by individual character. A
 /// Latin face loaded earlier must not choose the regional forms of Han characters.
 pub fn resolve_east_asian(family: &str, language: Option<&str>, sample: char, bold: bool, italic: bool) -> Resolved {
@@ -648,6 +663,24 @@ mod tests {
         }
         let total = measured_line_metrics("方正仿宋_GBK").map(|(a, d)| a + d);
         assert!(total.is_some_and(|t| (t - 1.45).abs() < 0.01), "{total:?}");
+    }
+
+    #[test]
+    fn a_missing_family_the_font_table_classes_as_chinese_song_is_drawn_as_song() {
+        let song = Some("02010609060101010101");
+        assert!(declared_song("FangS-SC", Some(0x86), song));
+        assert!(declared_song("随便编的字体名", Some(0x86), Some("02010800040101010101")), "a heavier Song");
+        // Without the Chinese character set, or with a sans, a blank or another kind of classification:
+        // the sans fallback.
+        assert!(!declared_song("FangS-SC", None, song));
+        assert!(!declared_song("FangS-SC", Some(0x86), None));
+        assert!(!declared_song("FangS-SC", Some(0x86), Some("020B0503020204020204")));
+        assert!(!declared_song("字魂卡皮巴拉体", Some(0x86), Some("00000500000000000000")));
+        assert!(!declared_song("FangS-SC", Some(0x86), Some("02010000000000000000")), "no weight");
+        // Families with rules of their own keep them.
+        for family in ["KaiTi_GB2312", "FangSong_GB2312", "微软雅黑", "楷体", "宋体"] {
+            assert!(!declared_song(family, Some(0x86), song), "{family}");
+        }
     }
 
     #[test]

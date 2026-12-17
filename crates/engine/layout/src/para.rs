@@ -458,8 +458,16 @@ impl<'a> Builder<'a> {
     }
 
     fn east_asian_font(&self, rc: &ResolvedChar, sample: char, bold: bool, italic: bool) -> kition_doc_fonts::word::Resolved {
-        let language = self.env.doc.settings.font_charset(&rc.font_ea).and_then(kition_doc_fonts::word::charset_language).or(rc.lang_ea.as_deref());
-        kition_doc_fonts::word::resolve_east_asian(&rc.font_ea, language, sample, bold, italic)
+        let settings = &self.env.doc.settings;
+        let charset = settings.font_charset(&rc.font_ea);
+        let language = charset.and_then(kition_doc_fonts::word::charset_language).or(rc.lang_ea.as_deref());
+        // A missing family the font table classes as a Chinese Song face is drawn as 宋体.
+        let family = if kition_doc_fonts::word::declared_song(&rc.font_ea, charset, settings.font_panose(&rc.font_ea)) {
+            "宋体"
+        } else {
+            rc.font_ea.as_str()
+        };
+        kition_doc_fonts::word::resolve_east_asian(family, language, sample, bold, italic)
     }
 
     /// Style index for a resolved char in `face` (caps-scaled `size` override for small caps).

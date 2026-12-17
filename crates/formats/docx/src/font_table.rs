@@ -27,6 +27,22 @@ pub fn read(bytes: &[u8]) -> BTreeMap<String, u8> {
         .collect()
 }
 
+/// The PANOSE classification (`w:panose1`, twenty hex digits) each font of the table declares.
+pub fn read_panoses(bytes: &[u8]) -> BTreeMap<String, String> {
+    let Ok(root) = xml::parse(bytes) else { return BTreeMap::new() };
+    if root.name != "w:fonts" {
+        return BTreeMap::new();
+    }
+    root.children("w:font")
+        .take(MAX_FONT_DECLARATIONS)
+        .filter_map(|font| {
+            let name = font.attr("w:name").filter(|n| !n.is_empty() && n.len() <= 512)?;
+            let value = font.child("w:panose1")?.attr("w:val")?.trim();
+            (value.len() == 20 && value.chars().all(|c| c.is_ascii_hexdigit())).then(|| (name.to_string(), value.to_ascii_uppercase()))
+        })
+        .collect()
+}
+
 fn declaration(value: u8) -> Node {
     Node::El(El { name: "w:charset".into(), attrs: vec![("w:val".into(), format!("{value:02X}"))], kids: Vec::new() })
 }

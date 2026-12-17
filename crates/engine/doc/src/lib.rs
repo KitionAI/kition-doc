@@ -553,11 +553,25 @@ pub struct Settings {
     /// None leaves an opaque original table intact; an empty map explicitly clears its sets.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_charsets: Option<BTreeMap<String, u8>>,
+    /// Font-table PANOSE classifications (`w:panose1`: ten bytes as twenty hex digits), used with
+    /// the character sets when a declared family is unavailable. Read from the table, which keeps
+    /// them itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_panoses: Option<BTreeMap<String, String>>,
 }
 
 pub const MAX_FONT_DECLARATIONS: usize = 4096;
 
 impl Settings {
+    /// The PANOSE classification the font table declares for `family`.
+    pub fn font_panose(&self, family: &str) -> Option<&str> {
+        let panoses = self.font_panoses.as_ref()?;
+        panoses
+            .get(family)
+            .or_else(|| panoses.iter().take(MAX_FONT_DECLARATIONS).find(|(name, _)| name.eq_ignore_ascii_case(family)).map(|(_, value)| value))
+            .map(String::as_str)
+    }
+
     pub fn font_charset(&self, family: &str) -> Option<u8> {
         let charsets = self.font_charsets.as_ref()?;
         charsets
@@ -742,6 +756,7 @@ impl Default for Settings {
             char_spacing: None,
             theme_font_lang: None,
             font_charsets: None,
+            font_panoses: None,
         }
     }
 }
