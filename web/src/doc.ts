@@ -203,4 +203,5 @@ export const HOST_FILE_COMMANDS = ['file.new', 'file.open', 'file.save', 'file.s
 export const SIZES = [5, 5.5, 6.5, 7.5, 8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72]
 
 /** One font of the Font box's list (`font.list`). */
-export type FontEntry = { name: string; group: 'document' | 'chinese' | 'western' | 'available'; eastAsian: boolean; shown: string | null }
+/** `localName`: a family the host lends (the person's installed fonts), named in another language by the font ("宋体" for SimSun). */
+export type FontEntry = { name: string; group: 'document' | 'chinese' | 'western' | 'available'; eastAsian: boolean; shown: string | null; localName?: string }

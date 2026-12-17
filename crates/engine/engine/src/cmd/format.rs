@@ -662,7 +662,10 @@ const WESTERN_FONTS: &[&str] = &[
 /// `available` (the families this engine has faces for: kition-fonts' and its own). Each says
 /// whether it is for East Asian text and, when this engine has no face of that name, the family it
 /// is drawn in (`shown`).
-fn font_list(s: &Session) -> Value {
+/// The font families the document's text uses (Latin and East Asian), resolved through the
+/// styles, as they are named: what `font.list` puts first and what a host is asked to lend
+/// (engine contract E9b). Theme references (`+mj-lt`) and hidden names (`.SF`) are left out.
+pub fn used_fonts(s: &Session) -> std::collections::BTreeSet<String> {
     let mut used = std::collections::BTreeSet::new();
     let stories = std::iter::once(kition_doc_doc::StoryRef::Body).chain(s.doc.parts.keys().map(|k| kition_doc_doc::StoryRef::Part(*k)));
     let mut runs = 0usize;
@@ -680,6 +683,12 @@ fn font_list(s: &Session) -> Value {
             }
         }
     }
+    used.into_iter().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty() && !name.starts_with('.') && !name.starts_with('+')).collect()
+}
+
+fn font_list(s: &Session) -> Value {
+    let used = used_fonts(s);
+    let lendable = kition_doc_fonts::FontDb::global().lendable();
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     let mut push = |name: &str, group: &str| {
@@ -688,7 +697,12 @@ fn font_list(s: &Session) -> Value {
             return;
         }
         let east_asian = kition_doc_fonts::word::is_east_asian_family(name);
-        out.push(json!({ "name": name, "group": group, "eastAsian": east_asian, "shown": kition_doc_fonts::word::shown_family(name, east_asian) }));
+        let shown = kition_doc_fonts::word::shown_family(name, east_asian);
+        // A family the host lends, with its name in another language when the font has one.
+        match lendable.iter().find(|(family, _)| family.eq_ignore_ascii_case(name)).and_then(|(_, local)| local.as_deref()) {
+            Some(local) => out.push(json!({ "name": name, "group": group, "eastAsian": east_asian, "shown": shown, "localName": local })),
+            None => out.push(json!({ "name": name, "group": group, "eastAsian": east_asian, "shown": shown })),
+        }
     };
     for name in &used {
         push(name, "document");
@@ -698,6 +712,10 @@ fn font_list(s: &Session) -> Value {
     }
     for name in WESTERN_FONTS {
         push(name, "western");
+    }
+    // The families the host lends (the person's installed fonts) before the kit's own.
+    for (name, _) in &lendable {
+        push(name, "available");
     }
     for name in kition_doc_fonts::FontDb::global().families().iter().filter(|name| !name.starts_with('.')).take(500) {
         push(name, "available");

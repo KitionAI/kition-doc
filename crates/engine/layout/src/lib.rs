@@ -397,7 +397,9 @@ fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
         spacing_units::fixed_auto_spacing(doc),
     ))
     .unwrap_or_default();
-    hash_of(&(s, opts.show_hidden, opts.hide_deleted, opts.proofing, kition_doc_proof::user_dictionary().len(), doc.settings.auto_hyphenation))
+    // Faces added since (a font the host lent, a lazy font) change how text measures.
+    let fonts = kition_doc_fonts::FontDb::global().revision();
+    hash_of(&(s, opts.show_hidden, opts.hide_deleted, opts.proofing, kition_doc_proof::user_dictionary().len(), doc.settings.auto_hyphenation, fonts))
 }
 
 fn has_page_fields(p: &Paragraph) -> bool {

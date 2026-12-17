@@ -243,6 +243,8 @@ pub struct Session {
     document_id: u64,
     cache: LayoutCache,
     layout: Option<(u64, f32, ViewMode, Arc<DocLayout>, bool)>,
+    /// The font database's revision `layout` was made with: faces added since lay it out again.
+    layout_fonts: u64,
     /// Picture edits: edited media key → original media key (Reset Picture).
     pub originals: std::collections::HashMap<String, String>,
     /// Last mutating command (Repeat).
@@ -461,6 +463,7 @@ impl Session {
             document_id: 1,
             cache: LayoutCache::new(),
             layout: None,
+            layout_fonts: 0,
             originals: Default::default(),
             last_command: None,
             previous_command: None,
@@ -535,8 +538,10 @@ impl Session {
     /// The current layout (recomputed when the document or view changed).
     pub fn layout(&mut self) -> Arc<DocLayout> {
         let ww = self.view.web_width;
+        let fonts = kition_doc_fonts::FontDb::global().revision();
         if let Some((r, w, m, l, pf)) = &self.layout
             && *r == self.rev
+            && self.layout_fonts == fonts
             && (*w == ww || self.view.mode == ViewMode::Print)
             && *m == self.view.mode
             && *pf == self.view.proofing
@@ -546,6 +551,7 @@ impl Session {
         let opts = self.layout_options();
         let l = Arc::new(kition_doc_layout::layout(&self.doc, &mut self.cache, &opts));
         self.layout = Some((self.rev, ww, self.view.mode, l.clone(), self.view.proofing));
+        self.layout_fonts = fonts;
         l
     }
     /// What the view lays the document out with.
@@ -881,6 +887,7 @@ impl Session {
             rev: _,
             cache: _,
             layout: _,
+            layout_fonts: _,
             originals: _,
             last_command: _,
             previous_command: _,

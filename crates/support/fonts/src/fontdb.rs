@@ -248,6 +248,12 @@ pub struct FontDb {
     /// System fallback state: enabled, and characters no system font covers.
     #[cfg(not(target_arch = "wasm32"))]
     sys: Mutex<SysFallback>,
+    /// The (family, style) of each face the host lent (engine contract E9b), lower case: lent
+    /// again, a face is skipped.
+    lent: Mutex<std::collections::HashSet<(String, String)>>,
+    /// The families the host can lend, with their names in another language when the fonts have
+    /// them: what the font lists offer besides the faces loaded here.
+    lendable: RwLock<Vec<(String, Option<String>)>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -651,6 +657,8 @@ impl FontDb {
             loading: Mutex::new(()),
             #[cfg(not(target_arch = "wasm32"))]
             sys: Mutex::new(SysFallback { enabled: true, ..Default::default() }),
+            lent: Mutex::default(),
+            lendable: RwLock::default(),
         }
     }
 
@@ -731,8 +739,49 @@ impl FontDb {
         self.add_fonts(vec![bytes])
     }
 
-    /// Resolution caches are valid only until fonts or the installed-font catalog change.
-    pub(crate) fn revision(&self) -> u64 {
+    /// Adds the faces of font files the host lent (engine contract E9b), all at once: a lookup sees
+    /// the whole batch or none of it. `index` takes one face of a collection, `None` every face.
+    /// A lent face comes before a face of the same family and style shipped with the kit, and one
+    /// lent before is skipped. Returns how many faces were added.
+    pub fn add_lent_fonts(&self, files: Vec<(Vec<u8>, Option<u32>)>) -> usize {
+        let mut new = Vec::new();
+        for (bytes, index) in files {
+            let data = Arc::new(bytes);
+            for f in enumerate_faces(&data).into_iter().filter(|f| index.is_none_or(|index| f.index == index)) {
+                if let Some(f) = make_face(FontBytes::Owned(data.clone()), f.index, f.family, f.style, f.legacy, f.coords) {
+                    new.push(Arc::new(f));
+                }
+            }
+        }
+        let mut lent = self.lent.lock().unwrap_or_else(|e| e.into_inner());
+        new.retain(|f| lent.insert((f.family.to_lowercase(), f.style.to_lowercase())));
+        if new.is_empty() {
+            return 0;
+        }
+        let added = new.len();
+        {
+            let mut faces = self.faces.write().unwrap_or_else(|e| e.into_inner());
+            faces.splice(0..0, new);
+        }
+        self.fallbacks.write().unwrap_or_else(|e| e.into_inner()).map.clear();
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        added
+    }
+
+    /// Sets the families the host can lend (engine contract E9b), each with its name in another
+    /// language when the font has one.
+    pub fn set_lendable(&self, families: Vec<(String, Option<String>)>) {
+        *self.lendable.write().unwrap_or_else(|e| e.into_inner()) = families;
+    }
+
+    /// The families the host can lend ([`FontDb::set_lendable`]).
+    pub fn lendable(&self) -> Vec<(String, Option<String>)> {
+        self.lendable.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Moves whenever faces are added or the installed-font catalog changes: resolution and layout
+    /// caches are valid only while it stays.
+    pub fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
 

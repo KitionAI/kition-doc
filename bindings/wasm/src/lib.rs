@@ -99,6 +99,8 @@ pub struct DocDocument {
     /// A table's border dragged or its rows or columns selected by hand (`table_tool`).
     table_tool: table_tool::TableTool,
     cache: RefCell<HashMap<usize, (u64, kition_doc_render::Rendered)>>,
+    /// The font database's revision the pages in `cache` were drawn with.
+    cache_fonts: std::cell::Cell<u64>,
     /// The canvas around the pages (an editor's canvas color).
     pasteboard: [u8; 4],
     /// A picture's or shape's move, resize or turn under way (`objects`).
@@ -269,6 +271,7 @@ impl DocDocument {
             text_tool: text_tool::TextTool::default(),
             table_tool: table_tool::TableTool::default(),
             cache: RefCell::new(HashMap::new()),
+            cache_fonts: std::cell::Cell::new(0),
             pasteboard: PASTEBOARD,
             object_drag: None,
             ink_drag: None,
@@ -441,6 +444,11 @@ impl DocDocument {
         let layout = self.drawn_layout();
         // The pages as drawn: a composition shown changes them, not the document's revision.
         let revision = self.revision();
+        // Faces added since the pages were drawn (a font the host lent, a lazy font) change them.
+        let fonts = kition_doc_fonts::FontDb::global().revision();
+        if self.cache_fonts.replace(fonts) != fonts {
+            self.cache.borrow_mut().clear();
+        }
         for (index, area) in Self::areas(&layout).iter().enumerate() {
             let (sx, sy) = (area.x.round() as i32, area.y.round() as i32);
             let (pw, ph) = (area.w.ceil() as i32, area.h.ceil() as i32);
@@ -736,6 +744,23 @@ impl KitDocument for DocDocument {
         let h = u32::try_from(y1.saturating_sub(y0).max(1)).unwrap_or(1).min(MAX_RENDER_SIDE);
         let full = self.full(x0, y0, w, h);
         Ok(raster::render_area(Frame { rgba: &full, width: w, height: h }, 0, 0, w as i32, h as i32, width, height))
+    }
+
+    /// The font families the document's text uses (engine contract E9b): what its host is asked
+    /// to lend. Any face of each: a family's bold and italic come with it.
+    fn font_families(&self) -> Vec<kition_kit::fonts::FontUse> {
+        kition_doc_engine::cmd::format::used_fonts(&self.session.borrow()).into_iter().map(kition_kit::fonts::FontUse::family).collect()
+    }
+
+    /// The font files the host lent, ahead of the faces Kition Doc ships under the same names
+    /// (engine contract E9b).
+    fn add_fonts(files: Vec<kition_kit::fonts::FontFile>) -> usize {
+        kition_doc_fonts::FontDb::global().add_lent_fonts(files.into_iter().map(|file| (file.bytes, file.index)).collect())
+    }
+
+    /// The families the host can lend: the Font box offers them (`font.list`, group `available`).
+    fn set_font_families(families: &[kition_kit::fonts::FontFamilyEntry]) {
+        kition_doc_fonts::FontDb::global().set_lendable(families.iter().map(|entry| (entry.font_family.clone(), entry.local_name.clone())).collect());
     }
 
     /// What is wrong with the document (KHP A21): see [`check`].

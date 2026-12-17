@@ -484,3 +484,39 @@ fn a_rescan_forgets_characters_no_installed_font_covered() {
     assert_eq!(db.load_system_fonts(), 1);
     assert_eq!(db.fallback_for(c, latin.id()).map(|f| f.family.clone()).as_deref(), Some(FAMILY));
 }
+
+/// Engine contract E9b: the faces a host lends are added at once, a collection's face by its
+/// index, ahead of a face of the same family and style the kit ships; one lent twice is
+/// skipped, and the database's revision moves so layouts are made again.
+#[test]
+fn lent_fonts_come_first_once_and_move_the_revision() {
+    let db = FontDb::with_font_dirs(Vec::new());
+    let shipped = db.face("Source Sans 3", "Regular").id();
+    let before = db.revision();
+
+    let regular = renamed("SourceSans3-Regular.ttf");
+    let bold = renamed("SourceSans3-Bold.ttf");
+    let ttc = collection(&[regular.clone(), bold]);
+    assert_eq!(db.add_lent_fonts(vec![(ttc.clone(), Some(1))]), 1, "only the face the host named");
+    assert!(db.revision() > before);
+    assert_eq!(db.face(FAMILY, "Bold").family, FAMILY);
+    assert!(!db.face(FAMILY, "Regular").style.eq_ignore_ascii_case("Regular"), "the regular face was not lent yet");
+
+    // The shipped Source Sans 3 Regular, lent by the host: the lent face answers from now on.
+    let source = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/fonts/SourceSans3-Regular.ttf")).unwrap();
+    assert_eq!(db.add_lent_fonts(vec![(source.clone(), None), (regular, None)]), 2);
+    assert_ne!(db.face("Source Sans 3", "Regular").id(), shipped, "a lent face before the shipped one");
+    assert_eq!(db.face(FAMILY, "Regular").style, "Regular");
+
+    let revision = db.revision();
+    assert_eq!(db.add_lent_fonts(vec![(source, None), (ttc, None)]), 0, "lent before: skipped");
+    assert_eq!(db.revision(), revision);
+}
+
+#[test]
+fn lendable_families_are_kept_as_the_host_gave_them() {
+    let db = FontDb::with_font_dirs(Vec::new());
+    assert!(db.lendable().is_empty());
+    db.set_lendable(vec![("SimSun".into(), Some("宋体".into())), ("Inter".into(), None)]);
+    assert_eq!(db.lendable(), vec![("SimSun".to_owned(), Some("宋体".to_owned())), ("Inter".to_owned(), None)]);
+}

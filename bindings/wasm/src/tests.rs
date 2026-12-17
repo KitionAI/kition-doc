@@ -1594,6 +1594,29 @@ fn the_font_box_lists_fonts_and_says_what_draws_them() {
     assert_eq!(doc.execute("format.state", json!({})).unwrap()["effective"]["eastAsian"], json!(false));
 }
 
+/// Engine contract E9b: the document says which families its text uses (what its host is asked
+/// to lend), and the Font box offers the families the host can lend, with their names in
+/// another language.
+#[test]
+fn the_document_names_its_fonts_and_the_font_box_offers_the_lent_ones() {
+    let mut doc = DocDocument::create("Lent.docx", 0, 0).unwrap();
+    KitTools::text(&mut doc, "我们一起去公园散步。", 1.0).unwrap();
+    doc.execute("edit.selectAll", json!({})).unwrap();
+    doc.execute("format.fontName", json!({ "fontFamily": "Lent Test Song" })).unwrap();
+    let uses = doc.font_families();
+    assert!(uses.contains(&kition_kit::fonts::FontUse::family("Lent Test Song")), "{uses:?}");
+    assert!(uses.iter().all(|font| !font.font_family.starts_with('+') && font.weight.is_none()), "{uses:?}");
+
+    DocDocument::set_font_families(&[kition_kit::fonts::FontFamilyEntry {
+        font_family: "Lent Test Hei".into(),
+        local_name: Some("借来的黑体".into()),
+    }]);
+    let list = doc.execute("font.list", json!({})).unwrap();
+    let hei = list["fonts"].as_array().unwrap().iter().find(|f| f["name"] == "Lent Test Hei").cloned().unwrap_or(Value::Null);
+    assert_eq!((hei["group"].as_str(), hei["localName"].as_str()), (Some("available"), Some("借来的黑体")), "{hei}");
+    DocDocument::set_font_families(&[]);
+}
+
 /// The status bar's words with a selection, "selected / total",
 /// counted as the word count counts them: a Chinese character a word, a Western word a word.
 #[test]

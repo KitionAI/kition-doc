@@ -44,6 +44,7 @@ export function FontBox({ format, testId = 'doc-font', width = 104 }: { format: 
         label: (
           <span className="doc-font-row" title={font.shown ? t('fontShownAs', { name: font.shown }) : font.name}>
             <span>{font.name}</span>
+            {font.localName ? <span className="doc-font-note">{font.localName}</span> : null}
             {font.shown ? <span className="doc-font-note">{t('fontShownShort', { name: font.shown })}</span> : null}
           </span>
         ),
