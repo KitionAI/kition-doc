@@ -2617,6 +2617,9 @@ fn place_objects(
                 }
                 layer.extend(warp);
                 if clip {
+                    // Text that isn't wrapped runs past the box's sides and shows there: only the
+                    // bottom clips it.
+                    let rect = if frame.wrap { rect } else { Rect::new(rect.x - MAX_FIT_WIDTH, rect.y, rect.w + 2.0 * MAX_FIT_WIDTH, rect.h) };
                     layer.push(Placed::Clip { rect, items: fitted.len() });
                 }
                 for mut item in fitted {

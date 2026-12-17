@@ -2470,6 +2470,30 @@ fn a_line_that_starts_inside_a_text_box_is_drawn_clipped_at_its_edge() {
 }
 
 #[test]
+fn unwrapped_text_runs_past_a_text_box_s_sides_and_clips_at_its_bottom() {
+    // A 60 x 20 pt box whose text doesn't wrap: its one line is wider and taller than the box. The
+    // clip keeps the bottom edge and lets the line run on past the sides.
+    let mut d = Document::from_text("Body");
+    let id = text_box(&mut d, 0, "An unwrapped line much wider than its box", 60.0, 20.0, Default::default());
+    if let Some(Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut)
+        && let Some(InlineObject::Shape { text, .. }) = p.objects.first_mut()
+    {
+        *text = Some(kition_doc_doc::graphic::TextFrame { wrap: false, ..Default::default() });
+    }
+    if let Some(Block::Para(p)) = d.parts.get_mut(&id).and_then(|part| part.blocks.get_mut(0)).map(std::sync::Arc::make_mut) {
+        for run in &mut p.runs {
+            run.props.size = Some(24.0);
+        }
+    }
+    let l = lay(&d);
+    let r = box_rect(&l, id);
+    let draws = display::page_display(&d, &l.pages[0], &Default::default());
+    let clipped = draws.iter().find_map(|x| if let display::Draw::Clipped { rect, .. } = x { Some(*rect) } else { None }).expect("a clip");
+    assert!((clipped.bottom() - r.bottom()).abs() < 0.01 && (clipped.y - r.y).abs() < 0.01, "{clipped:?} {r:?}");
+    assert!(clipped.x < r.x - 100.0 && clipped.right() > r.right() + 100.0, "{clipped:?} {r:?}");
+}
+
+#[test]
 fn text_box_hides_text_that_does_not_fit() {
     let long = "The quick brown fox jumps over the lazy dog. ".repeat(12);
     let mut d = Document::from_text("Body");
