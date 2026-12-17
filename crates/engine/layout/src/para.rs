@@ -1967,11 +1967,14 @@ fn break_lines(
                 texted = true;
             }
         }
+        // A line break's font sets the height of a line holding nothing else; beside other content
+        // it takes no room.
+        let content = pl.clusters.get(c0..c1).into_iter().flatten().any(|c| !matches!(c.kind, ClKind::Marker | ClKind::LineBreak));
         for (k, c) in pl.clusters.get(c0..c1).into_iter().flatten().enumerate() {
             // A floating object's anchor takes no room on its line: the font of the run holding it
             // doesn't make the line taller.
             let floating_anchor = matches!(c.kind, ClKind::Object(_)) && c.obj_h == 0.0 && c.adv == 0.0;
-            if c.kind == ClKind::Marker || floating_anchor || c0 + k < dropped {
+            if c.kind == ClKind::Marker || floating_anchor || c0 + k < dropped || (content && c.kind == ClKind::LineBreak) {
                 continue;
             }
             if let Some(st) = pl.styles.get(c.style as usize) {

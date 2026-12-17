@@ -87,3 +87,26 @@ fn a_lowered_picture_moves_without_its_font_s_box() {
     assert!((with_picture - height).abs() < 0.01, "{height} {with_picture}");
     assert!((picture_baseline - baseline).abs() < 0.01, "{baseline} {picture_baseline}");
 }
+
+#[test]
+fn a_line_break_takes_no_room_beside_the_line_s_text() {
+    // "甲甲" at 12 pt, a line break in a 40 pt run, "乙乙" at 12 pt: the first line is as tall
+    // as the second; the break's size shows only on a line it holds alone.
+    let mut d = Document::from_text("甲甲\u{000b}乙乙");
+    d.last_section.grid = None;
+    if let Some(Block::Para(p)) = d.body.get_mut(0).map(Arc::make_mut) {
+        p.text = p.text.replace('\u{000b}', "\n");
+        p.props.space_after = Some(0.0);
+        let size = |s: f32| kition_doc_doc::props::CharProps { size: Some(s), ..Default::default() };
+        p.runs = vec![
+            kition_doc_doc::Run { len: "甲甲".len(), props: size(12.0) },
+            kition_doc_doc::Run { len: 1, props: size(40.0) },
+            kition_doc_doc::Run { len: "乙乙".len(), props: size(12.0) },
+        ];
+        p.mark.size = Some(12.0);
+    }
+    let laid = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+    assert_eq!(para.lines.len(), 2);
+    assert!((para.lines[0].height - para.lines[1].height).abs() < 0.01, "{} {}", para.lines[0].height, para.lines[1].height);
+}
