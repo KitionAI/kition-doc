@@ -675,6 +675,11 @@ impl Reader<'_> {
         if sheet.default_chr.size.is_none() {
             sheet.default_chr.size = Some(10.0);
         }
+        // Indents in characters, set once the styles' font sizes are known.
+        let mut chars: Vec<(Option<String>, props::IndentChars)> = Vec::new();
+        if let Some(p) = root.child("w:docDefaults").and_then(|d| d.child("w:pPrDefault")).and_then(|d| d.child("w:pPr")) {
+            chars.push((None, props::IndentChars::of(p)));
+        }
         let mut kept: Vec<(u64, String)> = Vec::new();
         let mut kept_bytes = 0usize;
         for s in root.children("w:style").take(10_000) {
@@ -706,6 +711,7 @@ impl Reader<'_> {
             };
             if let Some(p) = s.child("w:pPr") {
                 st.para = self.pc.ppr(p).0;
+                chars.push((Some(id.clone()), props::IndentChars::of(p)));
             }
             if let Some(rp) = s.child("w:rPr") {
                 st.chr = self.pc.rpr(rp);
@@ -748,6 +754,17 @@ impl Reader<'_> {
         }
         if !kept.is_empty() {
             self.doc.passthrough.insert(STYLES_KEPT.into(), Arc::new(crate::package::kept_records_to_bytes(&kept)));
+        }
+        for (id, indent) in chars.into_iter().filter(|(_, c)| !c.is_empty()) {
+            let size = sheet.resolve_char(id.as_deref(), &kition_doc_doc::props::CharProps::default()).size;
+            match id {
+                None => indent.apply(&mut sheet.default_para, size),
+                Some(id) => {
+                    if let Some(st) = sheet.styles.iter_mut().find(|st| st.id == id) {
+                        indent.apply(&mut st.para, size);
+                    }
+                }
+            }
         }
         self.doc.styles = sheet;
         Ok(())

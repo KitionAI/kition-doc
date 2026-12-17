@@ -351,6 +351,11 @@ impl Reader<'_> {
             let (props, mark) = self.pc.ppr(ppr);
             para.props = props;
             para.mark = mark;
+            let chars = super::props::IndentChars::of(ppr);
+            if !chars.is_empty() {
+                let size = self.doc.styles.resolve_char(para.props.style.as_deref(), &para.mark).size;
+                chars.apply(&mut para.props, size);
+            }
             // A tracked paragraph mark (ECMA-376 §17.13.5.16 / §17.13.5.15): `w:ins` / `w:del`
             // in the mark's `w:rPr`.
             if let Some(rpr) = ppr.child("w:rPr") {

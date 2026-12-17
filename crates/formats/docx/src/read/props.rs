@@ -279,6 +279,51 @@ impl PropCtx {
     }
 }
 
+/// A paragraph's indents in characters (`w:leftChars`, `w:rightChars`, `w:firstLineChars`,
+/// `w:hangingChars`, in hundredths), for the sides that have no indent in twips: a character is
+/// the paragraph's font size. Where the twips are there too they are what the writer laid the
+/// characters out to, and stay.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct IndentChars {
+    pub left: Option<f32>,
+    pub right: Option<f32>,
+    /// The first line's (negative: hanging).
+    pub first: Option<f32>,
+}
+
+impl IndentChars {
+    /// The character indents of a `w:pPr`.
+    pub fn of(ppr: &El) -> IndentChars {
+        let Some(ind) = ppr.child("w:ind") else { return IndentChars::default() };
+        let chars = |name: &str| ind.attr(name).and_then(int).filter(|v| *v != 0).map(|v| v.clamp(-100_000, 100_000) as f32 / 100.0);
+        let twips = |names: &[&str]| names.iter().any(|name| ind.attr(name).is_some());
+        IndentChars {
+            left: chars("w:leftChars").or_else(|| chars("w:startChars")).filter(|_| !twips(&["w:left", "w:start"])),
+            right: chars("w:rightChars").or_else(|| chars("w:endChars")).filter(|_| !twips(&["w:right", "w:end"])),
+            first: chars("w:hangingChars").map(|v| -v).or_else(|| chars("w:firstLineChars")).filter(|_| !twips(&["w:hanging", "w:firstLine"])),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == IndentChars::default()
+    }
+
+    /// `p`'s indents set from these, at `size` points a character.
+    pub fn apply(&self, p: &mut ParaProps, size: f32) {
+        let size = if size.is_finite() && size > 0.0 { size } else { return };
+        let points = |chars: f32| (chars * size).clamp(-crate::units::MAX_LEN_PT, crate::units::MAX_LEN_PT);
+        if let Some(v) = self.left {
+            p.indent_left = Some(points(v));
+        }
+        if let Some(v) = self.right {
+            p.indent_right = Some(points(v));
+        }
+        if let Some(v) = self.first {
+            p.indent_first = Some(points(v));
+        }
+    }
+}
+
 /// A table's or a list level's `w:jc` / `w:lvlJc`.
 pub fn align(v: &str) -> Align {
     match v {
