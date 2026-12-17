@@ -1977,9 +1977,11 @@ fn break_lines(
                         // An equation is text: its ascent and descent count like the text's.
                         (c.obj_h, c.obj_d)
                     } else {
-                        // A raised or lowered run moves its picture with it.
+                        // A raised or lowered picture takes only its own room: up to its top, and
+                        // as far below the baseline as it is lowered. Its run's font counts
+                        // through the run's text, not through the picture.
                         obj_asc = obj_asc.max((c.obj_h + st.shift).max(0.0));
-                        ((st.ascent + st.shift).max(0.0), (st.descent - st.shift).max(0.0))
+                        if st.shift == 0.0 { (st.ascent, st.descent) } else { (0.0, (-st.shift).max(0.0)) }
                     }
                 } else {
                     texted |= c.kind == ClKind::Text;

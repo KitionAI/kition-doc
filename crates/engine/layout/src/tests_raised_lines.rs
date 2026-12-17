@@ -37,3 +37,53 @@ fn lowered_text_with_its_mark_keeps_its_rows_and_its_place() {
     assert!((lowered_height - height).abs() < 0.01, "{height} {lowered_height}");
     assert!((lowered_at - at).abs() < 0.01, "{at} {lowered_at}");
 }
+
+/// A 22 pt line of text with a 9 x 17 pt picture before it in an 8 pt run lowered by `lowered`
+/// points (none: no picture).
+fn text_with_picture(lowered: Option<f32>) -> Document {
+    let mut d = Document::from_text("插入LaTeX");
+    d.last_section.grid = None;
+    if let Some(Block::Para(p)) = d.body.get_mut(0).map(Arc::make_mut) {
+        p.props.space_after = Some(0.0);
+        for run in &mut p.runs {
+            run.props.size = Some(22.0);
+        }
+        p.mark.size = Some(22.0);
+        if let Some(points) = lowered {
+            let picture = InlineObject::Image {
+                stroke: Default::default(),
+                effects: Default::default(),
+                geometry: kition_doc_doc::drawing::rect(),
+                media: "m".into(),
+                w: 9.0,
+                h: 17.0,
+                alt: String::new(),
+                float: Default::default(),
+                crop: kition_doc_doc::drawing::NO_CROP,
+                ole: None,
+                adjust: Default::default(),
+                uid: 0,
+            };
+            let props = kition_doc_doc::props::CharProps { size: Some(8.0), position: Some(-points), ..Default::default() };
+            p.insert_object(0, picture, &props).unwrap();
+        }
+    }
+    d
+}
+
+#[test]
+fn a_lowered_picture_moves_without_its_font_s_box() {
+    // The picture is lowered by a little less than the text's descent: it ends above the bottom
+    // of the text, and its 8 pt run's box does not move down with it, so the line keeps its
+    // height and baseline.
+    let line = |d: &Document| {
+        let laid = layout(d, &mut LayoutCache::new(), &LayoutOptions::default());
+        let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+        let descent = para.styles.iter().map(|s| s.descent).fold(0.0, f32::max);
+        (para.lines[0].height, para.lines[0].baseline - para.lines[0].top, descent)
+    };
+    let (height, baseline, descent) = line(&text_with_picture(None));
+    let (with_picture, picture_baseline, _) = line(&text_with_picture(Some(descent - 0.5)));
+    assert!((with_picture - height).abs() < 0.01, "{height} {with_picture}");
+    assert!((picture_baseline - baseline).abs() < 0.01, "{baseline} {picture_baseline}");
+}
