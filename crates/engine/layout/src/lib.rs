@@ -347,6 +347,8 @@ struct Key {
 pub struct LayoutCache {
     paras: HashMap<Key, Arc<ParaLayout>>,
     env: u64,
+    /// The font database's revision when the last layout ended ([`layout`]).
+    fonts: u64,
     used: HashSet<Key>,
     pub hits: u64,
     pub misses: u64,
@@ -397,9 +399,7 @@ fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
         spacing_units::fixed_auto_spacing(doc),
     ))
     .unwrap_or_default();
-    // Faces added since (a font the host lent, a lazy font) change how text measures.
-    let fonts = kition_doc_fonts::FontDb::global().revision();
-    hash_of(&(s, opts.show_hidden, opts.hide_deleted, opts.proofing, kition_doc_proof::user_dictionary().len(), doc.settings.auto_hyphenation, fonts))
+    hash_of(&(s, opts.show_hidden, opts.hide_deleted, opts.proofing, kition_doc_proof::user_dictionary().len(), doc.settings.auto_hyphenation))
 }
 
 fn has_page_fields(p: &Paragraph) -> bool {
@@ -1696,6 +1696,23 @@ fn balance_last_page(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: us
 
 /// Lay out the whole document.
 pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> DocLayout {
+    // Faces added since the last layout (a font the host lent, a lazy font) change how text
+    // measures: its paragraphs are laid out again. Faces a layout loads itself (an installed
+    // fallback) count as known once it ends.
+    let fonts = kition_doc_fonts::FontDb::global().revision();
+    if cache.fonts != fonts {
+        cache.paras.clear();
+        if let Some(peek) = cache.peek.as_mut() {
+            peek.paras.clear();
+        }
+    }
+    let laid = layout_passes(doc, cache, opts);
+    cache.fonts = kition_doc_fonts::FontDb::global().revision();
+    laid
+}
+
+/// [`layout`] with the paragraph cache as it is.
+fn layout_passes(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> DocLayout {
     let t0 = now_ms();
     let (first, reach) = layout_pass(doc, cache, opts, ReachBack::new());
     if reach.is_empty() {

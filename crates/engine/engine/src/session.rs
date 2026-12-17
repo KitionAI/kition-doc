@@ -551,7 +551,8 @@ impl Session {
         let opts = self.layout_options();
         let l = Arc::new(kition_doc_layout::layout(&self.doc, &mut self.cache, &opts));
         self.layout = Some((self.rev, ww, self.view.mode, l.clone(), self.view.proofing));
-        self.layout_fonts = fonts;
+        // Faces the layout loaded itself (an installed fallback) count as known.
+        self.layout_fonts = kition_doc_fonts::FontDb::global().revision();
         l
     }
     /// What the view lays the document out with.
