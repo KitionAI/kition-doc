@@ -1067,6 +1067,25 @@ struct PageBuilder<'a> {
     /// anchors put them now, by anchor (block, object): where offsets from the anchor start for
     /// them.
     pin_shift: HashMap<(usize, usize), Point>,
+    /// The page as it was before each of the last few blocks ahead of an object text goes only
+    /// above and below (see [`place_blocks`]): where the page is placed again from when the object
+    /// reaches back into text placed before its anchor.
+    block_snaps: Vec<(usize, PageSnapshot, WalkSnapshot)>,
+    /// Objects kept where their anchors first put them while the text before their anchors on
+    /// their page is placed again around them, by anchor (block, object).
+    local_pins: HashMap<(usize, usize), LocalPin>,
+    /// The block to place the page again from, with the objects pinned for it.
+    restart: Option<usize>,
+}
+
+/// An object reaching back into text placed before its anchor on its page and column (see
+/// [`PageBuilder::local_pins`]).
+#[derive(Clone)]
+struct LocalPin {
+    /// Page (count of pages when placed) and column.
+    at: (usize, usize),
+    rect: Rect,
+    areas: Vec<(Rect, para::Clear)>,
 }
 
 /// A floating object reaching back into an earlier column of its page, by anchor (block, object
@@ -1555,13 +1574,56 @@ impl Ctx<'_> {
 
 /// Places blocks `first..=last` of a section.
 fn place_blocks(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: usize, body_top: f32) {
-    for block in first..=last {
+    pb.block_snaps.clear();
+    pb.local_pins.clear();
+    let mut block = first;
+    let mut restarts = 0usize;
+    while block <= last {
         let Some(b) = ctx.doc.body.get(block) else { break };
+        // The page before the blocks just ahead of an object text goes only above and below:
+        // text there wraps around the object when it reaches back above its anchor.
+        if !pb.web && (block + 1..=block + REACH_BACK_BLOCKS).any(|k| ctx.doc.body.get(k).is_some_and(|b| holds_top_and_bottom(b))) {
+            let page = pb.pages.len();
+            pb.block_snaps.retain(|(_, s, _)| s.pages == page);
+            pb.block_snaps.push((block, pb.snapshot(), ctx.snapshot()));
+        }
         match &**b {
             Block::Para(p) => place_para(ctx, pb, p, block, last, body_top),
             Block::Table(t) => place_table(ctx, pb, t, block, body_top),
         }
+        if let Some(from) = pb.restart.take() {
+            let snap = pb.block_snaps.iter().position(|(k, _, _)| *k == from);
+            if let Some(i) = snap.filter(|_| restarts < MAX_PAGE_RESTARTS) {
+                restarts += 1;
+                pb.block_snaps.truncate(i + 1);
+                if let Some((_, page, walk)) = pb.block_snaps.pop() {
+                    pb.restore(&page);
+                    ctx.restore(&walk);
+                    let at = (pb.pages.len(), pb.col);
+                    let areas: Vec<(Rect, para::Clear)> =
+                        pb.local_pins.iter().filter(|((k, _), pin)| *k >= from && pin.at == at).flat_map(|(_, pin)| pin.areas.clone()).collect();
+                    pb.excl.extend(areas);
+                    block = from;
+                    continue;
+                }
+            }
+        }
+        block += 1;
     }
+}
+
+/// How many blocks before an object's anchor its page may be placed again from (see
+/// [`place_blocks`]).
+const REACH_BACK_BLOCKS: usize = 4;
+
+/// How many times a run of blocks places its page again for objects reaching back.
+const MAX_PAGE_RESTARTS: usize = 400;
+
+/// A paragraph anchoring an object that text goes only above and below, positioned from the
+/// paragraph or its line.
+fn holds_top_and_bottom(b: &Block) -> bool {
+    let Block::Para(p) = b else { return false };
+    p.objects.iter().any(|o| floating(o).is_some_and(|(_, _, f)| f.wrap == Wrap::TopAndBottom && matches!(f.v_rel, Anchor::Paragraph | Anchor::Line)))
 }
 
 /// Paragraph splits on the current page (in its items from `from` on) that break the paragraph's
@@ -1839,6 +1901,9 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         seeds,
         reach_back: HashMap::new(),
         pin_shift: HashMap::new(),
+        block_snaps: Vec::new(),
+        local_pins: HashMap::new(),
+        restart: None,
     };
     let mut block = 0usize;
     for (si, (end, sect)) in sections.iter().enumerate() {
@@ -2389,7 +2454,12 @@ fn anchor_floats(
             let (w, h) = placed_size(ctx, o, w, h, 0);
             // Where an earlier pass put it, when it reached back into an earlier column of
             // this page (see `layout`).
-            let pinned = pb.seeds.get(&(block, oi)).filter(|s| s.0 + 1 == pb.pages.len()).map(|s| s.1);
+            let pinned = pb
+                .seeds
+                .get(&(block, oi))
+                .filter(|s| s.0 + 1 == pb.pages.len())
+                .map(|s| s.1)
+                .or_else(|| pb.local_pins.get(&(block, oi)).filter(|pin| pin.at == (pb.pages.len(), pb.col)).map(|pin| pin.rect));
             let natural = float_rect(Some(frame), (col_x, width), (top, y0), w, h, float);
             // One that may not overlap others moves down below those it would.
             let natural = if float.keep_apart { below_apart(natural, &pb.apart, (block, oi)) } else { natural };
@@ -2709,6 +2779,39 @@ fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize, 
     place_para_lines(ctx, pb, p, block, section_end, body_top);
 }
 
+/// Whether paragraph `p`'s objects that text goes only above and below (placed at `rects`, in
+/// column `at.1` of page `at.0 - 1`, from the paragraph's top `top`) reach back into text placed
+/// before them on their page and column: they are pinned where they are and the page is placed
+/// again from the last block before them whose start is above them (see [`place_blocks`]).
+fn reach_back_here(pb: &mut PageBuilder, p: &Paragraph, block: usize, rects: &HashMap<usize, Rect>, at: (usize, usize), top: f32) -> bool {
+    if pb.web || pb.at_top() {
+        return false;
+    }
+    let mut reaching = Vec::new();
+    for (oi, o) in p.objects.iter().enumerate() {
+        let (Some(r), Some((_, _, float))) = (rects.get(&oi), floating(o)) else { continue };
+        if float.wrap != Wrap::TopAndBottom || pb.local_pins.get(&(block, oi)).is_some_and(|pin| pin.at == at) {
+            continue;
+        }
+        let areas = wrap_areas(*r, float);
+        if wrap_bounds(&areas).is_some_and(|(a, _)| a.y < top + 0.01) {
+            reaching.push((oi, *r, areas));
+        }
+    }
+    let Some(reach) = reaching.iter().filter_map(|(_, _, areas)| wrap_bounds(areas)).map(|(a, _)| a.y).reduce(f32::min) else { return false };
+    // Text from the last block that starts above the object is placed again.
+    let Some(from) = pb.block_snaps.iter().rev().find(|(k, s, _)| *k < block && s.pages == at.0 && s.col == at.1 && s.y <= reach).map(|(k, _, _)| *k)
+    else {
+        return false;
+    };
+    for (oi, rect, areas) in reaching {
+        pb.reach_back.remove(&(block, oi));
+        pb.local_pins.insert((block, oi), LocalPin { at, rect, areas });
+    }
+    pb.restart = Some(from);
+    true
+}
+
 /// Notes which of paragraph `p`'s floating objects (placed at `rects`, from the paragraph's
 /// column starting at `col_x`, column `at.1` of page `at.0 - 1`) reach back into an earlier column
 /// of the page, whose text was laid out without them (see [`PageBuilder::reach_back`]).
@@ -2720,10 +2823,22 @@ fn note_reach_back(
     (pages, col): (usize, usize),
     (col_x, top): (f32, f32),
 ) {
+    let at_top = pb.at_top();
     for (oi, o) in p.objects.iter().enumerate() {
+        // Kept in place while the text before it on its page was placed again (see
+        // `reach_back_here`): its page is settled.
+        if pb.local_pins.get(&(block, oi)).is_some_and(|pin| pin.at == (pages, col)) {
+            pb.reach_back.remove(&(block, oi));
+            continue;
+        }
         let area = match (rects.get(&oi), floating(o)) {
             (Some(r), Some((_, _, float))) if pages > 0 => {
-                wrap_bounds(&wrap_areas(*r, float)).filter(|(a, _)| (col > 0 && a.x < col_x - 0.5) || a.y < top - 0.5).map(|(a, tb)| (*r, a, tb))
+                // Text above an object it goes only above and below moves below it already when the
+                // object just touches it.
+                let touches = |a: &Rect, clear: para::Clear| clear == para::Clear::Below && !at_top && a.y < top + 0.01;
+                wrap_bounds(&wrap_areas(*r, float))
+                    .filter(|(a, clear)| (col > 0 && a.x < col_x - 0.5) || a.y < top - 0.5 || touches(a, *clear))
+                    .map(|(a, tb)| (*r, a, tb))
             }
             _ => None,
         };
@@ -2755,6 +2870,9 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     let mut anchor_col = (pb.col_x(), pb.col_w());
     let mut anchor_at = (pb.pages.len(), pb.col);
     note_reach_back(pb, p, block, &float_rects, anchor_at, (anchor_col.0, anchor_y.0));
+    if reach_back_here(pb, p, block, &float_rects, anchor_at, anchor_y.0) {
+        return;
+    }
     let spot = |pb: &PageBuilder| (pb.pages.len(), pb.col);
     let placed_at = spot(pb);
     if pl.rp.page_break_before && !pb.at_top() && !pb.web {
@@ -3441,3 +3559,5 @@ mod tests_paragraph_borders;
 mod tests_picture_grid_lines;
 #[cfg(test)]
 mod tests_raised_lines;
+#[cfg(test)]
+mod tests_top_and_bottom_reach;

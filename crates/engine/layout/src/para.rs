@@ -2258,6 +2258,30 @@ fn break_lines(
             break;
         }
     }
+    // The last line takes the paragraph's space after with it: when that space reaches (or
+    // touches) an object text goes only above and below, the line goes below the object.
+    let pushed = lines.get(row_first..).filter(|r| r.len() == 1).and_then(|r| r.first()).and_then(|row| {
+        let line_end = row.top + row.height;
+        exclusions
+            .iter()
+            .filter(|e| {
+                e.clear == Clear::Below
+                    && e.top >= line_end - 0.01
+                    && e.top <= line_end + rp.space_after.max(0.0) + 0.01
+                    && e.right > rp.indent_left
+                    && e.left < base_right
+            })
+            .map(|e| e.bottom)
+            .reduce(f32::max)
+    });
+    if let Some(below) = pushed
+        && let Some(last) = lines.last_mut()
+    {
+        let shift = below - last.top;
+        last.top += shift;
+        last.baseline += shift;
+        top += shift;
+    }
     // Hang the drop cap from the first line's caps down to line N's baseline, left of the text.
     if let Some((nc, dl, dw)) = pl.drop_cap
         && let (Some(l0), Some(ln)) = (lines.first(), lines.get((dl as usize).min(lines.len()).saturating_sub(1)))
