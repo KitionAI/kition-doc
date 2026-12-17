@@ -390,14 +390,15 @@ pub fn shown_family(family: &str, east_asian: bool) -> Option<String> {
 }
 
 /// The face for a character the run's font lacks (outside complex scripts): arrows, enclosed
-/// numbers and other symbols are drawn in a Song face, then PingFang SC. The installed one-em
-/// STSong stands in for the Song face. `None`: none covers it.
+/// numbers and other symbols are drawn in a Song face, then PingFang SC, then Arial Unicode MS
+/// (white triangles ◁ ▷, which neither has). The installed one-em STSong stands in for the Song
+/// face. `None`: none covers it.
 pub fn symbol_fallback(c: char, bold: bool, italic: bool) -> Option<Resolved> {
     symbol_fallback_in(FontDb::global(), c, bold, italic)
 }
 
 pub(crate) fn symbol_fallback_in(db: &FontDb, c: char, bold: bool, italic: bool) -> Option<Resolved> {
-    ["STSong", "PingFang SC"].iter().find_map(|candidate| {
+    ["STSong", "PingFang SC", "Arial Unicode MS"].iter().find_map(|candidate| {
         if !db.has_family(candidate) {
             return None;
         }

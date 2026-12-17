@@ -172,6 +172,21 @@ fn a_symbol_the_run_font_lacks_falls_back_to_song_then_pingfang() {
 }
 
 #[test]
+fn a_symbol_neither_song_nor_pingfang_has_falls_back_to_arial_unicode() {
+    let db = FontDb::with_font_dirs(Vec::new());
+    db.set_system_fallback(false);
+    let add = |family: &str| {
+        let face =
+            make_face(FontBytes::Owned(Arc::new(synthetic_han_font())), 0, family.into(), "Regular".into(), family.into(), Vec::new()).unwrap();
+        db.faces.write().unwrap().push(Arc::new(face));
+    };
+    add("Arial Unicode MS");
+    assert_eq!(word::symbol_fallback_in(&db, '\u{4e2d}', false, false).unwrap().face.family, "Arial Unicode MS");
+    add("PingFang SC");
+    assert_eq!(word::symbol_fallback_in(&db, '\u{4e2d}', false, false).unwrap().face.family, "PingFang SC", "after PingFang SC");
+}
+
+#[test]
 fn font_charset_selects_a_regional_face_without_replacing_available_fonts() {
     let db = FontDb::with_font_dirs(Vec::new());
     db.set_system_fallback(false);

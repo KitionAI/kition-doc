@@ -363,7 +363,7 @@ struct Builder<'a> {
     env: &'a ParaEnv<'a>,
     styles: Vec<StyleRun>,
     /// Hash of a style's format → (index in `styles`, small caps), see `style`.
-    style_index: std::collections::HashMap<u64, Vec<(u16, bool)>>,
+    style_index: std::collections::HashMap<u64, Vec<(u16, bool, bool)>>,
     glyphs: Vec<Glyph>,
     clusters: Vec<Cluster>,
     /// Bidi level per byte of the paragraph text (empty: all left to right).
@@ -380,6 +380,9 @@ struct Builder<'a> {
 #[derive(Clone, Copy)]
 struct SegKey {
     face: Option<FaceRef>,
+    /// `face` draws characters the run's font (and its stand-in) lacks: the line takes that
+    /// face's own height.
+    filler: bool,
     small: bool,
     /// Formatted with the complex-script properties (Persian, Arabic, Hebrew…).
     complex: bool,
@@ -391,6 +394,7 @@ struct SegKey {
 impl SegKey {
     fn same(&self, o: &SegKey) -> bool {
         self.face.map(|f| f.id()) == o.face.map(|f| f.id())
+            && self.filler == o.filler
             && self.small == o.small
             && self.complex == o.complex
             && self.east_asian == o.east_asian
@@ -459,7 +463,8 @@ impl<'a> Builder<'a> {
     }
 
     /// Style index for a resolved char in `face` (caps-scaled `size` override for small caps).
-    fn style(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, small: bool) -> u16 {
+    /// `filler`: the face draws characters the run's font lacks, at its own line height.
+    fn style(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, small: bool, filler: bool) -> u16 {
         let r = self.requested_font(&rc.font, rc.bold, rc.italic);
         let face = face_override.unwrap_or(r.face);
         // The display list reads every run's format (link target, strike kind, underline colour,
@@ -470,15 +475,16 @@ impl<'a> Builder<'a> {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             // (The colours are left to the comparison: a stored colour is not hashable.)
-            (face.id(), small, &rc.font, rc.size.to_bits(), rc.bold, rc.italic, rc.highlight).hash(&mut h);
+            (face.id(), small, filler, &rc.font, rc.size.to_bits(), rc.bold, rc.italic, rc.highlight).hash(&mut h);
             (rc.strike, rc.double_strike, &rc.link, rc.ins, rc.del, rc.hidden).hash(&mut h);
             h.finish()
         };
         let bucket = self.style_index.entry(key).or_default();
         // Formats that never compare equal (a NaN from a hostile file) get their own styles; a capped
         // scan keeps such a bucket from turning quadratic.
-        for &(i, s) in bucket.iter().rev().take(64) {
+        for &(i, s, f) in bucket.iter().rev().take(64) {
             if s == small
+                && f == filler
                 && let Some(st) = self.styles.get(i as usize)
                 && st.face.id() == face.id()
                 && (Arc::ptr_eq(&st.rc, rc) || *st.rc == **rc)
@@ -488,10 +494,10 @@ impl<'a> Builder<'a> {
         }
         let size = rc.draw_size() * if small { 0.8 } else { 1.0 };
         // A missing family with a known line height of its own takes that height, whatever face
-        // stands in for it here.
+        // stands in for it here; a face filling in characters the family lacks has its own.
         let stands_for = if face_override.is_some_and(|f| f.id() != r.face.id()) { rc.font_ea.as_str() } else { rc.font.as_str() };
         let measured = kition_doc_fonts::word::measured_line_metrics(stands_for)
-            .filter(|_| kition_doc_fonts::word::resolve(stands_for, rc.bold, rc.italic).substituted)
+            .filter(|_| !filler && kition_doc_fonts::word::resolve(stands_for, rc.bold, rc.italic).substituted)
             .map(|(a, d)| (a * face.upem, d * face.upem));
         let (a, d) = measured.unwrap_or_else(|| kition_doc_fonts::word::line_metrics(&face));
         let k = size as f64 / face.upem.max(1.0);
@@ -515,7 +521,7 @@ impl<'a> Builder<'a> {
         };
         let i = self.styles.len().min(u16::MAX as usize) as u16;
         self.styles.push(st);
-        self.style_index.entry(key).or_default().push((i, small));
+        self.style_index.entry(key).or_default().push((i, small, filler));
         i
     }
 
@@ -560,11 +566,11 @@ impl<'a> Builder<'a> {
             } else {
                 primary
             };
-            let face = match cur {
-                Some(k) if mark => k.face,
-                _ if prim.covers(c) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => east_asian.then_some(prim),
+            let (face, filler) = match cur {
+                Some(k) if mark => (k.face, k.filler),
+                _ if prim.covers(c) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => (east_asian.then_some(prim), false),
                 // Stay in the fallback face the word started in while it covers the letters.
-                Some(SegKey { face: Some(f), .. }) if f.covers(c) => Some(f),
+                Some(SegKey { face: Some(f), filler, .. }) if f.covers(c) => (Some(f), filler),
                 _ => {
                     let (bold, italic) = if complex { (rc.bold_cs, rc.italic_cs) } else { (rc.bold, rc.italic) };
                     let regional = east_asian.then(|| self.east_asian_font(rc, c, bold, italic).face).filter(|face| face.covers(c));
@@ -574,14 +580,19 @@ impl<'a> Builder<'a> {
                             .flatten()
                             .map(|r| r.face)
                     };
-                    regional
-                        .or_else(symbol)
-                        .or_else(|| kition_doc_fonts::FontDb::global().fallback_styled(c, prim.id(), bold, italic).map(|f| FaceRef::of(&f)))
+                    match regional {
+                        Some(face) => (Some(face), false),
+                        None => {
+                            let filled = symbol()
+                                .or_else(|| kition_doc_fonts::FontDb::global().fallback_styled(c, prim.id(), bold, italic).map(|f| FaceRef::of(&f)));
+                            (filled, filled.is_some())
+                        }
+                    }
                 }
             };
             let small = rc.small_caps && !rc.caps && c.is_lowercase();
             let rtl = use_levels && self.levels.get(base + i).is_some_and(|l| l % 2 == 1);
-            let k = SegKey { face, small, complex, east_asian, rtl };
+            let k = SegKey { face, filler, small, complex, east_asian, rtl };
             match cur {
                 Some(p) if p.same(&k) => {}
                 Some(p) => {
@@ -606,7 +617,7 @@ impl<'a> Builder<'a> {
             };
             let rc = &rc;
             let small = key.small;
-            let si = self.style(rc, key.face, small);
+            let si = self.style(rc, key.face, small, key.filler);
             let Some(st) = self.styles.get(si as usize).cloned() else { continue };
             let upper = rc.caps || small;
             let map = |c: char| if upper { c.to_uppercase().next().unwrap_or(c) } else { c };
@@ -672,7 +683,7 @@ impl<'a> Builder<'a> {
             if let Some(piece) = text.get(from..index).filter(|piece| !piece.is_empty()) {
                 self.shape_atomic(piece, start, end, rc);
             }
-            let style = self.style(rc, None, false);
+            let style = self.style(rc, None, false, false);
             let g = self.glyphs.len() as u32;
             self.clusters.push(Cluster {
                 start,
@@ -700,7 +711,7 @@ impl<'a> Builder<'a> {
         self.shape_with(text, start, rc, None, false);
         let added: Vec<Cluster> = self.clusters.drain(before..).collect();
         if added.is_empty() {
-            let si = self.style(rc, None, false);
+            let si = self.style(rc, None, false, false);
             let g = self.glyphs.len() as u32;
             self.clusters.push(Cluster {
                 start,
@@ -934,7 +945,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         },
     };
     let mark_rc = resolve(&p.mark);
-    let mark_style = b.style(&mark_rc, None, false);
+    let mark_style = b.style(&mark_rc, None, false, false);
     let mut has_page_fields = false;
     let mut notes = Vec::new();
     let mut obj_index = 0usize;
@@ -969,7 +980,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
                 Some(last) if last.end == range.start => last.end = range.end,
                 _ => left.push(range.clone()),
             }
-            let si = b.style(&rc, None, false);
+            let si = b.style(&rc, None, false, false);
             let g = b.glyphs.len() as u32;
             // The note of a hidden reference mark is still printed (and numbered); a deleted
             // reference is gone from the final text, note and all.
@@ -1045,7 +1056,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             }
             seg = i + c.len_utf8();
             let (start, end) = (range.start + i, range.start + i + c.len_utf8());
-            let si = b.style(&rc, None, false);
+            let si = b.style(&rc, None, false, false);
             let g = b.glyphs.len() as u32;
             let push = |b: &mut Builder, kind: ClKind, adv: f32, h: f32| {
                 b.clusters.push(Cluster { start, end, adv, kind, style: si, g0: g, g1: g, break_after: false, obj_h: h, obj_d: 0.0, dot: false })
