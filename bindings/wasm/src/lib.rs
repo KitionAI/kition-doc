@@ -746,16 +746,31 @@ impl KitDocument for DocDocument {
         Ok(raster::render_area(Frame { rgba: &full, width: w, height: h }, 0, 0, w as i32, h as i32, width, height))
     }
 
-    /// The font families the document's text uses (engine contract E9b): what its host is asked
-    /// to lend. Any face of each: a family's bold and italic come with it.
+    /// The font families the document's text uses, then the families that stand in for them when
+    /// they are missing (engine contract E9b): what its host is asked to lend. Any face of each: a
+    /// family's bold and italic come with it.
     fn font_families(&self) -> Vec<kition_kit::fonts::FontUse> {
-        kition_doc_engine::cmd::format::used_fonts(&self.session.borrow()).into_iter().map(kition_kit::fonts::FontUse::family).collect()
+        let (latin, east_asian) = kition_doc_engine::cmd::format::used_font_slots(&self.session.borrow());
+        let stand_ins: Vec<String> = latin
+            .iter()
+            .flat_map(|name| kition_doc_fonts::word::stand_ins(name, false))
+            .chain(east_asian.iter().flat_map(|name| kition_doc_fonts::word::stand_ins(name, true)))
+            .map(str::to_owned)
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        latin
+            .into_iter()
+            .chain(east_asian)
+            .chain(stand_ins)
+            .filter(|name| seen.insert(name.to_lowercase()))
+            .map(kition_kit::fonts::FontUse::family)
+            .collect()
     }
 
     /// The font files the host lent, ahead of the faces Kition Doc ships under the same names
     /// (engine contract E9b).
     fn add_fonts(files: Vec<kition_kit::fonts::FontFile>) -> usize {
-        kition_doc_fonts::FontDb::global().add_lent_fonts(files.into_iter().map(|file| (file.bytes, file.index)).collect())
+        kition_doc_fonts::FontDb::global().add_lent_fonts(files.into_iter().map(|file| (file.bytes, file.indices)).collect())
     }
 
     /// The families the host can lend: the Font box offers them (`font.list`, group `available`).

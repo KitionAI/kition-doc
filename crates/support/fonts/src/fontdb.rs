@@ -54,6 +54,9 @@ pub struct FontFace {
     /// Semibold"): the typographic family for Regular, Bold and Italic faces, the family plus the
     /// other style words for the rest. See [`legacy_family`].
     pub legacy_family: String,
+    /// The family's names in other languages ("宋体" for SimSun), for a face the host lent: a
+    /// document names the family by any of them (engine contract E9b). Empty for the others.
+    pub aliases: Vec<String>,
     /// usWeightClass-style weight (400 = regular).
     pub weight: f32,
     pub italic: bool,
@@ -164,7 +167,9 @@ impl FontFace {
     }
     /// Is `family` this face's typographic or legacy family name?
     pub fn named(&self, family: &str) -> bool {
-        self.family.eq_ignore_ascii_case(family) || self.legacy_family.eq_ignore_ascii_case(family)
+        self.family.eq_ignore_ascii_case(family)
+            || self.legacy_family.eq_ignore_ascii_case(family)
+            || self.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(family))
     }
     /// Does the face map `c` to a glyph?
     pub fn covers(&self, c: char) -> bool {
@@ -577,6 +582,7 @@ fn make_face(bytes: FontBytes, index: u32, family: String, style: String, legacy
         family,
         style,
         legacy_family,
+        aliases: Vec::new(),
         weight,
         italic,
         upem: m.units_per_em.max(1) as f64,
@@ -592,6 +598,20 @@ fn make_face(bytes: FontBytes, index: u32, family: String, style: String, legacy
         index,
         bmp: std::sync::OnceLock::new(),
     })
+}
+
+/// A face's family names in every language its name table has, but the ones it is known by.
+fn family_aliases(font: &skrifa::FontRef<'_>, face: &FontFace) -> Vec<String> {
+    let mut aliases: Vec<String> = Vec::new();
+    for id in [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME] {
+        for name in font.localized_strings(id) {
+            let name = name.to_string();
+            if !name.is_empty() && !face.named(&name) && !aliases.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
+                aliases.push(name);
+            }
+        }
+    }
+    aliases
 }
 
 /// The named style part of a style with axis settings (`Bold {wght:650}` → `Bold`).
@@ -743,13 +763,15 @@ impl FontDb {
     /// the whole batch or none of it. `index` takes one face of a collection, `None` every face.
     /// A lent face comes before a face of the same family and style shipped with the kit, and one
     /// lent before is skipped. Returns how many faces were added.
-    pub fn add_lent_fonts(&self, files: Vec<(Vec<u8>, Option<u32>)>) -> usize {
+    pub fn add_lent_fonts(&self, files: Vec<(Vec<u8>, Vec<u32>)>) -> usize {
         let mut new = Vec::new();
-        for (bytes, index) in files {
+        for (bytes, indices) in files {
             let data = Arc::new(bytes);
-            for f in enumerate_faces(&data).into_iter().filter(|f| index.is_none_or(|index| f.index == index)) {
-                if let Some(f) = make_face(FontBytes::Owned(data.clone()), f.index, f.family, f.style, f.legacy, f.coords) {
-                    new.push(Arc::new(f));
+            for f in enumerate_faces(&data).into_iter().filter(|f| indices.is_empty() || indices.contains(&f.index)) {
+                let index = f.index;
+                if let Some(mut face) = make_face(FontBytes::Owned(data.clone()), index, f.family, f.style, f.legacy, f.coords) {
+                    face.aliases = skrifa::FontRef::from_index(&data, index).map(|font| family_aliases(&font, &face)).unwrap_or_default();
+                    new.push(Arc::new(face));
                 }
             }
         }
@@ -1005,6 +1027,10 @@ impl FontDb {
         if cands.is_empty() {
             // A legacy family name: choose among the faces it names (bold and italic as usual).
             cands = faces.iter().filter(|f| f.legacy_family.eq_ignore_ascii_case(family)).collect();
+        }
+        if cands.is_empty() {
+            // A lent family's name in another language ("宋体" for SimSun).
+            cands = faces.iter().filter(|f| f.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(family))).collect();
         }
         if cands.is_empty() {
             return None;

@@ -497,19 +497,19 @@ fn lent_fonts_come_first_once_and_move_the_revision() {
     let regular = renamed("SourceSans3-Regular.ttf");
     let bold = renamed("SourceSans3-Bold.ttf");
     let ttc = collection(&[regular.clone(), bold]);
-    assert_eq!(db.add_lent_fonts(vec![(ttc.clone(), Some(1))]), 1, "only the face the host named");
+    assert_eq!(db.add_lent_fonts(vec![(ttc.clone(), vec![1])]), 1, "only the face the host named");
     assert!(db.revision() > before);
     assert_eq!(db.face(FAMILY, "Bold").family, FAMILY);
     assert!(!db.face(FAMILY, "Regular").style.eq_ignore_ascii_case("Regular"), "the regular face was not lent yet");
 
     // The shipped Source Sans 3 Regular, lent by the host: the lent face answers from now on.
     let source = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/fonts/SourceSans3-Regular.ttf")).unwrap();
-    assert_eq!(db.add_lent_fonts(vec![(source.clone(), None), (regular, None)]), 2);
+    assert_eq!(db.add_lent_fonts(vec![(source.clone(), vec![]), (regular, vec![])]), 2);
     assert_ne!(db.face("Source Sans 3", "Regular").id(), shipped, "a lent face before the shipped one");
     assert_eq!(db.face(FAMILY, "Regular").style, "Regular");
 
     let revision = db.revision();
-    assert_eq!(db.add_lent_fonts(vec![(source, None), (ttc, None)]), 0, "lent before: skipped");
+    assert_eq!(db.add_lent_fonts(vec![(source, vec![]), (ttc, vec![])]), 0, "lent before: skipped");
     assert_eq!(db.revision(), revision);
 }
 
@@ -519,4 +519,34 @@ fn lendable_families_are_kept_as_the_host_gave_them() {
     assert!(db.lendable().is_empty());
     db.set_lendable(vec![("SimSun".into(), Some("宋体".into())), ("Inter".into(), None)]);
     assert_eq!(db.lendable(), vec![("SimSun".to_owned(), Some("宋体".to_owned())), ("Inter".to_owned(), None)]);
+}
+
+/// A lent face is found by its family's name in another language ("宋体" for SimSun), as a
+/// document names it.
+#[test]
+fn a_lent_face_answers_to_its_family_in_another_language() {
+    let db = FontDb::with_font_dirs(Vec::new());
+    let mut face =
+        make_face(FontBytes::Owned(Arc::new(renamed("SourceSans3-Regular.ttf"))), 0, FAMILY.into(), "Regular".into(), FAMILY.into(), Vec::new())
+            .unwrap();
+    face.aliases = vec!["测试宋体".into()];
+    db.faces.write().unwrap().insert(0, Arc::new(face));
+    assert!(db.has_family("测试宋体"));
+    assert_eq!(db.face("测试宋体", "Regular").family, FAMILY);
+}
+
+/// The families asked for besides a document's own: its substitutes, and for an East Asian
+/// family the Song faces Chinese text falls back to.
+#[test]
+fn stand_ins_name_the_faces_a_missing_family_is_drawn_in() {
+    assert!(word::stand_ins("Calibri", false).contains(&"Carlito"));
+    let song = word::stand_ins("宋体", false);
+    assert!(song.contains(&"Songti SC") && song.contains(&"STSong"), "{song:?}");
+    // A family only the font table calls Chinese is in the East Asian slot: Song faces too.
+    assert!(word::stand_ins("FangS-SC", true).contains(&"Songti SC"));
+    let names = word::stand_ins("微软雅黑", true);
+    let mut unique = names.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len(), "each once: {names:?}");
 }

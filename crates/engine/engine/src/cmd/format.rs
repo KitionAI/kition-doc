@@ -666,7 +666,14 @@ const WESTERN_FONTS: &[&str] = &[
 /// styles, as they are named: what `font.list` puts first and what a host is asked to lend
 /// (engine contract E9b). Theme references (`+mj-lt`) and hidden names (`.SF`) are left out.
 pub fn used_fonts(s: &Session) -> std::collections::BTreeSet<String> {
+    let (latin, east_asian) = used_font_slots(s);
+    latin.into_iter().chain(east_asian).collect()
+}
+
+/// [`used_fonts`] by slot: the Latin fonts, and the East Asian ones (each slot's names once).
+pub fn used_font_slots(s: &Session) -> (std::collections::BTreeSet<String>, std::collections::BTreeSet<String>) {
     let mut used = std::collections::BTreeSet::new();
+    let mut used_ea = std::collections::BTreeSet::new();
     let stories = std::iter::once(kition_doc_doc::StoryRef::Body).chain(s.doc.parts.keys().map(|k| kition_doc_doc::StoryRef::Part(*k)));
     let mut runs = 0usize;
     'stories: for story in stories {
@@ -675,15 +682,21 @@ pub fn used_fonts(s: &Session) -> std::collections::BTreeSet<String> {
             for props in p.runs.iter().map(|r| &r.props).chain(std::iter::once(&p.mark)) {
                 let r = s.doc.styles.resolve_char(p.props.style.as_deref(), props);
                 used.insert(r.font);
-                used.insert(r.font_ea);
+                used_ea.insert(r.font_ea);
                 runs += 1;
-                if runs > 50_000 || used.len() > 200 {
+                if runs > 50_000 || used.len() + used_ea.len() > 200 {
                     break 'stories;
                 }
             }
         }
     }
-    used.into_iter().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty() && !name.starts_with('.') && !name.starts_with('+')).collect()
+    let named = |set: std::collections::BTreeSet<String>| -> std::collections::BTreeSet<String> {
+        set.into_iter()
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty() && !name.starts_with('.') && !name.starts_with('+'))
+            .collect()
+    };
+    (named(used), named(used_ea))
 }
 
 fn font_list(s: &Session) -> Value {

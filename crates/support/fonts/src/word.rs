@@ -318,6 +318,20 @@ pub fn resolve_east_asian(family: &str, language: Option<&str>, sample: char, bo
     east_asian_fallback(FontDb::global(), language, sample, bold, italic).unwrap_or(requested)
 }
 
+/// The families that may stand in for `family` when it is missing (the substitutes Word documents
+/// are drawn with here, and, in the East Asian slot, the Song faces Chinese text falls back to):
+/// what a host is asked to lend besides `family` itself (engine contract E9b), so a document lays
+/// out as it does where those faces are installed. The host lends only what it has.
+pub fn stand_ins(family: &str, east_asian_slot: bool) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = substitutes(family).to_vec();
+    if east_asian_slot || is_east_asian_family(family) {
+        names.extend(SONG.iter().chain(MING));
+    }
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|name| seen.insert(name.to_ascii_lowercase()));
+    names
+}
+
 /// Whether `family` is a font for Chinese, Japanese or Korean text: a name written in those
 /// scripts (宋体, ＭＳ 明朝), a known one (SimSun, Microsoft YaHei, PingFang SC, Yu Gothic…), or an
 /// installed face that declares an East Asian code page. Choosing such a font for text sets its

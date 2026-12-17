@@ -1606,6 +1606,8 @@ fn the_document_names_its_fonts_and_the_font_box_offers_the_lent_ones() {
     let uses = doc.font_families();
     assert!(uses.contains(&kition_kit::fonts::FontUse::family("Lent Test Song")), "{uses:?}");
     assert!(uses.iter().all(|font| !font.font_family.starts_with('+') && font.weight.is_none()), "{uses:?}");
+    // A missing East Asian family brings the Song faces Chinese text falls back to.
+    assert!(uses.contains(&kition_kit::fonts::FontUse::family("Songti SC")), "{uses:?}");
 
     DocDocument::set_font_families(&[kition_kit::fonts::FontFamilyEntry {
         font_family: "Lent Test Hei".into(),
