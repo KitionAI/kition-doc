@@ -96,7 +96,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ## Commands
 
-292 commands, by menu.
+294 commands, by menu.
 
 ### (no menu)
 
@@ -477,7 +477,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `name` string
 - `crossReference.insert` (writes): Inserts a cross-reference to a heading, bookmark, figure or table, showing its text, number or page.
   - `show` string, one of `text` | `page` | `number` | `aboveBelow`
-  - `target` string, text / name / number
+  - `target` string, a heading's text, a bookmark's name or a caption's number; not an object
   - `to` string, one of `heading` | `bookmark` | `figure` | `table`
 
 ### Insert > Header & Footer
@@ -522,7 +522,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `code` string, the field code
   - `result` string
 - `field.insertDocProperty` (writes): Inserts a document property (`title`, `author`, `subject`…) as a field at the caret.
-  - `name` string, one of `Title` | `Author` | `Subject` | `Keywords` | `Comments` | `Category`
+  - `name` string, one of `title` | `author` | `subject` | `keywords` | `comments` | `category`
 
 ### Home > Paragraph > Borders
 
@@ -701,15 +701,23 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `comment.add` (writes): Starts a comment thread with its first comment on the selection (or the word at the caret), or on an anchor; answers the thread id.
   - `anchor` object, Where the thread goes, as KitCommon anchors are written: {ids, field?, range?: {start, end}, page?, quote?, label?}, as comment.anchor answers it for the selection. Without it the selection, or the word at the caret.
   - `body` string, required, The comment text; each line a paragraph.
+  - `mentions` object[], The people the text mentions: each {person (a principal id), name, start, length}, where the text says "@" and the name, `start` and `length` in UTF-16 units of the text (as JavaScript counts). The text stays plain "@Name"; the mentions are Kition's.
   - `name` string, The author's display name.
+  - `suggest` object, A suggested change: the thread's anchored text becomes `text` ("" deletes it) when an editor accepts it (comment.accept).
 - `comment.reply` (writes): Adds a reply to a comment thread.
   - `body` string, required, The reply text.
   - `id` string or integer, required, The thread: `c<n>`, or a tool id `thread:<id>` or `comment:<id>`.
+  - `mentions` object[], The people the text mentions: each {person (a principal id), name, start, length}, where the text says "@" and the name, `start` and `length` in UTF-16 units of the text (as JavaScript counts). The text stays plain "@Name"; the mentions are Kition's.
   - `name` string
 - `comment.edit` (writes): Replaces a comment's text: the thread's first comment, or the one `comment` names.
   - `body` string, required, The new text; each line a paragraph.
   - `comment` string or integer, One comment of the thread; its first by default.
   - `id` string or integer, required, The thread.
+  - `mentions` object[], The people the new text mentions, as comment.add takes them; without it, the mentions the text still says are kept (moved with their names) and the others dropped.
+- `comment.accept` (writes): Accepts a comment thread's suggested change: the thread's anchored text becomes the suggested text as a tracked change (a deletion and an insertion) whose author is who suggested it, whether or not changes are being tracked, and the thread is resolved. Refused when the anchored text changed since the suggestion was made, and for a commenter.
+  - `id` string, The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in.
+- `comment.reject` (writes): Rejects a comment thread's suggested change: the thread is resolved and the text stays as it is. Refused for a commenter.
+  - `id` string, The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in.
 - `comment.resolve` (writes): Resolves a comment thread, or reopens it with `resolved: false`.
   - `id` string or integer, The thread; by default the one the selection is in.
   - `resolved` boolean, default `true`, False reopens the thread.
@@ -725,7 +733,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `comment.move` (writes): Gives a comment thread another place: its range moves to the anchor.
   - `anchor` object, The new place, as comment.anchor answers one.
   - `id` string or integer, required, The thread.
-- `comment.list` (reads): Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created).
+- `comment.list` (reads): Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created); a comment's `mentions` ({person, name, start, length}) and a thread's first comment's `suggest` ({text, quote, outcome?}) when it has them.
   - `author` string, Only threads with a comment by this author (a principal id or a display name).
   - `resolved` boolean, Only resolved threads (true) or open ones (false).
 - `comment.anchor` (reads): Answers the selection as a comment anchor for a host that keeps comment threads itself (Kit UI protocol section 7k): the paragraphs' object ids, the text range, the quoted text and the page; null for a caret. No parameters.

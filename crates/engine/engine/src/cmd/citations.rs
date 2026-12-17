@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("crossReference.insert", "Cross-reference", "Insert › Links", cross_ref)
-            .params(r#"{"to": "heading|bookmark|figure|table", "target": string (text / name / number), "show"?: "text|page|number|aboveBelow"} or {} to list targets"#),
+            .params(r#"{"to": "heading|bookmark|figure|table", "target": string (a heading's text, a bookmark's name or a caption's number; not an object), "show"?: "text|page|number|aboveBelow"} or {} to list targets"#),
         CommandSpec::new("footnote.options", "Footnote and Endnote", "References › Footnotes", |s, v| {
             if let Some(f) = p::str(v, "footnoteFormat") {
                 s.doc.settings.footnote_format = kition_doc_doc::section::NumFormat::from_ooxml(f);
