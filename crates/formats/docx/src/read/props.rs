@@ -51,12 +51,13 @@ impl PropCtx {
             match k.name.as_str() {
                 "w:rStyle" => c.style = k.attr("w:val").filter(|v| !v.is_empty()).map(|v| self.style_id(v)),
                 "w:rFonts" => {
+                    // The Latin font is the one ASCII text is drawn in, `w:ascii`: a run naming only
+                    // `w:hAnsi` (for other Latin letters) keeps the font it inherits for ASCII.
                     c.font = k
                         .attr("w:ascii")
-                        .or_else(|| k.attr("w:hAnsi"))
                         .filter(|f| !f.is_empty())
                         .map(str::to_string)
-                        .or_else(|| k.attr("w:asciiTheme").or_else(|| k.attr("w:hAnsiTheme")).and_then(|t| self.theme_font(t)))
+                        .or_else(|| k.attr("w:asciiTheme").and_then(|t| self.theme_font(t)))
                         .or_else(|| {
                             // `w:eastAsia` and `w:cs` name fonts for other scripts; they stand in for the
                             // Latin font only when the run is hinted as that script. Otherwise the Latin
