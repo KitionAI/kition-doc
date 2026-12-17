@@ -783,11 +783,14 @@ impl Exporter<'_> {
                     s.set_stroke(None);
                 }
             }
-            Draw::Path { segs, fill: f, stroke, stroke_width, stroke_alpha } => {
+            Draw::Path { segs, fill: f, fill_alpha, gradient, stroke, stroke_width, stroke_alpha } => {
                 let mut pb = PathBuilder::new();
                 append_path(&mut pb, &kition_doc_layout::display::seg_path(segs));
                 let Some(p) = pb.finish() else { return };
-                s.set_fill(f.map(|c| fill(c, 1.0)));
+                match gradient.as_deref().filter(|g| g.gradient.stops.len() >= 2) {
+                    Some(g) => s.set_fill(Some(Fill { paint: gradient_paint(&g.gradient, &g.rect), opacity: norm(1.0), rule: FillRule::NonZero })),
+                    None => s.set_fill(f.map(|c| fill(c, *fill_alpha))),
+                }
                 s.set_stroke(stroke.map(|c| Stroke {
                     paint: rgb::Color::new(c.0, c.1, c.2).into(),
                     opacity: norm(*stroke_alpha),
@@ -795,7 +798,7 @@ impl Exporter<'_> {
                     width: if stroke_width.is_finite() && *stroke_width > 0.0 { stroke_width.clamp(0.25, 200.0) } else { 0.75 },
                     ..Default::default()
                 }));
-                if f.is_some() || stroke.is_some() {
+                if f.is_some() || gradient.is_some() || stroke.is_some() {
                     s.draw_path(&p);
                 }
                 s.set_fill(None);

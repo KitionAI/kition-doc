@@ -24,6 +24,14 @@ pub enum Stroke {
     Wave,
 }
 
+/// A gradient fill of a path, its colours resolved, spread over `rect`: the box of the shape the
+/// path outlines (page coordinates), not the path's own bounds.
+#[derive(Clone, Debug)]
+pub struct PathGradient {
+    pub gradient: kition_doc_doc::drawing::Gradient,
+    pub rect: Rect,
+}
+
 #[derive(Clone, Debug)]
 pub enum Draw {
     Glyphs {
@@ -103,6 +111,10 @@ pub enum Draw {
     Path {
         segs: Vec<PathSeg>,
         fill: Option<Rgb>,
+        /// The fill's opacity.
+        fill_alpha: f32,
+        /// A gradient fill over the path (`fill` its first colour, for what draws one).
+        gradient: Option<std::sync::Arc<PathGradient>>,
         stroke: Option<Rgb>,
         stroke_width: f32,
         stroke_alpha: f32,
@@ -558,7 +570,15 @@ pub fn warp_draws(flat: &[Draw], rect: Rect, preset: &str, adjust: &[(String, f6
                 // A bent path comes back flattened; the plain warp keeps the letters' curves.
                 path_segs(&(back * kition_office_core::warp::warp_path_adj(preset, adjust, w, h, &(fit * &p))), &mut segs);
             }
-            Draw::Path { segs, fill, stroke: stroke.map(|s| s.0), stroke_width: stroke.map_or(0.0, |s| s.1), stroke_alpha: 1.0 }
+            Draw::Path {
+                segs,
+                fill,
+                fill_alpha: 1.0,
+                gradient: None,
+                stroke: stroke.map(|s| s.0),
+                stroke_width: stroke.map_or(0.0, |s| s.1),
+                stroke_alpha: 1.0,
+            }
         })
         .collect()
 }
@@ -609,7 +629,7 @@ fn outlined(draws: Vec<Draw>) -> Vec<Draw> {
             for p in paths {
                 path_segs(&p, &mut segs);
             }
-            Draw::Path { segs, fill: Some(color), stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 }
+            Draw::Path { segs, fill: Some(color), fill_alpha: 1.0, gradient: None, stroke: None, stroke_width: 0.0, stroke_alpha: 1.0 }
         })
         .collect()
 }
@@ -998,7 +1018,15 @@ fn lines(
                             for p in paths {
                                 path_segs(&p, &mut segs);
                             }
-                            out.push(Draw::Path { segs, fill, stroke: Some(o.stroke.resolve(&pal)), stroke_width: o.width, stroke_alpha: alpha });
+                            out.push(Draw::Path {
+                                segs,
+                                fill,
+                                fill_alpha: alpha,
+                                gradient: None,
+                                stroke: Some(o.stroke.resolve(&pal)),
+                                stroke_width: o.width,
+                                stroke_alpha: alpha,
+                            });
                         }
                     }
                     // Letters with a blurred shadow, glow or reflection are ink, printed as a
@@ -1358,6 +1386,8 @@ fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32, prompts: b
                 out.push(Draw::Path {
                     segs,
                     fill: kition_doc_doc::drawing::fill_rgb(fill, &pal),
+                    fill_alpha: kition_doc_doc::drawing::fill_alpha(fill),
+                    gradient: None,
                     stroke: kition_doc_doc::drawing::line_rgb(stroke, &pal),
                     stroke_width: kition_doc_doc::drawing::line_width(stroke) * k,
                     stroke_alpha: 1.0,
@@ -1457,6 +1487,7 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
     let width = dr::line_width(look.stroke);
     if let Geom::Custom { paths, .. } = look.geometry {
         let width = if width.is_finite() { width.clamp(0.0, 200.0) } else { 0.75 };
+        let gradient = dr::fill_gradient(look.fill, pal).map(|gradient| std::sync::Arc::new(PathGradient { gradient, rect }));
         for p in paths {
             let mut segs = Vec::new();
             path_segs(&dr::path_outline(p, rect.x, rect.y, rect.w, rect.h), &mut segs);
@@ -1467,7 +1498,16 @@ fn shape_draws(pal: &kition_doc_doc::Palette, rect: Rect, look: &Look, opts: &Di
             if fill.is_none() && stroke.is_none() {
                 continue;
             }
-            out.push(Draw::Path { segs, fill, stroke, stroke_width: width, stroke_alpha: dr::line_alpha(look.stroke) });
+            let gradient = gradient.clone().filter(|_| fill.is_some());
+            out.push(Draw::Path {
+                segs,
+                fill,
+                fill_alpha: dr::fill_alpha(look.fill),
+                gradient,
+                stroke,
+                stroke_width: width,
+                stroke_alpha: dr::line_alpha(look.stroke),
+            });
         }
         return;
     }

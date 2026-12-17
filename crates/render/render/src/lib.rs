@@ -715,15 +715,24 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 ctx.stroke_path(&shape_path(geometry, r));
             }
         }
-        Draw::Path { segs, fill, stroke, stroke_width, stroke_alpha } => {
+        Draw::Path { segs, fill, fill_alpha, gradient, stroke, stroke_width, stroke_alpha } => {
             let path = kition_doc_layout::display::seg_path(segs);
             if path.elements().is_empty() {
                 return;
             }
             ctx.set_transform(view);
-            if let Some(f) = fill {
-                ctx.set_paint(color(opts.ink(*f), 1.0));
-                ctx.fill_path(&path);
+            match (gradient.as_deref().filter(|g| g.gradient.stops.len() >= 2), fill) {
+                (Some(g), _) => {
+                    let r = &g.rect;
+                    let r = kurbo::Rect::new(r.x as f64, r.y as f64, r.right() as f64, r.bottom() as f64);
+                    ctx.set_paint(gradient_paint(&g.gradient, r, opts));
+                    ctx.fill_path(&path);
+                }
+                (None, Some(f)) => {
+                    ctx.set_paint(color(opts.ink(*f), *fill_alpha));
+                    ctx.fill_path(&path);
+                }
+                _ => {}
             }
             if let Some(s) = stroke {
                 // Width 0 (or none) is a hairline.
