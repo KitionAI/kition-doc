@@ -337,7 +337,7 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     let to = if let Some(pos) = super::pos_param(s, v, "caret.set", "pos")? {
         pos
     } else if let (Some(pg), Some(x), Some(y)) = (p::u64(v, "page"), p::f32(v, "x"), p::f32(v, "y")) {
-        let story = super::story_param(s, v);
+        let story = super::story_param(s, v)?;
         let l = s.layout();
         s.page_hint = pg as usize;
         l.hit(pg as usize, x, y, story).ok_or_else(|| {
@@ -464,7 +464,7 @@ fn select_text(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("select.text: `text` is the text to find and select, such as \"Sales\"; got an empty one".into()));
     }
     let mut count = 0;
-    let story = super::story_param(s, v);
+    let story = super::story_param(s, v)?;
     for path in s.doc.para_paths(story) {
         let Some(p) = s.doc.para(story, &path) else { continue };
         for (i, _) in p.text.match_indices(needle) {

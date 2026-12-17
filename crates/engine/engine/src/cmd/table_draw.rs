@@ -120,7 +120,7 @@ fn draw(s: &mut Session, v: &Value) -> CmdResult {
 
 /// A one-cell table the size of `r`, at the paragraph under the stroke's start.
 fn draw_table(s: &mut Session, v: &Value, l: &DocLayout, page: usize, start: (f32, f32), r: Rect) -> CmdResult {
-    let story = super::story_param(s, v);
+    let story = super::story_param(s, v)?;
     let pos = l.hit(page, start.0, start.1, story).ok_or_else(|| CmdError::Failed("there's no text to put a table at there".into()))?;
     let pos = s.doc.clamp(&pos);
     if pos.path.cell().is_some() {

@@ -559,12 +559,14 @@ fn char_style(s: &mut Session, v: &Value) -> CmdResult {
     apply(s, &|c| c.style = Some(id.clone()))
 }
 
+/// What a character props object takes, for a refusal.
+pub const CHAR_TAKES: &str = "the character members format.state answers in `props` (bold, italic, fontSize, fontFamily, color, underline, …)";
+
 fn set(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(props) = v.get("props") {
         p::char_names(props, "props")?;
     }
-    let props: CharProps =
-        serde_json::from_value(p::colors_as_stored(v.get("props").cloned().unwrap_or(Value::Null))?).map_err(|e| CmdError::Params(e.to_string()))?;
+    let props: CharProps = p::props(v, "props", CHAR_TAKES)?.ok_or_else(|| CmdError::Params(format!("`props` is required, {CHAR_TAKES}")))?;
     apply(s, &|c| c.overlay(&props))
 }
 

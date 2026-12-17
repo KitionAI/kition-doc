@@ -208,6 +208,7 @@ impl DocDocument {
             crate::agent::refuse_unoffered(command)?;
             let named = crate::agent::Named { on: self.context_named, selected: self.agent_selected.get() };
             crate::agent::check(&self.session.borrow().doc, command, &params, named)?;
+            self.refuse_plain(command, &params)?;
             crate::agent::resolve(&self.session.borrow().doc, command, params)?
         } else {
             params

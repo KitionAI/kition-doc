@@ -228,13 +228,38 @@ impl DocDocument {
         params
     }
 
+    /// The schemas the catalogue offers agents, read once, each with its plain parameters
+    /// ([`plain_params`]).
+    fn schemas(&self) -> &'static std::collections::HashMap<String, (Value, Value)> {
+        static SCHEMAS: std::sync::OnceLock<std::collections::HashMap<String, (Value, Value)>> = std::sync::OnceLock::new();
+        SCHEMAS.get_or_init(|| {
+            self.commands()
+                .into_iter()
+                .filter_map(|command| {
+                    let schema = command.schema?;
+                    let plain = plain_params(&schema);
+                    Some((command.id, (schema, plain)))
+                })
+                .collect()
+        })
+    }
+
     /// Refuses a parameter `command` does not take (a typo or a guessed name) before it runs,
-    /// naming the one it resembles, instead of running without it (engine rule E7a). The schemas
-    /// are the ones the catalogue offers agents, read once.
+    /// naming the one it resembles, instead of running without it (engine rule E7a).
     pub(crate) fn refuse_unknown(&self, command: &str, params: &Value) -> Result<(), String> {
-        static SCHEMAS: std::sync::OnceLock<std::collections::HashMap<String, Value>> = std::sync::OnceLock::new();
-        let schemas = SCHEMAS.get_or_init(|| self.commands().into_iter().filter_map(|command| Some((command.id, command.schema?))).collect());
-        schemas.get(command).map_or(Ok(()), |schema| kition_kit::schema::refuse_unknown(command, schema, params))
+        self.schemas().get(command).map_or(Ok(()), |(schema, _)| kition_kit::schema::refuse_unknown(command, schema, params))
+    }
+
+    /// Refuses an agent's plain parameter (a string, number, whole number or yes/no, with its
+    /// words) given as another kind or word, which the command would read as left out
+    /// (`"name": 3`) or cut (`2.5` rows), in the words of the headless gate: the check an agent's
+    /// call gets there, for an agent working in the person's editor. It reads the call as the
+    /// agent wrote it, before its ids are resolved to the engine's own forms (which a person's
+    /// editor sends too, and which the agent's schema does not declare).
+    pub(crate) fn refuse_plain(&self, command: &str, params: &Value) -> Result<(), String> {
+        let Some((_, plain)) = self.schemas().get(command) else { return Ok(()) };
+        let errors = params.as_object().map(|given| kition_kit::schema::param_errors(plain, given)).unwrap_or_default();
+        if errors.is_empty() { Ok(()) } else { Err(kition_kit::schema::refusal(&errors)) }
     }
 
     fn from_session(session: Session) -> Self {
@@ -1314,6 +1339,30 @@ impl DocDocument {
 }
 
 /// Doc's own additions to the exported class, for its embedded editor.
+/// The parameters of `schema` (a `ParameterSchemaSpec`) that take one plain value, a string, a
+/// number, a whole number or yes/no, each with only its type and its words (`enum`): what every
+/// agent's call is checked against before it runs ([`DocDocument::refuse_plain`]). Ranges are
+/// left out (a command keeps a value in its documented range), and so is `required` (the command
+/// says what it needs).
+fn plain_params(schema: &Value) -> Value {
+    let Some(params) = schema.as_object() else { return json!({}) };
+    let plain: serde_json::Map<String, Value> = params
+        .iter()
+        .filter_map(|(name, node)| {
+            let kind = node.get("type").and_then(Value::as_str).filter(|kind| matches!(*kind, "string" | "number" | "integer" | "boolean"))?;
+            let mut only = json!({ "type": kind });
+            if let Some(words) = node.get("enum") {
+                only["enum"] = words.clone();
+            }
+            if let Some(description) = node.get("description") {
+                only["description"] = description.clone();
+            }
+            Some((name.clone(), only))
+        })
+        .collect();
+    Value::Object(plain)
+}
+
 #[cfg(target_arch = "wasm32")]
 pub mod web {
     use kition_kit::wasm_bindgen::prelude::*;

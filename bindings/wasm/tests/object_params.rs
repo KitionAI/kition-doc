@@ -56,7 +56,7 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("table.newStyle", "name", "the new table style's name"),
     ("table.setStyle", "name", "the table style's new name"),
     ("comment.add", "name", "the author's display name, written into the new comment"),
-    ("file.render", "target", "a page by its id (`page:2`), a laid-out page: no object"),
+    ("file.render", "target", "a page by its id (`page:2`) or a check's target: a read, a laid-out page, no object it changes"),
     ("comment.reply", "name", "the author's display name, written into the reply"),
     ("file.setAuthor", "name", "the author of new tracked changes: a session setting"),
     ("format.fontName", "fontFamily", "a font family name, no object"),

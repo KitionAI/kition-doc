@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
+/// What a paragraph props object takes, for a refusal.
+pub const PARA_TAKES: &str = "the paragraph members paragraph.dialog answers in `props` (align, indentLeft, indentRight, indentFirstLine, spaceBefore, spaceAfter, lineSpacing, keepWithNext, …)";
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("format.alignLeft", "Align Left", "Home › Paragraph", |s, _| align(s, (Align::Left, None, None))).key("Mod+L"),
@@ -170,8 +173,7 @@ pub fn specs() -> Vec<CommandSpec> {
             if let Some(props) = v.get("props") {
                 p::para_names(props, "props")?;
             }
-            let props: ParaProps = serde_json::from_value(p::colors_as_stored(v.get("props").cloned().unwrap_or(Value::Null))?)
-                .map_err(|e| CmdError::Params(e.to_string()))?;
+            let props: ParaProps = p::props(v, "props", PARA_TAKES)?.ok_or_else(|| CmdError::Params(format!("`props` is required, {PARA_TAKES}")))?;
             fmt(s, &|p| p.overlay(&props))
         })
         .params(r#"{"props": ParaProps}"#),
@@ -788,20 +790,8 @@ fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(para) = v.get("paragraph") {
         p::para_names(para, "paragraph")?;
     }
-    let chr: Option<kition_doc_doc::CharProps> = v
-        .get("marks")
-        .map(|c| p::colors_as_stored(c.clone()))
-        .transpose()?
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|e| CmdError::Params(e.to_string()))?;
-    let para: Option<ParaProps> = v
-        .get("paragraph")
-        .map(|c| p::colors_as_stored(c.clone()))
-        .transpose()?
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|e| CmdError::Params(e.to_string()))?;
+    let chr: Option<kition_doc_doc::CharProps> = p::props(v, "marks", crate::cmd::format::CHAR_TAKES)?;
+    let para: Option<ParaProps> = p::props(v, "paragraph", PARA_TAKES)?;
     let next = p::str(v, "next").map(str::to_string);
     let name = p::str(v, "name").map(str::to_string);
     let st = s.doc.styles.get_mut(&id).ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
@@ -1011,7 +1001,7 @@ fn dialog(s: &mut Session, v: &Value) -> CmdResult {
         Some(p) => kition_doc_doc::Path(serde_json::from_value(p.clone()).map_err(|e| CmdError::Params(format!("path: {e}")))?),
         None => s.sel.focus.path.clone(),
     };
-    let story = if v.get("path").is_some() { super::story_param(s, v) } else { s.sel.focus.story };
+    let story = if v.get("path").is_some() { super::story_param(s, v)? } else { s.sel.focus.story };
     let p = s.doc.para(story, &path).ok_or_else(|| {
         CmdError::Params(format!(
             "paragraph.dialog: `path` {path} names no paragraph; give a paragraph's path counted from 0, such as [0], or [3, 0, 1, 0] in a table cell"

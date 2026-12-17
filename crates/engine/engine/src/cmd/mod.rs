@@ -456,9 +456,16 @@ pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// Story given in params (`"story": "body"` / `{"part": 3}`), else the caret's.
-pub fn story_param(s: &Session, v: &Value) -> StoryRef {
-    v.get("story").and_then(|x| serde_json::from_value(x.clone()).ok()).unwrap_or(s.sel.focus.story)
+/// Story given in params (`"story": "body"` / `{"part": 3}`), else (left out or `null`) the
+/// caret's. A story given in another form is refused, saying what was given and the forms, rather
+/// than read as the caret's.
+pub fn story_param(s: &Session, v: &Value) -> Result<StoryRef, CmdError> {
+    match v.get("story") {
+        None | Some(Value::Null) => Ok(s.sel.focus.story),
+        Some(x) => serde_json::from_value(x.clone()).map_err(|_| {
+            CmdError::Params(format!("`story` is \"body\" or {{\"part\": n}} (a header, footer, note, comment or text box story); got {x}"))
+        }),
+    }
 }
 
 #[cfg(test)]

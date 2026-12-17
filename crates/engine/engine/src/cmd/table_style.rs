@@ -293,13 +293,22 @@ fn edit(st: &mut Style, v: &Value) -> Result<(), CmdError> {
         }
     }
     if let Some(n) = v.get("bandSize") {
-        parts.band_size = n.as_u64().map(|n| n.clamp(1, 1000) as u32);
+        parts.band_size = match n {
+            Value::Null => None,
+            n => Some(
+                n.as_u64()
+                    .ok_or_else(|| CmdError::Params(format!("`bandSize` is a whole number of rows or columns (1 to 1000); got {n}")))?
+                    .clamp(1, 1000) as u32,
+            ),
+        };
     }
     if v.get("para").is_some() {
         return Err(CmdError::Params("`para` is `paragraph`, as a style stores it".into()));
     }
     if let Some(pp) = v.get("paragraph") {
-        let pp: ParaProps = serde_json::from_value(p::colors_as_stored(pp.clone())?).map_err(|e| CmdError::Params(format!("para: {e}")))?;
+        p::para_names(pp, "paragraph")?;
+    }
+    if let Some(pp) = p::props::<ParaProps>(v, "paragraph", crate::cmd::para::PARA_TAKES)? {
         st.para.overlay(&pp);
         st.para.style = None;
         st.para.numbering = None;

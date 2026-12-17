@@ -1060,7 +1060,9 @@ fn table_point_reads(
         let (Some(x0), Some(y0), Some(x1), Some(y1)) = (number("x0"), number("y0"), number("x1"), number("y1")) else { return };
         match table_draw::stroke(layout, page, x0, y0, x1, y1) {
             Some(table_draw::Stroke::Rect(_)) => {
-                if let Some(pos) = layout.hit(page, x0, y0, kition_doc_engine::cmd::story_param(session, params)) {
+                if let Ok(story) = kition_doc_engine::cmd::story_param(session, params)
+                    && let Some(pos) = layout.hit(page, x0, y0, story)
+                {
                     hold_paragraph(&session.doc, &pos, &["text", "paragraph"], under);
                     crate::place::hit_premises(&session.doc, &pos, under);
                 }

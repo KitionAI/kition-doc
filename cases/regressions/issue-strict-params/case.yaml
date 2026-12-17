@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-strict-params
+feature: doc.agent.recover
+intent: >-
+  A command never answers OK for something it did not do: a parameter in a form it does not read
+  is refused before anything changes, naming the parameter path, what was given and the form to
+  send. An old paragraph member (`indentFirst`) names `indentFirstLine`; `cell.span` names
+  `columnSpan` and table.merge; a member the props object does not read (`spaceBefroe`,
+  `verticalAlgn`) is refused rather than dropped; props or `cellInsets` given as a list are
+  refused rather than read by position; a `story` in another form is refused rather than read as
+  the caret's; a plain parameter of another kind (`"name": 3`, `"rows": "2"`, `"bandSize": "2"`)
+  is refused rather than read as left out. A parameter left out still takes its default.
+layer: gate
+source:
+  kind: probe
+  from: the silent-parameter audit (vocab-clear-1215)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: strict_params
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-16"

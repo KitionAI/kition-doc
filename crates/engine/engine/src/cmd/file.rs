@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"set"?: {title?, subject?, author?, keywords?, comments?, category?}, "custom"?: {name: string | null (removes)}} → {facts: [{label, value}], metadata: {title, subject, author, keywords, comments, category}, custom}"#),
         // A picture for an agent (KitCommon section 3): one page as PNG.
         CommandSpec::new("file.render", "Render Page", "Agents", render_file)
-            .params(r#"{"target"?: {"id": string} (a part by its id as doc_inspect lists it: a page, "page:1" for the first, or a paragraph's or table's for its page; default the caret's), "scale"?: number (pixels per point, 0.1 to 8; 1 by default), "maxSize"?: n (the longer side's largest pixel count)}"#)
+            .params(r#"{"target"?: {"id"?: string (a part by its id as doc_inspect lists it: a page, "page:1" for the first, or a paragraph's, table's, picture's or equation's for its page), "objectId"?: string (a doc_check diagnostic's target.objectId: the paragraph, table, picture or equation), "part"?: string (a doc_check diagnostic's target.part: its page, "page:1")} (a page by its id, or a doc_check diagnostic's target as it is; default the caret's page), "scale"?: number (pixels per point, 0.1 to 8; 1 by default), "maxSize"?: n (the longer side's largest pixel count)}"#)
             .pure(),
         CommandSpec::new("file.options", "Options", "File", |s, _| {
             s.ui_requests.push(json!({"open": "options"}));
@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("file.inspect", "Describe Document", "Agents", inspect).params(r#"{"text"?: bool}"#).pure(),
         CommandSpec::new("file.text", "Document Text", "Agents", |s, v| {
-            let story = super::story_param(s, v);
+            let story = super::story_param(s, v)?;
             Ok(json!({"text": s.doc.plain_text(story)}))
         })
         .pure(),
@@ -436,30 +436,123 @@ fn print_file(s: &mut Session, v: &Value) -> CmdResult {
     file_answer("pdf", "application/pdf", bytes)
 }
 
-/// The page (from 0) render target `target` names: `{"id": "page:2"}`, or a paragraph's or
-/// table's id (`para:…`, `table:…`) for the page it starts on.
-fn render_target(s: &mut Session, target: &Value) -> Option<usize> {
+/// The members a render target takes: a part's `id`, or a check's target as `doc_check` gives it,
+/// `{objectId, part}` (the paragraph, table, picture or equation, and its page).
+const RENDER_TARGET_MEMBERS: [&str; 3] = ["id", "objectId", "part"];
+
+/// The forms of a render target, for a refusal.
+const RENDER_TARGET_FORMS: &str = "{\"id\": \"page:1\"} (a page, or a paragraph's, table's, picture's or equation's id for its page), or a doc_check diagnostic's target as it is, {\"objectId\": \"para:…\", \"part\": \"page:1\"}";
+
+/// The first and last page (from 0) of the paragraph, table, picture or equation `id` names
+/// (`para:…`, `table:…`, `shape:<n>`, `equation:<n>`), for one in a header or footer the first page
+/// that shows it; `Ok(None)` for one on no page (a note, a text box, a header no page shows), `Err`
+/// when `id` names nothing in the document.
+fn object_pages(s: &mut Session, id: &str) -> Result<Option<(usize, usize)>, ()> {
     use kition_doc_doc::{Pos, ids};
-    let members = target.as_object().filter(|members| members.len() == 1)?;
-    let id = members.get("id")?.as_str()?;
-    if let Some(number) = ids::parse_page(id) {
-        return Some(number - 1);
-    }
-    let pos = if let Some(want) = ids::parse_paragraph(id) {
-        let stories = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect::<Vec<_>>();
-        stories.into_iter().find_map(|story| {
-            s.doc
-                .para_paths(story)
-                .into_iter()
-                .map(|path| Pos::new(story, path, 0))
-                .find(|pos| s.doc.para_at(pos).is_some_and(|p| p.props.para_id == Some(want)))
-        })?
+    let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect();
+    // The positions the object starts and ends at.
+    let (start, end) = if let Some(want) = ids::parse_paragraph(id) {
+        stories
+            .iter()
+            .find_map(|story| {
+                s.doc.para_paths(*story).into_iter().find_map(|path| {
+                    let p = s.doc.para(*story, &path).filter(|p| p.props.para_id == Some(want))?;
+                    Some((Pos::new(*story, path.clone(), 0), Pos::new(*story, path, p.len())))
+                })
+            })
+            .ok_or(())?
+    } else if let Some(want) = ids::parse_table(id) {
+        let index = s.doc.body.iter().position(|block| matches!(&**block, Block::Table(t) if t.id == Some(want))).ok_or(())?;
+        let inside: Vec<_> = s.doc.para_paths(StoryRef::Body).into_iter().filter(|path| path.0.first() == Some(&(index as u32))).collect();
+        let first = inside.first().cloned().ok_or(())?;
+        let last = inside.last().cloned().ok_or(())?;
+        let len = s.doc.para(StoryRef::Body, &last).map_or(0, |p| p.len());
+        (Pos::new(StoryRef::Body, first, 0), Pos::new(StoryRef::Body, last, len))
     } else {
-        let want = ids::parse_table(id)?;
-        let index = s.doc.body.iter().position(|block| matches!(&**block, Block::Table(t) if t.id == Some(want)))?;
-        Pos::new(StoryRef::Body, kition_doc_doc::Path(vec![index as u32, 0, 0, 0]), 0)
+        let (uid, equation) = match (ids::parse_shape(id), ids::parse_equation(id)) {
+            (Some(uid), _) => (uid, false),
+            (None, Some(uid)) => (uid, true),
+            (None, None) => return Err(()),
+        };
+        let at = stories
+            .iter()
+            .find_map(|story| {
+                s.doc.para_paths(*story).into_iter().find_map(|path| {
+                    let p = s.doc.para(*story, &path)?;
+                    p.objects.iter().zip(p.object_offsets()).find_map(|(object, off)| {
+                        (object.tool_uid() == Some(uid) && matches!(object, kition_doc_doc::para::InlineObject::Equation { .. }) == equation)
+                            .then(|| Pos::new(*story, path.clone(), off))
+                    })
+                })
+            })
+            .ok_or(())?;
+        (at.clone(), at)
     };
-    s.layout().page_of(&pos)
+    let layout = s.layout();
+    if let StoryRef::Part(part) = start.story {
+        // A header's or footer's: the first page that shows it.
+        let shown = layout.pages.iter().position(|page| page.header_story == Some(part) || page.footer_story == Some(part));
+        return Ok(shown.map(|page| (page, page)));
+    }
+    Ok(layout.page_of(&start).map(|first| (first, layout.page_of(&end).unwrap_or(first).max(first))))
+}
+
+/// The page (from 0) render target `target` names: `{"id": "page:2"}`, a paragraph's, table's,
+/// picture's or equation's id for the page it starts on, or a check's target as the check gives
+/// it, `{"objectId": …, "part": "page:2"}` (the page `part` names, which the object is on), or
+/// `{"objectId": …}` alone (its first page). A member that names nothing drawable is refused,
+/// naming it. `count` is the number of pages.
+fn render_target(s: &mut Session, target: &Value, count: usize) -> Result<usize, CmdError> {
+    use kition_doc_doc::ids;
+    let refuse = |what: String| CmdError::Params(format!("file.render: {what}; a target is {RENDER_TARGET_FORMS}"));
+    let Some(members) = target.as_object() else { return Err(refuse(format!("`target` is an object, got {target}"))) };
+    if let Some(other) = members.keys().find(|key| !RENDER_TARGET_MEMBERS.contains(&key.as_str())) {
+        return Err(refuse(format!("`target.{other}` names no view of a document")));
+    }
+    if members.contains_key("id") && (members.contains_key("objectId") || members.contains_key("part")) {
+        return Err(refuse("`target` names its page twice: give `id`, or a check's `objectId` and `part`, not both".to_owned()));
+    }
+    let text = |name: &str| -> Result<Option<&str>, CmdError> {
+        match members.get(name) {
+            None => Ok(None),
+            Some(Value::String(text)) => Ok(Some(text.as_str())),
+            Some(other) => Err(refuse(format!("`target.{name}` is an id (a string), got {other}"))),
+        }
+    };
+    let page_in = |name: &str, id: &str| -> Result<usize, CmdError> {
+        ids::parse_page(id)
+            .map(|number| number - 1)
+            .filter(|n| *n < count)
+            .ok_or_else(|| refuse(format!("`target.{name}` is {id:?}, which is no page of this document: \"page:1\" to \"page:{count}\"")))
+    };
+    if let Some(id) = text("id")? {
+        if ids::parse_page(id).is_some() {
+            return page_in("id", id);
+        }
+        return match object_pages(s, id) {
+            Ok(Some((first, _))) if first < count => Ok(first),
+            Ok(_) => Err(refuse(format!("`target.id` {id:?} is on no page of its own (a note or a text box)"))),
+            Err(()) => Err(refuse(format!("`target.id` {id:?} names no page, paragraph, table, picture or equation of this document"))),
+        };
+    }
+    let part = text("part")?.map(|id| page_in("part", id)).transpose()?;
+    let Some(object) = text("objectId")? else {
+        return part.ok_or_else(|| refuse("`target` names no page".to_owned()));
+    };
+    match (object_pages(s, object), part) {
+        (Err(()), _) => Err(refuse(format!("`target.objectId` {object:?} names no paragraph, table, picture or equation of this document"))),
+        (Ok(Some((first, last))), Some(page)) if page < first || page > last => Err(refuse(format!(
+            "`target.objectId` {object:?} is on {}, not on `target.part` \"page:{}\"",
+            if first == last { format!("page {}", first + 1) } else { format!("pages {} to {}", first + 1, last + 1) },
+            page + 1
+        ))),
+        (Ok(None), Some(_)) => {
+            Err(refuse(format!("`target.objectId` {object:?} is on no page of its own (a note or a text box), not on the page `target.part` names")))
+        }
+        (_, Some(page)) => Ok(page),
+        (Ok(Some((first, _))), None) if first < count => Ok(first),
+        (Ok(_), None) => Err(refuse(format!("`target.objectId` {object:?} is on no page of its own (a note or a text box)"))),
+    }
 }
 
 /// `file.render`: one page as a PNG picture for an agent.
@@ -467,14 +560,7 @@ fn render_file(s: &mut Session, v: &Value) -> CmdResult {
     let page = match v.get("target").filter(|t| !t.is_null()) {
         Some(target) => {
             let count = s.export_document().1.pages.len();
-            match render_target(s, target).filter(|n| *n < count) {
-                Some(n) => n,
-                None => {
-                    return Err(CmdError::Params(format!(
-                        "`target` is {target}: a part by its id, as doc_inspect lists it: {{\"id\": \"page:1\"}} to {{\"id\": \"page:{count}\"}}, or a paragraph's or table's id (its page)"
-                    )));
-                }
-            }
+            render_target(s, target, count)?
         }
         None => caret_page(s),
     };
@@ -652,7 +738,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
 
 fn paragraph(s: &mut Session, v: &Value) -> CmdResult {
     let path: Vec<u32> = serde_json::from_value(v.get("path").cloned().unwrap_or(json!([0]))).map_err(|e| CmdError::Params(e.to_string()))?;
-    let story = super::story_param(s, v);
+    let story = super::story_param(s, v)?;
     let p = s.doc.para(story, &kition_doc_doc::Path(path)).ok_or_else(|| {
         CmdError::Params(
             "file.paragraph: `path` names no paragraph; give a paragraph's path counted from 0, such as [0], or [3, 0, 1, 0] in a table cell".into(),

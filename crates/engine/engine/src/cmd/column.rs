@@ -65,7 +65,7 @@ fn select_column(s: &mut Session, v: &Value) -> CmdResult {
     if let (Some(fv), Some(tv)) = (v.get("from"), v.get("to")) {
         let (fp, fx, fy) = point(fv, "from")?;
         let (tp, tx, ty) = point(tv, "to")?;
-        let story = super::story_param(s, v);
+        let story = super::story_param(s, v)?;
         let l = s.layout();
         let a = l.hit(fp, fx, fy, story).ok_or_else(|| CmdError::Params(format!("select.column: `from` ({fx} pt, {fy} pt on page {fp}) is on no text; give a point over a line of text, such as {{\"page\": 0, \"x\": 100, \"y\": 120}}")))?;
         let b = l.hit(tp, tx, ty, story).ok_or_else(|| CmdError::Params(format!("select.column: `to` ({tx} pt, {ty} pt on page {tp}) is on no text; give a point over a line of text, such as {{\"page\": 0, \"x\": 200, \"y\": 160}}")))?;

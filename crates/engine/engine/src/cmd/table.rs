@@ -382,8 +382,9 @@ const FLAT_SETTINGS: [(&str, &str); 7] = [
 ];
 
 /// The members of `row` and `cell` stored under another name or form, and the one they take.
-const OLD_MEMBERS: [(&str, &str); 6] = [
+const OLD_MEMBERS: [(&str, &str); 7] = [
     ("cell.shading", "\"fill\": a colour"),
+    ("cell.span", "`columnSpan`, how the cells are merged: use table.merge or table.split"),
     ("row.heightRule", "\"height\": {\"points\"} (exactly) or {\"atLeast\"}, null for automatic"),
     ("row.header", "\"repeatHeader\": bool"),
     ("row.cantSplit", "\"allowSplit\": bool (the opposite)"),
@@ -461,6 +462,7 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
     // The table.
     let given: serde_json::Map<String, Value> =
         params.iter().filter(|(k, _)| TABLE_MEMBERS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    p::understood::<TableProps>(&Value::Object(given.clone()), "", shape)?;
     let current = serde_json::to_value(&t.props).unwrap_or(Value::Null);
     if let Some((value, changed)) = patched(&current, &given) {
         let mut props: TableProps = serde_json::from_value(value).map_err(|e| bad("the table's members", e))?;
@@ -493,7 +495,14 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
         }
     };
     let row = t.rows.get(r);
-    if let (Some(given), Some(row)) = (object("row")?, row)
+    let (given_row, given_cell) = (object("row")?, object("cell")?);
+    if let Some(given) = given_row {
+        p::understood::<RowProps>(&Value::Object(given.clone()), "row", shape)?;
+    }
+    if let Some(given) = given_cell {
+        p::understood::<CellProps>(&Value::Object(given.clone()), "cell", shape)?;
+    }
+    if let (Some(given), Some(row)) = (given_row, row)
         && let Some((value, changed)) = patched(&serde_json::to_value(&row.props).unwrap_or(Value::Null), given)
     {
         let mut props: RowProps = serde_json::from_value(value).map_err(|e| bad("`row`", e))?;
@@ -502,7 +511,7 @@ fn property_changes(s: &Session, v: &Value) -> Result<PropertyChanges, CmdError>
         }
         changes.row = Some(props);
     }
-    if let (Some(given), Some(cl)) = (object("cell")?, row.and_then(|row| row.cells.get(c)))
+    if let (Some(given), Some(cl)) = (given_cell, row.and_then(|row| row.cells.get(c)))
         && let Some((value, changed)) = patched(&serde_json::to_value(&cl.props).unwrap_or(Value::Null), given)
     {
         if let Some(k) = changed.iter().find(|k| *k == "columnSpan" || *k == "vmerge") {

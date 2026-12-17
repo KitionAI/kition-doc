@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-check-target-preview
+feature: doc.platform.common
+intent: >-
+  file.render draws a doc_check diagnostic's target as the check gives it, `{objectId, part}` (the
+  paragraph, table, picture or equation, and its page): every target the check reports on the
+  conformance fixtures passes the declared parameters and draws a page, the page `part` names, the
+  same picture as that page's `id`; `objectId` alone draws the page it starts on. A target that
+  names nothing drawable (an id the document lacks, a page it does not have, a part of another
+  kind, `id` beside `objectId` or `part`) is refused, naming the member.
+layer: gate
+source:
+  kind: probe
+  from: the check-target preview survey (vocab-clear-1215)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: checks
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-16"

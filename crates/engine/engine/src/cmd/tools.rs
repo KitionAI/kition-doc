@@ -163,7 +163,15 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"save"?: name (from the selection), "insert"?: name, "delete"?: name} → list"#),
         CommandSpec::new("autoText.insert", "AutoText", "Insert › Text › Quick Parts", quick_parts).params(r#"{"save"?: name, "insert"?: name}"#),
         CommandSpec::new("field.insertDocProperty", "Document Property", "Insert › Text › Quick Parts", |s, v| {
-            let name = p::str(v, "name").unwrap_or("title").to_string();
+            let name = match v.get("name") {
+                None | Some(Value::Null) => "title".to_string(),
+                Some(Value::String(name)) => name.clone(),
+                Some(other) => {
+                    return Err(CmdError::Params(format!(
+                        "field.insertDocProperty: `name` is one of title, author, subject, keywords, comments, category; got {other}"
+                    )));
+                }
+            };
             let c = &s.doc.properties;
             let val = match name.as_str() {
                 "title" => c.title.clone(),

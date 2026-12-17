@@ -687,7 +687,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [doc.agent.recover/empty-heading, regressions/issue-unknown-params]
+    cases: [doc.agent.recover/empty-heading, regressions/issue-unknown-params, regressions/issue-strict-params]
     since: "2026-11-17"
   - id: doc.agent.draft
     title: An agent works in a draft over a conversation
@@ -969,7 +969,7 @@ features:
     status: has
     commands: [file.saveCopy, file.export, file.print, file.properties, file.render, edit.find, edit.replace, comment.add, comment.list, comment.move, view.comments, view.zoom, view.zoomToFit, view.zoomToActual]
     paths: [kit.json, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/edit.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/engine/src/cmd/view.rs, bindings/wasm/src/commands.json, web/src/main.tsx, web/src/App.tsx, web/src/CommentMarks.tsx, web/src/ContextMenu.tsx, web/src/exportFile.ts, web/tests/common.mjs]
-    cases: [doc.platform.common/commands, doc.platform.common/editor]
+    cases: [doc.platform.common/commands, doc.platform.common/editor, regressions/issue-check-target-preview]
     since: "2026-12-01"
   - id: doc.review.comments
     title: "Comments and threads"

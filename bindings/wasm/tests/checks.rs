@@ -43,3 +43,79 @@ fn the_basic_fixture_is_clean() {
     let found: Vec<String> = check("basic.docx").into_iter().map(|d| d.code).collect();
     assert_eq!(found, Vec::<String>::new());
 }
+
+/// Every target `doc_check` reports on a fixture, as it gives it.
+fn targets(fixture: &str) -> (DocDocument, Vec<(String, Value)>) {
+    let bytes = std::fs::read(repo().join("conformance").join(fixture)).unwrap();
+    let doc = DocDocument::open(fixture, &bytes).unwrap();
+    let found = doc.check();
+    let targets = found
+        .iter()
+        .map(|d| (d.code.clone(), serde_json::to_value(&d.target).unwrap()))
+        .filter(|(_, target)| target.as_object().is_some_and(|members| !members.is_empty()))
+        .collect();
+    (doc, targets)
+}
+
+/// The declared parameters of `file.render`, as the headless gate checks a call against them.
+fn render_schema(doc: &DocDocument) -> Value {
+    doc.commands().into_iter().find(|c| c.id == "file.render").and_then(|c| c.schema).unwrap()
+}
+
+#[test]
+fn a_checks_target_draws_as_the_check_gives_it() {
+    let catalogue: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(repo().join("agent/checks.json")).unwrap()).unwrap();
+    let mut drawn = 0;
+    let mut failures = Vec::new();
+    for fixture in catalogue.iter().map(|entry| entry["fixture"].as_str().unwrap()) {
+        let (mut doc, targets) = targets(fixture);
+        let schema = render_schema(&doc);
+        for (code, target) in targets {
+            let params = serde_json::json!({ "target": target, "maxSize": 64 });
+            let errors = kition_kit::schema::param_errors(&schema, params.as_object().unwrap());
+            if !errors.is_empty() {
+                failures.push(format!("{fixture} {code} {target}: the declared target refuses it: {errors:?}"));
+                continue;
+            }
+            match doc.execute("file.render", params) {
+                Ok(answer) if answer["png"].as_str().is_some_and(|png| !png.is_empty()) => drawn += 1,
+                Ok(answer) => failures.push(format!("{fixture} {code} {target}: no picture: {answer}")),
+                Err(error) => failures.push(format!("{fixture} {code} {target}: {error}")),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert!(drawn >= 8, "the fixtures' targets drew {drawn} pages");
+}
+
+#[test]
+fn a_checks_target_draws_the_page_its_part_names() {
+    let (mut doc, targets) = targets("check-empty-heading.docx");
+    let (_, target) = targets.into_iter().find(|(_, target)| target.get("objectId").is_some() && target.get("part").is_some()).unwrap();
+    let page = target["part"].as_str().unwrap().strip_prefix("page:").unwrap().parse::<u64>().unwrap();
+    let by_target = doc.execute("file.render", serde_json::json!({ "target": target, "maxSize": 64 })).unwrap();
+    let by_id = doc.execute("file.render", serde_json::json!({ "target": { "id": format!("page:{page}") }, "maxSize": 64 })).unwrap();
+    assert_eq!(by_target["page"], page);
+    assert_eq!(by_target["png"], by_id["png"], "the check's target draws the page its part names");
+    // The object alone draws the page it starts on.
+    let alone = doc.execute("file.render", serde_json::json!({ "target": { "objectId": target["objectId"] }, "maxSize": 64 })).unwrap();
+    assert_eq!(alone["page"], page);
+}
+
+#[test]
+fn a_target_that_names_nothing_drawable_is_refused_naming_the_member() {
+    let (mut doc, targets) = targets("check-empty-heading.docx");
+    let (_, target) = targets.into_iter().find(|(_, target)| target.get("objectId").is_some() && target.get("part").is_some()).unwrap();
+    let object = target["objectId"].clone();
+    for (bad, member) in [
+        (serde_json::json!({ "objectId": "para:0000ABCD", "part": "page:1" }), "`target.objectId`"),
+        (serde_json::json!({ "objectId": "shape:999999" }), "`target.objectId`"),
+        (serde_json::json!({ "objectId": object, "part": "page:99" }), "`target.part`"),
+        (serde_json::json!({ "objectId": object, "part": 1 }), "`target.part`"),
+        (serde_json::json!({ "id": "page:1", "part": "page:1" }), "`target`"),
+        (serde_json::json!({}), "`target`"),
+    ] {
+        let error = doc.execute("file.render", serde_json::json!({ "target": bad })).unwrap_err();
+        assert!(error.contains(member), "{bad}: {error}");
+    }
+}

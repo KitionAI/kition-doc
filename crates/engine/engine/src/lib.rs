@@ -261,6 +261,7 @@ pub mod p {
     }
     /// The paragraph members stored under another name, and the name they take.
     const OLD_PARA_NAMES: &[(&str, &str)] = &[
+        ("indentFirst", "indentFirstLine"),
         ("keepNext", "keepWithNext"),
         ("keepLines", "keepLinesTogether"),
         ("suppressHyphens", "hyphenate (the opposite)"),
@@ -285,6 +286,105 @@ pub mod p {
             None => Ok(()),
         }
     }
+    /// The props object `k` of `v` (`paragraph.set`'s `props`, `style.set`'s `paragraph`) read as
+    /// `T`, the stored type, or `None` when it is left out or `null`. Refused before anything
+    /// changes, naming the member and what was given (K12): a value that is not an object (a list
+    /// is not read by position), a member `T` does not read ([`understood`]), and a member of the
+    /// wrong form. `takes` says what the object takes, for the refusal.
+    pub fn props<T>(v: &Value, k: &str, takes: &str) -> Result<Option<T>, CmdError>
+    where
+        T: serde::de::DeserializeOwned + serde::Serialize,
+    {
+        let given = match v.get(k) {
+            None | Some(Value::Null) => return Ok(None),
+            Some(given @ Value::Object(_)) => given,
+            Some(other) => return Err(CmdError::Params(format!("`{k}` is an object of named members, {takes}; got {other}"))),
+        };
+        let given = colors_as_stored(given.clone())?;
+        understood::<T>(&given, k, takes)?;
+        serde_json::from_value(given).map(Some).map_err(|e| CmdError::Params(format!("`{k}`: {e}; {takes}")))
+    }
+
+    /// Refuses a member of the object `given` (the parameter `k`, read as `T`) that `T` does not
+    /// read, at any depth outside lists, and a list given where `T` reads an object (a list is
+    /// not read by position): a member counts as read when it shows in what `T` writes back, or
+    /// changes it alone, or changes or refuses another value ([`others`]).
+    pub fn understood<T>(given: &Value, k: &str, takes: &str) -> Result<(), CmdError>
+    where
+        T: serde::de::DeserializeOwned + serde::Serialize,
+    {
+        /// What `T` writes back for `value`, `None` when `T` does not read it (another error says
+        /// why, when the whole object is read).
+        fn written<T: serde::de::DeserializeOwned + serde::Serialize>(value: Value) -> Option<Value> {
+            serde_json::to_value(serde_json::from_value::<T>(value).ok()?).ok()
+        }
+        /// `leaf` at `path`, in objects of one member each.
+        fn alone(path: &[&str], leaf: Value) -> Value {
+            path.iter().rev().fold(leaf, |inner, key| {
+                let mut one = serde_json::Map::new();
+                one.insert((*key).to_owned(), inner);
+                Value::Object(one)
+            })
+        }
+        /// Values a member that is read takes differently from `x`: another of its kind, and
+        /// a value of no kind a member takes. A member `T` does not read takes each of them
+        /// without a change; one it reads is changed by one or refuses one.
+        fn others(x: &Value) -> Vec<Value> {
+            let mut out = vec![serde_json::json!([[["\u{1}"]]])];
+            match x {
+                Value::Bool(b) => out.push(Value::Bool(!b)),
+                Value::Number(n) => out.push(serde_json::json!(n.as_f64().map_or(1.0, |n| if n == 1.0 { 2.0 } else { 1.0 }))),
+                Value::String(text) => out.push(Value::String(if text == "a" { "b".into() } else { "a".into() })),
+                _ => {}
+            }
+            out
+        }
+        fn walk<T: serde::de::DeserializeOwned + serde::Serialize>(
+            members: &serde_json::Map<String, Value>,
+            path: &mut Vec<String>,
+            k: &str,
+            takes: &str,
+        ) -> Result<(), CmdError> {
+            for (key, x) in members {
+                if x.is_null() {
+                    continue;
+                }
+                path.push(key.clone());
+                let keys: Vec<&str> = path.iter().map(String::as_str).collect();
+                let named = if k.is_empty() { format!("`{}`", keys.join(".")) } else { format!("`{k}.{}`", keys.join(".")) };
+                let Some(with) = written::<T>(alone(&keys, x.clone())) else {
+                    // A member alone that is not read is in a form it does not take (a member
+                    // further in may need its siblings: the whole object's reading says why).
+                    if let (1, Err(e)) = (keys.len(), serde_json::from_value::<T>(alone(&keys, x.clone()))) {
+                        return Err(CmdError::Params(format!("{named}: {e}; got {x}; {takes}")));
+                    }
+                    path.pop();
+                    continue;
+                };
+                let shown = keys.iter().try_fold(&with, |at, key| at.get(*key));
+                if let (Value::Array(_), Some(Value::Object(_))) = (x, shown) {
+                    return Err(CmdError::Params(format!("{named} is an object of named members, not a list read by position; got {x}; {takes}")));
+                }
+                let read = shown.is_some()
+                    || written::<T>(alone(&keys[..keys.len() - 1], Value::Object(serde_json::Map::new()))).is_none_or(|without| {
+                        without != with || others(x).into_iter().any(|y| written::<T>(alone(&keys, y)).is_none_or(|y| y != without))
+                    });
+                if !read {
+                    return Err(CmdError::Params(format!("{named} is no member it takes, so it would change nothing; got {x}; {takes}")));
+                }
+                if let Value::Object(inner) = x {
+                    walk::<T>(inner, path, k, takes)?;
+                }
+                path.pop();
+            }
+            Ok(())
+        }
+        match given {
+            Value::Object(members) => walk::<T>(members, &mut Vec::new(), k, takes),
+            _ => Ok(()),
+        }
+    }
+
     /// The members of a props object (`format.set`, `paragraph.set`, `style.set`, page
     /// settings) that hold a colour.
     const COLOR_MEMBERS: &[&str] = &["color", "shading", "underlineColor", "pageColor"];
