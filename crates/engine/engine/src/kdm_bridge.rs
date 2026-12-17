@@ -372,8 +372,27 @@ impl Session {
         self.open_named_with_replica(name, file, snapshot, blobs)
     }
 
-    /// Open a checkpoint using the same format that produced the saved file.
+    /// Open a checkpoint using the same format that produced the saved file. The file wins, its
+    /// comments with it: [`Session::open_named_with_replica_keeping`] keeps the replica's when the
+    /// file is unchanged since.
     pub fn open_named_with_replica(&mut self, name: &str, file: &[u8], snapshot: &[u8], blobs: MemoryBlobs) -> Result<(), CmdError> {
+        self.open_named_with_replica_keeping(name, file, snapshot, blobs, false)
+    }
+
+    /// [`Session::open_named_with_replica`], with `file_unchanged` (the frame's `fileUnchanged`):
+    /// the file is as it was when the replica was stored, so the replica is the file's content
+    /// plus its comments and opens as it is, without the import. A commenter's comments live in
+    /// the replica alone, since a read-only document's file is never written (Kit UI protocol
+    /// UI-R7); recording the file would delete them. A file changed since wins whole, its
+    /// comments with it.
+    pub fn open_named_with_replica_keeping(
+        &mut self,
+        name: &str,
+        file: &[u8],
+        snapshot: &[u8],
+        blobs: MemoryBlobs,
+        file_unchanged: bool,
+    ) -> Result<(), CmdError> {
         let mut loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
         // The id the file carries is the replica's own (D5), not content to compare.
         if let Some(doc) = loaded.as_mut() {
@@ -391,7 +410,7 @@ impl Session {
         if let Some(doc) = loaded {
             let mut unstamped = doc.clone();
             crate::session::copy_stamp(&kdm.document().properties, &mut unstamped.properties);
-            if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
+            if !file_unchanged && !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
                 kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
             }
         }

@@ -99,3 +99,32 @@ fn a_commenters_changes_touch_only_comment_objects() {
     assert_eq!(found[0]["resolved"], json!(true));
     assert_eq!(found[0]["anchor"]["quote"], json!("words"));
 }
+
+/// A commenter's thread lives in the stored replica alone (a read-only document's file is never
+/// written, Kit UI protocol UI-R7): opened again with the file unchanged since (`fileUnchanged`),
+/// the replica's threads stay; with a file changed since, the file wins, its comments with it.
+#[test]
+fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged() {
+    let mut editor = first();
+    select_words(&mut editor, 0, 6);
+    exec(&mut editor, "comment.add", json!({ "body": "In the file", "author": "user:ann", "name": "Ann" }));
+    let file = editor.save(Some(NAME)).unwrap_or_else(|e| panic!("{e}"));
+    let (snapshot, blobs) = (editor.snapshot().unwrap_or_else(|e| panic!("{e}")), editor.blobs().unwrap_or_else(|e| panic!("{e}")));
+
+    let mut commenter = DocDocument::open_with_replica(NAME, &file, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    commenter.set_comment_only(true);
+    select_words(&mut commenter, 7, 12);
+    let theirs = exec(&mut commenter, "comment.add", json!({ "body": "Which words?", "author": "user:bob", "name": "Bob" }))["id"].clone();
+    let (stored, stored_blobs) = (commenter.snapshot().unwrap_or_else(|e| panic!("{e}")), commenter.blobs().unwrap_or_else(|e| panic!("{e}")));
+    let bodies = |doc: &mut DocDocument| -> Vec<String> {
+        threads(doc).iter().map(|thread| thread["comments"][0]["body"].as_str().unwrap_or_default().to_owned()).collect()
+    };
+
+    let mut kept = DocDocument::open_with_replica_keeping(NAME, &file, &stored, &stored_blobs, true).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(bodies(&mut kept), ["In the file", "Which words?"], "the commenter's thread stays while the file is unchanged");
+    assert!(threads(&mut kept).iter().any(|thread| thread["id"] == theirs), "with its id");
+    assert!(!kept.dirty(), "the document opens clean");
+
+    let mut file_wins = DocDocument::open_with_replica_keeping(NAME, &file, &stored, &stored_blobs, false).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(bodies(&mut file_wins), ["In the file"], "a file changed since wins, its comments with it");
+}

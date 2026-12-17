@@ -39,8 +39,20 @@ impl DocDocument {
     /// Empty `bytes` mean there is no file yet, only the replica (a host opening a shared
     /// document for the first time from its sync room's snapshot, to save it as a new file): the
     /// document is the replica's alone.
+    ///
+    /// The file wins, its comments with it: [`DocDocument::open_with_replica_keeping`] keeps the
+    /// replica's when the file is unchanged since.
     pub fn open_with_replica(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
-        match restore(name, bytes, snapshot, blobs) {
+        Self::open_with_replica_keeping(name, bytes, snapshot, blobs, false)
+    }
+
+    /// [`DocDocument::open_with_replica`], with `file_unchanged` (the frame's `fileUnchanged`, the
+    /// fifth argument of `openWithReplica`): the file is as it was when the replica was stored,
+    /// so the replica's comment threads and comments are the document's and stay. A commenter's
+    /// live there alone, since a read-only document's file is never written (Kit UI protocol
+    /// UI-R7). A file changed since wins whole, its comments with it.
+    pub fn open_with_replica_keeping(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
+        match restore(name, bytes, snapshot, blobs, file_unchanged) {
             Ok(mut session) => {
                 let checkpoint_file = if bytes.is_empty() {
                     None
@@ -499,7 +511,7 @@ impl kition_kit::session::model::ReplicaPort for DocDocument {
     /// sync room): the replica alone, failing rather than falling back to an empty document.
     fn model_open_replica(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
         let assets = decode_assets(blobs)?;
-        restore_with(name, &[], snapshot, assets).map(Self::from_session)
+        restore_with(name, &[], snapshot, assets, false).map(Self::from_session)
     }
 }
 
@@ -542,15 +554,17 @@ fn decode_assets(bytes: &[u8]) -> Result<MemoryBlobs, String> {
 }
 
 /// A session with the document `snapshot` holds (and `bytes` on top, when given), saved to `name`.
-fn restore(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8]) -> Result<Session, String> {
+/// `file_unchanged`: `bytes` are as they were when the replica was stored, so the replica's
+/// comments stay ([`kition_doc_engine::Session::open_named_with_replica_keeping`]).
+fn restore(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Session, String> {
     check_no_blobs(blobs)?;
-    restore_with(name, bytes, snapshot, MemoryBlobs::default())
+    restore_with(name, bytes, snapshot, MemoryBlobs::default(), file_unchanged)
 }
 
 /// [`restore`] with the asset bytes the engine is given up front.
-fn restore_with(name: &str, bytes: &[u8], snapshot: &[u8], blobs: MemoryBlobs) -> Result<Session, String> {
+fn restore_with(name: &str, bytes: &[u8], snapshot: &[u8], blobs: MemoryBlobs, file_unchanged: bool) -> Result<Session, String> {
     let mut session = crate::files::session(kition_doc_engine::doc::Document::new());
-    session.open_named_with_replica(name, bytes, snapshot, blobs).map_err(engine_error)?;
+    session.open_named_with_replica_keeping(name, bytes, snapshot, blobs, file_unchanged).map_err(engine_error)?;
     // The new document is the active one, as after `open`, and is saved to `name`.
     session.path = Some(std::path::PathBuf::from(name));
     Ok(session)
