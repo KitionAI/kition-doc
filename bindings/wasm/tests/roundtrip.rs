@@ -326,3 +326,345 @@ fn typed_breaks_and_tabs_survive_save_and_reopen() {
     assert!(inspect["pages"].as_u64().unwrap() >= 2, "{inspect}");
     assert_survives_save_and_reopen(&mut doc);
 }
+
+// What `state` leaves out (the metadata, the theme, the settings, the revision authors, the
+// notes' number formats) is compared through reads run on the document before the save and on
+// the reopened one, and through the document's model as Kition Doc writes it to JSON.
+
+/// Writes `texts` as paragraphs, one after another; an empty text leaves an empty paragraph.
+fn write_paragraphs(doc: &mut DocDocument, texts: &[&str]) {
+    for (index, text) in texts.iter().enumerate() {
+        if index > 0 {
+            exec(doc, "text.newParagraph", json!({}));
+        }
+        if !text.is_empty() {
+            exec(doc, "text.insert", json!({ "text": text }));
+        }
+    }
+}
+
+/// The text of every body block, in order.
+fn texts(doc: &mut DocDocument) -> Vec<String> {
+    let inspect = exec(doc, "file.inspect", json!({}));
+    inspect["blocks"].as_array().unwrap().iter().map(|block| block["text"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// The index of the last body block.
+fn last_block(doc: &mut DocDocument) -> usize {
+    texts(doc).len() - 1
+}
+
+/// Puts the caret at the end of the body paragraph at `index`.
+fn caret_at_end(doc: &mut DocDocument, index: usize) {
+    let inspect = exec(doc, "file.inspect", json!({}));
+    let len = usize::try_from(inspect["blocks"][index]["len"].as_u64().unwrap()).unwrap();
+    caret(doc, &[index], len);
+}
+
+/// Each tracked change `change.list` answers, as `[kind, author, text]`.
+fn changes(doc: &mut DocDocument) -> Value {
+    let list = exec(doc, "change.list", json!({}));
+    Value::Array(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|change| Value::Array(vec![change["kind"].clone(), change["author"].clone(), change["text"].clone()]))
+            .collect(),
+    )
+}
+
+/// The document's whole model as Kition Doc writes it to JSON (theme, styles, settings…).
+fn model(doc: &DocDocument) -> Value {
+    let bytes = doc.save(Some("Model.json")).unwrap_or_else(|error| panic!("model: {error}"));
+    serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("model: {error}"))
+}
+
+/// Saves `doc` as .docx and opens the bytes again; asserts that each read (a command, its
+/// parameters and the JSON pointer of the part of its answer compared) answers the same on both,
+/// and that the model holds the same value at each of `members`. Answers the reopened document.
+fn assert_reads_survive_save_and_reopen(doc: &mut DocDocument, reads: &[(&str, Value, &str)], members: &[&str]) -> DocDocument {
+    let bytes = doc.save(Some(NAME)).unwrap_or_else(|error| panic!("save: {error}"));
+    let mut reopened = DocDocument::open(NAME, &bytes).unwrap_or_else(|error| panic!("reopen: {error}"));
+    let mut changes = Vec::new();
+    for (command, params, pointer) in reads {
+        let before = exec(doc, command, params.clone());
+        let after = exec(&mut reopened, command, params.clone());
+        let part = |answer: &Value| answer.pointer(pointer).cloned().unwrap_or(Value::Null);
+        differences(&part(&before), &part(&after), &format!("{command}{pointer}"), &mut changes);
+    }
+    let (before, after) = (model(doc), model(&reopened));
+    for member in members {
+        let value = |model: &Value| model.pointer(member).cloned().unwrap_or(Value::Null);
+        assert!(!value(&before).is_null(), "the model has no {member}");
+        differences(&value(&before), &value(&after), &format!("model{member}"), &mut changes);
+    }
+    assert!(changes.is_empty(), "the document's reads changed across save and reopen:\n{}", changes.join("\n"));
+    reopened
+}
+
+#[test]
+fn file_properties_author_and_protection_survive_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Quarterly plan", "Visible secret words", "Owner notes"]);
+    caret(&mut doc, &[0], 0);
+    exec(&mut doc, "paragraph.heading1", json!({}));
+    caret(&mut doc, &[2], 0);
+    exec(&mut doc, "paragraph.style", json!({ "style": "Heading3" }));
+    let metadata = json!({ "title": "Quarterly plan", "subject": "Planning", "keywords": "plan, quarter", "category": "Internal", "comments": "Draft for review" });
+    exec(&mut doc, "file.properties", json!({ "set": metadata, "custom": { "Project": "Atlas", "Reviewed": "no" } }));
+    let written = exec(&mut doc, "file.properties", json!({ "custom": { "Reviewed": null } }));
+    assert_eq!(written["custom"], json!({ "Project": "Atlas" }), "{written}");
+    let read = exec(&mut doc, "file.properties", json!({}));
+    for (name, value) in metadata.as_object().unwrap() {
+        assert_eq!(&read["metadata"][name], value, "{read}");
+    }
+    // The user name is recorded as the author of the tracked change typed after it.
+    assert_eq!(exec(&mut doc, "file.setAuthor", json!({ "name": "Mei Chen" }))["name"], json!("Mei Chen"));
+    exec(&mut doc, "change.track", json!({ "value": true }));
+    caret(&mut doc, &[2], 11);
+    exec(&mut doc, "text.insert", json!({ "text": " added" }));
+    exec(&mut doc, "change.track", json!({ "value": false }));
+    assert_eq!(changes(&mut doc), json!([["insert", "Mei Chen", " added"]]));
+    select(&mut doc, &[1], 8, 15);
+    exec(&mut doc, "format.hidden", json!({}));
+    let removed = exec(&mut doc, "file.removeHiddenContent", json!({ "remove": ["hidden"] }));
+    assert_eq!(removed["found"]["hiddenText"], json!(true), "{removed}");
+    assert_eq!(texts(&mut doc)[1], "Visible words");
+    let accessibility = exec(&mut doc, "file.accessibility", json!({}));
+    let issues: Vec<&str> = accessibility["issues"].as_array().unwrap().iter().filter_map(|issue| issue["issue"].as_str()).collect();
+    assert_eq!(issues, ["Heading level skipped (Heading 3 after Heading 1)"], "{accessibility}");
+    assert_eq!(exec(&mut doc, "file.compatibility", json!({})), json!({ "issues": [] }));
+    // Read only refuses every later edit, so the protection comes last.
+    assert_eq!(exec(&mut doc, "file.protect", json!({ "mode": "readOnly" })), json!({ "protection": "readOnly" }));
+    assert!(doc.execute("text.insert", json!({ "text": "refused" })).is_err());
+    let mut reopened = assert_reads_survive_save_and_reopen(
+        &mut doc,
+        &[
+            ("file.properties", json!({}), "/metadata"),
+            ("file.properties", json!({}), "/custom"),
+            ("change.list", json!({}), ""),
+            ("file.accessibility", json!({}), ""),
+            ("file.compatibility", json!({}), ""),
+        ],
+        &["/settings/protection"],
+    );
+    let refused = reopened.execute("text.insert", json!({ "text": "refused" })).unwrap_err();
+    assert!(refused.contains("protected"), "{refused}");
+    assert_survives_save_and_reopen(&mut doc);
+}
+
+#[test]
+fn found_and_replaced_text_survives_save_and_reopen() {
+    let mut doc = new_document();
+    exec(&mut doc, "text.insert", json!({ "text": "The cat sat. The cat ran. A dog sat." }));
+    caret(&mut doc, &[0], 0);
+    let found = exec(&mut doc, "edit.find", json!({ "text": "cat" }));
+    assert_eq!((found["count"].clone(), found["current"].clone()), (json!(2), json!(1)), "{found}");
+    let all = exec(&mut doc, "edit.advancedFind", json!({ "text": "sat", "matchCase": true }));
+    assert_eq!(all["count"], json!(2), "{all}");
+    let one = exec(&mut doc, "edit.replace", json!({ "text": "cat", "replacement": "fox" }));
+    assert_eq!(one["replaced"], json!(1), "{one}");
+    let every = exec(&mut doc, "edit.replace", json!({ "text": "sat", "replacement": "stood", "all": true }));
+    assert_eq!(every["replaced"], json!(2), "{every}");
+    assert_eq!(texts(&mut doc), ["The fox stood. The cat ran. A dog stood."]);
+    assert_reads_survive_save_and_reopen(
+        &mut doc,
+        &[
+            ("caret.set", json!({ "pos": at(&[0], 0) }), ""),
+            ("edit.find", json!({ "text": "fox", "matchCase": false }), ""),
+            ("caret.set", json!({ "pos": at(&[0], 0) }), ""),
+            ("edit.advancedFind", json!({ "text": "stood", "matchCase": false }), ""),
+        ],
+        &[],
+    );
+    assert_survives_save_and_reopen(&mut doc);
+}
+
+#[test]
+fn themes_style_sets_and_page_background_survive_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Annual review", "Body text of the review."]);
+    caret(&mut doc, &[0], 0);
+    exec(&mut doc, "paragraph.heading1", json!({}));
+    let themes = exec(&mut doc, "theme.list", json!({}));
+    assert!(themes.as_array().unwrap().contains(&json!("Studio")), "{themes}");
+    exec(&mut doc, "theme.set", json!({ "name": "Studio" }));
+    assert_eq!(model(&doc)["theme"]["name"], json!("Studio"));
+    exec(&mut doc, "theme.effects", json!({ "name": "Bold" }));
+    assert_eq!(model(&doc)["theme"]["name"], json!("Studio (Bold)"));
+    exec(&mut doc, "theme.colors", json!({ "name": "Gallery" }));
+    assert_eq!(model(&doc)["theme"]["colors"]["accent1"], json!({ "rgb": "#222222" }));
+    exec(&mut doc, "theme.fonts", json!({ "heading": "Palatino", "body": "Gill Sans" }));
+    assert_eq!(model(&doc)["theme"]["fonts"], json!({ "major": { "latin": "Palatino" }, "minor": { "latin": "Gill Sans" } }));
+    exec(&mut doc, "theme.styleSet", json!({ "name": "lines" }));
+    let heading = paragraph(&mut doc, &[0])["resolved"].clone();
+    assert_eq!(heading["borders"]["bottom"]["style"], json!("single"), "{heading}");
+    exec(&mut doc, "theme.paragraphSpacing", json!({ "value": "double" }));
+    let body = paragraph(&mut doc, &[1])["resolved"].clone();
+    assert_eq!((body["spaceAfter"].clone(), body["lineSpacing"].clone()), (json!(8.0), json!(2.0)), "{body}");
+    exec(&mut doc, "page.color", json!({ "color": { "rgb": "#FFF2CC" } }));
+    assert_eq!(model(&doc)["settings"]["pageColor"], json!({ "rgb": "#FFF2CC" }));
+    exec(&mut doc, "page.borders", json!({ "kind": "box", "width": 1.5, "style": "double", "color": { "rgb": "#1F4E79" }, "applyTo": "document" }));
+    let section = exec(&mut doc, "file.inspect", json!({}))["sections"][0]["props"].clone();
+    assert_eq!(section["pageBorders"]["top"], json!({ "color": { "rgb": "#1F4E79" }, "space": 24.0, "style": "double", "width": 1.5 }), "{section}");
+    assert_reads_survive_save_and_reopen(
+        &mut doc,
+        &[
+            ("theme.list", json!({}), ""),
+            ("select.range", json!({ "anchor": at(&[0], 0), "focus": at(&[0], 6) }), ""),
+            ("file.selection", json!({}), "/format/effective"),
+            ("select.range", json!({ "anchor": at(&[1], 0), "focus": at(&[1], 4) }), ""),
+            ("file.selection", json!({}), "/format/effective"),
+        ],
+        &["/theme/name", "/theme/colors", "/theme/fonts", "/styles/defaultParagraph", "/settings/pageColor"],
+    );
+    assert_survives_save_and_reopen(&mut doc);
+}
+
+#[test]
+fn tracked_changes_survive_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Alpha beta gamma delta", "Second line stays"]);
+    assert_eq!(exec(&mut doc, "change.track", json!({ "value": true })), json!({ "value": true }));
+    caret(&mut doc, &[0], 22);
+    exec(&mut doc, "text.insert", json!({ "text": " epsilon" }));
+    select(&mut doc, &[0], 6, 11);
+    exec(&mut doc, "text.delete", json!({}));
+    assert_eq!(changes(&mut doc), json!([["delete", "", "beta "], ["insert", "", " epsilon"]]));
+    // Accept the insertion at the caret, then reject the deletion at the caret.
+    caret(&mut doc, &[0], 25);
+    exec(&mut doc, "change.accept", json!({}));
+    assert_eq!(changes(&mut doc), json!([["delete", "", "beta "]]));
+    caret(&mut doc, &[0], 8);
+    exec(&mut doc, "change.reject", json!({}));
+    assert_eq!(changes(&mut doc), json!([]));
+    caret_at_end(&mut doc, 1);
+    exec(&mut doc, "text.insert", json!({ "text": " (kept)" }));
+    exec(&mut doc, "change.acceptAll", json!({}));
+    assert_eq!(changes(&mut doc), json!([]));
+    caret_at_end(&mut doc, 1);
+    exec(&mut doc, "text.insert", json!({ "text": " (dropped)" }));
+    exec(&mut doc, "change.rejectAll", json!({}));
+    assert_eq!(changes(&mut doc), json!([]));
+    assert_eq!(texts(&mut doc), ["Alpha beta gamma delta epsilon", "Second line stays (kept)"]);
+    assert_eq!(exec(&mut doc, "file.inspect", json!({}))["trackChanges"], json!(true));
+    assert_reads_survive_save_and_reopen(&mut doc, &[("change.list", json!({}), "")], &["/settings/trackChanges"]);
+    assert_survives_save_and_reopen(&mut doc);
+}
+
+#[test]
+fn notes_captions_and_contents_levels_survive_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Body text with a footnote", "A remark for the contents", "Closing text"]);
+    caret(&mut doc, &[0], 25);
+    exec(&mut doc, "footnote.insert", json!({ "text": "A footnote." }));
+    caret_at_end(&mut doc, 2);
+    exec(&mut doc, "endnote.insert", json!({ "text": "An endnote." }));
+    let notes = exec(&mut doc, "footnote.show", json!({}));
+    let listed: Vec<Value> = notes.as_array().unwrap().iter().map(|note| Value::Array(vec![note["kind"].clone(), note["text"].clone()])).collect();
+    assert_eq!(listed, [json!(["footnote", " A footnote."]), json!(["endnote", " An endnote."])], "{notes}");
+    let formats = exec(&mut doc, "footnote.options", json!({ "footnoteFormat": "lowerRoman", "endnoteFormat": "upperLetter" }));
+    assert_eq!(formats, json!({ "footnoteFormat": "lowerRoman", "endnoteFormat": "upperLetter" }));
+    caret(&mut doc, &[1], 0);
+    exec(&mut doc, "toc.addText", json!({ "level": 2 }));
+    assert_eq!(paragraph(&mut doc, &[1])["resolved"]["outlineLevel"], json!(2));
+    // Two captions numbered 1 (the second goes in above the first), then numbered again.
+    caret_at_end(&mut doc, 2);
+    exec(&mut doc, "caption.insert", json!({ "label": "Figure", "text": "Growth" }));
+    caret_at_end(&mut doc, 0);
+    exec(&mut doc, "caption.insert", json!({ "label": "Figure", "text": "Overview" }));
+    assert_eq!(texts(&mut doc), ["Body text with a footnote", "Figure 1: Overview", "A remark for the contents", "Closing text", "Figure 1: Growth"]);
+    exec(&mut doc, "field.updateAll", json!({}));
+    assert_eq!(texts(&mut doc)[4], "Figure 2: Growth");
+    assert_reads_survive_save_and_reopen(
+        &mut doc,
+        &[("footnote.show", json!({}), ""), ("footnote.options", json!({}), "")],
+        &["/settings/footnoteFormat", "/settings/endnoteFormat"],
+    );
+    assert_survives_save_and_reopen(&mut doc);
+}
+
+#[test]
+fn table_of_contents_removal_survives_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Introduction", "", "Body text."]);
+    caret(&mut doc, &[0], 0);
+    exec(&mut doc, "paragraph.heading1", json!({}));
+    caret(&mut doc, &[1], 0);
+    exec(&mut doc, "toc.insert", json!({}));
+    let styles = |doc: &mut DocDocument| -> Vec<String> {
+        let inspect = exec(doc, "file.inspect", json!({}));
+        inspect["blocks"].as_array().unwrap().iter().map(|block| block["style"].as_str().unwrap_or_default().to_owned()).collect()
+    };
+    assert!(styles(&mut doc).iter().any(|style| style == "TOC1"), "{:?}", texts(&mut doc));
+    exec(&mut doc, "toc.remove", json!({}));
+    assert_eq!(styles(&mut doc), ["Heading1", "Normal", "Normal"]);
+    assert_eq!(texts(&mut doc), ["Introduction", "", "Body text."]);
+    assert_survives_save_and_reopen(&mut doc);
+}
+
+#[test]
+fn citations_and_bibliography_survive_save_and_reopen() {
+    let mut doc = new_document();
+    exec(&mut doc, "text.insert", json!({ "text": "Shared spaces change how teams work" }));
+    let chen = json!({ "tag": "Chen2021", "kind": "book", "author": "Chen, Mei", "title": "Shared Spaces", "year": "2021", "publisher": "Harbor Books", "city": "Portland" });
+    assert_eq!(exec(&mut doc, "citation.insert", json!({ "source": chen, "pages": "12" })), json!({ "tag": "Chen2021" }));
+    let rivera = json!({ "tag": "Rivera2019", "author": "Rivera, Alex", "title": "Open Plans", "year": "2019", "publisher": "North Press" });
+    assert_eq!(exec(&mut doc, "citation.insert", json!({ "source": rivera })), json!({ "tag": "Rivera2019" }));
+    assert_eq!(texts(&mut doc), ["Shared spaces change how teams work(Chen, 2021, p. 12)(Rivera, 2019)"]);
+    assert_eq!(exec(&mut doc, "citation.style", json!({ "style": "mla" })), json!({ "style": "mla" }));
+    assert_eq!(texts(&mut doc), ["Shared spaces change how teams work(Chen 12)(Rivera)"]);
+    caret_at_end(&mut doc, 0);
+    exec(&mut doc, "text.newParagraph", json!({}));
+    exec(&mut doc, "bibliography.insert", json!({}));
+    assert_eq!(
+        texts(&mut doc),
+        [
+            "Shared spaces change how teams work(Chen 12)(Rivera)",
+            "Works Cited",
+            "Chen, Mei. \u{201C}Shared Spaces.\u{201D} Harbor Books, 2021.",
+            "Rivera, Alex. \u{201C}Open Plans.\u{201D} North Press, 2019.",
+            "",
+        ]
+    );
+    assert_survives_save_and_reopen(&mut doc);
+}
+
+#[test]
+fn figure_index_and_authority_tables_survive_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Teams share offices. Smith v. Jones decided it.", "Closing"]);
+    caret_at_end(&mut doc, 0);
+    exec(&mut doc, "caption.insert", json!({ "label": "Figure", "text": "Floor plan" }));
+    // The marks go in from the end of the paragraph backwards, so the offsets before them hold.
+    select(&mut doc, &[0], 21, 35);
+    assert_eq!(exec(&mut doc, "tableOfAuthorities.markCitation", json!({})), json!({ "entry": "Smith v. Jones" }));
+    select(&mut doc, &[0], 0, 5);
+    assert_eq!(exec(&mut doc, "index.markEntry", json!({})), json!({ "entry": "Teams" }));
+    caret_at_end(&mut doc, 0);
+    assert_eq!(exec(&mut doc, "index.markEntry", json!({ "entry": "Workplace" })), json!({ "entry": "Workplace" }));
+    // Each list goes into the empty paragraph at the end, which stays after it.
+    let end = last_block(&mut doc);
+    caret_at_end(&mut doc, end);
+    exec(&mut doc, "text.newParagraph", json!({}));
+    exec(&mut doc, "tableOfFigures.insert", json!({ "label": "Figure" }));
+    let end = last_block(&mut doc);
+    caret(&mut doc, &[end], 0);
+    exec(&mut doc, "index.insert", json!({}));
+    let end = last_block(&mut doc);
+    caret(&mut doc, &[end], 0);
+    exec(&mut doc, "tableOfAuthorities.insert", json!({}));
+    let listed = texts(&mut doc);
+    for entry in ["Figure 1: Floor plan\t1", "Index", "Teams, 1", "Workplace, 1", "Table of Authorities", "Smith v. Jones\t1"] {
+        assert!(listed.iter().any(|text| text == entry), "{entry:?} in {listed:?}");
+    }
+    caret_at_end(&mut doc, 2);
+    exec(&mut doc, "caption.insert", json!({ "label": "Figure", "text": "Elevation" }));
+    exec(&mut doc, "tableOfFigures.update", json!({}));
+    assert!(texts(&mut doc).iter().any(|text| text == "Figure 2: Elevation\t1"), "{:?}", texts(&mut doc));
+    caret(&mut doc, &[0], 0);
+    assert_eq!(exec(&mut doc, "index.markEntry", json!({ "entry": "Offices" })), json!({ "entry": "Offices" }));
+    exec(&mut doc, "index.update", json!({}));
+    assert!(texts(&mut doc).iter().any(|text| text == "Offices, 1"), "{:?}", texts(&mut doc));
+    assert_survives_save_and_reopen(&mut doc);
+}
