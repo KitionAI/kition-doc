@@ -1133,7 +1133,7 @@ dependencies = [
 
 [[package]]
 name = "kdm-model"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "kition-container",
  "kition-doc-doc",
@@ -1169,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "image",
  "kition-doc-kit",
@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-doc"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "kition-doc-geom",
  "kition-kdm",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-docbin"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "cfb",
  "kition-doc-doc",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-docx"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "aes",
  "base64",
@@ -1237,7 +1237,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-engine"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "base64",
  "image",
@@ -1267,7 +1267,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-fonts"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "harfrust",
  "kition-office-core",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-formats"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "image",
  "kition-doc-doc",
@@ -1294,14 +1294,14 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-geom"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "kition-doc-kit"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "base64",
  "image",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-layout"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "js-sys",
  "kition-doc-doc",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-metafile"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "kurbo",
  "thiserror",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-pdf"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "hayro-cmap",
  "hayro-interpret",
@@ -1373,7 +1373,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-proof"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "log",
  "miniz_oxide 0.8.9",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "kition-doc-render"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "image",
  "kition-doc-doc",
@@ -2964,7 +2964,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "kition-doc-engine",
  "kition-doc-render",
