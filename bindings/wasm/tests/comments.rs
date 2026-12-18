@@ -124,6 +124,10 @@ fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged()
     assert_eq!(bodies(&mut kept), ["In the file", "Which words?"], "the commenter's thread stays while the file is unchanged");
     assert!(threads(&mut kept).iter().any(|thread| thread["id"] == theirs), "with its id");
     assert!(!kept.dirty(), "the document opens clean");
+    // Saved with nothing new, the file gets the commenter's thread too (not the old bytes again).
+    let resaved = kept.save(Some(NAME)).unwrap_or_else(|e| panic!("{e}"));
+    let mut from_file = DocDocument::open(NAME, &resaved).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(bodies(&mut from_file), ["In the file", "Which words?"], "an editor's save writes the commenter's thread into the file");
 
     let mut file_wins = DocDocument::open_with_replica_keeping(NAME, &file, &stored, &stored_blobs, false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(bodies(&mut file_wins), ["In the file"], "a file changed since wins, its comments with it");

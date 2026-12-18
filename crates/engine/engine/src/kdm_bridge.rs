@@ -376,7 +376,7 @@ impl Session {
     /// comments with it: [`Session::open_named_with_replica_keeping`] keeps the replica's when the
     /// file is unchanged since.
     pub fn open_named_with_replica(&mut self, name: &str, file: &[u8], snapshot: &[u8], blobs: MemoryBlobs) -> Result<(), CmdError> {
-        self.open_named_with_replica_keeping(name, file, snapshot, blobs, false)
+        self.open_named_with_replica_keeping(name, file, snapshot, blobs, false).map(|_| ())
     }
 
     /// [`Session::open_named_with_replica`], with `file_unchanged` (the frame's `fileUnchanged`):
@@ -385,6 +385,10 @@ impl Session {
     /// the replica alone, since a read-only document's file is never written (Kit UI protocol
     /// UI-R7); recording the file would delete them. A file changed since wins whole, its
     /// comments with it.
+    ///
+    /// Answers whether the document opened is the file's content: `false` only when the replica
+    /// kept for an unchanged file holds more than the file (a commenter's comments), so the file's
+    /// bytes are not what saving it writes.
     pub fn open_named_with_replica_keeping(
         &mut self,
         name: &str,
@@ -392,7 +396,7 @@ impl Session {
         snapshot: &[u8],
         blobs: MemoryBlobs,
         file_unchanged: bool,
-    ) -> Result<(), CmdError> {
+    ) -> Result<bool, CmdError> {
         let mut loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
         // The id the file carries is the replica's own (D5), not content to compare.
         if let Some(doc) = loaded.as_mut() {
@@ -407,11 +411,16 @@ impl Session {
         }
         let mut kdm = DocSession::open_snapshot(snapshot, blobs).map_err(kdm_error)?;
         let file_core = loaded.as_ref().map(|doc| doc.properties.clone());
+        let mut is_file = true;
         if let Some(doc) = loaded {
             let mut unstamped = doc.clone();
             crate::session::copy_stamp(&kdm.document().properties, &mut unstamped.properties);
-            if !file_unchanged && !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
-                kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
+            if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
+                if file_unchanged {
+                    is_file = false;
+                } else {
+                    kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
+                }
             }
         }
         self.attach(kdm);
@@ -421,7 +430,7 @@ impl Session {
             crate::session::copy_stamp(&core, &mut saved.properties);
             self.saved = Some(saved);
         }
-        Ok(())
+        Ok(is_file)
     }
 
     /// Makes `kdm`'s view the document, as a new document (see [`Session::set_document`]).

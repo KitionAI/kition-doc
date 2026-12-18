@@ -53,8 +53,10 @@ impl DocDocument {
     /// UI-R7). A file changed since wins whole, its comments with it.
     pub fn open_with_replica_keeping(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
         match restore(name, bytes, snapshot, blobs, file_unchanged) {
-            Ok(mut session) => {
-                let checkpoint_file = if bytes.is_empty() {
+            Ok((mut session, is_file)) => {
+                // Saved with nothing new, the document writes the file's bytes again, unless the
+                // replica holds more than the file (a commenter's comments).
+                let checkpoint_file = if bytes.is_empty() || !is_file {
                     None
                 } else {
                     Some(crate::CheckpointFile { name: name.to_owned(), version: session.version().map_err(engine_error)?, bytes: bytes.to_vec() })
@@ -511,7 +513,7 @@ impl kition_kit::session::model::ReplicaPort for DocDocument {
     /// sync room): the replica alone, failing rather than falling back to an empty document.
     fn model_open_replica(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
         let assets = decode_assets(blobs)?;
-        restore_with(name, &[], snapshot, assets, false).map(Self::from_session)
+        restore_with(name, &[], snapshot, assets, false).map(|(session, _)| Self::from_session(session))
     }
 }
 
@@ -555,19 +557,20 @@ fn decode_assets(bytes: &[u8]) -> Result<MemoryBlobs, String> {
 
 /// A session with the document `snapshot` holds (and `bytes` on top, when given), saved to `name`.
 /// `file_unchanged`: `bytes` are as they were when the replica was stored, so the replica's
-/// comments stay ([`kition_doc_engine::Session::open_named_with_replica_keeping`]).
-fn restore(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Session, String> {
+/// comments stay ([`kition_doc_engine::Session::open_named_with_replica_keeping`]). With the
+/// session, whether the document is the file's content (not when the replica holds more).
+fn restore(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<(Session, bool), String> {
     check_no_blobs(blobs)?;
     restore_with(name, bytes, snapshot, MemoryBlobs::default(), file_unchanged)
 }
 
 /// [`restore`] with the asset bytes the engine is given up front.
-fn restore_with(name: &str, bytes: &[u8], snapshot: &[u8], blobs: MemoryBlobs, file_unchanged: bool) -> Result<Session, String> {
+fn restore_with(name: &str, bytes: &[u8], snapshot: &[u8], blobs: MemoryBlobs, file_unchanged: bool) -> Result<(Session, bool), String> {
     let mut session = crate::files::session(kition_doc_engine::doc::Document::new());
-    session.open_named_with_replica_keeping(name, bytes, snapshot, blobs, file_unchanged).map_err(engine_error)?;
+    let is_file = session.open_named_with_replica_keeping(name, bytes, snapshot, blobs, file_unchanged).map_err(engine_error)?;
     // The new document is the active one, as after `open`, and is saved to `name`.
     session.path = Some(std::path::PathBuf::from(name));
-    Ok(session)
+    Ok((session, is_file))
 }
 
 #[cfg(test)]
