@@ -549,6 +549,7 @@ try {
     await page.waitForTimeout(500)
     const kept = await page.evaluate(() => window.mock.kept())
     check("the host keeps the commenter's replica", kept != null)
+    const editorsFile = saved
     await openAs('editor', saved, kept)
     const before = (await threads()).map((t) => ({ quote: t.anchor?.quote, body: t.comments?.[0]?.body })).sort((a, b) => String(a.quote).localeCompare(String(b.quote)))
     check('the editor\'s thread is there', before.length > 0, JSON.stringify(before))
@@ -560,6 +561,11 @@ try {
     for (const thread of await threads()) {
       check(`the mark of "${thread.anchor?.quote}" is on its text`, await until(async () => sameBoxes(await markBoxes(thread.id), await textBoxes(thread.anchor.quote)), 30))
     }
+    // The steps after this one start from the editor's file as step 7 saved it, without the
+    // commenter's thread: its flag, above "Spare batteries", covers the start of the line above,
+    // where step 9 starts its drags.
+    saved = editorsFile
+    await openAs('editor', saved)
   })
 
   const ENTRY_TEXT = 'A tripod and a wide lens'
