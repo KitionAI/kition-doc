@@ -102,7 +102,7 @@ impl DocSession {
         let mut ids = self.model.ids().clone();
         let before = self.replica.version();
         let (model, blobs, stripped) = (&self.model, &mut self.blobs, &mut self.stripped);
-        let result = self.replica.transact(origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped).map(|_| ()));
+        let result = self.replica.transact(origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped, true).map(|_| ()));
         let changed = self.replica.take_changed();
         if let Err(error) = result {
             if !self.live {
@@ -123,6 +123,32 @@ impl DocSession {
         Ok(u32::from(undoable))
     }
 
+    /// [`DocSession::record`] of a file whose format has no place for comments (`.html`, data
+    /// model 7.3): only what differs in the content is written, the replica's `CommentThread`
+    /// and `Comment` objects stay as they are, and the view is read back from the replica, each
+    /// kept comment placed where its anchor finds its text (or kept without a range). Never an
+    /// undo step. On failure nothing is written and the view is unchanged.
+    pub fn record_content(&mut self, origin: &Origin, after: &Document) -> Result<()> {
+        let mut ids = self.model.ids().clone();
+        let (model, blobs, stripped) = (&self.model, &mut self.blobs, &mut self.stripped);
+        let result = self.replica.transact(origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped, false).map(|_| ()));
+        let changed = self.replica.take_changed();
+        if let Err(error) = result {
+            if !self.live {
+                self.index.collect_garbage(&mut self.blobs);
+            }
+            return Err(kit_err(error));
+        }
+        self.index.update(&self.replica, &changed);
+        self.model.adopt(after.clone(), ids);
+        let blobs: &dyn BlobSource = &self.blobs;
+        self.model.reload(&self.replica, blobs)?;
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
+        Ok(())
+    }
+
     /// [`DocSession::record`] as part of the replica's top undo step of `scope`
     /// (`Replica::transact_in_step`), not a step of its own: for what the engine writes because
     /// of a merge or a restore, right after it (the tool ids it makes unique), so one undo takes
@@ -132,8 +158,9 @@ impl DocSession {
     pub fn record_in_step(&mut self, scope: UndoScope, origin: &Origin, after: &Document) -> Result<Option<UndoScope>> {
         let mut ids = self.model.ids().clone();
         let (model, blobs, stripped) = (&self.model, &mut self.blobs, &mut self.stripped);
-        let result =
-            self.replica.transact_in_step(scope, origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped).map(|_| ()));
+        let result = self
+            .replica
+            .transact_in_step(scope, origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped, true).map(|_| ()));
         let changed = self.replica.take_changed();
         let joined = match result {
             Ok(((), joined)) => joined,

@@ -132,3 +132,58 @@ fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged()
     let mut file_wins = DocDocument::open_with_replica_keeping(NAME, &file, &stored, &stored_blobs, false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(bodies(&mut file_wins), ["In the file"], "a file changed since wins, its comments with it");
 }
+
+/// A page (`.html`, a view format) has no place for comments, so the stored replica's are the
+/// document's whatever the file says (data model 7.3): a page changed elsewhere brings its new
+/// content and every stored comment stays, on its text; the page's bytes never hold a comment.
+#[test]
+fn a_page_changed_elsewhere_keeps_the_stored_comments() {
+    const PAGE: &str = "Page.html";
+    let mut editor = first();
+    select_words(&mut editor, 0, 6);
+    exec(&mut editor, "comment.add", json!({ "body": "On the page", "author": "user:ann", "name": "Ann" }));
+    let page = editor.save(Some(PAGE)).unwrap_or_else(|e| panic!("{e}"));
+    let (snapshot, blobs) = (editor.snapshot().unwrap_or_else(|e| panic!("{e}")), editor.blobs().unwrap_or_else(|e| panic!("{e}")));
+    assert!(!String::from_utf8_lossy(&page).contains("On the page"), "the page holds no comment");
+
+    // Opened again with the page as it was: the comment is there.
+    let mut same = DocDocument::open_with_replica(PAGE, &page, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(threads(&mut same).len(), 1, "the unchanged page keeps the comment");
+
+    // The page changed elsewhere (another program wrote it): its content wins, the comment stays.
+    let edited = String::from_utf8_lossy(&page).replace("talk about", "talk about today");
+    assert!(edited.contains("talk about today"), "the page was changed");
+    let mut reopened = DocDocument::open_with_replica_keeping(PAGE, edited.as_bytes(), &snapshot, &blobs, false).unwrap_or_else(|e| panic!("{e}"));
+    let found = threads(&mut reopened);
+    assert_eq!(found.len(), 1, "the stored comment stays");
+    assert_eq!(found[0]["comments"][0]["body"], json!("On the page"));
+    assert_eq!(found[0]["anchor"]["quote"], json!("Shared"), "on its text");
+    let saved = reopened.save(Some(PAGE)).unwrap_or_else(|e| panic!("{e}"));
+    let saved = String::from_utf8_lossy(&saved);
+    assert!(saved.contains("talk about today"), "the page's own change is taken");
+    assert!(!saved.contains("On the page"), "saving the page writes no comment into it");
+}
+
+/// The same for a page reread while it is open (the host saw it change on disk).
+#[test]
+fn a_page_reread_keeps_the_stored_comments() {
+    const PAGE: &str = "Page.html";
+    let mut editor = first();
+    select_words(&mut editor, 0, 6);
+    exec(&mut editor, "comment.add", json!({ "body": "On the page", "author": "user:ann", "name": "Ann" }));
+    let page = editor.save(Some(PAGE)).unwrap_or_else(|e| panic!("{e}"));
+    let (snapshot, blobs) = (editor.snapshot().unwrap_or_else(|e| panic!("{e}")), editor.blobs().unwrap_or_else(|e| panic!("{e}")));
+    let mut open = DocDocument::open_with_replica(PAGE, &page, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(threads(&mut open).len(), 1);
+
+    let edited = String::from_utf8_lossy(&page).replace("talk about", "talk about today");
+    let mut fresh = DocDocument::open(PAGE, edited.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
+    fresh.carry_replica_objects(&open).unwrap_or_else(|e| panic!("{e}"));
+    fresh.restore_editor_state(&open.editor_state()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(open.reconcile_reread(&fresh).unwrap_or_else(|e| panic!("{e}")));
+    let found = threads(&mut open);
+    assert_eq!(found.len(), 1, "the stored comment stays");
+    assert_eq!(found[0]["anchor"]["quote"], json!("Shared"), "on its text");
+    let saved = open.save(Some(PAGE)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(String::from_utf8_lossy(&saved).contains("talk about today"), "the page's own change is taken");
+}

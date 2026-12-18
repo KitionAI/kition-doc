@@ -184,6 +184,19 @@ pub fn decode(name: &str, bytes: &[u8]) -> Result<Document> {
     Ok(doc)
 }
 
+/// Whether the file [`decode`] reads from `name` and `bytes` has a place for comments: Kition
+/// Doc's own file, a Word package or `.doc`, and the engine's JSON. The others (HTML, Markdown,
+/// plain text, RTF, ODT and LaTeX as the engine reads them) hold none, so the stored comments are
+/// the document's whatever such a file says (data model 7.3, [`DocSession::record_content`]).
+pub fn holds_comments(name: &str, bytes: &[u8]) -> bool {
+    let ext = ext_of(name);
+    ext == "kdoc"
+        || kdoc::is_kdoc(bytes)
+        || matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm" | "doc" | "dot" | "json")
+        || (bytes.starts_with(b"PK\x03\x04") && ext != "odt")
+        || kition_doc_docx::is_encrypted(bytes)
+}
+
 /// Gives a list whose id another list already has (or 0, which means "no list") a fresh id. A
 /// paragraph naming that id meant the first list, and still does.
 fn dedupe_nums(doc: &mut Document) {

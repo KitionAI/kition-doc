@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-page-keeps-comments
+feature: doc.comments.host
+intent: >-
+  A page (.html, .htm) has no place for comments, so the stored comments are the document's
+  whatever the page says: a page changed elsewhere, opened with its stored replica or reread while
+  open, brings its new content and every stored comment stays on its text. Saving the page writes
+  no comment into it. The changed page used to be recorded whole, which deleted every comment.
+layer: gate
+tags: [comments]
+source:
+  kind: issue
+  from: comments-by-hand-1216 (view formats without comments, data model 7.3)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: comments
+      filter: "a_page_changed_elsewhere_keeps_the_stored_comments"
+  - cargo-test:
+      package: kition-doc-kit
+      test: comments
+      filter: "a_page_reread_keeps_the_stored_comments"
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-18"

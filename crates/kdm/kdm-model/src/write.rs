@@ -107,11 +107,13 @@ pub fn write_document(tx: &mut Tx<'_>, doc: &Document, ids: &mut Ids, blobs: &mu
 /// (rule M23): the comments are written as `CommentThread` and `Comment` objects beside the
 /// content (`comments`), so a change that only comments touches only those.
 pub fn write_changes(tx: &mut Tx<'_>, before: &Document, after: &Document, ids: &mut Ids, blobs: &mut dyn BlobSink) -> KdmResult<bool> {
-    write_changes_with(tx, before, after, ids, blobs, &mut Stripped::default())
+    write_changes_with(tx, before, after, ids, blobs, &mut Stripped::default(), true)
 }
 
 /// [`write_changes`] with the blocks `stripped` kept without their comment anchors from earlier
-/// writes (a session's: each block is stripped once, not on every edit).
+/// writes (a session's: each block is stripped once, not on every edit). Without `with_comments`
+/// only the content is written: the stored `CommentThread` and `Comment` objects stay as they
+/// are (a file whose format has no place for comments, [`crate::DocSession::record_content`]).
 pub(crate) fn write_changes_with(
     tx: &mut Tx<'_>,
     before: &Document,
@@ -119,6 +121,7 @@ pub(crate) fn write_changes_with(
     ids: &mut Ids,
     blobs: &mut dyn BlobSink,
     stripped: &mut Stripped,
+    with_comments: bool,
 ) -> KdmResult<bool> {
     crate::counters::wrote();
     stripped.next_write();
@@ -130,7 +133,9 @@ pub(crate) fn write_changes_with(
     // Local ids that name other objects now: every comment's references are written again.
     let remap = writer.remap;
     let objects = std::mem::take(&mut writer.objects);
-    wrote |= comments::write(tx, Some(before), after, ids, &objects, remap)?;
+    if with_comments {
+        wrote |= comments::write(tx, Some(before), after, ids, &objects, remap)?;
+    }
     Ok(wrote)
 }
 

@@ -340,11 +340,24 @@ impl Session {
     }
 
     /// Imports only the saved-file difference, retaining the live replica and its undo scopes.
+    /// A file whose format has no place for comments (the session's path is an `.html`) brings
+    /// only its content: the replica's comments stay ([`kdm_model::holds_comments`]).
     pub fn reread_document(&mut self, after: &Document) -> Result<Damage, CmdError> {
         let anchors = self.anchors();
+        let content_only = self
+            .path
+            .as_deref()
+            .filter(|path| path.extension().is_some())
+            .and_then(|path| path.to_str())
+            .is_some_and(|name| !kdm_model::holds_comments(name, &[]));
         let kdm = self.active_kdm()?;
         let before = kdm.version();
-        kdm.record(&Origin::new(OriginKind::Import, "file reread"), after).map_err(kdm_error)?;
+        let origin = Origin::new(OriginKind::Import, "file reread");
+        if content_only {
+            kdm.record_content(&origin, after).map_err(kdm_error)?;
+        } else {
+            kdm.record(&origin, after).map_err(kdm_error)?;
+        }
         if kdm.version() == before {
             return Ok(Damage::None);
         }
@@ -384,7 +397,8 @@ impl Session {
     /// plus its comments and opens as it is, without the import. A commenter's comments live in
     /// the replica alone, since a read-only document's file is never written (Kit UI protocol
     /// UI-R7); recording the file would delete them. A file changed since wins whole, its
-    /// comments with it.
+    /// comments with it; a file whose format has no place for comments (`.html`) brings only its
+    /// content, and the replica's comments stay ([`kdm_model::holds_comments`]).
     ///
     /// Answers whether the document opened is the file's content: `false` only when the replica
     /// kept for an unchanged file holds more than the file (a commenter's comments), so the file's
@@ -418,8 +432,13 @@ impl Session {
             if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
                 if file_unchanged {
                     is_file = false;
-                } else {
+                } else if kdm_model::holds_comments(name, file) {
                     kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
+                } else {
+                    // A format with no place for comments (`.html`): the stored comments are the
+                    // document's whatever the file says (data model 7.3), so only its content is
+                    // taken.
+                    kdm.record_content(&Origin::system("import"), &doc).map_err(kdm_error)?;
                 }
             }
         }
