@@ -1,0 +1,23 @@
+format: 1
+id: doc.design.page/save-reopen
+feature: doc.design.page
+intent: >-
+  A theme with its effects, colours and fonts, a style set, document-wide paragraph spacing, a
+  page colour and page borders set by command all hold after saving as .docx and opening it again.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: themes_style_sets_and_page_background_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-18"
