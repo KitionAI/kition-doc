@@ -1,0 +1,32 @@
+format: 1
+id: doc.mailings.merge/save-reopen
+feature: doc.mailings.merge
+intent: >-
+  Merge fields, an address block, a greeting line and rules hold after saving as .docx and
+  opening it again, with the previewed record's results; merged letters and mailing labels hold
+  too, and the recipient reads answer the same.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: merge_fields_and_previewed_records_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: merged_letters_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: mailing_labels_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"

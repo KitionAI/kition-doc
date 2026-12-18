@@ -1,0 +1,23 @@
+format: 1
+id: doc.equations.edit/save-reopen
+feature: doc.equations.edit
+intent: >-
+  Empty equations removed with Backspace and Delete, and an empty equation left in place, hold
+  after saving as .docx and opening it again, and the equation reads answer the same.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: empty_and_removed_equations_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"

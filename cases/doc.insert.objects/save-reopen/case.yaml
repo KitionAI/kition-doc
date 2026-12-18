@@ -1,0 +1,37 @@
+format: 1
+id: doc.insert.objects/save-reopen
+feature: doc.insert.objects
+intent: >-
+  Page breaks, a blank page and a cover page; a picture, a shape, a text box, a table and a
+  spreadsheet; links, bookmarks, cross-references, date, page and document property fields and
+  symbols; art text, Quick Parts, AutoText, a signature line and a horizontal line, all inserted
+  by command, hold after saving as .docx and opening it again.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: cover_page_and_page_breaks_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: inserted_pictures_shapes_text_boxes_and_tables_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: links_bookmarks_cross_references_fields_and_symbols_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: art_text_quick_parts_signature_lines_and_horizontal_lines_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"

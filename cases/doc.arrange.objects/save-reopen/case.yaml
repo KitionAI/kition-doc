@@ -1,0 +1,24 @@
+format: 1
+id: doc.arrange.objects/save-reopen
+feature: doc.arrange.objects
+intent: >-
+  Shapes positioned from the margins, then wrapped, nudged, aligned and brought forward or sent
+  backward, and a shape in line with the text rotated and flipped, hold after saving as .docx and
+  opening it again, and the selection pane lists the same objects.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: arranged_shapes_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"

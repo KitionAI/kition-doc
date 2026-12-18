@@ -930,7 +930,7 @@ features:
     paths: [crates/engine/engine/src/cmd/insert.rs, web/src/ribbon/InsertTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/drawing.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-4]
+    cases: [regressions/issue-4, doc.insert.objects/save-reopen]
     since: "2026-11-17"
   - id: doc.headers.footers
     title: "Headers, footers and page numbers"
@@ -952,6 +952,7 @@ features:
     paths: [crates/engine/engine/src/cmd/equation.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.equations.edit/save-reopen]
     since: "2026-11-17"
   - id: doc.layout.page-setup
     title: "Margins, orientation, size, columns, breaks, hyphenation, vertical alignment and section properties"
@@ -1087,7 +1088,7 @@ features:
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
-    cases: [regressions/issue-merge-empty-range]
+    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen]
   - id: doc.pictures.edit
     title: "Picture size, crop, alt text, effects, background removal, compression, styles and borders"
     dimension: [function, fidelity]
@@ -1097,6 +1098,7 @@ features:
     paths: [crates/engine/engine/src/cmd/objects.rs, bindings/wasm/src/check.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.pictures.edit/save-reopen]
     since: "2026-11-17"
   - id: doc.arrange.objects
     title: "Rotate, wrap, position, order, align, group and nudge objects"
@@ -1107,6 +1109,7 @@ features:
     paths: [crates/engine/engine/src/cmd/objects.rs, crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/session.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.arrange.objects/save-reopen]
     since: "2026-11-17"
   - id: doc.drawing.objects
     title: "Drawing objects: insert, transform, format, connect, group, arrange; ink"
@@ -1117,7 +1120,7 @@ features:
     paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-2, regressions/issue-written-run-fonts]
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts, doc.drawing.objects/save-reopen]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"
@@ -1128,4 +1131,5 @@ features:
     paths: [crates/engine/engine/src/cmd/draw.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.draw.ink-tools/save-reopen]
     since: "2026-11-17"
