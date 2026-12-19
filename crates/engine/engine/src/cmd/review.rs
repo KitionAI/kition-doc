@@ -1,5 +1,6 @@
 //! Review tab: comments, track changes, word count, spelling (via the proofing hook).
 
+use kdm_model::kition_kit::comments::{Caller, Role};
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Comment, Paragraph, PartKind, Pos, StoryRef, para_block};
 use serde_json::{Value, json};
@@ -1399,16 +1400,30 @@ fn may_edit(s: &Session, id: u32) -> Result<(), CmdError> {
 }
 
 /// Who writes a comment: `name` (shown) and the principal id `author` (when it is not the name),
-/// from the call where it may name them ([`names_its_writer`]), else the session's identity.
+/// from the call where it may name them ([`names_its_writer`]), else the session's identity. An
+/// agent's call that names no one writes as the agent (`kition_kit::comments::Caller::serving`):
+/// its principal, and its own name, or the person's on a step the editor runs for them (an
+/// `ai/run` origin, which names no agent).
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
     let given = if names_its_writer(s) { (p::str(v, "author"), p::str(v, "name")) } else { (None, None) };
-    let (author, name) = match given {
-        (Some(principal), name) => (principal, name.unwrap_or("")),
-        (None, Some(name)) => ("", name),
-        (None, None) => identity(s),
+    let agent = s.origin.as_ref().filter(|o| o.kind == kdm_model::kition_kit::kdm::OriginKind::Agent);
+    let (author, name) = match (given, agent) {
+        ((Some(principal), name), _) => (principal.to_owned(), name.unwrap_or("").to_owned()),
+        ((None, Some(name)), _) => (String::new(), name.to_owned()),
+        ((None, None), Some(origin)) => {
+            let (_, own) = identity(s);
+            let person = s.comment_name.as_deref().or(Some(own).filter(|own| !own.is_empty()));
+            let caller = Caller::serving(origin, Role::Edit, person);
+            (caller.principal, caller.name.unwrap_or_else(|| s.author.clone()))
+        }
+        ((None, None), None) => {
+            let (author, name) = identity(s);
+            (author.to_owned(), name.to_owned())
+        }
     };
     let created = p::str(v, "created").filter(|c| !c.is_empty()).map(str::to_owned).unwrap_or_else(now_iso);
-    (name.to_owned(), if author == name { String::new() } else { author.to_owned() }, created)
+    let author = if author == name { String::new() } else { author };
+    (name, author, created)
 }
 
 /// The text a comment command writes: `body`, a string.

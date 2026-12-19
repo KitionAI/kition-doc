@@ -765,3 +765,20 @@ fn a_commenter_suggests_but_only_an_editor_accepts_or_rejects() {
     run(&mut a, "comment.accept", json!({ "id": helper }));
     assert!(a.doc.revisions.iter().any(|r| r.author == "Helper"));
 }
+
+#[test]
+fn a_step_the_editor_runs_for_the_person_carries_their_name_and_another_agent_its_own() {
+    let mut s = new_session();
+    s.host_comment_identity = Some(("user:ann".into(), "Ann".into()));
+    s.set_comment_name("Ann Lee");
+    select(&mut s, 0, 0, 5);
+    // An `ai/run` step names no agent: its comment takes the name of the person it runs for.
+    let run_step = kition_doc_engine::Origin::agent("person:ann").with_label(kition_doc_engine::kdm_model::kition_kit::comments::RUN_LABEL);
+    let thread = s.execute_as("comment.add", &json!({ "body": "From the page" }), &run_step).unwrap_or_else(|e| panic!("{e}"))["id"].clone();
+    // Any other agent keeps its own name.
+    let other = kition_doc_engine::Origin::agent("person:ann").with_label("claude-code-x3k9");
+    s.execute_as("comment.reply", &json!({ "id": thread, "body": "From an agent" }), &other).unwrap_or_else(|e| panic!("{e}"));
+    let found = threads(&mut s);
+    let who: Vec<(Value, Value)> = found[0]["comments"].as_array().into_iter().flatten().map(|c| (c["author"].clone(), c["name"].clone())).collect();
+    assert_eq!(who, [(json!("agent:ann"), json!("Ann Lee")), (json!("agent:ann"), json!("claude-code-x3k9"))]);
+}
