@@ -663,7 +663,7 @@ async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
     let (bytes, _) = with_comment();
     let mut reread = DocDocument::open(FILE, &bytes).unwrap();
     let thread = reread.execute("comment.list", json!({})).unwrap();
-    let comment: u32 = thread[0]["comments"][0]["id"].as_str().unwrap().trim_start_matches('c').parse().unwrap();
+    let comment = thread[0]["id"].clone();
     let part = (0..32u64)
         .find(|part| {
             reread
@@ -1124,7 +1124,7 @@ async fn inspector_removals_rest_on_unanchored_comments_they_count() {
                 let f = Fixture::with(Guard::Premise, &bytes);
                 let basis = f.basis().await;
                 let steps = if relevant {
-                    vec![("comment.reply", json!({ "id": "t0", "body": "Unanchored reply" }))]
+                    vec![("comment.reply", json!({ "id": threads[0]["id"], "body": "Unanchored reply" }))]
                 } else {
                     vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
                 };
@@ -1148,13 +1148,13 @@ async fn inspector_removals_rest_on_unanchored_comments_they_count() {
 
 #[tokio::test]
 async fn inspector_removals_rest_on_the_comment_count_they_report() {
-    let (bytes, _) = with_comment();
+    let (bytes, thread) = with_comment();
     for outside in [false, true] {
         for relevant in [true, false] {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
             let steps = if relevant {
-                vec![("comment.reply", json!({ "id": "t0", "body": "Another reply" }))]
+                vec![("comment.reply", json!({ "id": thread, "body": "Another reply" }))]
             } else {
                 vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
@@ -1176,12 +1176,12 @@ async fn inspector_removals_rest_on_the_comment_count_they_report() {
 
 #[tokio::test]
 async fn deleting_a_reply_rests_on_its_discarded_initials() {
-    let (bytes, _) = with_comment();
+    let (bytes, thread) = with_comment();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.reply", json!({ "id": "t0", "body": "Reply" })).unwrap();
+    doc.execute("comment.reply", json!({ "id": thread, "body": "Reply" })).unwrap();
     let bytes = doc.save(None).unwrap();
     let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.list", json!({})).unwrap();
-    let reply = threads[0]["comments"][1]["toolId"].clone();
+    let reply = threads[0]["comments"][1]["id"].clone();
     assert!(reply.as_str().is_some_and(|id| id.starts_with("comment:")), "{threads}");
     for outside in [false, true] {
         for relevant in [true, false] {
@@ -1203,7 +1203,7 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
             } else {
                 same_server(&f, &[("file.properties", json!({ "set": { "title": "Unrelated" } }))]).await;
             }
-            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": "t0", "comment": reply } }])).await;
+            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": thread, "comment": reply } }])).await;
             if relevant {
                 conflict(&result.unwrap_err(), "changed");
             } else {
@@ -1216,9 +1216,9 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
 
 #[tokio::test]
 async fn deleting_comments_rests_on_the_formatting_they_discard() {
-    let (bytes, _) = with_comment();
+    let (bytes, thread) = with_comment();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.reply", json!({ "id": "t0", "body": "Reply" })).unwrap();
+    doc.execute("comment.reply", json!({ "id": thread, "body": "Reply" })).unwrap();
     let bytes = doc.save(None).unwrap();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
     let part = (0..32u64)
@@ -1226,9 +1226,9 @@ async fn deleting_comments_rests_on_the_formatting_they_discard() {
             doc.execute("file.paragraph", json!({ "story": { "part": part }, "path": [0] })).is_ok_and(|v| v["paragraph"]["text"] == "Reply")
         })
         .unwrap();
-    // The thread and the reply by the ids an agent names them by (`comment.list`'s tool ids).
+    // The thread and the reply by the ids the comment commands take (`comment.list`'s).
     let listed = doc.execute("comment.list", json!({})).unwrap();
-    let (thread, reply) = (listed[0]["toolId"].clone(), listed[0]["comments"][1]["toolId"].clone());
+    let (thread, reply) = (listed[0]["id"].clone(), listed[0]["comments"][1]["id"].clone());
     for command in ["comment.delete", "file.removeHiddenContent"] {
         for outside in [false, true] {
             for relevant in [true, false] {
@@ -2086,7 +2086,7 @@ async fn deleting_a_comment_rests_on_its_body_anchors() {
     let mut doc = document();
     doc.execute("caret.set", json!({ "pos": { "block": 1, "off": 3 } })).unwrap();
     let added = doc.execute("comment.add", json!({ "body": "Check" })).unwrap();
-    let tool = added["threadId"].clone();
+    let tool = added["id"].clone();
     assert!(tool.is_string(), "{added}");
     let bytes = doc.save(None).unwrap();
     let mut failures = Vec::new();
@@ -2708,7 +2708,7 @@ fn with_comment() -> (Vec<u8>, Value) {
     doc.execute("comment.add", json!({ "body": "Look", "name": "Ann" })).unwrap();
     let bytes = doc.save(None).unwrap();
     let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.list", json!({})).unwrap();
-    let id = threads[0]["toolId"].clone();
+    let id = threads[0]["id"].clone();
     assert!(id.as_str().is_some_and(|id| id.starts_with("thread:")), "a thread has its tool id: {threads}");
     (bytes, id)
 }
@@ -2716,9 +2716,10 @@ fn with_comment() -> (Vec<u8>, Value) {
 /// Wrong write (comments without a tool id): deleting a thread deletes its comments
 /// (`review.rs` `delete_from_thread`), which it reads. A comment had no tool id: nothing held the
 /// thread, and its session number (`c0`) named another thread after another program's save. Now
-/// a thread is named by its first comment's durable id (`w16cid:durableId`, kept in
-/// `commentsIds.xml`) and the delete rests on it: another agent's or program's reply to it must
-/// refuse; another comment elsewhere must not.
+/// a thread is named by its object's id (`thread:<object id>`, made from its first comment's
+/// durable id, which `commentsIds.xml` keeps, so another program's save of the file names it the
+/// same) and the delete rests on it: another agent's or program's reply to it must refuse;
+/// another comment elsewhere must not.
 #[tokio::test]
 async fn a_thread_command_rests_on_the_thread_by_its_tool_id() {
     let (bytes, thread) = with_comment();
@@ -2727,7 +2728,7 @@ async fn a_thread_command_rests_on_the_thread_by_its_tool_id() {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
         if outside {
-            f.colleague(&[("comment.reply", json!({ "id": "t0", "body": "Not yet", "name": "Bo" }))]);
+            f.colleague(&[("comment.reply", json!({ "id": thread, "body": "Not yet", "name": "Bo" }))]);
         } else {
             same_server(&f, &[("comment.reply", json!({ "id": thread, "body": "Not yet", "name": "Bo" }))]).await;
         }
@@ -2751,7 +2752,7 @@ async fn a_thread_command_rests_on_the_thread_by_its_tool_id() {
         f.run(Some(basis), write.clone()).await.unwrap();
         let threads = f.disk().execute("comment.list", json!({})).unwrap();
         assert_eq!(threads.as_array().map(Vec::len), Some(1), "outside {outside}: {threads}");
-        assert_ne!(threads[0]["toolId"], thread, "outside {outside}: {threads}");
+        assert_ne!(threads[0]["id"], thread, "outside {outside}: {threads}");
         f.close().await;
     }
 }
@@ -3496,8 +3497,8 @@ async fn named_comment_operations_do_not_hold_the_body_caret() {
     let mut reread = DocDocument::open(FILE, &bytes).unwrap();
     let threads = reread.execute("comment.list", json!({})).unwrap();
     // The thread and its reply by their tool ids, which the editor and an agent both take.
-    let root = threads[0]["toolId"].clone();
-    let reply = threads[0]["comments"][1]["toolId"].clone();
+    let root = threads[0]["id"].clone();
+    let reply = threads[0]["comments"][1]["id"].clone();
     let mut failures = Vec::new();
     for outside in [false, true] {
         // The whole thread, one reply of it, and the thread's resolved flag, each named.

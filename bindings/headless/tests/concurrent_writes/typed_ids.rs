@@ -83,8 +83,8 @@ fn rich() -> (Vec<u8>, Seen) {
         shape,
         text_box,
         equation: format!("equation:{equation}"),
-        thread: threads[0]["toolId"].as_str().unwrap().to_owned(),
-        comment: threads[0]["comments"][0]["toolId"].as_str().unwrap().to_owned(),
+        thread: threads[0]["id"].as_str().unwrap().to_owned(),
+        comment: threads[0]["comments"][0]["id"].as_str().unwrap().to_owned(),
     };
     (bytes, seen)
 }
@@ -143,8 +143,8 @@ fn their_shape_fill(s: &Seen) -> Vec<(&'static str, Value)> {
 }
 
 /// Another program replies to the comment thread.
-fn their_reply(_: &Seen) -> Vec<(&'static str, Value)> {
-    vec![("comment.reply", json!({ "id": "t0", "body": "Not yet", "name": "Bo" }))]
+fn their_reply(s: &Seen) -> Vec<(&'static str, Value)> {
+    vec![("comment.reply", json!({ "id": s.thread, "body": "Not yet", "name": "Bo" }))]
 }
 
 /// Another agent on the server replies to the comment thread, by its id.
@@ -260,7 +260,7 @@ async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
             via: Via::Outside,
             family: "comment.edit",
             write: |s| step("comment.edit", Value::Null, json!({ "id": s.thread, "comment": s.comment, "body": "Mine" })),
-            same: |_| vec![("comment.edit", json!({ "id": "t0", "body": "Theirs" }))],
+            same: |s| vec![("comment.edit", json!({ "id": s.thread, "body": "Theirs" }))],
             names: |s| s.comment.clone(),
         },
         Held {

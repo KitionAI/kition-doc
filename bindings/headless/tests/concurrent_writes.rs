@@ -263,15 +263,20 @@ pub fn style_ids(doc: &mut DocDocument) -> Vec<(String, String)> {
     items.iter().filter_map(|style| Some((style["name"].as_str()?.to_owned(), style["id"].as_str()?.to_owned()))).collect()
 }
 
-/// The document's comment threads' session ids (`t0`) and tool ids (`thread:…`).
+/// The document's comment threads by the names the tests give them, `t<n>` the `n`-th thread
+/// comment.list lists, with the ids the comment commands take (`thread:<object id>`).
 pub fn comment_ids(doc: &mut DocDocument) -> Vec<(String, String)> {
     let listed = doc.execute("comment.list", json!({})).unwrap_or_default();
-    listed
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|thread| Some((thread["id"].as_str()?.to_owned(), thread["toolId"].as_str()?.to_owned())))
-        .collect()
+    listed.as_array().into_iter().flatten().enumerate().filter_map(|(n, thread)| Some((format!("t{n}"), thread["id"].as_str()?.to_owned()))).collect()
+}
+
+/// `params` of a comment command with the thread a test names `t<n>` named by its id ([`comment_ids`]).
+pub fn named_thread(params: &Value, comments: &[(String, String)]) -> Value {
+    let mut params = params.clone();
+    if let Some((_, id)) = params.get("id").and_then(Value::as_str).and_then(|named| comments.iter().find(|(name, _)| name == named)) {
+        params["id"] = json!(id);
+    }
+    params
 }
 
 /// `steps` as an agent writes them: each position the test gives by the paragraph's place in the
@@ -343,8 +348,10 @@ impl Fixture {
     /// Another program opens the file, runs `steps` and saves it over the file.
     pub fn colleague(&self, steps: &[(&str, Value)]) {
         let mut doc = self.disk();
+        let comments = comment_ids(&mut doc);
         for (command, params) in steps {
-            doc.execute(command, params.clone()).unwrap_or_else(|error| panic!("colleague {command}: {error}"));
+            let params = if command.starts_with("comment.") { named_thread(params, &comments) } else { params.clone() };
+            doc.execute(command, params).unwrap_or_else(|error| panic!("colleague {command}: {error}"));
         }
         self.rewrite(&doc.save(None).unwrap());
     }

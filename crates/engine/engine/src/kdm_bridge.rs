@@ -145,6 +145,34 @@ impl Session {
         self.link.kdm.as_ref()
     }
 
+    /// The `CommentThread` object of the thread comment `root` opens, as the KDM state last saw the
+    /// document: its id is the thread's (`thread:<object id>`, `kition_kit::comments::thread_id`).
+    pub fn thread_object(&self, root: u32) -> Option<&ObjectId> {
+        self.kdm()?.model().ids().threads.get(&root)
+    }
+
+    /// The `Comment` object of comment `id`, as the KDM state last saw the document: its id is the
+    /// comment's (`comment:<object id>`).
+    pub fn comment_object(&self, id: u32) -> Option<&ObjectId> {
+        self.kdm()?.model().ids().comments.get(&id)
+    }
+
+    /// The comment that opens the thread whose `CommentThread` object is `object`.
+    pub fn thread_of_object(&self, object: &str) -> Option<u32> {
+        self.kdm()?.model().ids().threads.iter().find(|(_, o)| o.as_str() == object).map(|(id, _)| *id)
+    }
+
+    /// The comment whose `Comment` object is `object`.
+    pub fn comment_of_object(&self, object: &str) -> Option<u32> {
+        self.kdm()?.model().ids().comments.iter().find(|(_, o)| o.as_str() == object).map(|(id, _)| *id)
+    }
+
+    /// Makes every comment of the document an object of the KDM state (written first; the KDM
+    /// state made now if there is none), so each has the id the comment commands name it by.
+    pub fn hold_comments(&mut self) -> Result<(), CmdError> {
+        self.active_kdm().map(|_| ())
+    }
+
     /// How many times the document left its KDM state. Hosts watch this: the next edit's fresh
     /// KDM state is a new KDM document collaborators must join from its snapshot.
     pub fn kdm_resets(&self) -> u64 {

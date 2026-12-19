@@ -676,29 +676,12 @@ pub fn answer(doc: &Document, command: &str, mut answer: Value) -> Value {
             let cells = id.as_str().and_then(|id| table_cells(doc, id)).unwrap_or(Value::Null);
             json!({ "id": id, "cells": cells })
         }
-        "comment.add" => json!({ "id": answer.get("threadId").cloned().unwrap_or(Value::Null) }),
+        // A thread and a comment by the ids comment.list gives them (`thread:<id>`, `comment:<id>`).
+        "comment.add" => json!({ "id": answer.get("id").cloned().unwrap_or(Value::Null) }),
         "comment.reply" => {
-            json!({ "id": answer.get("commentId").cloned().unwrap_or(Value::Null), "thread": answer.get("threadId").cloned().unwrap_or(Value::Null) })
-        }
-        "comment.list" => {
-            for thread in answer.as_array_mut().into_iter().flatten() {
-                tool_id(thread);
-                for comment in thread.get_mut("comments").and_then(Value::as_array_mut).into_iter().flatten() {
-                    tool_id(comment);
-                }
-            }
-            answer
+            json!({ "id": answer.get("comment").cloned().unwrap_or(Value::Null), "thread": answer.get("id").cloned().unwrap_or(Value::Null) })
         }
         _ => answer,
-    }
-}
-
-/// A thread or comment of `comment.list` named by its tool id alone.
-fn tool_id(entry: &mut Value) {
-    if let Some(members) = entry.as_object_mut()
-        && let Some(tool) = members.remove("toolId")
-    {
-        members.insert("id".into(), tool);
     }
 }
 

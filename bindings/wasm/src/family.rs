@@ -646,7 +646,7 @@ fn anchored_in(doc: &Document, id: u32) -> Option<u32> {
 }
 
 /// The premises a comment command rests on, by the tool ids comments and threads have
-/// (`comment:<durable id>`, `thread:<its first comment's>`): a comment's `props` hold its parent
+/// (`comment:<object id>`, `thread:<object id>`, their objects' in the KDM state): a comment's `props` hold its parent
 /// (`replyTo`, and its thread's list) and a reply's resolved flag, its `body` its text; a thread
 /// holds its comments (`comments`) and its first comment's resolved flag (`resolved`).
 fn comment_premises(session: &kition_doc_engine::Session, command: &str, params: &Value, under: &mut Under) {
@@ -656,11 +656,11 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
         || (command == "comment.delete" && params.get("all") == Some(&Value::Bool(true)))
     {
         under.premises.push(Premise::on(ROOT).fields(["~commentCount"]).positions(Vec::<String>::new()));
-        for (id, c) in &session.doc.comments {
-            if let Some(tool) = review::comment_tool_id(c) {
+        for id in session.doc.comments.keys() {
+            if let Some(tool) = review::comment_tool_id(session, *id) {
                 under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
             }
-            if let Some(tool) = (review::thread_root(session, *id) == *id).then(|| review::thread_tool_id(c)).flatten() {
+            if let Some(tool) = (review::thread_root(session, *id) == *id).then(|| review::thread_tool_id(session, *id)).flatten() {
                 under.premises.push(Premise::on(tool.as_str()).fields(["comments"]).positions(Vec::<String>::new()));
                 if let Some(v) = anchored_in(&session.doc, *id) {
                     under
@@ -681,12 +681,12 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
     let id = if command == "comment.delete" && params.get("comment").is_none() { root } else { id };
     let members: Vec<u32> = comments.keys().copied().filter(|c| review::thread_root(session, *c) == root).collect();
     let comment = |id: u32, fields: &[&str], under: &mut Under| {
-        if let Some(tool) = comments.get(&id).and_then(review::comment_tool_id) {
+        if let Some(tool) = comments.contains_key(&id).then(|| review::comment_tool_id(session, id)).flatten() {
             under.premises.push(Premise::on(tool.as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
         }
     };
     let thread = |fields: &[&str], under: &mut Under| {
-        if let Some(tool) = comments.get(&root).and_then(review::thread_tool_id) {
+        if let Some(tool) = review::thread_tool_id(session, root) {
             under.premises.push(Premise::on(tool.as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
         }
     };
@@ -749,7 +749,7 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
         "comment.delete" if id == root => {
             thread(&["comments"], under);
             for id in &members {
-                if let Some(tool) = comments.get(id).and_then(review::comment_tool_id) {
+                if let Some(tool) = review::comment_tool_id(session, *id) {
                     under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
                 }
             }
@@ -757,7 +757,7 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
         // A reply, and the replies that answer it (they answer its parent from now on); Delete
         // reads its replies' parents, not its own.
         "comment.delete" => {
-            if let Some(tool) = comments.get(&id).and_then(review::comment_tool_id) {
+            if let Some(tool) = review::comment_tool_id(session, id) {
                 under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
             }
             for (c, _) in comments.iter().filter(|(_, c)| c.parent == Some(id)) {
@@ -775,7 +775,8 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
 /// [`Document::part_names`]): a part has its own tool id, so a paragraph another writer
 /// adds to or takes from it is its change, not the root's `parts`. Comment texts are no parts of
 /// the object model (a comment's `body`).
-fn part_premises(doc: &Document, only: Option<u32>, under: &mut Under) {
+fn part_premises(session: &kition_doc_engine::Session, only: Option<u32>, under: &mut Under) {
+    let doc = &session.doc;
     for (id, name) in doc.part_names() {
         if only.is_some_and(|only| only != id) || doc.parts.get(&id).is_some_and(|part| part.kind == kition_doc_engine::doc::PartKind::Comment) {
             continue;
@@ -784,8 +785,8 @@ fn part_premises(doc: &Document, only: Option<u32>, under: &mut Under) {
     }
     if only.is_none() {
         // Comment paragraphs live in Comment.body / props.blocks, not Block objects.
-        for c in doc.comments.values() {
-            if let Some(tool) = kition_doc_engine::cmd::review::comment_tool_id(c) {
+        for id in doc.comments.keys() {
+            if let Some(tool) = kition_doc_engine::cmd::review::comment_tool_id(session, *id) {
                 under.premises.push(Premise::on(tool.as_str()).fields(["body", "props"]).positions(Vec::<String>::new()));
             }
         }
@@ -1460,8 +1461,8 @@ impl DocDocument {
             for id in every_paragraph(doc) {
                 under.premises.push(Premise::on(id.as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
             }
-            for c in doc.comments.values() {
-                if let Some(tool) = kition_doc_engine::cmd::review::comment_tool_id(c) {
+            for id in doc.comments.keys() {
+                if let Some(tool) = kition_doc_engine::cmd::review::comment_tool_id(&session, *id) {
                     let fields: &[&str] = if table { &[] } else { &["body", "props"] };
                     under.premises.push(Premise::on(tool.as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
                 }
@@ -1543,7 +1544,7 @@ impl DocDocument {
             under.premises.push(Premise::on(ROOT).fields(["body"]).positions(Vec::<String>::new()));
             // Remove Revisions accepts every story's changes: every part's paragraphs.
             if params.get("remove").and_then(Value::as_array).is_some_and(|r| r.iter().any(|v| v == "revisions")) {
-                part_premises(doc, None, under);
+                part_premises(&session, None, under);
             }
         }
         // The mail merge list a merge command reads: the kit's external input.
@@ -1722,9 +1723,9 @@ impl DocDocument {
             for id in story_paragraphs(doc, StoryRef::Part(part)) {
                 under.premises.push(Premise::on(id.as_str()).fields(["text", "paragraph"]).positions(Vec::<String>::new()));
             }
-            part_premises(doc, Some(part), under);
+            part_premises(&session, Some(part), under);
         } else if reads_document(command) {
-            part_premises(doc, None, under);
+            part_premises(&session, None, under);
             let ids = every_paragraph(doc);
             if ids.len() <= MAX_HELD {
                 for id in ids {
@@ -1854,7 +1855,7 @@ impl DocDocument {
                         if matches!(command, "theme.styleSet" | "theme.set" | "theme.colors" | "theme.fonts") {
                             // Retheme visits formatting in every story; unrelated metadata,
                             // media and revisions are not inputs to that traversal.
-                            part_premises(doc, None, under);
+                            part_premises(&session, None, under);
                             for id in every_paragraph(doc) {
                                 under.premises.push(Premise::on(id.as_str()).fields(["text", "paragraph"]).positions(Vec::<String>::new()));
                             }
@@ -1862,7 +1863,7 @@ impl DocDocument {
                     }
                     None => {
                         under.premises.push(Premise::on(ROOT).fields(ROOT_CONTENT).positions(Vec::<String>::new()));
-                        part_premises(doc, None, under);
+                        part_premises(&session, None, under);
                     }
                 },
                 "style" if command != "style.inspectorClear" && params.get("style").is_none() => {

@@ -300,6 +300,10 @@ pub struct Session {
     /// Whether the running top-level command pushed an undo step: a nested command then pushes
     /// none, so one top-level command is one undo step (and one KDM state transaction).
     pub(crate) run_pushed: bool,
+    /// The comments `comment.add` or `comment.reply` made in the running top-level command (the
+    /// thread's first comment, the comment made): [`Session::run`] answers them by their objects'
+    /// ids once the KDM state holds them.
+    pub(crate) comment_made: Option<(u32, u32)>,
     /// The document's KDM state and what it last saw ([`crate::kdm_bridge`]).
     pub(crate) link: crate::kdm_bridge::Link,
     /// Who the commands act for on the KDM state; `None`: the local person.
@@ -439,6 +443,7 @@ impl Session {
             pushed: 0,
             depth: 0,
             run_pushed: false,
+            comment_made: None,
             origin: None,
             comment_only: false,
             comment_view: false,
@@ -936,6 +941,8 @@ impl Session {
             pushed: _,
             depth: _,
             run_pushed: _,
+            // What the running command made, for its answer only.
+            comment_made: _,
             link,
             origin: _,
             // Who may edit: fixed for the session, not an edit.
@@ -1055,6 +1062,12 @@ impl Session {
         let _files = crate::disk::enter(self.host_files);
         if self.depth == 0 {
             self.run_pushed = false;
+            self.comment_made = None;
+            // A comment command names threads and comments by their KDM objects' ids
+            // (`thread:<id>`, `comment:<id>`): every comment is one before it runs.
+            if is_comment_command(id) {
+                self.hold_comments()?;
+            }
         }
         let rev = self.rev;
         self.depth = self.depth.saturating_add(1);
@@ -1074,6 +1087,10 @@ impl Session {
                 }
             }
             self.sync_kdm();
+            // A comment made now is answered by its object's id, which the KDM state just gave it.
+            if let (Ok(answer), Some(made)) = (&result, self.comment_made.take()) {
+                return Ok(crate::cmd::review::made_answer(self, answer.clone(), made));
+            }
         }
         result
     }

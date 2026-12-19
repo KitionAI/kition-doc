@@ -1230,7 +1230,7 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`; by default the one the selection is in."
    }
   }
  },
@@ -1305,11 +1305,11 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`; by default the one the selection is in."
    },
    "comment": {
     "type": "string",
-    "description": "One reply: `c<n>` as comment.list gives it, or its tool id `comment:<id>`; without it the whole thread."
+    "description": "One reply: its id as comment.list gives it, `comment:<id>`; without it the whole thread."
    },
    "all": {
     "type": "boolean",
@@ -1323,11 +1323,11 @@
    "id": {
     "type": "string",
     "required": true,
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`."
    },
    "comment": {
     "type": "string",
-    "description": "One comment of the thread: `c<n>` as comment.list gives it, or its tool id `comment:<id>`; its first by default."
+    "description": "One comment of the thread: its id as comment.list gives it, `comment:<id>`; its first by default."
    },
    "body": {
     "type": "string",
@@ -1410,12 +1410,12 @@
    "id": {
     "type": "string",
     "required": true,
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`."
    }
   }
  },
  "comment.list": {
-  "description": "Lists the comment threads in document order: each with its id (`t<n>`), its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id `c<n>`, author, name, body, created); a comment's `mentions` ({person, name, start, length}) and a thread's first comment's `suggest` ({text, quote, outcome?}) when it has them.",
+  "description": "Lists the comment threads in document order: each with its id (`thread:<id>`), its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id `comment:<id>`, author, name, body, created); a comment's `mentions` ({person, name, start, length}) and a thread's first comment's `suggest` ({text, quote, outcome?}) when it has them.",
   "output": {
    "type": "array"
   },
@@ -1442,7 +1442,7 @@
    "id": {
     "type": "string",
     "required": true,
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`."
    },
    "anchor": {
     "type": "object",
@@ -1498,7 +1498,7 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "Start from this thread instead of the caret: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
+    "description": "Start from this thread instead of the caret: its id as comment.list gives it, `thread:<id>`."
    }
   }
  },
@@ -1549,7 +1549,7 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "Start from this thread instead of the caret: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
+    "description": "Start from this thread instead of the caret: its id as comment.list gives it, `thread:<id>`."
    }
   }
  },
@@ -1558,7 +1558,7 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`; by default the one the selection is in."
    }
   }
  },
@@ -1568,7 +1568,7 @@
    "id": {
     "type": "string",
     "required": true,
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`."
    },
    "body": {
     "type": "string",
@@ -1608,7 +1608,7 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
+    "description": "The thread: its id as comment.list gives it, `thread:<id>`; by default the one the selection is in."
    },
    "resolved": {
     "type": "boolean",

@@ -13,8 +13,11 @@
 //!   format has besides (local date, paragraph and durable ids, a reply's own range and its
 //!   resolved flag, the parent of a reply to a reply, and the formatted text when the plain text
 //!   does not say it all), and the thread it was written in (`thread`); a comment's `id` is its
-//!   durable id and a thread's its first comment's, their tool ids (`comment:<id>`, `thread:<id>`):
-//!   a comment no thread lists
+//!   durable id and a thread's its first comment's, which the `.docx` keeps. Their tool ids are
+//!   their objects' ids (`comment:<object id>`, `thread:<object id>`), the ids the comment
+//!   commands name them by; an object made from a comment with a durable id is made under an id
+//!   that durable id gives, so the same file read again gives the same ids.
+//!   A comment no thread lists
 //!   (two KDM states made one thread at once and one's list won, or the thread was emptied while
 //!   it was written) still shows, in that thread or opening one, so no comment is ever lost;
 //! - the content holds no comment anchor: paragraphs are written without their `CommentStart`
@@ -798,6 +801,21 @@ impl<'a> Same<'a> {
 }
 
 /// The comment that opens `id`'s thread: up its parents while they are comments of `doc`.
+/// Creates a thread's or comment's object (`ty`) under the id the durable id of its comment gives
+/// (`<durable id>-thread`, `<durable id>-comment`), so a file read again into a new KDM state
+/// gives its comments the same objects, and the ids the comment commands name them by
+/// (`thread:<object id>`, `comment:<object id>`) stay those a `mirror` comments part holds; under
+/// a fresh id when it has no durable id, or when that id is taken.
+fn create_keyed(tx: &mut Tx<'_>, ty: &str, durable: &str, kind: &str, fields: Map<String, Value>) -> KdmResult<ObjectId> {
+    let base: String = durable.chars().filter(char::is_ascii_alphanumeric).take(64).collect::<String>().to_ascii_lowercase();
+    if !base.is_empty()
+        && let Ok(object) = tx.create_with_id(ty, &ObjectId::from_string(format!("{base}-{kind}")), fields.clone())
+    {
+        return Ok(object);
+    }
+    tx.create(ty, fields)
+}
+
 fn root_of(doc: &Document, id: u32) -> u32 {
     let mut at = id;
     for _ in 0..MAX_CHAIN {
@@ -973,7 +991,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
         }
         crate::counters::thread_anchor();
         let (fresh_anchor, fresh_props) = anchor(*root)?.unwrap_or_else(|| (json!({ "ids": [root_id().as_str()] }), None));
-        // Its tool id: its first comment's durable id.
+        // Its first comment's durable id, which the `.docx` keeps (`w16cid:durableId`).
         let thread_id = if c.durable_id.is_empty() { Value::Null } else { json!(c.durable_id) };
         let thread = match kept {
             Some(thread) => {
@@ -995,7 +1013,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
                     fields.insert("id".into(), thread_id);
                 }
                 wrote = true;
-                tx.create(THREAD, fields)?
+                create_keyed(tx, THREAD, &c.durable_id, "thread", fields)?
             }
         };
         threads.insert(*root, thread);
@@ -1010,7 +1028,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
         let Some(c) = after.comments.get(id) else { continue };
         let mut fields = registers(c, thread_of(*id), None, None, blocks_for(c), objects, true)?;
         fields.retain(|_, v| !v.is_null());
-        let object = tx.create(COMMENT, fields)?;
+        let object = create_keyed(tx, COMMENT, &c.durable_id, "comment", fields)?;
         comments.insert(*id, object);
         wrote = true;
     }

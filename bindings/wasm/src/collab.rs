@@ -451,19 +451,23 @@ fn check_no_blobs(blobs: &[u8]) -> Result<(), String> {
 }
 
 /// The comments as a `mirror` comments part matches them (Kit UI protocol UI-R8): by the id
-/// `comment.list` gives (`c<n>`, the comment's `w:id`, which a `.docx` Kition writes keeps). The
-/// file holds the comments; the part gives back only the authors' and mentioned people's user ids,
-/// which a `.docx` holds no place for.
+/// `comment.list` gives (`comment:<object id>`; a comment read from a `.docx` is made under an
+/// object id its durable id gives, so the same file read again names it the same). The file holds
+/// the comments; the part gives back only the authors' and mentioned people's user ids, which a
+/// `.docx` holds no place for.
 impl kition_kit::comments::OwnComments for DocDocument {
     fn comment_list(&self) -> kition_kit::session::Result<Value> {
         Ok(kition_doc_engine::cmd::review::comments_listed(&self.session.borrow()))
     }
 
     fn restore_comments(&mut self, restorations: &[kition_kit::comments::Restoration]) -> kition_kit::session::Result<()> {
-        let by_id: std::collections::HashMap<u32, &kition_kit::comments::Restoration> = restorations
-            .iter()
-            .filter_map(|restored| kition_doc_engine::cmd::review::comment_by_key(&restored.id).map(|id| (id, restored)))
-            .collect();
+        let by_id: std::collections::HashMap<u32, &kition_kit::comments::Restoration> = {
+            let session = self.session.borrow();
+            restorations
+                .iter()
+                .filter_map(|restored| kition_doc_engine::cmd::review::comment_by_key(&session, &restored.id).map(|id| (id, restored)))
+                .collect()
+        };
         self.session().restore_comments(|doc| {
             let mut changed = false;
             for (id, comment) in doc.comments.iter_mut() {
@@ -496,6 +500,8 @@ impl kition_kit::comments::OwnComments for DocDocument {
 
 impl kition_kit::comments::CommentMembers for DocDocument {
     fn reconcile_comments(&mut self, part: &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String> {
+        // Every comment an object of the KDM state first: the part names them by their objects' ids.
+        self.session().hold_comments().map_err(engine_error)?;
         let changed = kition_kit::comments::reconcile_own(self, part).map_err(engine_error)?;
         serde_json::to_value(if changed { Damage::Full } else { Damage::None }).map_err(engine_error)
     }

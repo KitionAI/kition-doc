@@ -23,9 +23,11 @@
 //! Other unresolved names are listed by the test.
 //! Drawing numbers in `params` were written by the readers as `8` for the fixture's shape: its
 //! number on the fixture is `1`, substituted mechanically. Threads in `params` were written as
-//! `c0`, when a comment's id named its thread too; a thread's id is now `t0`, substituted
+//! `c0`, when a comment's id named its thread too; a thread's id was then `t0`, substituted
 //! mechanically, and the three rows that named the thread by its reply's id (`c1`) went with
-//! that path.
+//! that path. A thread is now named `thread:<object id>` and a comment `comment:<object id>`:
+//! `t0` and `c1` stand for the ids of `thread:0` and `comment:1`, substituted when a row runs
+//! ([`comment_ids`]).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -922,19 +924,32 @@ fn names(doc: &mut DocDocument) -> (BTreeMap<String, String>, Vec<String>) {
         let kind = name.split('-').next().unwrap_or_default().to_owned();
         map.insert(format!("part:{name}"), format!("part:{kind}"));
     }
-    // Comments and threads by their tool ids: `comment:N` in the document's comment
-    // order (the fixture's comment 0 and its reply 1), `thread:N` in its first comments' order.
+    // Comments and threads by their tool ids (`comment:<object id>`, `thread:<object id>`):
+    // `comment:N` in the document's comment order (the fixture's comment 0 and its reply 1),
+    // `thread:N` in its first comments' order. Each object's `id` field holds the durable id of
+    // its comment (a thread's, its first comment's), which the names are also kept under
+    // (`durable:comment:<id>`, `durable:thread:<id>`) for the readings' own lookups.
     let mut thread = 0;
+    let mut durable = BTreeMap::new();
     for (n, (id, c)) in document.comments.iter().enumerate() {
         if c.durable_id.is_empty() {
             continue;
         }
-        map.insert(format!("comment:{}", c.durable_id), format!("comment:{n}"));
+        durable.insert(format!("durable:comment:{}", c.durable_id), format!("comment:{n}"));
         if c.parent.is_none_or(|p| !document.comments.contains_key(&p) || p == *id) {
-            map.insert(format!("thread:{}", c.durable_id), format!("thread:{thread}"));
+            durable.insert(format!("durable:thread:{}", c.durable_id), format!("thread:{thread}"));
             thread += 1;
         }
     }
+    for (ty, prefix) in [("Comment", "comment"), ("CommentThread", "thread")] {
+        for object in kdm_state.objects_of_type(ty) {
+            let id = kdm_state.get(&object, "id").ok().and_then(|id| id.as_str().map(str::to_owned));
+            if let Some(name) = id.and_then(|id| durable.get(&format!("durable:{prefix}:{id}"))) {
+                map.insert(format!("{prefix}:{object}"), name.clone());
+            }
+        }
+    }
+    map.extend(durable);
     for object in kdm_state.objects_of_type("Inline") {
         let uid = kdm_state.get(&object, "uid").unwrap_or_default();
         let value = kdm_state.get(&object, "value").unwrap_or_default();
@@ -1124,6 +1139,24 @@ fn table_block_names(holds: &mut Holds, names: &BTreeMap<String, String>) {
             holds.objects.entry(table.clone()).or_default().extend(fields);
         }
     }
+}
+
+/// `params` with the threads and comments the readers named by their order (`t0`, `c1`) named
+/// by the ids the comment commands take (`thread:<object id>`, `comment:<object id>`): the tool
+/// ids [`names`] gives `thread:0` and `comment:1`. Substituted mechanically, as the drawing
+/// numbers are.
+fn comment_ids(mut params: Value, names: &BTreeMap<String, String>) -> Value {
+    for (key, short, prefix) in [("id", 't', "thread:"), ("comment", 'c', "comment:")] {
+        let Some(n) = params.get(key).and_then(Value::as_str).and_then(|id| id.strip_prefix(short)).filter(|n| n.chars().all(|c| c.is_ascii_digit()))
+        else {
+            continue;
+        };
+        let name = format!("{prefix}{n}");
+        if let Some((tool, _)) = names.iter().find(|(tool, named)| tool.starts_with(prefix) && **named == name) {
+            params[key] = json!(tool);
+        }
+    }
+    params
 }
 
 /// A reading's row in [`Holds`].
@@ -1550,7 +1583,7 @@ fn comment_anchor_holders(doc: &mut DocDocument, names: &BTreeMap<String, String
                     let Some(comment) = native.comments.get(id).filter(|_| kition_doc_engine::cmd::review::thread_root(&session, *id) == *id) else {
                         continue;
                     };
-                    if let Some(thread) = names.get(&format!("thread:{}", comment.durable_id)) {
+                    if let Some(thread) = names.get(&format!("durable:thread:{}", comment.durable_id)) {
                         out.entry(holder.clone()).or_default().insert(thread.clone());
                     }
                 }
@@ -1570,8 +1603,8 @@ fn comment_thread_members(doc: &mut DocDocument, names: &BTreeMap<String, String
         if let Some((thread, member)) = native
             .comments
             .get(&root)
-            .and_then(|root| names.get(&format!("thread:{}", root.durable_id)))
-            .zip(names.get(&format!("comment:{}", comment.durable_id)))
+            .and_then(|root| names.get(&format!("durable:thread:{}", root.durable_id)))
+            .zip(names.get(&format!("durable:comment:{}", comment.durable_id)))
         {
             out.entry(thread.clone()).or_default().insert(member.clone());
         }
@@ -1585,7 +1618,15 @@ fn reading_comment_anchors(doc: &mut DocDocument, names: &BTreeMap<String, Strin
     }
     let kdm_state = KdmState::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
     let (native, _) = kdm_model::read_document(&kdm_state, &MemoryBlobs::default()).unwrap();
-    let mut session = kition_doc_engine::Session::new(native);
+    // The comment a parameter names (`thread:<object id>`, `comment:<object id>`): the one whose
+    // durable id its object's `id` field holds.
+    let by_object = |key: &str, prefix: &str| -> Option<u32> {
+        let object = ObjectId::from_string(params.get(key)?.as_str()?.strip_prefix(prefix)?);
+        let durable = kdm_state.get(&object, "id").ok()?.as_str()?.to_owned();
+        native.comments.iter().find(|(_, c)| c.durable_id == durable).map(|(id, _)| *id)
+    };
+    let (thread_named, comment_named) = (by_object("id", "thread:"), by_object("comment", "comment:"));
+    let mut session = kition_doc_engine::Session::new(native.clone());
     let selection = doc.execute("file.selection", json!({})).unwrap();
     // The selection reads in characters; the document keeps bytes.
     session.sel.anchor = session.doc.pos_from_scalars(serde_json::from_value(selection["anchor"].clone()).unwrap());
@@ -1593,14 +1634,10 @@ fn reading_comment_anchors(doc: &mut DocDocument, names: &BTreeMap<String, Strin
     use kition_doc_engine::cmd::review;
     let ids: Vec<u32> = if command == "comment.delete" && params.get("all") != Some(&json!(true)) {
         // The thread `id` names, else the one the selection is in; nothing without one.
-        let named = if params.get("id").is_some_and(|v| !v.is_null()) {
-            review::thread_param(&session, params, "id").ok()
-        } else {
-            review::comment_at_caret(&session)
-        };
+        let named = if params.get("id").is_some_and(|v| !v.is_null()) { thread_named } else { review::comment_at_caret(&session) };
         let Some(named) = named else { return };
         let root = review::thread_root(&session, named);
-        let chosen = params.get("comment").map(|_| review::comment_param(&session, params, "comment").unwrap()).unwrap_or(root);
+        let chosen = params.get("comment").map(|_| comment_named.unwrap()).unwrap_or(root);
         session
             .doc
             .comments
@@ -1611,13 +1648,13 @@ fn reading_comment_anchors(doc: &mut DocDocument, names: &BTreeMap<String, Strin
     } else if params.get("all") == Some(&json!(true)) || command == "file.removeHiddenContent" {
         session.doc.comments.keys().copied().collect()
     } else if command == "comment.move" {
-        vec![review::thread_param(&session, params, "id").unwrap()]
+        vec![thread_named.unwrap()]
     } else {
-        let chosen = review::thread_param(&session, params, "id").ok().or_else(|| review::comment_at_caret(&session));
+        let chosen = thread_named.or_else(|| review::comment_at_caret(&session));
         session.doc.comments.iter().filter(|(id, c)| Some(**id) == chosen || c.parent == chosen && chosen.is_some()).map(|(id, _)| *id).collect()
     };
     for id in ids {
-        if let Some(member) = session.doc.comments.get(&id).and_then(|c| names.get(&format!("comment:{}", c.durable_id))) {
+        if let Some(member) = session.doc.comments.get(&id).and_then(|c| names.get(&format!("durable:comment:{}", c.durable_id))) {
             holds.facts.insert(format!("commentAnchors:{member}"));
         }
     }
@@ -2214,7 +2251,10 @@ fn every_write_command_is_declared_as_its_code_reads() {
             .iter()
             .filter(|(id, _)| kition_doc_engine::cmd::review::thread_root(&session, **id) == **id)
             .filter_map(|(_, c)| {
-                Some((names.get(&format!("comment:{}", c.durable_id))?.clone(), names.get(&format!("thread:{}", c.durable_id))?.clone()))
+                Some((
+                    names.get(&format!("durable:comment:{}", c.durable_id))?.clone(),
+                    names.get(&format!("durable:thread:{}", c.durable_id))?.clone(),
+                ))
             })
             .collect()
     };
@@ -2278,6 +2318,7 @@ fn every_write_command_is_declared_as_its_code_reads() {
         let expanded = drawing_row(doc, source);
         let expanded = table_point_row(doc, &expanded, &row_parts);
         let (_, row_params, row_sel, mut row_holds) = parse_row(&expanded, &row_paragraphs, &row_parts);
+        let row_params = comment_ids(row_params, &row_names);
         let params = &row_params;
         table_block_names(&mut row_holds, &row_names);
         row_holds.objects.entry("doc".into()).or_default().insert("settings".into());
