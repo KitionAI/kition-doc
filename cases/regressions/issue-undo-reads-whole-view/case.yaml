@@ -3,15 +3,15 @@ id: regressions/issue-undo-reads-whole-view
 feature: doc.review.comments
 intent: >-
   With 2,000 comment threads, undoing or redoing typing reads only the paragraph it changes back
-  from the replica (its comment ranges placed again from their threads), not the whole document,
-  and the view is then the same as the replica read whole. Counted, not timed; the real times are
+  from the KDM state (its comment ranges placed again from their threads), not the whole document,
+  and the view is then the same as the KDM state read whole. Counted, not timed; the real times are
   printed.
 layer: gate
 dimension: performance
 tags: [comments, large]
 source:
   kind: probe
-  from: a release-build measurement of 2,000 threads (every undo read the whole document back from the replica, about 45 ms)
+  from: a release-build measurement of 2,000 threads (every undo read the whole document back from the KDM state, about 45 ms)
   license: owned
 input: []
 steps:

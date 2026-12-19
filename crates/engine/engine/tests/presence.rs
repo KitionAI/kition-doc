@@ -1,4 +1,4 @@
-//! Presence (Kit UI protocol section 7e): a person's caret and selection travel as replica text
+//! Presence (Kit UI protocol section 7e): a person's caret and selection travel as KDM state text
 //! positions (`{object, field, offset}`), and a co-editor places them in their own view, also
 //! after a peer's typing, around comment anchors (kept beside the content), and in a paragraph
 //! merged into another.
@@ -44,7 +44,7 @@ fn sync(a: &mut Session, b: &mut Session) {
             return;
         }
     }
-    panic!("the replicas did not converge");
+    panic!("the KDM states did not converge");
 }
 
 fn caret_at(s: &mut Session, block: usize, off: usize) {
@@ -176,11 +176,11 @@ fn a_caret_in_a_merged_paragraph_names_the_paragraph_its_text_lives_in() {
 }
 
 #[test]
-fn nothing_is_shared_before_the_document_has_a_replica() {
+fn nothing_is_shared_before_the_document_has_a_kdm_state() {
     let mut s = Session::new(Document::new());
     assert!(s.kdm().is_none());
     let shared = run(&mut s, "presence.caret", json!({}));
     assert_eq!((shared["caret"].clone(), shared["selection"].clone()), (Value::Null, json!([])));
     assert_eq!(locate(&mut s, json!([{ "caret": { "object": "x", "field": "text", "offset": 0 } }]))[0]["caret"], Value::Null);
-    assert!(s.kdm().is_none(), "asking makes no replica");
+    assert!(s.kdm().is_none(), "asking makes no KDM state");
 }

@@ -4,7 +4,7 @@ feature: doc.file.documents
 intent: >-
   Saving with nothing new writes the same bytes: the save stamp (dcterms:modified, lastModifiedBy,
   revision) changes only when the document changed since it was last saved or opened. A second
-  Save and a file opened and saved untouched (plainly or with its stored replica)
+  Save and a file opened and saved untouched (plainly or with its stored KDM state)
   write the previous bytes; an edit stamps the next save once.
 layer: gate
 source:

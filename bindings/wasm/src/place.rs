@@ -331,13 +331,13 @@ pub(crate) struct StoredBody {
 
 impl StoredBody {
     pub(crate) fn of(session: &kition_doc_engine::Session) -> Option<Self> {
-        let replica = session.kdm().map(kition_doc_engine::kdm_model::DocSession::replica)?;
-        let root = replica.objects_of_type("Document").into_iter().next()?;
-        let ids = replica
+        let kdm_state = session.kdm().map(kition_doc_engine::kdm_model::DocSession::kdm_state)?;
+        let root = kdm_state.objects_of_type("Document").into_iter().next()?;
+        let ids = kdm_state
             .list(&root, "body")
             .ok()?
             .iter()
-            .map(|object| replica.get(object, "id").ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default())
+            .map(|object| kdm_state.get(object, "id").ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default())
             .collect();
         let shown = session
             .doc
@@ -509,7 +509,7 @@ impl DocDocument {
             return Some(vec![Held { id, start: 0, end: 0, hold }]);
         }
         let names = positions(command);
-        // A join can leave the replica piece alive after its paragraph disappears
+        // A join can leave the KDM state piece alive after its paragraph disappears
         // from the editor. Keep the requested identity for coverage to report gone.
         let missing: Vec<_> = names
             .iter()
@@ -840,7 +840,7 @@ impl DocDocument {
         }
         let (was_text, was_marks) = text_and_marks(&ask.before)?;
         if paragraph(&self.session.borrow().doc, ask.premise.id.as_str()?).is_none() {
-            // Covered.gone reports the removed paragraph even if its merged replica piece survives.
+            // Covered.gone reports the removed paragraph even if its merged KDM state piece survives.
             return Some(false);
         }
         let (now_text, now_marks) = text_now(&self.session.borrow(), ask.premise.id.as_str()?)?;
@@ -923,7 +923,7 @@ impl DocDocument {
         if held.is_empty() {
             // A preceding join can move an indexed table path out of the current
             // view without moving anything in the stored list. Its complete prior
-            // text lets us rebuild that view on an isolated replica.
+            // text lets us rebuild that view on an isolated KDM state.
             return Ok(self.covered_before_join(command, params, asks));
         }
         let session = self.session.borrow();
@@ -1034,13 +1034,13 @@ impl DocDocument {
     }
 
     fn covered_before_join(&self, command: &str, params: &Value, asks: &[CoveredAsk]) -> Option<CoveredAt> {
-        use kition_kit::kdm::{ActorId, Origin, Replica};
+        use kition_kit::kdm::{ActorId, KdmState, Origin};
         use kition_kit::session::KitModel;
 
         let session = self.session.borrow();
         let kdm = session.kdm()?;
-        let replica = kdm.replica();
-        let blocks = replica.objects_of_type("Block");
+        let kdm_state = kdm.kdm_state();
+        let blocks = kdm_state.objects_of_type("Block");
         let mut restores = Vec::new();
         let mut joined = false;
         for ask in asks {
@@ -1059,18 +1059,18 @@ impl DocDocument {
             if text.contains(OBJECT) {
                 return None;
             }
-            let mut matching = blocks.iter().filter(|object| replica.get(object, "id").ok().as_ref().and_then(Value::as_str) == Some(id));
+            let mut matching = blocks.iter().filter(|object| kdm_state.get(object, "id").ok().as_ref().and_then(Value::as_str) == Some(id));
             let object = matching.next()?.clone();
             if matching.next().is_some() {
                 return None;
             }
-            joined |= paragraph(&session.doc, id).is_none() && replica.text(&object, "text").ok()?.contains(OBJECT);
+            joined |= paragraph(&session.doc, id).is_none() && kdm_state.text(&object, "text").ok()?.contains(OBJECT);
             restores.push((object, text));
         }
         if !joined {
             return None;
         }
-        let mut before = Replica::load(kdm_model::DocModel::schema(), &replica.snapshot().ok()?, ActorId::random()).ok()?;
+        let mut before = KdmState::load(kdm_model::DocModel::schema(), &kdm_state.snapshot().ok()?, ActorId::random()).ok()?;
         before
             .transact(&Origin::system("premise-join-view"), |tx| {
                 for (object, text) in &restores {
@@ -1207,10 +1207,12 @@ fn on_family(command: &str) -> Option<OnFamily> {
 /// Paragraph `id`'s text and marks now, as the object model holds them (the basis value is in
 /// that form): its `Block`'s text field.
 fn text_now(session: &kition_doc_engine::Session, id: &str) -> Option<(String, Vec<Value>)> {
-    let replica = session.kdm().map(kition_doc_engine::kdm_model::DocSession::replica)?;
-    let object =
-        replica.objects_of_type("Block").into_iter().find(|object| replica.get(object, "id").ok().as_ref().and_then(Value::as_str) == Some(id))?;
-    let runs = replica.text_delta(&object, "text").ok()?;
+    let kdm_state = session.kdm().map(kition_doc_engine::kdm_model::DocSession::kdm_state)?;
+    let object = kdm_state
+        .objects_of_type("Block")
+        .into_iter()
+        .find(|object| kdm_state.get(object, "id").ok().as_ref().and_then(Value::as_str) == Some(id))?;
+    let runs = kdm_state.text_delta(&object, "text").ok()?;
     text_and_marks(&serde_json::to_value(runs).ok()?)
 }
 
@@ -1230,7 +1232,7 @@ fn text_and_marks(value: &Value) -> Option<(String, Vec<Value>)> {
                 if let Some(map) = attributes.as_object_mut() {
                     map.remove("object");
                 }
-                // Replica split/merge anchors are not characters in the paragraph view.
+                // KDM state split/merge anchors are not characters in the paragraph view.
                 for character in insert.chars().filter(|character| !structural || *character != OBJECT) {
                     text.push(character);
                     marks.push(attributes.clone());

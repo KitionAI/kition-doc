@@ -4,7 +4,7 @@ feature: doc.comments.host
 intent: >-
   Comments are the document's CommentThread/Comment objects only (D2). A person's thread (author
   a principal id, a name) saved as .docx is a Word comment under the person's name with its range;
-  a .docx's Word comment opens as a thread of the replica, named by the file's author name with no
+  a .docx's Word comment opens as a thread of the KDM state, named by the file's author name with no
   principal (author empty), and is listed with the document's threads.
 layer: gate
 source:

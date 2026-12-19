@@ -1,4 +1,4 @@
-//! [`Ids`]: which replica object each piece of the view is, so [`crate::write_changes`] can find
+//! [`Ids`]: which KDM state object each piece of the view is, so [`crate::write_changes`] can find
 //! the objects a command changed. Blocks, rows and cells have no ids of their own in the engine:
 //! their objects are kept here in trees parallel to the view (a block list's `Vec<BlockIds>` has
 //! one entry per block, in order), rebuilt by every read and every write.
@@ -18,7 +18,7 @@ use crate::text::ParaText;
 pub struct BlockIds {
     pub object: ObjectId,
     pub table: Option<TableIds>,
-    /// A paragraph: its text field's runs as the replica holds them, which the next write diffs
+    /// A paragraph: its text field's runs as the KDM state holds them, which the next write diffs
     /// from (`text`). `None` for a table, and for a block whose table object is gone (read as an
     /// empty paragraph): writing it makes a new object.
     pub text: Option<ParaText>,
@@ -64,7 +64,7 @@ pub struct PartIds {
 /// The objects of a view (see the module docs). `body` and each part's `blocks` are parallel to
 /// the view's block lists; `revisions` to `Document::revisions`; the maps are keyed by the view's
 /// local ids. A list (`Num`) and an abstract list (`AbstractNum`) have no object: each is named
-/// in the replica by a UUID string, the list's the key of its `lists` entry.
+/// in the KDM state by a UUID string, the list's the key of its `lists` entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ids {
     pub body: Vec<BlockIds>,
@@ -83,7 +83,7 @@ pub struct Ids {
 
 impl Ids {
     /// The objects of the paragraphs merged into another (`pieces`) in every block list: kept in
-    /// the replica, not in the view, their text shown at the end of their holder's.
+    /// the KDM state, not in the view, their text shown at the end of their holder's.
     pub fn merged_objects(&self) -> Vec<&ObjectId> {
         fn walk<'a>(blocks: &'a [BlockIds], out: &mut Vec<&'a ObjectId>, depth: usize) {
             if depth > crate::write::MAX_DEPTH {

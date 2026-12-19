@@ -1958,7 +1958,7 @@ fn text_effects_of_runs_and_styles_are_kept_and_only_w14() {
     assert_eq!(paras(&again)[0].runs[0].props, *run);
     assert_eq!(again.styles, d.styles);
 
-    // Whatever a replica says, only well-formed w14 elements are written.
+    // Whatever a KDM state says, only well-formed w14 elements are written.
     let mut odd = d.clone();
     if let Block::Para(p) = std::sync::Arc::make_mut(&mut odd.body[0]) {
         p.runs[0].props.text_effects = Some(r#"<w:b/><w14:ligatures w14:val="standard"/></w:rPr><evil>"#.into());

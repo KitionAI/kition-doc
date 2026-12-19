@@ -13,7 +13,7 @@
 //!   inline object (`value`, references as object ids). An anchor whose object is missing reads
 //!   as nothing: the view drops the character, and the next write of the paragraph deletes it.
 //! - A field's runs as last read or written ([`ParaText`], kept in [`crate::BlockIds`]) are what
-//!   the next write diffs from (`kition_kit::session::write_rich_text`): the replica's truth, not
+//!   the next write diffs from (`kition_kit::session::write_rich_text`): the KDM state's truth, not
 //!   the view's, so a view that dropped something still writes correct positions.
 
 use std::collections::BTreeMap;
@@ -96,7 +96,7 @@ pub(crate) const RUN_MARKS: &[&str] = &[
 
 type Marks = BTreeMap<String, Value>;
 
-/// A paragraph text field's runs, as the replica holds them (see the module docs). Cheap to clone.
+/// A paragraph text field's runs, as the KDM state holds them (see the module docs). Cheap to clone.
 #[derive(Clone, Debug, Default)]
 pub struct ParaText(Arc<Vec<TextRun>>);
 
@@ -147,8 +147,8 @@ pub(crate) fn tidy(value: &mut Value) {
     }
 }
 
-/// `value` as the replica stores it: whole floats as integers, object keys sorted. Marks are
-/// compared with what the replica holds, so they are written in this form.
+/// `value` as the KDM state stores it: whole floats as integers, object keys sorted. Marks are
+/// compared with what the KDM state holds, so they are written in this form.
 pub(crate) fn canonical(value: Value) -> Value {
     const SAFE: f64 = 9_007_199_254_740_992.0;
     match value {
@@ -230,7 +230,7 @@ pub(crate) fn char_props(marks: &Marks, locals: &Locals) -> CharProps {
     serde_json::from_value(Value::Object(kept)).unwrap_or_default()
 }
 
-/// Adjacent runs with equal marks merged, empty runs dropped: the form the replica reads back.
+/// Adjacent runs with equal marks merged, empty runs dropped: the form the KDM state reads back.
 pub(crate) fn merged(runs: Vec<TextRun>) -> Vec<TextRun> {
     let mut out: Vec<TextRun> = Vec::with_capacity(runs.len());
     for run in runs {

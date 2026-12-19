@@ -1,4 +1,4 @@
-//! Round trips: a document written to a replica reads back with the same content (ids aside),
+//! Round trips: a document written to a KDM state reads back with the same content (ids aside),
 //! for the web editor's sample, a document exercising every replicated reference (directly and
 //! through `.docx`), and (when `KITION_DOC_CORPUS=<dir>` is set) up to 40 `.docx` files of a
 //! local corpus.
@@ -7,7 +7,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{SharedBlobs, assert_same, new_replica, rich};
+use common::{SharedBlobs, assert_same, new_kdm_state, rich};
 use kdm_model::{DocModel, decode, encode, read_document, write_changes};
 use kition_doc_doc::{Block, Document};
 use kition_kit::kdm::ActorId;
@@ -22,25 +22,25 @@ fn deep(blocks: &[Arc<Block>]) -> Vec<Arc<Block>> {
 /// that diffing the read view against a deep copy of itself writes nothing.
 fn round_trip(doc: &Document) -> Document {
     let blobs = SharedBlobs::default();
-    let (mut replica, _) = new_replica(doc, &blobs);
-    replica.take_changed();
-    let (read, mut ids) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (mut kdm_state, _) = new_kdm_state(doc, &blobs);
+    kdm_state.take_changed();
+    let (read, mut ids) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     let mut copy = read.clone();
     copy.body = deep(&copy.body);
     for part in copy.parts.values_mut() {
         part.blocks = deep(&part.blocks);
     }
     let mut sink = blobs.clone();
-    let wrote = replica
+    let wrote = kdm_state
         .transact(&common::person("t"), |tx| write_changes(tx, &read, &copy, &mut ids, &mut sink))
         .unwrap_or_else(|error| panic!("write_changes: {error}"));
-    let changed: Vec<String> = replica.take_changed().iter().map(|o| format!("{} {}", replica.object_type(o).unwrap_or_default(), o)).collect();
+    let changed: Vec<String> = kdm_state.take_changed().iter().map(|o| format!("{} {}", kdm_state.object_type(o).unwrap_or_default(), o)).collect();
     assert!(!wrote, "an unchanged view wrote changes: {changed:?}");
     read
 }
 
 #[test]
-fn document_grid_metadata_survives_the_replica() {
+fn document_grid_metadata_survives_the_kdm_state() {
     let mut document = Document::from_text("Grid settings");
     document.last_section.grid =
         Some(kition_doc_doc::section::DocumentGrid { kind: Some("linesAndChars".into()), line_pitch: Some(312), char_space: Some(-12) });

@@ -1,13 +1,13 @@
 //! The whole `content.json` of a document using every feature follows the value rules (Kition
 //! platform rule M28, plan `2026-12-05-office-shared-types` step 4): every member name is lower
 //! camel case and no value holds `null`. Drawing objects store the shared `kition-office-core`
-//! types, written here by hand as the replica holds them.
+//! types, written here by hand as the KDM state holds them.
 
 mod common;
 
 use std::sync::Arc;
 
-use common::{SharedBlobs, append_object, body_para, new_replica, para, rich};
+use common::{SharedBlobs, append_object, body_para, new_kdm_state, para, rich};
 use kition_doc_doc::drawing::{DrawingKind, Effects, Fill, Geom, Gradient, GradientStop, InkTool, Line, solid_line};
 use kition_doc_doc::graphic::{Connection, Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign, TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::Level;
@@ -313,8 +313,8 @@ fn scan(path: &str, value: &Value, found: &mut Vec<String>) {
 fn the_whole_content_has_camel_case_members_and_no_null() {
     let doc = everything();
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
-    let content = replica.content_snapshot().unwrap_or_else(|e| panic!("content: {e}"));
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let content = kdm_state.content_snapshot().unwrap_or_else(|e| panic!("content: {e}"));
     let content: Value = serde_json::from_slice(&content).unwrap_or_else(|e| panic!("content.json: {e}"));
     let objects = content.get("objects").and_then(Value::as_object).unwrap_or_else(|| panic!("objects: {content}"));
     let mut found = Vec::new();
@@ -339,14 +339,14 @@ fn the_whole_content_has_camel_case_members_and_no_null() {
 fn units_and_kinds_are_stored_as_the_rules_say() {
     let doc = everything();
     let blobs = SharedBlobs::default();
-    let (replica, ids) = new_replica(&doc, &blobs);
-    let para = replica.get(&ids.body[0].object, "paragraph").unwrap_or_else(|e| panic!("para: {e}"));
+    let (kdm_state, ids) = new_kdm_state(&doc, &blobs);
+    let para = kdm_state.get(&ids.body[0].object, "paragraph").unwrap_or_else(|e| panic!("para: {e}"));
     // Lines, not hundredths of a line.
     assert_eq!(para["props"]["spaceBeforeLines"].as_f64(), Some(0.5), "{para}");
     assert_eq!(para["props"]["lineSpacing"]["points"].as_f64(), Some(14.0), "{para}");
     assert_eq!(para["props"]["lineSpacing"].as_object().map(|o| o.len()), Some(1), "{para}");
     // A fraction, not a percentage.
-    let runs = replica.text_delta(&ids.body[0].object, "text").unwrap_or_else(|e| panic!("text: {e}"));
+    let runs = kdm_state.text_delta(&ids.body[0].object, "text").unwrap_or_else(|e| panic!("text: {e}"));
     assert_eq!(runs[0].attributes.get("scale").and_then(Value::as_f64), Some(0.8), "{runs:?}");
     // The marks that mean what a shared run mark means, under its name and in its value
     // (KitDrawing 10.8.1); the strike toggles the word does not give back beside it.
@@ -369,20 +369,20 @@ fn units_and_kinds_are_stored_as_the_rules_say() {
         )
     );
     // Points, not twentieths of a point.
-    let section = replica.get(&kdm_model_root(), "lastSection").unwrap_or_else(|e| panic!("lastSection: {e}"));
+    let section = kdm_state.get(&kdm_model_root(), "lastSection").unwrap_or_else(|e| panic!("lastSection: {e}"));
     assert_eq!(section["grid"]["lineHeight"].as_f64(), Some(15.6), "{section}");
     assert_eq!(section["grid"]["characterSpacing"].as_f64(), Some(-12.0 / 4096.0), "{section}");
     let widths = &section["columns"]["widths"];
     assert_eq!((widths[0]["width"].as_f64(), widths[0]["spaceAfter"].as_f64()), (Some(200.0), Some(18.0)), "{section}");
     assert_eq!((widths[1]["width"].as_f64(), widths[1].get("spaceAfter")), (Some(250.0), None), "{section}");
     // A kept package part is its asset reference (M30).
-    let kept = replica.get(&kdm_model_root(), "passthrough").unwrap_or_else(|e| panic!("passthrough: {e}"));
+    let kept = kdm_state.get(&kdm_model_root(), "passthrough").unwrap_or_else(|e| panic!("passthrough: {e}"));
     let part = &kept["word/embeddings/x.bin"];
     assert!(part["asset"].as_str().is_some_and(|a| a.starts_with("kition-asset:")) && part["mime"].is_string(), "{kept}");
-    let kinds: Vec<String> = replica
+    let kinds: Vec<String> = kdm_state
         .objects_of_type("Part")
         .into_iter()
-        .filter_map(|o| replica.get(&o, "kind").ok().and_then(|v| v.as_str().map(str::to_owned)))
+        .filter_map(|o| kdm_state.get(&o, "kind").ok().and_then(|v| v.as_str().map(str::to_owned)))
         .collect();
     assert!(kinds.iter().any(|k| k == "textBox"), "{kinds:?}");
 }
@@ -412,32 +412,32 @@ const FLOAT: &str = r#"{"wrap":"inline","horizontalFrom":"column","verticalFrom"
 
 /// The stored registers of drawing object `uid`: its `value`, `frame` and its member fields (with
 /// its tool id).
-fn registers(replica: &kition_kit::kdm::Replica, uid: u64) -> (Value, Value, Value) {
-    let object = replica
+fn registers(kdm_state: &kition_kit::kdm::KdmState, uid: u64) -> (Value, Value, Value) {
+    let object = kdm_state
         .objects_of_type("Inline")
         .into_iter()
-        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_str().map(str::to_owned)) == Some(format!("shape:{uid}")))
+        .find(|o| kdm_state.get(o, "uid").ok().and_then(|v| v.as_str().map(str::to_owned)) == Some(format!("shape:{uid}")))
         .unwrap_or_else(|| panic!("no drawing object {uid}"));
-    let value = replica.get(&object, "value").unwrap_or(Value::Null);
-    let frame = replica.get(&object, "frame").unwrap_or(Value::Null);
+    let value = kdm_state.get(&object, "value").unwrap_or(Value::Null);
+    let frame = kdm_state.get(&object, "frame").unwrap_or(Value::Null);
     let members: serde_json::Map<String, Value> =
         ["geometry", "fill", "stroke", "effects", "warp", "text", "story", "ink", "connection", "vml", "uid"]
             .into_iter()
-            .filter_map(|name| replica.get(&object, name).ok().filter(|v| !v.is_null()).map(|v| (name.to_owned(), v)))
+            .filter_map(|name| kdm_state.get(&object, name).ok().filter(|v| !v.is_null()).map(|v| (name.to_owned(), v)))
             .collect();
     (whole(value), whole(frame), whole(Value::Object(members)))
 }
 
-/// A shape, a text box, a picture and an ink stroke as the replica holds them: the shared types'
+/// A shape, a text box, a picture and an ink stroke as the KDM state holds them: the shared types'
 /// JSON (KitDrawing section 10), the frame's size and turn in the shared frame's members.
 #[test]
 fn drawing_objects_store_the_shared_types() {
     let doc = everything();
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
 
     // A shape with a gradient and a shadow: its kind in `value`, its frame, its member fields.
-    let (value, frame, look) = registers(&replica, 21);
+    let (value, frame, look) = registers(&kdm_state, 21);
     assert_eq!(value, parsed(r#"{"kind":"shape"}"#));
     assert_eq!(frame, parsed(&format!(r#"{{"width":120,"height":60,"float":{FLOAT}}}"#)));
     assert_eq!(
@@ -454,7 +454,7 @@ fn drawing_objects_store_the_shared_types() {
     );
 
     // A text box, turned and flipped: the turn is the frame's (`rotation`, `flipH`), not the float's.
-    let (value, frame, mut look) = registers(&replica, 22);
+    let (value, frame, mut look) = registers(&kdm_state, 22);
     assert_eq!(value, parsed(r#"{"kind":"textBox"}"#));
     assert_eq!(frame, parsed(&format!(r#"{{"width":80,"height":40,"rotation":30,"flipH":true,"float":{FLOAT}}}"#)));
     assert!(look.as_object_mut().and_then(|m| m.remove("story")).is_some_and(|s| s.is_string()), "the story is an object id: {look}");
@@ -471,7 +471,7 @@ fn drawing_objects_store_the_shared_types() {
     );
 
     // A text box's frame: the shared text body's frame members (KitDrawing 10.8), its story apart.
-    let (_, _, look) = registers(&replica, 11);
+    let (_, _, look) = registers(&kdm_state, 11);
     assert_eq!(
         look.get("text").cloned(),
         Some(parsed(r#"{"paragraphs":[],"verticalAlign":"center","wrap":false,"autofit":{"kind":"resize"}}"#)),
@@ -479,7 +479,7 @@ fn drawing_objects_store_the_shared_types() {
     );
 
     // A cropped picture with an outline: one `value`, its crop fractions and its line.
-    let (mut value, frame, _) = registers(&replica, 23);
+    let (mut value, frame, _) = registers(&kdm_state, 23);
     assert!(value.as_object_mut().and_then(|m| m.remove("media")).is_some_and(|m| m.is_string()), "{value}");
     assert_eq!(frame, Value::Null);
     assert_eq!(
@@ -490,7 +490,7 @@ fn drawing_objects_store_the_shared_types() {
     );
 
     // An ink stroke: KitDrawing's ink, its points in the frame's own points.
-    let (value, frame, look) = registers(&replica, 24);
+    let (value, frame, look) = registers(&kdm_state, 24);
     assert_eq!(value, parsed(r#"{"kind":"ink"}"#));
     assert_eq!(frame, parsed(&format!(r#"{{"width":50,"height":10,"float":{FLOAT}}}"#)));
     assert_eq!(
@@ -507,24 +507,24 @@ fn drawing_objects_store_the_shared_types() {
     );
 }
 
-/// A chart as the replica holds it: one entry of its `Chart` object's `parts` per member of the
+/// A chart as the KDM state holds it: one entry of its `Chart` object's `parts` per member of the
 /// shared stored chart (KitDrawing 10.9), its frame in the inline's `frame`, nothing else in `value`.
 #[test]
 fn a_chart_stores_the_shared_chart_member_by_member() {
     let doc = everything();
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
-    let object = replica
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let object = kdm_state
         .objects_of_type("Inline")
         .into_iter()
-        .find(|o| replica.get(o, "uid").ok().and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("shape:25"))
+        .find(|o| kdm_state.get(o, "uid").ok().and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("shape:25"))
         .unwrap_or_else(|| panic!("no chart 25"));
-    let (value, frame, _) = registers(&replica, 25);
+    let (value, frame, _) = registers(&kdm_state, 25);
     assert_eq!(value, parsed(r#"{"kind":"graphic","altText":"","graphic":{"kind":"chart","width":300,"height":200,"uid":"shape:25"}}"#));
     assert_eq!(frame, parsed(&format!(r#"{{"width":300,"height":200,"float":{FLOAT}}}"#)));
-    let chart = replica.get(&object, "chart").ok().and_then(|v| v.as_str().map(kition_kit::kdm::ObjectId::from_string));
+    let chart = kdm_state.get(&object, "chart").ok().and_then(|v| v.as_str().map(kition_kit::kdm::ObjectId::from_string));
     let chart = chart.unwrap_or_else(|| panic!("the chart object"));
-    let parts: serde_json::Map<String, Value> = replica.map_entries(&chart, "parts").unwrap_or_default().into_iter().collect();
+    let parts: serde_json::Map<String, Value> = kdm_state.map_entries(&chart, "parts").unwrap_or_default().into_iter().collect();
     assert_eq!(
         whole(Value::Object(parts)),
         parsed(
@@ -763,11 +763,11 @@ fn every_stored_value() -> Document {
 /// The values the schema leaves undescribed: none.
 const UNDESCRIBED: &[&str] = &[];
 
-/// What the conformance check reports of `replica`, and whether it is clean: the schema describes
+/// What the conformance check reports of `kdm_state`, and whether it is clean: the schema describes
 /// every value but [`UNDESCRIBED`], every type it names resolves, and the content holds what it
 /// describes.
-fn conforms(replica: &kition_kit::kdm::Replica) -> (bool, String) {
-    let report = kition_kit::kdm::testing::conformance(replica).unwrap_or_else(|e| panic!("conformance: {e}"));
+fn conforms(kdm_state: &kition_kit::kdm::KdmState) -> (bool, String) {
+    let report = kition_kit::kdm::testing::conformance(kdm_state).unwrap_or_else(|e| panic!("conformance: {e}"));
     let clean = report.undescribed == UNDESCRIBED && report.unresolved.is_empty() && report.violations.is_empty();
     (clean, report.to_string())
 }
@@ -778,8 +778,8 @@ fn conforms(replica: &kition_kit::kdm::Replica) -> (bool, String) {
 fn a_comment_anchors_ranks_name_their_ends() {
     let doc = every_stored_value();
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
-    let content: Value = serde_json::from_slice(&replica.content_snapshot().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let content: Value = serde_json::from_slice(&kdm_state.content_snapshot().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
     let ranks: Vec<&Value> = content["objects"]
         .as_object()
         .into_iter()
@@ -804,10 +804,10 @@ fn a_comment_anchors_ranks_name_their_ends() {
 fn a_document_using_every_feature_conforms_to_the_schema() {
     let doc = every_stored_value();
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
-    let (clean, report) = conforms(&replica);
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let (clean, report) = conforms(&kdm_state);
     assert!(clean, "{report}");
-    let content: Value = serde_json::from_slice(&replica.content_snapshot().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    let content: Value = serde_json::from_slice(&kdm_state.content_snapshot().unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
     let anchors: Vec<&Value> =
         content["objects"].as_object().into_iter().flatten().filter(|(_, o)| o["$type"] == "CommentThread").map(|(_, o)| &o["props"]).collect();
     for key in ["end", "only", "ranks", "startMarks", "endMarks"] {
@@ -824,17 +824,17 @@ fn a_document_using_every_feature_conforms_to_the_schema() {
         let q = body_para(d, 0);
         q.format(0, 4, &|c| c.bold = Some(true)).unwrap_or_else(|e| panic!("{e}"));
     });
-    let (clean, report) = conforms(session.replica());
+    let (clean, report) = conforms(session.kdm_state());
     assert!(clean, "after an edit:\n{report}");
 
-    let bytes = kdm_model::kdoc::write(session.replica(), &[]).unwrap_or_else(|e| panic!("kdoc: {e}"));
+    let bytes = kdm_model::kdoc::write(session.kdm_state(), &[]).unwrap_or_else(|e| panic!("kdoc: {e}"));
     let reread = kdm_model::kdoc::open(&bytes, common::actor(9)).unwrap_or_else(|e| panic!("kdoc: {e}"));
     let (clean, report) = conforms(&reread);
     assert!(clean, "the .kdoc read back:\n{report}");
 }
 
 /// Every committed `.docx` (the conformance files, the sample and the agent cases' inputs), read
-/// into a replica, conforms to the schema.
+/// into a KDM state, conforms to the schema.
 #[test]
 fn every_committed_docx_conforms_to_the_schema() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -855,8 +855,8 @@ fn every_committed_docx_conforms_to_the_schema() {
     for file in files {
         let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         let doc = kdm_model::decode("file.docx", &bytes).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        let (replica, _) = new_replica(&doc, &blobs);
-        let (clean, report) = conforms(&replica);
+        let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+        let (clean, report) = conforms(&kdm_state);
         assert!(clean, "{}:\n{report}", file.display());
     }
 }

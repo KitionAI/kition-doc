@@ -21,7 +21,7 @@ async fn an_unrelated_reread_keeps_the_observed_selection_state() {
     f.close().await;
 }
 
-/// Fresh replica IDs inside inline marks must not turn an unchanged file into a text edit.
+/// Fresh KDM state IDs inside inline marks must not turn an unchanged file into a text edit.
 #[tokio::test]
 async fn an_unchanged_inline_reference_reread_reports_no_changes() {
     let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/check-missing-note.docx");

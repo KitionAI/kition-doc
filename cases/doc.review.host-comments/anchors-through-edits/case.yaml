@@ -1,7 +1,7 @@
 format: 1
 id: doc.review.host-comments/anchors-through-edits
 feature: doc.review.host-comments
-intent: A selection becomes a host comment anchor (replica ids, a range and its quote), and the anchor is found again on its words after typing before and inside it, paragraphs added and deleted, a page break, Word's own comments, a co-editor's edits, and without a replica.
+intent: A selection becomes a host comment anchor (KDM state ids, a range and its quote), and the anchor is found again on its words after typing before and inside it, paragraphs added and deleted, a page break, Word's own comments, a co-editor's edits, and without a KDM state.
 layer: gate
 source:
   kind: synthetic

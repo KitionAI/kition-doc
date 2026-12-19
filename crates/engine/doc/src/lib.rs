@@ -253,7 +253,7 @@ pub struct Comment {
     /// Who wrote it, as people see them (`w:author`).
     pub author: String,
     /// The principal id of who wrote it (Kition platform rule M23: a comment's `author` in the
-    /// replica), when it is not `author` itself: a comment a signed-in person made in Kition.
+    /// KDM state), when it is not `author` itself: a comment a signed-in person made in Kition.
     /// Empty for comments read from a file. Files do not keep it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub author_id: String,
@@ -1595,7 +1595,7 @@ impl Document {
     /// comment order, the first holder of a valid id keeps it; a comment without one, or repeating
     /// an earlier one, gets one derived from what it is (its paragraph id, author, date and text)
     /// and probed upward past every id in use, so one file always reads with the same ids and two
-    /// replicas give a comment they both got the same one. Answers whether it changed anything.
+    /// KDM states give a comment they both got the same one. Answers whether it changed anything.
     pub fn ensure_comment_ids(&mut self) -> bool {
         // Every comment with a durable id of its own, none twice (nearly always): nothing to do.
         let mut used = std::collections::HashSet::new();

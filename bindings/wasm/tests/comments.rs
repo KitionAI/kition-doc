@@ -1,5 +1,5 @@
-//! Comment threads between two replicas as a host drives them (Kition platform rule M23): a
-//! replica open for commenting only (`setCommentOnly`) refuses edits of the content, answers no
+//! Comment threads between two KDM states as a host drives them (Kition platform rule M23): a
+//! KDM state open for commenting only (`setCommentOnly`) refuses edits of the content, answers no
 //! unsaved changes, and sends changes that touch only `CommentThread` and `Comment` objects (what
 //! a sync server takes from a commenter, sync protocol 1.6).
 
@@ -11,7 +11,7 @@ use common::NAME;
 use kdm_model::DocModel;
 use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
-use kition_kit::kdm::{ActorId, Replica};
+use kition_kit::kdm::{ActorId, KdmState};
 use kition_kit::session::KitModel;
 use serde_json::{Value, json};
 
@@ -27,7 +27,7 @@ fn first() -> DocDocument {
 
 fn join(of: &mut DocDocument) -> DocDocument {
     let (snapshot, blobs) = (of.snapshot().unwrap_or_else(|e| panic!("{e}")), of.blobs().unwrap_or_else(|e| panic!("{e}")));
-    DocDocument::open_with_replica(NAME, &[], &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"))
+    DocDocument::open_with_kdm_state(NAME, &[], &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn send(from: &mut DocDocument, to: &mut DocDocument) {
@@ -41,7 +41,7 @@ fn exchange(a: &mut DocDocument, b: &mut DocDocument) {
         send(a, b);
         send(b, a);
     }
-    assert_eq!(a.version().ok(), b.version().ok(), "the replicas converge");
+    assert_eq!(a.version().ok(), b.version().ok(), "the KDM states converge");
 }
 
 fn threads(doc: &mut DocDocument) -> Vec<Value> {
@@ -69,12 +69,12 @@ fn a_commenters_changes_touch_only_comment_objects() {
 
     // The changes as the server sees them: every object they touch is a comment's.
     let changes = b.export_changes(&since).unwrap_or_else(|e| panic!("{e}"));
-    let mut replica = Replica::load(DocModel::schema(), &before, ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
-    let old = replica.state_json().unwrap_or_else(|e| panic!("{e}"));
-    replica.take_changed();
-    replica.import_changes(&changes).unwrap_or_else(|e| panic!("{e}"));
-    let new = replica.state_json().unwrap_or_else(|e| panic!("{e}"));
-    let types: BTreeSet<String> = replica
+    let mut kdm_state = KdmState::load(DocModel::schema(), &before, ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
+    let old = kdm_state.state_json().unwrap_or_else(|e| panic!("{e}"));
+    kdm_state.take_changed();
+    kdm_state.import_changes(&changes).unwrap_or_else(|e| panic!("{e}"));
+    let new = kdm_state.state_json().unwrap_or_else(|e| panic!("{e}"));
+    let types: BTreeSet<String> = kdm_state
         .take_changed()
         .iter()
         .map(|o| {
@@ -100,18 +100,18 @@ fn a_commenters_changes_touch_only_comment_objects() {
     assert_eq!(found[0]["anchor"]["quote"], json!("words"));
 }
 
-/// A commenter's thread lives in the stored replica alone (a read-only document's file is never
+/// A commenter's thread lives in the stored KDM state alone (a read-only document's file is never
 /// written, Kit UI protocol UI-R7): opened again with the file unchanged since (`fileUnchanged`),
-/// the replica's threads stay; with a file changed since, the file wins, its comments with it.
+/// the KDM state's threads stay; with a file changed since, the file wins, its comments with it.
 #[test]
-fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged() {
+fn a_commenters_thread_in_the_stored_kdm_state_stays_while_the_file_is_unchanged() {
     let mut editor = first();
     select_words(&mut editor, 0, 6);
     exec(&mut editor, "comment.add", json!({ "body": "In the file", "author": "user:ann", "name": "Ann" }));
     let file = editor.save(Some(NAME)).unwrap_or_else(|e| panic!("{e}"));
     let (snapshot, blobs) = (editor.snapshot().unwrap_or_else(|e| panic!("{e}")), editor.blobs().unwrap_or_else(|e| panic!("{e}")));
 
-    let mut commenter = DocDocument::open_with_replica(NAME, &file, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    let mut commenter = DocDocument::open_with_kdm_state(NAME, &file, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
     commenter.set_comment_only(true);
     select_words(&mut commenter, 7, 12);
     let theirs = exec(&mut commenter, "comment.add", json!({ "body": "Which words?", "author": "user:bob", "name": "Bob" }))["id"].clone();
@@ -120,7 +120,7 @@ fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged()
         threads(doc).iter().map(|thread| thread["comments"][0]["body"].as_str().unwrap_or_default().to_owned()).collect()
     };
 
-    let mut kept = DocDocument::open_with_replica_keeping(NAME, &file, &stored, &stored_blobs, true).unwrap_or_else(|e| panic!("{e}"));
+    let mut kept = DocDocument::open_with_kdm_state_keeping(NAME, &file, &stored, &stored_blobs, true).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(bodies(&mut kept), ["In the file", "Which words?"], "the commenter's thread stays while the file is unchanged");
     assert!(threads(&mut kept).iter().any(|thread| thread["id"] == theirs), "with its id");
     assert!(!kept.dirty(), "the document opens clean");
@@ -129,11 +129,11 @@ fn a_commenters_thread_in_the_stored_replica_stays_while_the_file_is_unchanged()
     let mut from_file = DocDocument::open(NAME, &resaved).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(bodies(&mut from_file), ["In the file", "Which words?"], "an editor's save writes the commenter's thread into the file");
 
-    let mut file_wins = DocDocument::open_with_replica_keeping(NAME, &file, &stored, &stored_blobs, false).unwrap_or_else(|e| panic!("{e}"));
+    let mut file_wins = DocDocument::open_with_kdm_state_keeping(NAME, &file, &stored, &stored_blobs, false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(bodies(&mut file_wins), ["In the file"], "a file changed since wins, its comments with it");
 }
 
-/// A page (`.html`, a view format) has no place for comments, so the stored replica's are the
+/// A page (`.html`, a view format) has no place for comments, so the stored KDM state's are the
 /// document's whatever the file says (data model 7.3): a page changed elsewhere brings its new
 /// content and every stored comment stays, on its text; the page's bytes never hold a comment.
 #[test]
@@ -147,13 +147,13 @@ fn a_page_changed_elsewhere_keeps_the_stored_comments() {
     assert!(!String::from_utf8_lossy(&page).contains("On the page"), "the page holds no comment");
 
     // Opened again with the page as it was: the comment is there.
-    let mut same = DocDocument::open_with_replica(PAGE, &page, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    let mut same = DocDocument::open_with_kdm_state(PAGE, &page, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(threads(&mut same).len(), 1, "the unchanged page keeps the comment");
 
     // The page changed elsewhere (another program wrote it): its content wins, the comment stays.
     let edited = String::from_utf8_lossy(&page).replace("talk about", "talk about today");
     assert!(edited.contains("talk about today"), "the page was changed");
-    let mut reopened = DocDocument::open_with_replica_keeping(PAGE, edited.as_bytes(), &snapshot, &blobs, false).unwrap_or_else(|e| panic!("{e}"));
+    let mut reopened = DocDocument::open_with_kdm_state_keeping(PAGE, edited.as_bytes(), &snapshot, &blobs, false).unwrap_or_else(|e| panic!("{e}"));
     let found = threads(&mut reopened);
     assert_eq!(found.len(), 1, "the stored comment stays");
     assert_eq!(found[0]["comments"][0]["body"], json!("On the page"));
@@ -173,12 +173,12 @@ fn a_page_reread_keeps_the_stored_comments() {
     exec(&mut editor, "comment.add", json!({ "body": "On the page", "author": "user:ann", "name": "Ann" }));
     let page = editor.save(Some(PAGE)).unwrap_or_else(|e| panic!("{e}"));
     let (snapshot, blobs) = (editor.snapshot().unwrap_or_else(|e| panic!("{e}")), editor.blobs().unwrap_or_else(|e| panic!("{e}")));
-    let mut open = DocDocument::open_with_replica(PAGE, &page, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    let mut open = DocDocument::open_with_kdm_state(PAGE, &page, &snapshot, &blobs).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(threads(&mut open).len(), 1);
 
     let edited = String::from_utf8_lossy(&page).replace("talk about", "talk about today");
     let mut fresh = DocDocument::open(PAGE, edited.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
-    fresh.carry_replica_objects(&open).unwrap_or_else(|e| panic!("{e}"));
+    fresh.carry_kdm_state_objects(&open).unwrap_or_else(|e| panic!("{e}"));
     fresh.restore_editor_state(&open.editor_state()).unwrap_or_else(|e| panic!("{e}"));
     assert!(open.reconcile_reread(&fresh).unwrap_or_else(|e| panic!("{e}")));
     let found = threads(&mut open);

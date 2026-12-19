@@ -36,7 +36,7 @@ fn document() -> Vec<u8> {
     doc.save(Some("Plan.docx")).unwrap()
 }
 
-/// The document id of a document, made as an edit makes its replica.
+/// The document id of a document, made as an edit makes its KDM state.
 trait DocIdAfterEdit {
     fn doc_id_after_edit(self) -> String;
 }

@@ -5,7 +5,7 @@
 //!
 //! It is session state, never the document: the pages are drawn from a copy of the document with
 //! the composition typed in, laid out with the session's paragraph cache; the document, its
-//! revision, its replica, its undo history and whether it needs saving stay as they were. The
+//! revision, its KDM state, its undo history and whether it needs saving stay as they were. The
 //! composition shows while the document and the selection are as they were when it was set: a
 //! click or a key elsewhere, an undo, or another person's or an agent's edit takes it away, and
 //! what the input method commits after that goes in at the caret as it is then.

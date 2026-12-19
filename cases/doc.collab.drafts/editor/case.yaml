@@ -8,7 +8,7 @@ intent: >-
   again meanwhile and accepts the draft (`draft/merge`, the agent's origin): both of the person's
   edits and the draft's text are in the document. One click of Undo takes back the draft's text
   only, Redo brings it back. A checkpoint labelled at a save, text typed after it, the checkpoint
-  restored (`replica/restore`): the document is the checkpoint's, and one Undo brings the later
+  restored (`kdmState/restore`): the document is the checkpoint's, and one Undo brings the later
   text back.
 layer: gate
 source:

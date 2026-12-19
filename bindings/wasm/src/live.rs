@@ -5,7 +5,7 @@ use kdm_model::{BlockIds, DocSession};
 use kition_doc_engine::doc::{PartKind, Path, Pos, StoryRef};
 use kition_doc_engine::{Session, layout::DocLayout};
 use kition_kit::KitDocument;
-use kition_kit::kdm::{ObjectId, Replica};
+use kition_kit::kdm::{KdmState, ObjectId};
 use kition_kit::tools::{KitTools, ToolMods};
 use serde_json::{Value, json};
 
@@ -36,10 +36,10 @@ impl Owners {
             }
             result.blocks(&part.blocks, StoryRef::Part(id), &[], coordinated.then_some(scope.as_str()));
         }
-        let replica = kdm.replica();
-        for id in replica.objects_of_type("Inline") {
+        let kdm_state = kdm.kdm_state();
+        for id in kdm_state.objects_of_type("Inline") {
             let scope = format!("frame:{id}");
-            if let Ok(Some(chart)) = replica.get(&id, "chart").map(|v| v.as_str().map(str::to_owned)) {
+            if let Ok(Some(chart)) = kdm_state.get(&id, "chart").map(|v| v.as_str().map(str::to_owned)) {
                 if let Some(part) = result.stories.get(id.as_str()).cloned() {
                     result.stories.insert(chart.clone(), part);
                 }
@@ -50,7 +50,7 @@ impl Owners {
         for id in ids.threads.values() {
             let scope = format!("thread:{id}");
             result.scopes.insert(id.to_string(), scope.clone());
-            for child in replica.list(id, "comments").unwrap_or_default() {
+            for child in kdm_state.list(id, "comments").unwrap_or_default() {
                 result.scopes.insert(child.to_string(), scope.clone());
             }
         }
@@ -117,11 +117,11 @@ impl Owners {
     }
 }
 
-fn root_scopes(before: &Replica, after: &Replica, id: &ObjectId, field: &str, scopes: &mut BTreeSet<String>) {
+fn root_scopes(before: &KdmState, after: &KdmState, id: &ObjectId, field: &str, scopes: &mut BTreeSet<String>) {
     match field {
         "body" | "parts" | "media" | "revisions" | "passthrough" => {}
         "styles" | "lists" => {
-            let entries = |r: &Replica| r.map_entries(id, field).unwrap_or_default().into_iter().collect::<BTreeMap<_, _>>();
+            let entries = |r: &KdmState| r.map_entries(id, field).unwrap_or_default().into_iter().collect::<BTreeMap<_, _>>();
             let (left, right) = (entries(before), entries(after));
             for key in left.keys().chain(right.keys()) {
                 if left.get(key) != right.get(key) {
@@ -168,10 +168,10 @@ impl DocDocument {
         trial.version()?;
         let old = self.session.borrow();
         let new = trial.session.borrow();
-        let (Some(before), Some(after)) = (old.kdm(), new.kdm()) else { return Err("The document has no replica".into()) };
-        // Leases and presence name replica objects. A command receipt can collapse a
+        let (Some(before), Some(after)) = (old.kdm(), new.kdm()) else { return Err("The document has no KDM state".into()) };
+        // Leases and presence name KDM state objects. A command receipt can collapse a
         // table into its paragraph's tool ID and expand a JSON register into paths.
-        let diff = after.replica().diff_since(&version).map_err(|e| e.to_string())?;
+        let diff = after.kdm_state().diff_since(&version).map_err(|e| e.to_string())?;
         let owners = Owners::new(&old, before);
         let mut scopes = BTreeSet::new();
         // Creation and removal in an owned list report the child's position.
@@ -190,7 +190,7 @@ impl DocDocument {
             if obj.ty == "Document" {
                 let id = ObjectId::from_string(&obj.id);
                 for field in &obj.fields {
-                    root_scopes(before.replica(), after.replica(), &id, field, &mut scopes);
+                    root_scopes(before.kdm_state(), after.kdm_state(), &id, field, &mut scopes);
                 }
             } else if obj.ty == "Block" && obj.fields.iter().any(|f| f == "paragraph") {
                 scopes.insert(format!("paragraph:{}", obj.id));
@@ -217,8 +217,8 @@ impl DocDocument {
         if let Some(hit) = hit {
             let uid = session.doc.para_at(&hit.pos()).and_then(|p| p.object_at(hit.off)).and_then(|o| o.tool_uid());
             if let Some(id) = uid.and_then(|uid| {
-                kdm.replica().objects_of_type("Inline").into_iter().find(|id| {
-                    kdm.replica().get(id, "uid").ok().and_then(|v| v.as_str().and_then(kition_doc_engine::doc::ids::parse_object)) == Some(uid)
+                kdm.kdm_state().objects_of_type("Inline").into_iter().find(|id| {
+                    kdm.kdm_state().get(id, "uid").ok().and_then(|v| v.as_str().and_then(kition_doc_engine::doc::ids::parse_object)) == Some(uid)
                 })
             }) {
                 return Owners::new(&session, kdm).edit_scopes(id.as_str());
@@ -233,7 +233,7 @@ impl DocDocument {
                 StoryRef::Part(id) => Some(id),
             };
             if let Some(block) = kdm.model().ids().block_at(part, &table.0)
-                && let Some(id) = kdm.replica().get(block, "table").ok().and_then(|v| v.as_str().map(str::to_owned))
+                && let Some(id) = kdm.kdm_state().get(block, "table").ok().and_then(|v| v.as_str().map(str::to_owned))
             {
                 return Owners::new(&session, kdm).edit_scopes(&id);
             }
@@ -279,7 +279,7 @@ impl DocDocument {
                 }
                 if let Some(frame) = owners.scopes.get(raw).and_then(|s| s.strip_prefix("frame:")) {
                     let uid = kdm
-                        .replica()
+                        .kdm_state()
                         .get(&ObjectId::from_string(frame), "uid")
                         .ok()
                         .and_then(|v| v.as_str().and_then(kition_doc_engine::doc::ids::parse_object));
@@ -291,13 +291,13 @@ impl DocDocument {
                     }
                 }
                 if let Some(thread) = owners.scopes.get(raw).and_then(|s| s.strip_prefix("thread:"))
-                    && let Ok(anchor) = kdm.replica().get(&ObjectId::from_string(thread), "anchor")
+                    && let Ok(anchor) = kdm.kdm_state().get(&ObjectId::from_string(thread), "anchor")
                     && let Some(object) = anchor["ids"][0].as_str()
                 {
                     let resolve =
                         |id, offset: &Value| kition_doc_engine::cmd::presence::local_position(&session, id, offset.as_u64()?.try_into().ok()?);
                     // A range across paragraphs ends `props.end` characters into the last one.
-                    let details = kdm.replica().get(&ObjectId::from_string(thread), "props").unwrap_or(Value::Null);
+                    let details = kdm.kdm_state().get(&ObjectId::from_string(thread), "props").unwrap_or(Value::Null);
                     let last = anchor["ids"].as_array().filter(|ids| ids.len() > 1).and_then(|ids| ids.last()?.as_str());
                     let end_object = last.unwrap_or(object);
                     let end_offset = details.get("end").filter(|_| last.is_some()).unwrap_or(&anchor["range"]["end"]);
@@ -305,7 +305,7 @@ impl DocDocument {
                         return range(&layout, &session, &a, &b);
                     }
                 }
-                if kind == "document" || kdm.replica().root_id().as_ref() == Some(&id) {
+                if kind == "document" || kdm.kdm_state().root_id().as_ref() == Some(&id) {
                     return layout.pages.iter().enumerate().map(|(page, p)| rect(page, 0.0, 0.0, p.w, p.h)).collect();
                 }
                 Vec::new()

@@ -5,7 +5,7 @@ intent: >-
   A draft's merge that the kit's repair takes back entirely records nothing: an agent's draft refers
   to a footnote again while the person deletes that footnote, their last named step; the repair
   deletes the draft's dangling note reference and its U+FFFC. The merge answers no scope and no
-  damage, the state hash, the version and the replica's undo depth stay, the engine's history keeps
+  damage, the state hash, the version and the KDM state's undo depth stay, the engine's history keeps
   its steps, labels and selection (no "Merge Draft"), and the next Undo is the person's "Delete
   Footnote", which takes the deletion back exactly. Before, the merge was a step that changed
   nothing, which the person's Undo passed over to take back their step below.

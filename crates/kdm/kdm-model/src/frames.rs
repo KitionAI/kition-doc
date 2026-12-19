@@ -109,13 +109,13 @@ pub(crate) fn clear_members(tx: &mut Tx, inline: &kition_kit::kdm::ObjectId) -> 
 }
 
 /// A shape's `value` with its member fields (and its tool id) over it.
-pub(crate) fn join_members(mut value: Value, replica: &kition_kit::kdm::Replica, inline: &kition_kit::kdm::ObjectId) -> Value {
+pub(crate) fn join_members(mut value: Value, kdm_state: &kition_kit::kdm::KdmState, inline: &kition_kit::kdm::ObjectId) -> Value {
     if !is_plain_shape(&value) {
         return value;
     }
     if let Some(map) = value.as_object_mut() {
         for name in MEMBERS.into_iter().chain(["uid"]) {
-            match replica.get(inline, name) {
+            match kdm_state.get(inline, name) {
                 Ok(v) if !v.is_null() => {
                     map.insert(name.to_owned(), v);
                 }

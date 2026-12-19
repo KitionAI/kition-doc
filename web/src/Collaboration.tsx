@@ -5,7 +5,7 @@ import type { PlacedCaret } from './presenceMarks'
 type Target = Parameters<CollaborationLocate>[0]
 type Fragment = PlacedCaret['rects'][number]
 
-/** The engine locates replica identities in page points. The canvas view supplies their current screen positions. */
+/** The engine locates KDM state identities in page points. The canvas view supplies their current screen positions. */
 export function Collaboration({ doc, revision, pages, view, local }: { doc: KitEngine, revision: number, pages: RasterRect[], view: KitCanvasView, local: KitPresence | null }) {
   const { host } = useKitEditor()
   const { peers } = usePresence(host, local)

@@ -7,11 +7,11 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{SharedBlobs, new_replica, para};
+use common::{SharedBlobs, new_kdm_state, para};
 use kdm_model::{DocModel, read_document};
 use kition_doc_doc::Document;
-use kition_kit::kdm::batch::{self, BatchErrorCode, ReplicaTarget};
-use kition_kit::kdm::{ActorId, Replica, Schema};
+use kition_kit::kdm::batch::{self, BatchErrorCode, KdmStateTarget};
+use kition_kit::kdm::{ActorId, KdmState, Schema};
 use kition_kit::session::KitModel;
 use serde_json::{Value, json};
 
@@ -28,27 +28,27 @@ fn kept_document() -> Document {
 #[test]
 fn kept_parts_are_read_only_through_the_object_model() {
     let blobs = SharedBlobs::default();
-    let (mut replica, _) = new_replica(&kept_document(), &blobs);
+    let (mut kdm_state, _) = new_kdm_state(&kept_document(), &blobs);
 
-    let read = batch::run(&mut ReplicaTarget(&mut replica), &json!({ "load": [{ "target": "root", "fields": ["passthrough"] }] }))
+    let read = batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({ "load": [{ "target": "root", "fields": ["passthrough"] }] }))
         .unwrap_or_else(|error| panic!("load: {error}"));
     assert!(read["loaded"][0]["fields"]["passthrough"].get("word/people.xml").is_some(), "{read}");
 
-    let before = replica.state_hash().unwrap_or_else(|error| panic!("{error}"));
+    let before = kdm_state.state_hash().unwrap_or_else(|error| panic!("{error}"));
     for value in [json!({}), Value::Null, json!({ "word/people.xml": { "hash": "00", "mime": "application/xml", "size": 1 } })] {
         let error = batch::run(
-            &mut ReplicaTarget(&mut replica),
+            &mut KdmStateTarget(&mut kdm_state),
             &json!({ "ops": [{ "op": "set", "target": "root", "field": "passthrough", "value": value }] }),
         )
         .expect_err("passthrough is read-only");
         assert_eq!((error.code, error.index), (BatchErrorCode::ReadOnly, Some(0)));
     }
-    assert_eq!(replica.state_hash().unwrap_or_else(|error| panic!("{error}")), before);
+    assert_eq!(kdm_state.state_hash().unwrap_or_else(|error| panic!("{error}")), before);
 
     // The modelled fields stay writable.
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "set", "target": "root", "field": "settings", "value": null }] }))
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({ "ops": [{ "op": "set", "target": "root", "field": "settings", "value": null }] }))
         .unwrap_or_else(|error| panic!("settings: {error}"));
-    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_eq!(read.passthrough.get("word/people.xml").map(|bytes| bytes.as_slice()), Some(PEOPLE));
 }
 
@@ -74,13 +74,13 @@ fn a_reader_of_the_schema_without_the_mark_loads_the_document() {
     let plain = Arc::new(Schema::parse(&plain.to_string()).unwrap_or_else(|error| panic!("{error}")));
     assert_eq!(plain.schema_version, DocModel::schema().schema_version);
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&kept_document(), &blobs);
+    let (kdm_state, _) = new_kdm_state(&kept_document(), &blobs);
     let actor = ActorId::from_u64(9).unwrap_or_else(|error| panic!("{error}"));
-    let snapshot = replica.snapshot().unwrap_or_else(|error| panic!("{error}"));
-    let old = Replica::load(plain, &snapshot, actor).unwrap_or_else(|error| panic!("the previous schema loads: {error}"));
-    assert_eq!(old.state_json().ok(), replica.state_json().ok());
-    let back =
-        Replica::load(DocModel::schema(), &old.snapshot().unwrap_or_else(|error| panic!("{error}")), actor).unwrap_or_else(|error| panic!("{error}"));
+    let snapshot = kdm_state.snapshot().unwrap_or_else(|error| panic!("{error}"));
+    let old = KdmState::load(plain, &snapshot, actor).unwrap_or_else(|error| panic!("the previous schema loads: {error}"));
+    assert_eq!(old.state_json().ok(), kdm_state.state_json().ok());
+    let back = KdmState::load(DocModel::schema(), &old.snapshot().unwrap_or_else(|error| panic!("{error}")), actor)
+        .unwrap_or_else(|error| panic!("{error}"));
     let (read, _) = read_document(&back, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_eq!(read.passthrough.get("word/people.xml").map(|bytes| bytes.as_slice()), Some(PEOPLE));
 }

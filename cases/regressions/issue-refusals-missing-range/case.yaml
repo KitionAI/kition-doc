@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-refusals-missing-range
 feature: doc.agent.guard
 intent: >-
-  A range naming a joined paragraph by id reports deletion even when the replica retains its piece. Deleted paragraphs still refuse without writing, and a live range merges text added after it.
+  A range naming a joined paragraph by id reports deletion even when the KDM state retains its piece. Deleted paragraphs still refuse without writing, and a live range merges text added after it.
 layer: gate
 tags: [agents, premises]
 source:

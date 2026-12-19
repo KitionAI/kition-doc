@@ -713,7 +713,7 @@ impl KitDocument for DocDocument {
     }
 
     /// Never while the document is open for commenting only: comments reach the others through
-    /// the replica, and the file is not this person's to save.
+    /// the KDM state, and the file is not this person's to save.
     fn dirty(&self) -> bool {
         let session = self.session.borrow();
         session.dirty && !session.comment_only()
@@ -985,7 +985,7 @@ impl KitDocument for DocDocument {
         self.restore_selection_state(saved)
     }
 
-    fn carry_replica_objects(&mut self, _previous: &Self) -> Result<(), String> {
+    fn carry_kdm_state_objects(&mut self, _previous: &Self) -> Result<(), String> {
         self.validating_reread = true;
         Ok(())
     }
@@ -1003,7 +1003,7 @@ impl KitDocument for DocDocument {
         let mut state = fresh.editor_state();
         let after = fresh.session.borrow().doc.clone();
         self.session().reread_document(&after).map_err(|error| error.to_string())?;
-        // The retained replica follows text edits before the caret as well as paragraph moves.
+        // The retained KDM state follows text edits before the caret as well as paragraph moves.
         state["positions"] = Self::state_of(&self.session.borrow())["positions"].clone();
         self.restore_selection_state(&state)?;
         Ok(true)
@@ -1026,7 +1026,7 @@ impl KitDocument for DocDocument {
     }
 
     /// The paragraphs among `ids` that are merged into the one before them (a Backspace at a
-    /// paragraph's start): their records stay in the replica with a merge anchor, so text typed into
+    /// paragraph's start): their records stay in the KDM state with a merge anchor, so text typed into
     /// one concurrently stays with it, but the document no longer shows them on their own. A write
     /// that holds one by id is refused as `deleted`.
     fn gone(&self, ids: &[Value], _changes: &[Value]) -> Result<Vec<Value>, String> {
@@ -1071,8 +1071,8 @@ impl KitDocument for DocDocument {
     /// The document as `.docx`, or in the format `name`'s extension asks for. A
     /// save stamps the file it writes (modified time, revision) when the document changed since
     /// it was last saved or opened; saving with nothing new writes the same bytes again. The
-    /// stamp goes into the bytes only, never the document or its replica: saving is not an edit
-    /// of a shared document, and the replica a host stores beside the file reopens with it as
+    /// stamp goes into the bytes only, never the document or its KDM state: saving is not an edit
+    /// of a shared document, and the KDM state a host stores beside the file reopens with it as
     /// the same version.
     ///
     /// Served headless for agents (`files::served`), every command that changes the document
@@ -1089,7 +1089,7 @@ impl KitDocument for DocDocument {
         {
             return Ok(file.bytes.clone());
         }
-        // Kition Doc's own file: the replica's content.
+        // Kition Doc's own file: the KDM state's content.
         if is_kdoc(name) {
             return self.session.borrow_mut().kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string());
         }
@@ -1637,36 +1637,36 @@ pub mod web {
         }
 
         /// What changed since the version `since` (a receipt): `{"changes": StateDiff}`, or
-        /// `{"changes": null, "unavailable"}` when the replica's log does not hold it.
+        /// `{"changes": null, "unavailable"}` when the KDM state's log does not hold it.
         #[wasm_bindgen(js_name = changesSince)]
         pub fn changes_since(&self, since: &[u8]) -> String {
             self.0.changes_since(since).to_string()
         }
 
-        /// Opens a file with the replica a host stored for it (the Kit UI protocol's `replica`
-        /// capability); a replica that does not open is ignored and the file opens plainly.
-        /// `fileUnchanged`: the file is as it was when the replica was stored, so the replica's
+        /// Opens a file with the KDM state a host stored for it (the Kit UI protocol's `kdm_state`
+        /// capability); a KDM state that does not open is ignored and the file opens plainly.
+        /// `fileUnchanged`: the file is as it was when the KDM state was stored, so the KDM state's
         /// comments (a commenter's among them) stay.
-        #[wasm_bindgen(js_name = openWithReplica)]
-        pub fn open_with_replica(
+        #[wasm_bindgen(js_name = openWithKdmState)]
+        pub fn open_with_kdm_state(
             name: &str,
             bytes: &[u8],
             snapshot: &[u8],
             blobs: &[u8],
             file_unchanged: Option<bool>,
         ) -> Result<WebDocument, JsError> {
-            crate::DocDocument::open_with_replica_keeping(name, bytes, snapshot, blobs, file_unchanged == Some(true)).map(Self).map_err(error)
+            crate::DocDocument::open_with_kdm_state_keeping(name, bytes, snapshot, blobs, file_unchanged == Some(true)).map(Self).map_err(error)
         }
 
-        /// Whether the document has made its replica yet (it makes one on the first shared
+        /// Whether the document has made its KDM state yet (it makes one on the first shared
         /// edit).
-        #[wasm_bindgen(getter, js_name = hasReplica)]
-        pub fn has_replica(&self) -> bool {
-            self.0.has_replica()
+        #[wasm_bindgen(getter, js_name = hasKdmState)]
+        pub fn has_kdm_state(&self) -> bool {
+            self.0.has_kdm_state()
         }
 
-        /// The replica's own document id, for the Kit UI protocol's `replica/info` message.
-        /// `undefined` before the document has made a replica yet.
+        /// The KDM state's own document id, for the Kit UI protocol's `kdm_state/info` message.
+        /// `undefined` before the document has made a KDM state yet.
         #[wasm_bindgen(getter, js_name = docId)]
         pub fn doc_id(&self) -> Option<String> {
             self.0.doc_id()

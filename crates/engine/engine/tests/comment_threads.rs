@@ -21,7 +21,7 @@ fn new_session() -> Session {
         }
         run(&mut s, "text.insert", json!({ "text": t }));
     }
-    // Made now, so a peer opens the same replica.
+    // Made now, so a peer opens the same KDM state.
     s.version().unwrap_or_else(|e| panic!("{e}"));
     s
 }
@@ -47,7 +47,7 @@ fn sync(a: &mut Session, b: &mut Session) {
             return;
         }
     }
-    panic!("the replicas did not converge");
+    panic!("the KDM states did not converge");
 }
 
 fn select(s: &mut Session, block: usize, from: usize, to: usize) {
@@ -65,15 +65,15 @@ fn bodies(thread: &Value) -> Vec<String> {
     thread["comments"].as_array().into_iter().flatten().map(|c| c["body"].as_str().unwrap_or("").to_owned()).collect()
 }
 
-/// The types of the objects the replica changed between `before` (a snapshot) and now.
+/// The types of the objects the KDM state changed between `before` (a snapshot) and now.
 fn touched(s: &mut Session, before: &[u8], since: &Version) -> BTreeSet<String> {
     let schema = <kition_doc_engine::kdm_model::DocModel as kition_kit_model::KitModel>::schema();
-    let mut replica = kition_kit_kdm::Replica::load(schema, before, kition_kit_kdm::ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
-    let old = replica.state_json().unwrap_or_else(|e| panic!("{e}"));
-    replica.take_changed();
-    replica.import_changes(&s.export_changes(since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
-    let new = replica.state_json().unwrap_or_else(|e| panic!("{e}"));
-    replica
+    let mut kdm_state = kition_kit_kdm::KdmState::load(schema, before, kition_kit_kdm::ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
+    let old = kdm_state.state_json().unwrap_or_else(|e| panic!("{e}"));
+    kdm_state.take_changed();
+    kdm_state.import_changes(&s.export_changes(since).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
+    let new = kdm_state.state_json().unwrap_or_else(|e| panic!("{e}"));
+    kdm_state
         .take_changed()
         .iter()
         .map(|o| {
@@ -277,7 +277,7 @@ fn editing_a_comment_keeps_the_formatting_of_what_it_leaves() {
     assert_eq!(s.doc.parts[&part].blocks, before);
 }
 
-/// A session (no replica) on "Alpha beta gamma." with a thread on "beta" and a reply.
+/// A session (no KDM state) on "Alpha beta gamma." with a thread on "beta" and a reply.
 fn commented_beta() -> Session {
     let mut s = Session::new(Document::new());
     run(&mut s, "text.insert", json!({ "text": "Alpha beta gamma." }));

@@ -1,23 +1,23 @@
 format: 1
-id: regressions/issue-replica-merges-file
-feature: doc.collab.replica-merges-file
+id: regressions/issue-kdm-state-merges-file
+feature: doc.collab.kdm-state-merges-file
 intent: >-
   A .docx changed outside Kition does not start its history over (Kit UI protocol UI-R1): the host
-  hands over the stored replica whatever the file's stamp, the editor opens with it, and the engine
+  hands over the stored KDM state whatever the file's stamp, the editor opens with it, and the engine
   records what the newer file holds as one `import` change. Through the dev host
   (`?replica=1&checkpoints=1`): edit, save, another program changes the file,
   `devHost.reopenChanged`; the outside change shows, the paragraphs keep their object ids, the
-  replica and the earlier checkpoint stay. Before, the editor opened such a file without its
-  replica, with new ids and its checkpoints lost.
+  KDM state and the earlier checkpoint stay. Before, the editor opened such a file without its
+  KDM state, with new ids and its checkpoints lost.
 layer: gate
 source:
   kind: probe
-  from: web/tests/replica-merge.mjs
+  from: web/tests/kdm-state-merge.mjs
   license: owned
 input: []
 steps:
   - exec:
-      cmd: [pnpm, --dir, web, exec, node, tests/replica-merge.mjs, chromium]
+      cmd: [pnpm, --dir, web, exec, node, tests/kdm-state-merge.mjs, chromium]
 expected:
   - actual: out:exec
     compare: exit

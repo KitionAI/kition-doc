@@ -1,5 +1,5 @@
 //! Shared test helpers: a document exercising every replicated reference, a blob store shared
-//! between replicas, and a multi-replica harness over `KitSession<DocModel>`. Each `tests/*.rs`
+//! between KDM states, and a multi-KDM-state harness over `KitSession<DocModel>`. Each `tests/*.rs`
 //! binary uses only some.
 #![allow(dead_code)]
 
@@ -13,12 +13,12 @@ use kition_doc_doc::props::{CharProps, NumRef, PropChange};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Comment, Document, InlineObject, ListKind, Paragraph, PartKind, Pos, Revision, RevisionKind, StoryRef, para_block};
 use kition_kit::kdm::asset::AssetRef;
-use kition_kit::kdm::{ActorId, DocId, ObjectId, Origin, Replica, UndoScope, Version};
+use kition_kit::kdm::{ActorId, DocId, KdmState, ObjectId, Origin, UndoScope, Version};
 use kition_kit::session::{BlobSink, BlobSource, KitError, KitModel, KitSession, sha256_hex};
 
 pub type Session = KitSession<DocModel>;
 
-/// One blob store every replica of a test shares (blobs live outside the replica).
+/// One blob store every KDM state of a test shares (blobs live outside the KDM state).
 #[derive(Clone, Default)]
 pub struct SharedBlobs(pub Arc<Mutex<HashMap<String, Arc<[u8]>>>>);
 
@@ -163,20 +163,20 @@ pub fn rich() -> Document {
     d
 }
 
-/// A fresh replica of `doc` (its creating transaction, not an undo step) and its objects.
-pub fn new_replica(doc: &Document, blobs: &SharedBlobs) -> (Replica, Ids) {
+/// A fresh KDM state of `doc` (its creating transaction, not an undo step) and its objects.
+pub fn new_kdm_state(doc: &Document, blobs: &SharedBlobs) -> (KdmState, Ids) {
     let mut ids = Ids::default();
     let mut sink = blobs.clone();
-    let (replica, ()) = Replica::create_with(DocModel::schema(), DocId::new(), actor(1), &Origin::system("create"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(DocModel::schema(), DocId::new(), actor(1), &Origin::system("create"), |tx| {
         write_document(tx, doc, &mut ids, &mut sink).map(|_| ())
     })
     .unwrap_or_else(|error| panic!("create: {error}"));
-    (replica, ids)
+    (kdm_state, ids)
 }
 
 pub fn first(doc: &Document, blobs: &SharedBlobs) -> Session {
-    let (replica, _) = new_replica(doc, blobs);
-    KitSession::from_replica(replica, Box::new(blobs.clone())).unwrap_or_else(|error| panic!("attach: {error}"))
+    let (kdm_state, _) = new_kdm_state(doc, blobs);
+    KitSession::from_kdm_state(kdm_state, Box::new(blobs.clone())).unwrap_or_else(|error| panic!("attach: {error}"))
 }
 
 pub fn peer(of: &Session, value: u64, blobs: &SharedBlobs) -> Session {
@@ -225,15 +225,15 @@ pub fn merge(into: &mut Session, draft: &Session, base: &Version, origin: &Origi
     assert_eq!(scope, Some(UndoScope::Person), "a merged draft is the person's step");
 }
 
-/// The view is exactly what a fresh read of the replica gives.
+/// The view is exactly what a fresh read of the KDM state gives.
 pub fn assert_fresh(s: &Session) {
-    let fresh = kdm_model::read_document(s.replica(), s.blobs()).unwrap_or_else(|error| panic!("read: {error}")).0;
+    let fresh = kdm_model::read_document(s.kdm_state(), s.blobs()).unwrap_or_else(|error| panic!("read: {error}")).0;
     assert_same("fresh read", &fresh, &s.model().document);
 }
 
-/// Writing a fresh read of the replica over a copy of itself sharing no block writes nothing.
+/// Writing a fresh read of the KDM state over a copy of itself sharing no block writes nothing.
 pub fn assert_unchanged_writes_nothing(s: &mut Session, blobs: &SharedBlobs) {
-    let (read, mut ids) = kdm_model::read_document(s.replica(), s.blobs()).unwrap_or_else(|error| panic!("read: {error}"));
+    let (read, mut ids) = kdm_model::read_document(s.kdm_state(), s.blobs()).unwrap_or_else(|error| panic!("read: {error}"));
     let mut copy = read.clone();
     copy.body = copy.body.iter().map(|b| Arc::new((**b).clone())).collect();
     for part in copy.parts.values_mut() {
@@ -256,8 +256,8 @@ pub fn merge_draft(a: &mut Session, blobs: &SharedBlobs, theirs: impl FnOnce(&mu
     let (mut d, base) = draft(a, 2, blobs);
     edit(&mut d, blobs, theirs);
     edit(a, blobs, mine);
-    // The view as the replica holds it (`edit` does not redraw a chart; a read does).
-    let view = kdm_model::read_document(a.replica(), a.blobs()).unwrap_or_else(|error| panic!("read: {error}")).0;
+    // The view as the KDM state holds it (`edit` does not redraw a chart; a read does).
+    let view = kdm_model::read_document(a.kdm_state(), a.blobs()).unwrap_or_else(|error| panic!("read: {error}")).0;
     let hash = a.state_hash().ok();
     merge(a, &d, &base, &Origin::agent("agent:test"));
     assert_fresh(a);
@@ -291,7 +291,7 @@ pub fn sync_all(sessions: &mut [Session]) {
             return;
         }
     }
-    panic!("the replicas did not converge");
+    panic!("the KDM states did not converge");
 }
 
 pub fn sync(a: &mut Session, b: &mut Session) {
@@ -302,7 +302,7 @@ pub fn sync(a: &mut Session, b: &mut Session) {
             return;
         }
     }
-    panic!("the replicas did not converge");
+    panic!("the KDM states did not converge");
 }
 
 /// Panics with where `a` and `b` first differ unless they normalize to the same document.
@@ -383,20 +383,20 @@ pub fn assert_no_dangling(doc: &Document) {
     }
 }
 
-/// The replica itself holds no list entry naming a deleted object.
-pub fn assert_replica_clean(replica: &Replica) {
+/// The KDM state itself holds no list entry naming a deleted object.
+pub fn assert_kdm_state_clean(kdm_state: &KdmState) {
     let root = ObjectId::from_string("document");
     for field in ["body", "parts", "revisions", "media"] {
-        for item in replica.list(&root, field).unwrap_or_default() {
-            assert!(replica.exists(&item), "document.{field} lists deleted {item}");
+        for item in kdm_state.list(&root, field).unwrap_or_default() {
+            assert!(kdm_state.exists(&item), "document.{field} lists deleted {item}");
         }
     }
     for (ty, field) in
         [("Table", "columns"), ("Table", "rows"), ("Row", "cells"), ("Cell", "blocks"), ("Part", "blocks"), ("CommentThread", "comments")]
     {
-        for object in replica.objects_of_type(ty) {
-            for item in replica.list(&object, field).unwrap_or_default() {
-                assert!(replica.exists(&item), "{ty} {object}.{field} lists deleted {item}");
+        for object in kdm_state.objects_of_type(ty) {
+            for item in kdm_state.list(&object, field).unwrap_or_default() {
+                assert!(kdm_state.exists(&item), "{ty} {object}.{field} lists deleted {item}");
             }
         }
     }

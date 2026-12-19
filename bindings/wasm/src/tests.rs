@@ -274,7 +274,7 @@ fn the_catalog_flags_as_mutating_exactly_what_changes_the_document() {
 }
 
 #[test]
-fn commands_flagged_as_not_mutating_never_commit_to_the_replica() {
+fn commands_flagged_as_not_mutating_never_commit_to_the_kdm_state() {
     let bytes = fixture();
     let commands = DocDocument::open("Letter.docx", &bytes).unwrap().commands();
     // `file` commands and commands that take a path are left out: the test must not touch files.
@@ -287,7 +287,7 @@ fn commands_flagged_as_not_mutating_never_commit_to_the_replica() {
         doc.execute("edit.selectAll", json!({})).unwrap();
         let before = doc.version().unwrap();
         let _ = doc.execute(&command.id, json!({}));
-        assert_eq!(doc.version().unwrap(), before, "{} committed to the replica", command.id);
+        assert_eq!(doc.version().unwrap(), before, "{} committed to the KDM state", command.id);
     }
 }
 
@@ -2141,13 +2141,13 @@ fn live_editing_checkpoint_with_a_floating_frame_reopens_exactly() {
     let version = doc.version().unwrap();
     let snapshot = doc.snapshot().unwrap();
     let blobs = doc.blobs().unwrap();
-    let mut peer = DocDocument::open_with_replica(name, &file, &snapshot, &blobs).unwrap();
+    let mut peer = DocDocument::open_with_kdm_state(name, &file, &snapshot, &blobs).unwrap();
     assert_eq!(peer.version().unwrap(), version, "DOCX rounding is part of the saved representation");
     assert_eq!(peer.snapshot().unwrap(), snapshot);
     assert!(peer.save(Some(name)).unwrap() == file, "a cold save keeps the file bytes");
     peer.execute("text.insert", json!({ "text": "outside" })).unwrap();
     let outside = peer.save(Some(name)).unwrap();
-    let mut imported = DocDocument::open_with_replica(name, &outside, &snapshot, &blobs).unwrap();
+    let mut imported = DocDocument::open_with_kdm_state(name, &outside, &snapshot, &blobs).unwrap();
     assert_ne!(imported.version().unwrap(), version);
     assert!(text(&imported).contains("outside"));
 }
@@ -2195,7 +2195,7 @@ fn live_editing_checkpoint_uses_the_named_file_format() {
     let blobs = doc.blobs().unwrap();
     for name in ["Shared.html", "Shared.txt", "Shared.json", "Shared.md", "Shared.rtf", "Shared.odt", "Shared.tex"] {
         let file = doc.save(Some(name)).unwrap();
-        let mut opened = DocDocument::open_with_replica(name, &file, &snap, &blobs).unwrap();
+        let mut opened = DocDocument::open_with_kdm_state(name, &file, &snap, &blobs).unwrap();
         let version = doc.version().unwrap();
         assert_eq!(opened.version().unwrap(), version, "{name}");
         assert_eq!(opened.snapshot().unwrap(), snap, "{name}");
@@ -2207,7 +2207,7 @@ fn live_editing_checkpoint_uses_the_named_file_format() {
         opened.execute("caret.docEnd", json!({})).unwrap();
         opened.execute("text.insert", json!({ "text": " outside" })).unwrap();
         let outside = opened.save(Some(name)).unwrap();
-        let mut imported = DocDocument::open_with_replica(name, &outside, &snap, &blobs).unwrap();
+        let mut imported = DocDocument::open_with_kdm_state(name, &outside, &snap, &blobs).unwrap();
         assert_eq!(imported.doc_id(), doc.doc_id(), "{name}");
         assert_ne!(imported.version().unwrap(), version, "{name}");
         assert!(text(&imported).contains("outside"), "{name}");

@@ -1,7 +1,7 @@
 //! The adapter of the Kition platform kit suite's performance mode (`kition_convergence::perf`)
-//! for Kition Doc: replicas are [`DocDocument`]s driven the way a host drives the engine
-//! (contract 1 commands, the contract 2 change exchange, `openWithReplica` to join), and the
-//! canonical state is read from each replica's snapshot.
+//! for Kition Doc: KDM states are [`DocDocument`]s driven the way a host drives the engine
+//! (contract 1 commands, the contract 2 change exchange, `openWithKdmState` to join), and the
+//! canonical state is read from each KDM state's snapshot.
 
 #![allow(dead_code)]
 
@@ -13,7 +13,7 @@ use kition_convergence::{Blobs, KitAdapter, Rng, Script};
 use kition_doc_doc::{Block, Document, PartKind};
 use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
-use kition_kit::kdm::{ActorId, Replica};
+use kition_kit::kdm::{ActorId, KdmState};
 use kition_kit::session::{KitModel, MemoryBlobs};
 use serde_json::{Value, json};
 
@@ -26,22 +26,22 @@ const EMOJI: char = '\u{1F389}';
 
 pub struct DocKit;
 
-/// A replica's document read back from its own snapshot, with its blobs.
-fn replica_of(doc: &mut DocDocument) -> Result<(Replica, MemoryBlobs), String> {
+/// A KDM state's document read back from its own snapshot, with its blobs.
+fn kdm_state_of(doc: &mut DocDocument) -> Result<(KdmState, MemoryBlobs), String> {
     let snapshot = doc.snapshot()?;
-    let replica = Replica::load(DocModel::schema(), &snapshot, ActorId::random()).map_err(|error| error.to_string())?;
+    let kdm_state = KdmState::load(DocModel::schema(), &snapshot, ActorId::random()).map_err(|error| error.to_string())?;
     let blobs = decode_blobs(&doc.blobs()?)?;
-    Ok((replica, memory(&blobs)))
+    Ok((kdm_state, memory(&blobs)))
 }
 
 fn memory(blobs: &Blobs) -> MemoryBlobs {
     MemoryBlobs(blobs.iter().map(|(hash, bytes)| (hash.clone(), Arc::from(bytes.as_slice()))).collect())
 }
 
-/// The document as its replica holds it (the view matches it: [`DocKit::check_view`]).
+/// The document as its KDM state holds it (the view matches it: [`DocKit::check_view`]).
 pub fn document(doc: &mut DocDocument) -> Result<Document, String> {
-    let (replica, blobs) = replica_of(doc)?;
-    kdm_model::read_document(&replica, &blobs).map(|(document, _)| document).map_err(|error| error.to_string())
+    let (kdm_state, blobs) = kdm_state_of(doc)?;
+    kdm_model::read_document(&kdm_state, &blobs).map(|(document, _)| document).map_err(|error| error.to_string())
 }
 
 /// The body's top-level paragraphs: block index and text.
@@ -146,11 +146,11 @@ impl DocKit {
         self.run(doc, "select.range", json!({ "anchor": anchor, "focus": focus })).map(|_| ())
     }
 
-    /// The document must never leave its replica: that is a bug the host would have to resync.
+    /// The document must never leave its KDM state: that is a bug the host would have to resync.
     fn no_reset(&self, doc: &DocDocument, what: &str) -> Result<(), String> {
         match doc.kdm_resets() {
             0 => Ok(()),
-            resets => Err(format!("{what} made the document leave its replica ({resets} resets)")),
+            resets => Err(format!("{what} made the document leave its KDM state ({resets} resets)")),
         }
     }
 
@@ -233,15 +233,15 @@ impl DocKit {
     }
 }
 
-/// One replica as a host keeps it: the engine's document and the host's store of the blobs it was
+/// One KDM state as a host keeps it: the engine's document and the host's store of the blobs it was
 /// given, which a host hands the engine before every import (`addBlobs`, then `importChanges`).
-pub struct DocReplica {
+pub struct DocKdmState {
     pub doc: DocDocument,
     store: Blobs,
 }
 
 impl KitAdapter for DocKit {
-    type Doc = DocReplica;
+    type Doc = DocKdmState;
 
     fn name(&self) -> &str {
         "kit.doc"
@@ -251,7 +251,7 @@ impl KitAdapter for DocKit {
         SCHEMA
     }
 
-    fn create(&self) -> Result<DocReplica, String> {
+    fn create(&self) -> Result<DocKdmState, String> {
         let mut doc = DocDocument::create(NAME, 0, 0)?;
         for (index, text) in ["Hello world, a shared document.", "Second paragraph here.", "Third one closes it."].into_iter().enumerate() {
             if index > 0 {
@@ -259,64 +259,64 @@ impl KitAdapter for DocKit {
             }
             self.run(&mut doc, "text.insert", json!({ "text": text }))?;
         }
-        // Make the replica now, holding the content above.
+        // Make the KDM state now, holding the content above.
         doc.version()?;
-        Ok(DocReplica { doc, store: Blobs::new() })
+        Ok(DocKdmState { doc, store: Blobs::new() })
     }
 
-    fn join(&self, snapshot: &[u8], blobs: &Blobs) -> Result<DocReplica, String> {
-        let doc = DocDocument::open_with_replica(NAME, &[], snapshot, &encode_blobs(blobs))?;
-        if !doc.has_replica() {
-            return Err("the snapshot did not open as a replica".into());
+    fn join(&self, snapshot: &[u8], blobs: &Blobs) -> Result<DocKdmState, String> {
+        let doc = DocDocument::open_with_kdm_state(NAME, &[], snapshot, &encode_blobs(blobs))?;
+        if !doc.has_kdm_state() {
+            return Err("the snapshot did not open as a KDM state".into());
         }
-        Ok(DocReplica { doc, store: blobs.clone() })
+        Ok(DocKdmState { doc, store: blobs.clone() })
     }
 
-    fn version(&self, replica: &mut DocReplica) -> Result<Vec<u8>, String> {
-        replica.doc.version()
+    fn version(&self, kdm_state: &mut DocKdmState) -> Result<Vec<u8>, String> {
+        kdm_state.doc.version()
     }
 
-    fn export_changes(&self, replica: &mut DocReplica, since: &[u8]) -> Result<Vec<u8>, String> {
-        replica.doc.export_changes(since)
+    fn export_changes(&self, kdm_state: &mut DocKdmState, since: &[u8]) -> Result<Vec<u8>, String> {
+        kdm_state.doc.export_changes(since)
     }
 
-    fn import_changes(&self, replica: &mut DocReplica, bytes: &[u8]) -> Result<(), String> {
-        if !replica.store.is_empty() {
-            replica.doc.add_blobs(&encode_blobs(&replica.store))?;
+    fn import_changes(&self, kdm_state: &mut DocKdmState, bytes: &[u8]) -> Result<(), String> {
+        if !kdm_state.store.is_empty() {
+            kdm_state.doc.add_blobs(&encode_blobs(&kdm_state.store))?;
         }
-        replica.doc.import_changes(bytes)?;
-        self.no_reset(&replica.doc, "an import")
+        kdm_state.doc.import_changes(bytes)?;
+        self.no_reset(&kdm_state.doc, "an import")
     }
 
-    fn snapshot(&self, replica: &mut DocReplica) -> Result<Vec<u8>, String> {
-        replica.doc.snapshot()
+    fn snapshot(&self, kdm_state: &mut DocKdmState) -> Result<Vec<u8>, String> {
+        kdm_state.doc.snapshot()
     }
 
-    fn state(&self, replica: &mut DocReplica) -> Result<Value, String> {
-        let (loaded, _) = replica_of(&mut replica.doc)?;
+    fn state(&self, kdm_state: &mut DocKdmState) -> Result<Value, String> {
+        let (loaded, _) = kdm_state_of(&mut kdm_state.doc)?;
         loaded.state_json().map_err(|error| error.to_string())
     }
 
-    fn undo(&self, replica: &mut DocReplica) -> Result<bool, String> {
-        let (done, _) = replica.doc.undo()?;
-        self.no_reset(&replica.doc, "an undo")?;
+    fn undo(&self, kdm_state: &mut DocKdmState) -> Result<bool, String> {
+        let (done, _) = kdm_state.doc.undo()?;
+        self.no_reset(&kdm_state.doc, "an undo")?;
         Ok(done)
     }
 
-    fn redo(&self, replica: &mut DocReplica) -> Result<bool, String> {
-        let (done, _) = replica.doc.redo()?;
-        self.no_reset(&replica.doc, "a redo")?;
+    fn redo(&self, kdm_state: &mut DocKdmState) -> Result<bool, String> {
+        let (done, _) = kdm_state.doc.redo()?;
+        self.no_reset(&kdm_state.doc, "a redo")?;
         Ok(done)
     }
 
-    fn random_edit(&self, replica: &mut DocReplica, rng: &mut Rng) -> Result<Option<String>, String> {
-        let label = self.edit(&mut replica.doc, rng)?;
-        self.no_reset(&replica.doc, label.as_deref().unwrap_or("a refused command"))?;
+    fn random_edit(&self, kdm_state: &mut DocKdmState, rng: &mut Rng) -> Result<Option<String>, String> {
+        let label = self.edit(&mut kdm_state.doc, rng)?;
+        self.no_reset(&kdm_state.doc, label.as_deref().unwrap_or("a refused command"))?;
         Ok(label)
     }
 
-    fn script(&self, replica: &mut DocReplica, step: &Script) -> Result<bool, String> {
-        let doc = &mut replica.doc;
+    fn script(&self, kdm_state: &mut DocKdmState, step: &Script) -> Result<bool, String> {
+        let doc = &mut kdm_state.doc;
         let document = document(doc)?;
         let first = paragraphs(&document).first().map(|(block, _)| *block).unwrap_or(0);
         match step {
@@ -352,14 +352,14 @@ impl KitAdapter for DocKit {
                 }
                 let (start, end) = (*start, *end);
                 for descending in [true, false] {
-                    let before = self.text(replica)?;
-                    self.select(&mut replica.doc, json!({ "block": start, "off": 0 }), json!({ "block": end, "off": 0 }))?;
-                    self.run(&mut replica.doc, "paragraph.sort", json!({ "descending": descending }))?;
-                    if self.text(replica)? != before {
+                    let before = self.text(kdm_state)?;
+                    self.select(&mut kdm_state.doc, json!({ "block": start, "off": 0 }), json!({ "block": end, "off": 0 }))?;
+                    self.run(&mut kdm_state.doc, "paragraph.sort", json!({ "descending": descending }))?;
+                    if self.text(kdm_state)? != before {
                         break;
                     }
                 }
-                self.no_reset(&replica.doc, "Reorder")?;
+                self.no_reset(&kdm_state.doc, "Reorder")?;
                 return Ok(true);
             }
             Script::Duplicate => {
@@ -397,14 +397,14 @@ impl KitAdapter for DocKit {
         Ok(true)
     }
 
-    fn text(&self, replica: &mut DocReplica) -> Result<Option<String>, String> {
-        let document = document(&mut replica.doc)?;
+    fn text(&self, kdm_state: &mut DocKdmState) -> Result<Option<String>, String> {
+        let document = document(&mut kdm_state.doc)?;
         Ok(Some(paragraphs(&document).into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("\n")))
     }
 
-    /// The engine's document and a fresh replica's must save the same document.
-    fn check_view(&self, replica: &mut DocReplica) -> Result<(), String> {
-        let doc = &mut replica.doc;
+    /// The engine's document and a fresh KDM state's must save the same document.
+    fn check_view(&self, kdm_state: &mut DocKdmState) -> Result<(), String> {
+        let doc = &mut kdm_state.doc;
         self.no_reset(doc, "the session")?;
         let snapshot = doc.snapshot()?;
         let blobs = decode_blobs(&doc.blobs()?)?;
@@ -413,7 +413,7 @@ impl KitAdapter for DocKit {
             let mut document = kdm_model::decode(NAME, bytes).map_err(|error| error.to_string())?;
             // A save stamps the file (modified time, revision): not part of the document. Fresh
             // comment paragraph ids follow the engine's local comment numbering, which differs
-            // between replicas of one document.
+            // between KDM states of one document.
             document.properties = Default::default();
             for comment in document.comments.values_mut() {
                 comment.para_id.clear();
@@ -428,26 +428,26 @@ impl KitAdapter for DocKit {
             serde_json::to_value(kdm_model::normalize(&document)).map_err(|error| error.to_string())
         };
         let (mine, theirs) = (read(&doc.save(None)?)?, read(&fresh.doc.save(None)?)?);
-        if mine == theirs { Ok(()) } else { Err(format!("the view saves differently from its replica:\n  view    {mine}\n  replica {theirs}")) }
+        if mine == theirs { Ok(()) } else { Err(format!("the view saves differently from its KDM state:\n  view    {mine}\n  KDM state {theirs}")) }
     }
 
-    fn blobs(&self, replica: &mut DocReplica) -> Result<Blobs, String> {
-        decode_blobs(&replica.doc.blobs()?)
+    fn blobs(&self, kdm_state: &mut DocKdmState) -> Result<Blobs, String> {
+        decode_blobs(&kdm_state.doc.blobs()?)
     }
 
-    fn add_blobs(&self, replica: &mut DocReplica, blobs: &Blobs) -> Result<(), String> {
-        replica.store.extend(blobs.iter().map(|(hash, bytes)| (hash.clone(), bytes.clone())));
-        replica.doc.add_blobs(&encode_blobs(blobs))
+    fn add_blobs(&self, kdm_state: &mut DocKdmState, blobs: &Blobs) -> Result<(), String> {
+        kdm_state.store.extend(blobs.iter().map(|(hash, bytes)| (hash.clone(), bytes.clone())));
+        kdm_state.doc.add_blobs(&encode_blobs(blobs))
     }
 
-    fn export_file(&self, replica: &mut DocReplica) -> Result<Option<Vec<u8>>, String> {
-        replica.doc.save(None).map(Some)
+    fn export_file(&self, kdm_state: &mut DocKdmState) -> Result<Option<Vec<u8>>, String> {
+        kdm_state.doc.save(None).map(Some)
     }
 
     /// Typing one character, and painting the first page's top.
-    fn keystroke(&self, replica: &mut DocReplica, rng: &mut Rng) -> Result<(), String> {
+    fn keystroke(&self, kdm_state: &mut DocKdmState, rng: &mut Rng) -> Result<(), String> {
         let letter = char::from(b'a' + rng.below(26) as u8);
-        self.run(&mut replica.doc, "text.insert", json!({ "text": letter.to_string() }))?;
-        replica.doc.render_area(0, 0, 612, 400, 612, 400).map(|_| ())
+        self.run(&mut kdm_state.doc, "text.insert", json!({ "text": letter.to_string() }))?;
+        kdm_state.doc.render_area(0, 0, 612, 400, 612, 400).map(|_| ())
     }
 }

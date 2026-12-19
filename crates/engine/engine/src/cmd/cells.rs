@@ -3,7 +3,7 @@
 //! it (by cell index, rows top to bottom), not the text that runs between them.
 //!
 //! The block is read from the selection itself, so it is session state as the selection is: never
-//! in the file, the replica or a document revision, and no command reads more than the selection
+//! in the file, the KDM state or a document revision, and no command reads more than the selection
 //! to know it. On a block:
 //!
 //! - typing (and pasting, a line break, any text-family edit) replaces the first cell's content

@@ -25,7 +25,7 @@ const PHRASES = import.meta.glob('./i18n/upstream/*.tsv', { query: '?raw', impor
 void connectHost({
   id: manifest.id,
   version: manifest.version,
-  capabilities: ['ai', 'replica', 'presence', 'history-authors'],
+  capabilities: ['ai', 'kdm-state', 'presence', 'history-authors'],
   brand: manifest.ui.brand,
   display: manifest.ui.display,
   exports: manifest.exports,

@@ -3,7 +3,7 @@ id: regressions/issue-page-keeps-comments
 feature: doc.comments.host
 intent: >-
   A page (.html, .htm) has no place for comments, so the stored comments are the document's
-  whatever the page says: a page changed elsewhere, opened with its stored replica or reread while
+  whatever the page says: a page changed elsewhere, opened with its stored KDM state or reread while
   open, brings its new content and every stored comment stays on its text. Saving the page writes
   no comment into it. The changed page used to be recorded whole, which deleted every comment.
 layer: gate

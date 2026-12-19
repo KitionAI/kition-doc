@@ -1,4 +1,4 @@
-//! Replica -> `Document`. First the objects every reference can name get their local ids — the
+//! KDM state -> `Document`. First the objects every reference can name get their local ids — the
 //! one [`Known`] remembers for each, else a fresh one — then the fields are read, translating every
 //! reference stored as data. A list entry whose object is gone, and every object after its first
 //! listing anywhere in the document, is skipped.
@@ -10,7 +10,7 @@ use kition_doc_doc::numbering::{AbstractNum, Num};
 use kition_doc_doc::styles::{Style, StyleSheet};
 use kition_doc_doc::table::{Cell, Row};
 use kition_doc_doc::{Block, Blocks, Document, InlineObject, Numbering, Paragraph, Part, PartKind, Revision, Table};
-use kition_kit::kdm::{KdmError, ObjectId, Replica, TextRun};
+use kition_kit::kdm::{KdmError, KdmState, ObjectId, TextRun};
 use kition_kit::session::BlobSource;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -24,14 +24,14 @@ use crate::{KdmResult, MediaCache, kdm_err, root_id};
 
 /// Reads the whole document with fresh local ids. A blob `blobs` lacks (it has not arrived yet)
 /// reads as empty bytes.
-pub fn read_document(replica: &Replica, blobs: &dyn BlobSource) -> KdmResult<(Document, Ids)> {
-    let (doc, ids, _, _) = read_with(replica, blobs, &Known::default(), &MediaCache::new())?;
+pub fn read_document(kdm_state: &KdmState, blobs: &dyn BlobSource) -> KdmResult<(Document, Ids)> {
+    let (doc, ids, _, _) = read_with(kdm_state, blobs, &Known::default(), &MediaCache::new())?;
     Ok((doc, ids))
 }
 
 /// Reads the whole document, giving every object `known` remembers the local id it had.
-pub fn read_document_known(replica: &Replica, blobs: &dyn BlobSource, known: &Known) -> KdmResult<(Document, Ids)> {
-    let (doc, ids, _, _) = read_with(replica, blobs, known, &MediaCache::new())?;
+pub fn read_document_known(kdm_state: &KdmState, blobs: &dyn BlobSource, known: &Known) -> KdmResult<(Document, Ids)> {
+    let (doc, ids, _, _) = read_with(kdm_state, blobs, known, &MediaCache::new())?;
     Ok((doc, ids))
 }
 
@@ -75,7 +75,7 @@ enum Pending {
 }
 
 struct Reader<'r> {
-    replica: &'r Replica,
+    kdm_state: &'r KdmState,
     blobs: &'r dyn BlobSource,
     cache: &'r MediaCache,
     new_cache: MediaCache,
@@ -88,17 +88,17 @@ struct Reader<'r> {
 /// Also answers the media bytes read (a cache for the next read) and the hashes of the blobs
 /// `blobs` lacks, read as empty bytes.
 pub(crate) fn read_with(
-    replica: &Replica,
+    kdm_state: &KdmState,
     blobs: &dyn BlobSource,
     known: &Known,
     cache: &MediaCache,
 ) -> KdmResult<(Document, Ids, MediaCache, BTreeSet<String>)> {
     let root = root_id();
-    if !replica.exists(&root) {
+    if !kdm_state.exists(&root) {
         return Err(KdmError::NotFound(root.to_string()));
     }
     let mut r =
-        Reader { replica, blobs, cache, new_cache: MediaCache::new(), missing: BTreeSet::new(), seen: HashSet::new(), locals: Locals::default() };
+        Reader { kdm_state, blobs, cache, new_cache: MediaCache::new(), missing: BTreeSet::new(), seen: HashSet::new(), locals: Locals::default() };
     let mut ids = Ids::default();
 
     // Local ids of everything a reference can name.
@@ -117,7 +117,7 @@ pub(crate) fn read_with(
     let mut media = Vec::new();
     let mut keys = HashSet::new();
     for object in r.live(&root, "media")? {
-        let key = unique_key(replica.get(&object, "key")?.as_str().unwrap_or("image"), &keys);
+        let key = unique_key(kdm_state.get(&object, "key")?.as_str().unwrap_or("image"), &keys);
         keys.insert(key.clone());
         r.locals.media.insert(object.as_str().to_owned(), key.clone());
         media.push((key, object));
@@ -133,31 +133,31 @@ pub(crate) fn read_with(
         numbering,
         comments: Default::default(),
         revisions: Vec::new(),
-        settings: from(replica.get(&root, "settings")?)?,
-        properties: from(replica.get(&root, "properties")?)?,
-        sources: from(replica.get(&root, "sources")?)?,
-        custom_props_kept: from(replica.get(&root, "customPropsKept")?)?,
-        theme: match replica.get(&root, "theme")? {
+        settings: from(kdm_state.get(&root, "settings")?)?,
+        properties: from(kdm_state.get(&root, "properties")?)?,
+        sources: from(kdm_state.get(&root, "sources")?)?,
+        custom_props_kept: from(kdm_state.get(&root, "customPropsKept")?)?,
+        theme: match kdm_state.get(&root, "theme")? {
             Value::Null => kition_doc_doc::default_theme(),
             v => from(v)?,
         },
-        color_map: from(replica.get(&root, "colorMap")?)?,
+        color_map: from(kdm_state.get(&root, "colorMap")?)?,
         media: BTreeMap::new(),
         passthrough: BTreeMap::new(),
     };
-    if let Value::Object(map) = replica.get(&root, "passthrough")? {
+    if let Value::Object(map) = kdm_state.get(&root, "passthrough")? {
         for (key, entry) in map {
             let bytes = r.bytes(entry.get("asset").cloned().unwrap_or(Value::Null), &key)?;
             doc.passthrough.insert(key, bytes);
         }
     }
     for (key, object) in media {
-        let bytes = r.bytes(replica.get(&object, "asset")?, &key)?;
+        let bytes = r.bytes(kdm_state.get(&object, "asset")?, &key)?;
         doc.media.insert(key.clone(), bytes);
         ids.media.insert(key, object);
     }
     for object in &ids.revisions {
-        doc.revisions.push(from::<Revision>(replica.get(object, "props")?)?);
+        doc.revisions.push(from::<Revision>(kdm_state.get(object, "props")?)?);
     }
 
     // Blocks.
@@ -165,7 +165,7 @@ pub(crate) fn read_with(
     doc.body = body;
     ids.body = body_ids;
     for (id, object) in parts {
-        let kind = part_kind(replica.get(&object, "kind")?.as_str().unwrap_or("header"));
+        let kind = part_kind(kdm_state.get(&object, "kind")?.as_str().unwrap_or("header"));
         let (blocks, block_ids) = r.blocks(&object, "blocks", 0)?;
         doc.parts.insert(id, Part { kind, blocks });
         ids.parts.insert(id, PartIds { object, blocks: block_ids });
@@ -173,18 +173,18 @@ pub(crate) fn read_with(
 
     // Comment threads (rule M23), and their anchors placed in the paragraphs.
     let mut minters = crate::comments::Minters { comments: comment_minter, parts: part_minter };
-    crate::comments::read(replica, &mut doc, &mut ids, &mut minters, known, &mut r.locals, &mut r.seen)?;
+    crate::comments::read(kdm_state, &mut doc, &mut ids, &mut minters, known, &mut r.locals, &mut r.seen)?;
     crate::charts::redraw(&mut doc);
     Ok((doc, ids, r.new_cache, r.missing))
 }
 
 impl Reader<'_> {
     /// The styles (see `Writer::write_styles`): the `styleDefaults` register, then the `styles`
-    /// entries by their order (then key). A replica whose styles were never written (a script's)
+    /// entries by their order (then key). A KDM state whose styles were never written (a script's)
     /// reads with the built-in styles.
     fn styles(&self, root: &ObjectId) -> KdmResult<StyleSheet> {
         let mut defaults = self.translated(root, "styleDefaults")?;
-        let unwritten = defaults.is_null() && self.replica.map_entries(root, "styles")?.is_empty();
+        let unwritten = defaults.is_null() && self.kdm_state.map_entries(root, "styles")?.is_empty();
         if unwritten {
             return Ok(StyleSheet::default());
         }
@@ -194,7 +194,7 @@ impl Reader<'_> {
             sheet.default_para = from(map.remove("defaultParagraph").unwrap_or(Value::Null))?;
         }
         let mut entries: Vec<(f64, String, Value)> = self
-            .replica
+            .kdm_state
             .map_entries(root, "styles")?
             .into_iter()
             .filter_map(|(key, v)| {
@@ -215,14 +215,14 @@ impl Reader<'_> {
     /// to `self.locals` for the paragraphs that name them.
     fn lists(&mut self, root: &ObjectId, known: &Known, ids: &mut Ids) -> KdmResult<Numbering> {
         let mut entries: Vec<(f64, String, Value)> = self
-            .replica
+            .kdm_state
             .map_entries(root, "lists")?
             .into_iter()
             .filter(|(_, v)| v.is_object())
             .map(|(key, v)| (v.get("order").and_then(Value::as_f64).unwrap_or(f64::MAX), key, v))
             .collect();
         entries.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let mut rest = self.replica.get(root, "numbering")?;
+        let mut rest = self.kdm_state.get(root, "numbering")?;
         self.locals.translate(&mut rest);
 
         // Abstract lists first, so every list finds its own.
@@ -298,12 +298,12 @@ impl Reader<'_> {
 
     /// The list's objects that exist and were not listed before (anywhere in this read).
     fn live(&mut self, owner: &ObjectId, field: &str) -> KdmResult<Vec<ObjectId>> {
-        let items = self.replica.list(owner, field)?;
-        Ok(items.into_iter().filter(|o| self.replica.exists(o) && self.seen.insert(o.clone())).collect())
+        let items = self.kdm_state.list(owner, field)?;
+        Ok(items.into_iter().filter(|o| self.kdm_state.exists(o) && self.seen.insert(o.clone())).collect())
     }
 
     fn translated(&self, object: &ObjectId, field: &str) -> KdmResult<Value> {
-        let mut v = self.replica.get(object, field)?;
+        let mut v = self.kdm_state.get(object, field)?;
         self.locals.translate(&mut v);
         Ok(v)
     }
@@ -342,10 +342,10 @@ impl Reader<'_> {
         let mut list = Vec::new();
         let mut fields: HashMap<ObjectId, Composition> = HashMap::new();
         for object in objects {
-            let is_table = self.replica.get(&object, "kind")?.as_str() == Some("table");
+            let is_table = self.kdm_state.get(&object, "kind")?.as_str() == Some("table");
             let table = if is_table {
-                match self.replica.get(&object, "table")? {
-                    Value::String(t) if self.replica.exists(&ObjectId::from_string(t.as_str())) => Some(ObjectId::from_string(t)),
+                match self.kdm_state.get(&object, "table")? {
+                    Value::String(t) if self.kdm_state.exists(&ObjectId::from_string(t.as_str())) => Some(ObjectId::from_string(t)),
                     _ => None,
                 }
             } else {
@@ -360,7 +360,7 @@ impl Reader<'_> {
                     // A register never written (a script's or another writer's paragraph made
                     // with only its text) reads as the default properties, and the text is kept.
                     let v = self.translated(&object, "paragraph")?;
-                    let runs = self.replica.text_delta(&object, TEXT)?;
+                    let runs = self.kdm_state.text_delta(&object, TEXT)?;
                     if has_anchor(&runs) {
                         fields.insert(object.clone(), compose(&runs));
                     }
@@ -388,9 +388,9 @@ impl Reader<'_> {
             match entry {
                 Pending::Table(table) => {
                     let (mut t, table_ids) = self.table(table, depth)?;
-                    t.wrap = crate::refs::wrap_from(&self.replica.get(&object, "wrap")?);
+                    t.wrap = crate::refs::wrap_from(&self.kdm_state.get(&object, "wrap")?);
                     // The block's id is the table's own (`table:…`).
-                    t.id = self.replica.get(&object, "id")?.as_str().and_then(kition_doc_doc::ids::parse_table);
+                    t.id = self.kdm_state.get(&object, "id")?.as_str().and_then(kition_doc_doc::ids::parse_table);
                     blocks.push(Arc::new(Block::Table(t)));
                     ids.push(BlockIds::new(object, Some(table_ids), None));
                 }
@@ -419,7 +419,7 @@ impl Reader<'_> {
                         (None, Some(c)) => self.paragraph(&v, &c.visible)?,
                         (None, None) => self.paragraph(&v, &runs)?,
                     };
-                    p.wrap = crate::refs::wrap_from(&self.replica.get(&object, "wrap")?);
+                    p.wrap = crate::refs::wrap_from(&self.kdm_state.get(&object, "wrap")?);
                     blocks.push(Arc::new(Block::Para(p)));
                     ids.push(BlockIds::new(object, None, Some(ParaText::new(runs))));
                 }
@@ -430,7 +430,7 @@ impl Reader<'_> {
 
     /// A paragraph: its register (`meta`, translated) and its text field's runs.
     fn paragraph(&self, meta: &Value, runs: &[TextRun]) -> KdmResult<Paragraph> {
-        paragraph_of(self.replica, &self.locals, meta, runs)
+        paragraph_of(self.kdm_state, &self.locals, meta, runs)
     }
 
     fn table(&mut self, object: ObjectId, depth: usize) -> KdmResult<(Table, TableIds)> {
@@ -438,7 +438,7 @@ impl Reader<'_> {
         let cols = self.live(&object, "columns")?;
         for col in &cols {
             // A width a merge left unreadable reads as 0 (the layout sizes such a column).
-            t.grid.push(self.replica.get(col, "width")?.as_f64().map_or(0.0, |w| w as f32));
+            t.grid.push(self.kdm_state.get(col, "width")?.as_f64().map_or(0.0, |w| w as f32));
         }
         let mut row_ids = Vec::new();
         for row in self.live(&object, "rows")? {
@@ -458,18 +458,18 @@ impl Reader<'_> {
 }
 
 /// A paragraph: its register (`meta`, translated) and its text field's runs, its inline objects
-/// read from `replica`.
-fn paragraph_of(replica: &Replica, locals: &Locals, meta: &Value, runs: &[TextRun]) -> KdmResult<Paragraph> {
+/// read from `kdm_state`.
+fn paragraph_of(kdm_state: &KdmState, locals: &Locals, meta: &Value, runs: &[TextRun]) -> KdmResult<Paragraph> {
     let mut p = para_from_meta(meta)?;
     let mut inline = |id: &str| -> Option<InlineObject> {
         let object = ObjectId::from_string(id);
-        if !replica.exists(&object) || replica.object_type(&object).ok()?.as_str() != INLINE {
+        if !kdm_state.exists(&object) || kdm_state.object_type(&object).ok()?.as_str() != INLINE {
             return None;
         }
-        let v = replica.get(&object, "value").ok()?;
-        let v = crate::frames::join_members(v, replica, &object);
-        let v = crate::charts::join(replica, &object, v);
-        let mut v = crate::frames::join(v, &replica.get(&object, "frame").unwrap_or(serde_json::Value::Null));
+        let v = kdm_state.get(&object, "value").ok()?;
+        let v = crate::frames::join_members(v, kdm_state, &object);
+        let v = crate::charts::join(kdm_state, &object, v);
+        let mut v = crate::frames::join(v, &kdm_state.get(&object, "frame").unwrap_or(serde_json::Value::Null));
         locals.translate(&mut v);
         inline_from(&v).ok()
     };
@@ -483,19 +483,19 @@ fn paragraph_of(replica: &Replica, locals: &Locals, meta: &Value, runs: &[TextRu
 /// Most paragraphs a change may name for [`patch_paragraphs`] to read them alone.
 const MOST_PATCHED: usize = 64;
 
-/// When a change the replica took (an undo, a redo, another writer's edit) changed only text
+/// When a change the KDM state took (an undo, a redo, another writer's edit) changed only text
 /// paragraphs, each still where it was in its list and holding no split or merged text (`pieces`),
 /// and none of their comment ranges runs on into another paragraph: those paragraphs read again
 /// into `doc` and `ids` (their comment ranges placed again from their threads), and `true`.
 /// `false`, changing nothing, when the view is to be read whole.
-pub(crate) fn patch_paragraphs(replica: &Replica, changed: &BTreeSet<ObjectId>, doc: &mut Document, ids: &mut Ids) -> KdmResult<bool> {
+pub(crate) fn patch_paragraphs(kdm_state: &KdmState, changed: &BTreeSet<ObjectId>, doc: &mut Document, ids: &mut Ids) -> KdmResult<bool> {
     if changed.is_empty() || changed.len() > MOST_PATCHED {
         return Ok(false);
     }
     let mut positions = crate::caret::Positions::new(ids);
     let mut found = Vec::new();
     for object in changed {
-        if !replica.exists(object) || replica.object_type(object)? != "Block" || replica.get(object, "kind")?.as_str() == Some("table") {
+        if !kdm_state.exists(object) || kdm_state.object_type(object)? != "Block" || kdm_state.get(object, "kind")?.as_str() == Some("table") {
             return Ok(false);
         }
         let Some((part, path)) = positions.find_block(object) else { return Ok(false) };
@@ -512,7 +512,7 @@ pub(crate) fn patch_paragraphs(replica: &Replica, changed: &BTreeSet<ObjectId>, 
         if was.object != object || was.table.is_some() || composed {
             return Ok(false);
         }
-        let runs = replica.text_delta(&object, TEXT)?;
+        let runs = kdm_state.text_delta(&object, TEXT)?;
         if has_anchor(&runs) {
             return Ok(false);
         }
@@ -532,9 +532,9 @@ pub(crate) fn patch_paragraphs(replica: &Replica, changed: &BTreeSet<ObjectId>, 
                 return Ok(false);
             }
             let (anchor, details) = match ids.threads.get(&comment) {
-                Some(thread) => (replica.get(thread, "anchor")?, replica.get(thread, "props")?),
+                Some(thread) => (kdm_state.get(thread, "anchor")?, kdm_state.get(thread, "props")?),
                 None => {
-                    let props = replica.get(item, "props")?;
+                    let props = kdm_state.get(item, "props")?;
                     (props.get("anchor").cloned().unwrap_or(Value::Null), props.get("anchorProps").cloned().unwrap_or(Value::Null))
                 }
             };
@@ -543,12 +543,12 @@ pub(crate) fn patch_paragraphs(replica: &Replica, changed: &BTreeSet<ObjectId>, 
             }
         }
         let meta = {
-            let mut v = replica.get(&object, "paragraph")?;
+            let mut v = kdm_state.get(&object, "paragraph")?;
             locals.translate(&mut v);
             v
         };
-        let mut p = paragraph_of(replica, &locals, &meta, &runs)?;
-        p.wrap = crate::refs::wrap_from(&replica.get(&object, "wrap")?);
+        let mut p = paragraph_of(kdm_state, &locals, &meta, &runs)?;
+        p.wrap = crate::refs::wrap_from(&kdm_state.get(&object, "wrap")?);
         read.push((story, part, path, object, p, runs));
     }
     // Every paragraph read: the view takes them (nothing above can fail any more).

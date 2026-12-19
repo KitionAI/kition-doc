@@ -21,7 +21,7 @@ fn part(package: &[u8], name: &str) -> Option<String> {
 fn a_saved_docx_carries_the_document_id_and_opens_as_the_same_document() {
     let mut doc = DocDocument::create("Plan.docx", 0, 0).unwrap();
     doc.execute("text.insert", json!({ "text": "Hello" })).unwrap();
-    let id = doc.doc_id().expect("an edited document has its replica");
+    let id = doc.doc_id().expect("an edited document has its KDM state");
     let saved = doc.save(Some("Plan.docx")).unwrap();
     let item = part(&saved, "customXml/item1.xml").expect("Kition's part");
     assert!(item.contains(r#"<kition xmlns="urn:kition:doc:1"><docId>"#) && item.contains(&id), "{item}");
@@ -59,7 +59,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// `doc.assets/no-bytes-in-batches`: a picture inserted is a `kition-asset:` reference in the
-/// replica; the changes carry the reference and no picture bytes, and the blob bundles are empty.
+/// KDM state; the changes carry the reference and no picture bytes, and the blob bundles are empty.
 /// A peer that takes the changes lacks the bytes (`wantedAssets`) until the editor hands them over
 /// from the host's store (`addAsset`), and then shows the picture.
 #[test]
@@ -68,7 +68,7 @@ fn a_picture_is_a_reference_and_changes_carry_no_bytes() {
     let mut a = DocDocument::create("Pictures.docx", 0, 0).unwrap();
     a.execute("text.insert", json!({ "text": "A picture: " })).unwrap();
     let since = a.export_changes(&[]).unwrap();
-    let mut b = DocDocument::open_with_replica("Pictures.docx", &[], &since, &[]).unwrap();
+    let mut b = DocDocument::open_with_kdm_state("Pictures.docx", &[], &since, &[]).unwrap();
     let version = b.version().unwrap();
     a.execute("image.insert", json!({ "data": base64(&picture) })).unwrap();
     let reference = format!("kition-asset:{}", kition_kit::session::sha256_hex(&picture));
@@ -101,9 +101,9 @@ fn a_picture_is_a_reference_and_changes_carry_no_bytes() {
 fn kdoc_ids(file: &[u8]) -> (String, Vec<String>) {
     let content = kition_doc_kit::kdm_model::kdoc::read(file).unwrap().content;
     let schema = <kition_doc_kit::kdm_model::DocModel as kition_kit::session::KitModel>::schema();
-    let replica = kition_kit::kdm::Replica::load(schema, &content, kition_kit::kdm::ActorId::random()).unwrap();
-    let body = replica.list(&kition_kit::kdm::ObjectId::from_string("document"), "body").unwrap();
-    (replica.doc_id().to_string(), body.iter().map(|o| o.as_str().to_owned()).collect())
+    let kdm_state = kition_kit::kdm::KdmState::load(schema, &content, kition_kit::kdm::ActorId::random()).unwrap();
+    let body = kdm_state.list(&kition_kit::kdm::ObjectId::from_string("document"), "body").unwrap();
+    (kdm_state.doc_id().to_string(), body.iter().map(|o| o.as_str().to_owned()).collect())
 }
 
 fn entries(file: &[u8]) -> Vec<String> {
@@ -273,7 +273,7 @@ fn with_custom_xml(package: &[u8]) -> Vec<u8> {
 
 /// `doc.comments.host/word-export` (D2): comments are the document's threads only. A person's
 /// thread is written to a `.docx` as a Word comment under the person's name; a `.docx`'s Word
-/// comment opens as a thread of the replica (its author's name, no principal), listed with the
+/// comment opens as a thread of the KDM state (its author's name, no principal), listed with the
 /// others.
 #[test]
 fn threads_are_written_as_word_comments_and_word_comments_open_as_threads() {
@@ -290,11 +290,11 @@ fn threads_are_written_as_word_comments_and_word_comments_open_as_threads() {
     let mut opened = DocDocument::open("Letter.docx", &docx).unwrap();
     let listed = opened.execute("comment.list", json!({})).unwrap().to_string();
     assert!(listed.contains("Full name?") && listed.contains("Ada Lovelace"), "{listed}");
-    // In the replica: a CommentThread with its Comment, named, with no principal from the file.
+    // In the KDM state: a CommentThread with its Comment, named, with no principal from the file.
     opened.execute("text.insert", json!({ "text": " " })).unwrap();
     let schema = <kition_doc_kit::kdm_model::DocModel as kition_kit::session::KitModel>::schema();
-    let replica = kition_kit::kdm::Replica::load(schema, &opened.snapshot().unwrap(), kition_kit::kdm::ActorId::random()).unwrap();
-    let text = replica.state_json().unwrap().to_string();
+    let kdm_state = kition_kit::kdm::KdmState::load(schema, &opened.snapshot().unwrap(), kition_kit::kdm::ActorId::random()).unwrap();
+    let text = kdm_state.state_json().unwrap().to_string();
     assert!(text.contains("CommentThread"), "{text}");
     assert!(text.contains("\"name\":\"Ada Lovelace\""), "{text}");
     assert!(!text.contains("person:ada"), "a .docx keeps no principal: {text}");

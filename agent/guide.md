@@ -281,7 +281,7 @@ Receipt objects retain their public structure while private names and values sta
 File rereads use the SDK's complete object inventory, including inline objects referenced only
 by text marks. Proven public changes appear in `others`; private fingerprints remain private.
 Formatting by paragraph ID compares historical marks without depending on its body index.
-Rereads import the saved-file difference into the live replica, preserving undo and following
+Rereads import the saved-file difference into the live KDM state, preserving undo and following
 the active selection. A missing active paragraph or drawing identity refuses replacement.
 
 Where the guard is blind or too strict:

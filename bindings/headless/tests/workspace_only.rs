@@ -7,7 +7,7 @@
 //! It covers the ways an agent could otherwise reach files and programs: commands run directly and
 //! as `model.batch` command steps (`file.save`, `file.saveAs`, `file.open`,
 //! `text.insertFromFile`, `image.insert`, `mailMerge.recipients`, …), `file.save {}` of a
-//! document opened from its replica (the process's current folder), and `readAloud.open`
+//! document opened from its KDM state (the process's current folder), and `readAloud.open`
 //! called directly (`say`, `espeak` or `powershell`).
 //!
 //! The test runs itself again as a child process whose current folder, `HOME` and `TMPDIR` are
@@ -457,7 +457,7 @@ fn act(root: &Path, port: u16) -> Vec<String> {
         agent.every_way(&id, command, &json!({}));
     }
 
-    // A document opened from its replica (an agent's draft) has no file: saving it with no path
+    // A document opened from its KDM state (an agent's draft) has no file: saving it with no path
     // writes nothing (it once wrote its bare name into the current folder).
     let exported = agent.model("model.export", json!({ "documentId": id }));
     let opened = agent.model("model.open", json!({ "name": "draft.docx", "snapshot": exported["changes"], "blobs": exported["blobs"] }));

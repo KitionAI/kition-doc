@@ -315,14 +315,14 @@ const MORE_PAGES = (() => {
 
 /**
  * Opens the mocked host as `as` (editor, commenter or viewer) on the sample, or on `bytes` (base64),
- * with the replica an earlier page kept beside them (`kept`, from `mock.kept()`) when given.
+ * with the KDM state an earlier page kept beside them (`kept`, from `mock.kept()`) when given.
  */
 async function openAs(as, bytes = null, kept = null) {
   if (bytes) {
     await page.goto(`${origin}/tests/host/comments.html?as=${as}`)
-    await page.evaluate(([saved, replica]) => {
+    await page.evaluate(([saved, kdmState]) => {
       sessionStorage.setItem('kition-doc-reopen', saved)
-      if (replica) sessionStorage.setItem('kition-doc-reopen-replica', JSON.stringify(replica))
+      if (kdmState) sessionStorage.setItem('kition-doc-reopen-kdm-state', JSON.stringify(kdmState))
     }, [bytes, kept])
     await page.reload()
   } else await page.goto(`${origin}/tests/host/comments.html?as=${as}`)
@@ -542,13 +542,13 @@ try {
   })
 
   await step('8-reopen', ['H5'], "Save, reopen: the threads, their places and their marks are the same (the editor's file; a commenter's session cannot save)", async () => {
-    // The editor's document as step 7 opened it, with the replica the host kept beside it: a
-    // commenter cannot write the file, so their comments live in the replica alone (UI-R7), which
+    // The editor's document as step 7 opened it, with the KDM state the host kept beside it: a
+    // commenter cannot write the file, so their comments live in the KDM state alone (UI-R7), which
     // the frame writes after each comment; the file is unchanged since, so they stay.
     await until(() => page.evaluate(() => window.mock.kept() != null), 100)
     await page.waitForTimeout(500)
     const kept = await page.evaluate(() => window.mock.kept())
-    check("the host keeps the commenter's replica", kept != null)
+    check("the host keeps the commenter's KDM state", kept != null)
     const editorsFile = saved
     await openAs('editor', saved, kept)
     const before = (await threads()).map((t) => ({ quote: t.anchor?.quote, body: t.comments?.[0]?.body })).sort((a, b) => String(a.quote).localeCompare(String(b.quote)))

@@ -10,7 +10,7 @@ intent: >-
   in the process's current, home or temporary folder, nothing outside the workspace is read into
   an answer, a picture or an export, changed or deleted, no speech, print or opener program
   starts, the remote server is never contacted, and no home font folder is read. This covers model.batch command steps reaching
-  by-path commands, a draft opened from its replica saving, and readAloud.open.
+  by-path commands, a draft opened from its KDM state saving, and readAloud.open.
 layer: gate
 tags: [headless, security]
 source:

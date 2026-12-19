@@ -17,10 +17,10 @@ fn causes(file: &str, write: &str, others: &Value) -> Vec<(&'static str, String)
         for edit in change["edits"].as_array().into_iter().flatten() {
             let field = edit["field"].as_str().unwrap_or_default();
             let cause = if matches!(write, "split a paragraph" | "join two paragraphs") && field == "text" {
-                // The replica keeps a split as the first part's text ending in an anchor (the
+                // The KDM state keeps a split as the first part's text ending in an anchor (the
                 // file has none) and a join as two Block objects merged into one view (the file
                 // has one paragraph): kdm-model's piece forms, not what a reread makes.
-                "split and join anchors of the replica"
+                "split and join anchors of the KDM state"
             } else if field == "text" && edit["before"] == edit["after"] {
                 // The same characters and formatting: an inline object without a tool id (a note
                 // reference, a field, a picture) is named in the text's `object` mark by an
@@ -37,7 +37,7 @@ fn causes(file: &str, write: &str, others: &Value) -> Vec<(&'static str, String)
     for kind in ["created", "deleted", "moved"] {
         for item in others[kind].as_array().into_iter().flatten() {
             let cause = if matches!(write, "split a paragraph" | "join two paragraphs") {
-                "split and join anchors of the replica"
+                "split and join anchors of the KDM state"
             } else if file == "check-missing-note.docx" && kind == "deleted" {
                 // The write deleted the note's reference: the note stays in memory (a paste in the
                 // same run may put the reference back), the writer writes only referenced notes.
@@ -54,7 +54,7 @@ fn causes(file: &str, write: &str, others: &Value) -> Vec<(&'static str, String)
     }
     if let Some(unnamed) = others.get("unnamed") {
         let cause = if matches!(write, "split a paragraph" | "join two paragraphs") {
-            "split and join anchors of the replica"
+            "split and join anchors of the KDM state"
         } else if unnamed.get("Media").is_some()
             || (unnamed.get("Document").is_some()
                 && others["deleted"].as_array().into_iter().flatten().any(|item| item["type"] == "Media" && item["at"]["field"] == "media"))

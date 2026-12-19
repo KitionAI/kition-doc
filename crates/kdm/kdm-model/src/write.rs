@@ -1,4 +1,4 @@
-//! `Document` -> replica: a full write (a new replica, an import) and an incremental diff (the
+//! `Document` -> KDM state: a full write (a new KDM state, an import) and an incremental diff (the
 //! engine command bridge) that writes only what changed. A full write is a diff from nothing.
 //!
 //! Parts, comments, lists and media are the same objects as long as their local key (part id,
@@ -9,7 +9,7 @@
 //! one it replaced (an edit; a paragraph split keeps the first half's object); what is left is
 //! inserted or deleted. Table rows and cells are aligned by content, then by place.
 //!
-//! An object's register is set only when its new value differs from what the replica holds. A
+//! An object's register is set only when its new value differs from what the KDM state holds. A
 //! paragraph's text field is written as the characters and marks that changed (`text`), diffed
 //! from what the field holds; a split's first half keeps its object, so the moved text is deleted
 //! from its field and inserted into the new paragraph's, in the same transaction, after a split
@@ -86,7 +86,7 @@ pub fn mime_of(key: &str) -> &'static str {
     }
 }
 
-/// Writes a whole document into a fresh replica's creating transaction. Answers the `Document`
+/// Writes a whole document into a fresh KDM state's creating transaction. Answers the `Document`
 /// object's id.
 pub fn write_document(tx: &mut Tx<'_>, doc: &Document, ids: &mut Ids, blobs: &mut dyn BlobSink) -> KdmResult<ObjectId> {
     let root = root_id();
@@ -174,7 +174,7 @@ impl<'w, 'tx> Writer<'w, 'tx> {
 
 impl Writer<'_, '_> {
     /// Keeps `bytes` in the session's store (the bytes the engine has, by hash) and answers the
-    /// reference the replica holds instead (`kition-asset:<sha256>`).
+    /// reference the KDM state holds instead (`kition-asset:<sha256>`).
     fn keep_asset(&mut self, bytes: &[u8], mime: &str) -> AssetRef {
         let kept = self.blobs.put(bytes, mime);
         AssetRef::new(kept.hash().unwrap_or_default(), mime)
@@ -348,7 +348,7 @@ impl Writer<'_, '_> {
             let info = kition_doc_docx::kept_part_info(after);
             let mut map = Map::new();
             for (key, bytes) in &after.passthrough {
-                // The document id a file carried is the replica's own id, not content.
+                // The document id a file carried is the KDM state's own id, not content.
                 if key == kition_doc_docx::DOC_ID_KEY {
                     continue;
                 }
@@ -419,7 +419,7 @@ impl Writer<'_, '_> {
     /// list several `Num`s use is in each of their entries, and the reader keeps the first. The
     /// rest (abstract lists no list uses, `Num`s without an id of their own) is the `numbering`
     /// register. Abstract list ids are written as their UUIDs. Entries are compared with what the
-    /// replica holds, so a copy a merge left stale is written again.
+    /// KDM state holds, so a copy a merge left stale is written again.
     fn write_lists(
         &mut self,
         numbering: &Numbering,
@@ -503,7 +503,7 @@ impl Writer<'_, '_> {
     /// styles made or changed concurrently are all kept; a style whose id an earlier one already
     /// has is keyed `<id>#<n>`. An entry keeps the order it holds while that still sorts it after
     /// the one before it, so adding or removing a style rewrites no other entry. References are
-    /// written as object ids; entries are compared with what the replica holds, so a copy a merge
+    /// written as object ids; entries are compared with what the KDM state holds, so a copy a merge
     /// left stale is written again.
     fn write_styles(&mut self, sheet: &StyleSheet) -> KdmResult<()> {
         let root = root_id();
@@ -1318,7 +1318,7 @@ fn style_orders(keys: &[String], stored: impl Fn(&str) -> Option<f64>) -> Vec<f6
     out
 }
 
-/// Whether two JSON values are equal, numbers by value: the replica keeps a whole float as an
+/// Whether two JSON values are equal, numbers by value: the KDM state keeps a whole float as an
 /// integer (`36.0` reads back as `36`).
 /// A block's tool id: `para:` and its paragraph's `w14:paraId`, `table:` and its first
 /// row's; `null` while the engine has not numbered it.
@@ -1329,7 +1329,7 @@ pub(crate) fn block_tool_id(block: &Block) -> Value {
     }
 }
 
-/// A row can cross its neighbours in a sort. Keep its replica object (and the
+/// A row can cross its neighbours in a sort. Keep its KDM state object (and the
 /// text objects in its cells) even when it falls outside the common subsequence.
 fn pair_rows(before: &[Row], after: &[Row]) -> Vec<Option<usize>> {
     let first_block = |row: &Row| row.cells.first()?.blocks.first().map(Arc::as_ptr);

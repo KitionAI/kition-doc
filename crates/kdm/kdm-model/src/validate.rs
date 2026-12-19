@@ -1,8 +1,8 @@
 //! Deterministic repair after a merge, an undo or a redo ([`kition_kit::session::KitModel::validate`]):
-//! state only, so every replica writes the same repair for the same merged state.
+//! state only, so every KDM state writes the same repair for the same merged state.
 //!
 //! - List entries naming deleted objects are removed, and so are later entries of an object
-//!   listed twice (replicas that repaired the same state concurrently both listed the paragraph
+//!   listed twice (KDM states that repaired the same state concurrently both listed the paragraph
 //!   below): the reader reads it once, at its first place, so the view is unchanged, and list
 //!   positions stay the view's.
 //! - A note reference naming a deleted part is removed: its `Inline` object is deleted (its U+FFFC
@@ -12,7 +12,7 @@
 //!   deleted part, revision or list is cleared (in a run's marks, the text repair clears it); a
 //!   picture of deleted media loses its media key.
 //! - A body, part or table cell left without blocks (or a body or cell ending with a table) gets
-//!   an empty paragraph, under an id derived from the state, so replicas repairing the same state
+//!   an empty paragraph, under an id derived from the state, so KDM states repairing the same state
 //!   create the same object (and readers skip the repeated list entry).
 
 use std::collections::{BTreeSet, HashSet};

@@ -4,12 +4,12 @@ import { open } from './hand/harness.mjs'
 const e = await open({ query: 'locale=en-US&presence=1&leases=1&replica=1&live=1', init: () => {
   window.docNotices = []
   window.docGrants = []
-  window.docReplicaChanges = 0
+  window.docKdmStateChanges = 0
   const post = MessagePort.prototype.postMessage
   MessagePort.prototype.postMessage = function(message, ...args) {
     if (message?.method === 'host/leaseAcquire') window.docGrants.push(message.params.scope)
     if (message?.method === 'host/notify') window.docNotices.push(message.params)
-    if (message?.method === 'replica/changed') window.docReplicaChanges++
+    if (message?.method === 'kdmState/changed') window.docKdmStateChanges++
     return post.call(this, message, ...args)
   }
 } })
@@ -151,19 +151,19 @@ try {
   assert(await e.until(async () => (await drawing()).x > original.x), 'a drag whose lease is still held moves the frame')
   assert.equal(await e.frame().evaluate(() => window.docNotices.length), 0)
   await e.setup('caret.docEnd')
-  await e.setup('text.insert', { text: 'saved with the replica' })
-  assert(await e.until(() => e.frame().evaluate(() => window.docReplicaChanges > 0)))
+  await e.setup('text.insert', { text: 'saved with the KDM state' })
+  assert(await e.until(() => e.frame().evaluate(() => window.docKdmStateChanges > 0)))
   await e.page.evaluate(async () => { await window.devHost.connection().save(); await window.devHost.reload() })
   await e.kit.getByTestId('kit-canvas-surface').waitFor()
   await e.read('file.selection')
-  assert.equal(await e.frame().evaluate(() => window.docReplicaChanges), 0, 'cold open emits no replica/changed')
+  assert.equal(await e.frame().evaluate(() => window.docKdmStateChanges), 0, 'cold open emits no kdmState/changed')
   // Make the remote submissions in a separate Wasm engine and deliver them through the host protocol.
   const remote = await e.page.evaluate(async () => {
     const host = window.devHost
-    const stored = host.history.replica('Sample.docx')
+    const stored = host.history.kdmState('Sample.docx')
     const mod = await import('/engine/kition_doc_kit.js')
     await mod.default()
-    const remote = mod.DocDocument.openWithReplica('Sample.docx', new Uint8Array(), new Uint8Array(stored.snapshot), new Uint8Array(stored.blobs))
+    const remote = mod.DocDocument.openWithKdmState('Sample.docx', new Uint8Array(), new Uint8Array(stored.snapshot), new Uint8Array(stored.blobs))
     remote.startLive(0n)
     const batches = []
     for (const n of [1, 2]) {
@@ -216,7 +216,7 @@ try {
     assert(dragged.caret.offset > carried.caret.offset)
   } finally { await e.page.mouse.up() }
 
-  // A version viewer opens the file and the replica that supplied its durable IDs.
+  // A version viewer opens the file and the KDM state that supplied its durable IDs.
   await e.page.evaluate(async () => {
     const url = new URL(location.href)
     url.searchParams.set('role', 'viewer')

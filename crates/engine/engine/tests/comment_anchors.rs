@@ -2,7 +2,7 @@
 //! capability `comment-anchors`; feature `doc.review.host-comments`): the selection becomes an
 //! anchor the host stores (`comment.anchor`), and the host's anchor is found again in this view
 //! (`comment.locate`) through typing before it and inside it, new and deleted paragraphs, page
-//! breaks, Word's own comments, a co-editor's edits, and without a replica.
+//! breaks, Word's own comments, a co-editor's edits, and without a KDM state.
 
 use kition_doc_engine::Session;
 use kition_doc_engine::doc::{Document, Pos};
@@ -12,7 +12,7 @@ fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.run(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
-/// A document of three paragraphs, with its replica, as a host session has.
+/// A document of three paragraphs, with its KDM state, as a host session has.
 fn new_session() -> Session {
     let mut s = Session::new(Document::new());
     for (i, t) in ["Alpha paragraph one.", "Beta paragraph two, with a quoted passage here.", "Gamma paragraph three."].iter().enumerate() {
@@ -67,12 +67,12 @@ fn send(from: &mut Session, to: &mut Session) {
 }
 
 #[test]
-fn a_selection_becomes_an_anchor_of_replica_ids_a_range_and_its_quote() {
+fn a_selection_becomes_an_anchor_of_kdm_state_ids_a_range_and_its_quote() {
     let mut s = new_session();
     let anchor = anchor_on(&mut s, "quoted passage");
     let ids = anchor["ids"].as_array().cloned().unwrap_or_default();
     assert_eq!(ids.len(), 1, "one paragraph: {anchor}");
-    assert!(ids[0].as_str().is_some_and(|id| !id.starts_with("doc:")), "a replica id: {anchor}");
+    assert!(ids[0].as_str().is_some_and(|id| !id.starts_with("doc:")), "a KDM state id: {anchor}");
     assert_eq!(anchor["quote"], "quoted passage");
     let start = anchor["range"]["start"].as_u64().unwrap_or(u64::MAX);
     assert_eq!(start, "Beta paragraph two, with a ".chars().count() as u64);
@@ -235,10 +235,10 @@ fn a_co_editor_finds_the_anchor_after_both_edited() {
 }
 
 #[test]
-fn without_a_replica_the_anchor_counts_in_the_body_text() {
-    // A document as opened, before any edit made its replica.
+fn without_a_kdm_state_the_anchor_counts_in_the_body_text() {
+    // A document as opened, before any edit made its KDM state.
     let mut s = Session::new(Document::from_text("Alpha paragraph one.\nBeta paragraph two, with a quoted passage here.\nGamma paragraph three."));
-    assert!(s.kdm().is_none(), "no replica yet");
+    assert!(s.kdm().is_none(), "no KDM state yet");
     let anchor = anchor_on(&mut s, "paragraph three");
     assert_eq!(anchor["ids"], json!(["doc:body"]));
     let start = ("Alpha paragraph one.\nBeta paragraph two, with a quoted passage here.\nGamma ").chars().count() as u64;
@@ -270,7 +270,7 @@ fn an_anchor_of_another_document_or_malformed_is_not_found() {
     );
     let found: Vec<Value> = list.as_array().cloned().unwrap_or_default().iter().map(|f| f["found"].clone()).collect();
     assert_eq!(found, vec![json!(false), json!(false), json!(false), json!(false)]);
-    // Ids this replica does not have (a replica made again, without the one the anchor was made
+    // Ids this KDM state does not have (a KDM state made again, without the one the anchor was made
     // on): the quote is found where it is.
     let quoted = locate(&mut s, &json!({ "ids": ["elsewhere"], "quote": "Gamma" }));
     assert_eq!((quoted["found"].clone(), quoted["text"].clone()), (json!(true), json!("Gamma")), "{quoted}");

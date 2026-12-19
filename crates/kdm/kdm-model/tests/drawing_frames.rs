@@ -1,4 +1,4 @@
-//! A shape's frame as its own register (schema version 4, `KitDrawing 1.0` DR14): the replica keeps
+//! A shape's frame as its own register (schema version 4, `KitDrawing 1.0` DR14): the KDM state keeps
 //! a shape's position and size apart from its other members, so an agent's draft formatting a
 //! shape or editing a chart merges with the person moving it meanwhile (data model D3, D4). Each
 //! edit is written, reads back exactly, undoes and redoes exactly, and an unchanged view then
@@ -44,16 +44,16 @@ fn doc() -> Document {
 fn a_shapes_frame_is_its_own_register() {
     let blobs = SharedBlobs::default();
     let a = first(&doc(), &blobs);
-    let replica = a.replica();
-    let inline = replica.objects_of_type("Inline");
+    let kdm_state = a.kdm_state();
+    let inline = kdm_state.objects_of_type("Inline");
     assert_eq!(inline.len(), 2);
     for object in inline {
-        let value = replica.get(&object, "value").unwrap();
-        let frame = replica.get(&object, "frame").unwrap();
+        let value = kdm_state.get(&object, "value").unwrap();
+        let frame = kdm_state.get(&object, "frame").unwrap();
         assert!(value.get("width").is_none() && value.get("float").is_none(), "{value}");
         assert_eq!(frame["width"], 100.0);
     }
-    assert_eq!(replica.min_schema_version(), kdm_model::SCHEMA_VERSION);
+    assert_eq!(kdm_state.min_schema_version(), kdm_model::SCHEMA_VERSION);
 }
 
 fn shapes(s: &Session) -> Vec<InlineObject> {

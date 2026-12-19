@@ -1,4 +1,4 @@
-//! `DocSession`: the engine bridge's replica: `Send`, record/undo/redo and the
+//! `DocSession`: the engine bridge's KDM state: `Send`, record/undo/redo and the
 //! exchange with a peer, pictures as references to the host's assets (a change carries no bytes;
 //! the bytes come from the host's store) kept in the session until no reachable undo step needs
 //! them, and unchanged blocks keeping their `Arc` (and `rev`) across an
@@ -189,19 +189,19 @@ fn a_merge_repairs_a_dangling_note_anchor_in_its_text_within_its_own_undo_step()
     let after = edited(&a, |d| type_at_start(d, 0, "typed "));
     assert_eq!(a.record(&person("a"), &after).unwrap(), 1);
     let paragraph = a.model().ids().body[0].object.clone();
-    let field = |s: &DocSession| s.replica().text(&paragraph, "text").unwrap();
+    let field = |s: &DocSession| s.kdm_state().text(&paragraph, "text").unwrap();
     assert!(field(&a).contains(OBJ), "the paragraph's text holds the note's anchor");
 
     let (hash, version) = (a.state_hash().unwrap(), a.version());
     let preview = a.merged_state(&changes).unwrap();
     assert_eq!(a.version(), version, "the preview changes nothing");
-    assert_ne!(preview, a.replica().merged_state(&changes).unwrap(), "the repair changes this merge");
+    assert_ne!(preview, a.kdm_state().merged_state(&changes).unwrap(), "the repair changes this merge");
 
     let (scope, _) = a.merge_changes(&changes, &Origin::agent("agent:test")).unwrap();
     assert_eq!(scope, Some(UndoScope::Person));
     assert_eq!(field(&a), "typed Paragraph 0", "the anchor's character is gone from the text");
     assert!(a.document().para(kition_doc_doc::StoryRef::Body, &kition_doc_doc::Path::top(0)).unwrap().objects.is_empty());
-    let merged = a.replica().state_json().unwrap();
+    let merged = a.kdm_state().state_json().unwrap();
     assert_eq!(preview, merged, "the preview is what the merge gave");
     let merged_hash = a.state_hash().unwrap();
 
@@ -218,7 +218,7 @@ fn a_merge_repairs_a_dangling_note_anchor_in_its_text_within_its_own_undo_step()
 /// (regressions/issue-merge-cancelled-by-repair). The repair of the merged state deletes the
 /// draft's note reference (its `Inline` object names a deleted part) and its U+FFFC, which takes
 /// back all the draft did: the merge records nothing (no step, scope `None`, no damage), the state
-/// hash, the version, the replica's undo depth and the view stay as they were, and the person's
+/// hash, the version, the KDM state's undo depth and the view stay as they were, and the person's
 /// Undo takes back their own deletion exactly, then their typing.
 #[test]
 fn a_merge_its_repair_takes_back_entirely_records_nothing() {
@@ -250,10 +250,10 @@ fn a_merge_its_repair_takes_back_entirely_records_nothing() {
     });
     assert_eq!(a.record(&person("a"), &after).unwrap(), 1, "the person deletes the footnote");
 
-    let (hash, version, depth, steps) = (a.state_hash().unwrap(), a.version(), a.replica().undo_depth(UndoScope::Person), a.steps());
+    let (hash, version, depth, steps) = (a.state_hash().unwrap(), a.version(), a.kdm_state().undo_depth(UndoScope::Person), a.steps());
     let view = a.document().clone();
-    let state = a.replica().state_json().unwrap();
-    assert_ne!(a.replica().merged_state(&changes).unwrap(), state, "without the repair the draft changes the paragraph");
+    let state = a.kdm_state().state_json().unwrap();
+    assert_ne!(a.kdm_state().merged_state(&changes).unwrap(), state, "without the repair the draft changes the paragraph");
     assert_eq!(a.merged_state(&changes).unwrap(), state, "the preview, repaired, is the state as it is");
 
     let (scope, damage) = a.merge_changes(&changes, &Origin::agent("agent:test")).unwrap();
@@ -261,8 +261,8 @@ fn a_merge_its_repair_takes_back_entirely_records_nothing() {
     assert_eq!(damage, Damage::None);
     assert_eq!(a.state_hash().unwrap(), hash);
     assert_eq!(a.version(), version, "no change is logged, the version stays");
-    assert_eq!(a.replica().undo_depth(UndoScope::Person), depth);
-    assert_eq!(a.replica().undo_depth(UndoScope::Agent), 0);
+    assert_eq!(a.kdm_state().undo_depth(UndoScope::Person), depth);
+    assert_eq!(a.kdm_state().undo_depth(UndoScope::Agent), 0);
     assert_eq!(a.steps(), steps, "the blob index counts no step either");
     assert_same("after the merge", a.document(), &view);
 

@@ -2,10 +2,10 @@
  * A mocked host that offers to keep comment threads itself (Kit UI protocol 2.6 section 7k,
  * `comment-anchors`), for `tests/host-comments.mjs`: it serves `comment.create` (a new thread on
  * the anchor a kit sends, shown back with `comments/show`), hears `comments/activated`, keeps the
- * document's replica and records the bytes a save writes. The Doc kit takes no part in it (D2).
+ * document's KDM state and records the bytes a save writes. The Doc kit takes no part in it (D2).
  * `tests/comments.mjs` opens it on the bytes it saved (`kition-doc-reopen` in session storage),
- * and `tests/comments-by-hand.mjs` also with the replica an earlier page kept
- * (`kition-doc-reopen-replica`, from `mock.kept()`).
+ * and `tests/comments-by-hand.mjs` also with the KDM state an earlier page kept
+ * (`kition-doc-reopen-kdm-state`, from `mock.kept()`).
  *
  * Its address may ask for more (`comments.html?as=editor&people`, for `tests/comment-panel.mjs`
  * and `tests/comment-suggestions.mjs`): `as=editor` or `as=commenter` gives the session the
@@ -15,7 +15,7 @@
  * what is typed) and `people.notify` (each call recorded in `mock.notified`).
  */
 import { mountKit, type KitConnection } from '@kition/sdk/host'
-import type { KitCommentAnchor, KitShownThread, StoredReplica } from '@kition/sdk/protocol'
+import type { KitCommentAnchor, KitShownThread, StoredKdmState } from '@kition/sdk/protocol'
 
 declare global {
   interface Window {
@@ -30,9 +30,9 @@ declare global {
       /** The bytes of the last write (a save), base64. */
       written: string | null
       /**
-       * The replica this host keeps beside the file (the last `replicaWrite`), base64, with the
-       * file's version on this page: what a test hands to the next page (`kition-doc-reopen-replica`)
-       * to open the file with it, as a host that keeps replicas does.
+       * The KDM state this host keeps beside the file (the last `kdmStateWrite`), base64, with the
+       * file's version on this page: what a test hands to the next page (`kition-doc-reopen-kdm-state`)
+       * to open the file with it, as a host that keeps KDM states does.
        */
       kept: () => { snapshot: string; blobs: string; fileStamp: string; version: string } | null
       show: (threads: KitShownThread[]) => void
@@ -51,7 +51,7 @@ const mock: Window['mock'] = {
   mentionQueries: [],
   notified: [],
   written: null,
-  kept: () => (replica ? { snapshot: encode(replica.snapshot), blobs: encode(replica.blobs), fileStamp: replica.fileStamp, version: String(version) } : null),
+  kept: () => (kdmState ? { snapshot: encode(kdmState.snapshot), blobs: encode(kdmState.blobs), fileStamp: kdmState.fileStamp, version: String(version) } : null),
   show: (threads) => {
     mock.threads = threads
     mock.connection?.showComments(threads)
@@ -66,11 +66,11 @@ function encode(buffer: ArrayBuffer | Uint8Array): string {
   return btoa(text)
 }
 const decode = (text: string): ArrayBuffer => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer
-// The replica an earlier page kept (`mock.kept()`), when a test opens the file with it.
-const keptBefore = sessionStorage.getItem('kition-doc-reopen-replica')
-sessionStorage.removeItem('kition-doc-reopen-replica')
+// The KDM state an earlier page kept (`mock.kept()`), when a test opens the file with it.
+const keptBefore = sessionStorage.getItem('kition-doc-reopen-kdm-state')
+sessionStorage.removeItem('kition-doc-reopen-kdm-state')
 const seed = keptBefore ? (JSON.parse(keptBefore) as { snapshot: string; blobs: string; fileStamp: string; version: string }) : null
-let replica: StoredReplica | null = seed ? { snapshot: decode(seed.snapshot), blobs: decode(seed.blobs), fileStamp: seed.fileStamp } : null
+let kdmState: StoredKdmState | null = seed ? { snapshot: decode(seed.snapshot), blobs: decode(seed.blobs), fileStamp: seed.fileStamp } : null
 /** The file's version on the mocked disk. */
 let version = seed ? Number(seed.version) : 1
 
@@ -130,10 +130,10 @@ mock.connection = await mountKit(frame, {
       return { path: 'Sample.docx', version: String(version) }
     },
     changed: () => {},
-    replicaRead: () => replica,
-    replicaWrite: ({ snapshot, blobs, fileStamp }) => {
+    kdmStateRead: () => kdmState,
+    kdmStateWrite: ({ snapshot, blobs, fileStamp }) => {
       // Copies: the frame may transfer the buffers it sent.
-      replica = { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp }
+      kdmState = { snapshot: snapshot.slice(0), blobs: blobs.slice(0), fileStamp }
     },
     services: {
       'comment.create': ({ anchor, text }) => {

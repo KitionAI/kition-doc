@@ -45,7 +45,7 @@ fn complete_join_history_recovers_the_previous_cell_without_editing() {
     let before = doc.snapshot().unwrap();
     let covered = doc.covered("select.range", &params, &[ask]).unwrap().unwrap();
     assert_eq!(covered.under, [target]);
-    assert_eq!(doc.snapshot().unwrap(), before, "the reconstruction must not edit the live replica");
+    assert_eq!(doc.snapshot().unwrap(), before, "the reconstruction must not edit the live KDM state");
 }
 
 #[test]

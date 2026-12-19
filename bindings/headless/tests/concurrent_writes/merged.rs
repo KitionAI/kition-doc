@@ -1,5 +1,5 @@
 //! A paragraph merged into the one before it (Backspace at its start) keeps its record in the
-//! replica, with a merge anchor, so that text typed into it concurrently stays with it; the
+//! KDM state, with a merge anchor, so that text typed into it concurrently stays with it; the
 //! document no longer shows it on its own. A write that holds it by id is refused as `deleted`,
 //! as for a paragraph deleted outright, and never as `changed`; a change that leaves it shown is
 //! still `changed`.

@@ -1,6 +1,6 @@
-//! `kition-doc` opens a document from its replica (`model.open`, which `kit.json` lists): what
+//! `kition-doc` opens a document from its KDM state (`model.open`, which `kit.json` lists): what
 //! `model.export` answers for an open document, its changes and the media they reference, opens
-//! again as the same document, with no file. An agent's headless draft is such a replica (KHP
+//! again as the same document, with no file. An agent's headless draft is such a KDM state (KHP
 //! A12); the kit listed `model.open` but refused it, so its drafts fell back to copies of the file.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -36,8 +36,8 @@ fn page(kit: &mut Headless<DocDocument>, id: &str) -> Value {
 }
 
 #[test]
-fn a_document_opens_from_its_exported_replica_with_its_media() {
-    let root = std::env::temp_dir().join(format!("kition-doc-replica-{}", std::process::id()));
+fn a_document_opens_from_its_exported_kdm_state_with_its_media() {
+    let root = std::env::temp_dir().join(format!("kition-doc-kdm-state-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
@@ -49,7 +49,7 @@ fn a_document_opens_from_its_exported_replica_with_its_media() {
     document.execute("image.insert", json!({ "data": PICTURE, "width": 72, "altText": "Four dots" })).unwrap();
     std::fs::write(root.join("basic.docx"), document.save(None).unwrap()).unwrap();
 
-    let mut kit = Headless::<DocDocument>::with_replica_port(KitInfo::from_manifest(MANIFEST, &[], kition_doc_kit::context::EDITOR_STATE).unwrap());
+    let mut kit = Headless::<DocDocument>::with_kdm_state_port(KitInfo::from_manifest(MANIFEST, &[], kition_doc_kit::context::EDITOR_STATE).unwrap());
     let folder = HostFolder::new(&root).unwrap();
     kit.set_host(folder.host());
     let file = kit.open(OpenRequest { file: &folder.file("basic.docx").unwrap(), read_only: false, create: None }).unwrap().id;
@@ -67,17 +67,17 @@ fn a_document_opens_from_its_exported_replica_with_its_media() {
     let opened = kit
         .model("model.open", json!({ "name": "basic.docx", "snapshot": exported["changes"], "blobs": exported["blobs"] }))
         .unwrap_or_else(|error| panic!("model.open: {}", error.message));
-    let replica = opened["documentId"].as_str().unwrap().to_owned();
-    assert_ne!(replica, file);
-    assert_eq!(blocks(&mut kit, &replica), before, "the replica is the document");
-    assert_eq!(page(&mut kit, &replica), pixels, "the replica draws the same page, picture and all");
+    let kdm_state = opened["documentId"].as_str().unwrap().to_owned();
+    assert_ne!(kdm_state, file);
+    assert_eq!(blocks(&mut kit, &kdm_state), before, "the KDM state is the document");
+    assert_eq!(page(&mut kit, &kdm_state), pixels, "the KDM state draws the same page, picture and all");
 
-    // The replica takes edits of its own and leaves the file's document alone.
-    let first = blocks(&mut kit, &replica)[0]["id"].clone();
-    kit.execute(&replica, "paragraph.insert", params(json!({ "before": first, "text": "Only in the draft." })), Origin::Agent).unwrap();
+    // The KDM state takes edits of its own and leaves the file's document alone.
+    let first = blocks(&mut kit, &kdm_state)[0]["id"].clone();
+    kit.execute(&kdm_state, "paragraph.insert", params(json!({ "before": first, "text": "Only in the draft." })), Origin::Agent).unwrap();
     assert_eq!(blocks(&mut kit, &file), before);
-    assert_ne!(blocks(&mut kit, &replica), before);
-    let saved = kit.model("model.save", json!({ "documentId": replica })).unwrap();
+    assert_ne!(blocks(&mut kit, &kdm_state), before);
+    let saved = kit.model("model.save", json!({ "documentId": kdm_state })).unwrap();
     assert!(saved["data"].as_str().is_some_and(|data| !data.is_empty()), "{saved}");
     let _ = std::fs::remove_dir_all(root);
 }

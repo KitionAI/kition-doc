@@ -1,4 +1,4 @@
-// Presence in the word processor: what this session shares (its caret and selection as replica
+// Presence in the word processor: what this session shares (its caret and selection as KDM state
 // text positions) and where the other people's show on the pages.
 import test from 'node:test'
 import assert from 'node:assert/strict'

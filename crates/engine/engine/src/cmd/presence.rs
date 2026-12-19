@@ -1,7 +1,7 @@
-//! Presence (Kit UI protocol section 7e): where the person's caret and selection are, as replica
-//! text positions every replica shares (`{object, field: "text", offset}`: the paragraph object
+//! Presence (Kit UI protocol section 7e): where the person's caret and selection are, as KDM state
+//! text positions every KDM state shares (`{object, field: "text", offset}`: the paragraph object
 //! whose text field holds it and a character offset there), and where other people's are in this
-//! view. Engine positions (story, path, byte offset) are local to a view, so only replica
+//! view. Engine positions (story, path, byte offset) are local to a view, so only KDM state
 //! positions travel between people; `kdm-model`'s `caret` maps between the two.
 
 use kition_doc_doc::para::OBJ;
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::{CmdResult, CommandSpec, Session};
 
-/// The replica's field that holds a paragraph's text.
+/// The KDM state's field that holds a paragraph's text.
 pub(crate) const TEXT_FIELD: &str = "text";
 /// At most this many selected objects travel (the protocol's limit).
 const MAX_SELECTION: usize = 256;
@@ -21,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("presence.caret", "Caret for Presence", "Navigation", caret)
             .params(
-                r#"{} → {caret: {object, field, offset} | null, anchor: {object, field, offset} | null, selection: [object], page: n} (the caret, the selection's other end when something is selected, and the paragraphs it covers, as replica positions and object ids; null and [] before the document has a replica)"#,
+                r#"{} → {caret: {object, field, offset} | null, anchor: {object, field, offset} | null, selection: [object], page: n} (the caret, the selection's other end when something is selected, and the paragraphs it covers, as KDM state positions and object ids; null and [] before the document has a KDM state)"#,
             )
             .pure(),
         CommandSpec::new("presence.locate", "Locate Carets", "Navigation", locate)
@@ -33,12 +33,12 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// Whether the inline object a paragraph holds at the `k`-th U+FFFC is a comment anchor, which
-/// the replica keeps beside the content and does not count in the text.
+/// the KDM state keeps beside the content and does not count in the text.
 fn is_comment_anchor(p: &Paragraph, k: usize) -> bool {
     matches!(p.objects.get(k), Some(InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. }))
 }
 
-/// Byte offset `off` of `p`'s text as a replica offset: characters before it, comment anchors
+/// Byte offset `off` of `p`'s text as a KDM state offset: characters before it, comment anchors
 /// left out.
 pub(crate) fn to_chars(p: &Paragraph, off: usize) -> usize {
     let mut k = 0usize;
@@ -58,7 +58,7 @@ pub(crate) fn to_chars(p: &Paragraph, off: usize) -> usize {
     n
 }
 
-/// Replica offset `chars` of `p`'s text (comment anchors left out) as a byte offset: right after
+/// KDM state offset `chars` of `p`'s text (comment anchors left out) as a byte offset: right after
 /// the `chars`-th counted character, at the end when there are fewer.
 pub(crate) fn to_bytes(p: &Paragraph, chars: usize) -> usize {
     if chars == 0 {
@@ -88,7 +88,7 @@ pub(crate) fn part_of(story: StoryRef) -> Option<u32> {
     }
 }
 
-/// `pos` as a replica text position, when the document has a replica that holds it.
+/// `pos` as a KDM state text position, when the document has a KDM state that holds it.
 fn shared(s: &Session, pos: &Pos) -> Option<Value> {
     let ids = s.kdm()?.model().ids();
     let p = s.doc.para_at(pos)?;
@@ -96,7 +96,7 @@ fn shared(s: &Session, pos: &Pos) -> Option<Value> {
     Some(json!({ "object": object.as_str(), "field": TEXT_FIELD, "offset": offset }))
 }
 
-/// A replica text position as a place in this view, when it shows here.
+/// A KDM state text position as a place in this view, when it shows here.
 fn local(s: &Session, value: &Value) -> Option<Pos> {
     if value.get("field").and_then(Value::as_str).is_some_and(|field| field != TEXT_FIELD) {
         return None;
@@ -106,7 +106,7 @@ fn local(s: &Session, value: &Value) -> Option<Pos> {
     local_position(s, object, offset)
 }
 
-/// A character offset in a replica text field, including split and joined paragraphs.
+/// A character offset in a KDM state text field, including split and joined paragraphs.
 pub fn local_position(s: &Session, object: &str, offset: usize) -> Option<Pos> {
     let ids = s.kdm()?.model().ids();
     let (part, path, chars) = ids.view_position(&kdm_model::kition_kit::kdm::ObjectId::from_string(object), offset)?;
@@ -155,9 +155,9 @@ fn caret(s: &mut Session, _: &Value) -> CmdResult {
             })
             .collect::<std::collections::HashSet<_>>();
         if !frames.is_empty() {
-            for id in kdm.replica().objects_of_type("Inline") {
+            for id in kdm.kdm_state().objects_of_type("Inline") {
                 if kdm
-                    .replica()
+                    .kdm_state()
                     .get(&id, "uid")
                     .ok()
                     .and_then(|v| v.as_str().and_then(kition_doc_doc::ids::parse_object))

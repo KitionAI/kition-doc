@@ -1,6 +1,6 @@
-//! Text positions between the view and the replica, for presence (Kit UI protocol section 7e): a
+//! Text positions between the view and the KDM state, for presence (Kit UI protocol section 7e): a
 //! person's caret travels as `{ object, field: "text", offset }`, the paragraph object whose text
-//! field holds it and a character offset in that field, so every replica of the document places
+//! field holds it and a character offset in that field, so every KDM state of the document places
 //! it in its own view.
 //!
 //! A view paragraph shows its own field's visible runs, then the tails of anchors that show there
@@ -8,7 +8,7 @@
 //! a view offset is in one of those **segments**, each a range of one field: [`Ids::text_position`]
 //! names that field and the offset in it, and [`Ids::view_position`] finds the segment holding a
 //! field offset and the view offset there. Offsets count Unicode scalar values of the paragraph's
-//! text as the replica reads it: comment anchors, which live beside the content, are not counted
+//! text as the KDM state reads it: comment anchors, which live beside the content, are not counted
 //! (the engine's side leaves them out, as `comments` does).
 
 use std::collections::HashMap;
@@ -132,7 +132,7 @@ impl Ids {
         None
     }
 
-    /// The replica's text position of view offset `offset` (characters, comment anchors left
+    /// The KDM state's text position of view offset `offset` (characters, comment anchors left
     /// out) in the paragraph at `path` of the body (`None`) or part `part`: the paragraph object
     /// whose text field holds it, and the offset in that field. At the boundary of two segments
     /// it is the end of the first (where typed text would go). `None` for no paragraph in the text
@@ -141,7 +141,7 @@ impl Ids {
         Positions::new(self).text_position(part, path, offset)
     }
 
-    /// Where the replica's text position (`object`'s text field, offset `offset`) shows in the
+    /// Where the KDM state's text position (`object`'s text field, offset `offset`) shows in the
     /// view: the paragraph's story (`None`: the body) and path, and the view offset (characters,
     /// comment anchors left out). An offset on an anchor, or past what the field shows, is the
     /// nearest place before it that shows. `None` for an object that is no shown paragraph.
@@ -222,7 +222,7 @@ impl<'a> Positions<'a> {
             }
             at = at.saturating_add(segment.len);
         }
-        // Past the end (a view that has more than the replica read): the end of the last segment.
+        // Past the end (a view that has more than the KDM state read): the end of the last segment.
         segments.last().map(|s| (s.object.clone(), s.start.saturating_add(s.len)))
     }
 

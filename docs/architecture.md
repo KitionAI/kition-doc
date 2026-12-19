@@ -21,14 +21,14 @@ only depend on crates in lower layers.
 | L2 | `formats` | TXT, Markdown, HTML, RTF, ODT and LaTeX import/export through a shared intermediate model |
 | L3 | `render` | vello_cpu rasteriser: pages and thumbnails from the display list; PNG/JPEG |
 | L3 | `pdf` | krilla PDF export: font subsets, selectable text, links, outline, tagging |
-| L3 | `kdm-model` | Kition's `kit.doc` KDM bridge (Apache-2.0): the `Document` as a replica (`model/schema.json`), a whole write, a diff write of what a command changed, the read back, and the repair after a merge |
+| L3 | `kdm-model` | Kition's `kit.doc` KDM bridge (Apache-2.0): the `Document` as a KDM state (`model/schema.json`), a whole write, a diff write of what a command changed, the read back, and the repair after a merge |
 | L4 | `engine` | `Session` (document, selection, undo, layout cache, view state), **command registry** (`CommandSpec`s in `cmd/*.rs`), Word feature catalog (`catalog.rs`), samples, file I/O dispatch (`io.rs`), Read Aloud sentence model |
 | L5 | `kition-doc-kit` | Kition's in-page editor engine (Apache-2.0): the document as a `KitDocument`, typing as `KitTools`, compiled to WebAssembly |
 | app | `kition-doc` | Headless kit executable for Kition's agent, over the Kit Protocol |
 
 ## Data flow
 
-1. **Open:** a `.kdoc` opens as its replica (Files, below); otherwise `engine::io` picks a reader
+1. **Open:** a `.kdoc` opens as its KDM state (Files, below); otherwise `engine::io` picks a reader
    by extension (`docx`, `docbin`, `formats`, JSON) and produces a `doc::Document`.
 2. **Edit:** every user-visible action is a command id run through `Session::run`. `Session::run`
    snapshots for undo (blocks are `Arc`-shared, so snapshots are cheap) and catches an escaped
@@ -43,7 +43,7 @@ only depend on crates in lower layers.
    high on the canvas's pixel grid until the document or the zoom changes (`bands.rs`), so a
    scroll draws only the bands it uncovers and typing only those its changed lines reach
    (`damage.rs`).
-5. **Save:** a `.kdoc` is the replica's content; otherwise `engine::io` picks a writer by extension.
+5. **Save:** a `.kdoc` is the KDM state's content; otherwise `engine::io` picks a writer by extension.
 
 ## Files
 
@@ -58,14 +58,14 @@ converting it.
 
 A ZIP (kition-sdk's `kition-container`, the format `KDOC` in `crates/kdm/kdm-model/src/kdoc.rs`, MIME `application/vnd.kition.doc+zip`): a stored `mimetype` entry
 first, then `meta.json` (`format`, `formatVersion`, `kit`, `kdm`, `schemaVersion`, `docId`) and
-`content.json`, the replica's KDM content (state only, no history; the same state is the same
+`content.json`, the KDM state's KDM content (state only, no history; the same state is the same
 bytes). Pictures and kept package parts are `kition-asset:` references, never bytes, and comments
-are the replica's threads with their authors' identities. Entries this build does not know are
+are the KDM state's threads with their authors' identities. Entries this build does not know are
 written back as they were. The reader refuses what is no `.kdoc` (`not-a-doc`), a damaged one
 (`damaged`: missing entries, unsafe or repeated names, encryption, ZIP64, the entry and size
 limits, a `meta.json` naming another document) and a newer one (`too-new`). Opened, the document
-is its replica, with its docId and object ids (`crates/kdm/kdm-model/src/kdoc.rs`); saved, the
-replica's content is written. The headless kit answers `file.identity` and `file.fork` from it.
+is its KDM state, with its docId and object ids (`crates/kdm/kdm-model/src/kdoc.rs`); saved, the
+KDM state's content is written. The headless kit answers `file.identity` and `file.fork` from it.
 
 The values inside the content (the `json` registers, map entries and run marks) follow the KDM
 value rules: member names in lower camel case, words as lower camel case strings, a value of
@@ -126,9 +126,9 @@ through its conversion to the description, and the writer writes the read part b
 unless what the chart describes differs from it (then the part is patched with the shared
 codec); a chart made in Kition Doc keeps its part as made in `kept.xml`. A chart is drawn from
 its part with the stored chart's `percentStacked`, and with every set of error bars that reaches
-both ways along the values. In the replica a chart's
+both ways along the values. In the KDM state a chart's
 members are the entries of its `Chart` object's `parts` map and its drawing is drawn again on
-every read. In the replica a
+every read. In the KDM state a
 shape's, text box's or ink stroke's `value` register holds only its `kind`, its `frame` register
 its size and turn in the shared frame's members (`width`, `height`, `rotation`, `flipH`, `flipV`)
 beside the kit's own placement `float` (wrap, anchors, offsets, distances), and each other member
@@ -169,8 +169,8 @@ footers and the package's properties. What it does not make is kept as the file 
 - The document id (KDM `DocId`) is carried in a custom XML part of Kition's own,
   `customXml/item<N>.xml` (`<kition xmlns="urn:kition:doc:1"><docId>`, with its properties part
   and a `customXml` relationship from the document; `crates/formats/docx/src/doc_id.rs`). Opened,
-  the id goes to `Document::passthrough` (`kition-doc:docId`, never written to the replica) and the
-  replica made for the document takes it as its own; saved, the replica's id is written. The
+  the id goes to `Document::passthrough` (`kition-doc:docId`, never written to the KDM state) and the
+  KDM state made for the document takes it as its own; saved, the KDM state's id is written. The
   headless kit answers `file.identity` and `file.fork` from it (`FileIdentity::Embedded`,
   `bindings/headless/src/lib.rs`): a `.docx` another program wrote carries no id and is a new
   document each time it opens.
@@ -196,7 +196,7 @@ toolbar of Copy, New Comment and Suggest a Change; a reader has none.
 
 ### Pictures and kept parts are the host's assets
 
-The replica never holds bytes. A picture is a `Media { key, asset, mime }` object and a package
+The KDM state never holds bytes. A picture is a `Media { key, asset, mime }` object and a package
 part kept verbatim a `passthrough` entry `{ asset, contentType, rels }`, `asset` being
 `kition-asset:<sha256>` (the kit asset standard, `crates/kdm/kdm-model/src/asset.rs`), so a change
 carries references only and the SDK's blob bundles (`blobs`, `blobsSince`, `addBlobs`) are always
@@ -282,7 +282,7 @@ before anything is built on top of it, and no feature ships through a panic path
 
 ## Live document editing
 
-With a host that offers ordered editing, the editor announces `live-editing` in the UI protocol handshake. The document macro exposes start, export, receive, acknowledge and per-batch object attribution through Doc's replica. The SDK rebases pending transactions and owns personal undo in a live session. The host saves the file and the replica snapshot together; pictures are the host's assets (above). A late writer opens that checkpoint, starts at its server sequence and receives each subsequent batch in order.
+With a host that offers ordered editing, the editor announces `live-editing` in the UI protocol handshake. The document macro exposes start, export, receive, acknowledge and per-batch object attribution through Doc's KDM state. The SDK rebases pending transactions and owns personal undo in a live session. The host saves the file and the KDM state snapshot together; pictures are the host's assets (above). A late writer opens that checkpoint, starts at its server sequence and receives each subsequent batch in order.
 
 The lease scope names a persistent model object. A command affecting several existing objects acquires its scopes before execution and releases them on completion. Moving or resizing an existing frame or dragging a table border holds the scope from press to release; before the release writes, the editor confirms the scope is still this session's (`reconfirm`). If it expired and another session holds it, or the host cannot be reached, the drag is dropped, nothing is written and the person is told (`web/src/leaseDispatch.ts`). A host refusal supplies the holder's name and colour.
 
@@ -298,4 +298,4 @@ The lease scope names a persistent model object. A command affecting several exi
 | Document registers, including settings, core properties, sources, style defaults, final section and numbering | `document:{field}` |
 | Individual style and list definitions stored in maps | `document:{field}:{key}` |
 
-Page breaks produced by layout and the screen rectangles used for presence are derived. The editor shares its selection endpoints in replica text coordinates. The SDK draws peer and author marks over the canvas using the local layout, scroll position and zoom.
+Page breaks produced by layout and the screen rectangles used for presence are derived. The editor shares its selection endpoints in KDM state text coordinates. The SDK draws peer and author marks over the canvas using the local layout, scroll position and zoom.

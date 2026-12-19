@@ -6,7 +6,7 @@ intent: >-
   initials, and w:date in the writer's local time), commentsExtended (paragraph id, the reply's
   parent, done), commentsIds (durable id) and commentsExtensible (the UTC time), and its author is
   listed in people.xml (providerId None, the name as userId) unless the file lists them; comments
-  read from a file add no one. The UTC time and the comment's origin survive the replica.
+  read from a file add no one. The UTC time and the comment's origin survive the KDM state.
 layer: gate
 tags: [comments, conversion]
 source:

@@ -521,7 +521,7 @@ mod tests {
     }
 }
 
-/// What the replica says of a package part kept verbatim (`Document::passthrough`): its content
+/// What the KDM state says of a package part kept verbatim (`Document::passthrough`): its content
 /// type and its own relationships, `(id, type, target, external)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeptPart {

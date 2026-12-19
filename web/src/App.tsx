@@ -250,10 +250,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     [assetStore, doc],
   )
   const settleTool = session.tool
-  // The replica's version (an edit, a peer's batch): the assets are what the replica names. A click
-  // or a selection move changes the revision but not this. Without a replica the file holds its
-  // own bytes, and they are kept once the replica is made (a save that stores it, a shared edit).
-  const assetContent = doc?.info.replica?.join(',') ?? 'none'
+  // The KDM state's version (an edit, a peer's batch): the assets are what the KDM state names. A click
+  // or a selection move changes the revision but not this. Without a KDM state the file holds its
+  // own bytes, and they are kept once the KDM state is made (a save that stores it, a shared edit).
+  const assetContent = doc?.info.kdmState?.join(',') ?? 'none'
   useEffect(() => {
     if (!docAssets) return undefined
     // Bytes handed over change what the pages show: the editor takes the engine's new state.
@@ -399,7 +399,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   // the caret, the styles and the threads the document.
   const presenceShared = host.init.capabilities.includes('presence')
   const reads = useEngineReads(doc, change.revision, presenceShared)
-  // Presence (Kit UI protocol section 7e): this person's caret and selection as replica text
+  // Presence (Kit UI protocol section 7e): this person's caret and selection as KDM state text
   // positions, and the other people's placed on these pages (`presence.ts`).
   const shared = useReads(reads, (answers) => answers.presence)
   const local = useMemo(() => {
@@ -900,7 +900,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   // Comments (KitCommon CM-C): the editor frame's panel and button over the engine's `comment.*`;
   // a new thread's place is the selection (`comment.anchor`), labelled with its page.
-  const commentRevision = doc?.info.replica?.join(',') ?? state?.documentRevision
+  const commentRevision = doc?.info.kdmState?.join(',') ?? state?.documentRevision
   // A thread's suggested change (`comment.add`'s `suggest`), with Accept and Reject for a person the
   // engine lets decide it (an editor; not a commenter or a reader); read by SuggestionsOf below.
   const [suggestions, setSuggestions] = useState(NO_SUGGESTIONS)

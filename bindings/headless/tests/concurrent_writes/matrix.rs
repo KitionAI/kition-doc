@@ -318,7 +318,7 @@ async fn character_formats_survive_rejected_insertion() {
     }
 }
 
-/// A joined paragraph no longer exists in the editor, even while its replica
+/// A joined paragraph no longer exists in the editor, even while its KDM state
 /// piece remains. A range by its id reports deletion; edits after a live range merge.
 #[tokio::test]
 async fn missing_id_ranges_report_deletion() {

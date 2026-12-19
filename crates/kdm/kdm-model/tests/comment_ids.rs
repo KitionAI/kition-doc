@@ -1,6 +1,6 @@
 //! A comment's file identity (its paragraph id, durable id and UTC date, which
 //! `commentsExtended`, `commentsIds` and `commentsExtensible` name it by) and the people part
-//! replicate, and a replica keeps them across edits, so a saved file's comment parts stay
+//! replicate, and a KDM state keeps them across edits, so a saved file's comment parts stay
 //! consistent. They are the comment's own `props` register (rule M23 lets a kit add optional
 //! fields to `Comment`), and the people part a blob.
 
@@ -8,7 +8,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{SharedBlobs, assert_same, edit, first, new_replica, para, peer, sync};
+use common::{SharedBlobs, assert_same, edit, first, new_kdm_state, para, peer, sync};
 use kdm_model::{decode, encode, read_document};
 use kition_doc_doc::{Comment, Document, PartKind};
 use serde_json::Value;
@@ -42,8 +42,8 @@ fn document() -> Document {
 fn comment_ids_and_people_replicate_and_save() {
     let doc = document();
     let blobs = SharedBlobs::default();
-    let (replica, ids) = new_replica(&doc, &blobs);
-    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (kdm_state, ids) = new_kdm_state(&doc, &blobs);
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_same("kept", &doc, &read);
     assert_eq!(read.comments, doc.comments);
     assert_eq!(read.passthrough.get("word/people.xml"), doc.passthrough.get("word/people.xml"));
@@ -51,21 +51,21 @@ fn comment_ids_and_people_replicate_and_save() {
     // The comments are one thread beside the content (rule M23): the comment that opened it and
     // its reply, each with its file identity in its `props`.
     let thread = &ids.threads[&1];
-    assert_eq!(replica.object_type(thread).ok().as_deref(), Some("CommentThread"));
-    assert_eq!(replica.list(thread, "comments").ok(), Some(vec![ids.comments[&1].clone(), ids.comments[&2].clone()]));
-    assert_eq!(replica.get(thread, "resolved").ok(), Some(Value::Bool(true)));
+    assert_eq!(kdm_state.object_type(thread).ok().as_deref(), Some("CommentThread"));
+    assert_eq!(kdm_state.list(thread, "comments").ok(), Some(vec![ids.comments[&1].clone(), ids.comments[&2].clone()]));
+    assert_eq!(kdm_state.get(thread, "resolved").ok(), Some(Value::Bool(true)));
     let first = &ids.comments[&1];
     // A file's comment has no principal (D2): the author is empty, the name the file's.
-    assert_eq!(replica.get(first, "author").ok(), Some(Value::from("")));
-    assert_eq!(replica.get(first, "name").ok(), Some(Value::from("Ann")));
-    assert_eq!(replica.get(first, "created").ok(), Some(Value::from("2026-03-01T01:00:00Z")), "the file's UTC date");
-    assert_eq!(replica.text(first, "body").ok().as_deref(), Some("Check this"));
-    let props: Value = replica.get(first, "props").unwrap_or_else(|error| panic!("props: {error}"));
+    assert_eq!(kdm_state.get(first, "author").ok(), Some(Value::from("")));
+    assert_eq!(kdm_state.get(first, "name").ok(), Some(Value::from("Ann")));
+    assert_eq!(kdm_state.get(first, "created").ok(), Some(Value::from("2026-03-01T01:00:00Z")), "the file's UTC date");
+    assert_eq!(kdm_state.text(first, "body").ok().as_deref(), Some("Check this"));
+    let props: Value = kdm_state.get(first, "props").unwrap_or_else(|error| panic!("props: {error}"));
     assert_eq!(props.get("durableId").and_then(Value::as_str), Some("5E6F7081"));
     assert_eq!(props.get("paraId").and_then(Value::as_str), Some("1A2B3C4D"));
     assert_eq!(props.get("date").and_then(Value::as_str), Some("2026-03-01T09:00:00Z"));
 
-    // Saved from the replica's view, the comment parts carry the same ids.
+    // Saved from the KDM state's view, the comment parts carry the same ids.
     let bytes = encode("Comments.docx", &read).unwrap_or_else(|error| panic!("encode: {error}"));
     let again = decode("Comments.docx", &bytes).unwrap_or_else(|error| panic!("decode: {error}"));
     assert_eq!(again.comments[&1].durable_id, "5E6F7081");
@@ -77,7 +77,7 @@ fn comment_ids_and_people_replicate_and_save() {
 }
 
 #[test]
-fn comment_ids_survive_edits_on_two_replicas() {
+fn comment_ids_survive_edits_on_two_kdm_states() {
     let blobs = SharedBlobs::default();
     let mut a = first(&document(), &blobs);
     let mut b = peer(&a, 2, &blobs);
@@ -116,8 +116,8 @@ fn a_comment_made_here_keeps_its_utc_time_and_its_origin() {
         },
     );
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&d, &blobs);
-    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (kdm_state, _) = new_kdm_state(&d, &blobs);
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_eq!(read.comments, d.comments);
     let bytes = encode("Comments.docx", &read).unwrap_or_else(|error| panic!("encode: {error}"));
     let again = decode("Comments.docx", &bytes).unwrap_or_else(|error| panic!("decode: {error}"));
@@ -128,7 +128,7 @@ fn a_comment_made_here_keeps_its_utc_time_and_its_origin() {
 
 /// Who a comment mentions and what a thread suggests are the `Comment`'s own `mentions` and
 /// `suggest` (optional fields a kit may add, rule M23): they replicate, survive an edit on
-/// another replica, and are saved with the comment.
+/// another KDM state, and are saved with the comment.
 #[test]
 fn mentions_and_suggestions_replicate_and_save() {
     let mut d = document();
@@ -138,8 +138,8 @@ fn mentions_and_suggestions_replicate_and_save() {
     first_comment.mentions = vec![kition_doc_doc::Mention { person: "user:bo".into(), name: "Bo".into(), start: 12, length: 3 }];
     first_comment.suggest = Some(kition_doc_doc::Suggestion { text: "Commented!".into(), quote: "Commented".into(), outcome: String::new() });
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&d, &blobs);
-    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (kdm_state, _) = new_kdm_state(&d, &blobs);
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_eq!(read.comments, d.comments);
 
     let mut a = first(&d, &blobs);

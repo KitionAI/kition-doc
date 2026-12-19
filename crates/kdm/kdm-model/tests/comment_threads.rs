@@ -11,7 +11,7 @@ use kdm_model::{DocModel, DocSession, normalize};
 use kition_doc_doc::props::CharProps;
 use kition_doc_doc::{Comment, Document, InlineObject, Path, StoryRef};
 use kition_kit::kdm::comment::{COMMENT_THREAD_TYPE_DESCRIBED_JSON, COMMENT_TYPE_JSON};
-use kition_kit::kdm::{ActorId, Origin, Replica};
+use kition_kit::kdm::{ActorId, KdmState, Origin};
 use kition_kit::session::KitModel;
 use serde_json::{Value, json};
 
@@ -30,7 +30,7 @@ fn exchange(a: &mut DocSession, b: &mut DocSession) {
         a.add_blobs(&b.blobs().clone()).unwrap_or_else(|e| panic!("{e}"));
         a.import_changes(&b.export_changes(&a.version()).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
     }
-    assert_eq!(a.state_hash().ok(), b.state_hash().ok(), "the replicas converge");
+    assert_eq!(a.state_hash().ok(), b.state_hash().ok(), "the KDM states converge");
     assert_eq!(serde_json::to_value(normalize(a.document())).ok(), serde_json::to_value(normalize(b.document())).ok(), "the views converge");
 }
 
@@ -66,15 +66,17 @@ fn bodies(d: &Document) -> Vec<String> {
     out
 }
 
-/// The types of the objects `bytes` (a change export) touches, applied to a replica at `before`.
+/// The types of the objects `bytes` (a change export) touches, applied to a KDM state at `before`.
 fn touched_types(before: &[u8], bytes: &[u8]) -> BTreeSet<String> {
-    let mut replica = Replica::load(DocModel::schema(), before, ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
-    replica.take_changed();
-    replica.import_changes(bytes).unwrap_or_else(|e| panic!("{e}"));
-    let after = replica.state_json().unwrap_or_else(|e| panic!("{e}"));
-    let old =
-        Replica::load(DocModel::schema(), before, ActorId::random()).unwrap_or_else(|e| panic!("{e}")).state_json().unwrap_or_else(|e| panic!("{e}"));
-    replica
+    let mut kdm_state = KdmState::load(DocModel::schema(), before, ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
+    kdm_state.take_changed();
+    kdm_state.import_changes(bytes).unwrap_or_else(|e| panic!("{e}"));
+    let after = kdm_state.state_json().unwrap_or_else(|e| panic!("{e}"));
+    let old = KdmState::load(DocModel::schema(), before, ActorId::random())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .state_json()
+        .unwrap_or_else(|e| panic!("{e}"));
+    kdm_state
         .take_changed()
         .iter()
         .map(|o| {
@@ -108,7 +110,7 @@ fn the_content_holds_no_comment_and_a_comment_touches_only_comments() {
     // The rich document's comment and reply are one thread; no paragraph names them.
     let ids = a.model().ids().clone();
     assert_eq!(ids.threads.len(), 1);
-    let state = a.replica().state_json().unwrap_or_else(|e| panic!("{e}"));
+    let state = a.kdm_state().state_json().unwrap_or_else(|e| panic!("{e}"));
     let text = state.to_string();
     assert!(!text.contains("commentStart") && !text.contains("commentEnd"), "no comment anchor in the content");
     assert!(state["objects"].as_object().into_iter().flatten().all(|(_, o)| o["kind"] != json!("comment")), "no comment text is a part");
@@ -133,10 +135,10 @@ fn the_content_holds_no_comment_and_a_comment_touches_only_comments() {
     let types = touched_types(&before, &changes);
     assert_eq!(types, ["Comment", "CommentThread"].into_iter().map(str::to_owned).collect(), "a commenter's change touches only comments");
     let comment = &b.model().ids().comments[&new];
-    assert_eq!(b.replica().get(comment, "author").ok(), Some(Value::from("user:bob")), "the author is the principal");
-    assert_eq!(b.replica().get(comment, "name").ok(), Some(Value::from("Bob")));
+    assert_eq!(b.kdm_state().get(comment, "author").ok(), Some(Value::from("user:bob")), "the author is the principal");
+    assert_eq!(b.kdm_state().get(comment, "name").ok(), Some(Value::from("Bob")));
     let thread = &b.model().ids().threads[&new];
-    let anchor = b.replica().get(thread, "anchor").unwrap_or_else(|e| panic!("{e}"));
+    let anchor = b.kdm_state().get(thread, "anchor").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(anchor["ids"], json!([b.model().ids().body[2].object.as_str()]));
     assert_eq!(
         (anchor["field"].clone(), anchor["range"].clone(), anchor["quote"].clone()),
@@ -166,7 +168,7 @@ fn the_content_holds_no_comment_and_a_comment_touches_only_comments() {
 fn anchors_follow_typing_without_rewriting_the_thread() {
     let mut a = session(&rich());
     let thread = a.model().ids().threads[&1].clone();
-    let anchor = a.replica().get(&thread, "anchor").unwrap_or_else(|e| panic!("{e}"));
+    let anchor = a.kdm_state().get(&thread, "anchor").unwrap_or_else(|e| panic!("{e}"));
     let version = a.version();
     let before = a.snapshot().unwrap_or_else(|e| panic!("{e}"));
     record(&mut a, "user:ann", |d| {
@@ -175,8 +177,8 @@ fn anchors_follow_typing_without_rewriting_the_thread() {
     });
     let types = touched_types(&before, &a.export_changes(&version).unwrap_or_else(|e| panic!("{e}")));
     assert_eq!(types, ["Block"].into_iter().map(str::to_owned).collect(), "typing outside the range writes only the paragraph");
-    assert_eq!(a.replica().get(&thread, "anchor").ok(), Some(anchor));
-    let fresh = kdm_model::read_document(a.replica(), a.blobs()).unwrap_or_else(|e| panic!("{e}")).0;
+    assert_eq!(a.kdm_state().get(&thread, "anchor").ok(), Some(anchor));
+    let fresh = kdm_model::read_document(a.kdm_state(), a.blobs()).unwrap_or_else(|e| panic!("{e}")).0;
     let p = fresh.para(StoryRef::Body, &Path::top(1)).unwrap_or_else(|| panic!("paragraph"));
     assert!(p.text.starts_with("Intro \u{fffc}Paragraph 1\u{fffc}"), "{:?}", p.text);
 }

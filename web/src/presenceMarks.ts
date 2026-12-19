@@ -1,15 +1,15 @@
 import type { KitPeerPresence, KitPresence, KitPresenceCaret, PresenceRect, RasterRect } from '@kition/sdk/editor'
 
 /**
- * Presence (Kit UI protocol section 7e) in a word processor: the person's caret is a replica text
+ * Presence (Kit UI protocol section 7e) in a word processor: the person's caret is a KDM state text
  * position (`{ object, field: "text", offset }`, the paragraph whose text holds it), the same on
- * every replica, which the engine's `presence.caret` answers; a selection's other end travels in
+ * every KDM state, which the engine's `presence.caret` answers; a selection's other end travels in
  * the viewport (`anchor`), and the paragraphs it covers as the selection's object ids. Each other
  * person's caret and selection are placed in this view by the engine (`presence.locate`) and drawn
  * over the pages in their color, with their name.
  */
 
-/** `presence.caret`: where this person is, as replica positions. */
+/** `presence.caret`: where this person is, as KDM state positions. */
 export type SharedCaret = { caret?: KitPresenceCaret | null; anchor?: KitPresenceCaret | null; selection?: string[]; page?: number }
 
 /** One person's caret and selection on the pages, in page points (`presence.locate`). */

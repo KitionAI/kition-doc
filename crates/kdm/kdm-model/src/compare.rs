@@ -1,6 +1,6 @@
 //! [`normalize`]: an id-blind form of a [`Document`], for comparing views. Part, comment and list
 //! ids are local to each view (minted by every read, never replicated), so two views of the same
-//! content — a round trip, or two replicas that converged — need not share them.
+//! content — a round trip, or two KDM states that converged — need not share them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

@@ -73,7 +73,7 @@ type Read = [command: string, params: Record<string, unknown>]
 /** Caret reads share a single message. Styles depend only on the document. */
 export function useEngineReads(doc: KitEngine | null, change: number, presence: boolean): ReadsStore {
   const store = useMemo(() => createReadsStore(), [doc])
-  const version = doc?.info.replica?.join(',') ?? doc?.info.revision
+  const version = doc?.info.kdmState?.join(',') ?? doc?.info.revision
   const styleVersion = useRef<{ store: ReadsStore; version: typeof version } | null>(null)
   useEffect(() => {
     if (!doc) return

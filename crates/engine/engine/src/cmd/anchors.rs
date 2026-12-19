@@ -4,15 +4,15 @@
 //!
 //! An anchor is KitCommon's one structure, `{ ids, field?, range?, page?, quote?, label? }` (the
 //! same for the kit's own comment threads, `comment.list`). Here `ids` are the paragraph objects the
-//! selection covers in the document's replica (the first holds `range.start`), `range` is in
-//! replica text offsets of the first id's text field (comment anchors left out, as presence's
+//! selection covers in the document's KDM state (the first holds `range.start`), `range` is in
+//! KDM state text offsets of the first id's text field (comment anchors left out, as presence's
 //! positions) and runs on past its end, a paragraph break counting one, and `quote` is the selected
 //! text (paragraphs joined by a line break, objects and control characters left out, at most 500
-//! characters). Without a replica the only id is [`BODY`] (or [`PART`] and the story's number) and
+//! characters). Without a KDM state the only id is [`BODY`] (or [`PART`] and the story's number) and
 //! `range` counts in the story's text read the same way.
 //!
 //! The host keeps the anchor as it was made; the document moves on. So an anchor is found again
-//! from all it says: the quote where the range says (the replica's ids follow their paragraph
+//! from all it says: the quote where the range says (the KDM state's ids follow their paragraph
 //! through edits elsewhere), else the occurrence of the quote nearest there, else its start and
 //! end around an edit inside it, else the range in its paragraph while the paragraph is there.
 
@@ -24,9 +24,9 @@ use serde_json::{Value, json};
 use super::presence::{part_of, to_bytes, to_chars};
 use crate::{CmdResult, CommandSpec, Session};
 
-/// The id of the body's text when the document has no replica.
+/// The id of the body's text when the document has no KDM state.
 pub const BODY: &str = "doc:body";
-/// The prefix of a header's, footer's or text box's text when the document has no replica.
+/// The prefix of a header's, footer's or text box's text when the document has no KDM state.
 pub const PART: &str = "doc:part:";
 /// At most this many ids, and characters of a quote (the protocol's limits).
 const MAX_IDS: usize = 256;
@@ -66,7 +66,7 @@ struct Flow {
     at: Vec<(usize, usize)>,
     /// Where each paragraph is in `paths`.
     index: std::collections::HashMap<Path, usize>,
-    /// Each paragraph's length as a range counts it (replica characters: objects included,
+    /// Each paragraph's length as a range counts it (KDM state characters: objects included,
     /// comment anchors not), and how many such characters and breaks come before it.
     lens: Vec<usize>,
     starts: Vec<usize>,
@@ -144,7 +144,7 @@ impl Flow {
             .collect()
     }
 
-    /// Characters from `from` to `to`, counted as a range counts them: replica characters (objects
+    /// Characters from `from` to `to`, counted as a range counts them: KDM state characters (objects
     /// included, comment anchors not) and one per paragraph break.
     fn range_len(&self, s: &Session, from: &Pos, to: &Pos) -> usize {
         let Some(a) = self.para(&from.path) else { return 0 };
@@ -168,7 +168,7 @@ fn story_id(story: StoryRef) -> String {
     }
 }
 
-/// The story an id without a replica names.
+/// The story an id without a KDM state names.
 fn story_of(id: &str) -> Option<StoryRef> {
     if id == BODY {
         return Some(StoryRef::Body);
@@ -176,7 +176,7 @@ fn story_of(id: &str) -> Option<StoryRef> {
     id.strip_prefix(PART)?.parse().ok().map(StoryRef::Part)
 }
 
-/// Replica offset `chars` of `story`'s text read as one (paragraphs joined by a break) as a place.
+/// KDM state offset `chars` of `story`'s text read as one (paragraphs joined by a break) as a place.
 fn story_offset(s: &Session, flow: &Flow, chars: usize) -> Option<(usize, usize)> {
     // The first paragraph that ends at or after it (found by the running counts).
     let i = (0..flow.paths.len())
@@ -213,11 +213,11 @@ pub(crate) fn anchor_in<'s>(s: &'s Session, flows: &mut Flows<'s>, a: &Pos, b: &
     };
     let mut ids: Vec<String> = Vec::new();
     let start;
-    let replica = s.kdm().map(|kdm| kdm.model().ids());
+    let kdm_state = s.kdm().map(|kdm| kdm.model().ids());
     let offset = s.doc.para_at(a).map_or(0, |p| to_chars(p, a.off));
     let first = flows.positions(s).and_then(|positions| positions.text_position(part_of(a.story), &a.path.0, offset));
     let flow = flows.of(s, a.story);
-    if let (Some(model), Some((object, offset))) = (replica, first) {
+    if let (Some(model), Some((object, offset))) = (kdm_state, first) {
         start = offset;
         ids.push(object.as_str().to_owned());
         for path in flow.paths.get(pa..=pb).unwrap_or_default() {
@@ -232,7 +232,7 @@ pub(crate) fn anchor_in<'s>(s: &'s Session, flows: &mut Flows<'s>, a: &Pos, b: &
             }
         }
     } else {
-        // No replica: the story's text read as one.
+        // No KDM state: the story's text read as one.
         let before = Pos { story: a.story, path: flow.paths.first().cloned().unwrap_or_else(|| Path::top(0)), off: 0 };
         start = flow.range_len(s, &before, a);
         ids.push(story_id(a.story));
@@ -284,13 +284,13 @@ fn anchor(s: &mut Session, _: &Value) -> CmdResult {
     Ok(anchor)
 }
 
-/// The stories' flows a call has read, each read once, and the replica's text positions found
+/// The stories' flows a call has read, each read once, and the KDM state's text positions found
 /// through one shared [`Positions`] (each block list's shape built once).
 #[derive(Default)]
 pub(crate) struct Flows<'s>(Vec<Flow>, Option<kdm_model::Positions<'s>>);
 
 impl<'s> Flows<'s> {
-    /// The replica's text positions, when the document has a replica.
+    /// The KDM state's text positions, when the document has a KDM state.
     fn positions(&mut self, s: &'s Session) -> Option<&mut kdm_model::Positions<'s>> {
         if self.1.is_none() {
             self.1 = s.kdm().map(|kdm| kdm_model::Positions::new(kdm.model().ids()));
@@ -376,7 +376,7 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
     {
         return Some((story, at, at + n, true));
     }
-    // The quote moved (edits before it, or offsets from a replica that has seen other edits):
+    // The quote moved (edits before it, or offsets from a KDM state that has seen other edits):
     // its occurrence nearest where the range says.
     if let Some(i) = nearest(&flow.find_all(&quote), at) {
         return Some((story, i, i + n, false));
@@ -468,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn ids_without_a_replica_name_their_story() {
+    fn ids_without_a_kdm_state_name_their_story() {
         assert_eq!(story_of(&story_id(StoryRef::Body)), Some(StoryRef::Body));
         assert_eq!(story_of(&story_id(StoryRef::Part(7))), Some(StoryRef::Part(7)));
         assert_eq!(story_of("doc:part:x"), None);

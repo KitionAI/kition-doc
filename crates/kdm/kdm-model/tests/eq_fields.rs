@@ -1,11 +1,11 @@
 mod common;
 
-use common::{SharedBlobs, new_replica};
+use common::{SharedBlobs, new_kdm_state};
 use kdm_model::read_document;
 use kition_doc_doc::{CharProps, Document, InlineObject, Path, Run, StoryRef};
 
 #[test]
-fn eq_fields_replica_preserves_code_run_formatting() {
+fn eq_fields_kdm_state_preserves_code_run_formatting() {
     let mut doc = Document::from_text("");
     let small = CharProps { size: Some(6.0), ..Default::default() };
     let field = InlineObject::Field {
@@ -23,8 +23,8 @@ fn eq_fields_replica_preserves_code_run_formatting() {
     };
     doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(0, field.clone(), &CharProps::default()).unwrap();
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
-    let (read, _) = read_document(&replica, &blobs).unwrap();
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap();
     let para = read.para(StoryRef::Body, &Path::top(0)).unwrap();
     assert_eq!(serde_json::to_value(&para.objects[0]).unwrap(), serde_json::to_value(&field).unwrap());
 }

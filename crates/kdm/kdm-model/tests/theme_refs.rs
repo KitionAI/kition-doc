@@ -1,11 +1,11 @@
 //! Theme colours, font references and paragraph ids (Phase 7 fidelity): a theme colour is the
 //! shared colour (`{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.74902}]}`) with the `.docx` value
 //! kept beside it in a `colorKept` mark; font references and ids are optional fields of existing
-//! JSON registers. Two replicas editing other fields one after the other agree on them.
+//! JSON registers. Two KDM states editing other fields one after the other agree on them.
 
 mod common;
 
-use common::{SharedBlobs, assert_same, edit, first, new_replica, para, peer, sync};
+use common::{SharedBlobs, assert_same, edit, first, new_kdm_state, para, peer, sync};
 use kdm_model::read_document;
 use kition_doc_doc::color::{ColorKept, SchemeSlot, theme_color};
 use kition_doc_doc::props::{Rgb, ThemeFont, ThemeFonts};
@@ -56,16 +56,16 @@ struct CharPropsV04 {
 fn theme_references_and_paragraph_ids_replicate_and_older_builds_read_them() {
     let doc = document();
     let blobs = SharedBlobs::default();
-    let (replica, ids) = new_replica(&doc, &blobs);
-    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (kdm_state, ids) = new_kdm_state(&doc, &blobs);
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_same("kept", &doc, &read);
 
     // The paragraph's shading is the shared colour; its id is beside it.
-    let meta: Value = replica.get(&ids.body[0].object, "paragraph").unwrap_or_else(|error| panic!("para: {error}"));
+    let meta: Value = kdm_state.get(&ids.body[0].object, "paragraph").unwrap_or_else(|error| panic!("para: {error}"));
     let props = meta.get("props").cloned().unwrap_or_default();
     assert_eq!(props.get("paraId").and_then(Value::as_u64), Some(0x1A2B_3C4D));
     assert_eq!(props.get("shading"), Some(&json!({"theme": "background1", "mods": [{"kind": "luminanceMultiply", "amount": 0.94902}]})), "{props}");
-    let runs = replica.text_delta(&ids.body[0].object, "text").unwrap_or_else(|error| panic!("text: {error}"));
+    let runs = kdm_state.text_delta(&ids.body[0].object, "text").unwrap_or_else(|error| panic!("text: {error}"));
     let marks = Value::Object(runs[0].attributes.clone().into_iter().collect());
     assert_eq!(marks.get("color"), Some(&json!({"theme": "accent1", "mods": [{"kind": "luminanceMultiply", "amount": 0.74902}]})), "{marks}");
     assert!(marks.get("colorKept").is_some() && marks.get("themeFont").is_some(), "{marks}");
@@ -74,7 +74,7 @@ fn theme_references_and_paragraph_ids_replicate_and_older_builds_read_them() {
 }
 
 #[test]
-fn two_replicas_agree_on_theme_references() {
+fn two_kdm_states_agree_on_theme_references() {
     let blobs = SharedBlobs::default();
     let mut a = first(&document(), &blobs);
     let mut b = peer(&a, 2, &blobs);
@@ -93,7 +93,7 @@ fn two_replicas_agree_on_theme_references() {
         }
     });
     sync(&mut a, &mut b);
-    assert_eq!(a.state_hash().ok(), b.state_hash().ok(), "same replica state");
+    assert_eq!(a.state_hash().ok(), b.state_hash().ok(), "same KDM state state");
     assert_same("views", &a.model().document, &b.model().document);
     let d = &a.model().document;
     let Block::Para(p0) = &*d.body[0] else { panic!("para") };

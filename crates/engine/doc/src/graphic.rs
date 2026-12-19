@@ -35,7 +35,7 @@ pub struct Graphic {
     /// inline: read from its part, or made in Kition Doc (then `kept.xml` is the part as made). Its
     /// part (`kept.xml`, or the read part `source` names) is patched to what the chart describes
     /// when that differs from what the part says, so a chart left alone is written back as read.
-    /// Each member is its own entry in the replica, so concurrent edits of different members
+    /// Each member is its own entry in the KDM state, so concurrent edits of different members
     /// merge. `None` for a diagram and a chart whose part could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<Box<kition_office_core::stored::Chart>>,

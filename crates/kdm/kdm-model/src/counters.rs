@@ -1,4 +1,4 @@
-//! How often the costly steps of keeping the replica in step with the view ran on this thread:
+//! How often the costly steps of keeping the KDM state in step with the view ran on this thread:
 //! the guard tests count them per edit (a structural check where wall-clock time is unreliable).
 
 use std::cell::Cell;
@@ -45,10 +45,10 @@ pub(crate) fn patch() {
     bump(&PATCHES);
 }
 
-/// The counts so far on this thread: transactions that compared the view with the replica
+/// The counts so far on this thread: transactions that compared the view with the KDM state
 /// (`write_changes`), comments whose registers were built, threads whose anchor was worked out
 /// again, block lists whose text shape was built, object-to-place indexes built, and views read
-/// again from the replica after a change it took (an undo, a redo, another writer's change): in
+/// again from the KDM state after a change it took (an undo, a redo, another writer's change): in
 /// full, or only the paragraphs it changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {

@@ -34,7 +34,7 @@ fn a_call_restores_the_exact_editor_snapshot() {
 
 fn reconcile(doc: &mut DocDocument, peer: &DocDocument) {
     let mut fresh = DocDocument::open("reread.docx", &peer.save(None).unwrap()).unwrap();
-    fresh.carry_replica_objects(doc).unwrap();
+    fresh.carry_kdm_state_objects(doc).unwrap();
     fresh.restore_editor_state(&doc.editor_state()).unwrap();
     assert!(doc.reconcile_reread(&fresh).unwrap());
     doc.mark_saved();
@@ -103,7 +103,7 @@ fn a_deleted_active_paragraph_refuses_restoration_without_changing_the_live_sess
     peer.execute("select.range", json!({ "anchor": { "block": 0, "off": 15 }, "focus": { "block": 1, "off": 16 } })).unwrap();
     peer.execute("text.delete", json!({})).unwrap();
     let mut fresh = DocDocument::open("reread.docx", &peer.save(None).unwrap()).unwrap();
-    fresh.carry_replica_objects(&doc).unwrap();
+    fresh.carry_kdm_state_objects(&doc).unwrap();
     assert!(fresh.restore_editor_state(&state).unwrap_err().contains("deleted active paragraph"));
     assert_eq!(doc.editor_state(), state);
     assert_eq!(doc.save(Some("reread.json")).unwrap(), before);

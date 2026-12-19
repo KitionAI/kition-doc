@@ -2,7 +2,7 @@
 //!
 //! The view keeps comments as Kition Doc always has: `Document::comments`, each comment's text a
 //! part of kind `Comment`, and its range two inline objects in the paragraphs (`CommentStart`,
-//! `CommentEnd`). The replica keeps them beside the content, so a change that only comments
+//! `CommentEnd`). The KDM state keeps them beside the content, so a change that only comments
 //! touches nothing else (what a sync server lets a commenter push):
 //!
 //! - every comment that opens a thread (no parent, or a parent that is gone) is a `CommentThread`
@@ -15,7 +15,7 @@
 //!   does not say it all), and the thread it was written in (`thread`); a comment's `id` is its
 //!   durable id and a thread's its first comment's, their tool ids (`comment:<id>`, `thread:<id>`):
 //!   a comment no thread lists
-//!   (two replicas made one thread at once and one's list won, or the thread was emptied while
+//!   (two KDM states made one thread at once and one's list won, or the thread was emptied while
 //!   it was written) still shows, in that thread or opening one, so no comment is ever lost;
 //! - the content holds no comment anchor: paragraphs are written without their `CommentStart`
 //!   and `CommentEnd` objects ([`Stripped`]), and comment texts are no parts. A thread's `anchor`
@@ -45,7 +45,7 @@ use std::sync::Arc;
 use kition_doc_doc::para::OBJ;
 use kition_doc_doc::props::CharProps;
 use kition_doc_doc::{Block, Blocks, Comment, Document, InlineObject, Paragraph, Part, PartKind, Path, StoryRef, para_block};
-use kition_kit::kdm::{ObjectId, Replica, Tx};
+use kition_kit::kdm::{KdmState, ObjectId, Tx};
 use kition_kit::session::write_text;
 use serde_json::{Map, Value, json};
 
@@ -1113,7 +1113,7 @@ pub(crate) struct Minters {
 struct Placement {
     offset: usize,
     rank: u32,
-    /// The comment's object: orders anchors at one place the same in every replica.
+    /// The comment's object: orders anchors at one place the same in every KDM state.
     key: String,
     comment: u32,
     start: bool,
@@ -1127,7 +1127,7 @@ fn string(v: &Value, key: &str) -> Option<String> {
 /// Reads the comment threads into `doc` (its comments, their texts as parts) and places their
 /// anchors in its paragraphs (`ids` describes `doc`'s content).
 pub(crate) fn read(
-    replica: &Replica,
+    kdm_state: &KdmState,
     doc: &mut Document,
     ids: &mut Ids,
     minters: &mut Minters,
@@ -1135,7 +1135,7 @@ pub(crate) fn read(
     locals: &mut Locals,
     seen: &mut HashSet<ObjectId>,
 ) -> KdmResult<()> {
-    let types = &replica.schema().types;
+    let types = &kdm_state.schema().types;
     if !types.contains_key(THREAD) {
         return Ok(());
     }
@@ -1143,39 +1143,39 @@ pub(crate) fn read(
     // one listed).
     let mut threads: Vec<(ObjectId, Vec<ObjectId>)> = Vec::new();
     let mut listed: HashSet<ObjectId> = HashSet::new();
-    let mut found = replica.objects_of_type(THREAD);
+    let mut found = kdm_state.objects_of_type(THREAD);
     found.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     for thread in found {
         let mut items = Vec::new();
-        for item in replica.list(&thread, "comments")? {
-            if replica.exists(&item) && replica.object_type(&item).is_ok_and(|ty| ty == COMMENT) && listed.insert(item.clone()) {
+        for item in kdm_state.list(&thread, "comments")? {
+            if kdm_state.exists(&item) && kdm_state.object_type(&item).is_ok_and(|ty| ty == COMMENT) && listed.insert(item.clone()) {
                 items.push(item);
             }
         }
         threads.push((thread, items));
     }
     // A comment no thread lists (its thread's list was replaced by a concurrent one: two
-    // replicas made one thread at once; or it was deleted while the comment was made) is never
+    // KDM states made one thread at once; or it was deleted while the comment was made) is never
     // lost: it shows in the thread it was made in (its `props.thread`), else opens one.
-    let mut orphans: Vec<(String, ObjectId)> = replica
+    let mut orphans: Vec<(String, ObjectId)> = kdm_state
         .objects_of_type(COMMENT)
         .into_iter()
         .filter(|o| !listed.contains(o) && !seen.contains(o))
-        .map(|o| (replica.get(&o, "created").ok().and_then(|c| c.as_str().map(str::to_owned)).unwrap_or_default(), o))
+        .map(|o| (kdm_state.get(&o, "created").ok().and_then(|c| c.as_str().map(str::to_owned)).unwrap_or_default(), o))
         .collect();
     orphans.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.as_str().cmp(b.1.as_str())));
     for (_, orphan) in orphans {
-        let home = replica.get(&orphan, "props").ok().and_then(|p| string(&p, "thread")).map(ObjectId::from_string);
+        let home = kdm_state.get(&orphan, "props").ok().and_then(|p| string(&p, "thread")).map(ObjectId::from_string);
         match home.as_ref().and_then(|h| threads.iter_mut().find(|(t, _)| t == h)) {
             Some((_, items)) => items.push(orphan),
-            None => threads.push((home.filter(|h| replica.exists(h)).unwrap_or_else(|| orphan.clone()), vec![orphan])),
+            None => threads.push((home.filter(|h| kdm_state.exists(h)).unwrap_or_else(|| orphan.clone()), vec![orphan])),
         }
     }
     // In the order they were opened (their first comment's `created`, then id).
     let mut threads: Vec<(String, ObjectId, Vec<ObjectId>)> = threads
         .into_iter()
         .filter_map(|(thread, items)| {
-            let opened = replica.get(items.first()?, "created").ok()?.as_str().unwrap_or("").to_owned();
+            let opened = kdm_state.get(items.first()?, "created").ok()?.as_str().unwrap_or("").to_owned();
             Some((opened, thread, items))
         })
         .collect();
@@ -1193,15 +1193,15 @@ pub(crate) fn read(
             .collect();
         let root = local.first().copied().unwrap_or(0);
         // A comment that opens a thread no object holds (see above) has no thread's fields.
-        let is_thread = replica.exists(&thread) && replica.object_type(&thread).is_ok_and(|ty| ty == THREAD);
-        let resolved = is_thread && replica.get(&thread, "resolved")?.as_bool().unwrap_or(false);
+        let is_thread = kdm_state.exists(&thread) && kdm_state.object_type(&thread).is_ok_and(|ty| ty == THREAD);
+        let resolved = is_thread && kdm_state.get(&thread, "resolved")?.as_bool().unwrap_or(false);
         for (n, (item, id)) in items.iter().zip(&local).enumerate() {
             seen.insert(item.clone());
-            let props = replica.get(item, "props")?;
-            let author = replica.get(item, "author")?.as_str().unwrap_or("").to_owned();
-            let name = replica.get(item, "name")?.as_str().map(str::to_owned);
-            let created = replica.get(item, "created")?.as_str().unwrap_or("").to_owned();
-            let body = replica.text(item, "body")?;
+            let props = kdm_state.get(item, "props")?;
+            let author = kdm_state.get(item, "author")?.as_str().unwrap_or("").to_owned();
+            let name = kdm_state.get(item, "name")?.as_str().map(str::to_owned);
+            let created = kdm_state.get(item, "created")?.as_str().unwrap_or("").to_owned();
+            let body = kdm_state.text(item, "body")?;
             let blocks = props
                 .get("blocks")
                 .cloned()
@@ -1224,7 +1224,7 @@ pub(crate) fn read(
             let comment = Comment {
                 author,
                 author_id,
-                initials: replica.get(item, "initials")?.as_str().unwrap_or("").to_owned(),
+                initials: kdm_state.get(item, "initials")?.as_str().unwrap_or("").to_owned(),
                 date: string(&props, "date").unwrap_or_else(|| created.clone()),
                 parent,
                 resolved: if n == 0 { resolved } else { props.get("resolved").and_then(Value::as_bool).unwrap_or(false) },
@@ -1234,14 +1234,14 @@ pub(crate) fn read(
                 // A local time kept beside `created` says the file gave a UTC time too.
                 date_utc: if props.get("date").is_some() { created.clone() } else { String::new() },
                 in_people: props.get("inPeople").and_then(Value::as_bool).unwrap_or(false),
-                mentions: serde_json::from_value(replica.get(item, "mentions")?).unwrap_or_default(),
-                suggest: serde_json::from_value(replica.get(item, "suggest")?).ok().flatten(),
+                mentions: serde_json::from_value(kdm_state.get(item, "mentions")?).unwrap_or_default(),
+                suggest: serde_json::from_value(kdm_state.get(item, "suggest")?).ok().flatten(),
             };
             doc.comments.insert(*id, comment);
             ids.comments.insert(*id, item.clone());
             ids.comment_bodies.insert(*id, body);
             let (anchor, details) = match n {
-                0 if is_thread => (replica.get(&thread, "anchor")?, replica.get(&thread, ANCHOR_PROPS)?),
+                0 if is_thread => (kdm_state.get(&thread, "anchor")?, kdm_state.get(&thread, ANCHOR_PROPS)?),
                 0 => (Value::Null, Value::Null),
                 _ => (props.get("anchor").cloned().unwrap_or(Value::Null), props.get("anchorProps").cloned().unwrap_or(Value::Null)),
             };

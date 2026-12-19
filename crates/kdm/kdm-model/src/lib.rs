@@ -1,6 +1,6 @@
-//! Bridges Kition Doc's [`Document`] ([`kition_doc_doc`]) to a `kit.doc` KDM replica.
+//! Bridges Kition Doc's [`Document`] ([`kition_doc_doc`]) to a `kit.doc` KDM state.
 //!
-//! [`DocModel`] implements [`KitModel`]: the engine's materialised view of a replica, the same
+//! [`DocModel`] implements [`KitModel`]: the engine's materialised view of a KDM state, the same
 //! [`Document`] the rest of the engine already knows. Blocks (paragraphs and tables, at every
 //! depth), table rows and cells, parts (headers, footers, notes, comment texts, text boxes),
 //! comments, revisions and media become KDM objects with their own identity, so concurrent edits
@@ -51,7 +51,7 @@
 //! **Repair.** [`KitModel::validate`] clears what a merge left dangling (`validate`); what
 //! only a read can see in a text field (an anchor whose note is gone, a mark naming a
 //! deleted revision) [`DocSession`] writes back in a `system` transaction after each import,
-//! undo or redo and when it opens a replica (`repair`).
+//! undo or redo and when it opens a KDM state (`repair`).
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
@@ -80,7 +80,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use kition_doc_doc::Document;
-use kition_kit::kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Schema, Tx};
+use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema, Tx};
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel};
 
 pub use caret::Positions;
@@ -103,10 +103,10 @@ pub(crate) type KdmResult<T> = std::result::Result<T, KdmError>;
 const SCHEMA: &str = include_str!("../model/schema.json");
 
 /// `model/schema.json`'s schema version. There is no migration from the shapes earlier builds
-/// wrote: their replicas are rebuilt from their files.
+/// wrote: their KDM states are rebuilt from their files.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// The `Document` object's id: one per replica, minted by [`write_document`] with
+/// The `Document` object's id: one per KDM state, minted by [`write_document`] with
 /// [`Tx::create_with_id`], so every reader finds it without an index.
 pub(crate) fn root_id() -> ObjectId {
     ObjectId::from_string("document")
@@ -124,7 +124,7 @@ pub(crate) fn kdm_err(error: impl std::fmt::Display) -> KdmError {
 pub(crate) type MediaCache = HashMap<String, Arc<Vec<u8>>>;
 
 /// The KDM document id a file carried (a `.docx`'s Kition part, D5:
-/// [`kition_doc_docx::DOC_ID_KEY`]), or a new one: a replica made for the document is that
+/// [`kition_doc_docx::DOC_ID_KEY`]), or a new one: a KDM state made for the document is that
 /// document.
 pub fn doc_id_of(document: &Document) -> DocId {
     document
@@ -136,7 +136,7 @@ pub fn doc_id_of(document: &Document) -> DocId {
 }
 
 /// The bytes a document holds (its pictures and the package parts it keeps), by hash: what a
-/// file brings of the assets its replica names.
+/// file brings of the assets its KDM state names.
 pub fn document_blobs(document: &Document) -> kition_kit::session::MemoryBlobs {
     let mut out = kition_kit::session::MemoryBlobs::default();
     for (key, bytes) in document.media.iter().chain(document.passthrough.iter()) {
@@ -156,14 +156,14 @@ fn ext_of(name: &str) -> String {
 /// A file's document, as [`KitModel::import`] reads it: a Word package (`.docx`, `.docm`,
 /// `.dotx`, `.dotm`, or any zip by content but an OpenDocument one), a Word 97-2003 `.doc`, the
 /// engine's JSON, plain text, or any other format the engine opens (Markdown, HTML, RTF, ODT,
-/// LaTeX), by `name`'s extension. List ids are made unique (a replica names each list once).
+/// LaTeX), by `name`'s extension. List ids are made unique (a KDM state names each list once).
 pub fn decode(name: &str, bytes: &[u8]) -> Result<Document> {
     let ext = ext_of(name);
     // Kition Doc's own file: the document its content holds (pictures read as empty until the
     // editor hands their bytes over).
     if ext == "kdoc" || kdoc::is_kdoc(bytes) {
-        let replica = kdoc::open(bytes, ActorId::random())?;
-        return read_document(&replica, &kition_kit::session::MemoryBlobs::default()).map(|(doc, _)| doc).map_err(kit_err);
+        let kdm_state = kdoc::open(bytes, ActorId::random())?;
+        return read_document(&kdm_state, &kition_kit::session::MemoryBlobs::default()).map(|(doc, _)| doc).map_err(kit_err);
     }
     let package = matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm") || (bytes.starts_with(b"PK\x03\x04") && ext != "odt");
     let mut doc = if package || kition_doc_docx::is_encrypted(bytes) {
@@ -216,7 +216,7 @@ fn dedupe_nums(doc: &mut Document) {
 pub fn encode(name: &str, doc: &Document) -> Result<Vec<u8>> {
     let ext = ext_of(name);
     if ext == "kdoc" {
-        return Err(kit_err(format!("{name}: a .kdoc file is written from the document's replica (kdoc::write)")));
+        return Err(kit_err(format!("{name}: a .kdoc file is written from the document's KDM state (kdoc::write)")));
     }
     if let Some(flavor) = kition_doc_docx::Flavor::from_ext(&ext) {
         return kition_doc_docx::write_as(doc, flavor).map_err(kit_err);
@@ -231,7 +231,7 @@ pub fn encode(name: &str, doc: &Document) -> Result<Vec<u8>> {
     }
 }
 
-/// The engine's view of a `kit.doc` replica: the same [`Document`] the rest of the engine knows,
+/// The engine's view of a `kit.doc` KDM state: the same [`Document`] the rest of the engine knows,
 /// plus the objects [`write_changes`] needs to find each piece again.
 pub struct DocModel {
     pub document: Document,
@@ -251,7 +251,7 @@ impl DocModel {
         Self { document, ids, known, media: MediaCache::new(), missing: BTreeSet::new() }
     }
 
-    /// Replaces the view after the caller wrote `document` to the replica itself (a diff bridge's
+    /// Replaces the view after the caller wrote `document` to the KDM state itself (a diff bridge's
     /// [`write_changes`]), with the ids that write left.
     pub fn adopt(&mut self, document: Document, ids: Ids) {
         self.known.remember(&document, &ids);
@@ -277,8 +277,8 @@ impl DocModel {
         &self.missing
     }
 
-    fn reload(&mut self, replica: &Replica, blobs: &dyn BlobSource) -> Result<()> {
-        let (mut document, ids, media, missing) = read::read_with(replica, blobs, &self.known, &self.media).map_err(kit_err)?;
+    fn reload(&mut self, kdm_state: &KdmState, blobs: &dyn BlobSource) -> Result<()> {
+        let (mut document, ids, media, missing) = read::read_with(kdm_state, blobs, &self.known, &self.media).map_err(kit_err)?;
         reuse::reuse(&self.document, &self.ids, &mut document, &ids);
         self.known.remember(&document, &ids);
         self.document = document;
@@ -301,8 +301,8 @@ impl KitModel for DocModel {
         Arc::new(Schema::parse(SCHEMA).expect("model/schema.json is a fixed, tested file"))
     }
 
-    fn load(replica: &Replica, blobs: &dyn BlobSource) -> Result<Self> {
-        let (document, ids, media, missing) = read::read_with(replica, blobs, &Known::default(), &MediaCache::new()).map_err(kit_err)?;
+    fn load(kdm_state: &KdmState, blobs: &dyn BlobSource) -> Result<Self> {
+        let (document, ids, media, missing) = read::read_with(kdm_state, blobs, &Known::default(), &MediaCache::new()).map_err(kit_err)?;
         let mut model = Self::from_parts(document, ids);
         model.media = media;
         model.missing = missing;
@@ -314,16 +314,16 @@ impl KitModel for DocModel {
     /// paragraphs keep their `rev` and the engine's layout cache stays warm).
     /// A change of a few text paragraphs only (an undo or redo of typing, another writer's
     /// typing) reads just those paragraphs again ([`read::patch_paragraphs`]).
-    fn apply(&mut self, replica: &Replica, changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage> {
+    fn apply(&mut self, kdm_state: &KdmState, changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage> {
         let (mut document, mut ids) = (std::mem::take(&mut self.document), std::mem::take(&mut self.ids));
-        let patched = read::patch_paragraphs(replica, changed, &mut document, &mut ids);
+        let patched = read::patch_paragraphs(kdm_state, changed, &mut document, &mut ids);
         (self.document, self.ids) = (document, ids);
         if patched.map_err(kit_err)? {
             crate::counters::patch();
             return Ok(Damage::Full);
         }
         crate::counters::reload();
-        self.reload(replica, blobs)?;
+        self.reload(kdm_state, blobs)?;
         Ok(Damage::Full)
     }
 
@@ -338,28 +338,28 @@ impl KitModel for DocModel {
         Ok(wrote || repaired)
     }
 
-    fn import(name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica> {
+    fn import(name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState> {
         // A `.kdoc` is the document's content: the same document, same ids.
         if ext_of(name) == "kdoc" || kdoc::is_kdoc(bytes) {
             return kdoc::open(bytes, actor);
         }
         let document = decode(name, bytes)?;
         let mut ids = Ids::default();
-        let (replica, ()) = Replica::create_with(Self::schema(), doc_id_of(&document), actor, &Origin::system("import"), |tx| {
+        let (kdm_state, ()) = KdmState::create_with(Self::schema(), doc_id_of(&document), actor, &Origin::system("import"), |tx| {
             write_document(tx, &document, &mut ids, blobs)?;
             Ok(())
         })
         .map_err(kit_err)?;
-        Ok(replica)
+        Ok(kdm_state)
     }
 
-    /// The file in `name`'s format; a Word package carries the replica's document id (D5).
-    fn export(&self, replica: &Replica, name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
+    /// The file in `name`'s format; a Word package carries the KDM state's document id (D5).
+    fn export(&self, kdm_state: &KdmState, name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
         if ext_of(name) == "kdoc" {
-            return kdoc::write(replica, &[]);
+            return kdoc::write(kdm_state, &[]);
         }
         let mut document = self.document.clone();
-        document.passthrough.insert(kition_doc_docx::DOC_ID_KEY.into(), Arc::new(replica.doc_id().to_string().into_bytes()));
+        document.passthrough.insert(kition_doc_docx::DOC_ID_KEY.into(), Arc::new(kdm_state.doc_id().to_string().into_bytes()));
         encode(name, &document)
     }
 }

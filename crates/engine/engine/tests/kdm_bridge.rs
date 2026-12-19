@@ -1,12 +1,12 @@
-//! The command bridge to the document's KDM replica (Kition phase 3e, Task 2): every top-level
+//! The command bridge to the document's KDM state (Kition phase 3e, Task 2): every top-level
 //! command replicates as the transactions of its undo steps and reproduces the document in a peer,
 //! typing coalesced into one undo step is one transaction per keystroke, undo after a remote edit
 //! keeps the remote edit, selection-only commands write nothing, the history limit never loses an
 //! edit, a remote deletion of the caret's paragraph leaves a valid selection, two sessions taking
-//! turns at random commands agree with the engine's document equal to its own replica after every
+//! turns at random commands agree with the engine's document equal to its own KDM state after every
 //! step, a remote keystroke in a 2,000-paragraph document keeps every other paragraph's layout
-//! cache key, an undo past the replica's own step limit is exact and keeps the replica, and an undo
-//! whose replica step has nothing left to change takes the step below with it.
+//! cache key, an undo past the KDM state's own step limit is exact and keeps the KDM state, and an undo
+//! whose KDM state step has nothing left to change takes the step below with it.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -38,7 +38,7 @@ fn new_session() -> Session {
     s
 }
 
-/// A second session holding a replica of `a`'s document.
+/// A second session holding a KDM state of `a`'s document.
 fn peer(a: &mut Session) -> Session {
     let mut b = Session::new(Document::new());
     let blobs = a.blobs().unwrap();
@@ -63,7 +63,7 @@ fn sync(a: &mut Session, b: &mut Session) {
             return;
         }
     }
-    panic!("the replicas did not converge");
+    panic!("the KDM states did not converge");
 }
 
 fn canonical(d: &Document) -> Value {
@@ -72,25 +72,25 @@ fn canonical(d: &Document) -> Value {
 
 /// `a` and `b` hold the same replicated state and the same document (ids aside).
 fn assert_same(a: &mut Session, b: &mut Session, what: &str) {
-    assert_eq!(a.state_hash().unwrap(), b.state_hash().unwrap(), "{what}: replicas differ");
+    assert_eq!(a.state_hash().unwrap(), b.state_hash().unwrap(), "{what}: KDM states differ");
     let (x, y) = (canonical(&a.doc), canonical(&b.doc));
     assert!(x == y, "{what}: documents differ:\n{:#?}", differences(&x, &y));
 }
 
-/// The document as read back fresh from the session's replica, without writing anything.
-fn replica_doc(s: &Session) -> Document {
-    let kdm = s.kdm().expect("an edit made the replica");
-    kdm_model::read_document(kdm.replica(), kdm.blobs()).unwrap().0
+/// The document as read back fresh from the session's KDM state, without writing anything.
+fn kdm_state_doc(s: &Session) -> Document {
+    let kdm = s.kdm().expect("an edit made the KDM state");
+    kdm_model::read_document(kdm.kdm_state(), kdm.blobs()).unwrap().0
 }
 
-/// The engine's document is exactly what its replica holds.
+/// The engine's document is exactly what its KDM state holds.
 fn assert_holds(s: &Session, what: &str) {
-    let (mine, held) = (canonical(&s.doc), canonical(&replica_doc(s)));
-    assert!(mine == held, "{what}: the document is not what its replica holds:\n{:#?}", differences(&mine, &held));
+    let (mine, held) = (canonical(&s.doc), canonical(&kdm_state_doc(s)));
+    assert!(mine == held, "{what}: the document is not what its KDM state holds:\n{:#?}", differences(&mine, &held));
 }
 
-/// The replica's own undo steps (one per undoable transaction).
-fn replica_steps(s: &Session) -> usize {
+/// The KDM state's own undo steps (one per undoable transaction).
+fn kdm_state_steps(s: &Session) -> usize {
     s.kdm().map_or(0, |k| k.steps().0)
 }
 
@@ -173,14 +173,14 @@ fn each_edit_replicates_and_reproduces_in_a_peer() {
     for (name, edit) in cases {
         let mut a = new_session();
         let mut b = peer(&mut a);
-        let steps = replica_steps(&a);
+        let steps = kdm_state_steps(&a);
         let entries = a.undo_depth();
         edit(&mut a);
         assert!(a.undo_depth() > entries, "{name}: an undo step");
         let new: Vec<Option<u32>> = a.kdm_undo_steps()[entries..].to_vec();
         assert!(new.iter().all(Option::is_some), "{name}: every new step is held: {new:?}");
         let total: u32 = new.iter().flatten().sum();
-        assert_eq!(replica_steps(&a) - steps, total as usize, "{name}: one replica step per transaction, all the steps'");
+        assert_eq!(kdm_state_steps(&a) - steps, total as usize, "{name}: one KDM state step per transaction, all the steps'");
         assert!(last_steps(&a) >= Some(1), "{name}: the last step wrote");
         assert_eq!(a.kdm_resets(), 0, "{name}");
         assert_holds(&a, name);
@@ -195,7 +195,7 @@ fn typing_a_word_is_one_undo_step_of_one_transaction_per_keystroke() {
     let mut b = peer(&mut a);
     caret_at(&mut a, 1, 0);
     let entries = a.undo_depth();
-    let steps = replica_steps(&a);
+    let steps = kdm_state_steps(&a);
     for (k, c) in ["W", "o", "r", "d"].iter().enumerate() {
         run(&mut a, "text.insert", json!({ "text": c }));
         // Each keystroke is live for collaborators.
@@ -204,7 +204,7 @@ fn typing_a_word_is_one_undo_step_of_one_transaction_per_keystroke() {
     }
     assert_eq!(a.undo_depth(), entries + 1, "one undo step");
     assert_eq!(last_steps(&a), Some(4), "four transactions, one per keystroke");
-    assert_eq!(replica_steps(&a) - steps, 4);
+    assert_eq!(kdm_state_steps(&a) - steps, 4);
     assert!(para_text(&a, 1).starts_with("WordBeta"));
     assert_same(&mut a, &mut b, "typed");
     run(&mut a, "edit.undo", json!({}));
@@ -267,10 +267,10 @@ fn every_edit_replicates_at_the_history_limit() {
     for i in 0..8 {
         caret_at(&mut s, 0, 0);
         run(&mut s, "text.insert", json!({ "text": format!("{i}") }));
-        assert!(replica_doc(&s).plain_text(StoryRef::Body).starts_with(&format!("{i}")), "edit {i} replicated");
-        assert_eq!(last_steps(&s), Some(1), "edit {i}: one replica step");
+        assert!(kdm_state_doc(&s).plain_text(StoryRef::Body).starts_with(&format!("{i}")), "edit {i} replicated");
+        assert_eq!(last_steps(&s), Some(1), "edit {i}: one KDM state step");
     }
-    assert_eq!(s.kdm().unwrap().steps().0, 3, "the replica keeps only the steps the history can take");
+    assert_eq!(s.kdm().unwrap().steps().0, 3, "the KDM state keeps only the steps the history can take");
     run(&mut s, "edit.undo", json!({}));
     assert!(para_text(&s, 0).starts_with("6543210"), "undo reverts the last edit only: {}", para_text(&s, 0));
     assert_holds(&s, "after the undo");
@@ -311,7 +311,7 @@ fn a_remote_deletion_of_the_caret_paragraph_leaves_a_valid_selection() {
 }
 
 #[test]
-fn agent_edits_record_their_origin_and_undo_on_this_replica() {
+fn agent_edits_record_their_origin_and_undo_on_this_kdm_state() {
     let mut s = new_session();
     let agent = Origin::agent("test");
     s.execute_as("edit.replace", &json!({"text": "Alpha", "replacement": "Agent", "all": true}), &agent).unwrap();
@@ -350,7 +350,7 @@ fn an_agent_undo_under_the_persons_later_step_keeps_the_persons_edit() {
 }
 
 #[test]
-fn a_file_newer_than_its_stored_replica_wins_on_open() {
+fn a_file_newer_than_its_stored_kdm_state_wins_on_open() {
     let mut a = new_session();
     let snapshot = a.snapshot().unwrap();
     let blobs = a.blobs().unwrap();
@@ -359,23 +359,23 @@ fn a_file_newer_than_its_stored_replica_wins_on_open() {
     let file = kdm_model::encode("x.docx", &a.doc).unwrap();
 
     let mut b = Session::new(Document::new());
-    b.open_with_replica(&file, &snapshot, blobs.clone()).unwrap();
+    b.open_with_kdm_state(&file, &snapshot, blobs.clone()).unwrap();
     assert!(para_text(&b, 0).starts_with("Newer"), "the file's content");
-    assert_holds(&b, "recorded onto the replica");
-    assert_eq!(b.doc_id().unwrap(), doc_id, "the replica's own identity");
+    assert_holds(&b, "recorded onto the KDM state");
+    assert_eq!(b.doc_id().unwrap(), doc_id, "the KDM state's own identity");
     assert!(!b.dirty, "opening is clean");
     assert_eq!(b.undo_depth(), 0, "opening is not an undo step");
 
     let mut c = Session::new(Document::new());
-    c.open_with_replica(&[], &snapshot, blobs).unwrap();
+    c.open_with_kdm_state(&[], &snapshot, blobs).unwrap();
     send(&mut b, &mut c);
-    assert_same(&mut b, &mut c, "a peer of the older replica gets the file's content");
+    assert_same(&mut b, &mut c, "a peer of the older KDM state gets the file's content");
 }
 
 #[test]
 fn passthroughs_answer_before_any_edit() {
     let mut s = Session::new(Document::new());
-    assert!(s.doc_id().is_none(), "no replica before anything asks for one");
+    assert!(s.doc_id().is_none(), "no KDM state before anything asks for one");
     let version = s.version().unwrap();
     assert!(s.doc_id().is_some());
     assert_eq!(s.kdm_resets(), 0);
@@ -386,7 +386,7 @@ fn passthroughs_answer_before_any_edit() {
 }
 
 #[test]
-fn opening_another_document_replaces_it_on_the_replica() {
+fn opening_another_document_replaces_it_on_the_kdm_state() {
     let mut a = new_session();
     let mut b = peer(&mut a);
     run(&mut a, "file.new", json!({"template": "letter"}));
@@ -489,10 +489,10 @@ fn random_command(s: &mut Session, rng: &mut Rng, picture: &str) -> String {
 
 /// Two sessions take turns at ~250 random commands with a history limit small enough to wrap,
 /// each sending its changes to the other after its command (one line of changes). After every
-/// command the document is exactly what its own replica holds and the selection is valid; every
+/// command the document is exactly what its own KDM state holds and the selection is valid; every
 /// few commands both hold the same replicated state and the same document.
 #[test]
-fn random_commands_keep_document_and_replica_equal_and_peers_agree() {
+fn random_commands_keep_document_and_kdm_state_equal_and_peers_agree() {
     let picture = png();
     for seed in [3u64, 11, 2026] {
         let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
@@ -508,8 +508,8 @@ fn random_commands_keep_document_and_replica_equal_and_peers_agree() {
                 log.push(format!("{name}: {what}"));
                 let context = || format!("seed {seed}, step {step}, {name}; last commands:\n{}", log[log.len().saturating_sub(6)..].join("\n"));
                 assert_eq!(s.kdm_resets(), 0, "{}", context());
-                let (mine, held) = (canonical(&s.doc), canonical(&replica_doc(s)));
-                assert!(mine == held, "the document is not what its replica holds: {}\n{:#?}", context(), differences(&mine, &held));
+                let (mine, held) = (canonical(&s.doc), canonical(&kdm_state_doc(s)));
+                assert!(mine == held, "the document is not what its KDM state holds: {}\n{:#?}", context(), differences(&mine, &held));
                 assert!(s.doc.para_at(&s.sel.focus).is_some_and(|p| s.sel.focus.off <= p.text.len()), "caret out of range: {}", context());
                 send(s, other);
             }
@@ -564,14 +564,14 @@ fn indent(s: &Session, block: usize) -> Option<f32> {
     s.doc.para_at(&Pos::body(block, 0)).and_then(|p| p.props.indent_left)
 }
 
-/// More steps than the replica keeps in one scope (100): the newest undo through the replica, the
+/// More steps than the KDM state keeps in one scope (100): the newest undo through the KDM state, the
 /// older ones from the history's snapshots. The document is exactly what it was at every step, it
-/// stays what its replica holds, and the replica is kept; redo comes back the same way.
+/// stays what its KDM state holds, and the KDM state is kept; redo comes back the same way.
 #[test]
-fn an_undo_past_the_replicas_step_limit_is_exact_and_keeps_the_replica() {
+fn an_undo_past_the_kdm_states_step_limit_is_exact_and_keeps_the_kdm_state() {
     let mut s = new_session();
     let doc_id = s.doc_id();
-    assert!(doc_id.is_some(), "the edits made the replica");
+    assert!(doc_id.is_some(), "the edits made the KDM state");
     caret_at(&mut s, 0, 0);
     let mut states = vec![canonical(&s.doc)];
     for i in 1..=120u16 {
@@ -584,26 +584,26 @@ fn an_undo_past_the_replicas_step_limit_is_exact_and_keeps_the_replica() {
         assert!(s.undo(), "undo to step {k}");
         assert!(canonical(&s.doc) == states[k], "undone to step {k}:\n{:#?}", differences(&canonical(&s.doc), &states[k]));
         assert_holds(&s, &format!("undone to step {k}"));
-        assert_eq!((s.kdm_resets(), s.doc_id()), (0, doc_id.clone()), "the replica is kept at step {k}");
+        assert_eq!((s.kdm_resets(), s.doc_id()), (0, doc_id.clone()), "the KDM state is kept at step {k}");
     }
     assert_eq!(indent(&s, 0), None);
     for (k, state) in states.iter().enumerate().skip(1) {
         assert!(s.redo(), "redo to step {k}");
         assert!(canonical(&s.doc) == *state, "redone to step {k}:\n{:#?}", differences(&canonical(&s.doc), state));
         assert_holds(&s, &format!("redone to step {k}"));
-        assert_eq!((s.kdm_resets(), s.doc_id()), (0, doc_id.clone()), "the replica is kept at step {k}");
+        assert_eq!((s.kdm_resets(), s.doc_id()), (0, doc_id.clone()), "the KDM state is kept at step {k}");
     }
     assert!(!s.can_redo());
-    // An edit after it all is written on the same replica.
+    // An edit after it all is written on the same KDM state.
     run(&mut s, "paragraph.indents", json!({ "left": 7.0 }));
     assert_holds(&s, "an edit after the redos");
     assert_eq!(s.kdm_resets(), 0);
 }
 
-/// A person's undo whose last step's paragraph an agent deleted since: the replica passes that
+/// A person's undo whose last step's paragraph an agent deleted since: the KDM state passes that
 /// step over and takes back the one below in the same call, so the history takes both steps back
-/// together, the replica's steps and the history's stay in line (the blob index follows the
-/// replica's stacks), and the redo brings the step below back.
+/// together, the KDM state's steps and the history's stay in line (the blob index follows the
+/// KDM state's stacks), and the redo brings the step below back.
 #[test]
 fn an_undo_that_passes_over_a_step_takes_the_one_below_with_it() {
     let mut s = new_session();
@@ -628,7 +628,7 @@ fn an_undo_that_passes_over_a_step_takes_the_one_below_with_it() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(indent(&s, 0), None, "the step below is taken back");
     assert_eq!(s.undo_depth(), entries - 2, "both history steps are taken back together");
-    assert_eq!(s.kdm().unwrap().steps(), (undo - 2, redo + 1), "the replica's steps, as the index counts them");
+    assert_eq!(s.kdm().unwrap().steps(), (undo - 2, redo + 1), "the KDM state's steps, as the index counts them");
     assert_eq!(s.kdm_resets(), 0);
     assert_holds(&s, "after the undo");
     assert!(!canonical(&s.doc).to_string().contains("Delta paragraph four."), "the agent's deletion stays");
@@ -647,8 +647,8 @@ fn an_undo_that_passes_over_a_step_takes_the_one_below_with_it() {
 /// An agent's draft refers to a footnote again while the person deletes that footnote, their last
 /// named step (regressions/issue-merge-cancelled-by-repair): the repair of the merged state
 /// deletes the draft's dangling note reference, which takes back all the draft did. The merge
-/// records nothing: no scope, no damage, the state hash, the version and the replica's undo depth
-/// stay, and the history keeps its steps, labels, replica steps and selection (no "Merge Draft").
+/// records nothing: no scope, no damage, the state hash, the version and the KDM state's undo depth
+/// stay, and the history keeps its steps, labels, KDM state steps and selection (no "Merge Draft").
 /// The next Undo is the person's "Delete Footnote" and takes it back exactly.
 #[test]
 fn a_draft_its_repair_takes_back_entirely_leaves_the_history_as_it_was() {
@@ -689,7 +689,7 @@ fn a_draft_its_repair_takes_back_entirely_leaves_the_history_as_it_was() {
     assert_holds(&s, "after the deletion");
     assert_eq!(s.undo_label(), Some("Delete Footnote"));
     let (depth, labels, steps, sel) = (s.undo_depth(), s.undo_labels(), s.kdm_undo_steps(), s.sel.clone());
-    let (replica_depth, replica_steps) = (s.kdm().unwrap().replica().undo_depth(UndoScope::Person), s.kdm().unwrap().steps());
+    let (kdm_state_depth, kdm_state_steps) = (s.kdm().unwrap().kdm_state().undo_depth(UndoScope::Person), s.kdm().unwrap().steps());
     let doc = canonical(&s.doc);
 
     let (scope, damage) = s.merge_changes(&changes, &Origin::agent("agent:writer")).unwrap();
@@ -697,8 +697,8 @@ fn a_draft_its_repair_takes_back_entirely_leaves_the_history_as_it_was() {
     assert_eq!(damage, Damage::None);
     assert_eq!(s.state_hash().unwrap(), hash);
     assert_eq!(s.version().unwrap(), version, "no change is logged, the version stays");
-    assert_eq!(s.kdm().unwrap().replica().undo_depth(UndoScope::Person), replica_depth);
-    assert_eq!(s.kdm().unwrap().steps(), replica_steps);
+    assert_eq!(s.kdm().unwrap().kdm_state().undo_depth(UndoScope::Person), kdm_state_depth);
+    assert_eq!(s.kdm().unwrap().steps(), kdm_state_steps);
     assert_eq!(s.undo_depth(), depth, "no step of the history's");
     assert_eq!(s.undo_labels(), labels, "no Merge Draft label");
     assert_eq!(s.kdm_undo_steps(), steps);

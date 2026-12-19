@@ -60,7 +60,7 @@ fn files(dir: &Path) -> Vec<String> {
 
 fn hosted() -> Session {
     let mut s = Session::for_host(Document::from_text("Hosted document"), HOST);
-    // A document opened from a replica is named after its file: saving it with no path must not
+    // A document opened from a KDM state is named after its file: saving it with no path must not
     // write that name into the process's current folder.
     s.path = Some(PathBuf::from("draft.docx"));
     s

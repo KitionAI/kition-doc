@@ -1,7 +1,7 @@
 format: 1
 id: regressions/issue-paragraph-line-units
 feature: doc.layout.paragraph-spacing
-intent: Preserve line-unit and automatic-spacing attributes through DOCX and replica round trips, and honor nonzero inherited line constraints during layout and point-spacing edits.
+intent: Preserve line-unit and automatic-spacing attributes through DOCX and KDM state round trips, and honor nonzero inherited line constraints during layout and point-spacing edits.
 layer: gate
 source:
   kind: synthetic

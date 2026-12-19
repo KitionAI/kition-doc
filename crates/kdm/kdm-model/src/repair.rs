@@ -1,5 +1,5 @@
 //! The text repair: what the reader drops or clears in a paragraph's text field, written to the
-//! replica instead of waiting for the paragraph's next write:
+//! KDM state instead of waiting for the paragraph's next write:
 //!
 //! - a U+FFFC anchor whose `Inline` object is gone (a merge deleted its note, or the
 //!   repair of the merged state, `validate`, deleted a note reference naming a deleted
@@ -10,10 +10,10 @@
 //! It runs in a transaction ([`repair`], reading the text with the transaction's own edits): inside
 //! a merge's and a restore's one change and undo step, after `validate` (`DocModel`'s
 //! `KitModel::validate` runs both), and as a `system` transaction (not an undo step) after an import, undo or redo and
-//! when the session opens a replica.
+//! when the session opens a KDM state.
 //!
 //! Both are deterministic and idempotent (deleting a character twice, or clearing a mark twice,
-//! is the same as once), so replicas repairing the same state at once converge. Marks this build
+//! is the same as once), so KDM states repairing the same state at once converge. Marks this build
 //! cannot read (another build's) are left as they are.
 
 use std::collections::BTreeSet;

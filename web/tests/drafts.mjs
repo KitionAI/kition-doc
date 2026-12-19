@@ -100,7 +100,7 @@ try {
   const saved = await version()
   await kit.getByTestId('doc-save').click()
   await until(async () => (await version()) > saved, 'saved through the host')
-  await until(() => page.evaluate((path) => window.devHost.history.replica(path) != null, PATH), 'the replica is stored with the save')
+  await until(() => page.evaluate((path) => window.devHost.history.kdmState(path) != null, PATH), 'the KDM state is stored with the save')
   const checkpoint = await page.evaluate(() => window.devHost.recordCheckpoint({ origin: 'save', label: 'Before the review' }))
   assert.equal(checkpoint?.label, 'Before the review', `a labelled checkpoint: ${JSON.stringify(checkpoint)}`)
   const atCheckpoint = await body()

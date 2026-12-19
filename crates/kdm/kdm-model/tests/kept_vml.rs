@@ -8,7 +8,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{SharedBlobs, append_object, assert_same, new_replica, para};
+use common::{SharedBlobs, append_object, assert_same, new_kdm_state, para};
 use kdm_model::{decode, encode, read_document};
 use kition_doc_doc::graphic::{Embedded, EmbeddedRef};
 use kition_doc_doc::{Document, InlineObject, StoryRef};
@@ -59,16 +59,16 @@ fn kept_picture(d: &Document) -> Option<Arc<Embedded>> {
 }
 
 #[test]
-fn kept_vml_and_verbatim_parts_read_back_from_a_replica() {
+fn kept_vml_and_verbatim_parts_read_back_from_a_kdm_state() {
     let doc = document();
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
-    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_same("kept", &doc, &read);
     assert_eq!(kept_picture(&read), kept_picture(&doc));
     assert_eq!(read.passthrough.get("kition-doc:styles.latentStyles"), doc.passthrough.get("kition-doc:styles.latentStyles"));
 
-    // And saved from the replica's view: the picture stays VML, the line stays, the latent styles too.
+    // And saved from the KDM state's view: the picture stays VML, the line stays, the latent styles too.
     let bytes = encode("Kept.docx", &read).unwrap_or_else(|error| panic!("encode: {error}"));
     let again = decode("Kept.docx", &bytes).unwrap_or_else(|error| panic!("decode: {error}"));
     let picture = kept_picture(&again).unwrap_or_else(|| panic!("the picture is still VML"));
@@ -79,7 +79,7 @@ fn kept_vml_and_verbatim_parts_read_back_from_a_replica() {
 }
 
 /// A VML text box keeps its drawing (without its text) as the shape's `vml` extra, which 0.4.x
-/// builds ignore (they write the box as DrawingML), and saving from a replica writes it back.
+/// builds ignore (they write the box as DrawingML), and saving from a KDM state writes it back.
 #[test]
 fn a_kept_vml_text_box_drawing_replicates() {
     const BOX: &str = r##"<w:pict xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="T1" style="width:100pt;height:40pt" fillcolor="#FFFF00" strokecolor="#0000FF" strokeweight="2pt"><v:textbox><w:txbxContent/></v:textbox></v:shape></w:pict>"##;
@@ -105,8 +105,8 @@ fn a_kept_vml_text_box_drawing_replicates() {
     };
     append_object(&mut doc, StoryRef::Body, 0, shape);
     let blobs = SharedBlobs::default();
-    let (replica, _) = new_replica(&doc, &blobs);
-    let (read, _) = read_document(&replica, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
+    let (kdm_state, _) = new_kdm_state(&doc, &blobs);
+    let (read, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|error| panic!("read: {error}"));
     assert_same("kept", &doc, &read);
     let kept = |d: &Document| {
         d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| &p.objects).find_map(|o| match o {

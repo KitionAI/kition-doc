@@ -7,8 +7,8 @@
 //! with its properties part (`itemProps<N>.xml`, a fixed `ds:itemID`), related from the main
 //! document by a `customXml` relationship. This is where OOXML keeps a program's own data: it is
 //! not shown, and other programs keep it when they save. Opened, the id is the document's
-//! (`Document::passthrough` under [`DOC_ID_KEY`], which the replica made for the document takes
-//! as its id); saved, the document's replica id is written there.
+//! (`Document::passthrough` under [`DOC_ID_KEY`], which the KDM state made for the document takes
+//! as its id); saved, the document's KDM state id is written there.
 
 use std::io::{Cursor, Write};
 
@@ -19,7 +19,7 @@ use crate::xml::esc;
 /// The namespace of Kition's part.
 pub const NAMESPACE: &str = "urn:kition:doc:1";
 /// `Document::passthrough` key of the document id a file carried (the bytes of the id). Not a
-/// package part, and not content: the replica keeps no copy (it is the replica's own id).
+/// package part, and not content: the KDM state keeps no copy (it is the KDM state's own id).
 pub const DOC_ID_KEY: &str = "kition-doc:docId";
 /// The `customXml` relationship type.
 pub(crate) const CUSTOM_XML: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml";

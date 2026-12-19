@@ -62,19 +62,19 @@ const HANDLED: &[&str] = &[
     // Paragraph spacing in hundredths of a line, not object references.
     "props.rs: space_before_lines: Option<u32>",
     "props.rs: space_after_lines: Option<u32>",
-    // Manual-width and East Asian group IDs only link adjacent runs, never replica objects.
+    // Manual-width and East Asian group IDs only link adjacent runs, never KDM state objects.
     "props.rs: id: Option<i32>",
     // A kept content control's or custom XML element's id (`Wrapper::id`) only tells adjacent
-    // blocks or runs in one wrapper from those in the next, never a replica object.
+    // blocks or runs in one wrapper from those in the next, never a KDM state object.
     "props.rs: id: u32",
     // `w14:paraId` of a paragraph or row: the file's id, kept as a value (the writer keeps the
     // package's ids unique), not a reference.
     "props.rs: para_id: Option<u32>",
-    // A table's own id (`Document::ensure_table_ids`): the same on every replica, written as its
+    // A table's own id (`Document::ensure_table_ids`): the same on every KDM state, written as its
     // block's id (`table:…`), a value, not a reference.
     "table.rs: id: Option<u32>",
     // A shape's or chart's id in the document (KitDrawing DR2, the drawing's `wp:docPr/@id`): the
-    // same on every replica, a value, not a reference to another object.
+    // same on every KDM state, a value, not a reference to another object.
     "para.rs: uid: u32",
     "graphic.rs: uid: u32",
     // A floating object's place in the stack (`wp:anchor/@relativeHeight`): a value in the
@@ -83,7 +83,7 @@ const HANDLED: &[&str] = &[
     // The same place as the floating object is stored (`StoredFloat::z_order`, `zOrder`).
     "para.rs: z_order: Option<i64>",
     // A connector's glued ends: the shapes' document ids (`uid`, KitDrawing DR2, the same on every
-    // replica) and their connection sites, values like `uid` itself.
+    // KDM state) and their connection sites, values like `uid` itself.
     "graphic.rs: start: Option<(u32, u32)>",
     "graphic.rs: end: Option<(u32, u32)>",
     "section.rs: count: u32",

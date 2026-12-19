@@ -7,7 +7,7 @@
 //! ([`redraw`]).
 
 use kition_doc_doc::{Document, InlineObject};
-use kition_kit::kdm::{ObjectId, Replica, Tx};
+use kition_kit::kdm::{KdmState, ObjectId, Tx};
 use serde_json::{Map, Value};
 
 use crate::KdmResult;
@@ -24,7 +24,7 @@ pub(crate) fn split(mut value: Value) -> (Value, Option<Map<String, Value>>) {
     (value, Some(parts))
 }
 
-/// The id an inline's chart object is made under: the same in every replica.
+/// The id an inline's chart object is made under: the same in every KDM state.
 fn chart_id(inline: &ObjectId) -> ObjectId {
     let base: String = inline.as_str().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-')).take(120).collect();
     ObjectId::from_string(format!("{base}-chart"))
@@ -82,17 +82,17 @@ pub(crate) fn delete(tx: &mut Tx<'_>, inline: &ObjectId) -> KdmResult<()> {
 }
 
 /// Inline `inline`'s serialized value with its stored chart put back.
-pub(crate) fn join(replica: &Replica, inline: &ObjectId, mut value: Value) -> Value {
-    let Ok(Value::String(object)) = replica.get(inline, "chart") else { return value };
+pub(crate) fn join(kdm_state: &KdmState, inline: &ObjectId, mut value: Value) -> Value {
+    let Ok(Value::String(object)) = kdm_state.get(inline, "chart") else { return value };
     let object = ObjectId::from_string(object);
-    let Ok(entries) = replica.map_entries(&object, "parts") else { return value };
+    let Ok(entries) = kdm_state.map_entries(&object, "parts") else { return value };
     if let Some(graphic) = value.get_mut("graphic").and_then(Value::as_object_mut) {
         graphic.insert("chart".into(), Value::Object(entries.into_iter().collect()));
     }
     value
 }
 
-/// Draws every chart of `doc` again from its part and stored chart (the replica stores no drawing
+/// Draws every chart of `doc` again from its part and stored chart (the KDM state stores no drawing
 /// for them).
 pub(crate) fn redraw(doc: &mut Document) {
     let theme = doc.theme_colors();

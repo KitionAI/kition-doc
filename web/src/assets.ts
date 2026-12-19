@@ -1,6 +1,6 @@
 /**
  * The document's pictures and kept package parts in the host's asset store (Kit UI protocol
- * section 7k, `asset.put` and `asset.get`; the kit asset standard). The replica names them
+ * section 7k, `asset.put` and `asset.get`; the kit asset standard). The KDM state names them
  * `kition-asset:<sha256>` and a change carries only that reference, never the bytes: the host keeps
  * the bytes (on the person's machine in the workspace's `.kition/objects/`, on Kition One in its
  * object store).

@@ -210,7 +210,7 @@ features:
     priority: P0
     status: partial
     paths: [crates/engine/doc/src/props.rs, crates/engine/doc/src/resolve.rs, crates/engine/layout/src/two_lines.rs, crates/engine/layout/src/inline_groups.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/display.rs, crates/engine/layout/src/hit.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs, crates/engine/engine/tests/two_lines.rs, crates/kdm/kdm-model/src/text.rs, crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/tests/two_lines.rs]
-    gap: Enclosing brackets, rotated or bidirectional groups, explicit controls/objects, simultaneous manual widths, inherited anonymous and replica boundaries, and exact agreement with the reference pages remain incomplete.
+    gap: Enclosing brackets, rotated or bidirectional groups, explicit controls/objects, simultaneous manual widths, inherited anonymous and KDM state boundaries, and exact agreement with the reference pages remain incomplete.
     cases: [regressions/issue-two-lines-in-one]
     since: "2026-11-17"
   - id: doc.layout.manual-run-width
@@ -219,7 +219,7 @@ features:
     priority: P0
     status: partial
     paths: [crates/engine/doc/src/props.rs, crates/engine/doc/src/resolve.rs, crates/engine/layout/src/fit_text.rs, crates/engine/layout/src/para.rs, crates/formats/docx/src/read/props.rs, crates/formats/docx/src/write/props.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/fit_text.rs, crates/kdm/kdm-model/src/text.rs, crates/kdm/kdm-model/model/schema.json, crates/kdm/kdm-model/tests/fit_text.rs]
-    gap: Groups containing explicit controls or objects, inherited anonymous run boundaries, anonymous replica boundaries and exact agreement with the reference pages remain incomplete.
+    gap: Groups containing explicit controls or objects, inherited anonymous run boundaries, anonymous KDM state boundaries and exact agreement with the reference pages remain incomplete.
     cases: [regressions/issue-manual-run-width]
     since: "2026-11-17"
   - id: doc.render.character-scale
@@ -532,7 +532,7 @@ features:
     cases: [regressions/issue-new-comment, doc.editor.comment-input/insert-comment-button]
     since: "2026-11-28"
   - id: doc.editor.input-method
-    title: "Chinese, Japanese and Korean input methods in the text: what is being composed shows at the caret in the text's font and size, underlined, the text after it moved on and the caret at the input method's cursor, over the selected text if any (the selection back when it is taken away); it is session state (`inspect().preedit`), never the document, its replica, an undo step or a change to save; the input method's hidden field sits where a composition starts (`inspect().inputAt`), as tall as the line, so the candidate window opens under the line at any zoom, scroll and page and in table cells; the keys of a composition (Enter, Escape, the arrows, Tab, Backspace) are the input method's; each commit is one undo step of its own; a click, a key, an undo or another's edit takes a composition away and the commit goes in at the caret"
+    title: "Chinese, Japanese and Korean input methods in the text: what is being composed shows at the caret in the text's font and size, underlined, the text after it moved on and the caret at the input method's cursor, over the selected text if any (the selection back when it is taken away); it is session state (`inspect().preedit`), never the document, its KDM state, an undo step or a change to save; the input method's hidden field sits where a composition starts (`inspect().inputAt`), as tall as the line, so the candidate window opens under the line at any zoom, scroll and page and in table cells; the keys of a composition (Enter, Escape, the arrows, Tab, Backspace) are the input method's; each commit is one undo step of its own; a click, a key, an undo or another's edit takes a composition away and the commit goes in at the caret"
     dimension: [function]
     priority: P1
     status: partial
@@ -694,9 +694,9 @@ features:
     dimension: [ai]
     priority: P1
     status: has
-    paths: [bindings/wasm/src/collab.rs, bindings/headless/tests/replica.rs]
+    paths: [bindings/wasm/src/collab.rs, bindings/headless/tests/kdm_state.rs]
     requirements: [AX13]
-    cases: [doc.agent.draft/costs-paragraph, regressions/issue-draft-replica-open]
+    cases: [doc.agent.draft/costs-paragraph, regressions/issue-draft-kdm-state-open]
     since: "2026-11-17"
   - id: doc.collab.drafts
     title: "Drafts merge in and earlier versions restore as one undo step"
@@ -704,18 +704,18 @@ features:
     priority: P1
     status: partial
     paths: [bindings/wasm/src/collab.rs, bindings/wasm/src/lib.rs, crates/engine/engine/src/kdm_bridge.rs, crates/kdm/kdm-model/src/session.rs, web/tests/drafts.mjs]
-    target: "Kit UI protocol section 7 (replica/restore); engine contract members mergeChanges, compareChanges, restoreState, changesSince, modelReply, modelBatch, modelDescribe"
+    target: "Kit UI protocol section 7 (kdmState/restore); engine contract members mergeChanges, compareChanges, restoreState, changesSince, modelReply, modelBatch, modelDescribe"
     gap: "Engine tests merge a draft, compare it first, restore a version, answer a receipt and name reply ids, and web/ test:contract checks the built engine exports every member; web/tests/drafts.mjs drives a draft (compare, merge over the person's edits, Undo, Redo) and a labelled checkpoint's restore in the editor through the dev host only. Not yet driven in the editor: a colliding draft refused, and a checkpoint kept across a save and reload; the editor has no control of its own to save a labelled version or to say why a draft was refused (the refusal reaches the host only)."
     cases: [regressions/issue-merge-repair-reads-text, regressions/issue-merge-cancelled-by-repair, regressions/issue-merge-ids-in-step, doc.collab.drafts/editor]
     since: "2026-11-25"
-  - id: doc.collab.replica-merges-file
-    title: "A document changed outside Kition keeps its history: the stored replica opens and the newer file is recorded on it as one import change"
+  - id: doc.collab.kdm-state-merges-file
+    title: "A document changed outside Kition keeps its history: the stored KDM state opens and the newer file is recorded on it as one import change"
     dimension: [collab, data-safety]
     priority: P1
     status: has
-    paths: [web/src/App.tsx, crates/engine/engine/src/kdm_bridge.rs, crates/engine/engine/tests/kdm_bridge.rs, web/tests/replica-merge.mjs]
+    paths: [web/src/App.tsx, crates/engine/engine/src/kdm_bridge.rs, crates/engine/engine/tests/kdm_bridge.rs, web/tests/kdm-state-merge.mjs]
     target: "Kit UI protocol section 7, UI-R1"
-    cases: [regressions/issue-replica-merges-file]
+    cases: [regressions/issue-kdm-state-merges-file]
     since: "2026-11-24"
   - id: doc.collab.live
     title: "Ordered document co-editing, personal undo and collaborator colours"
@@ -991,7 +991,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/kdm/kdm-model/src/comments.rs, crates/kdm/kdm-model/model/schema.json, web/src/App.tsx, web/tests/comment-panel.mjs, web/tests/host/comments.ts]
     gap: "The panel offers people to mention only on a host that finds them (`people.mention`). A .docx has no place for mentions in its comments: another word processor shows the plain text \"@Name\", and the people are Kition's own (its custom XML part)."
     since: "2026-12-15"
-    cases: [doc.review.comment-mentions/engine-docx-replica, doc.review.comment-mentions/editor-roundtrip]
+    cases: [doc.review.comment-mentions/engine-docx-kdm-state, doc.review.comment-mentions/editor-roundtrip]
   - id: doc.review.comment-suggestions
     title: "Suggested changes in comments: accepted as a tracked change by who suggested it, or rejected"
     dimension: [function, collab]

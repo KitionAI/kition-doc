@@ -50,7 +50,7 @@ Measured by grepping `crates/formats/docx/src/read` and `src/write` for the OOXM
 | Tracked insertions and deletions (`w:ins`/`w:del`), paragraph-mark revisions | ✅ | ✅ | — |
 | Formatting revisions (`w:rPrChange`, `w:pPrChange`, `w:sectPrChange`, `w:tblPrChange`, `w:trPrChange`, `w:tcPrChange`, `w:numberingChange`) | ✅ | ✅ | Kept on open and save, schema order (change element last); changes inside `styles.xml` are dropped. RTF/ODT ignore them |
 | Move tracking (`w:moveFrom`/`w:moveTo`) | 🟡 | ❌ | Read as plain insert/delete |
-| Fields (`w:fldChar`, `w:fldSimple`), TOC, cross-references, `ADDIN` citations | ✅ | ✅ | Field codes Word supports but we don't evaluate keep their cached result. Each `w:instrText` run's formatting survives repeated saves and replicas (`issue-eq-field-code`) |
+| Fields (`w:fldChar`, `w:fldSimple`), TOC, cross-references, `ADDIN` citations | ✅ | ✅ | Field codes Word supports but we don't evaluate keep their cached result. Each `w:instrText` run's formatting survives repeated saves and KDM states (`issue-eq-field-code`) |
 | Content controls (`w:sdt`) | 🟡 | ❌ | Content kept, the control (type, binding, placeholder, lock) dropped |
 | Legacy form fields (`w:ffData`), check boxes, drop-downs | ❌ | ❌ | |
 | DrawingML pictures inline and anchored (`wp:anchor`), wrap square/tight/through/top-bottom | ✅ | ✅ | Tight/through read and written (their wrap polygon's bounds kept; charts and diagrams wrap to it); colour adjustments (`a:lum` brightness and contrast, washout, `a:grayscl`, `a:biLevel`, `a:alphaModFix`) drawn and saved (`issue-picture-adjust-read`, `issue-picture-adjust-draw`) |
@@ -66,7 +66,7 @@ Measured by grepping `crates/formats/docx/src/read` and `src/write` for the OOXM
 | Custom XML parts, document properties, bibliography sources | 🟡 | 🟡 | Custom properties round-trip; bibliography sources pending |
 | Ruby | ❌ | ❌ | East Asian layout |
 | East Asian run settings (`w:eastAsianLayout`) | ✅ | ✅ | Signed group IDs, combine, bracket kinds, vertical and compression flags survive three DOCX saves, including explicit false. Basic two-lines-in-one layout is partial; bracket rendering, rotation, bidi and mixed-control combinations remain incomplete (`issue-two-lines-in-one`). |
-| Manual run width (`w:fitText`) | 🟡 | 🟡 | Widths and signed IDs survive repeated DOCX saves; contiguous IDs share one layout width across formatting. Anonymous direct runs stay independent. Explicit controls/objects, inherited anonymous boundaries and anonymous replica boundaries remain incomplete (`issue-manual-run-width`). |
+| Manual run width (`w:fitText`) | 🟡 | 🟡 | Widths and signed IDs survive repeated DOCX saves; contiguous IDs share one layout width across formatting. Anonymous direct runs stay independent. Explicit controls/objects, inherited anonymous boundaries and anonymous KDM state boundaries remain incomplete (`issue-manual-run-width`). |
 | Document grid (`w:docGrid`) | ✅ | ✅ | Section type, line pitch and character spacing survive DOCX save/reopen; layout uses line grids with paragraph opt-out and exact-spacing overrides (`document_grid.rs`). |
 | Glossary document (building blocks), `w:altChunk`, sub-documents | ❌ | ❌ | |
 | Hostile input | ✅ | — | `malformed.rs`, capped allocations, never-crash standard |

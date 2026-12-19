@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{Session, SharedBlobs, assert_fresh, assert_no_dangling, assert_replica_clean, body_para, draft, edit, first, merge, person, rich};
+use common::{Session, SharedBlobs, assert_fresh, assert_kdm_state_clean, assert_no_dangling, body_para, draft, edit, first, merge, person, rich};
 use kition_doc_doc::props::{CharProps, NumRef};
 use kition_doc_doc::{Document, ListKind, PartKind, Path, StoryRef};
 use kition_kit::kdm::{ObjectId, Origin};
@@ -18,7 +18,7 @@ fn agent() -> Origin {
 
 fn assert_clean(s: &Session) {
     assert_no_dangling(&s.model().document);
-    assert_replica_clean(s.replica());
+    assert_kdm_state_clean(s.kdm_state());
     assert_fresh(s);
 }
 
@@ -57,7 +57,7 @@ fn lists_made_in_a_draft_and_meanwhile_are_both_kept() {
     assert_ne!(level(0), level(2), "each paragraph keeps the list its side made");
     // A list shared by two `Num`s (restart numbering) keeps one definition.
     let root = ObjectId::from_string("document");
-    let entries = a.replica().map_entries(&root, "lists").unwrap_or_else(|e| panic!("{e}"));
+    let entries = a.kdm_state().map_entries(&root, "lists").unwrap_or_else(|e| panic!("{e}"));
     edit(&mut a, &blobs, |d| {
         let n = d.para(StoryRef::Body, &Path::top(0)).and_then(|p| p.props.numbering).map(|n| n.num).unwrap_or(0);
         let restarted = d.numbering.restart(n).unwrap_or_else(|| panic!("restart"));
@@ -66,7 +66,7 @@ fn lists_made_in_a_draft_and_meanwhile_are_both_kept() {
     assert_clean(&a);
     let doc = &a.model().document;
     assert_eq!((doc.numbering.nums.len(), doc.numbering.abstracts.len()), (4, 3), "a restart shares its definition");
-    let now = a.replica().map_entries(&root, "lists").unwrap_or_else(|e| panic!("{e}"));
+    let now = a.kdm_state().map_entries(&root, "lists").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(now.len(), entries.len() + 1, "the restart is one new entry");
     // The other lists keep their definitions (their `order` may be renumbered: the merge left two
     // lists made at one place with one order).
@@ -76,7 +76,7 @@ fn lists_made_in_a_draft_and_meanwhile_are_both_kept() {
     let now_held = held(&now);
     assert!(held(&entries).iter().all(|entry| now_held.contains(entry)), "the other lists keep their definitions");
     assert!(a.undo().unwrap_or_else(|e| panic!("undo: {e}")).0);
-    assert_eq!(a.replica().map_entries(&root, "lists").unwrap_or_else(|e| panic!("{e}")), entries, "undo takes the restart back");
+    assert_eq!(a.kdm_state().map_entries(&root, "lists").unwrap_or_else(|e| panic!("{e}")), entries, "undo takes the restart back");
     assert_eq!((a.model().document.numbering.nums.len(), a.model().document.numbering.abstracts.len()), (3, 3));
 }
 
@@ -98,10 +98,10 @@ fn a_note_reference_to_a_part_the_draft_deleted_goes() {
     assert_eq!(p.plain_text(), "typed Paragraph 0", "the typing is kept");
     assert!(p.objects.is_empty(), "the reference is gone");
     assert!(
-        a.replica()
+        a.kdm_state()
             .objects_of_type("Inline")
             .iter()
-            .all(|o| a.replica().get(o, "value").ok().and_then(|v| v.get("kind").cloned()) != Some(json!("noteRef"))),
+            .all(|o| a.kdm_state().get(o, "value").ok().and_then(|v| v.get("kind").cloned()) != Some(json!("noteRef"))),
         "its inline object is deleted"
     );
 }
@@ -113,17 +113,17 @@ fn a_note_reference_naming_a_part_that_is_gone_goes() {
     let (mut d, base) = draft(&a, 2, &blobs);
     // An agent's draft writes an inline object as a note reference naming no part.
     let inline = d
-        .replica()
+        .kdm_state()
         .objects_of_type("Inline")
         .into_iter()
-        .find(|o| d.replica().get(o, "value").ok().and_then(|v| v.get("kind").cloned()) == Some(json!("noteRef")))
+        .find(|o| d.kdm_state().get(o, "value").ok().and_then(|v| v.get("kind").cloned()) == Some(json!("noteRef")))
         .unwrap_or_else(|| panic!("the note reference's inline object"));
-    let mut value = d.replica().get(&inline, "value").unwrap_or_else(|e| panic!("{e}"));
+    let mut value = d.kdm_state().get(&inline, "value").unwrap_or_else(|e| panic!("{e}"));
     value["id"] = json!("gone-part");
     let target = inline.clone();
     d.record(&agent(), move |tx| Ok(tx.set(&target, "value", value.clone())?)).unwrap_or_else(|e| panic!("record: {e}"));
     merge(&mut a, &d, &base, &agent());
-    assert!(!a.replica().exists(&inline), "the repair deletes the anchor");
+    assert!(!a.kdm_state().exists(&inline), "the repair deletes the anchor");
     assert_clean(&a);
     let p = a.model().document.para(StoryRef::Body, &Path::top(0)).cloned().unwrap_or_else(|| panic!("paragraph 0"));
     assert_eq!((p.plain_text(), p.objects.len()), ("Paragraph 0".to_owned(), 0));
@@ -145,9 +145,9 @@ fn a_body_left_without_paragraphs_gets_an_empty_one() {
     merge(&mut a, &d, &base, &agent());
     assert_clean(&a);
     let root = ObjectId::from_string("document");
-    let body = a.replica().list(&root, "body").unwrap_or_else(|e| panic!("{e}"));
+    let body = a.kdm_state().list(&root, "body").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(body.len(), 1, "one paragraph: {body:?}");
-    assert_eq!(a.replica().get(&body[0], "kind").ok(), Some(Value::from("paragraph")));
+    assert_eq!(a.kdm_state().get(&body[0], "kind").ok(), Some(Value::from("paragraph")));
     assert_eq!(a.model().document.body.len(), 1);
     assert_eq!(text(&a.model().document, 0), "");
 }
@@ -157,7 +157,7 @@ fn an_object_a_draft_lists_twice_is_listed_once() {
     let blobs = SharedBlobs::default();
     let mut a = first(&rich(), &blobs);
     let root = ObjectId::from_string("document");
-    let body = a.replica().list(&root, "body").unwrap_or_else(|e| panic!("{e}"));
+    let body = a.kdm_state().list(&root, "body").unwrap_or_else(|e| panic!("{e}"));
     let view = a.model().document.clone();
     let (mut d, base) = draft(&a, 2, &blobs);
     let (first_block, len) = (body[0].clone(), body.len());
@@ -170,7 +170,7 @@ fn an_object_a_draft_lists_twice_is_listed_once() {
     let (scope, _) = a.merge_changes(&bytes, &person("test")).unwrap_or_else(|error| panic!("merge: {error}"));
     assert_eq!(scope, None, "a merge that changes nothing is no step");
     assert_eq!(a.version(), version, "and logs no change");
-    assert_eq!(a.replica().list(&root, "body").unwrap_or_else(|e| panic!("{e}")), body, "the later entry goes");
+    assert_eq!(a.kdm_state().list(&root, "body").unwrap_or_else(|e| panic!("{e}")), body, "the later entry goes");
     common::assert_same("the view", &a.model().document, &view);
     assert_clean(&a);
 }

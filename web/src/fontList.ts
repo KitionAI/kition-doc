@@ -13,7 +13,7 @@ export function useFontList() {
   current.current = doc
   const load = useCallback(() => {
     if (!doc) return
-    const version = doc.info.replica?.join(',') ?? doc.info.revision
+    const version = doc.info.kdmState?.join(',') ?? doc.info.revision
     let list = lists.get(doc)
     if (list?.version !== version) {
       const fonts = query<{ fonts: FontEntry[] }>('font.list').then((answer) => {

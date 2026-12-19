@@ -144,8 +144,8 @@ pub(crate) struct Undo {
     pub(crate) label: String,
     pub(crate) doc: Document,
     pub(crate) sel: Selection,
-    /// How many of the document replica's undo steps this step took ([`crate::kdm_bridge`]):
-    /// `Some(0)` for a step that changed nothing replicated, `None` for one the replica does not
+    /// How many of the document KDM state's undo steps this step took ([`crate::kdm_bridge`]):
+    /// `Some(0)` for a step that changed nothing replicated, `None` for one the KDM state does not
     /// hold (taken before a reset, or put back by [`Session::restore`]), which undoes from this
     /// snapshot instead.
     pub(crate) steps: Option<u32>,
@@ -171,7 +171,7 @@ pub struct EditSnapshot {
     typing_open: bool,
     join_next: bool,
     dirty: bool,
-    /// The replica bridge's counters then (see [`crate::kdm_bridge::Mark`]).
+    /// The KDM state bridge's counters then (see [`crate::kdm_bridge::Mark`]).
     kdm: crate::kdm_bridge::Mark,
 }
 
@@ -292,17 +292,17 @@ pub struct Session {
     pub(crate) saved: Option<Document>,
     /// The undo limit (default 500).
     pub(crate) undo_limit: usize,
-    /// How many undo steps were ever pushed (only grows): the replica bridge finds the steps a
+    /// How many undo steps were ever pushed (only grows): the KDM state bridge finds the steps a
     /// command pushed by it, since at the limit a push leaves the stack's length unchanged.
     pub(crate) pushed: u64,
     /// How deep [`Session::run`] is nested: 0 between top-level calls.
     pub(crate) depth: u32,
     /// Whether the running top-level command pushed an undo step: a nested command then pushes
-    /// none, so one top-level command is one undo step (and one replica transaction).
+    /// none, so one top-level command is one undo step (and one KDM state transaction).
     pub(crate) run_pushed: bool,
-    /// The document's KDM replica and what it last saw ([`crate::kdm_bridge`]).
+    /// The document's KDM state and what it last saw ([`crate::kdm_bridge`]).
     pub(crate) link: crate::kdm_bridge::Link,
-    /// Who the commands act for on the replica; `None`: the local person.
+    /// Who the commands act for on the KDM state; `None`: the local person.
     pub(crate) origin: Option<kdm_model::kition_kit::kdm::Origin>,
     /// Only comments may be written (a commenter of a shared document, Kit UI protocol
     /// `document.comments`): [`Session::set_comment_only`].
@@ -654,16 +654,16 @@ impl Session {
     pub fn stamp_save(&mut self) {
         let stamped = self.stamp_of(&self.doc);
         if stamped.properties != self.doc.properties {
-            // A change the replica bridge must see (the dirty flag is the caller's).
+            // A change the KDM state bridge must see (the dirty flag is the caller's).
             self.rev = self.rev.wrapping_add(1);
             self.doc.properties = stamped.properties;
         }
         self.saved = Some(self.doc.clone());
     }
     /// The document as a save writes it, stamped like [`Session::stamp_save`], leaving the
-    /// document (and its replica) as it is: for a front end that keeps the document's replica
+    /// document (and its KDM state) as it is: for a front end that keeps the document's KDM state
     /// beside the file (Kition's embedded editor), where saving is not an edit of the shared
-    /// document. [`Session::open_with_replica`] compares a file to its replica without the stamp.
+    /// document. [`Session::open_with_kdm_state`] compares a file to its KDM state without the stamp.
     /// The session remembers what it wrote, so saving again with nothing new writes the same.
     pub fn save_stamped(&mut self) -> Document {
         let doc = self.stamp_of(&self.doc);
@@ -733,7 +733,7 @@ impl Session {
         let scope = self.undo_scope();
         self.history.iter().rev().filter(|u| u.scope == scope).map(|u| u.label.clone()).collect()
     }
-    /// Undoes the last step of [`Session::undo_scope`]. On a document with a replica, the replica
+    /// Undoes the last step of [`Session::undo_scope`]. On a document with a KDM state, the KDM state
     /// steps back the transactions the step took and the document becomes its result, which keeps
     /// every collaborator's edit since, and the other scope's ([`crate::kdm_bridge`]).
     pub fn undo(&mut self) -> bool {
@@ -758,7 +758,7 @@ impl Session {
         let from = if redo { &self.redo } else { &self.history };
         let Some(i) = from.iter().rposition(|u| u.scope == scope) else { return false };
         if i + 1 < from.len() {
-            // The other scope has steps after this one: only the replica can take this one back
+            // The other scope has steps after this one: only the KDM state can take this one back
             // and keep theirs.
             return self.step_under(redo, i, scope);
         }
@@ -785,8 +785,8 @@ impl Session {
         }
         true
     }
-    /// [`Session::step`] for a step under the other scope's later ones: the replica undoes (or
-    /// redoes) its transactions and the document becomes the replica's view. A step the replica
+    /// [`Session::step`] for a step under the other scope's later ones: the KDM state undoes (or
+    /// redoes) its transactions and the document becomes the KDM state's view. A step the KDM state
     /// does not hold can't be taken back without the later steps, so there is nothing to do.
     fn step_under(&mut self, redo: bool, i: usize, scope: UndoScope) -> bool {
         let from = if redo { &self.redo } else { &self.history };
@@ -815,7 +815,7 @@ impl Session {
 
     /// Replace the document (open/new).
     pub fn set_document(&mut self, doc: Document) {
-        // The replica (if the document has one) gets the new document as one change that is
+        // The KDM state (if the document has one) gets the new document as one change that is
         // nobody's undo step ([`crate::kdm_bridge`]).
         self.link.replaced = true;
         self.document_id = self.document_id.wrapping_add(1);
@@ -921,7 +921,7 @@ impl Session {
             // What the last save wrote: not an edit (a document taken back to it saves the same).
             saved: _,
             undo_limit,
-            // The replica bridge: what `restore` must take back of it is in `kdm`.
+            // The KDM state bridge: what `restore` must take back of it is in `kdm`.
             pushed: _,
             depth: _,
             run_pushed: _,
@@ -949,8 +949,8 @@ impl Session {
     /// selection or undo/redo (undo steps the limit pushed out meanwhile come back). The layout
     /// is recomputed.
     ///
-    /// On a document with a replica, the replica undoes the transactions the commands took (a
-    /// collaborator's edit since stays, and then the document is the replica's result).
+    /// On a document with a KDM state, the KDM state undoes the transactions the commands took (a
+    /// collaborator's edit since stays, and then the document is the KDM state's result).
     pub fn restore(&mut self, snap: EditSnapshot) {
         self.sync_kdm();
         let EditSnapshot { doc, sel, history_len, evicted, head, redo, typing_open, join_next, dirty, kdm } = snap;
@@ -1022,7 +1022,7 @@ impl Session {
     /// Run a command by id with JSON params (the single entry point for the editor and for
     /// Kition's agent). Mutating commands are undoable; a failed command leaves the document as
     /// it was; a panic inside a command becomes an error. After a top-level command, what it
-    /// changed is written to the document's replica ([`crate::kdm_bridge`]).
+    /// changed is written to the document's KDM state ([`crate::kdm_bridge`]).
     pub fn run(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
         // A hosted session's command, and every command it runs, reaches files only through the
         // host and starts no program.

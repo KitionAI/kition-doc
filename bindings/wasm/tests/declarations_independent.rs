@@ -31,7 +31,7 @@ use base64::Engine as _;
 use kdm_model::DocModel;
 use kition_doc_doc::{Block, PartKind, StoryRef};
 use kition_doc_kit::DocDocument;
-use kition_kit::kdm::{ActorId, FieldKind, ObjectId, Replica};
+use kition_kit::kdm::{ActorId, FieldKind, KdmState, ObjectId};
 use kition_kit::session::{KitModel, MemoryBlobs};
 use kition_kit::{KitCommand, KitDocument};
 use serde_json::{Value, json};
@@ -623,7 +623,7 @@ ROW edit.pasteText | sel=b1:6-10 | params={"text":"x"} | holds=b1{text,@};doc{se
 ROW edit.pasteText | sel=b1:6 (caret) | params={"text":"a\nb"} | holds=b1{text~,para,@};doc{styles,settings,revisions} | windows=doc.body | facts=none | reads=selection,pending | note=line breaks -> split_para: next-style chain of b1's style read; empty list item would leave the list
 ROW edit.pasteText | sel=b1:6 (caret) | params={} | holds=b1{text~,para,@};doc{styles} | windows=doc.body | facts=clipboard | reads=selection,pending | note=no text: clipboard fragment's plain text (empty when none: no error) [review: handler premises and same-field protection independently checked]
 ROW edit.redo | sel=none | params={} | holds=doc{*} | windows=none | facts=none | reads=other:redoStack,other:origin,selection | note=pure; newest redo step of the caller's scope: whole document + selection swapped back
-ROW edit.redo | sel=none | params={"scope":"agent"} | holds=doc{*} | windows=none | facts=none | reads=other:redoStack,other:kdmReplica | note=other scope has later steps: replica step_under redoes only that step
+ROW edit.redo | sel=none | params={"scope":"agent"} | holds=doc{*} | windows=none | facts=none | reads=other:redoStack,other:kdmKdmState | note=other scope has later steps: KDM state step_under redoes only that step
 ROW edit.replace | sel=b1:6-10 | params={"text":"beta","replacement":"B"} | holds=allblocks{text};b1{text,@};doc{settings,revisions} | windows=doc.body | facts=none | reads=selection,pending,find | note=selection == match: replaced, next match selected; every body paragraph's text searched (twice + remaining count)
 ROW edit.replace | sel=b1:0-5 | params={"text":"beta","replacement":"B"} | holds=allblocks{text} | windows=doc.body | facts=none | reads=selection,find | note=selection is not a match: nothing replaced, selection moved to next match
 ROW edit.replace | sel=part:header/0:0 | params={"text":"Head","replacement":"H"} | holds=part:header{blocks};part:header/0{text,@} | windows=part:header.blocks | facts=none | reads=selection,find | note=story = selection's story (header part)
@@ -631,7 +631,7 @@ ROW edit.replace | sel=b1:6-10 | params={"text":"e","replacement":"E","all":true
 ROW edit.replace | sel=b1:6-10 | params={"text":"a","replacement":"b","matchCase":true,"all":true} | holds=allblocks{text};doc{settings,revisions} | windows=doc.body | facts=time | reads=selection,find,pending,author | note=track_changes on: per match type_text (props from pending if set, else char before match end), each a revision
 ROW edit.replace | sel=part:footnote/0:0 | params={"text":"note","replacement":"N","all":true} | holds=part:footnote{blocks} | windows=none | facts=none | reads=selection,find | note=story of focus = the footnote part
 ROW edit.undo | sel=none | params={} | holds=doc{*} | windows=none | facts=none | reads=other:undoStack,other:origin,selection | note=pure; newest step of the caller's scope on top: whole doc+selection restored from snapshot
-ROW edit.undo | sel=none | params={"scope":"person"} | holds=doc{*} | windows=none | facts=none | reads=other:undoStack,other:kdmReplica | note=other scope's steps above it: replica takes back only that step (step_under)
+ROW edit.undo | sel=none | params={"scope":"person"} | holds=doc{*} | windows=none | facts=none | reads=other:undoStack,other:kdmKdmState | note=other scope's steps above it: KDM state takes back only that step (step_under)
 # ---- cmd/text.rs, equation.rs, drawing.rs
 ROW text.move | sel=b1:6-10 | params={"to":{"block":3,"off":3}} | holds=b1{text~,@};b3{text~,@} | windows=doc.body | facts=paraIds | reads=selection,mode | note=stage 1 (drag text): copy_range of "beta" (its runs; the props of b1 are not kept: one-paragraph insert keeps the target's), insert_fragment into b3 at 3 first (split_off/append; para ids in use read to drop copied ids), then delete_range of b1 6..10; the place after the removal follows by arithmetic, no read; revisions only when tracked
 ROW text.insert | sel=b1:6-10 | params={"text":"x"} | holds=b1{text~,@};doc{settings,revisions} | windows=doc.body | facts=time | reads=selection,pending,mode,math,author | note=replaces "beta"; formatting from the char before the focus (pending wins); revisions read only when tracking
@@ -868,9 +868,9 @@ pub fn fixture() -> DocDocument {
 /// Names of the fixture's objects by the tool ids `under` gives them.
 fn names(doc: &mut DocDocument) -> (BTreeMap<String, String>, Vec<String>) {
     let snapshot = doc.snapshot().unwrap();
-    let replica = Replica::load(DocModel::schema(), &snapshot, ActorId::random()).unwrap();
+    let kdm_state = KdmState::load(DocModel::schema(), &snapshot, ActorId::random()).unwrap();
     let blobs = MemoryBlobs::default();
-    let (document, _) = kdm_model::read_document(&replica, &blobs).unwrap();
+    let (document, _) = kdm_model::read_document(&kdm_state, &blobs).unwrap();
     let mut map = BTreeMap::new();
     let mut paragraphs = Vec::new();
     map.insert("document".to_owned(), "doc".to_owned());
@@ -936,9 +936,9 @@ fn names(doc: &mut DocDocument) -> (BTreeMap<String, String>, Vec<String>) {
             thread += 1;
         }
     }
-    for object in replica.objects_of_type("Inline") {
-        let uid = replica.get(&object, "uid").unwrap_or_default();
-        let value = replica.get(&object, "value").unwrap_or_default();
+    for object in kdm_state.objects_of_type("Inline") {
+        let uid = kdm_state.get(&object, "uid").unwrap_or_default();
+        let value = kdm_state.get(&object, "value").unwrap_or_default();
         // A picture and an equation have their numbers too.
         let kind = match value["kind"].as_str() {
             Some("image") => "inline:pic",
@@ -980,15 +980,15 @@ struct Ownership(BTreeMap<(String, String), BTreeSet<String>>, BTreeMap<String, 
 
 impl Ownership {
     fn fixture(doc: &mut DocDocument, names: &BTreeMap<String, String>) -> Self {
-        let replica = Replica::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
-        let schema = replica.schema();
+        let kdm_state = KdmState::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
+        let schema = kdm_state.schema();
         let mut named = BTreeMap::new();
         for (ty, def) in &schema.types {
-            for id in replica.objects_of_type(ty) {
+            for id in kdm_state.objects_of_type(ty) {
                 if ty == "Document" {
                     named.insert(id, "doc".to_owned());
                 } else if let Some(tool) = &def.tool_id {
-                    let value = replica.get(&id, &tool.field).unwrap();
+                    let value = kdm_state.get(&id, &tool.field).unwrap();
                     let value = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
                     if let Some(name) = names.get(&format!("{}{value}", tool.prefix)) {
                         named.insert(id, name.clone());
@@ -999,23 +999,23 @@ impl Ownership {
         // The readings name Table fields on their owning Block (t4), and a cell by its
         // row/column indexes. Neither unnamed object introduces a new tool identity.
         for (id, name) in named.clone() {
-            match replica.object_type(&id).unwrap().as_str() {
+            match kdm_state.object_type(&id).unwrap().as_str() {
                 "Block" => {
-                    if let Some(table) = replica.get(&id, "table").unwrap().as_str() {
+                    if let Some(table) = kdm_state.get(&id, "table").unwrap().as_str() {
                         named.insert(ObjectId::from_string(table), name);
                     }
                 }
                 "Row" => {
-                    for (c, cell) in replica.list(&id, "cells").unwrap().into_iter().enumerate() {
+                    for (c, cell) in kdm_state.list(&id, "cells").unwrap().into_iter().enumerate() {
                         named.insert(cell, format!("c{}/{c}", name.trim_start_matches('r')));
                     }
                 }
                 "Document" => {
-                    for (i, rev) in replica.list(&id, "revisions").unwrap().into_iter().enumerate() {
+                    for (i, rev) in kdm_state.list(&id, "revisions").unwrap().into_iter().enumerate() {
                         named.insert(rev, format!("rev:{i}"));
                     }
-                    for media in replica.list(&id, "media").unwrap() {
-                        let key = replica.get(&media, "key").unwrap();
+                    for media in kdm_state.list(&id, "media").unwrap() {
+                        let key = kdm_state.get(&media, "key").unwrap();
                         named.insert(media, format!("media:{}", key.as_str().unwrap()));
                     }
                 }
@@ -1024,15 +1024,15 @@ impl Ownership {
         }
         let mut edges: BTreeMap<ObjectId, Vec<(String, ObjectId)>> = BTreeMap::new();
         for (ty, def) in &schema.types {
-            for id in replica.objects_of_type(ty) {
+            for id in kdm_state.objects_of_type(ty) {
                 for (field, def) in def.fields.iter().filter(|(_, def)| def.owning()) {
                     let children = match def.kind {
-                        FieldKind::List => replica.list(&id, field).unwrap(),
-                        FieldKind::Tree => replica.tree(&id, field).unwrap().into_iter().map(|n| n.object).collect(),
-                        FieldKind::Ref => replica.get(&id, field).unwrap().as_str().map(ObjectId::from_string).into_iter().collect(),
+                        FieldKind::List => kdm_state.list(&id, field).unwrap(),
+                        FieldKind::Tree => kdm_state.tree(&id, field).unwrap().into_iter().map(|n| n.object).collect(),
+                        FieldKind::Ref => kdm_state.get(&id, field).unwrap().as_str().map(ObjectId::from_string).into_iter().collect(),
                         FieldKind::Map => {
-                            let map = Value::Object(replica.map_entries(&id, field).unwrap().into_iter().collect());
-                            kition_kit::kdm::FieldDef::map_held(&map, |s| replica.exists(&ObjectId::from_string(s)))
+                            let map = Value::Object(kdm_state.map_entries(&id, field).unwrap().into_iter().collect());
+                            kition_kit::kdm::FieldDef::map_held(&map, |s| kdm_state.exists(&ObjectId::from_string(s)))
                                 .into_iter()
                                 .map(|(id, _)| ObjectId::from_string(id))
                                 .collect()
@@ -1485,8 +1485,8 @@ fn shape_frame_words(doc: &DocDocument, holds: &mut Holds, names: &BTreeMap<Stri
 /// `inline:shape` by its number, `inline:eq`), by the fixture's names.
 fn anchors(doc: &mut DocDocument, names: &BTreeMap<String, String>) -> BTreeMap<String, Vec<String>> {
     let snapshot = doc.snapshot().unwrap();
-    let replica = Replica::load(DocModel::schema(), &snapshot, ActorId::random()).unwrap();
-    let (document, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
+    let kdm_state = KdmState::load(DocModel::schema(), &snapshot, ActorId::random()).unwrap();
+    let (document, _) = kdm_model::read_document(&kdm_state, &MemoryBlobs::default()).unwrap();
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for story in std::iter::once(StoryRef::Body).chain(document.parts.keys().map(|id| StoryRef::Part(*id))) {
         for path in document.para_paths(story) {
@@ -1538,8 +1538,8 @@ fn inline_scans(command: &str, holds: &mut Holds, names: &BTreeMap<String, Strin
 }
 
 fn comment_anchor_holders(doc: &mut DocDocument, names: &BTreeMap<String, String>) -> BTreeMap<String, BTreeSet<String>> {
-    let replica = Replica::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
-    let (native, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
+    let kdm_state = KdmState::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
+    let (native, _) = kdm_model::read_document(&kdm_state, &MemoryBlobs::default()).unwrap();
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let session = kition_doc_engine::Session::new(native.clone());
     for story in std::iter::once(StoryRef::Body).chain(native.parts.keys().map(|id| StoryRef::Part(*id))) {
@@ -1562,8 +1562,8 @@ fn comment_anchor_holders(doc: &mut DocDocument, names: &BTreeMap<String, String
 }
 
 fn comment_thread_members(doc: &mut DocDocument, names: &BTreeMap<String, String>) -> BTreeMap<String, BTreeSet<String>> {
-    let replica = Replica::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
-    let (native, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
+    let kdm_state = KdmState::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
+    let (native, _) = kdm_model::read_document(&kdm_state, &MemoryBlobs::default()).unwrap();
     let session = kition_doc_engine::Session::new(native.clone());
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (id, comment) in &native.comments {
@@ -1584,8 +1584,8 @@ fn reading_comment_anchors(doc: &mut DocDocument, names: &BTreeMap<String, Strin
     if !holds.facts.remove("commentAnchors") {
         return;
     }
-    let replica = Replica::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
-    let (native, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
+    let kdm_state = KdmState::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
+    let (native, _) = kdm_model::read_document(&kdm_state, &MemoryBlobs::default()).unwrap();
     let mut session = kition_doc_engine::Session::new(native);
     let selection = doc.execute("file.selection", json!({})).unwrap();
     // The selection reads in characters; the document keeps bytes.
@@ -1646,8 +1646,8 @@ fn reading_geometry(doc: &mut DocDocument, names: &BTreeMap<String, String>, com
     if facts.is_empty() {
         return;
     }
-    let replica = Replica::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
-    let (native, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
+    let kdm_state = KdmState::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
+    let (native, _) = kdm_model::read_document(&kdm_state, &MemoryBlobs::default()).unwrap();
     let selection = doc.execute("file.selection", json!({})).unwrap();
     // The selection reads in characters; the document keeps bytes.
     let focus = native.pos_from_scalars(serde_json::from_value(selection["focus"].clone()).unwrap());
@@ -2188,7 +2188,7 @@ fn every_write_command_is_declared_as_its_code_reads() {
     let mut doc = fixture();
     let (names, paragraphs) = names(&mut doc);
     // The fixture's parts by the numbers the session gives them (a row's `part:<kind>/…`
-    // selection is a position in the session): by their texts (the numbers a replica's
+    // selection is a position in the session): by their texts (the numbers a KDM state's
     // read gives differ, which a command acting on the selection's story alone tells).
     let parts: BTreeMap<String, u32> = {
         let mut parts = BTreeMap::new();
@@ -2207,8 +2207,8 @@ fn every_write_command_is_declared_as_its_code_reads() {
     let writes: BTreeSet<&String> = commands.values().filter(|c| c.mutates).map(|c| &c.id).collect();
     let anchored = anchors(&mut doc, &names);
     let roots: BTreeMap<String, String> = {
-        let replica = Replica::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
-        let (native, _) = kdm_model::read_document(&replica, &MemoryBlobs::default()).unwrap();
+        let kdm_state = KdmState::load(DocModel::schema(), &doc.snapshot().unwrap(), ActorId::random()).unwrap();
+        let (native, _) = kdm_model::read_document(&kdm_state, &MemoryBlobs::default()).unwrap();
         let session = kition_doc_engine::Session::new(native.clone());
         native
             .comments

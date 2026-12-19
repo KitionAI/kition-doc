@@ -3,7 +3,7 @@ id: regressions/issue-refusals-cell-path
 feature: doc.agent.guard
 intent: >-
   An indexed cell range reports relocation after a preceding paragraph is joined,
-  even when the replica keeps the merged piece. Moving a paragraph wholly before
+  even when the KDM state keeps the merged piece. Moving a paragraph wholly before
   the table and unrelated text edits merge; actual insertions before the cell
   still refuse without writes.
 layer: gate

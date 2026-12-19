@@ -1,5 +1,5 @@
 format: 1
-id: doc.review.comment-mentions/engine-docx-replica
+id: doc.review.comment-mentions/engine-docx-kdm-state
 feature: doc.review.comment-mentions
 intent: >-
   A comment mentions people: comment.add, comment.reply and comment.edit take `mentions`
@@ -8,7 +8,7 @@ intent: >-
   an edit without `mentions` keeps those its new text still says (moved with their names) and
   drops the others; a pasted copy mentions the same people. In a .docx the text stays plain
   "@Name" and the mentions ride in Kition's own custom XML part, by the comment's paragraph id,
-  so they reopen; the replica carries them as the Comment's `mentions`.
+  so they reopen; the KDM state carries them as the Comment's `mentions`.
 layer: gate
 tags: [comments, conversion, collab]
 source:

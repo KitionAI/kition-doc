@@ -1,11 +1,11 @@
 // A document changed outside Kition keeps its history (Kit UI protocol UI-R1, section 7):
-// node tests/replica-merge.mjs [chromium|webkit]
-// Through the development host with a stored replica and checkpoints: the person's edit is saved,
-// another program changes the .docx (here a second editor without a replica), and the document
-// reopens with the stored replica (the host always hands it over), on which the engine records
+// node tests/kdm-state-merge.mjs [chromium|webkit]
+// Through the development host with a stored KDM state and checkpoints: the person's edit is saved,
+// another program changes the .docx (here a second editor without a KDM state), and the document
+// reopens with the stored KDM state (the host always hands it over), on which the engine records
 // what the newer file holds as one `import` change. The outside change shows, the paragraphs keep
-// their object ids, and the replica and its checkpoints stay. Opening the file alone (no replica)
-// gives new ids, so the ids kept are the replica's, not the file's.
+// their object ids, and the KDM state and its checkpoints stay. Opening the file alone (no KDM state)
+// gives new ids, so the ids kept are the KDM state's, not the file's.
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
@@ -40,7 +40,7 @@ async function openPage(query) {
 // (`caret.docEnd` and `edit.selectAll` are the editor's commands).
 const run = (page, steps) => page.evaluate(async (steps) => (await window.devHost.connection().ai.run(steps, false, { origin: 'system' })).completed.map((step) => step.result), steps)
 const bodyText = async (page) => (await run(page, [{ command: 'file.inspect', params: {} }]))[0].blocks.map((block) => block.text).join('\n')
-/** The object ids of the body's paragraphs, as the replica names them (`presence.caret` of the whole body). */
+/** The object ids of the body's paragraphs, as the KDM state names them (`presence.caret` of the whole body). */
 const paragraphIds = async (page) => (await run(page, [{ command: 'edit.selectAll', params: {} }, { command: 'presence.caret', params: {} }]))[1].selection
 const version = (page) => page.evaluate((path) => window.devHost.files.get(path).version, PATH)
 async function save(page) {
@@ -51,19 +51,19 @@ async function save(page) {
 const append = (page, text) => run(page, [{ command: 'caret.docEnd', params: {} }, { command: 'text.insert', params: { text } }])
 
 try {
-  // The person's editor: the host keeps the replica and its checkpoints.
+  // The person's editor: the host keeps the KDM state and its checkpoints.
   const page = await openPage('&replica=1&checkpoints=1')
   await append(page, ' Kept here.')
   await until(page, async () => (await bodyText(page)).includes('Kept here.'), 'the edit')
   await save(page)
   const ids = await paragraphIds(page)
   assert.ok(Array.isArray(ids) && ids.length > 1, `the paragraphs' ids: ${JSON.stringify(ids)}`)
-  assert.ok(await page.evaluate((path) => window.devHost.history.replica(path) != null, PATH), 'the save stored the replica')
+  assert.ok(await page.evaluate((path) => window.devHost.history.kdmState(path) != null, PATH), 'the save stored the KDM state')
   const checkpoint = await page.evaluate(() => window.devHost.recordCheckpoint({ origin: 'save' }))
   assert.ok(checkpoint, 'a checkpoint of the saved version')
-  console.log('PASS edit, save, replica and checkpoint kept')
+  console.log('PASS edit, save, KDM state and checkpoint kept')
 
-  // Another program changes the file: an editor without a replica opens the saved bytes and saves.
+  // Another program changes the file: an editor without a KDM state opens the saved bytes and saves.
   const saved = await page.evaluate((path) => [...new Uint8Array(window.devHost.files.get(path).bytes)], PATH)
   const outside = await openPage('')
   await outside.evaluate((bytes) => window.devHost.open('Sample.docx', new Uint8Array(bytes).buffer), saved)
@@ -74,29 +74,29 @@ try {
   const changed = await outside.evaluate((path) => [...new Uint8Array(window.devHost.files.get(path).bytes)], PATH)
   await outside.close()
 
-  // The file changed outside reopens with the stored replica: the engine records the difference.
+  // The file changed outside reopens with the stored KDM state: the engine records the difference.
   await page.evaluate((bytes) => window.devHost.reopenChanged(new Uint8Array(bytes).buffer), changed)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   await until(page, async () => (await bodyText(page)).includes('Changed outside.'), 'the outside change shows')
   const text = await bodyText(page)
   assert.ok(text.includes('Kept here. Changed outside.'), `the person's edit and the outside change: ${text.slice(-200)}`)
-  assert.deepEqual(await paragraphIds(page), ids, 'the paragraphs keep their object ids (the stored replica, with the import change)')
+  assert.deepEqual(await paragraphIds(page), ids, 'the paragraphs keep their object ids (the stored KDM state, with the import change)')
   assert.equal(await page.frameLocator('#kit').getByTestId('doc-unsaved').count(), 0, 'taking the newer file is no unsaved edit')
-  assert.ok(await page.evaluate((path) => window.devHost.history.replica(path) != null, PATH), 'the replica is still kept')
-  // The next save writes the replica on, and the earlier checkpoint stays.
+  assert.ok(await page.evaluate((path) => window.devHost.history.kdmState(path) != null, PATH), 'the KDM state is still kept')
+  // The next save writes the KDM state on, and the earlier checkpoint stays.
   await append(page, ' After.')
   await until(page, async () => (await bodyText(page)).includes('Changed outside. After.'), 'an edit after the import')
   await save(page)
   const kept = await page.evaluate((path) => window.devHost.history.checkpoints(path), PATH)
   assert.ok(kept.some((entry) => entry.id === checkpoint.id), `the earlier checkpoint stays: ${JSON.stringify(kept)}`)
-  console.log('PASS a file changed outside opens on the stored replica')
+  console.log('PASS a file changed outside opens on the stored KDM state')
 
-  // The control: the same file opened alone (its replica dropped) has other ids.
+  // The control: the same file opened alone (its KDM state dropped) has other ids.
   const current = await page.evaluate((path) => [...new Uint8Array(window.devHost.files.get(path).bytes)], PATH)
   await page.evaluate((bytes) => window.devHost.open('Sample.docx', new Uint8Array(bytes).buffer), current)
   await until(page, async () => (await bodyText(page)).includes('Changed outside. After.'), 'the file opened alone')
   assert.notDeepEqual(await paragraphIds(page), ids, 'a file opened alone gets new ids')
-  console.log('PASS a file opened alone starts a new replica')
+  console.log('PASS a file opened alone starts a new KDM state')
 
   assert.deepEqual(errors, [], 'no page errors')
   console.log(`PASS file changed outside (${which})`)

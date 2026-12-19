@@ -36,23 +36,23 @@ fn table(d: &Document) -> &Table {
 }
 
 #[test]
-fn the_replica_holds_each_style_and_each_column_on_its_own() {
+fn the_kdm_state_holds_each_style_and_each_column_on_its_own() {
     let (_, a, _) = pair();
-    let replica = a.replica();
+    let kdm_state = a.kdm_state();
     let root = kition_kit::kdm::ObjectId::from_string("document");
-    let styles = replica.map_entries(&root, "styles").unwrap_or_else(|e| panic!("{e}"));
+    let styles = kdm_state.map_entries(&root, "styles").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(styles.len(), doc().styles.styles.len(), "one entry per style");
     for (key, entry) in &styles {
         assert_eq!(entry["style"]["id"], Value::from(key.as_str()), "keyed by its style id");
     }
-    let defaults = replica.get(&root, "styleDefaults").unwrap_or_else(|e| panic!("{e}"));
+    let defaults = kdm_state.get(&root, "styleDefaults").unwrap_or_else(|e| panic!("{e}"));
     assert!(defaults["defaultMarks"].is_object() && defaults["defaultParagraph"].is_object(), "{defaults}");
-    let tables = replica.objects_of_type("Table");
+    let tables = kdm_state.objects_of_type("Table");
     assert_eq!(tables.len(), 1);
-    let cols = replica.list(&tables[0], "columns").unwrap_or_else(|e| panic!("{e}"));
+    let cols = kdm_state.list(&tables[0], "columns").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(cols.len(), 3, "one Col per grid column");
     for col in &cols {
-        assert_eq!(replica.get(col, "width").ok().and_then(|w| w.as_f64()), Some(100.0));
+        assert_eq!(kdm_state.get(col, "width").ok().and_then(|w| w.as_f64()), Some(100.0));
     }
     // Read back as the engine's style sheet and grid.
     assert_eq!(a.model().document.styles, doc().styles);
@@ -63,8 +63,9 @@ fn the_replica_holds_each_style_and_each_column_on_its_own() {
 fn deleting_a_style_rewrites_no_other() {
     let (blobs, mut a, _) = pair();
     let root = kition_kit::kdm::ObjectId::from_string("document");
-    let entries =
-        |a: &Session| -> BTreeMap<String, Value> { a.replica().map_entries(&root, "styles").unwrap_or_else(|e| panic!("{e}")).into_iter().collect() };
+    let entries = |a: &Session| -> BTreeMap<String, Value> {
+        a.kdm_state().map_entries(&root, "styles").unwrap_or_else(|e| panic!("{e}")).into_iter().collect()
+    };
     let mut before = entries(&a);
     edit(&mut a, &blobs, |d| d.styles.styles.retain(|s| s.id != "NoSpacing"));
     assert!(before.remove("NoSpacing").is_some());
@@ -79,13 +80,13 @@ fn table_mut(d: &mut Document) -> &mut Table {
     }
 }
 
-/// The table's `Col` objects and their widths, as the replica holds them.
+/// The table's `Col` objects and their widths, as the KDM state holds them.
 fn cols(a: &Session) -> Vec<(kition_kit::kdm::ObjectId, Option<f64>)> {
-    let replica = a.replica();
-    let tables = replica.objects_of_type("Table");
+    let kdm_state = a.kdm_state();
+    let tables = kdm_state.objects_of_type("Table");
     assert_eq!(tables.len(), 1);
-    let cols = replica.list(&tables[0], "columns").unwrap_or_else(|e| panic!("{e}"));
-    cols.into_iter().map(|col| (col.clone(), replica.get(&col, "width").ok().and_then(|w| w.as_f64()))).collect()
+    let cols = kdm_state.list(&tables[0], "columns").unwrap_or_else(|e| panic!("{e}"));
+    cols.into_iter().map(|col| (col.clone(), kdm_state.get(&col, "width").ok().and_then(|w| w.as_f64()))).collect()
 }
 
 #[test]

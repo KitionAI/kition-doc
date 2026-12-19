@@ -1,5 +1,5 @@
 //! Comments at scale, counted rather than timed (CI machines vary): with 2,000 threads, a command
-//! that touches one thread or no thread writes and reads only that thread in the replica, a
+//! that touches one thread or no thread writes and reads only that thread in the KDM state, a
 //! caret move goes over no document, and listing or locating every thread builds each block
 //! list's text shape once. The real times are printed (and held to a generous budget).
 
@@ -15,7 +15,7 @@ fn run(s: &mut Session, id: &str, params: Value) -> Value {
 }
 
 /// 2,000 paragraphs, each with a thread on its words 10..14 (a third with a reply, a quarter
-/// resolved), and one plain paragraph at the end, as a session with a replica whose blocks and
+/// resolved), and one plain paragraph at the end, as a session with a KDM state whose blocks and
 /// comments have their tool ids, as the kit opens a document.
 fn many_threads() -> Session {
     let mut d = Document::new();
@@ -127,15 +127,15 @@ fn edits_at_two_thousand_threads_touch_only_what_they_change() {
     assert!(located.iter().all(|l| l["found"] == json!(true)), "every thread is found");
 }
 
-/// The view as the replica reads it whole, against the session's view.
+/// The view as the KDM state reads it whole, against the session's view.
 fn reads_the_same(s: &mut Session) {
-    use kition_doc_engine::kdm_model::kition_kit::kdm::{ActorId, Replica};
+    use kition_doc_engine::kdm_model::kition_kit::kdm::{ActorId, KdmState};
     use kition_doc_engine::kdm_model::kition_kit::session::KitModel;
     use kition_doc_engine::kdm_model::{normalize, read_document};
     let snapshot = s.snapshot().unwrap_or_else(|e| panic!("{e}"));
     let blobs = s.blobs().unwrap_or_else(|e| panic!("{e}"));
-    let replica = Replica::load(kition_doc_engine::kdm_model::DocModel::schema(), &snapshot, ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
-    let (whole, _) = read_document(&replica, &blobs).unwrap_or_else(|e| panic!("{e}"));
+    let kdm_state = KdmState::load(kition_doc_engine::kdm_model::DocModel::schema(), &snapshot, ActorId::random()).unwrap_or_else(|e| panic!("{e}"));
+    let (whole, _) = read_document(&kdm_state, &blobs).unwrap_or_else(|e| panic!("{e}"));
     assert!(normalize(&whole) == normalize(&s.doc), "the view read in part is the view read whole");
 }
 
