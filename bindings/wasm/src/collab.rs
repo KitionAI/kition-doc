@@ -508,6 +508,11 @@ impl kition_kit::comments::CommentMembers for DocDocument {
         session.set_comment_only(role != Role::Edit);
         session.set_comment_view(role == Role::View);
     }
+
+    /// The person's display name: a comment read from the `.docx` under that name is theirs.
+    fn set_comment_name(&mut self, name: &str) {
+        self.session().set_comment_name(name);
+    }
 }
 
 /// The object model (`KitObjectModel 1.0`) over the document's change exchange: `kition-doc` serves

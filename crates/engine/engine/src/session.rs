@@ -310,6 +310,10 @@ pub struct Session {
     /// Not even comments may be written (a viewer: the comment role `view`, KitCommon CM-C12):
     /// [`Session::set_comment_view`].
     pub(crate) comment_view: bool,
+    /// The display name of the person the editor serves (`document.comments.name`,
+    /// [`Session::set_comment_name`]): a comment whose author is only a name is theirs when it is
+    /// this name (KitCommon CM-C12, `kition_kit::comments::is_own`).
+    pub(crate) comment_name: Option<String>,
     /// Every file belongs to the host ([`Session::for_host`]: a kit's document; KHP A29): the
     /// engine reads only what the host lends and reaches nothing else by path ([`crate::disk`]).
     host_files: Option<crate::disk::HostFiles>,
@@ -422,6 +426,7 @@ impl Session {
         fork.stamp_edits = self.stamp_edits;
         fork.comment_only = self.comment_only;
         fork.comment_view = self.comment_view;
+        fork.comment_name = self.comment_name.clone();
         fork.link.kdm = self.link.kdm.as_ref().map(kdm_model::DocSession::fork).transpose().map_err(|error| CmdError::Failed(error.to_string()))?;
         Ok(fork)
     }
@@ -437,6 +442,7 @@ impl Session {
             origin: None,
             comment_only: false,
             comment_view: false,
+            comment_name: None,
             host_files: None,
             agent_gate: None,
             stable_ids: false,
@@ -935,6 +941,7 @@ impl Session {
             // Who may edit: fixed for the session, not an edit.
             comment_only: _,
             comment_view: _,
+            comment_name: _,
         } = self;
         let head = if history.len() + SNAPSHOT_HEAD > *undo_limit { history.iter().take(SNAPSHOT_HEAD).cloned().collect() } else { Vec::new() };
         EditSnapshot {
@@ -1015,6 +1022,12 @@ impl Session {
     /// refuses the other edits.
     pub fn set_comment_view(&mut self, comment_view: bool) {
         self.comment_view = comment_view;
+    }
+
+    /// The display name of the person the editor serves (empty clears it): a comment read from a
+    /// file, its author only a name, is theirs when it is this name.
+    pub fn set_comment_name(&mut self, name: &str) {
+        self.comment_name = (!name.trim().is_empty()).then(|| name.to_owned());
     }
 
     /// Whether Read Mode (`view.readMode`) keeps the edit `id` from the person: in Read Mode the

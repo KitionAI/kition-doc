@@ -1335,13 +1335,22 @@ fn names_its_writer(s: &Session) -> bool {
 }
 
 /// Whether comment `c` is the session's identity's own: by its principal id, or, for a comment
-/// that has none (read from a file, or written by name only), by the name people see.
+/// that has none (read from a file, or written by name only), by the name people see: the
+/// session's, or the editor's person's (`setCommentName`, KitCommon CM-C12).
 fn is_own(s: &Session, c: &Comment) -> bool {
     let (principal, name) = identity(s);
     if !c.author_id.is_empty() {
         return !principal.is_empty() && c.author_id == principal;
     }
-    (!name.is_empty() && c.author == name) || (!principal.is_empty() && c.author == principal)
+    (!name.is_empty() && c.author == name)
+        || (!principal.is_empty() && c.author == principal)
+        || (names_its_person(s) && s.comment_name.as_deref().is_some_and(|own| !c.author.is_empty() && c.author == own))
+}
+
+/// Whether the running call is the person's (not an agent's or an extension's), whose name the
+/// editor gave (`setCommentName`): an agent keeps its own name.
+fn names_its_person(s: &Session) -> bool {
+    s.origin.as_ref().is_none_or(|o| o.kind == kdm_model::kition_kit::kdm::OriginKind::Person)
 }
 
 /// Refuses a change to comments `ids` that are not the session's own when the document is open
