@@ -1336,7 +1336,7 @@
    },
    "mentions": {
     "type": "array",
-    "description": "The people the new text mentions, as comment.add takes them; without it, the mentions the text still says are kept (moved with their names) and the others dropped.",
+    "description": "The people the new text mentions, as comment.add takes them; they replace the comment's, and without it the comment mentions no one.",
     "items": {
      "type": "object",
      "additionalProperties": false,

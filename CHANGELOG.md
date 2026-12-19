@@ -8,6 +8,7 @@
 - The engine exports `reconcileComments`, `setCommentRole` and `setCommentName` (`kition_kit::export_comment_members!`). On opening, a `mirror` comments part gives the comments of the `.docx` back their authors' user ids and, while a comment's body is the part's, the mentioned people's, matched by the comment id `comment.list` gives (`c<n>`, the comment's `w:id`), as one `system` change that no undo takes back. `setCommentRole`: `comment` opens the document for commenting only, `view` refuses the comment writes too. `setCommentName` gives the person's display name, by which a comment read from a file under that name is theirs.
 - `web/public/sample/Sample.docx` no longer holds an old Kition document id part.
 - `comment.list` names a thread `t<n>` and a comment `c<n>` (a thread was named by its first comment's `c<n>`, so the comments part, which holds each id once, refused the list and a document with comments kept no KDM state). `id` takes only a thread (`t<n>`, `thread:<id>`), `comment` only a comment (`c<n>`, `comment:<id>`); a bare number, or a comment's id in `id`, is refused.
+- `comment.edit` replaces a comment's mentions: without `mentions` it mentions no one (it kept those its new text still said); a mention covers `@` and the name, letter case aside (KitCommon CM-C13).
 
 ## 0.2.5
 

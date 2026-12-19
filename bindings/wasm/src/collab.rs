@@ -724,9 +724,11 @@ mod tests {
         let part = kition_kit::kdm::comments_part::parse(part.to_string().as_bytes()).unwrap();
 
         let mut again = DocDocument::open("Document.docx", &bytes).unwrap();
-        // The second comment's body changed since the part was taken: it keeps its mention by name.
+        // The second comment's body changed since the part was taken: it keeps its mention by name
+        // (an edit gives the mentions it keeps).
         let second = again.execute("comment.list", json!({})).unwrap()[1]["id"].clone();
-        again.execute("comment.edit", json!({ "id": second, "body": "Ask @Ann later" })).unwrap();
+        let by_name = json!([{ "person": "Ann", "name": "Ann", "start": 4, "length": 4 }]);
+        again.execute("comment.edit", json!({ "id": second, "body": "Ask @Ann later", "mentions": by_name })).unwrap();
         let comments = |doc: &mut DocDocument| -> Vec<Value> {
             let listed = doc.execute("comment.list", json!({})).unwrap();
             listed.as_array().unwrap().iter().map(|thread| thread["comments"][0].clone()).collect()

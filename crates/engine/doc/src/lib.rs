@@ -308,41 +308,17 @@ pub struct Mention {
 }
 
 impl Mention {
-    /// Whether `body` (a comment's plain text) shows this mention: `@` and the name, exactly
-    /// `start` to `start + length` in UTF-16 units.
+    /// Whether `body` (a comment's plain text) shows this mention: `@` and the name (letter case
+    /// aside, KitCommon CM-C13), exactly `start` to `start + length` in UTF-16 units.
     pub fn fits(&self, body: &str) -> bool {
         let units: Vec<u16> = body.encode_utf16().collect();
         let (start, end) = (self.start as usize, self.start as usize + self.length as usize);
         !self.person.is_empty()
             && !self.name.is_empty()
             && end <= units.len()
-            && units.get(start..end).is_some_and(|at| String::from_utf16(at).is_ok_and(|text| text == format!("@{}", self.name)))
-    }
-
-    /// `mentions` of a comment whose text was `old` and is now `text`: each kept where its `@Name`
-    /// still is (the occurrence of it nearest its old place no other mention took), and dropped
-    /// when the text no longer says it.
-    pub fn follow(mentions: &[Mention], text: &str) -> Vec<Mention> {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let mut taken: Vec<(usize, usize)> = Vec::new();
-        let mut out = Vec::new();
-        for m in mentions {
-            let needle: Vec<u16> = format!("@{}", m.name).encode_utf16().collect();
-            if needle.len() < 2 || needle.len() > units.len() {
-                continue;
-            }
-            let free = |at: usize| taken.iter().all(|(a, b)| at + needle.len() <= *a || at >= *b);
-            let best = (0..=units.len() - needle.len())
-                .filter(|at| units.get(*at..*at + needle.len()) == Some(needle.as_slice()) && free(*at))
-                .min_by_key(|at| at.abs_diff(m.start as usize));
-            if let Some(at) = best {
-                taken.push((at, at + needle.len()));
-                let (start, length) = (u32::try_from(at).unwrap_or(u32::MAX), u32::try_from(needle.len()).unwrap_or(u32::MAX));
-                out.push(Mention { start, length, ..m.clone() });
-            }
-        }
-        out.sort_by_key(|m| m.start);
-        out
+            && units.get(start..end).is_some_and(|at| {
+                String::from_utf16(at).is_ok_and(|text| text.strip_prefix('@').is_some_and(|name| name.to_lowercase() == self.name.to_lowercase()))
+            })
     }
 }
 

@@ -131,9 +131,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `{"person": "<principal id>", "name": "<name>", "start": n, "length": n}` for each, `start` and
   `length` in UTF-16 units of the text (JavaScript's string indexes), where the text says `@` and
   the name: `comment.add {"body": "@Ann Lee, please check", "mentions": [{"person": "user:ann",
-  "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that does not say `@Name` is refused.
-  `comment.reply` and `comment.edit` take them too; `comment.edit` without `mentions` keeps the
-  ones its new text still says. `comment.list` answers each comment's `mentions`.
+  "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that does not say `@Name` (letter case
+  aside) is refused. `comment.reply` and `comment.edit` take them too; an edit replaces the
+  comment's mentions, so give `mentions` with every `comment.edit` (without it, the comment
+  mentions no one). `comment.list` answers each comment's `mentions`.
 - **Suggest** a change of the commented text: `comment.add {"body": "Shorter?", "suggest": {"text":
   "new words"}}` on the selection (`""` suggests deleting it). It is a comment like any other; the
   suggestion (`suggest: {text, quote, outcome?}` in `comment.list`) is applied only when an editor

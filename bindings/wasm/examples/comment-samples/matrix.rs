@@ -532,7 +532,8 @@ fn mentions() -> Result<DocDocument, String> {
         "comment.reply",
         json!({ "id": thread, "body": "Done, @Ann Lee and @王小明.", "author": BO.0, "name": BO.1, "mentions": [mention(ANN, 6), mention(WANG, 19)] }),
     )?;
-    run(&mut doc, "comment.edit", json!({ "id": thread, "body": "Totals: 数字 🎉 @Bo Chen can you check them?" }))?;
+    // An edit gives its mentions again (KitCommon CM-C13): "Totals: " moved "@Bo Chen" 8 units on.
+    run(&mut doc, "comment.edit", json!({ "id": thread, "body": "Totals: 数字 🎉 @Bo Chen can you check them?", "mentions": [mention(BO, 14)] }))?;
     Ok(doc)
 }
 

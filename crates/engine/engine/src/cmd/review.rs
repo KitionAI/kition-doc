@@ -18,7 +18,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"id": string (the thread: `t<n>`, or its tool id `thread:<id>`), "body": string, "author"?: string, "name"?: string, "created"?: string, "mentions"?: [{person, name, start, length}]} → {id (`t<n>`), comment (`c<n>`), threadId?, commentId?}"#,
         ),
         CommandSpec::new("comment.edit", "Edit Comment", "Review › Comments", edit_comment)
-            .params(r#"{"id": string (the thread: `t<n>` or `thread:<id>`), "comment"?: string (one of its comments: `c<n>` or `comment:<id>`; default its first), "body": string, "mentions"?: [{person, name, start, length}] (default: the ones its text still says)}"#),
+            .params(r#"{"id": string (the thread: `t<n>` or `thread:<id>`), "comment"?: string (one of its comments: `c<n>` or `comment:<id>`; default its first), "body": string, "mentions"?: [{person, name, start, length}] (replaces the comment's; without it, none)}"#),
         CommandSpec::new("comment.accept", "Accept Suggestion", "Review › Comments", accept_suggestion)
             .params(r#"{"id"?: string (the thread; default the one the selection is in)}"#),
         CommandSpec::new("comment.reject", "Reject Suggestion", "Review › Comments", reject_suggestion)
@@ -1472,8 +1472,8 @@ fn kept_body(text: &str) -> String {
 }
 
 /// A comment command's `mentions` for `text` (its `body`): each `{person, name, start, length}`
-/// with `@` and the name exactly at `start` to `start + length` in UTF-16 units of the text, in
-/// order, none overlapping. `None` when the call gives none.
+/// with `@` and the name (letter case aside) exactly at `start` to `start + length` in UTF-16
+/// units of the text, in order, none overlapping. `None` when the call gives none.
 fn mentions_param(v: &Value, text: &str) -> Result<Option<Vec<kition_doc_doc::Mention>>, CmdError> {
     let Some(given) = v.get("mentions").filter(|m| !m.is_null()) else { return Ok(None) };
     let wrong = |what: String| {
@@ -1653,7 +1653,7 @@ fn reply_thread(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// `comment.edit`: a comment's text (the thread's first comment without `comment`); each line
-/// becomes a paragraph.
+/// becomes a paragraph. Its mentions become the call's `mentions`, none without them.
 fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     let root = named_thread(s, v, false)?;
     let id = if v.get("comment").is_some_and(|c| !c.is_null()) { comment_param(s, v, "comment")? } else { root };
@@ -1673,13 +1673,13 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(blocks) = edited_blocks(&old, &text) {
         s.doc.set_story(StoryRef::Part(part), blocks)?;
     }
-    // The people it mentions: the ones the call gives, else the ones its text still says.
-    let body = s.doc.plain_text(StoryRef::Part(part));
-    if let Some(c) = s.doc.comments.get_mut(&id) {
-        let mentions = mentions.unwrap_or_else(|| kition_doc_doc::Mention::follow(&c.mentions, &body));
-        if c.mentions != mentions {
-            c.mentions = mentions;
-        }
+    // The people it mentions: the ones the call gives, none without (an edit replaces them,
+    // KitCommon CM-C13).
+    let mentions = mentions.unwrap_or_default();
+    if let Some(c) = s.doc.comments.get_mut(&id)
+        && c.mentions != mentions
+    {
+        c.mentions = mentions;
     }
     Ok(json!({ "id": thread_key(root), "comment": comment_key(id) }))
 }

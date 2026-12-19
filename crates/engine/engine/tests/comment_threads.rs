@@ -572,7 +572,7 @@ fn mentions_of(thread: &Value, n: usize) -> Value {
 }
 
 #[test]
-fn mentions_are_checked_listed_followed_and_kept_in_the_file() {
+fn mentions_are_checked_listed_replaced_and_kept_in_the_file() {
     let mut s = new_session();
     select(&mut s, 1, 0, 4);
     // UTF-16 units: "😀 " is three before "@Bo Chen".
@@ -601,13 +601,18 @@ fn mentions_are_checked_listed_followed_and_kept_in_the_file() {
     run(&mut s, "comment.reply", json!({ "id": thread, "body": "Thanks @Cy", "name": "Bo Chen", "mentions": [mention("user:cy", "Cy", 7)] }));
     assert_eq!(mentions_of(&threads(&mut s)[0], 1), json!([{ "person": "user:cy", "name": "Cy", "start": 7, "length": 3 }]));
 
-    // Edited without `mentions`: a mention the text still says moves with it; one it no longer
-    // says goes.
-    run(&mut s, "comment.edit", json!({ "id": thread, "body": "Hello there @Bo Chen." }));
+    // An edit replaces the mentions (KitCommon CM-C13): the call's, and without `mentions` none,
+    // though the text still says "@Bo Chen".
+    run(&mut s, "comment.edit", json!({ "id": thread, "body": "Hello there @Bo Chen.", "mentions": [mention("user:bo", "Bo Chen", 12)] }));
     assert_eq!(mentions_of(&threads(&mut s)[0], 0), json!([{ "person": "user:bo", "name": "Bo Chen", "start": 12, "length": 8 }]));
-    // With `mentions`, the call's.
-    run(&mut s, "comment.edit", json!({ "id": thread, "body": "Hello there @Bo Chen.", "mentions": [] }));
+    run(&mut s, "comment.edit", json!({ "id": thread, "body": "Hello there @Bo Chen." }));
     assert!(threads(&mut s)[0]["comments"][0].get("mentions").is_none());
+    // A mention covers "@" and the name, letter case aside; a range without the "@" is refused.
+    run(&mut s, "comment.edit", json!({ "id": thread, "body": "Hello @bo chen.", "mentions": [mention("user:bo", "Bo Chen", 6)] }));
+    assert_eq!(mentions_of(&threads(&mut s)[0], 0), json!([{ "person": "user:bo", "name": "Bo Chen", "start": 6, "length": 8 }]));
+    let no_at = json!([{ "person": "user:bo", "name": "Bo Chen", "start": 7, "length": 7 }]);
+    let error = s.run("comment.edit", &json!({ "id": thread, "body": "Hello @Bo Chen.", "mentions": no_at })).err().unwrap_or_else(|| panic!("ran"));
+    assert!(error.to_string().contains("mentions"), "{error}");
     run(
         &mut s,
         "comment.edit",

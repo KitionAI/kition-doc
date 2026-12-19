@@ -4,9 +4,9 @@ feature: doc.review.comment-mentions
 intent: >-
   A comment mentions people: comment.add, comment.reply and comment.edit take `mentions`
   ({person, name, start, length} in UTF-16 units of the text) only where the text says "@" and the
-  name, and refuse ranges that do not, run past the text or overlap; comment.list answers them;
-  an edit without `mentions` keeps those its new text still says (moved with their names) and
-  drops the others; a pasted copy mentions the same people. In a .docx the text stays plain
+  name (letter case aside), and refuse ranges that do not, run past the text or overlap;
+  comment.list answers them; an edit replaces them, none without `mentions` (KitCommon CM-C13);
+  a pasted copy mentions the same people. In a .docx the text stays plain
   "@Name" and the mentions ride in Kition's own custom XML part, by the comment's paragraph id and
   by name only (no user id, KitCommon CM-C13), so they reopen with the name standing for the
   person; the KDM state carries them as the Comment's `mentions`, with the people's ids.
@@ -21,7 +21,7 @@ steps:
   - cargo-test:
       package: kition-doc-engine
       test: comment_threads
-      filter: mentions_are_checked_listed_followed_and_kept_in_the_file
+      filter: mentions_are_checked_listed_replaced_and_kept_in_the_file
   - cargo-test:
       package: kition-doc-docx
       test: comments
