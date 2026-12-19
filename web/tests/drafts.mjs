@@ -1,5 +1,5 @@
 // An agent's draft and a restored version in the editor (Kit UI protocol sections 7d and 7m),
-// through the development host with `?replica=1&checkpoints=1`: node tests/drafts.mjs [chromium|webkit]
+// through the development host with `?kdm-state=1&checkpoints=1`: node tests/drafts.mjs [chromium|webkit]
 // a. The person types into a paragraph; the agent's draft adds text to the last paragraph; its
 //    comparison lists the change and the document does not show it; the person types again
 //    meanwhile; the person accepts the draft: both of the person's edits and the draft's are in
@@ -51,7 +51,7 @@ const version = () => page.evaluate((path) => window.devHost.files.get(path)?.ve
 let failures = 0
 
 try {
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?modes=classic&locale=en-US&replica=1&checkpoints=1`)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dev.html?modes=classic&locale=en-US&kdm-state=1&checkpoints=1`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   await until(async () => (await body()).length > 1, 'the sample opens with its paragraphs')
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { open } from './hand/harness.mjs'
 
-const e = await open({ query: 'locale=en-US&presence=1&leases=1&replica=1&live=1', init: () => {
+const e = await open({ query: 'locale=en-US&presence=1&leases=1&kdm-state=1&live=1', init: () => {
   window.docNotices = []
   window.docGrants = []
   window.docKdmStateChanges = 0

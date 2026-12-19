@@ -2,7 +2,7 @@ format: 1
 id: doc.collab.drafts/editor
 feature: doc.collab.drafts
 intent: >-
-  In the editor, through the dev host (`?replica=1&checkpoints=1`): the person types into a
+  In the editor, through the dev host (`?kdm-state=1&checkpoints=1`): the person types into a
   paragraph; an agent's draft (`ai/run` on the draft) adds text to the last paragraph; the draft's
   comparison (`draft/compare`) lists the change and leaves the document as it was; the person types
   again meanwhile and accepts the draft (`draft/merge`, the agent's origin): both of the person's

@@ -52,7 +52,7 @@ const append = (page, text) => run(page, [{ command: 'caret.docEnd', params: {} 
 
 try {
   // The person's editor: the host keeps the KDM state and its checkpoints.
-  const page = await openPage('&replica=1&checkpoints=1')
+  const page = await openPage('&kdm-state=1&checkpoints=1')
   await append(page, ' Kept here.')
   await until(page, async () => (await bodyText(page)).includes('Kept here.'), 'the edit')
   await save(page)
