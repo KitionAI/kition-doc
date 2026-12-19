@@ -2,11 +2,11 @@ format: 1
 id: doc.platform.document-identity/docx-doc-id
 feature: doc.platform.document-identity
 intent: >-
-  Through the real kition-doc process: the kit serves file.identity, and a .docx Kition saved
-  carries its document id, so file.identity answers that id for the file and for a byte copy of
-  it; an empty file and another program's .docx carry none. file.fork writes a copy under a new
-  id (the fork opens as that id) and leaves the source as it was; a file without an id forks as
-  the same bytes with none; a fork never replaces an existing file (file_conflict).
+  Through the real kition-doc process: the kit serves file.identity, and a .docx carries no
+  Kition identity (document-data A1), so file.identity answers none for a .docx Kition saved, a
+  byte copy of it, an empty file and another program's .docx. file.fork writes such a file as the
+  same bytes with none and leaves the source as it was; a fork never replaces an existing file
+  (file_conflict). A .kdoc holds its document and forks under a new id.
 layer: gate
 source:
   kind: synthetic

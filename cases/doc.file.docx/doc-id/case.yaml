@@ -2,12 +2,11 @@ format: 1
 id: doc.file.docx/doc-id
 feature: doc.file.docx
 intent: >-
-  A saved .docx holds Kition's custom XML part (customXml/item<N>.xml, namespace urn:kition:doc:1,
-  with its properties part and a customXml relationship from the document) naming the document's
-  id; opened by another engine (another workspace) it is the same document, and saved again it
-  carries the same id once. Served headless, file.identity answers that id for the file and a byte
-  copy, none for another program's file or an empty one, and file.fork writes a copy under a new
-  id while a file without an id forks as the same bytes.
+  A saved .docx carries no Kition identity (document-data A1): no document id, and no Kition
+  custom XML part when no comment needs one; opened by another engine (another workspace) it is a
+  new KDM state, and saved again it still carries none. Served headless, file.identity answers
+  none for a .docx Kition saved, a byte copy, another program's file and an empty one, and
+  file.fork writes such a file as the same bytes.
 layer: gate
 source:
   kind: synthetic

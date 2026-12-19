@@ -600,7 +600,7 @@ features:
     cases: [regressions/issue-file-parameter-declarations]
     since: "2026-11-17"
   - id: doc.platform.document-identity
-    title: "A host asks a file for its document id and forks it (file.identity, file.fork; Kit Process Protocol 5.6): a .kdoc holds its document, a .docx saved by Kition carries its id (D5), another program's .docx carries none and forks unchanged"
+    title: "A host asks a file for its document id and forks it (file.identity, file.fork; Kit Process Protocol 5.6): a .kdoc holds its document; a .docx carries no Kition identity (document-data A1) and forks unchanged"
     dimension: [platform, data-safety]
     priority: P1
     status: has
@@ -764,7 +764,7 @@ features:
     cases: [doc.file.kdoc/roundtrip, doc.file.kdoc/stable-bytes, doc.file.kdoc/refuses, doc.file.kdoc/unknown-entries, doc.file.convert/docx-kdoc-docx]
     since: "2026-12-03"
   - id: doc.file.docx
-    title: "New documents are .docx; a .docx is opened and saved as a .docx, keeping what the writer does not write (every other package part byte for byte, the content controls and custom XML elements around content) and carrying the document id"
+    title: "New documents are .docx; a .docx is opened and saved as a .docx, keeping what the writer does not write (every other package part byte for byte, the content controls and custom XML elements around content), carrying no Kition identity"
     dimension: [conversion, data-safety]
     priority: P0
     status: has
@@ -977,7 +977,7 @@ features:
     priority: P1
     status: has
     commands: [comment.add, comment.reply, comment.edit, comment.resolve, comment.delete, comment.move, comment.list, comment.goto, comment.next, comment.previous, view.comments]
-    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/comments.rs, web/src/commentRights.ts, web/src/App.tsx, crates/kdm/kdm-model/src/comments.rs, crates/engine/doc/src/edit.rs, crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/layout/src/display.rs, crates/engine/engine/tests/comment_threads.rs, web/src/CommentMarks.tsx, web/src/FloatingBar.tsx, web/src/ContextMenu.tsx, web/src/followCaret.ts, web/tests/comments.mjs, web/tests/comment-panel.mjs, web/tests/comments-by-hand.mjs, web/tests/host/comments.ts, bindings/wasm/examples/comment-samples/*.rs, bindings/wasm/tests/comment_samples.rs, crates/engine/engine/tests/comment_scale.rs, crates/kdm/kdm-model/src/caret.rs]
+    paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/session.rs, crates/engine/engine/src/cmd/tools.rs, web/src/ribbon/InsertTab.tsx, crates/formats/docx/src/read/mod.rs, crates/formats/docx/src/write/mod.rs, crates/formats/docx/src/write/story.rs, crates/formats/docx/tests/comments.rs, web/src/App.tsx, crates/kdm/kdm-model/src/comments.rs, crates/engine/doc/src/edit.rs, crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/layout/src/display.rs, crates/engine/engine/tests/comment_threads.rs, web/src/CommentMarks.tsx, web/src/FloatingBar.tsx, web/src/ContextMenu.tsx, web/src/followCaret.ts, web/tests/comments.mjs, web/tests/comment-panel.mjs, web/tests/comments-by-hand.mjs, web/tests/host/comments.ts, bindings/wasm/examples/comment-samples/*.rs, bindings/wasm/tests/comment_samples.rs, crates/engine/engine/tests/comment_scale.rs, crates/kdm/kdm-model/src/caret.rs]
     target: "Word"
     gap: "Behaviour the OOXML specification leaves open (what copying, cutting and deleting commented text does to a comment) follows the specification; the comment author's principal id is not kept in a .docx, so after reopening a file a comment is its author's by display name."
     since: "2026-11-17"

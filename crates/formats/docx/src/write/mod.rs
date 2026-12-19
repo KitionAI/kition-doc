@@ -502,14 +502,13 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         }
     }
 
-    // The Kition document id (D5) and what Kition keeps of comments beside OOXML's (mentions,
-    // suggestions): Kition's own custom XML part, under a name no kept part has.
-    let doc_id = doc.passthrough.get(crate::DOC_ID_KEY).and_then(|b| std::str::from_utf8(b).ok()).filter(|id| !id.is_empty());
+    // What Kition keeps of comments beside OOXML's (mentions by name, suggestions): Kition's own
+    // custom XML part, under a name no kept part has. No document id and no user id (A1, CM-C13).
     let extras: Vec<(&str, &kition_doc_doc::Comment)> = comment_paras
         .iter()
         .filter_map(|(cid, pid)| doc.comments.get(cid).filter(|c| !c.mentions.is_empty() || c.suggest.is_some()).map(|c| (pid.as_str(), c)))
         .collect();
-    if doc_id.is_some() || !extras.is_empty() {
+    if !extras.is_empty() {
         let n =
             (1u32..).find(|n| !wr.embeds.is_taken(&format!("customXml/item{n}.xml")) && !wr.embeds.is_taken(&format!("customXml/itemProps{n}.xml")));
         if let Some(n) = n {
@@ -519,7 +518,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
             if !item_rels.is_empty() {
                 entries.push((format!("customXml/_rels/item{n}.xml.rels"), item_rels.xml()));
             }
-            entries.push((item.clone(), crate::doc_id::part_xml(doc_id, &extras)));
+            entries.push((item.clone(), crate::doc_id::part_xml(&extras)));
             push_part(
                 &mut entries,
                 &mut overrides,

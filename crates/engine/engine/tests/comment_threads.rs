@@ -592,13 +592,28 @@ fn mentions_are_checked_listed_followed_and_kept_in_the_file() {
     );
     let listed = threads(&mut s);
 
-    // Saved and opened again, the text says "@Ann" and the mentions are there.
+    // Saved and opened again, the text says "@Ann" and the mentions are there, each named by its
+    // name: the file holds no user id (CM-C13; the comments part gives the ids back).
     let bytes = kition_doc_docx::write(&s.doc).unwrap_or_else(|e| panic!("{e}"));
     let mut again = Session::new(kition_doc_docx::read(&bytes).unwrap_or_else(|e| panic!("{e}")));
     let reread = threads(&mut again);
+    let by_name = |mentions: Value| -> Value {
+        Value::Array(
+            mentions
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut m| {
+                    m["person"] = m["name"].clone();
+                    m
+                })
+                .collect(),
+        )
+    };
     assert_eq!(reread[0]["comments"][0]["body"], json!("@Ann and @Bo Chen"));
-    assert_eq!(mentions_of(&reread[0], 0), mentions_of(&listed[0], 0));
-    assert_eq!(mentions_of(&reread[0], 1), mentions_of(&listed[0], 1));
+    assert_eq!(mentions_of(&reread[0], 0), by_name(mentions_of(&listed[0], 0)));
+    assert_eq!(mentions_of(&reread[0], 1), by_name(mentions_of(&listed[0], 1)));
 
     // Copied and pasted, the copy mentions the same people.
     let end = s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(1)).map_or(0, |p| p.text.chars().count());

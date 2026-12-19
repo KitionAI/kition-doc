@@ -50,16 +50,15 @@ impl DocSession {
     }
 
     /// A new KDM state holding `document`, written in its creating transaction (not an undo step),
-    /// under the document id the file carried ([`crate::doc_id_of`]) or a new one. The view is
+    /// under a new document id (a file carries none, document-data A1). The view is
     /// `document` itself, with its own local ids.
     pub fn create(document: &Document) -> Result<Self> {
         let mut blobs = MemoryBlobs::default();
         let mut ids = Ids::default();
-        let (mut kdm_state, ()) =
-            KdmState::create_with(DocModel::schema(), crate::doc_id_of(document), ActorId::random(), &Origin::system("create"), |tx| {
-                write_document(tx, document, &mut ids, &mut blobs).map(|_| ())
-            })
-            .map_err(kit_err)?;
+        let (mut kdm_state, ()) = KdmState::create_with(DocModel::schema(), DocId::new(), ActorId::random(), &Origin::system("create"), |tx| {
+            write_document(tx, document, &mut ids, &mut blobs).map(|_| ())
+        })
+        .map_err(kit_err)?;
         kdm_state.take_changed();
         let index = BlobIndex::build(&kdm_state);
         let model = DocModel::from_parts(document.clone(), ids);

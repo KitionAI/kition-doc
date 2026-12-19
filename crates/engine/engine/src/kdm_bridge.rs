@@ -145,12 +145,6 @@ impl Session {
         kdm_model::kdoc::write(kdm.kdm_state(), extra).map_err(kdm_error)
     }
 
-    /// The document id a saved file carries (D5): the KDM state's, the KDM state made now if there is
-    /// none yet (under the id the opened file carried, if any). `None` when no KDM state can be made.
-    pub fn file_doc_id(&mut self) -> Option<String> {
-        self.active_kdm().ok().map(|kdm| kdm.doc_id().to_string())
-    }
-
     /// The KDM state, made now if there is none yet (anything not written yet is written first).
     fn active_kdm(&mut self) -> Result<&mut DocSession, CmdError> {
         self.sync_kdm();
@@ -411,11 +405,7 @@ impl Session {
         blobs: MemoryBlobs,
         file_unchanged: bool,
     ) -> Result<bool, CmdError> {
-        let mut loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
-        // The id the file carries is the KDM state's own (D5), not content to compare.
-        if let Some(doc) = loaded.as_mut() {
-            doc.passthrough.remove(kdm_model::DOC_ID_KEY);
-        }
+        let loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
         // The file brings the bytes of the assets its KDM state names (its pictures and kept parts).
         let mut blobs = blobs;
         if let Some(doc) = &loaded {

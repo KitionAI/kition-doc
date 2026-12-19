@@ -2,8 +2,8 @@
 //! (`kition-doc-kit`), served headless over the Kit Protocol by `kition-headless`, as the kit's
 //! `kit.json` declares it, with the object model (`model.describe`, `model.batch`) and the KDM state
 //! methods (`model.open`, `model.import`, `model.export`, `model.save`) over the document's change
-//! exchange, and the identity a file carries (`file.identity`, `file.fork`): a `.docx` saved by
-//! Kition carries its document id in a custom XML part of Kition's own ([`DocFiles`]).
+//! exchange, and the identity a file carries (`file.identity`, `file.fork`): only a `.kdoc` embeds
+//! its document; a `.docx` carries no Kition identity ([`DocFiles`]).
 //!
 //! The executable's `main` serves [`backend`]; tests drive the same backend in-process.
 //!
@@ -33,8 +33,8 @@ pub fn backend(kit: &KitInfo) -> Headless<DocDocument> {
 }
 
 /// Where a file of this kit keeps its document's identity (`file.identity`, `file.fork`): a
-/// `.docx` carries the document id in Kition's custom XML part (D5), and opened it is that
-/// document; one that carries none (another program's) is a new document each time it opens.
+/// `.kdoc` holds its document's KDM state; a `.docx` carries no Kition identity (document-data
+/// A1), so it is a new document each time it opens and forks as the same bytes.
 pub struct DocFiles;
 
 fn unsupported(error: impl std::fmt::Display) -> kition_kit_server::RpcError {

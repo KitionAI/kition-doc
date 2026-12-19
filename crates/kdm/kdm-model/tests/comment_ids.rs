@@ -128,7 +128,7 @@ fn a_comment_made_here_keeps_its_utc_time_and_its_origin() {
 
 /// Who a comment mentions and what a thread suggests are the `Comment`'s own `mentions` and
 /// `suggest` (optional fields a kit may add, rule M23): they replicate, survive an edit on
-/// another KDM state, and are saved with the comment.
+/// another KDM state, and are saved with the comment (a mention by its name only).
 #[test]
 fn mentions_and_suggestions_replicate_and_save() {
     let mut d = document();
@@ -158,6 +158,8 @@ fn mentions_and_suggestions_replicate_and_save() {
 
     let bytes = encode("Comments.docx", &a.model().document).unwrap_or_else(|error| panic!("encode: {error}"));
     let again = decode("Comments.docx", &bytes).unwrap_or_else(|error| panic!("decode: {error}"));
-    assert_eq!(again.comments[&1].mentions, d.comments[&1].mentions);
+    // The file holds the mention by its name only (CM-C13): its name stands for the person.
+    let by_name: Vec<_> = d.comments[&1].mentions.iter().map(|m| kition_doc_doc::Mention { person: m.name.clone(), ..m.clone() }).collect();
+    assert_eq!(again.comments[&1].mentions, by_name);
     assert_eq!(again.comments[&1].suggest.as_ref().map(|s| (s.text.as_str(), s.outcome.as_str())), Some(("Commented!", "rejected")));
 }

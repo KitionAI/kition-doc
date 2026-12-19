@@ -1095,14 +1095,8 @@ impl KitDocument for DocDocument {
         }
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
-        let mut doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
-        // A Word package carries the document's id (D5), so opened again anywhere it is the same
-        // document.
-        if kition_doc_engine::io::is_word_package(&extension(name))
-            && let Some(id) = self.session.borrow_mut().file_doc_id()
-        {
-            doc.passthrough.insert(kdm_model::DOC_ID_KEY.into(), std::sync::Arc::new(id.into_bytes()));
-        }
+        // A Word package carries no Kition identity (document-data A1).
+        let doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
         kition_doc_engine::io::save_bytes(name, &doc)
     }
 

@@ -77,7 +77,7 @@ let version = seed ? Number(seed.version) : 1
 const asked = new URLSearchParams(location.search)
 const role = asked.get('as')
 /** The person of a session the address asks for (`as`): editing, commenting only, or viewing only. */
-const person = role === 'editor' || role === 'commenter' || role === 'viewer' ? { me: 'user:mia', name: 'Mia Park', canComment: role !== 'viewer', othersReadOnly: false } : null
+const person = role === 'editor' || role === 'commenter' || role === 'viewer' ? { me: 'user:mia', name: 'Mia Park', canComment: role !== 'viewer' } : null
 /** The people `people.mention` finds. */
 const PEOPLE = [
   { id: 'user:ann', name: 'Ann Lee' },

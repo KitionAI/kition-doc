@@ -23,10 +23,7 @@ const MAX_DEPTH: usize = 64;
 /// reference rewritten to match. A reference to nothing keeps its number. Two documents with the
 /// same content normalize to the same value whatever ids either holds.
 pub fn normalize(doc: &Document) -> Document {
-    let mut out = renumbered(doc).unwrap_or_else(|_| doc.clone());
-    // The document id a file carries is an identity, not content (D5).
-    out.passthrough.remove(crate::DOC_ID_KEY);
-    out
+    renumbered(doc).unwrap_or_else(|_| doc.clone())
 }
 
 struct Order<'d> {

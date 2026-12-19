@@ -3,8 +3,8 @@ id: doc.file.docx/new-document
 feature: doc.file.docx
 intent: >-
   New makes a .docx (the first entry of kit.json's creates): the new, empty document saves as a Word
-  package carrying its document id, opens again as the same document, and saved after an edit it
-  keeps that id.
+  package that carries no Kition identity (document-data A1), opens again, and saved after an edit
+  it still carries none.
 layer: gate
 source:
   kind: synthetic

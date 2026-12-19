@@ -9,8 +9,9 @@
 // - Mentions: `@` and a few letters offer the host's people, in a new comment, a reply and an
 //   edit; the comment lists `mentions`, the panel marks them, and the host is told once per
 //   comment, an edit telling only the people it adds. Saved, the .docx's comment text says
-//   "@Name" as plain text and the people and their places are in Kition's own custom XML part;
-//   opened again, `comment.list` gives the same mentions and the panel marks them again.
+//   "@Name" as plain text and the names and their places are in Kition's own custom XML part;
+//   opened again from the file alone, `comment.list` gives the same mentions by name (the file
+//   holds no user id) and the panel marks them again.
 import { inflateRawSync } from 'node:zlib'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
@@ -197,7 +198,8 @@ try {
   step('the edit tells the host of Cy only', await until(async () => (await mock('notified')).length === 3) && JSON.stringify((await mock('notified'))[2]?.people) === JSON.stringify(['user:cy']), JSON.stringify(await mock('notified')))
   step('the panel marks both', await until(async () => (await marked(thread('Please check'), 'user:ann').count()) === 1 && (await marked(thread('Please check'), 'user:cy').textContent({ timeout: 1000 })) === '@Cy Wu'))
 
-  // Saved: the comment text says "@Name"; the people and their places are in Kition's part.
+  // Saved: the comment text says "@Name"; the names and their places are in Kition's part, with no
+  // user id (KitCommon CM-C13: the ids are the comments part's, which this host does not keep).
   const mentionsBefore = (await comments()).flatMap((each) => each.comments.map((comment) => [comment.body, comment.mentions ?? []]))
   await page.evaluate(() => window.mock.connection.save())
   await until(() => page.evaluate(() => window.mock.written !== null))
@@ -207,17 +209,19 @@ try {
   const textOf = (xml) => xml.replace(/<[^>]+>/g, '')
   step('saved, the comment text says @Name as plain text', textOf(commentsXml).includes(EDITED) && textOf(commentsXml).includes('Thanks @Bob Stone') && textOf(commentsXml).includes(LAMP), commentsXml.slice(0, 600))
   const own = [...parts].find(([name, text]) => /^customXml\/item\d+\.xml$/.test(name) && text.includes('urn:kition:doc:1'))?.[1] ?? ''
-  const mentioned = (person, name, start, length) => own.includes(`<mention person="${person}" name="${name}" start="${start}" length="${length}"/>`)
-  step('Kition\'s custom XML part holds the people and their places', mentioned('user:ann', 'Ann Lee', 13, 8) && mentioned('user:cy', 'Cy Wu', edited[1].start, 6) && mentioned('user:bob', 'Bob Stone', 7, 10) && mentioned('user:mia', 'Mia Park', 0, 9), own || [...parts.keys()].join(' '))
+  const mentioned = (name, start, length) => own.includes(`<mention name="${name}" start="${start}" length="${length}"/>`)
+  step('Kition\'s custom XML part holds the names and their places', mentioned('Ann Lee', 13, 8) && mentioned('Cy Wu', edited[1].start, 6) && mentioned('Bob Stone', 7, 10) && mentioned('Mia Park', 0, 9), own || [...parts.keys()].join(' '))
+  step('and no user id', !own.includes('person=') && !own.includes('user:'), own)
 
-  // Opened again: the same mentions, marked in the panel.
+  // Opened again from the file alone: the same mentions, each named by its name, marked in the panel.
   await page.evaluate((bytes) => sessionStorage.setItem('kition-doc-reopen', bytes), written)
   await page.reload()
   await open()
   const mentionsAfter = (await comments()).flatMap((each) => each.comments.map((comment) => [comment.body, comment.mentions ?? []]))
-  step('opened again, comment.list gives the same mentions', JSON.stringify(mentionsAfter) === JSON.stringify(mentionsBefore), `${JSON.stringify(mentionsBefore)} / ${JSON.stringify(mentionsAfter)}`)
+  const byName = mentionsBefore.map(([body, mentions]) => [body, mentions.map((mention) => ({ ...mention, person: mention.name }))])
+  step('opened again, comment.list gives the same mentions by name', JSON.stringify(mentionsAfter) === JSON.stringify(byName), `${JSON.stringify(byName)} / ${JSON.stringify(mentionsAfter)}`)
   await showPanel()
-  step('and the panel marks them', await until(async () => (await marked(thread('Please check'), 'user:ann').count()) === 1 && (await marked(thread('Please check'), 'user:cy').count()) === 1 && (await marked(thread('can you bring one'), 'user:mia').count()) === 1))
+  step('and the panel marks them', await until(async () => (await marked(thread('Please check'), 'Ann Lee').count()) === 1 && (await marked(thread('Please check'), 'Cy Wu').count()) === 1 && (await marked(thread('can you bring one'), 'Mia Park').count()) === 1))
   step('no page errors', errors.length === 0, errors.join(' | '))
 } catch (error) {
   failures += 1

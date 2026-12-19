@@ -280,9 +280,11 @@ impl DocDocument {
         let mut cache = self.asset_hashes.borrow_mut();
         let mut out = std::collections::BTreeMap::new();
         let mut kept = Vec::new();
-        let named = doc.media.iter().map(|(key, bytes)| (kdm_model::media_mime(key), bytes)).chain(
-            doc.passthrough.iter().filter(|(key, _)| key.as_str() != kdm_model::DOC_ID_KEY).map(|(_, bytes)| ("application/octet-stream", bytes)),
-        );
+        let named = doc
+            .media
+            .iter()
+            .map(|(key, bytes)| (kdm_model::media_mime(key), bytes))
+            .chain(doc.passthrough.values().map(|bytes| ("application/octet-stream", bytes)));
         for (mime, bytes) in named {
             if bytes.is_empty() {
                 continue;
@@ -419,34 +421,24 @@ impl DocDocument {
 }
 
 /// The KDM state a file of this kit embeds (`file.identity` and `file.fork`, Kit Process Protocol
-/// section 5.6): a `.kdoc` holds it (its content); a `.docx` that carries a Kition document id (D5) is that document, its content
-/// the file's; `None` for a file that carries none (another program's, an empty one). The KDM state
-/// is the KDM content (`KdmState::content_snapshot`).
+/// section 5.6): a `.kdoc` holds it (its content); `None` for any other file (a `.docx` carries no
+/// Kition identity, document-data A1; an empty file). The KDM state is the KDM content
+/// (`KdmState::content_snapshot`).
 pub fn embedded_kdm_state(file: &[u8]) -> Result<Option<Vec<u8>>, String> {
-    if file.is_empty() {
+    if file.is_empty() || !kdm_model::kdoc::is_kdoc(file) {
         return Ok(None);
     }
     // Kition Doc's own file holds the content itself.
-    if kdm_model::kdoc::is_kdoc(file) {
-        return kdm_model::kdoc::read(file).map(|read| Some(read.content)).map_err(engine_error);
-    }
-    if kdm_model::docx_doc_id(file).is_none() {
-        return Ok(None);
-    }
-    let document = kdm_model::decode("document.docx", file).map_err(engine_error)?;
-    let session = kdm_model::DocSession::create(&document).map_err(engine_error)?;
-    session.kdm_state().content_snapshot().map(Some).map_err(engine_error)
+    kdm_model::kdoc::read(file).map(|read| Some(read.content)).map_err(engine_error)
 }
 
-/// `file` carrying the document `snapshot` (KDM content) is instead (`file.fork`): a `.docx`'s
-/// Kition part names the snapshot's document id, every other part as it was.
+/// `file` (a `.kdoc`) carrying the document `snapshot` (KDM content) instead (`file.fork`). Only a
+/// `.kdoc` embeds a KDM state; any other file is refused.
 pub fn replace_kdm_state(file: &[u8], snapshot: &[u8]) -> Result<Vec<u8>, String> {
-    if kdm_model::kdoc::is_kdoc(file) {
-        return kdm_model::kdoc::replace_kdm_state(file, snapshot).map_err(engine_error);
+    if !kdm_model::kdoc::is_kdoc(file) {
+        return Err("only a .kdoc embeds a KDM state: this file carries no document identity".into());
     }
-    let schema = <kdm_model::DocModel as kition_kit::session::KitModel>::schema();
-    let kdm_state = kition_kit::kdm::KdmState::load(schema, snapshot, kition_kit::kdm::ActorId::random()).map_err(engine_error)?;
-    kdm_model::docx_with_doc_id(file, &kdm_state.doc_id().to_string()).map_err(engine_error)
+    kdm_model::kdoc::replace_kdm_state(file, snapshot).map_err(engine_error)
 }
 
 /// A document's changes carry no blobs: an empty bundle is fine, anything else is refused.

@@ -70,7 +70,6 @@ import { ReadModeBar } from './ReadModeBar'
 import { TableDesignGroups, TableLayoutGroups, TABLE_DESIGN_OWN, TABLE_LAYOUT_OWN } from './ribbon/TableGroups'
 import { flowLabels } from './flowLabels'
 import { LayoutOptionsButton, LayoutOptionsPanel, PictureArrangeGroup, buttonPlace } from './LayoutOptions'
-import { commentRights } from './commentRights'
 import { NO_SUGGESTIONS, SuggestionActions, SuggestionsOf } from './SuggestionActions'
 
 const NO_PAGES: RasterRect[] = []
@@ -977,13 +976,10 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
       },
       markerVariant: () => 'range',
       markers: 'kit',
-      // A comment's text is its author's to edit; an editor deletes any comment, a commenter their own (the engine checks the same).
-      ...commentRights(readOnly ? (commenter ? 'commenter' : 'reader') : 'editor', {
-        me: host.init.document.comments?.me ?? '',
-        name: host.init.document.comments?.name ?? '',
-      }),
+      // Who edits and deletes which comment: the one rule of the shared comment commands (KitCommon
+      // CM-C12), the panel's default; Doc gives no canEdit or canDelete of its own.
     }),
-    [commentRevision, ownEditor.query, ownEditor.run, t, readOnly, commenter, host, suggestions],
+    [commentRevision, ownEditor.query, ownEditor.run, t, suggestions],
   )
   // Sent or dropped, a new comment gives the keyboard back to the text.
   useEffect(() => {

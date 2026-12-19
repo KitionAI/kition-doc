@@ -91,9 +91,6 @@ pub use session::DocSession;
 pub use text::ParaText;
 pub use write::{mime_of as media_mime, write_changes, write_document};
 
-/// Where a document read from a `.docx` keeps the document id the file carried, and reading and
-/// replacing that id in a package (D5).
-pub use kition_doc_docx::{DOC_ID_KEY, doc_id_of as docx_doc_id, with_doc_id as docx_with_doc_id};
 /// Re-exported so downstream crates (the engine command bridge) share this crate's exact pin.
 pub use kition_kit;
 
@@ -123,24 +120,12 @@ pub(crate) fn kdm_err(error: impl std::fmt::Display) -> KdmError {
 /// Blob bytes the view already holds, by hash, so a reload does not copy them again.
 pub(crate) type MediaCache = HashMap<String, Arc<Vec<u8>>>;
 
-/// The KDM document id a file carried (a `.docx`'s Kition part, D5:
-/// [`kition_doc_docx::DOC_ID_KEY`]), or a new one: a KDM state made for the document is that
-/// document.
-pub fn doc_id_of(document: &Document) -> DocId {
-    document
-        .passthrough
-        .get(kition_doc_docx::DOC_ID_KEY)
-        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-        .and_then(|id| DocId::parse(id).ok())
-        .unwrap_or_default()
-}
-
 /// The bytes a document holds (its pictures and the package parts it keeps), by hash: what a
 /// file brings of the assets its KDM state names.
 pub fn document_blobs(document: &Document) -> kition_kit::session::MemoryBlobs {
     let mut out = kition_kit::session::MemoryBlobs::default();
-    for (key, bytes) in document.media.iter().chain(document.passthrough.iter()) {
-        if bytes.is_empty() || key == DOC_ID_KEY {
+    for bytes in document.media.values().chain(document.passthrough.values()) {
+        if bytes.is_empty() {
             continue;
         }
         out.0.entry(kition_kit::session::sha256_hex(bytes)).or_insert_with(|| Arc::from(bytes.as_slice()));
@@ -345,7 +330,7 @@ impl KitModel for DocModel {
         }
         let document = decode(name, bytes)?;
         let mut ids = Ids::default();
-        let (kdm_state, ()) = KdmState::create_with(Self::schema(), doc_id_of(&document), actor, &Origin::system("import"), |tx| {
+        let (kdm_state, ()) = KdmState::create_with(Self::schema(), DocId::new(), actor, &Origin::system("import"), |tx| {
             write_document(tx, &document, &mut ids, blobs)?;
             Ok(())
         })
@@ -353,13 +338,12 @@ impl KitModel for DocModel {
         Ok(kdm_state)
     }
 
-    /// The file in `name`'s format; a Word package carries the KDM state's document id (D5).
+    /// The file in `name`'s format. A Word package carries no Kition identity (document-data A1):
+    /// the KDM state's document id stays the state's own.
     fn export(&self, kdm_state: &KdmState, name: &str, _blobs: &dyn BlobSource) -> Result<Vec<u8>> {
         if ext_of(name) == "kdoc" {
             return kdoc::write(kdm_state, &[]);
         }
-        let mut document = self.document.clone();
-        document.passthrough.insert(kition_doc_docx::DOC_ID_KEY.into(), Arc::new(kdm_state.doc_id().to_string().into_bytes()));
-        encode(name, &document)
+        encode(name, &self.document)
     }
 }

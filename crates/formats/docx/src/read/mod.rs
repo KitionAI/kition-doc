@@ -235,11 +235,9 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         r.doc.passthrough.insert(VBA_PROJECT_PART.into(), Arc::new(b.to_vec()));
         r.read_vba_related(&v);
     }
-    // Kition's own part: the document id the file carries (D5), and who comments mention and
-    // what threads suggest (each kept while the comment's text still says it).
-    if let Some((_, id)) = crate::doc_id::find(&pkg, &rels) {
-        r.doc.passthrough.insert(crate::DOC_ID_KEY.into(), Arc::new(id.into_bytes()));
-    }
+    // Kition's own part: who comments mention and what threads suggest (each kept while the
+    // comment's text still says it). A document id an older file holds there is not read: a file
+    // carries no Kition identity (document-data A1).
     let own = crate::doc_id::find_own(&pkg, &rels);
     if let Some((_, bytes)) = &own {
         let by_para: HashMap<String, u32> =

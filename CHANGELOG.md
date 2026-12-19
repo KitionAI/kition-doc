@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A `.docx` carries no Kition identity: no document id is written into it, and one an older file holds is not read. A `.docx` opens as a new KDM state each time; only a `.kdoc` answers `file.identity` and `file.fork` with its document.
+- A comment's mentions are written into a `.docx` by name only (no user id, KitCommon CM-C13); read back, the name stands for the person until the document's comments part gives the id back.
+- The comments panel follows the SDK's one permission rule (KitCommon CM-C12); Doc's own `canEdit`/`canDelete` are gone. A comment read from a file (author only a name) is no longer offered for editing by name in the panel.
+
 ## 0.2.5
 
 - Changes since 0.2.4.

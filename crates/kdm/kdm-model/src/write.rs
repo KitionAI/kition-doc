@@ -348,10 +348,6 @@ impl Writer<'_, '_> {
             let info = kition_doc_docx::kept_part_info(after);
             let mut map = Map::new();
             for (key, bytes) in &after.passthrough {
-                // The document id a file carried is the KDM state's own id, not content.
-                if key == kition_doc_docx::DOC_ID_KEY {
-                    continue;
-                }
                 let unchanged = before.and_then(|b| b.passthrough.get(key)).is_some_and(|was| Arc::ptr_eq(was, bytes) || was == bytes);
                 let kept = stored.get(key).filter(|_| unchanged).cloned();
                 let entry = match kept {

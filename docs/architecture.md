@@ -48,7 +48,7 @@ only depend on crates in lower layers.
 ## Files
 
 A document is a `.docx` (new documents are `.docx`, `kit.json`'s first `creates` entry; edited,
-autosaved and saved as a `.docx`, carrying the document id) or a `.kdoc` (Kition Doc's own format,
+autosaved and saved as a `.docx`, which carries no Kition identity) or a `.kdoc` (Kition Doc's own format,
 for an explicit choice and for Kition One). File › Save as Kition Document writes a `.kdoc` beside
 an open `.docx`, File › Export › Word Document a `.docx` beside an open `.kdoc`
 (`web/src/App.tsx`, through the host's `exportFile`). Opening a `.docx` asks nothing about
@@ -166,21 +166,26 @@ footers and the package's properties. What it does not make is kept as the file 
   `wrap` (the KDM `Block.wrap` field) and a run's `sdt` (the text field's `sdt` mark), written back
   around the same content. They are kept, not edited: there are no content control commands. A
   table of contents' control is the writer's own.
-- The document id (KDM `DocId`) is carried in a custom XML part of Kition's own,
-  `customXml/item<N>.xml` (`<kition xmlns="urn:kition:doc:1"><docId>`, with its properties part
-  and a `customXml` relationship from the document; `crates/formats/docx/src/doc_id.rs`). Opened,
-  the id goes to `Document::passthrough` (`kition-doc:docId`, never written to the KDM state) and the
-  KDM state made for the document takes it as its own; saved, the KDM state's id is written. The
-  headless kit answers `file.identity` and `file.fork` from it (`FileIdentity::Embedded`,
-  `bindings/headless/src/lib.rs`): a `.docx` another program wrote carries no id and is a new
-  document each time it opens.
+- A `.docx` carries no Kition identity and no user ids (document-data A1): the KDM state's
+  `DocId` stays the state's own, a `.docx` opens as a new document each time, and the headless
+  kit's `file.identity` and `file.fork` see only a `.kdoc`'s (`FileIdentity::Embedded`,
+  `bindings/headless/src/lib.rs`). What Kition keeps of comments beside Word's (where a comment
+  mentions someone, by name only, and what a thread suggests) is a custom XML part of Kition's
+  own, `customXml/item<N>.xml` (`<kition xmlns="urn:kition:doc:1"><comments>`, with its properties
+  part and a `customXml` relationship from the document; `crates/formats/docx/src/doc_id.rs`). A
+  `<docId>` or a mention's `person` an older file holds there is not read.
 
 ### Comments
 
 Comments are the document's `CommentThread` and `Comment` objects (D2), the same on every host. A
 `.kdoc` keeps them in its content with their authors' principal ids. A `.docx`'s Word comments open
 as threads whose comments have the file's author name (`name`) and no principal (`author` empty);
-saved as a `.docx`, every thread is written as Word comments under its authors' names.
+saved as a `.docx`, every thread is written as Word comments under its authors' names. A mention
+is written by its name; read back, its name stands for the person until the document's comments
+part (`comments.json`, a mirror for both formats) gives back the authors' and mentioned people's
+user ids by comment id (kition-sdk `reconcileComments`). The comments panel follows the one
+permission rule of the shared comment commands (KitCommon CM-C12): Doc gives it no `canEdit` or
+`canDelete` of its own.
 
 By hand (`web/tests/comments-by-hand.mjs`), a person comments on exactly the text they select. New
 Comment is in the floating toolbar over text selected with the mouse, the right-click menu, the

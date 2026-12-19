@@ -1,4 +1,4 @@
-//! The files a document is saved to: a `.docx` carries the document id (D5).
+//! The files a document is saved to: a `.docx` carries no Kition identity (document-data A1).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::io::Read;
@@ -14,32 +14,35 @@ fn part(package: &[u8], name: &str) -> Option<String> {
     Some(text)
 }
 
-/// `doc.file.docx/doc-id`: a saved `.docx` holds Kition's custom XML part naming the document's
-/// id, related from the document; opened again elsewhere (a new engine, as in another workspace)
-/// it is the same document, and saved again it carries the same id.
+/// Whether `package` holds a Kition document id anywhere (a `<docId>` in a custom XML part).
+fn holds_doc_id(package: &[u8]) -> bool {
+    let zip = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    let names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+    names.iter().filter(|name| name.starts_with("customXml/")).any(|name| part(package, name).is_some_and(|text| text.contains("docId")))
+}
+
+/// `doc.file.docx/doc-id`: a saved `.docx` carries no Kition identity (document-data A1: no
+/// document id, no Kition part when no comment needs one); opened again elsewhere it is a new KDM
+/// state, and saved again it still carries none. The KDM state's own id stays the state's.
 #[test]
 fn a_saved_docx_carries_the_document_id_and_opens_as_the_same_document() {
     let mut doc = DocDocument::create("Plan.docx", 0, 0).unwrap();
     doc.execute("text.insert", json!({ "text": "Hello" })).unwrap();
     let id = doc.doc_id().expect("an edited document has its KDM state");
     let saved = doc.save(Some("Plan.docx")).unwrap();
-    let item = part(&saved, "customXml/item1.xml").expect("Kition's part");
-    assert!(item.contains(r#"<kition xmlns="urn:kition:doc:1"><docId>"#) && item.contains(&id), "{item}");
-    assert!(part(&saved, "customXml/itemProps1.xml").unwrap().contains("ds:itemID="));
-    assert!(part(&saved, "word/_rels/document.xml.rels").unwrap().contains(r#"Target="../customXml/item1.xml""#));
-    assert!(part(&saved, "[Content_Types].xml").unwrap().contains(r#"PartName="/customXml/itemProps1.xml""#));
+    assert!(!holds_doc_id(&saved), "no document id in the file");
+    assert!(part(&saved, "customXml/item1.xml").is_none(), "no Kition part without comments that need one");
+    assert!(!part(&saved, "word/_rels/document.xml.rels").unwrap().contains("relationships/customXml\""));
 
-    // Opened by another engine: the same document, before and after an edit.
+    // Opened by another engine: a new KDM state, before and after an edit.
     let mut other = DocDocument::open("Plan.docx", &saved).unwrap();
     other.execute("text.insert", json!({ "text": " again" })).unwrap();
-    assert_eq!(other.doc_id().as_deref(), Some(id.as_str()));
+    assert_ne!(other.doc_id().as_deref(), Some(id.as_str()), "the file names no document");
     let again = other.save(Some("Plan.docx")).unwrap();
-    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&again).as_deref(), Some(id.as_str()));
-    // Opened and saved with no edit, the file still carries it, once.
+    assert!(!holds_doc_id(&again));
+    // Opened and saved with no edit, the file still carries none.
     let untouched = DocDocument::open("Plan.docx", &again).unwrap().save(Some("Plan.docx")).unwrap();
-    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&untouched).as_deref(), Some(id.as_str()));
-    let rels = part(&untouched, "word/_rels/document.xml.rels").unwrap();
-    assert_eq!(rels.matches("relationships/customXml\"").count(), 1, "{rels}");
+    assert!(!holds_doc_id(&untouched));
 }
 
 fn png() -> Vec<u8> {
@@ -243,7 +246,7 @@ fn a_docx_saved_as_kdoc_and_exported_again_keeps_everything() {
     assert_eq!(back.comments.len(), 1);
     assert!(part(&exported, "word/comments.xml").unwrap().contains("Numbers?"));
     assert_eq!(part(&exported, "customXml/item2.xml").as_deref(), Some(CUSTOM_ITEM), "the kept part, byte for byte");
-    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&exported), from_kdoc.doc_id(), "it carries the document id");
+    assert!(!holds_doc_id(&exported), "it carries no document id (document-data A1)");
 }
 
 const CUSTOM_ITEM: &str = r#"<?xml version="1.0" encoding="UTF-8"?><data xmlns="urn:example:data"><value>42</value></data>"#;
@@ -301,8 +304,8 @@ fn threads_are_written_as_word_comments_and_word_comments_open_as_threads() {
 }
 
 /// `doc.file.docx/new-document`: New makes a `.docx` (the first of `kit.json`'s `creates`, the one
-/// a host's New uses): the new, empty document saves as a Word package carrying its document id,
-/// opens again as the same document, and an edit saved after that keeps the id.
+/// a host's New uses): the new, empty document saves as a Word package that carries no Kition
+/// identity (document-data A1), opens again, and an edit saved after that still carries none.
 #[test]
 fn a_new_document_is_a_docx_that_keeps_its_document_id() {
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap();
@@ -315,17 +318,16 @@ fn a_new_document_is_a_docx_that_keeps_its_document_id() {
     let saved = doc.save(Some(&name)).unwrap();
     assert_eq!(&saved[..2], b"PK", "a Word package");
     assert!(part(&saved, "word/document.xml").is_some());
-    let id = kition_doc_kit::kdm_model::docx_doc_id(&saved).expect("the new file carries its document id");
-    assert_eq!(doc.doc_id().as_deref(), Some(id.as_str()));
-    // Autosaved again with no edit, it is still that document.
-    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&doc.save(Some(&name)).unwrap()).as_deref(), Some(id.as_str()));
+    assert!(!holds_doc_id(&saved), "the new file carries no document id");
+    // Autosaved again with no edit, it still carries none.
+    assert!(!holds_doc_id(&doc.save(Some(&name)).unwrap()));
 
     let mut reopened = DocDocument::open(&name, &saved).unwrap();
     reopened.execute("text.insert", json!({ "text": "First words" })).unwrap();
-    assert_eq!(reopened.doc_id().as_deref(), Some(id.as_str()), "reopened, it is the same document");
+    assert!(reopened.doc_id().is_some(), "reopened and edited, it has a KDM state of its own");
     let again = reopened.save(Some(&name)).unwrap();
-    assert_eq!(kition_doc_kit::kdm_model::docx_doc_id(&again).as_deref(), Some(id.as_str()));
+    assert!(!holds_doc_id(&again));
     let mut last = DocDocument::open(&name, &again).unwrap();
     last.execute("text.insert", json!({ "text": "." })).unwrap();
-    assert_eq!(last.doc_id().as_deref(), Some(id.as_str()));
+    assert!(part(&last.save(Some(&name)).unwrap(), "word/document.xml").is_some_and(|xml| xml.contains("First words")));
 }

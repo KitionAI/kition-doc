@@ -7,8 +7,9 @@ intent: >-
   offer them; the posted comment lists `mentions` where its text says "@" and the name, the panel
   marks them, and the host's `people.notify` is called once per posted comment with the people it
   mentions (an edit: only the people it adds). The saved .docx's comment text says "@Name" as
-  plain text and Kition's own custom XML part holds the people and their places; opened again,
-  comment.list gives the same mentions and the panel marks them.
+  plain text and Kition's own custom XML part holds the names and their places, with no user id
+  (KitCommon CM-C13); opened again from the file alone, comment.list gives the same mentions, each
+  named by its name, and the panel marks them.
 layer: gate
 tags: [comments, browser, conversion]
 source:
