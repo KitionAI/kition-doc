@@ -144,7 +144,7 @@ fn their_shape_fill(s: &Seen) -> Vec<(&'static str, Value)> {
 
 /// Another program replies to the comment thread.
 fn their_reply(_: &Seen) -> Vec<(&'static str, Value)> {
-    vec![("comment.reply", json!({ "id": "c0", "body": "Not yet", "name": "Bo" }))]
+    vec![("comment.reply", json!({ "id": "t0", "body": "Not yet", "name": "Bo" }))]
 }
 
 /// Another agent on the server replies to the comment thread, by its id.
@@ -259,8 +259,8 @@ async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
         Held {
             via: Via::Outside,
             family: "comment.edit",
-            write: |s| step("comment.edit", Value::Null, json!({ "id": s.comment, "body": "Mine" })),
-            same: |_| vec![("comment.edit", json!({ "id": "c0", "body": "Theirs" }))],
+            write: |s| step("comment.edit", Value::Null, json!({ "id": s.thread, "comment": s.comment, "body": "Mine" })),
+            same: |_| vec![("comment.edit", json!({ "id": "t0", "body": "Theirs" }))],
             names: |s| s.comment.clone(),
         },
         Held {

@@ -209,7 +209,7 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
             }
             if command.starts_with("comment.")
                 && let Some(id) =
-                    params.get("id").map(|id| id.as_u64().map_or_else(|| id.as_str().unwrap_or_default().to_owned(), |n| format!("c{n}")))
+                    params.get("id").map(|id| id.as_u64().map_or_else(|| id.as_str().unwrap_or_default().to_owned(), |n| format!("t{n}")))
                 && let Some((_, tool)) = comments.iter().find(|(session, _)| *session == id)
             {
                 params.insert("id".into(), json!(tool));
@@ -263,7 +263,7 @@ pub fn style_ids(doc: &mut DocDocument) -> Vec<(String, String)> {
     items.iter().filter_map(|style| Some((style["name"].as_str()?.to_owned(), style["id"].as_str()?.to_owned()))).collect()
 }
 
-/// The document's comment threads' session numbers (`c0`) and tool ids (`thread:…`).
+/// The document's comment threads' session ids (`t0`) and tool ids (`thread:…`).
 pub fn comment_ids(doc: &mut DocDocument) -> Vec<(String, String)> {
     let listed = doc.execute("comment.list", json!({})).unwrap_or_default();
     listed

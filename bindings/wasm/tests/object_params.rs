@@ -15,18 +15,6 @@ fn commands() -> Vec<kition_kit::KitCommand> {
 
 /// Integer parameters that say "id" and name no object of the object model.
 const ID_ALLOW: &[(&str, &str)] = &[
-    // A comment's number in this session (`w:id`, `c<n>`) or its tool id (`comment:<durable id>`):
-    // the handler resolves either (`review.rs` `comment_param`), and `under` holds the
-    // comment and its thread by their tool ids (`family.rs` `comment_premises`). Not marked as an
-    // object: the session number, which every existing caller passes, is no tool id.
-    ("comment.edit", "id"),
-    ("comment.reply", "id"),
-    ("comment.resolve", "id"),
-    ("comment.delete", "id"),
-    ("comment.goto", "id"),
-    ("comment.move", "id"),
-    ("comment.next", "id"),
-    ("comment.previous", "id"),
     // A list's numbering id (`w:numId`) in this session: lists are entries of the root's `lists`
     // map keyed by UUID, with no tool id (reported gap: redefining a list in place holds nothing).
     ("list.define", "list"),
@@ -71,16 +59,8 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("bookmark.insert", "name", "the new bookmark's name, made at the selection"),
     ("field.insertDocProperty", "name", "a document property by its name (title, author): a member of the root's `core` register"),
     ("edit.goto", "bookmark", "moves the caret only (no edit): navigation an agent's later step reads through the selection"),
-    (
-        "comment.delete",
-        "comment",
-        "a comment's session number (`c<n>`) or its tool id (`comment:<id>`, `thread:<id>`): `under` holds it by its tool id",
-    ),
-    (
-        "comment.edit",
-        "comment",
-        "a comment's session number (`c<n>`) or its tool id (`comment:<id>`, `thread:<id>`): `under` holds it by its tool id",
-    ),
+    ("comment.delete", "comment", "a comment's id in this session (`c<n>`) or its tool id (`comment:<id>`): `under` holds it by its tool id"),
+    ("comment.edit", "comment", "a comment's id in this session (`c<n>`) or its tool id (`comment:<id>`): `under` holds it by its tool id"),
     (
         "crossReference.insert",
         "target",

@@ -1292,7 +1292,8 @@ fn comments() {
     run(&mut s, "select.text", json!({"text": "text"}));
     let r = run(&mut s, "comment.add", json!({"body": "Nice"}));
     let id = r["id"].clone();
-    let number = |id: &serde_json::Value| id.as_str().and_then(|id| id.trim_start_matches('c').parse::<u32>().ok()).unwrap();
+    // A thread is `t<n>`, `<n>` its first comment's number; a comment is `c<n>`.
+    let number = |id: &serde_json::Value| id.as_str().and_then(|id| id.trim_start_matches(['t', 'c']).parse::<u32>().ok()).unwrap();
     let l = run(&mut s, "comment.list", json!({}));
     assert_eq!(l[0]["comments"][0]["body"], "Nice");
     assert_eq!(text(&s), "Some text here");
@@ -1301,7 +1302,7 @@ fn comments() {
     assert_eq!(run(&mut s, "comment.list", json!({}))[0]["comments"][0]["body"], "Nicer\nTwo lines");
     assert!(s.undo());
     assert_eq!(run(&mut s, "comment.list", json!({}))[0]["comments"][0]["body"], "Nice");
-    assert!(s.run("comment.edit", &json!({"id": 999, "body": "x"})).is_err());
+    assert!(s.run("comment.edit", &json!({"id": "t999", "body": "x"})).is_err());
     let r = run(&mut s, "comment.reply", json!({"id": id, "body": "Agreed"}));
     assert_eq!(s.doc.comments.get(&number(&r["comment"])).unwrap().parent, Some(number(&id)));
     run(&mut s, "comment.delete", json!({"id": id}));

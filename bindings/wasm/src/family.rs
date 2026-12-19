@@ -613,20 +613,19 @@ fn selected_drawings<'d>(
 }
 
 /// The comment a comment command acts on, as its handler resolves it
-/// (`review.rs` `comment_param`, `comment_at_caret`): the one its `comment` or `id` names, else,
-/// for Delete and Resolve, the one the selection is in.
+/// (`review.rs` `thread_param`, `comment_param`, `comment_at_caret`): the one its `comment` names,
+/// else the first comment of the thread its `id` names, else, for Delete and Resolve, the one the
+/// selection is in.
 fn named_comment(session: &kition_doc_engine::Session, command: &str, params: &Value) -> Option<u32> {
     use kition_doc_engine::cmd::review;
     let given = |key: &str| params.get(key).is_some_and(|v| !v.is_null());
     match command {
-        "comment.reply" | "comment.move" => review::comment_param(session, params, "id").ok(),
+        "comment.reply" | "comment.move" => review::thread_param(session, params, "id").ok(),
         "comment.edit" if given("comment") => review::comment_param(session, params, "comment").ok(),
-        "comment.edit" => review::comment_param(session, params, "id").ok().map(|id| review::thread_root(session, id)),
+        "comment.edit" => review::thread_param(session, params, "id").ok(),
         "comment.delete" if params.get("all").and_then(Value::as_bool) == Some(true) => None,
         "comment.delete" if given("comment") => review::comment_param(session, params, "comment").ok(),
-        "comment.delete" | "comment.resolve" | "comment.accept" | "comment.reject" if given("id") => {
-            review::comment_param(session, params, "id").ok()
-        }
+        "comment.delete" | "comment.resolve" | "comment.accept" | "comment.reject" if given("id") => review::thread_param(session, params, "id").ok(),
         "comment.delete" | "comment.resolve" | "comment.accept" | "comment.reject" => review::comment_at_caret(session),
         _ => None,
     }

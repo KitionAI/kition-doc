@@ -1230,7 +1230,7 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in."
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
    }
   }
  },
@@ -1304,26 +1304,12 @@
   "description": "Deletes a comment thread with its range, one reply of it, or every thread.",
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
-    "description": "The thread; by default the one the selection is in."
+    "type": "string",
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
    },
    "comment": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
-    "description": "One reply; without it the whole thread."
+    "type": "string",
+    "description": "One reply: `c<n>` as comment.list gives it, or its tool id `comment:<id>`; without it the whole thread."
    },
    "all": {
     "type": "boolean",
@@ -1335,27 +1321,13 @@
   "description": "Replaces a comment's text: the thread's first comment, or the one `comment` names.",
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
+    "type": "string",
     "required": true,
-    "description": "The thread."
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
    },
    "comment": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
-    "description": "One comment of the thread; its first by default."
+    "type": "string",
+    "description": "One comment of the thread: `c<n>` as comment.list gives it, or its tool id `comment:<id>`; its first by default."
    },
    "body": {
     "type": "string",
@@ -1436,21 +1408,14 @@
   },
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
+    "type": "string",
     "required": true,
-    "description": "The thread."
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
    }
   }
  },
  "comment.list": {
-  "description": "Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created); a comment's `mentions` ({person, name, start, length}) and a thread's first comment's `suggest` ({text, quote, outcome?}) when it has them.",
+  "description": "Lists the comment threads in document order: each with its id (`t<n>`), its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id `c<n>`, author, name, body, created); a comment's `mentions` ({person, name, start, length}) and a thread's first comment's `suggest` ({text, quote, outcome?}) when it has them.",
   "output": {
    "type": "array"
   },
@@ -1475,16 +1440,9 @@
   "description": "Gives a comment thread another place: its range moves to the anchor.",
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
+    "type": "string",
     "required": true,
-    "description": "The thread."
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
    },
    "anchor": {
     "type": "object",
@@ -1539,15 +1497,8 @@
   },
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
-    "description": "Start from this thread instead of the caret."
+    "type": "string",
+    "description": "Start from this thread instead of the caret: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
    }
   }
  },
@@ -1597,15 +1548,8 @@
   },
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
-    "description": "Start from this thread instead of the caret."
+    "type": "string",
+    "description": "Start from this thread instead of the caret: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
    }
   }
  },
@@ -1614,7 +1558,7 @@
   "params": {
    "id": {
     "type": "string",
-    "description": "The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in."
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
    }
   }
  },
@@ -1622,16 +1566,9 @@
   "description": "Adds a reply to a comment thread.",
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
+    "type": "string",
     "required": true,
-    "description": "The thread: `c<n>`, or a tool id `thread:<id>` or `comment:<id>`."
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`."
    },
    "body": {
     "type": "string",
@@ -1670,15 +1607,8 @@
   "description": "Resolves a comment thread, or reopens it with `resolved: false`.",
   "params": {
    "id": {
-    "oneOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "integer"
-     }
-    ],
-    "description": "The thread; by default the one the selection is in."
+    "type": "string",
+    "description": "The thread: `t<n>` as comment.list gives it, or its tool id `thread:<id>`; by default the one the selection is in."
    },
    "resolved": {
     "type": "boolean",

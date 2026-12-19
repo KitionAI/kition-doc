@@ -15,10 +15,10 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"body": string, "anchor"?: object (where: default the selection, or the word at the caret), "author"?: string (principal id), "name"?: string, "created"?: string (ISO 8601 UTC), "mentions"?: [{person, name, start, length}] (UTF-16 units of body), "suggest"?: {text} (the anchored text becomes text)} → {id, threadId?}"#,
         ),
         CommandSpec::new("comment.reply", "Reply", "Review › Comments", reply_thread).params(
-            r#"{"id": string (the thread: `c<n>`, or a tool id `thread:<id>`/`comment:<id>`), "body": string, "author"?: string, "name"?: string, "created"?: string, "mentions"?: [{person, name, start, length}]} → {id, comment, threadId?, commentId?}"#,
+            r#"{"id": string (the thread: `t<n>`, or its tool id `thread:<id>`), "body": string, "author"?: string, "name"?: string, "created"?: string, "mentions"?: [{person, name, start, length}]} → {id (`t<n>`), comment (`c<n>`), threadId?, commentId?}"#,
         ),
         CommandSpec::new("comment.edit", "Edit Comment", "Review › Comments", edit_comment)
-            .params(r#"{"id": string (the thread), "comment"?: string (one of its comments; default its first), "body": string, "mentions"?: [{person, name, start, length}] (default: the ones its text still says)}"#),
+            .params(r#"{"id": string (the thread: `t<n>` or `thread:<id>`), "comment"?: string (one of its comments: `c<n>` or `comment:<id>`; default its first), "body": string, "mentions"?: [{person, name, start, length}] (default: the ones its text still says)}"#),
         CommandSpec::new("comment.accept", "Accept Suggestion", "Review › Comments", accept_suggestion)
             .params(r#"{"id"?: string (the thread; default the one the selection is in)}"#),
         CommandSpec::new("comment.reject", "Reject Suggestion", "Review › Comments", reject_suggestion)
@@ -26,11 +26,11 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("comment.resolve", "Resolve", "Review › Comments", resolve_thread)
             .params(r#"{"id"?: string (the thread; default the one the selection is in), "resolved"?: bool (default true; false reopens)}"#),
         CommandSpec::new("comment.delete", "Delete Comment", "Review › Comments", delete_from_thread).params(
-            r#"{"id"?: string (the thread; default the one the selection is in), "comment"?: string (one reply; absent: the whole thread), "all"?: bool (every thread)}"#,
+            r#"{"id"?: string (the thread; default the one the selection is in), "comment"?: string (one reply: `c<n>` or `comment:<id>`; absent: the whole thread), "all"?: bool (every thread)}"#,
         ),
         CommandSpec::new("comment.move", "Move Comment", "Comments", move_thread).params(r#"{"id": string, "anchor": object}"#),
         CommandSpec::new("comment.list", "Comment Threads", "Comments", threads)
-            .params(r#"{"resolved"?: bool, "author"?: string} → [{id, anchor: {ids, field, range, page, quote}, resolved, orphaned?, comments: [{id, author, name, body, created, mentions?, suggest?: {text, quote, outcome?}}]}]"#)
+            .params(r#"{"resolved"?: bool, "author"?: string} → [{id (`t<n>`), anchor: {ids, field, range, page, quote}, resolved, orphaned?, comments: [{id (`c<n>`), author, name, body, created, mentions?, suggest?: {text, quote, outcome?}}]}]"#)
             .pure(),
         CommandSpec::new("comment.goto", "Go to Comment", "Comments", goto_thread).params(r#"{"id": string}"#).pure(),
         CommandSpec::new("comment.next", "Next", "Review › Comments", |s, v| nav_comment(s, v, 1)).params(r#"{"id"?: string}"#).pure(),
@@ -542,7 +542,7 @@ fn nav_comment(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
     let list: Vec<(u32, Pos)> = comment_list(s).into_iter().filter_map(|(id, p)| Some((id, p?))).collect();
     let from = match v.get("id").filter(|id| !id.is_null()) {
         Some(_) => {
-            let root = thread_root(s, comment_param(s, v, "id")?);
+            let root = thread_param(s, v, "id")?;
             list.iter().find(|(id, _)| *id == root).map(|(_, p)| p.clone())
         }
         None => None,
@@ -1142,8 +1142,15 @@ pub fn tracking_json(m: &kition_doc_layout::display::MarkupOptions) -> Value {
 
 // --- comment threads (Kition platform rule M23) ------------------------------------------------
 
-/// The id the comment commands name comment `id` by (`c<id>`): stable while the document is open.
-fn thread_key(id: u32) -> String {
+/// The id `comment.list` and the comment commands name thread `root` by (`t<root>`, its first
+/// comment's number): stable while the document is open, and never a comment's id.
+fn thread_key(root: u32) -> String {
+    format!("t{root}")
+}
+
+/// The id `comment.list` and the comment commands name comment `id` by (`c<id>`, the comment's
+/// `w:id`): stable while the document is open.
+fn comment_key(id: u32) -> String {
     format!("c{id}")
 }
 
@@ -1158,21 +1165,37 @@ pub fn thread_tool_id(c: &Comment) -> Option<String> {
     (!c.durable_id.is_empty()).then(|| format!("thread:{}", c.durable_id))
 }
 
-/// The comment a parameter names: its number in this session (`c<n>` or `n`), or its tool id
-/// (`comment:<durable id>`), or a thread's (`thread:<durable id>`, its first comment).
+/// The comment whose durable id is `durable`.
+fn by_durable(s: &Session, durable: &str) -> Option<u32> {
+    s.doc.comments.iter().find(|(_, c)| !c.durable_id.is_empty() && c.durable_id.eq_ignore_ascii_case(durable)).map(|(id, _)| *id)
+}
+
+/// The thread a parameter names: its id in this session (`t<n>`), or its tool id
+/// (`thread:<durable id>`), as `comment.list` gives them. A comment's id names no thread.
+pub fn thread_param(s: &Session, v: &Value, key: &str) -> Result<u32, CmdError> {
+    let raw = v.get(key).ok_or_else(|| CmdError::Params(format!("`{key}` required")))?;
+    let id = raw
+        .as_str()
+        .and_then(|text| match text.strip_prefix("thread:") {
+            Some(durable) => by_durable(s, durable),
+            None => text.strip_prefix('t').and_then(|n| n.parse::<u32>().ok()),
+        })
+        .filter(|id| s.doc.comments.contains_key(id) && thread_root(s, *id) == *id);
+    id.ok_or_else(|| CmdError::Params(format!("`{key}`: no such thread; name it by the id comment.list gives it (`t<n>`, or `thread:<id>`)")))
+}
+
+/// The comment a parameter names: its id in this session (`c<n>`), or its tool id
+/// (`comment:<durable id>`), as `comment.list` gives them. A thread's id names no comment.
 pub fn comment_param(s: &Session, v: &Value, key: &str) -> Result<u32, CmdError> {
     let raw = v.get(key).ok_or_else(|| CmdError::Params(format!("`{key}` required")))?;
-    let id = match raw {
-        Value::String(text) => match text.strip_prefix("comment:").or_else(|| text.strip_prefix("thread:")) {
-            Some(durable) => {
-                s.doc.comments.iter().find(|(_, c)| !c.durable_id.is_empty() && c.durable_id.eq_ignore_ascii_case(durable)).map(|(id, _)| *id)
-            }
-            None => text.strip_prefix('c').unwrap_or(text).parse::<u32>().ok(),
-        },
-        Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
-        _ => None,
-    };
-    id.ok_or_else(|| CmdError::Params(format!("`{key}`: no such comment")))
+    let id = raw
+        .as_str()
+        .and_then(|text| match text.strip_prefix("comment:") {
+            Some(durable) => by_durable(s, durable),
+            None => comment_by_key(text),
+        })
+        .filter(|id| s.doc.comments.contains_key(id));
+    id.ok_or_else(|| CmdError::Params(format!("`{key}`: no such comment; name it by the id comment.list gives it (`c<n>`, or `comment:<id>`)")))
 }
 
 /// The comment that opens `id`'s thread.
@@ -1252,8 +1275,7 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
         let c = s.doc.comments.get(&id)?;
         let author = if c.author_id.is_empty() { c.author.clone() } else { c.author_id.clone() };
         let created = if c.date_utc.is_empty() { c.date.clone() } else { c.date_utc.clone() };
-        let mut out =
-            json!({ "id": thread_key(id), "author": author, "name": c.author, "body": s.doc.plain_text(StoryRef::Part(c.part)), "created": created });
+        let mut out = json!({ "id": comment_key(id), "author": author, "name": c.author, "body": s.doc.plain_text(StoryRef::Part(c.part)), "created": created });
         if let Some(tool) = comment_tool_id(c) {
             out["toolId"] = json!(tool);
         }
@@ -1306,7 +1328,7 @@ pub fn comments_listed(s: &Session) -> Value {
         .iter()
         .map(|(id, c)| {
             let author = if c.author_id.is_empty() { c.author.clone() } else { c.author_id.clone() };
-            let mut out = json!({ "id": thread_key(*id), "author": author, "name": c.author, "body": s.doc.plain_text(StoryRef::Part(c.part)) });
+            let mut out = json!({ "id": comment_key(*id), "author": author, "name": c.author, "body": s.doc.plain_text(StoryRef::Part(c.part)) });
             if !c.mentions.is_empty() {
                 out["mentions"] = serde_json::to_value(&c.mentions).unwrap_or(Value::Null);
             }
@@ -1316,7 +1338,7 @@ pub fn comments_listed(s: &Session) -> Value {
     json!({ "threads": [{ "comments": comments }] })
 }
 
-/// The comment `comments_listed` and `comment.list` name `key` (`c<n>`).
+/// The comment `comments_listed` and `comment.list` name `key` (`c<n>`; a thread is `t<n>`).
 pub fn comment_by_key(key: &str) -> Option<u32> {
     key.strip_prefix('c')?.parse().ok()
 }
@@ -1608,17 +1630,14 @@ fn with_tool_ids(s: &mut Session, mut answer: Value, root: u32, comment: Option<
 
 /// The thread a command names by `id`, else (where the command allows) the one the selection is in.
 fn named_thread(s: &Session, v: &Value, at_caret: bool) -> Result<u32, CmdError> {
-    let id = match v.get("id").filter(|id| !id.is_null()) {
-        Some(_) => comment_param(s, v, "id")?,
-        None if at_caret => comment_at_caret(s).ok_or_else(|| CmdError::Params("no comment here: give `id`".into()))?,
-        None => {
-            return Err(CmdError::Params("`id` is required: the comment's id as comment.list answers it (`toolId`), or its number `c<n>`".into()));
-        }
-    };
-    if !s.doc.comments.contains_key(&id) {
-        return Err(CmdError::Params("`id` names no comment of the document; comment.list lists them (`toolId`)".into()));
+    match v.get("id").filter(|id| !id.is_null()) {
+        Some(_) => thread_param(s, v, "id"),
+        None if at_caret => comment_at_caret(s)
+            .filter(|id| s.doc.comments.contains_key(id))
+            .map(|id| thread_root(s, id))
+            .ok_or_else(|| CmdError::Params("no comment here: give `id`".into())),
+        None => Err(CmdError::Params("`id` is required: the thread's id as comment.list answers it (`t<n>`, or `toolId`)".into())),
     }
-    Ok(thread_root(s, id))
 }
 
 fn reply_thread(s: &mut Session, v: &Value) -> CmdResult {
@@ -1630,7 +1649,7 @@ fn reply_thread(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(c) = s.doc.comments.get_mut(&id) {
         c.mentions = mentions.unwrap_or_default();
     }
-    Ok(with_tool_ids(s, json!({ "id": thread_key(root), "comment": thread_key(id) }), root, Some(id)))
+    Ok(with_tool_ids(s, json!({ "id": thread_key(root), "comment": comment_key(id) }), root, Some(id)))
 }
 
 /// `comment.edit`: a comment's text (the thread's first comment without `comment`); each line
@@ -1662,11 +1681,11 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
             c.mentions = mentions;
         }
     }
-    Ok(json!({ "id": thread_key(root), "comment": thread_key(id) }))
+    Ok(json!({ "id": thread_key(root), "comment": comment_key(id) }))
 }
 
 /// `comment.resolve`: resolves (or with `resolved: false` reopens) a thread; the flag is the
-/// thread's first comment's, so a reply named resolves its thread.
+/// thread's first comment's.
 fn resolve_thread(s: &mut Session, v: &Value) -> CmdResult {
     let root = named_thread(s, v, true)?;
     let c = s.doc.comments.get_mut(&root).ok_or_else(|| CmdError::Params("`id`: no such comment".into()))?;
@@ -1683,7 +1702,7 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
         }
         let ids: Vec<u32> = s.doc.comments.keys().copied().collect();
         remove_comments(s, &ids)?;
-        return Ok(json!({ "deleted": ids.iter().map(|id| thread_key(*id)).collect::<Vec<_>>() }));
+        return Ok(json!({ "deleted": ids.iter().map(|id| comment_key(*id)).collect::<Vec<_>>() }));
     }
     let root = named_thread(s, v, true)?;
     let comment = if v.get("comment").is_some_and(|c| !c.is_null()) { comment_param(s, v, "comment")? } else { root };
@@ -1693,7 +1712,7 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
         // A thread goes with its replies: a commenter deletes it only when every comment is theirs.
         may_change(s, &ids, "comment.delete")?;
         remove_comments(s, &ids)?;
-        return Ok(json!({ "deleted": ids.iter().map(|id| thread_key(*id)).collect::<Vec<_>>() }));
+        return Ok(json!({ "deleted": ids.iter().map(|id| comment_key(*id)).collect::<Vec<_>>() }));
     }
     if thread_root(s, comment) != root {
         return Err(CmdError::Params("`comment` is not in this thread".into()));
@@ -1707,7 +1726,7 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     remove_comments(s, &[comment])?;
-    Ok(json!({ "deleted": [thread_key(comment)] }))
+    Ok(json!({ "deleted": [comment_key(comment)] }))
 }
 
 /// `comment.move`: the thread's range moved to `anchor`.
@@ -1775,7 +1794,7 @@ mod tests {
     }
 
     /// A comment number past the 32 bits comments are numbered in names no comment; it
-    /// was cut to its low bits, so `4294967296` deleted, replied to or resolved comment 0.
+    /// was cut to its low bits, so `t4294967296` deleted, replied to or resolved thread `t0`.
     #[test]
     fn a_comment_number_past_32_bits_names_no_comment() {
         let mut s = Session::new(Document::new());
@@ -1783,7 +1802,7 @@ mod tests {
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 5}})).unwrap();
         s.run("comment.add", &json!({"body": "first"})).unwrap();
         let first = *s.doc.comments.keys().next().unwrap();
-        let past = u64::from(first) + (1u64 << 32);
+        let past = format!("t{}", u64::from(first) + (1u64 << 32));
         assert!(s.run("comment.delete", &json!({"id": past})).is_err());
         assert!(s.run("comment.reply", &json!({"id": past, "body": "x"})).is_err());
         assert!(s.run("comment.resolve", &json!({"id": past})).is_err());
@@ -1833,18 +1852,19 @@ mod tests {
         assert_eq!(text, "words to talkX about");
     }
 
-    /// Resolving a reply resolves its thread: the flag is the thread's (Word keeps it on
-    /// the first comment); it was set on the reply.
+    /// Resolving a thread sets the flag on its first comment (Word keeps it there), not on a
+    /// reply; a reply's id names no thread.
     #[test]
-    fn resolving_a_reply_resolves_its_thread() {
+    fn resolving_a_thread_flags_its_first_comment() {
         let mut s = Session::new(Document::new());
         s.run("file.setText", &json!({"text": "words to talk about"})).unwrap();
         s.run("select.range", &json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 5}})).unwrap();
-        s.run("comment.add", &json!({"body": "first"})).unwrap();
+        let thread = s.run("comment.add", &json!({"body": "first"})).unwrap()["id"].clone();
         let first = *s.doc.comments.keys().next().unwrap();
-        s.run("comment.reply", &json!({"id": first, "body": "reply"})).unwrap();
+        let answer = s.run("comment.reply", &json!({"id": thread, "body": "reply"})).unwrap();
         let reply = *s.doc.comments.iter().find(|(_, c)| c.parent == Some(first)).unwrap().0;
-        s.run("comment.resolve", &json!({"id": reply})).unwrap();
+        assert!(s.run("comment.resolve", &json!({"id": answer["comment"]})).is_err(), "a reply's id names no thread");
+        s.run("comment.resolve", &json!({"id": thread})).unwrap();
         assert!(s.doc.comments[&first].resolved);
         assert!(!s.doc.comments[&reply].resolved);
     }

@@ -1124,7 +1124,7 @@ async fn inspector_removals_rest_on_unanchored_comments_they_count() {
                 let f = Fixture::with(Guard::Premise, &bytes);
                 let basis = f.basis().await;
                 let steps = if relevant {
-                    vec![("comment.reply", json!({ "id": 0, "body": "Unanchored reply" }))]
+                    vec![("comment.reply", json!({ "id": "t0", "body": "Unanchored reply" }))]
                 } else {
                     vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
                 };
@@ -1154,7 +1154,7 @@ async fn inspector_removals_rest_on_the_comment_count_they_report() {
             let f = Fixture::with(Guard::Premise, &bytes);
             let basis = f.basis().await;
             let steps = if relevant {
-                vec![("comment.reply", json!({ "id": 0, "body": "Another reply" }))]
+                vec![("comment.reply", json!({ "id": "t0", "body": "Another reply" }))]
             } else {
                 vec![("file.properties", json!({ "set": { "title": "Unrelated" } }))]
             };
@@ -1178,7 +1178,7 @@ async fn inspector_removals_rest_on_the_comment_count_they_report() {
 async fn deleting_a_reply_rests_on_its_discarded_initials() {
     let (bytes, _) = with_comment();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.reply", json!({ "id": 0, "body": "Reply" })).unwrap();
+    doc.execute("comment.reply", json!({ "id": "t0", "body": "Reply" })).unwrap();
     let bytes = doc.save(None).unwrap();
     let threads = DocDocument::open(FILE, &bytes).unwrap().execute("comment.list", json!({})).unwrap();
     let reply = threads[0]["comments"][1]["toolId"].clone();
@@ -1203,7 +1203,7 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
             } else {
                 same_server(&f, &[("file.properties", json!({ "set": { "title": "Unrelated" } }))]).await;
             }
-            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": 0, "comment": 1 } }])).await;
+            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": "t0", "comment": reply } }])).await;
             if relevant {
                 conflict(&result.unwrap_err(), "changed");
             } else {
@@ -1218,7 +1218,7 @@ async fn deleting_a_reply_rests_on_its_discarded_initials() {
 async fn deleting_comments_rests_on_the_formatting_they_discard() {
     let (bytes, _) = with_comment();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.reply", json!({ "id": 0, "body": "Reply" })).unwrap();
+    doc.execute("comment.reply", json!({ "id": "t0", "body": "Reply" })).unwrap();
     let bytes = doc.save(None).unwrap();
     let mut doc = DocDocument::open(FILE, &bytes).unwrap();
     let part = (0..32u64)
@@ -1226,8 +1226,9 @@ async fn deleting_comments_rests_on_the_formatting_they_discard() {
             doc.execute("file.paragraph", json!({ "story": { "part": part }, "path": [0] })).is_ok_and(|v| v["paragraph"]["text"] == "Reply")
         })
         .unwrap();
-    // The reply by the id an agent names it by (`comment.list`'s tool id).
-    let reply = doc.execute("comment.list", json!({})).unwrap()[0]["comments"][1]["toolId"].clone();
+    // The thread and the reply by the ids an agent names them by (`comment.list`'s tool ids).
+    let listed = doc.execute("comment.list", json!({})).unwrap();
+    let (thread, reply) = (listed[0]["toolId"].clone(), listed[0]["comments"][1]["toolId"].clone());
     for command in ["comment.delete", "file.removeHiddenContent"] {
         for outside in [false, true] {
             for relevant in [true, false] {
@@ -1244,7 +1245,8 @@ async fn deleting_comments_rests_on_the_formatting_they_discard() {
                 } else {
                     same_server(&f, &steps).await;
                 }
-                let params = if command == "file.removeHiddenContent" { json!({ "remove": ["comments"] }) } else { json!({ "id": reply }) };
+                let params =
+                    if command == "file.removeHiddenContent" { json!({ "remove": ["comments"] }) } else { json!({ "id": thread, "comment": reply }) };
                 let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
                 if relevant {
                     conflict(&result.unwrap_err(), "changed");
@@ -2725,7 +2727,7 @@ async fn a_thread_command_rests_on_the_thread_by_its_tool_id() {
         let f = Fixture::with(Guard::Premise, &bytes);
         let basis = f.basis().await;
         if outside {
-            f.colleague(&[("comment.reply", json!({ "id": "c0", "body": "Not yet", "name": "Bo" }))]);
+            f.colleague(&[("comment.reply", json!({ "id": "t0", "body": "Not yet", "name": "Bo" }))]);
         } else {
             same_server(&f, &[("comment.reply", json!({ "id": thread, "body": "Not yet", "name": "Bo" }))]).await;
         }
@@ -3493,8 +3495,9 @@ async fn named_comment_operations_do_not_hold_the_body_caret() {
     let bytes = doc.save(None).unwrap();
     let mut reread = DocDocument::open(FILE, &bytes).unwrap();
     let threads = reread.execute("comment.list", json!({})).unwrap();
-    let root: u64 = threads[0]["comments"][0]["id"].as_str().unwrap().trim_start_matches('c').parse().unwrap();
-    let reply: u64 = threads[0]["comments"][1]["id"].as_str().unwrap().trim_start_matches('c').parse().unwrap();
+    // The thread and its reply by their tool ids, which the editor and an agent both take.
+    let root = threads[0]["toolId"].clone();
+    let reply = threads[0]["comments"][1]["toolId"].clone();
     let mut failures = Vec::new();
     for outside in [false, true] {
         // The whole thread, one reply of it, and the thread's resolved flag, each named.

@@ -22,7 +22,10 @@
 //! `inline:conn`, `inline:group`, `inline:chart`); `bA`, `bB`, `bG` name their actual anchors.
 //! Other unresolved names are listed by the test.
 //! Drawing numbers in `params` were written by the readers as `8` for the fixture's shape: its
-//! number on the fixture is `1`, substituted mechanically.
+//! number on the fixture is `1`, substituted mechanically. Threads in `params` were written as
+//! `c0`, when a comment's id named its thread too; a thread's id is now `t0`, substituted
+//! mechanically, and the three rows that named the thread by its reply's id (`c1`) went with
+//! that path.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -556,15 +559,12 @@ ROW comment.add | sel=b1:6-10 | params={"body":"Hi"} | holds=b1{text~,@};doc{com
 ROW comment.add | sel=b1:6 (caret) | params={"body":"Hi","name":"Ann","created":"2026-01-01T00:00:00Z"} | holds=b1{text,@};doc{comments*,parts*} | windows=doc.body | facts=none | reads=selection | note=word_at reads b1 text before and after the caret to find "beta"; created given so no clock
 ROW comment.add | sel=b5:0 (caret) | params={"body":"Hi"} | holds=b5{text,@};doc{comments*,parts*} | windows=doc.body | facts=time | reads=selection,author | note=empty paragraph: zero-width anchor at caret; name defaults to session.author
 ROW comment.add | sel=b4/0/1/0:0 | params={"body":"Hi"} | holds=c4/0/1{blocks@};b4/0/1/0{text,@} | windows=doc.body,t4.rows,r4/0.cells | facts=time | reads=selection,author | note=caret in cell B1: word "B1" anchored in the cell paragraph
-ROW comment.delete | sel=none | params={"id":"c0"} | holds=thread:0{comments};comment:0{part,parent};comment:1{part,parent};doc{comments,parts*} | windows=none | facts=commentAnchors | reads=selection | note=reads every comment's parent to collect the thread; scans matching body anchors; selection only clamped [corrected: allblocks{text} -> commentAnchors; crates/engine/engine/src/cmd/review.rs:212-232 collects only matching CommentStart/End offsets, not unrelated text or part paragraphs]
-ROW comment.delete | sel=none | params={"id":"c0","comment":"c1"} | holds=comment:1{ALL};doc{comments} | windows=none | facts=commentAnchors | reads=selection | note=reply removed; any reply whose parent==1 gets parent 0; reads all comments' parent [corrected: allblocks{text} -> commentAnchors; crates/engine/engine/src/cmd/review.rs:212-232 consumes matching body marker offsets only] [review: deleting a comment discards its complete record, including initials]
-ROW comment.delete | sel=none | params={"id":"c1"} | holds=comment:1{parent};thread:0{comments} | windows=none | facts=commentAnchors | reads=selection | note=a reply id names its whole thread (root 0) -> whole thread deleted [corrected: allblocks{text} -> commentAnchors; crates/engine/engine/src/cmd/review.rs:212-232 consumes matching body marker offsets only]
-ROW comment.reply | sel=none | params={"id":"c0","body":"ok"} | holds=comment:0{parent};doc{comments*,parts*} | windows=none | facts=time | reads=author | note=no anchor written; reads parent chain of the named comment; id = last key + 1
-ROW comment.reply | sel=none | params={"id":"c1","body":"ok","name":"Cy","created":"2026-01-01T00:00:00Z"} | holds=comment:1{parent};comment:0{parent};doc{comments*,parts*} | windows=none | facts=none | reads=none | note=reply to a reply goes to the root thread:0
-ROW comment.resolve | sel=none | params={"id":"c0","resolved":false} | holds=comment:0{parent};thread:0{resolved*} | windows=none | facts=none | reads=none | note=writes resolved on the root comment; default resolved=true (not a toggle)
-ROW comment.resolve | sel=none | params={"id":"c1"} | holds=comment:1{parent};comment:0{resolved*} | windows=none | facts=none | reads=none | note=reply id -> root's resolved
-ROW comment.accept | sel=none | params={"id":"c0"} | holds=comment:0{parent,suggest} | windows=none | facts=none | reads=none | note=named_thread reads the thread id's parent chain; the thread's first comment has no suggestion: refused before its range is read
-ROW comment.reject | sel=none | params={"id":"c0"} | holds=comment:0{parent,suggest} | windows=none | facts=none | reads=none | note=named_thread reads the thread id's parent chain; the thread's first comment has no suggestion: refused
+ROW comment.delete | sel=none | params={"id":"t0"} | holds=thread:0{comments};comment:0{part,parent};comment:1{part,parent};doc{comments,parts*} | windows=none | facts=commentAnchors | reads=selection | note=reads every comment's parent to collect the thread; scans matching body anchors; selection only clamped [corrected: allblocks{text} -> commentAnchors; crates/engine/engine/src/cmd/review.rs:212-232 collects only matching CommentStart/End offsets, not unrelated text or part paragraphs]
+ROW comment.delete | sel=none | params={"id":"t0","comment":"c1"} | holds=comment:1{ALL};doc{comments} | windows=none | facts=commentAnchors | reads=selection | note=reply removed; any reply whose parent==1 gets parent 0; reads all comments' parent [corrected: allblocks{text} -> commentAnchors; crates/engine/engine/src/cmd/review.rs:212-232 consumes matching body marker offsets only] [review: deleting a comment discards its complete record, including initials]
+ROW comment.reply | sel=none | params={"id":"t0","body":"ok"} | holds=comment:0{parent};doc{comments*,parts*} | windows=none | facts=time | reads=author | note=no anchor written; reads parent chain of the named comment; id = last key + 1
+ROW comment.resolve | sel=none | params={"id":"t0","resolved":false} | holds=comment:0{parent};thread:0{resolved*} | windows=none | facts=none | reads=none | note=writes resolved on the root comment; default resolved=true (not a toggle)
+ROW comment.accept | sel=none | params={"id":"t0"} | holds=comment:0{parent,suggest} | windows=none | facts=none | reads=none | note=named_thread reads the thread id's parent chain; the thread's first comment has no suggestion: refused before its range is read
+ROW comment.reject | sel=none | params={"id":"t0"} | holds=comment:0{parent,suggest} | windows=none | facts=none | reads=none | note=named_thread reads the thread id's parent chain; the thread's first comment has no suggestion: refused
 ROW change.accept | sel=b1:6-10 | params={} | holds=b1{text~,para,@};doc{revisions} | windows=doc.body | facts=none | reads=selection | note=runs of b1 overlapping 6..10 checked for ins/del/fmt_change, b1 para fmt_change/num_change; nothing tracked -> no change, caret to b1:6
 ROW change.accept | sel=b9:13 (caret) | params={} | holds=b9{text~,@} | windows=doc.body | facts=none | reads=selection | note=caret inside rev:0's run: whole " Added" run's ins mark cleared (run boundaries read)
 ROW change.accept | sel=b4/0/1/0:0 | params={} | holds=b4/0/1/0{text,para};t4{props};r4/0{props};c4/0/1{props} | windows=doc.body,t4.rows,r4/0.cells | facts=none | reads=selection | note=no tracked run: falls to the cell's/row's/table's fmt_change, else navigates to the next change (reads every body paragraph's revisions)
@@ -579,8 +579,8 @@ ROW spelling.applySuggestion | sel=b9:2 (caret) | params={"text":"Last"} | holds
 ROW comment.delete | sel=b6:4 (caret) | params={} | holds=b6{text};thread:0{comments};comment:0{part,parent};comment:1{part,parent};doc{comments,parts*} | windows=doc.body | facts=commentAnchors | reads=selection | note=caret inside "After": the thread it is in (comment 0 and reply 1) deleted, anchors removed from b6 [caret 4: the start marker is a three-byte OBJ (doc/src/para.rs::OBJ)] [review: deleting a comment discards its complete record, including initials]
 ROW comment.delete | sel=b6:12 (caret) | params={} | holds=b6{text} | windows=doc.body | facts=none | reads=selection | note=caret outside the comment: no comment here [corrected: caret 9 -> 12, beyond the three-byte end marker at 8 (doc/src/para.rs::OBJ); no fallback or thread scan: crates/engine/engine/src/cmd/review.rs:209 requires range overlap, named_thread returns before removing anchors when no comment is found]
 ROW comment.delete | sel=none | params={"all":true} | holds=thread:0{comments};comment:0{ALL};comment:1{ALL};doc{parts*} | windows=none | facts=commentCount,commentAnchors | reads=selection | note=every comment and its part; anchors scanned in body only [corrected: allblocks{text} -> commentAnchors; crates/engine/engine/src/cmd/review.rs:212-232 consumes matching body marker offsets only] [review: deleting a comment discards its complete record, including initials]
-ROW comment.move | sel=none | params={"id":"c0","anchor":{"ids":["doc:body"],"quote":"beta"}} | holds=comment:0{parent};allblocks{text};b1{text~,@};b6{text~,@};doc{comments} | windows=doc.body | facts=commentAnchors | reads=none | note=the anchor is found again in the body read as one text (review.rs move_thread, anchors.rs range_of: every body paragraph's text, the quote "beta" in b1); the thread's start and end markers are taken out of b6 (every story's comment markers scanned) and put around "beta" in b1; selection only clamped
-ROW comment.edit | sel=none | params={"id":"c0","comment":"c1","body":"a\nb"} | holds=comment:1{part};part:comment1{blocks*} | windows=none | facts=none | reads=none | note=comment part's blocks: unchanged paragraphs kept, a changed one keeps what it still reads at its ends, new lines new paragraphs (max 10000); author/date untouched
+ROW comment.move | sel=none | params={"id":"t0","anchor":{"ids":["doc:body"],"quote":"beta"}} | holds=comment:0{parent};allblocks{text};b1{text~,@};b6{text~,@};doc{comments} | windows=doc.body | facts=commentAnchors | reads=none | note=the anchor is found again in the body read as one text (review.rs move_thread, anchors.rs range_of: every body paragraph's text, the quote "beta" in b1); the thread's start and end markers are taken out of b6 (every story's comment markers scanned) and put around "beta" in b1; selection only clamped
+ROW comment.edit | sel=none | params={"id":"t0","comment":"c1","body":"a\nb"} | holds=comment:1{part};part:comment1{blocks*} | windows=none | facts=none | reads=none | note=comment part's blocks: unchanged paragraphs kept, a changed one keeps what it still reads at its ends, new lines new paragraphs (max 10000); author/date untouched
 ROW comment.resolve | sel=b6:4 (caret) | params={} | holds=b6{text};comment:0{parent};thread:0{resolved*} | windows=doc.body | facts=none | reads=selection | note=the thread the caret is in resolved (default resolved=true, not a toggle) [caret 4: the start marker is a three-byte OBJ (doc/src/para.rs::OBJ), review.rs comment_at_caret requires a caret after it]
 ROW comment.resolve | sel=b1:6-10 | params={} | holds=b1{text} | windows=doc.body | facts=none | reads=selection | note=no comment anchor in b1 -> error no comment here
 ROW change.track | sel=none | params={} | holds=doc{settings} | windows=none | facts=none | reads=none | note=toggle reads settings.track_changes
@@ -1595,7 +1595,7 @@ fn reading_comment_anchors(doc: &mut DocDocument, names: &BTreeMap<String, Strin
     let ids: Vec<u32> = if command == "comment.delete" && params.get("all") != Some(&json!(true)) {
         // The thread `id` names, else the one the selection is in; nothing without one.
         let named = if params.get("id").is_some_and(|v| !v.is_null()) {
-            review::comment_param(&session, params, "id").ok()
+            review::thread_param(&session, params, "id").ok()
         } else {
             review::comment_at_caret(&session)
         };
@@ -1612,9 +1612,9 @@ fn reading_comment_anchors(doc: &mut DocDocument, names: &BTreeMap<String, Strin
     } else if params.get("all") == Some(&json!(true)) || command == "file.removeHiddenContent" {
         session.doc.comments.keys().copied().collect()
     } else if command == "comment.move" {
-        vec![review::thread_root(&session, review::comment_param(&session, params, "id").unwrap())]
+        vec![review::thread_param(&session, params, "id").unwrap()]
     } else {
-        let chosen = params.get("id").and_then(Value::as_u64).map(|id| id as u32).or_else(|| review::comment_at_caret(&session));
+        let chosen = review::thread_param(&session, params, "id").ok().or_else(|| review::comment_at_caret(&session));
         session.doc.comments.iter().filter(|(id, c)| Some(**id) == chosen || c.parent == chosen && chosen.is_some()).map(|(id, _)| *id).collect()
     };
     for id in ids {

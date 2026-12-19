@@ -501,15 +501,15 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
             }
         }
     }
-    if command.starts_with("comment.")
-        && let Some(id) = params.get("id").and_then(Value::as_str).or_else(|| params.get("id").filter(|id| id.is_number()).map(|_| ""))
-        && !id.starts_with("comment:")
-        && !id.starts_with("thread:")
-    {
-        return refuse(format!(
-            "`id` is {}: name a thread or a comment by the id comment.list answers (`thread:…`, `comment:…`)",
-            params.get("id").unwrap_or(&Value::Null)
-        ));
+    if command.starts_with("comment.") {
+        // `id` names a thread, `comment` one of its comments, each by the id comment.list answers.
+        for (name, prefix, what) in [("id", "thread:", "a thread"), ("comment", "comment:", "a comment")] {
+            if let Some(value) = params.get(name).filter(|value| !value.is_null())
+                && !value.as_str().is_some_and(|id| id.starts_with(prefix))
+            {
+                return refuse(format!("`{name}` is {value}: name {what} by the id comment.list answers (`{prefix}…`)"));
+            }
+        }
     }
     if command == "text.insert" && params.get("text").and_then(Value::as_str).is_some_and(|text| text.contains(['\n', '\r', '\u{2029}', '\u{b}'])) {
         return refuse(

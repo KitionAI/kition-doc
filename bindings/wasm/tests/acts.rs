@@ -282,8 +282,8 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("style.set", json!({ "style": "Heading1", "name": "Agent heading" })),
         // The commands the independent reading found read no editor state, with the
         // reading's parameters.
-        ("comment.reply", json!({"id":"c0","body":"ok"})),
-        ("comment.resolve", json!({"id":"c0","resolved":false})),
+        ("comment.reply", json!({"id":"t0","body":"ok"})),
+        ("comment.resolve", json!({"id":"t0","resolved":false})),
         ("file.setText", json!({"text":"x\ny"})),
         ("drawing.arrange", json!({"ids":["shape:7"],"order":"front"})),
         ("file.encrypt", json!({"password":"pw"})),
@@ -303,7 +303,7 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("footnote.options", json!({"footnoteFormat":"lowerRoman"})),
         ("citation.sources", json!({})),
         ("file.compare", json!({"text":"Title\nAlpha beta delta."})),
-        ("comment.edit", json!({"id":1,"comment":1,"body":"a\nb"})),
+        ("comment.edit", json!({"id":"t1","comment":"c1","body":"a\nb"})),
         ("file.restrictEditing", json!({"mode":"comments"})),
         ("change.track", json!({})),
         ("style.delete", json!({"style":"Mine"})),

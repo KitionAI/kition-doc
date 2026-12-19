@@ -121,6 +121,29 @@ fn a_thread_on_a_selection_with_replies_resolve_delete_and_go_to() {
     assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body).trim_end(), "Alpha paragraph one.\nBeta paragraph two.");
 }
 
+/// A thread's id (`t<n>`) is never one of its comments' (`c<n>`), so the comments part, which
+/// holds each id once, takes the list as it is; each names only what it is the id of.
+#[test]
+fn a_thread_and_its_comments_have_ids_of_their_own() {
+    let mut s = commented_beta();
+    let found = threads(&mut s);
+    let ids: Vec<Value> = found[0]["comments"].as_array().into_iter().flatten().map(|c| c["id"].clone()).collect();
+    assert_eq!(found[0]["id"], json!("t0"));
+    assert_eq!(ids.first(), Some(&json!("c0")));
+    assert_eq!(ids.len(), 2);
+    assert!(!ids.contains(&found[0]["id"]), "{found:?}");
+    // A comment's id names no thread, a thread's id no comment, and a bare number neither.
+    assert!(s.run("comment.resolve", &json!({ "id": "c0" })).is_err());
+    assert!(s.run("comment.reply", &json!({ "id": 0, "body": "x" })).is_err());
+    assert!(s.run("comment.delete", &json!({ "id": "t0", "comment": "t0" })).is_err());
+    assert_eq!(bodies(&threads(&mut s)[0]), ["Why beta?", "Because."]);
+    run(&mut s, "comment.edit", json!({ "id": "t0", "comment": ids[1], "body": "Because!" }));
+    run(&mut s, "comment.resolve", json!({ "id": "t0" }));
+    let found = threads(&mut s);
+    assert_eq!(bodies(&found[0]), ["Why beta?", "Because!"]);
+    assert_eq!(found[0]["resolved"], json!(true));
+}
+
 #[test]
 fn a_commenter_comments_but_cannot_edit_and_writes_only_comments() {
     let mut a = new_session();
@@ -261,7 +284,7 @@ fn editing_a_comment_keeps_the_formatting_of_what_it_leaves() {
     let part = doc.add_part(PartKind::Comment, vec![para_block(first.clone()), para_block(second), para_block(third.clone())]);
     doc.comments.insert(0, Comment { author: "Ann".into(), part, ..Default::default() });
     let mut s = Session::new(doc);
-    run(&mut s, "comment.edit", json!({ "id": "c0", "body": "Bold start\nSee the new site\nLast\nAdded" }));
+    run(&mut s, "comment.edit", json!({ "id": "t0", "body": "Bold start\nSee the new site\nLast\nAdded" }));
     let blocks = &s.doc.parts[&part].blocks;
     assert_eq!(blocks.len(), 4);
     assert_eq!(blocks[0].as_para(), Some(&first), "an unchanged paragraph stays as it was");
@@ -273,7 +296,7 @@ fn editing_a_comment_keeps_the_formatting_of_what_it_leaves() {
     assert_eq!(blocks[3].as_para().map(Paragraph::plain_text).as_deref(), Some("Added"));
     // The same text again changes nothing.
     let before = s.doc.parts[&part].blocks.clone();
-    run(&mut s, "comment.edit", json!({ "id": "c0", "body": "Bold start\nSee the new site\nLast\nAdded" }));
+    run(&mut s, "comment.edit", json!({ "id": "t0", "body": "Bold start\nSee the new site\nLast\nAdded" }));
     assert_eq!(s.doc.parts[&part].blocks, before);
 }
 
@@ -317,7 +340,7 @@ fn quotes(s: &mut Session) -> Vec<Value> {
 fn deleting_a_comments_whole_text_deletes_its_thread_and_undo_brings_it_back() {
     // The commented text alone, as Go to Comment selects it.
     let mut s = commented_beta();
-    run(&mut s, "comment.goto", json!({ "id": "c0" }));
+    run(&mut s, "comment.goto", json!({ "id": "t0" }));
     run(&mut s, "text.backspace", json!({}));
     assert!(threads(&mut s).is_empty(), "the thread went with its text");
     assert!(s.doc.comments.is_empty() && !s.doc.parts.values().any(|p| p.kind == kition_doc_engine::doc::PartKind::Comment));
@@ -404,7 +427,7 @@ fn copied_comments_are_new_comments_and_cut_ones_move() {
     run(&mut s, "edit.paste", json!({}));
     let found = threads(&mut s);
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0]["id"], json!("c0"), "the same comment");
+    assert_eq!(found[0]["id"], json!("t0"), "the same thread");
     assert_eq!(bodies(&found[0]), ["Why beta?", "Because."]);
     assert_eq!(found[0]["anchor"]["quote"], json!("beta"));
     // Pasted again, it is a copy.
