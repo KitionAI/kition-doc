@@ -11,6 +11,7 @@ use std::sync::Arc;
 use common::{SharedBlobs, assert_same, edit, first, new_kdm_state, para, peer, sync};
 use kdm_model::{decode, encode, read_document};
 use kition_doc_doc::{Comment, Document, PartKind};
+use kition_kit::kdm::ObjectId;
 use serde_json::Value;
 
 const PEOPLE: &str = r#"<w15:people xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"><w15:person w15:author="Ann"><w15:presenceInfo w15:providerId="None" w15:userId="Ann"/></w15:person></w15:people>"#;
@@ -64,6 +65,24 @@ fn comment_ids_and_people_replicate_and_save() {
     assert_eq!(props.get("durableId").and_then(Value::as_str), Some("5E6F7081"));
     assert_eq!(props.get("paraId").and_then(Value::as_str), Some("1A2B3C4D"));
     assert_eq!(props.get("date").and_then(Value::as_str), Some("2026-03-01T09:00:00Z"));
+
+    // The objects of a comment with a durable id take the ids it gives (`ObjectId::derived` of
+    // the type and the durable id: 22 characters, like any id the KDM mints), so another KDM state
+    // made from the same file names them the same; the reply has no durable id and a fresh id.
+    assert_eq!(thread.as_str(), "33YZ5EP4SOmn18LgUN7pvu");
+    assert_eq!(*thread, ObjectId::derived("CommentThread", "5E6F7081"));
+    assert_eq!(first.as_str(), "2NEVaSjVxMwHvtWjr1iFaS");
+    assert_eq!(*first, ObjectId::derived("Comment", "5E6F7081"));
+    let reply = &ids.comments[&2];
+    assert!(reply.as_str().len() == 22 && ObjectId::is_minted_form(reply.as_str()), "{reply}");
+    assert!(![thread, first].contains(&reply), "{reply}");
+    let (_, again_ids) = new_kdm_state(&doc, &blobs);
+    assert_eq!((&again_ids.threads[&1], &again_ids.comments[&1]), (thread, first));
+    // A durable id in another case is the same durable id.
+    let mut lower = document();
+    lower.comments.get_mut(&1).unwrap_or_else(|| panic!("comment")).durable_id = "5e6f7081".into();
+    let (_, lower_ids) = new_kdm_state(&lower, &blobs);
+    assert_eq!(&lower_ids.threads[&1], thread);
 
     // Saved from the KDM state's view, the comment parts carry the same ids.
     let bytes = encode("Comments.docx", &read).unwrap_or_else(|error| panic!("encode: {error}"));

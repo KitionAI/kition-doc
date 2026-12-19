@@ -801,15 +801,17 @@ impl<'a> Same<'a> {
 }
 
 /// The comment that opens `id`'s thread: up its parents while they are comments of `doc`.
-/// Creates a thread's or comment's object (`ty`) under the id the durable id of its comment gives
-/// (`<durable id>-thread`, `<durable id>-comment`), so a file read again into a new KDM state
-/// gives its comments the same objects, and the ids the comment commands name them by
-/// (`thread:<object id>`, `comment:<object id>`) stay those a `mirror` comments part holds; under
-/// a fresh id when it has no durable id, or when that id is taken.
-fn create_keyed(tx: &mut Tx<'_>, ty: &str, durable: &str, kind: &str, fields: Map<String, Value>) -> KdmResult<ObjectId> {
-    let base: String = durable.chars().filter(char::is_ascii_alphanumeric).take(64).collect::<String>().to_ascii_lowercase();
-    if !base.is_empty()
-        && let Ok(object) = tx.create_with_id(ty, &ObjectId::from_string(format!("{base}-{kind}")), fields.clone())
+/// Creates a thread's or comment's object (`ty`) under the id its comment's durable id
+/// (`w16cid:durableId`, hex digits, read without regard to case) gives: [`ObjectId::derived`] of the
+/// object's type and that id, so a file read again into a new KDM state gives its comments the
+/// same objects, and the ids the comment commands name them by (`thread:<object id>`,
+/// `comment:<object id>`) stay those a `mirror` comments part holds; under a fresh id when it has
+/// no durable id, or when that id is taken. The durable id itself stays the file's, in the
+/// comment's `props`.
+fn create_keyed(tx: &mut Tx<'_>, ty: &str, durable: &str, fields: Map<String, Value>) -> KdmResult<ObjectId> {
+    let key = durable.trim().to_ascii_uppercase();
+    if !key.is_empty()
+        && let Ok(object) = tx.create_with_id(ty, &ObjectId::derived(ty, &key), fields.clone())
     {
         return Ok(object);
     }
@@ -1013,7 +1015,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
                     fields.insert("id".into(), thread_id);
                 }
                 wrote = true;
-                create_keyed(tx, THREAD, &c.durable_id, "thread", fields)?
+                create_keyed(tx, THREAD, &c.durable_id, fields)?
             }
         };
         threads.insert(*root, thread);
@@ -1028,7 +1030,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
         let Some(c) = after.comments.get(id) else { continue };
         let mut fields = registers(c, thread_of(*id), None, None, blocks_for(c), objects, true)?;
         fields.retain(|_, v| !v.is_null());
-        let object = create_keyed(tx, COMMENT, &c.durable_id, "comment", fields)?;
+        let object = create_keyed(tx, COMMENT, &c.durable_id, fields)?;
         comments.insert(*id, object);
         wrote = true;
     }
