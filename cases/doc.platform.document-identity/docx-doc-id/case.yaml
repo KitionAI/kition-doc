@@ -10,11 +10,11 @@ intent: >-
 layer: gate
 source:
   kind: synthetic
-  from: bindings/headless/tests/identity.rs (a_docx_file_carries_its_document_id_and_forks_under_a_new_one)
+  from: bindings/headless/tests/identity.rs (a_docx_file_carries_no_document_id_and_forks_unchanged)
   license: Apache-2.0
 input: []
 steps:
-  - cargo-test: { package: kition-doc, test: identity, filter: a_docx_file_carries_its_document_id_and_forks_under_a_new_one }
+  - cargo-test: { package: kition-doc, test: identity, filter: a_docx_file_carries_no_document_id_and_forks_unchanged }
 expected:
   - actual: out:cargo-test
     compare: exit

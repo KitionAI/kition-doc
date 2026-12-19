@@ -17,11 +17,11 @@ steps:
   - cargo-test:
       package: kition-doc-kit
       test: file_formats
-      filter: a_saved_docx_carries_the_document_id_and_opens_as_the_same_document
+      filter: a_saved_docx_carries_no_document_id_and_opens_as_a_new_kdm_state
   - cargo-test:
       package: kition-doc
       test: identity
-      filter: a_docx_file_carries_its_document_id_and_forks_under_a_new_one
+      filter: a_docx_file_carries_no_document_id_and_forks_unchanged
 expected:
   - actual: out:cargo-test
     compare: exit

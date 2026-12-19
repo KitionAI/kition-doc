@@ -450,6 +450,66 @@ fn check_no_blobs(blobs: &[u8]) -> Result<(), String> {
     }
 }
 
+/// The comments as a `mirror` comments part matches them (Kit UI protocol UI-R8): by the id
+/// `comment.list` gives (`c<n>`, the comment's `w:id`, which a `.docx` Kition writes keeps). The
+/// file holds the comments; the part gives back only the authors' and mentioned people's user ids,
+/// which a `.docx` holds no place for.
+impl kition_kit::comments::OwnComments for DocDocument {
+    fn comment_list(&self) -> kition_kit::session::Result<Value> {
+        Ok(kition_doc_engine::cmd::review::comments_listed(&self.session.borrow()))
+    }
+
+    fn restore_comments(&mut self, restorations: &[kition_kit::comments::Restoration]) -> kition_kit::session::Result<()> {
+        let by_id: std::collections::HashMap<u32, &kition_kit::comments::Restoration> = restorations
+            .iter()
+            .filter_map(|restored| kition_doc_engine::cmd::review::comment_by_key(&restored.id).map(|id| (id, restored)))
+            .collect();
+        self.session().restore_comments(|doc| {
+            let mut changed = false;
+            for (id, comment) in doc.comments.iter_mut() {
+                let Some(restored) = by_id.get(id) else { continue };
+                if let Some(author) = restored.author.as_ref().filter(|author| **author != comment.author_id) {
+                    comment.author_id = author.clone();
+                    changed = true;
+                }
+                if let Some(mentions) = &restored.mentions {
+                    let mentions: Vec<kition_doc_engine::doc::Mention> = mentions
+                        .iter()
+                        .map(|mention| kition_doc_engine::doc::Mention {
+                            person: mention.person.clone(),
+                            name: mention.name.clone(),
+                            start: u32::try_from(mention.start).unwrap_or(u32::MAX),
+                            length: u32::try_from(mention.length).unwrap_or(u32::MAX),
+                        })
+                        .collect();
+                    if mentions != comment.mentions {
+                        comment.mentions = mentions;
+                        changed = true;
+                    }
+                }
+            }
+            changed
+        });
+        Ok(())
+    }
+}
+
+impl kition_kit::comments::CommentMembers for DocDocument {
+    fn reconcile_comments(&mut self, part: &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String> {
+        let changed = kition_kit::comments::reconcile_own(self, part).map_err(engine_error)?;
+        serde_json::to_value(if changed { Damage::Full } else { Damage::None }).map_err(engine_error)
+    }
+
+    /// `edit`: no limit beyond the engine's own; `comment`: only comments are written, and only
+    /// one's own changed ([`DocDocument::set_comment_only`]); `view`: no comment is written either.
+    fn set_comment_role(&mut self, role: kition_kit::comments::Role) {
+        use kition_kit::comments::Role;
+        let mut session = self.session();
+        session.set_comment_only(role != Role::Edit);
+        session.set_comment_view(role == Role::View);
+    }
+}
+
 /// The object model (`KitObjectModel 1.0`) over the document's change exchange: `kition-doc` serves
 /// `model.describe` and `model.batch` headless through `kition_kit::session::model::Exchange`,
 /// and `model.open`, `model.import` and `model.export` with the media the changes reference.
@@ -638,6 +698,50 @@ mod tests {
         let blobs = doc.blobs().unwrap();
         let reopened = DocDocument::open_with_kdm_state("Document.docx", &bytes, &snapshot, &blobs).unwrap();
         assert_eq!(reopened.doc_id(), Some(id), "the reopened KDM state keeps the same document id");
+    }
+
+    /// A `.docx` opened alone names its comments' authors and mentioned people by name only; the
+    /// `mirror` comments part stored with it gives their user ids back by comment id, the mentions
+    /// only while the body is the part's. Nothing is made or deleted, and no undo takes it back.
+    #[test]
+    fn a_mirror_comments_part_gives_back_the_user_ids_the_docx_has_no_place_for() {
+        use kition_kit::comments::CommentMembers;
+        let mut doc = DocDocument::create("Document.docx", 0, 0).unwrap();
+        doc.set_comment_identity("user:cy", "Cy");
+        doc.execute("text.insert", json!({ "text": "Hello world" })).unwrap();
+        doc.execute("edit.selectAll", json!({})).unwrap();
+        let mention = json!([{ "person": "user:ann", "name": "Ann", "start": 4, "length": 4 }]);
+        doc.execute("comment.add", json!({ "body": "Ask @Ann", "mentions": mention })).unwrap();
+        doc.execute("comment.add", json!({ "body": "Ask @Ann again", "mentions": mention })).unwrap();
+        let threads = doc.execute("comment.list", json!({})).unwrap();
+        let bytes = doc.save(None).unwrap();
+        let part = json!({ "format": "kition-comments/1", "role": "mirror", "file": { "sha256": "0".repeat(64) }, "threads": threads });
+        let part = kition_kit::kdm::comments_part::parse(part.to_string().as_bytes()).unwrap();
+
+        let mut again = DocDocument::open("Document.docx", &bytes).unwrap();
+        // The second comment's body changed since the part was taken: it keeps its mention by name.
+        let second = again.execute("comment.list", json!({})).unwrap()[1]["id"].clone();
+        again.execute("comment.edit", json!({ "id": second, "body": "Ask @Ann later" })).unwrap();
+        let comments = |doc: &mut DocDocument| -> Vec<Value> {
+            let listed = doc.execute("comment.list", json!({})).unwrap();
+            listed.as_array().unwrap().iter().map(|thread| thread["comments"][0].clone()).collect()
+        };
+        let before = comments(&mut again);
+        assert_eq!(before[0]["author"], "Cy", "the file names the author only");
+        assert_eq!(before[0]["mentions"][0]["person"], "Ann", "the file names the mentioned person only");
+
+        again.reconcile_comments(&part).unwrap();
+        let after = comments(&mut again);
+        assert_eq!(after.len(), 2, "a mirror part makes and deletes nothing");
+        assert_eq!(after[0]["author"], "user:cy");
+        assert_eq!(after[0]["name"], "Cy");
+        assert_eq!(after[0]["mentions"][0]["person"], "user:ann");
+        assert_eq!(after[1]["mentions"][0]["person"], "Ann", "a changed body keeps its mentions as they are");
+        // Undo takes back the edit of the second comment, not the ids given back.
+        again.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(comments(&mut again)[0]["author"], "user:cy");
+        // A second time there is nothing left to give back.
+        assert_eq!(again.reconcile_comments(&part).unwrap(), json!(serde_json::to_value(Damage::None).unwrap()));
     }
 
     /// With no file yet (empty bytes), the KDM state alone opens: a peer's full change export

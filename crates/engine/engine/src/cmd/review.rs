@@ -1296,6 +1296,31 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
     Ok(Value::Array(out))
 }
 
+/// Every comment as `comment.list` names and shows it (`c<n>`, `author`, `name`, `body`,
+/// `mentions`), without anchors or layout: what a `mirror` comments part is matched with when the
+/// document opens (`kition_kit::comments::reconcile_own`, which reads `{ threads: [{ comments }] }`).
+pub fn comments_listed(s: &Session) -> Value {
+    let comments: Vec<Value> = s
+        .doc
+        .comments
+        .iter()
+        .map(|(id, c)| {
+            let author = if c.author_id.is_empty() { c.author.clone() } else { c.author_id.clone() };
+            let mut out = json!({ "id": thread_key(*id), "author": author, "name": c.author, "body": s.doc.plain_text(StoryRef::Part(c.part)) });
+            if !c.mentions.is_empty() {
+                out["mentions"] = serde_json::to_value(&c.mentions).unwrap_or(Value::Null);
+            }
+            out
+        })
+        .collect();
+    json!({ "threads": [{ "comments": comments }] })
+}
+
+/// The comment `comments_listed` and `comment.list` name `key` (`c<n>`).
+pub fn comment_by_key(key: &str) -> Option<u32> {
+    key.strip_prefix('c')?.parse().ok()
+}
+
 /// Who the session writes comments as: the host's identity (principal id, shown name; CM-C5),
 /// else the name the caller set with `file.setAuthor`.
 fn identity(s: &Session) -> (&str, &str) {

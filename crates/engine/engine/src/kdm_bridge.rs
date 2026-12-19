@@ -116,6 +116,30 @@ impl Session {
         r
     }
 
+    /// Gives the document's comments back what their file holds no place for (a `mirror` comments
+    /// part's authors' and mentioned people's user ids, on opening): `edit` changes the comments
+    /// and answers whether it changed any. Written as one `system` change labelled `comments` that
+    /// no undo takes back: every undo and redo snapshot gets the same edit. Answers whether
+    /// anything changed.
+    pub fn restore_comments(&mut self, edit: impl Fn(&mut Document) -> bool) -> bool {
+        self.sync_kdm();
+        if !edit(&mut self.doc) {
+            return false;
+        }
+        for u in self.history.iter_mut().chain(self.redo.iter_mut()) {
+            edit(&mut std::sync::Arc::make_mut(u).doc);
+        }
+        self.rev = self.rev.wrapping_add(1);
+        if self.link.kdm.is_some() {
+            let doc = self.doc.clone();
+            self.record_kdm(&Origin::system("comments"), &doc);
+        } else {
+            self.link.base = self.doc.clone();
+        }
+        self.link.rev = self.rev;
+        true
+    }
+
     /// The document's KDM state, if it has made one (never makes one).
     pub fn kdm(&self) -> Option<&DocSession> {
         self.link.kdm.as_ref()

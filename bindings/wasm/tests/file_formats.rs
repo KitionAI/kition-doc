@@ -25,7 +25,7 @@ fn holds_doc_id(package: &[u8]) -> bool {
 /// document id, no Kition part when no comment needs one); opened again elsewhere it is a new KDM
 /// state, and saved again it still carries none. The KDM state's own id stays the state's.
 #[test]
-fn a_saved_docx_carries_the_document_id_and_opens_as_the_same_document() {
+fn a_saved_docx_carries_no_document_id_and_opens_as_a_new_kdm_state() {
     let mut doc = DocDocument::create("Plan.docx", 0, 0).unwrap();
     doc.execute("text.insert", json!({ "text": "Hello" })).unwrap();
     let id = doc.doc_id().expect("an edited document has its KDM state");
@@ -307,7 +307,7 @@ fn threads_are_written_as_word_comments_and_word_comments_open_as_threads() {
 /// a host's New uses): the new, empty document saves as a Word package that carries no Kition
 /// identity (document-data A1), opens again, and an edit saved after that still carries none.
 #[test]
-fn a_new_document_is_a_docx_that_keeps_its_document_id() {
+fn a_new_document_is_a_docx_that_carries_no_document_id() {
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../kit.json")).unwrap();
     let new = &manifest["creates"][0];
     assert_eq!(new["extension"], "docx", "New makes a .docx: {new}");

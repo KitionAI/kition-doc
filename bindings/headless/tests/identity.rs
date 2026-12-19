@@ -37,7 +37,7 @@ fn document() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_docx_file_carries_its_document_id_and_forks_under_a_new_one() {
+async fn a_docx_file_carries_no_document_id_and_forks_unchanged() {
     let dir = workspace("plain");
     let bytes = document();
     std::fs::write(dir.join("Plan.docx"), &bytes).unwrap();

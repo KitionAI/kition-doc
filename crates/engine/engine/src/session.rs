@@ -307,6 +307,9 @@ pub struct Session {
     /// Only comments may be written (a commenter of a shared document, Kit UI protocol
     /// `document.comments`): [`Session::set_comment_only`].
     pub(crate) comment_only: bool,
+    /// Not even comments may be written (a viewer: the comment role `view`, KitCommon CM-C12):
+    /// [`Session::set_comment_view`].
+    pub(crate) comment_view: bool,
     /// Every file belongs to the host ([`Session::for_host`]: a kit's document; KHP A29): the
     /// engine reads only what the host lends and reaches nothing else by path ([`crate::disk`]).
     host_files: Option<crate::disk::HostFiles>,
@@ -418,6 +421,7 @@ impl Session {
         fork.stable_ids = self.stable_ids;
         fork.stamp_edits = self.stamp_edits;
         fork.comment_only = self.comment_only;
+        fork.comment_view = self.comment_view;
         fork.link.kdm = self.link.kdm.as_ref().map(kdm_model::DocSession::fork).transpose().map_err(|error| CmdError::Failed(error.to_string()))?;
         Ok(fork)
     }
@@ -432,6 +436,7 @@ impl Session {
             run_pushed: false,
             origin: None,
             comment_only: false,
+            comment_view: false,
             host_files: None,
             agent_gate: None,
             stable_ids: false,
@@ -929,6 +934,7 @@ impl Session {
             origin: _,
             // Who may edit: fixed for the session, not an edit.
             comment_only: _,
+            comment_view: _,
         } = self;
         let head = if history.len() + SNAPSHOT_HEAD > *undo_limit { history.iter().take(SNAPSHOT_HEAD).cloned().collect() } else { Vec::new() };
         EditSnapshot {
@@ -1002,6 +1008,13 @@ impl Session {
     /// lets a commenter push).
     pub fn set_comment_only(&mut self, comment_only: bool) {
         self.comment_only = comment_only;
+    }
+
+    /// Opens the document for viewing only, comments too (the comment role `view`, KitCommon
+    /// CM-C12): every comment command that writes is refused, as [`Session::set_comment_only`]
+    /// refuses the other edits.
+    pub fn set_comment_view(&mut self, comment_view: bool) {
+        self.comment_view = comment_view;
     }
 
     /// Whether Read Mode (`view.readMode`) keeps the edit `id` from the person: in Read Mode the
@@ -1080,6 +1093,9 @@ impl Session {
         // Open for commenting only: comments, and taking back one's own (rule M23).
         if mutates && self.comment_only && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo") {
             return Err(CmdError::Disabled(format!("{id}: the document is open for commenting only")));
+        }
+        if mutates && self.comment_view && is_comment_command(id) {
+            return Err(CmdError::Disabled(format!("{id}: the document is open for viewing only")));
         }
         // Read Mode: what the person does edits nothing (the bar says so).
         if mutates && self.depth <= 1 && self.read_mode_refuses(id) {

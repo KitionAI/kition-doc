@@ -15,7 +15,7 @@ steps:
   - cargo-test:
       package: kition-doc-kit
       test: file_formats
-      filter: a_new_document_is_a_docx_that_keeps_its_document_id
+      filter: a_new_document_is_a_docx_that_carries_no_document_id
 expected:
   - actual: out:cargo-test
     compare: exit

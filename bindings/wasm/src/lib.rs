@@ -1320,6 +1320,7 @@ impl DocDocument {
 }
 
 kition_kit::export_kit_document!(DocDocument as "DocDocument");
+kition_kit::export_comment_members!(__kition_kit_export::WebDocument as "DocDocument");
 kition_kit::export_kit_tools!(DocDocument as "DocDocument");
 
 /// Adds a font file's faces (TTF, OTF, TTC) for text the embedded faces do not cover, such as
