@@ -475,7 +475,7 @@ impl CombineBrackets {
 
 /// A content control's (`w:sdt`) start and end marks, which take room on the line as if
 /// they were glyphs: each mark's font size in points (0 = the paragraph style's). Read from the
-/// file for layout; the controls themselves are kept as [`Wrapper`]s.
+/// file for layout; the controls themselves are [`Wrapper`]s.
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ControlMarks {
@@ -496,15 +496,119 @@ impl ControlMarks {
     }
 }
 
-/// A wrapper a file had around paragraphs, tables or runs that Kition Doc keeps but does not edit:
-/// a content control (`w:sdt`) or a custom XML element (`w:customXml`), written back around the
-/// same content. `id` tells one wrapper from the next (two controls side by side with the same
-/// properties stay two); `xml` is the wrapper element with its properties and without its content
-/// (no `w:sdtContent`; of a `w:customXml`, only its `w:customXmlPr`).
+/// A wrapper a file had around paragraphs, tables or runs: a content control (`w:sdt`) or a custom
+/// XML element (`w:customXml`), written back around the same content. `id` tells one wrapper from
+/// the next (two controls side by side with the same properties stay two); `xml` is the wrapper
+/// element with the properties the model does not hold and without its content (no
+/// `w:sdtContent`; of a `w:customXml`, only its `w:customXmlPr`). A content control's own
+/// properties are [`Wrapper::content_control`]; where the file had one of them, `xml` keeps its
+/// element without the value, so it is written back in its place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wrapper {
     pub id: u32,
     pub xml: String,
+    /// A content control's properties (`w:sdt` only); `None` for a custom XML element.
+    #[serde(rename = "contentControl", default, skip_serializing_if = "Option::is_none")]
+    pub content_control: Option<Box<ContentControl>>,
+}
+
+impl Wrapper {
+    /// A wrapper whose properties are all in `xml` (a custom XML element, or a content control
+    /// kept as markup only).
+    pub fn kept(id: u32, xml: impl Into<String>) -> Wrapper {
+        Wrapper { id, xml: xml.into(), content_control: None }
+    }
+}
+
+/// What a content control is (its type element in `w:sdtPr`). A control with no type element is
+/// rich text. `other` is a control of a type Kition Doc does not model (a building block gallery, a
+/// citation, an equation, a repeating section's item): its type element stays in the wrapper's
+/// `xml`, and it is not a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ControlKind {
+    /// Plain text (`w:text`).
+    Text,
+    /// Rich text (`w:richText`, or no type element).
+    #[default]
+    RichText,
+    /// A check box (`w14:checkbox`).
+    Checkbox,
+    /// A list whose text can also be typed (`w:comboBox`).
+    ComboBox,
+    /// A list to choose from (`w:dropDownList`).
+    ListBox,
+    /// A date (`w:date`).
+    Date,
+    /// A picture (`w:picture`).
+    Image,
+    /// A group of controls (`w:group`).
+    Group,
+    /// A repeating section (`w15:repeatingSection`).
+    RepeatingSection,
+    /// Any other type, kept in the wrapper's `xml`.
+    Other,
+}
+
+impl ControlKind {
+    /// Whether a control of this kind is a field (takes a value by its name).
+    pub fn is_field(self) -> bool {
+        matches!(self, Self::Text | Self::RichText | Self::Checkbox | Self::ComboBox | Self::ListBox | Self::Date | Self::Image)
+    }
+}
+
+/// One item of a list control (`w:listItem`): the value it stands for and the text it shows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ControlOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// A content control's properties (`w:sdtPr`): the field it is. Its value is its content (the
+/// paragraphs or runs inside it); a check box's state and a date's date are also stored here, as
+/// the file has them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ContentControl {
+    /// The field's name (`w:tag`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The name shown (`w:alias`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub kind: ControlKind,
+    /// The control cannot be deleted (`w:lock` `sdtLocked` or `sdtContentLocked`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub locked: bool,
+    /// Its content cannot be edited (`w:lock` `contentLocked` or `sdtContentLocked`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub read_only: bool,
+    /// The building block shown while it has no value (`w:placeholder`), by its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    /// It shows its placeholder: its content is not a value (`w:showingPlcHdr`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub showing_placeholder: bool,
+    /// A plain text control takes line breaks (`w:text` `w:multiLine`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub multiline: bool,
+    /// A list control's items, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<ControlOption>,
+    /// A date control's date and time as the file gives it (`w:fullDate`, ISO 8601).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// How a date control shows its date (`w:dateFormat`, a date picture such as `yyyy-MM-dd`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date_format: Option<String>,
+    /// A check box is checked (`w14:checked`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub checked: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Character formatting (direct or in a style). `None` = inherit. Stored with its theme fonts as

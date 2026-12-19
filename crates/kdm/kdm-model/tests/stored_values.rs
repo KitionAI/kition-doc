@@ -563,7 +563,9 @@ fn every_stored_value() -> Document {
     };
     use kition_doc_doc::section::SectionProps;
     use kition_doc_doc::styles::TableStyleParts;
-    use kition_doc_doc::{ColorKept, Comment, CustomProp, Source, Style, StyleKind, ThemeFontLang, Wrapper};
+    use kition_doc_doc::{
+        ColorKept, Comment, ContentControl, ControlKind, ControlOption, CustomProp, Source, Style, StyleKind, ThemeFontLang, Wrapper,
+    };
 
     let mut d = everything();
     let kept = |val: &str| ColorKept { val: val.into(), resolved: kition_kdm::color::Rgb(0x10, 0x48, 0x61) };
@@ -580,7 +582,24 @@ fn every_stored_value() -> Document {
         p.props.shading_kept = Some(kept("2F5496"));
         p.props.control = Some(ControlMarks { start: Some(0.0), end: None });
         p.section = Some(Box::new(SectionProps { fmt_change: PropChange::boxed(2, SectionProps::default()), ..SectionProps::default() }));
-        p.wrap = vec![Wrapper { id: 7, xml: "<w:sdt/>".into() }];
+        p.wrap = vec![Wrapper {
+            id: 7,
+            xml: "<w:sdt/>".into(),
+            content_control: Some(Box::new(ContentControl {
+                name: Some("signed".into()),
+                label: Some("Signed on".into()),
+                kind: ControlKind::Date,
+                locked: true,
+                read_only: true,
+                placeholder: Some("DefaultPlaceholder".into()),
+                showing_placeholder: true,
+                multiline: true,
+                options: vec![ControlOption { value: "a".into(), label: "Alpha".into() }],
+                date: Some("2026-12-18T00:00:00Z".into()),
+                date_format: Some("yyyy-MM-dd".into()),
+                checked: true,
+            })),
+        }];
         p.mark = CharProps { bold: Some(true), ..Default::default() };
         p.format(5, 9, &|c| {
             c.style = Some("Emphasis".into());
@@ -616,7 +635,7 @@ fn every_stored_value() -> Document {
             c.font_theme = Some(Box::new(ThemeFonts { latin: Some(ThemeFont::Minor), font: Some("Aptos".into()), ..Default::default() }));
             c.east_asian_layout = Some(EastAsianLayout { id: Some(3), vertical: Some(true), ..Default::default() });
             c.control = Some(ControlMarks { start: Some(10.0), end: Some(10.0) });
-            c.sdt = vec![Wrapper { id: 8, xml: "<w:sdt/>".into() }];
+            c.sdt = vec![Wrapper { id: 8, xml: "<w:sdt/>".into(), content_control: Some(Box::default()) }];
         })
         .unwrap_or_else(|e| panic!("{e}"));
         p.format(9, 11, &|c| c.highlight = Some(Highlight::None)).unwrap_or_else(|e| panic!("{e}"));
@@ -629,7 +648,7 @@ fn every_stored_value() -> Document {
         t.props.shading_kept = Some(kept("F0F0F0"));
         t.props.cell_insets = Some([0.0, 5.4, 0.0, 5.4]);
         t.props.cell_spacing = Some(1.0);
-        t.wrap = vec![Wrapper { id: 9, xml: "<w:customXml/>".into() }];
+        t.wrap = vec![Wrapper::kept(9, "<w:customXml/>")];
         let row = &mut t.rows[1];
         row.props.fmt_change = PropChange::boxed(2, RowProps::default());
         row.props.para_id = Some(0x2345);

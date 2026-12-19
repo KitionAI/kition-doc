@@ -162,10 +162,15 @@ footers and the package's properties. What it does not make is kept as the file 
   and written back byte for byte, related from where the file related it. Charts, smart graphics,
   OLE objects and a macro project keep their parts the same way.
 - Content controls (`w:sdt`) and custom XML elements (`w:customXml`) around paragraphs, tables and
-  runs are kept as `Wrapper`s (the element with its properties, without its content): a block's
-  `wrap` (the KDM `Block.wrap` field) and a run's `sdt` (the text field's `sdt` mark), written back
-  around the same content. They are kept, not edited: there are no content control commands. A
-  table of contents' control is the writer's own.
+  runs are `Wrapper`s (the element with its properties, without its content): a block's `wrap`
+  (the KDM `Block.wrap` field) and a run's `sdt` (the text field's `sdt` mark), written back around
+  the same content. A content control is a model object, the wrapper's `ContentControl`: its name
+  (`w:tag`), shown name (`w:alias`), kind, lock, placeholder, list items, date and date format and
+  check box state (`crates/formats/docx/src/control.rs`). Its value is its content, which lays out
+  as any other text. The wrapper's markup keeps what the model does not hold (the control's
+  `w:id`, its run properties, data binding, extension elements) and, where the file had an element
+  whose value the model holds, that element without its value, so each value is written back in
+  its place. No command edits a control yet. A table of contents' control is the writer's own.
 - A `.docx` carries no Kition identity and no user ids (document-data A1): the KDM state's
   `DocId` stays the state's own, a `.docx` opens as a new document each time, and the headless
   kit's `file.identity` and `file.fork` see only a `.kdoc`'s (`FileIdentity::Embedded`,

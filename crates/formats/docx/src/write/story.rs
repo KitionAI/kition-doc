@@ -1407,7 +1407,7 @@ impl OpenWrappers {
         }
         for wr in want.iter().skip(keep) {
             // A wrapper that no longer reads is left out (its content is still written).
-            if let Some((open, close)) = wrapper_markup(&wr.xml) {
+            if let Some((open, close)) = wrapper_markup(wr) {
                 w.raw(&open);
                 self.0.push((wr.id, close));
             } else {
@@ -1418,11 +1418,29 @@ impl OpenWrappers {
     }
 }
 
-/// A kept wrapper's opening markup (the element, its properties, and `w:sdtContent` for a
-/// content control) and closing markup. `None` when `xml` is not a content control or custom
-/// XML element.
-fn wrapper_markup(xml: &str) -> Option<(String, &'static str)> {
-    let el = crate::xml::parse(xml.as_bytes()).ok()?;
+/// A wrapper's opening markup (the element, its properties, and `w:sdtContent` for a content
+/// control) and closing markup. A content control's properties the model holds are written into
+/// its kept `w:sdtPr` ([`crate::control::merge`]). `None` when its `xml` is not a content control
+/// or custom XML element.
+fn wrapper_markup(wr: &Wrapper) -> Option<(String, &'static str)> {
+    let mut el = crate::xml::parse(wr.xml.as_bytes()).ok()?;
+    if el.name == "w:sdt"
+        && let Some(c) = &wr.content_control
+    {
+        use crate::xml::{El, Node};
+        match el.kids.iter_mut().find_map(|n| match n {
+            Node::El(k) if k.name == "w:sdtPr" => Some(k),
+            _ => None,
+        }) {
+            Some(pr) => *pr = crate::control::merge(pr, c),
+            None => {
+                let pr = crate::control::merge(&El { name: "w:sdtPr".into(), ..El::default() }, c);
+                if !pr.kids.is_empty() {
+                    el.kids.insert(0, Node::El(pr));
+                }
+            }
+        }
+    }
     let close = match el.name.as_str() {
         "w:sdt" => "</w:sdtContent></w:sdt>",
         "w:customXml" => "</w:customXml>",

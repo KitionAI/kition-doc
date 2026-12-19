@@ -541,19 +541,39 @@ impl Reader<'_> {
         CharProps { link: ctx.link.clone(), ins: ctx.ins, del: ctx.del, control: ctx.control, sdt: ctx.sdt.clone(), ..Default::default() }
     }
 
-    /// A content control (`w:sdt`) or custom XML element (`w:customXml`) as the wrapper kept
-    /// around what it holds: the element without its content (with its namespace declarations),
-    /// with a fresh id. `None` past [`MAX_WRAPPER_XML`] (the content is still read, unwrapped).
+    /// A content control (`w:sdt`) or custom XML element (`w:customXml`) as the wrapper around
+    /// what it holds: the element without its content (with its namespace declarations), with a
+    /// fresh id. A content control's properties the model holds are taken out of its `w:sdtPr`
+    /// into [`Wrapper::content_control`] ([`crate::control::split`]). `None` past
+    /// [`MAX_WRAPPER_XML`] (the content is still read, unwrapped).
     pub(crate) fn wrapper(&mut self, e: &El) -> Option<Wrapper> {
-        let props: &[&str] = if e.name == "w:sdt" { &["w:sdtPr", "w:sdtEndPr"] } else { &["w:customXmlPr"] };
-        let kids = e.kids.iter().filter(|n| matches!(n, crate::xml::Node::El(k) if props.contains(&k.name.as_str()))).cloned().collect();
+        use crate::xml::Node;
+        let sdt = e.name == "w:sdt";
+        let props: &[&str] = if sdt { &["w:sdtPr", "w:sdtEndPr"] } else { &["w:customXmlPr"] };
+        let mut control = None;
+        let mut kids: Vec<Node> = e.kids.iter().filter(|n| matches!(n, Node::El(k) if props.contains(&k.name.as_str()))).cloned().collect();
+        if sdt {
+            let pr = kids.iter_mut().find_map(|n| match n {
+                Node::El(k) if k.name == "w:sdtPr" => Some(k),
+                _ => None,
+            });
+            let c = match pr {
+                Some(pr) => {
+                    let (kept, c) = crate::control::split(pr);
+                    *pr = kept;
+                    c
+                }
+                None => crate::control::split(&El::default()).1,
+            };
+            control = Some(Box::new(c));
+        }
         let xml = super::embed::standalone_xml(&El { name: e.name.clone(), attrs: e.attrs.clone(), kids }).unwrap_or_default();
         if xml.is_empty() || xml.len() > MAX_WRAPPER_XML {
             log::warn!("docx: a {} too large to keep; its content is kept without it", e.name);
             return None;
         }
         self.next_wrapper = self.next_wrapper.saturating_add(1);
-        Some(Wrapper { id: self.next_wrapper, xml })
+        Some(Wrapper { id: self.next_wrapper, xml, content_control: control })
     }
 
     /// Puts the wrapper `e` around the blocks read into `out` from `from` on (outermost first).

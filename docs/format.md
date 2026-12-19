@@ -147,7 +147,7 @@ or writes them:
 | `colorKept`, `shadingKept` (run marks, paragraph, table and cell properties, borders) and a table style's `fillsKept` | the file's own value of a theme colour, written back while the colour still resolves to the colour it resolved to when read |
 | `strikethroughKept`, `capsKept`, `highlightKept` (run marks) | the strike toggles, the capitals toggles (both on is `caps: "all"`) and a highlight turned off, where the shared `strikethrough`, `caps` and `highlight` do not give them back |
 | `textEffects` (run mark) | the run's `w14:` text effects, as their XML |
-| `sdt`, `control` (run marks), `Block.wrap`, `wrap` of whole paragraphs and tables | content controls and custom XML elements around runs and blocks, and the room their marks take |
+| `sdt`, `control` (run marks), `Block.wrap`, `wrap` of whole paragraphs and tables | content controls and custom XML elements around runs and blocks, and the room their marks take; a content control's own properties are its `contentControl`, the rest of its markup is `xml` |
 | `Document.passthrough` | package parts the kit does not read (embedded objects, custom XML, ...), each an asset reference with its relationships; read-only |
 | `ole` (pictures), `vml` (shapes), `graphic.source` (charts and diagrams) | the embedded object, the VML and the chart or diagram parts the file gave, with their relationships |
 | `opaque` inline objects | markup the kit does not edit, with the text it shows |
@@ -803,6 +803,25 @@ The objects a connector's ends are glued to.
 | `id` | string |  | required | The object's id, `shape:<n>`. |
 | `site` | integer |  | required | Its connection site. |
 
+### `ContentControl`
+
+A content control: the field it is. Its value is its content; a check box's state and a date control's date are stored here as the file has them.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `name` | string |  |  | The field's name (`w:tag`). |
+| `label` | string |  |  | The name shown (`w:alias`). |
+| `kind` | one of `text`, `richText`, `checkbox`, `comboBox`, `listBox`, `date`, `image`, `group`, `repeatingSection`, `other` |  | required | What the control is; `other` is a type the model does not hold, kept in `xml`, and not a field. |
+| `locked` | boolean |  |  | The control cannot be deleted. |
+| `readOnly` | boolean |  |  | Its content cannot be edited. |
+| `placeholder` | string |  |  | The building block shown while it has no value, by its name. |
+| `showingPlaceholder` | boolean |  |  | It shows its placeholder: its content is not a value. |
+| `multiline` | boolean |  |  | A plain text control takes line breaks. |
+| `options` | array of [`ControlOption`](#controloption) |  |  | A list control's items, in order. |
+| `date` | string |  |  | A date control's date and time (ISO 8601), as the file gives it. |
+| `dateFormat` | string |  |  | How a date control shows its date, a date picture such as `yyyy-MM-dd`. |
+| `checked` | boolean |  |  | A check box is checked. |
+
 ### `ControlMarks`
 
 The start and end marks of a content control, which take room on the line.
@@ -811,6 +830,15 @@ The start and end marks of a content control, which take room on the line.
 | --- | --- | --- | --- | --- |
 | `start` | number | points |  | The start mark's size; 0 the paragraph style's. |
 | `end` | number | points |  | The end mark's size; 0 the paragraph style's. |
+
+### `ControlOption`
+
+One item of a list control.
+
+| Member | Value | Unit | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `value` | string |  | required | The value it stands for. |
+| `label` | string |  | required | The text it shows. |
 
 ### `DocumentGrid`
 
@@ -1534,12 +1562,13 @@ Value: number, or object that is one of `share`.
 
 ### `Wrapper`
 
-A content control (`w:sdt`) or custom XML element a `.docx` had around the content, kept and written back around the same content.
+A content control (`w:sdt`) or custom XML element a `.docx` had around the content, written back around the same content.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `id` | integer |  | required | Tells one wrapper from the next. |
-| `xml` | string |  | required | The element with its properties, without its content. |
+| `xml` | string |  | required | The element with the properties `contentControl` does not hold, without its content; an element whose value `contentControl` holds stays, empty, in its place. |
+| `contentControl` | [`ContentControl`](#contentcontrol) |  |  | A content control's properties. |
 
 ## Shared types
 

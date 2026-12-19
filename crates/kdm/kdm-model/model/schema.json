@@ -468,7 +468,7 @@
     },
     "CommentThread": {
       "batchOps": { "*": { "direct": true } },
-      "toolId": { "field": "$id", "prefix": "thread:" },
+      "toolId": { "field": "id", "prefix": "thread:" },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "anchor": { "kind": "json", "type": "kdm.CommentAnchor" },
@@ -484,7 +484,7 @@
     },
     "Comment": {
       "batchOps": { "*": { "direct": true } },
-      "toolId": { "field": "$id", "prefix": "comment:" },
+      "toolId": { "field": "id", "prefix": "comment:" },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "author": { "kind": "string" },
@@ -658,10 +658,38 @@
       }
     },
     "Wrapper": {
-      "description": "A content control (`w:sdt`) or custom XML element a `.docx` had around the content, kept and written back around the same content.",
+      "description": "A content control (`w:sdt`) or custom XML element a `.docx` had around the content, written back around the same content.",
       "members": {
         "id": { "kind": "integer", "description": "Tells one wrapper from the next." },
-        "xml": { "kind": "string", "description": "The element with its properties, without its content." }
+        "xml": { "kind": "string", "description": "The element with the properties `contentControl` does not hold, without its content; an element whose value `contentControl` holds stays, empty, in its place." },
+        "contentControl": { "type": "ContentControl", "description": "A content control's properties.", "optional": true }
+      }
+    },
+    "ContentControl": {
+      "description": "A content control: the field it is. Its value is its content; a check box's state and a date control's date are stored here as the file has them.",
+      "members": {
+        "name": { "kind": "string", "description": "The field's name (`w:tag`).", "optional": true },
+        "label": { "kind": "string", "description": "The name shown (`w:alias`).", "optional": true },
+        "kind": {
+          "values": ["text", "richText", "checkbox", "comboBox", "listBox", "date", "image", "group", "repeatingSection", "other"],
+          "description": "What the control is; `other` is a type the model does not hold, kept in `xml`, and not a field."
+        },
+        "locked": { "kind": "boolean", "description": "The control cannot be deleted.", "optional": true },
+        "readOnly": { "kind": "boolean", "description": "Its content cannot be edited.", "optional": true },
+        "placeholder": { "kind": "string", "description": "The building block shown while it has no value, by its name.", "optional": true },
+        "showingPlaceholder": { "kind": "boolean", "description": "It shows its placeholder: its content is not a value.", "optional": true },
+        "multiline": { "kind": "boolean", "description": "A plain text control takes line breaks.", "optional": true },
+        "options": { "items": { "type": "ControlOption" }, "description": "A list control's items, in order.", "optional": true },
+        "date": { "kind": "string", "description": "A date control's date and time (ISO 8601), as the file gives it.", "optional": true },
+        "dateFormat": { "kind": "string", "description": "How a date control shows its date, a date picture such as `yyyy-MM-dd`.", "optional": true },
+        "checked": { "kind": "boolean", "description": "A check box is checked.", "optional": true }
+      }
+    },
+    "ControlOption": {
+      "description": "One item of a list control.",
+      "members": {
+        "value": { "kind": "string", "description": "The value it stands for." },
+        "label": { "kind": "string", "description": "The text it shows." }
       }
     },
     "CharProps": {

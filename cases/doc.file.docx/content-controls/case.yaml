@@ -1,0 +1,41 @@
+format: 1
+id: doc.file.docx/content-controls
+feature: doc.file.docx
+intent: >-
+  A .docx with a content control of each kind (rich text with a placeholder, plain text, multiline
+  plain text, check box, date with a format, combo box, drop-down list, picture, group, repeating
+  section, and a building block gallery kept as another kind) around paragraphs, in a paragraph, in
+  a table cell, around a table, and in the header and the footer, is read into the model: each
+  control's name (w:tag), shown name (w:alias), kind, lock, placeholder, list items, date and date
+  format and check box state, with the text it holds. Saved, every control's properties are
+  written as the file had them, the markup the model does not hold included, and a second round
+  trip writes the same parts; a change to a control in the model is written and read back. The KDM
+  state stores the control as the wrapper's contentControl and reads it back, and the document's
+  pages lay out the same with the controls as model objects, as markup only, and with no wrapper.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/formats/docx/tests/sources/content_controls.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: content_controls
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_parts
+      filter: written_back
+  - cargo-test:
+      package: kdm-model
+      test: wrappers
+      filter: content_controls_are_stored_with_their_properties_and_read_back
+  - cargo-test:
+      package: kition-doc-engine
+      test: content_control_layout
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"
