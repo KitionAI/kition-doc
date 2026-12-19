@@ -29,7 +29,9 @@ pub fn kit() -> Result<KitInfo, String> {
 /// The backend the executable serves: from now on every document this process makes is hosted.
 pub fn backend(kit: &KitInfo) -> Headless<DocDocument> {
     kition_doc_kit::files::serve_hosted();
-    Headless::<DocDocument>::with_kdm_state_port(kit.clone()).with_file_identity(FileIdentity::Embedded(std::sync::Arc::new(DocFiles)))
+    Headless::<DocDocument>::with_kdm_state_port(kit.clone())
+        .with_comment_members()
+        .with_file_identity(FileIdentity::Embedded(std::sync::Arc::new(DocFiles)))
 }
 
 /// Where a file of this kit keeps its document's identity (`file.identity`, `file.fork`): a
