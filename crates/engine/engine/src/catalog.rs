@@ -26,8 +26,8 @@ File|Backstage|Check Accessibility|file.accessibility
 File|Backstage|Check Compatibility|file.compatibility
 File|Backstage|Version History|file.versions
 File|Backstage|Recover Unsaved|file.recover
-File|Backstage|New from Template|file.newFromTemplate
-File|Backstage|Save as Template|file.saveTemplate
+File|Backstage|New from Template|file.new
+File|Backstage|Save as Template|file.saveAs
 Quick Access|Toolbar|Undo|edit.undo
 Quick Access|Toolbar|Redo|edit.redo
 Quick Access|Toolbar|Repeat|edit.repeat

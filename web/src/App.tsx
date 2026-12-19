@@ -105,7 +105,7 @@ const TAB_MENUS: Record<string, string> = { home: 'Home', insert: 'Insert', draw
 /**
  * The File menu's own rows (KitCommon CM-S1, its fourth group): the engine's File commands that are
  * neither the host's (New, Open, Save, Save As, Close) nor shared (Export…, Print…, Properties…,
- * New from Template…, which `fileTab` places), by their submenu: Options, Save as Template.
+ * which `fileTab` places), by their submenu: Options.
  * The engine's Info commands have no rows: the file's facts are in Properties…, protecting it is
  * Review › Restrict Editing and its versions are the host's Version History; the commands stay for
  * agents and the command palette.
@@ -130,7 +130,7 @@ export function copyRows(path: string, t: (key: string) => string): FileMenuRow[
   return []
 }
 
-const SHARED_FILE_ROWS = ['file.newFromTemplate', 'file.import', 'file.place', 'file.saveCopy', 'file.export', 'file.print', 'file.properties']
+const SHARED_FILE_ROWS = ['file.import', 'file.place', 'file.saveCopy', 'file.export', 'file.print', 'file.properties']
 function ownFileRows(commands: readonly { id: string; title: string; menu?: string[] | null }[], phrase: Phrases): FileMenuRow[] {
   const rows: FileMenuRow[] = []
   const submenus = new Map<string, FileMenuRow[]>()
@@ -797,8 +797,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     review: <ReviewTab />,
     view: <ViewTab zoom={zoomActions} />,
   }
-  // The File menu first (KitCommon CM-S1): New from Template…, Export…, Print… where the host
-  // prints, the kit's own rows (Options, Save as Template), Properties….
+  // The File menu first (KitCommon CM-S1): Export…, Print… where the host prints, the kit's own
+  // rows (Options), Properties….
   const documentPath = host.init.document.path
   const fileRows = useMemo(() => [...copyRows(documentPath, t), ...ownFileRows(editor.commands, phrase)], [documentPath, editor.commands, phrase, t])
   const fileMenuTab = fileTab(editor, { own: fileRows })

@@ -607,6 +607,14 @@ features:
     paths: [bindings/headless/src/lib.rs, bindings/headless/tests/identity.rs, kit.json]
     cases: [doc.platform.document-identity/docx-doc-id, doc.file.docx/doc-id]
     since: "2026-11-20"
+  - id: doc.platform.templates
+    title: "A document is a template (KitTemplates 1.0): template.instantiate makes a .docx from a .dotx or .dotm (macros left out and reported), a new .docx from a .docx and a fork of a .kdoc under a new internal id, with the times now, the revision started again, the author and title asked for, and the comments left out unless kept"
+    dimension: [platform, data-safety, conversion]
+    priority: P1
+    status: has
+    paths: [kit.json, bindings/wasm/src/lib.rs, crates/engine/engine/src/instance.rs, crates/kdm/kdm-model/src/kdoc.rs, bindings/headless/tests/templates.rs]
+    cases: [doc.platform.templates/instantiate, doc.platform.templates/properties]
+    since: "2026-12-19"
   - id: doc.agent.guard
     title: "An agent's write rests on what it observed: stable tool ids, call context, premises per call"
     dimension: [ai]
@@ -744,11 +752,11 @@ features:
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
   - id: doc.file.documents
-    title: "New, open, save, save as, templates, AutoSave, recovery, versions and close"
+    title: "New, open, save, save as (a .dotx among the formats), AutoSave, recovery, versions and close"
     dimension: [function, conversion, data-safety]
     priority: P1
     status: partial
-    commands: [file.new, file.open, file.save, file.saveAs, file.close, file.versions, file.recover, file.newFromTemplate, file.saveTemplate, file.autosave]
+    commands: [file.new, file.open, file.save, file.saveAs, file.close, file.versions, file.recover, file.autosave]
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/tests/source_date_epoch.rs]
     target: "Word"
     gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands.

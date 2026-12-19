@@ -1,13 +1,13 @@
-//! The Equation tab's galleries: structure templates (fractions, scripts, radicals, integrals,
+//! The Equation tab's galleries: structure entries (fractions, scripts, radicals, integrals,
 //! large operators, brackets, functions, accents, limits and logs, operators, matrices), symbol
-//! sets and ready-made equations. Every template is linear-format text (`⬚` = empty slot) that
+//! sets and ready-made equations. Every entry is linear-format text (`⬚` = empty slot) that
 //! [`kition_office_core::math::parse_linear`] builds into structures.
 
 use kition_office_core::math::{Arg, LimLoc, parse_linear};
 
-/// One template.
+/// One entry: a structure with empty slots.
 #[derive(Clone, Copy, Debug)]
-pub struct Template {
+pub struct Entry {
     pub id: &'static str,
     pub label: &'static str,
     /// Linear format; `⬚` marks an empty argument.
@@ -16,18 +16,18 @@ pub struct Template {
     pub limits: Option<LimLoc>,
 }
 
-const fn t(id: &'static str, label: &'static str, linear: &'static str) -> Template {
-    Template { id, label, linear, limits: None }
+const fn t(id: &'static str, label: &'static str, linear: &'static str) -> Entry {
+    Entry { id, label, linear, limits: None }
 }
-const fn stacked(id: &'static str, label: &'static str, linear: &'static str) -> Template {
-    Template { id, label, linear, limits: Some(LimLoc::UndOvr) }
+const fn stacked(id: &'static str, label: &'static str, linear: &'static str) -> Entry {
+    Entry { id, label, linear, limits: Some(LimLoc::UndOvr) }
 }
-const fn beside(id: &'static str, label: &'static str, linear: &'static str) -> Template {
-    Template { id, label, linear, limits: Some(LimLoc::SubSup) }
+const fn beside(id: &'static str, label: &'static str, linear: &'static str) -> Entry {
+    Entry { id, label, linear, limits: Some(LimLoc::SubSup) }
 }
 
-impl Template {
-    /// The template as nodes.
+impl Entry {
+    /// The entry as nodes.
     pub fn nodes(&self) -> Arg {
         let mut n = parse_linear(self.linear);
         if self.limits.is_some() {
@@ -41,7 +41,7 @@ impl Template {
 pub struct Gallery {
     pub id: &'static str,
     pub label: &'static str,
-    pub sections: &'static [(&'static str, &'static [Template])],
+    pub sections: &'static [(&'static str, &'static [Entry])],
 }
 
 pub const STRUCTURES: &[Gallery] = &[
@@ -494,13 +494,13 @@ pub const STRUCTURES: &[Gallery] = &[
     },
 ];
 
-/// Every structure template.
-pub fn templates() -> impl Iterator<Item = &'static Template> {
+/// Every structure entry.
+pub fn entries() -> impl Iterator<Item = &'static Entry> {
     STRUCTURES.iter().flat_map(|g| g.sections.iter().flat_map(|(_, ts)| ts.iter()))
 }
 
-pub fn template(id: &str) -> Option<&'static Template> {
-    templates().find(|t| t.id == id)
+pub fn entry(id: &str) -> Option<&'static Entry> {
+    entries().find(|t| t.id == id)
 }
 
 /// Symbol sets (the Symbols gallery's categories).
@@ -548,7 +548,7 @@ mod tests {
     }
 
     /// A script or above/below operand takes one letter unless it is grouped (`a_(mn)`);
-    /// letters right after one mean a template split a word (`⟶┴yields` put only `y` above
+    /// letters right after one mean an entry split a word (`⟶┴yields` put only `y` above
     /// the arrow).
     fn split_operand(a: &[MNode]) -> bool {
         a.windows(2).any(|w| {
@@ -561,8 +561,8 @@ mod tests {
 
     #[test]
     fn multi_letter_operands_are_grouped() {
-        for tpl in templates() {
-            assert!(!split_operand(&tpl.nodes()), "{} splits an operand: {}", tpl.id, tpl.linear);
+        for entry in entries() {
+            assert!(!split_operand(&entry.nodes()), "{} splits an operand: {}", entry.id, entry.linear);
         }
         for (id, _, lin) in BUILT_INS {
             assert!(!split_operand(&parse_linear(lin)), "{id} splits an operand: {lin}");
@@ -570,16 +570,16 @@ mod tests {
     }
 
     #[test]
-    fn every_template_builds() {
+    fn every_entry_builds() {
         let mut ids = std::collections::HashSet::new();
-        for tpl in templates() {
-            assert!(ids.insert(tpl.id), "duplicate id {}", tpl.id);
-            let n = tpl.nodes();
-            assert!(!n.is_empty(), "{} builds nothing", tpl.id);
-            assert!(!has_leftover(&n), "{} left linear operators: {}", tpl.id, to_linear(&n));
-            // Templates with placeholders are structures, not text.
-            if tpl.linear.contains('⬚') {
-                assert!(n.iter().any(|x| !matches!(x, MNode::Run(_))), "{} → {n:?}", tpl.id);
+        for entry in entries() {
+            assert!(ids.insert(entry.id), "duplicate id {}", entry.id);
+            let n = entry.nodes();
+            assert!(!n.is_empty(), "{} builds nothing", entry.id);
+            assert!(!has_leftover(&n), "{} left linear operators: {}", entry.id, to_linear(&n));
+            // Entries with placeholders are structures, not text.
+            if entry.linear.contains('⬚') {
+                assert!(n.iter().any(|x| !matches!(x, MNode::Run(_))), "{} → {n:?}", entry.id);
             }
         }
         for (id, _, lin) in BUILT_INS {

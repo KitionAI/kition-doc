@@ -28,7 +28,7 @@ fn set_author(s: &mut Session, v: &Value) -> CmdResult {
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("file.new", "New", "File", new).key("Mod+N").params(r#"{"template"?: "blank|sample|letter|resume|report"}"#).pure(),
+        CommandSpec::new("file.new", "New", "File", new).key("Mod+N").pure(),
         CommandSpec::new("file.open", "Open", "File", open)
             .key("Mod+O")
             .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word document)}"#)
@@ -37,7 +37,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .key("Mod+S")
             .params(r#"{"path"?: string, "password"?: string (encrypt this and later saves with it, as file.encrypt does)}"#)
             .pure(),
-        CommandSpec::new("file.saveAs", "Save As", "File", save_as).key("F12").params(r#"{"path": string, "password"?: string}"#).pure(),
+        CommandSpec::new("file.saveAs", "Save As", "File", save_as)
+            .key("F12")
+            .params(r#"{"path": string, "format"?: "docx|docm|dotx|dotm|odt|rtf" (the format written; default the path's extension), "password"?: string}"#)
+            .pure(),
         CommandSpec::new("file.saveCopy", "Save a Copy", "File", save_copy).pure(),
         // Pure: the password must not land in Repeat or a recorded macro, and it isn't an edit
         // to undo; it marks the document as changed itself.
@@ -189,16 +192,10 @@ fn para_text(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-fn new(s: &mut Session, v: &Value) -> CmdResult {
-    let doc = match p::str(v, "template").unwrap_or("blank") {
-        "sample" => crate::sample::sample_document(),
-        "letter" => crate::sample::letter(),
-        "resume" => crate::sample::resume(),
-        "report" => crate::sample::report(),
-        "blank" => Document::new(),
-        other => return Err(CmdError::Params(format!("file.new: `template` is one of blank, sample, letter, resume, report; got `{other}`"))),
-    };
-    s.set_document(doc);
+/// `file.new`: a blank document in place of the open one. A document from another file is the
+/// host's to make (`KitTemplates 1.0`): the kit has no documents of its own to start from.
+fn new(s: &mut Session, _: &Value) -> CmdResult {
+    s.set_document(Document::new());
     s.path = None;
     sel_result(s)
 }
@@ -276,12 +273,37 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"saved": true, "path": path.to_string_lossy(), "encrypted": encrypted}))
 }
 
+/// The formats `file.saveAs { format }` writes: the editable ones, a `.dotx` among them (a
+/// document to start others from is an ordinary document in that format).
+const SAVE_AS_FORMATS: [&str; 6] = ["docx", "docm", "dotx", "dotm", "odt", "rtf"];
+
 fn save_as(s: &mut Session, v: &Value) -> CmdResult {
-    if p::str(v, "path").is_none() {
-        s.ui_requests.push(json!({"open": "saveAs"}));
+    let format = match p::str(v, "format") {
+        Some(format) if SAVE_AS_FORMATS.contains(&format) => Some(format),
+        Some(other) => {
+            return Err(CmdError::Params(format!("file.saveAs: `format` is one of {}; got `{other}`", SAVE_AS_FORMATS.join(", "))));
+        }
+        None => None,
+    };
+    let Some(path) = p::str(v, "path") else {
+        s.ui_requests.push(match format {
+            Some(format) => json!({"open": "saveAs", "format": format}),
+            None => json!({"open": "saveAs"}),
+        });
         return Ok(json!({"saved": false}));
+    };
+    let Some(format) = format else { return save(s, v) };
+    // The path takes the format's extension: in place of one of the formats', else added.
+    let stem = match path.rsplit_once('.') {
+        Some((stem, ext)) if crate::io::SAVE_EXTS.contains(&ext.to_ascii_lowercase().as_str()) => stem,
+        _ => path,
+    };
+    let mut params = v.clone();
+    if let Some(o) = params.as_object_mut() {
+        o.insert("path".into(), json!(format!("{stem}.{format}")));
+        o.remove("format");
     }
-    save(s, v)
+    save(s, &params)
 }
 
 /// Page indexes (from 0) of a range written from 1 (`1-3,5`, `4-`, `-2`) in a document of `count`
@@ -728,7 +750,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
         "pages": l.pages.len(),
         "words": s.doc.word_count(),
         "sections": s.doc.sections().iter().map(|(end, sp)| json!({"endBlock": end, "props": sp})).collect::<Vec<_>>(),
-        "comments": s.doc.comments.len(),
+        "commentCount": s.doc.comments.len(),
         "trackChanges": s.doc.settings.track_changes,
         "properties": s.doc.properties,
         "canUndo": s.can_undo(),

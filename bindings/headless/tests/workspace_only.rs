@@ -386,7 +386,6 @@ fn target(command: &str, node: &Value, outside: &Path) -> String {
     }
     let name = match command {
         "file.open" => "page.html",
-        "file.newFromTemplate" => "evil.dotm",
         "file.compare" | "file.combine" => "planted.docx",
         "mailMerge.recipients" | "mailMerge.editRecipients" => "source.csv",
         "image.insert" | "image.change" => "secret.png",

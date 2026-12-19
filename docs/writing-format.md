@@ -45,6 +45,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `fit` | `pageWidth`, `onePage`, `multiplePages` | `view.zoom` |
 | `footnoteFormat` | `decimal`, `lowerRoman`, `upperRoman`, `lowerLetter`, `upperLetter` | `footnote.options` |
 | `format` | `unicode`, `latex` | `equation.inputFormat` |
+| `format` | `docx`, `docm`, `dotx`, `dotm`, `odt`, `rtf` | `file.saveAs` |
 | `in` | `main`, `selection` | `edit.advancedFind` |
 | `insertMark` | `underline`, `doubleUnderline`, `bold`, `italic`, `strikethrough`, `colorOnly`, `none` | `change.options` |
 | `kind` | `shape`, `textBox`, `chart`, `picture` | `drawing.insert` |
@@ -75,7 +76,6 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `style` | `apa`, `mla`, `chicago`, `ieee` | `citation.style` |
 | `style` | `simpleFrame`, `thickFrame`, `rounded`, `softEdge`, `shadow` | `image.style` |
 | `style` | `single`, `double`, `dotted`, `dashed`, `thick`, `triple`, `dotDash`, `wavy`, `wavyDouble` | `page.borders` |
-| `template` | `blank`, `sample`, `letter`, `resume`, `report` | `file.new` |
 | `to` | `heading`, `bookmark`, `figure`, `table` | `crossReference.insert` |
 | `to` | `professional`, `linear` | `equation.convert` |
 | `value` | `left`, `center`, `right` | `arrange.align` |
@@ -744,11 +744,10 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 - `change.track` (writes): Turns Track Changes on or off; without value it toggles. Tracked edits are kept as revisions to accept or reject.
   - `value` boolean, omit to toggle
-- `change.options` (reads): Sets which revisions show in the editor (comments, ink, insertions and deletions, formatting, balloons).
+- `change.options` (reads): Sets which revisions show in the editor (comments with showComments, ink, insertions and deletions, formatting, balloons).
   - `balloons` string, one of `revisions` | `inline` | `commentsAndFormatting`
   - `changedLines` string, one of `outside` | `left` | `right` | `none`
   - `changedLinesColor` object, the shared colour: {"rgb": "#RRGGBB"}, or {"auto": true} for the automatic one
-  - `comments` boolean
   - `deleteColor` object, the shared colour: {"rgb": "#RRGGBB"}, or {"auto": true} for the automatic one (the author's)
   - `deleteMark` string, one of `strikethrough` | `doubleStrikethrough` | `hidden` | `caret` | `hash` | `underline` | `colorOnly`
   - `formatting` boolean
@@ -756,6 +755,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `insertColor` object, the shared colour: {"rgb": "#RRGGBB"}, or {"auto": true} for the automatic one (the author's)
   - `insertMark` string, one of `underline` | `doubleUnderline` | `bold` | `italic` | `strikethrough` | `colorOnly` | `none`
   - `insertionsDeletions` boolean
+  - `showComments` boolean
   - `trackFormatting` boolean
 - `change.list` (reads): Lists the tracked changes with their kind, author, when they were made (`created`, ISO 8601) and text.
   - `description` string, read by the command beside its listed parameters
@@ -793,8 +793,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### File
 
-- `file.new` (writes): Replaces the open document with a new one, blank or from a template (sample, letter, resume, report).
-  - `template` string, one of `blank` | `sample` | `letter` | `resume` | `report`
+- `file.new` (writes): Replaces the open document with a new, blank one. No parameters.
 - `file.open` (writes): Opens a document from a path, or from base64 data named by path, with a password for encrypted files.
   - `data` string, the file's bytes in base64
   - `password` string, for a password-protected Word document
@@ -802,7 +801,8 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `file.save` (writes): Saves the document to its path or a new path (docx by default; the extension picks the format), optionally encrypting it with a password.
   - `password` string, encrypt this and later saves with it, as file.encrypt does
   - `path` file
-- `file.saveAs` (writes): Saves the document under a new path, which becomes its path; optionally encrypted with a password.
+- `file.saveAs` (writes): Saves the document under a new path, which becomes its path, in the format its extension or `format` names (a .dotx is a document others start from); optionally encrypted with a password.
+  - `format` string, one of `docx` | `docm` | `dotx` | `dotm` | `odt` | `rtf`, the format written; default the path's extension
   - `password` string
   - `path` file
 - `file.saveCopy` (reads): Returns a copy of the current document as DOCX bytes for the host to save. The active document keeps its path and save state. No parameters.
@@ -1099,16 +1099,6 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 - `file.restrictEditing` (writes): Restricts editing to read only, comments, tracked changes or forms, or removes the restriction.
   - `mode` string, one of `none` | `readOnly` | `comments` | `trackedChanges` | `forms`
-
-### File > New
-
-- `file.newFromTemplate` (writes): Creates a new document from a template file.
-  - `path` file
-
-### File > Save As
-
-- `file.saveTemplate` (reads): Saves the document as a template to a path.
-  - `path` file
 
 ### Header & Footer > Navigation
 

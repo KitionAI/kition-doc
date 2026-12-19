@@ -538,7 +538,6 @@
 	Navigation Pane	Okno za navigaciju
 	New	Novo
 	New Comment	Novi komentar
-	New from Template	Novo iz šablona
 	New Paragraph	Novi pasus
 	New Style…	Novi stil…
 	New Window	Novi prozor
@@ -709,7 +708,6 @@
 	Save	Sačuvaj
 	Save a copy in another format. Printing goes through a PDF you can print from any viewer.	Sačuvaj kopiju u drugom formatu. Štampanje ide preko PDF-a koji možete odštampati iz bilo kog pregledača.
 	Save As	Sačuvaj kao
-	Save as Template	Sačuvaj kao šablon
 	Saved	Sačuvano
 	Search Commands	Pretraga naredbi
 	Search commands and help	Pretraži naredbe i pomoć
@@ -1025,9 +1023,6 @@
 	Opening print dialog…	Otvara se dijalog za štampu…
 	Print failed: {error}	Štampanje neuspelo: {error}
 	Couldn't open {path}: {error}	Nije moguće otvoriti {path}: {error}
-	More templates →	Još šablona →
-	No templates match your search.	Nijedan šablon ne odgovara pretrazi.
-	Search for templates	Pretraži šablone
 	Column Selection	Izbor kolone
 	Style Inspector	Inspektor stilova
 	Inspect Styles at Selection	Pregledaj stilove izbora

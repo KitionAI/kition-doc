@@ -1,4 +1,5 @@
-//! Built-in sample documents and templates (original text, generated in code).
+//! Sample documents for the tests and the development tools (original text, generated in code).
+//! No command offers them: a document to start from is the host's (`KitTemplates 1.0`).
 
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, CharProps, NumRef, Rgb, TabAlign, TabLeader, TabStop};

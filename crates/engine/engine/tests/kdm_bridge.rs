@@ -389,7 +389,8 @@ fn passthroughs_answer_before_any_edit() {
 fn opening_another_document_replaces_it_on_the_kdm_state() {
     let mut a = new_session();
     let mut b = peer(&mut a);
-    run(&mut a, "file.new", json!({"template": "letter"}));
+    let letter = kition_doc_engine::io::save_bytes("letter.docx", &kition_doc_engine::sample::letter()).unwrap();
+    run(&mut a, "file.open", json!({"path": "letter.docx", "data": kition_doc_engine::cmd::insert::base64_encode(&letter)}));
     assert_eq!(a.undo_depth(), 0);
     assert_holds(&a, "the new document");
     send(&mut a, &mut b);

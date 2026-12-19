@@ -287,7 +287,7 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("file.setText", json!({"text":"x\ny"})),
         ("drawing.arrange", json!({"ids":["shape:7"],"order":"front"})),
         ("file.encrypt", json!({"password":"pw"})),
-        ("file.new", json!({"template":"letter"})),
+        ("file.new", json!({})),
         ("file.properties", json!({"set": { "title": "T" }})),
         ("file.protect", json!({"mode":"readOnly"})),
         ("page.hyphenation", json!({})),

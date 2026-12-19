@@ -28,8 +28,6 @@ pub const FILES: &[FileParam] = &[
     FileParam::read("text.insertFromFile", "path", &[]),
     FileParam::read("file.open", "path", &[]),
     FileParam::create("file.saveAs", "path", &[]),
-    FileParam::read("file.newFromTemplate", "path", &[]),
-    FileParam::create("file.saveTemplate", "path", &[]),
     FileParam::read("object.insert", "path", &[]),
 ];
 

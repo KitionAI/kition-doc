@@ -1,0 +1,25 @@
+format: 1
+id: doc.platform.templates/instantiate
+feature: doc.platform.templates
+intent: >-
+  kition-headless's template conformance check (template_ready, with the page's fork_file and
+  instantiate_format) on sample files, through template.instantiate as a host calls it: a .dotx
+  and a .dotm become a .docx that opens as a document, the .dotm's macro project left out and
+  reported as macros_dropped; a .docx stays one and holds no Kition id; each new document made
+  from a .kdoc is a fork under an internal id of its own that refuses the other's changes; every
+  new document leaves the template's comments out by default, keeps them with comments "keep",
+  and starts its revision number again; a file of no Doc format is template_unsupported, a
+  package of another kit's document template_invalid, and an existing target is never replaced.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/headless/tests/templates.rs (documents_instantiate_as_templates_by_the_rules)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: templates, filter: documents_instantiate_as_templates_by_the_rules }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-19"

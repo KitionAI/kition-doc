@@ -1,5 +1,5 @@
 //! Tools and the long tail: Repeat, AutoCorrect, Compare, accessibility checker,
-//! document inspector, restrict editing, versions, templates, Quick Parts, and more.
+//! document inspector, restrict editing, versions, Quick Parts, and more.
 
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{CharProps, NumRef};
@@ -116,23 +116,6 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.recover", "Recover Unsaved Documents", "File › Info", |s, _| {
             Ok(Value::Array(s.versions.iter().enumerate().map(|(i, (l, d, _))| json!({"index": i, "label": l, "date": d})).collect()))
         })
-        .pure(),
-        CommandSpec::new("file.newFromTemplate", "New from Template", "File › New", |s, v| {
-            let path = p::req_str(v, "path")?;
-            let doc = crate::io::open_path(std::path::Path::new(path)).map_err(CmdError::Failed)?;
-            s.set_document(doc);
-            s.path = None;
-            s.dirty = true;
-            sel_result(s)
-        })
-        .params(r#"{"path": string}"#),
-        CommandSpec::new("file.saveTemplate", "Save as Template", "File › Save As", |s, v| {
-            let path = p::req_str(v, "path")?;
-            let path = if path.ends_with(".dotx") { path.to_string() } else { format!("{path}.dotx") };
-            crate::io::save_path(std::path::Path::new(&path), &s.doc).map_err(CmdError::Failed)?;
-            Ok(json!({"path": path}))
-        })
-        .params(r#"{"path": string}"#)
         .pure(),
         CommandSpec::new("file.autosave", "AutoSave", "Quick Access Toolbar", |s, v| {
             s.autosave = p::bool(v, "value").unwrap_or(!s.autosave);
@@ -767,7 +750,7 @@ fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
         .iter()
         .any(|p| s.doc.para(StoryRef::Body, p).is_some_and(|x| x.runs.iter().any(|r| r.props.hidden == Some(true))));
     let report = json!({
-        "comments": s.doc.comments.len(),
+        "commentCount": s.doc.comments.len(),
         "revisions": s.doc.para_paths(StoryRef::Body).iter().filter(|p| s.doc.para(StoryRef::Body, p).is_some_and(|x| x.runs.iter().any(|r| r.props.ins.is_some() || r.props.del.is_some()))).count(),
         "properties": !s.doc.properties.author.is_empty() || !s.doc.properties.last_modified_by.is_empty(),
         "hiddenText": has_hidden,

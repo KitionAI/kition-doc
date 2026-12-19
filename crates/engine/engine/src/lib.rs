@@ -9,6 +9,7 @@
 pub mod catalog;
 pub mod cmd;
 pub mod disk;
+pub mod instance;
 pub mod io;
 mod io_ext;
 pub mod kdm_bridge;

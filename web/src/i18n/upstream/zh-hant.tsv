@@ -93,8 +93,6 @@
 	Line breaking	斷行
 	Link level to style:	將層級連結到樣式：
 	List Definition	清單定義
-	More templates →	更多範本 →
-	No templates match your search.	沒有符合搜尋的範本。
 	Nothing	無
 	Number alignment:	編號對齊方式：
 	Number format	編號格式
@@ -104,7 +102,6 @@
 	Restart list after:	重新開始清單的層級：
 	Right border	右框線
 	Right Margin	右邊界
-	Search for templates	搜尋範本
 	Show all revisions inline	以內嵌方式顯示所有修訂
 	Show documents with their colours inverted, like View › Switch Modes. Saving, printing and PDFs are unchanged.	像「檢視 › 切換模式」一樣以反轉的色彩顯示文件。儲存、列印和 PDF 不受影響。
 	AutoSave saves every change to the file (needs a saved document)	自動儲存會將每次變更寫入檔案（文件需已儲存）
@@ -491,7 +488,6 @@
 	Navigation Pane	功能窗格
 	New	新增
 	New Comment	新增註解
-	New from Template	從範本新增
 	New Paragraph	新段落
 	New Style…	新增樣式…
 	New Window	開新視窗
@@ -662,7 +658,6 @@
 	Save	儲存
 	Save a copy in another format. Printing goes through a PDF you can print from any viewer.	以其他格式儲存副本。列印時會先產生 PDF，可在任何檢視器中列印。
 	Save As	另存新檔
-	Save as Template	另存為範本
 	Saved	已儲存
 	Search Commands	搜尋命令
 	Search commands and help	搜尋命令和說明

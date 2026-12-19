@@ -1,0 +1,21 @@
+format: 1
+id: doc.platform.templates/properties
+feature: doc.platform.templates
+intent: >-
+  The engine's instantiate_format writes the time of making a new document as its created and
+  modified times, starts its revision number again at 1, writes the author and title asked for
+  (dc:creator, dc:title, and the author as the last saver) and answers exactly those, in a .docx
+  made from a .dotx and in a .kdoc alike; a web page is refused as template_unsupported.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/headless/tests/templates.rs (a_new_document_has_the_time_and_properties_it_is_given)
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: templates, filter: a_new_document_has_the_time_and_properties_it_is_given }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-19"

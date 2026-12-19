@@ -267,11 +267,8 @@
 	Left Margin	Ліве поле
 	Indents and Spacing	Відступи й інтервали
 	Line breaking	Розрив рядків
-	More templates →	Більше шаблонів →
-	No templates match your search.	Немає шаблонів, що відповідають пошуку.
 	Reopen	Відкрити знову
 	Right Margin	Праве поле
-	Search for templates	Пошук шаблонів
 	development build	Збірка для розробки
 	Diagonal	Діагональ
 	Diamond	Ромб
@@ -505,7 +502,6 @@
 	Navigation Pane	Панель навігації
 	New	Новий
 	New Comment	Новий коментар
-	New from Template	Створити з шаблону
 	New Paragraph	Новий абзац
 	New Style…	Новий стиль…
 	New Window	Нове вікно
@@ -684,7 +680,6 @@
 	Save	Зберегти
 	Save a copy in another format. Printing goes through a PDF you can print from any viewer.	Збережіть копію в іншому форматі. Для друку створюється PDF, який можна надрукувати з будь-якої програми перегляду.
 	Save As	Зберегти як
-	Save as Template	Зберегти як шаблон
 	Saved	Збережено
 	Search Commands	Пошук команд
 	Search commands and help	Пошук команд і довідки

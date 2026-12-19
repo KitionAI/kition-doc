@@ -4,7 +4,7 @@ Every non-code asset in this repository (fonts, icons, images, example documents
 
 **Policy (mandatory):** This kit contains **no Microsoft, Adobe, Avid or Autodesk iconography, images, templates, themes, clip art, fonts or other assets**. Every asset is original work by this repository's contributors or third-party material under an open license (OSI open source, public domain / CC0, or a Creative Commons license that allows redistribution). Screenshots of other vendors' software are never committed. Nothing is copied, traced, cropped from a screenshot or recreated from another product, not even "temporarily". The engine bundles the open fonts in `assets/fonts/` (`crates/support/fonts/src/fontdb.rs` embeds them); any other font goes to [KitionAI/kition-fonts](https://github.com/KitionAI/kition-fonts), an optional build input (`KITION_FONTS_DIR`), not this repo. Documents that ask for proprietary fonts are rendered with installed system fonts or metric-compatible open substitutes (`crates/support/fonts/src/word.rs`); proprietary fonts are never bundled. Add an asset's row in the same commit as the file.
 
-Generated-in-code art is original and has no file to list: the sample documents and templates (`crates/engine/engine/src/sample.rs`), the table and style previews, and theme colours (`crates/engine/engine/src/cmd/design.rs`).
+Generated-in-code art is original and has no file to list: the sample documents (`crates/engine/engine/src/sample.rs`), the table and style previews, and theme colours (`crates/engine/engine/src/cmd/design.rs`).
 
 | Asset | Author | Source | License | Notes |
 |---|---|---|---|---|

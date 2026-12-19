@@ -234,11 +234,6 @@
   ],
   "params": {}
  },
- "file.saveTemplate": {
-  "params": {
-   "path": "$tmp/t.dotx"
-  }
- },
  "headerFooter.next": {
   "setup": [
    [

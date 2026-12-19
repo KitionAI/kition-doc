@@ -998,7 +998,7 @@
   }
  },
  "change.options": {
-  "description": "Sets which revisions show in the editor (comments, ink, insertions and deletions, formatting, balloons).",
+  "description": "Sets which revisions show in the editor (comments with showComments, ink, insertions and deletions, formatting, balloons).",
   "output": {
    "additionalProperties": true,
    "properties": {
@@ -1012,9 +1012,6 @@
      "additionalProperties": true,
      "description": "the shared colour: {\"rgb\": \"#RRGGBB\"}, or {\"auto\": true} for the automatic colour",
      "type": "object"
-    },
-    "comments": {
-     "type": "boolean"
     },
     "deleteColor": {
      "additionalProperties": true,
@@ -1039,6 +1036,9 @@
      "type": "string"
     },
     "insertionsDeletions": {
+     "type": "boolean"
+    },
+    "showComments": {
      "type": "boolean"
     },
     "trackFormatting": {
@@ -2404,10 +2404,7 @@
         "items": {
          "additionalProperties": true,
          "properties": {
-          "name": {
-           "type": "string"
-          },
-          "templates": {
+          "entries": {
            "items": {
             "additionalProperties": true,
             "properties": {
@@ -2424,6 +2421,9 @@
             "type": "object"
            },
            "type": "array"
+          },
+          "name": {
+           "type": "string"
           }
          },
          "type": "object"
@@ -2813,7 +2813,7 @@
     "canUndo": {
      "type": "boolean"
     },
-    "comments": {
+    "commentCount": {
      "type": "number"
     },
     "pages": {
@@ -3110,10 +3110,7 @@
   }
  },
  "file.new": {
-  "description": "Replaces the open document with a new one, blank or from a template (sample, letter, resume, report)."
- },
- "file.newFromTemplate": {
-  "description": "Creates a new document from a template file."
+  "description": "Replaces the open document with a new, blank one."
  },
  "file.open": {
   "description": "Opens a document from a path, or from base64 data named by path, with a password for encrypted files.",
@@ -3501,7 +3498,7 @@
   "description": "Saves the document to its path or a new path (docx by default; the extension picks the format), optionally encrypting it with a password."
  },
  "file.saveAs": {
-  "description": "Saves the document under a new path, which becomes its path; optionally encrypted with a password."
+  "description": "Saves the document under a new path, which becomes its path, in the format its extension or `format` names (a .dotx is a document others start from); optionally encrypted with a password."
  },
  "file.saveCopy": {
   "description": "Returns a copy of the current document as DOCX bytes for the host to save. The active document keeps its path and save state.",
@@ -3529,18 +3526,6 @@
      "description": "The file's bytes, base64"
     }
    }
-  }
- },
- "file.saveTemplate": {
-  "description": "Saves the document as a template to a path.",
-  "output": {
-   "additionalProperties": true,
-   "properties": {
-    "path": {
-     "type": "string"
-    }
-   },
-   "type": "object"
   }
  },
  "file.selection": {

@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("change.options", "Track Changes Options", "Review › Tracking", tracking_options)
             .params(
-                r##"{"comments"?: bool, "ink"?: bool, "insertionsDeletions"?: bool, "formatting"?: bool, "balloons"?: "revisions|inline|commentsAndFormatting", "insertMark"?: "underline|doubleUnderline|bold|italic|strikethrough|colorOnly|none", "insertColor"?: {"auto": true} (the author's) | {"rgb": "#RRGGBB"}, "deleteMark"?: "strikethrough|doubleStrikethrough|hidden|caret|hash|underline|colorOnly", "deleteColor"?: {"auto": true} (the author's) | {"rgb": "#RRGGBB"}, "changedLines"?: "outside|left|right|none", "changedLinesColor"?: {"auto": true} | {"rgb": "#RRGGBB"}, "trackFormatting"?: bool} → the options (omit all to read them)"##,
+                r##"{"showComments"?: bool, "ink"?: bool, "insertionsDeletions"?: bool, "formatting"?: bool, "balloons"?: "revisions|inline|commentsAndFormatting", "insertMark"?: "underline|doubleUnderline|bold|italic|strikethrough|colorOnly|none", "insertColor"?: {"auto": true} (the author's) | {"rgb": "#RRGGBB"}, "deleteMark"?: "strikethrough|doubleStrikethrough|hidden|caret|hash|underline|colorOnly", "deleteColor"?: {"auto": true} (the author's) | {"rgb": "#RRGGBB"}, "changedLines"?: "outside|left|right|none", "changedLinesColor"?: {"auto": true} | {"rgb": "#RRGGBB"}, "trackFormatting"?: bool} → the options (omit all to read them)"##,
             )
             .pure(),
         CommandSpec::new("file.wordCount", "Word Count", "Review › Proofing", word_count).params(r#"{"includeTextBoxes"?: bool}"#).pure(),
@@ -1082,7 +1082,7 @@ fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
     };
     let pick = |k: &str| p::str(v, k);
     for (k, f) in [
-        ("comments", &mut m.comments),
+        ("showComments", &mut m.comments),
         ("ink", &mut m.ink),
         ("insertionsDeletions", &mut m.insertions_deletions),
         ("formatting", &mut m.formatting),
@@ -1126,7 +1126,7 @@ pub fn tracking_json(m: &kition_doc_layout::display::MarkupOptions) -> Value {
     // The shared colour, as `change.options` takes it: the automatic colour when none is set.
     let hex = |c: Option<kition_doc_doc::Rgb>| c.map_or_else(|| json!({ "auto": true }), |c| json!({ "rgb": format!("#{}", c.hex()) }));
     json!({
-        "comments": m.comments,
+        "showComments": m.comments,
         "ink": m.ink,
         "insertionsDeletions": m.insertions_deletions,
         "formatting": m.formatting,

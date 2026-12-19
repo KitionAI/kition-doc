@@ -1760,7 +1760,7 @@ fn document_id_changes_only_when_the_document_is_replaced() {
     run(&mut s, "text.insert", json!({"text": "Hello"}));
     run(&mut s, "format.bold", json!({}));
     assert_eq!(s.document_id(), first);
-    run(&mut s, "file.new", json!({"template": "letter"}));
+    run(&mut s, "file.new", json!({}));
     let second = s.document_id();
     assert_ne!(second, first);
     run(&mut s, "file.new", json!({}));
@@ -3171,13 +3171,13 @@ fn table_formulas_take_references_arithmetic_and_pictures() {
 }
 
 /// A command that changes the document is no pure command: Edit
-/// Header and Edit Footer make the part when there is none, Version History restores a version,
-/// New from Template replaces the document. Marked pure, they changed it without an undo step or
+/// Header and Edit Footer make the part when there is none, Version History restores a version.
+/// Marked pure, they changed it without an undo step or
 /// a change an agent's receipt tells.
 #[test]
 fn commands_that_change_the_document_are_not_pure() {
     let reg = cmd::registry();
-    for id in ["header.edit", "footer.edit", "file.versions", "file.newFromTemplate"] {
+    for id in ["header.edit", "footer.edit", "file.versions"] {
         assert!(reg.get(id).is_some_and(|spec| spec.mutates), "{id} is marked pure");
     }
     // Edit Header on a document without one makes it, and undo takes it away again.

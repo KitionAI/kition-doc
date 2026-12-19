@@ -92,8 +92,6 @@
 	Line breaking	行の分割
 	Link level to style:	レベルに対応付けるスタイル:
 	List Definition	リストの定義
-	More templates →	その他のテンプレート →
-	No templates match your search.	検索に一致するテンプレートはありません。
 	Nothing	なし
 	Number alignment:	番号の配置:
 	Number format	番号書式
@@ -103,7 +101,6 @@
 	Restart list after:	リストを振り直すレベル:
 	Right border	右罫線
 	Right Margin	右余白
-	Search for templates	テンプレートを検索
 	Show all revisions inline	すべての変更履歴を本文中に表示
 	Show documents with their colours inverted, like View › Switch Modes. Saving, printing and PDFs are unchanged.	表示 › モードの切り替えと同様に、文書の色を反転して表示します。保存、印刷、PDF は変わりません。
 	AutoSave saves every change to the file (needs a saved document)	自動保存は変更のたびにファイルへ保存します（保存済みの文書が必要です）
@@ -490,7 +487,6 @@
 	Navigation Pane	ナビゲーション ウィンドウ
 	New	新規
 	New Comment	新しいコメント
-	New from Template	テンプレートから新規作成
 	New Paragraph	新しい段落
 	New Style…	新しいスタイル…
 	New Window	新しいウィンドウ
@@ -661,7 +657,6 @@
 	Save	保存
 	Save a copy in another format. Printing goes through a PDF you can print from any viewer.	コピーを別の形式で保存します。印刷は PDF を経由し、任意のビューアーから印刷できます。
 	Save As	名前を付けて保存
-	Save as Template	テンプレートとして保存
 	Saved	保存済み
 	Search Commands	コマンドの検索
 	Search commands and help	コマンドとヘルプを検索

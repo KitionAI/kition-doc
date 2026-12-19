@@ -141,7 +141,7 @@ fn result(s: &Session) -> CmdResult {
 /// Nodes from `linear`, `latex` or a gallery `id` / `builtin` parameter.
 fn nodes_from(v: &Value) -> Option<Arg> {
     if let Some(id) = p::str(v, "id") {
-        return crate::math_gallery::template(id).map(|t| t.nodes());
+        return crate::math_gallery::entry(id).map(|t| t.nodes());
     }
     if let Some(b) = p::str(v, "builtin") {
         return crate::math_gallery::BUILT_INS.iter().find(|(id, _, _)| *id == b).map(|(_, _, lin)| parse_linear(lin));
@@ -658,7 +658,7 @@ fn gallery(_: &mut Session, _: &Value) -> CmdResult {
                 "label": g.label.replace('\n', " "),
                 "sections": g.sections.iter().map(|(name, ts)| json!({
                     "name": name,
-                    "templates": ts.iter().map(|t| json!({"id": t.id, "label": t.label, "linear": t.linear})).collect::<Vec<_>>(),
+                    "entries": ts.iter().map(|t| json!({"id": t.id, "label": t.label, "linear": t.linear})).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
             })
         })

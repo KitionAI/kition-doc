@@ -542,7 +542,6 @@
 	Navigation Pane	Окно за навигацију
 	New	Ново
 	New Comment	Нови коментар
-	New from Template	Ново из шаблона
 	New Paragraph	Нови пасус
 	New Style…	Нови стил…
 	New Window	Нови прозор
@@ -713,7 +712,6 @@
 	Save	Сачувај
 	Save a copy in another format. Printing goes through a PDF you can print from any viewer.	Сачувај копију у другом формату. Штампање иде преко PDF-а који можете одштампати из било ког прегледача.
 	Save As	Сачувај као
-	Save as Template	Сачувај као шаблон
 	Saved	Сачувано
 	Search Commands	Претрага наредби
 	Search commands and help	Претражи наредбе и помоћ
@@ -1029,9 +1027,6 @@
 	Opening print dialog…	Отвара се дијалог за штампу…
 	Print failed: {error}	Штампање неуспело: {error}
 	Couldn't open {path}: {error}	Није могуће отворити {path}: {error}
-	More templates →	Још шаблона →
-	No templates match your search.	Ниједан шаблон не одговара претрази.
-	Search for templates	Претражи шаблоне
 	Column Selection	Избор колоне
 	Style Inspector	Инспектор стилова
 	Inspect Styles at Selection	Прегледај стилове избора

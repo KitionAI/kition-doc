@@ -598,7 +598,6 @@ const CHANGES_DOCUMENT: &[&str] = &[
     "header.edit",
     "footer.edit",
     "file.new",
-    "file.newFromTemplate",
     "file.open",
     "file.save",
     "file.saveAs",
@@ -680,6 +679,75 @@ impl KitDocument for DocDocument {
         }
         let doc = kition_doc_engine::io::open_bytes(name, bytes)?;
         Ok(Self::from_session(files::session(files::as_saved(name, doc))))
+    }
+
+    /// A file as a new document (`KitTemplates 1.0` TI1, as `file.fork` forks it): a `.kdoc`
+    /// holds its document's KDM state, which gets a new internal id and no history; a Word
+    /// package carries no Kition id and comes back unchanged.
+    fn fork_file(bytes: &[u8], format: &str) -> Result<Vec<u8>, String> {
+        if format != "kdoc" {
+            return Ok(bytes.to_vec());
+        }
+        kition_kit::session::fork_embedded(
+            bytes,
+            <kdm_model::DocModel as kition_kit::session::KitModel>::schema(),
+            collab::embedded_kdm_state,
+            collab::replace_kdm_state,
+        )
+    }
+
+    /// A new document made from a file (`KitTemplates 1.0` TF2, TI4, TI5). A `.dotx` or `.dotm`
+    /// is written as a `.docx` (a `.dotm`'s macro project left out, lossy `macros_dropped`); a
+    /// `.docx` stays one. In a Word package and a `.kdoc` alike the created and modified times
+    /// are `now`, the revision number starts again, `author` and `title` are written into the
+    /// document properties, and the comments go unless `comments` is `keep`: in a Word package
+    /// with their ranges and texts, in a `.kdoc` the comment threads of its KDM state.
+    fn instantiate_format(
+        bytes: &[u8],
+        format: &str,
+        params: &kition_kit::template::InstantiateFormatParams,
+    ) -> Result<kition_kit::template::InstantiatedFormat, kition_kit::template::TemplateError> {
+        use kition_kit::template::{InstantiatedFormat, Lossy, TemplateError, TemplateProperties};
+        let author = params.properties.author.as_deref();
+        let title = params.properties.title.as_deref();
+        let keep_comments = !params.comments.is_drop();
+        let written = params.instantiates_as.as_deref().unwrap_or(format);
+        match (format, written) {
+            ("kdoc", "kdoc") => {
+                let schema = <kdm_model::DocModel as kition_kit::session::KitModel>::schema();
+                let bytes = if keep_comments {
+                    bytes.to_vec()
+                } else {
+                    kition_kit::session::drop_embedded_comments(bytes, schema, collab::embedded_kdm_state, collab::replace_kdm_state)
+                        .map_err(TemplateError::invalid)?
+                };
+                let (bytes, wrote) = kdm_model::kdoc::with_new_properties(&bytes, &params.now, author, title)
+                    .map_err(|error| TemplateError::invalid(error.to_string()))?;
+                let properties = TemplateProperties {
+                    author: author.filter(|_| wrote.author).map(str::to_owned),
+                    title: title.filter(|_| wrote.title).map(str::to_owned),
+                };
+                Ok(InstantiatedFormat { bytes, format: format.to_owned(), lossy: Vec::new(), properties })
+            }
+            ("docx" | "dotx" | "dotm", "docx") => {
+                let ask = kition_doc_engine::instance::Ask { now: &params.now, author, title, keep_comments };
+                let made = kition_doc_engine::instance::word_instance(bytes, format, written, ask).map_err(TemplateError::invalid)?;
+                let lossy = if made.macros_dropped {
+                    vec![Lossy { code: "macros_dropped".into(), detail: "The macros of the .dotm are left out: a .docx holds no macros.".into() }]
+                } else {
+                    Vec::new()
+                };
+                let properties = TemplateProperties {
+                    author: author.filter(|_| made.author).map(str::to_owned),
+                    title: title.filter(|_| made.title).map(str::to_owned),
+                };
+                Ok(InstantiatedFormat { bytes: made.bytes, format: written.to_owned(), lossy, properties })
+            }
+            // A web page has no place for Kition data, properties or comments of the kind asked
+            // for: it comes back byte for byte (document data D2).
+            ("html", "html") => Ok(InstantiatedFormat::unchanged(bytes, format)),
+            _ => Err(TemplateError::unsupported(format!("Kition Doc makes no {written} document from a {format} file"))),
+        }
     }
 
     /// A new, empty document (Letter, as Kition Doc's default).

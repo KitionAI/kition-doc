@@ -1,6 +1,6 @@
 // The editor frame's menus and ribbon as Doc lays them out: the File menu has no row for the command
 // palette (its key opens it) and no Info submenu (Properties… holds the file's facts), Options and
-// Save as Template have icons of their own; the Font box shows the font's name alone, the face that
+// Properties have icons of their own; the Font box shows the font's name alone, the face that
 // draws it here in its tooltip; Insert has no buttons for what is not made; Review's Speech is one
 // labelled Read Aloud menu; Layout's Arrange is one Arrange menu until something to arrange is
 // selected; and an edit saves on its own.
@@ -39,10 +39,9 @@ const list = [
     assert(!rows.some((row) => row.text === 'Commands'), `no Commands row: ${rows.map((row) => row.text).join(' | ')}`)
     assert(!rows.some((row) => row.text === 'Info' || row.uiId === 'menu:File/Info'), `no Info submenu: ${rows.map((row) => row.text).join(' | ')}`)
     const options = rows.find((row) => row.uiId === 'menu:File/Options')
-    const template = rows.find((row) => row.testId === 'doc-cmd-file.saveTemplate')
     const properties = rows.find((row) => row.testId === 'doc-cmd-file.properties')
-    assert(options?.icon && template?.icon && properties?.icon, `Options, Save as Template and Properties have icons: ${JSON.stringify([options, template, properties])}`)
-    assert.equal(new Set([options.icon, template.icon, properties.icon]).size, 3, `each its own icon: ${[options.icon, template.icon, properties.icon].join(' / ')}`)
+    assert(options?.icon && properties?.icon, `Options and Properties have icons: ${JSON.stringify([options, properties])}`)
+    assert.notEqual(options.icon, properties.icon, `each its own icon: ${options.icon} / ${properties.icon}`)
     // Properties… holds the file's facts.
     await e.kit.getByTestId('doc-cmd-file.properties').click()
     const dialog = e.kit.getByTestId('doc-properties')

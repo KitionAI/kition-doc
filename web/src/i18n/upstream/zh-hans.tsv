@@ -103,8 +103,6 @@
 	Line breaking	断行
 	Link level to style:	将级别链接到样式：
 	List Definition	列表定义
-	More templates →	更多模板 →
-	No templates match your search.	没有与搜索匹配的模板。
 	Nothing	无
 	Number alignment:	编号对齐方式：
 	Number format	编号格式
@@ -114,7 +112,6 @@
 	Restart list after:	重新开始列表的级别：
 	Right border	右框线
 	Right Margin	右边距
-	Search for templates	搜索模板
 	Show all revisions inline	以嵌入方式显示所有修订
 	Show documents with their colours inverted, like View › Switch Modes. Saving, printing and PDFs are unchanged.	像“视图 › 切换模式”一样以反转的颜色显示文档。保存、打印和 PDF 不受影响。
 	AutoSave saves every change to the file (needs a saved document)	自动保存会把每次更改写入文件（文档需已保存）
@@ -501,7 +498,6 @@
 	Navigation Pane	导航窗格
 	New	新建
 	New Comment	新建批注
-	New from Template	从模板新建
 	New Paragraph	新段落
 	New Style…	新建样式…
 	New Window	新建窗口
@@ -672,7 +668,6 @@
 	Save	保存
 	Save a copy in another format. Printing goes through a PDF you can print from any viewer.	以其他格式保存副本。打印时先生成 PDF，可在任意查看器中打印。
 	Save As	另存为
-	Save as Template	另存为模板
 	Saved	已保存
 	Search Commands	搜索命令
 	Search commands and help	搜索命令和帮助

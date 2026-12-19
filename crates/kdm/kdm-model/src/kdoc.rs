@@ -78,3 +78,49 @@ pub fn replace_kdm_state(bytes: &[u8], snapshot: &[u8]) -> Result<Vec<u8>> {
     let kdm_state = load(snapshot, ActorId::random())?;
     write(&kdm_state, &parts.extra)
 }
+
+/// What [`with_new_properties`] wrote of the properties it was given.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WrittenProperties {
+    pub author: bool,
+    pub title: bool,
+}
+
+/// `bytes` (a `.kdoc` file) as a new document made from it (`KitTemplates 1.0` TI4, TI5): its
+/// document properties' created and modified times `now`, a revision number started again at 1,
+/// who saved it last the person named by `author` (nobody without one), and `author` and `title`
+/// written as its author and title. Everything else, the document id included, stays as it is;
+/// a file is the same bytes for the same arguments.
+pub fn with_new_properties(bytes: &[u8], now: &str, author: Option<&str>, title: Option<&str>) -> Result<(Vec<u8>, WrittenProperties)> {
+    let file = read(bytes)?;
+    let mut kdm_state = load(&file.content, ActorId::random())?;
+    let root = crate::root_id();
+    let mut properties = match kdm_state.get(&root, "properties")? {
+        serde_json::Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    };
+    properties.insert("created".into(), now.into());
+    properties.insert("modified".into(), now.into());
+    if properties.get("revision").and_then(serde_json::Value::as_u64).is_some_and(|revision| revision > 0) {
+        properties.insert("revision".into(), 1.into());
+    }
+    match author {
+        Some(author) => {
+            properties.insert("author".into(), author.into());
+            properties.insert("lastModifiedBy".into(), author.into());
+        }
+        None => {
+            properties.remove("lastModifiedBy");
+        }
+    }
+    if let Some(title) = title {
+        properties.insert("title".into(), title.into());
+    }
+    kdm_state.transact(&kition_kit::kdm::Origin::system("template.instantiate"), |tx| {
+        tx.set(&root, "properties", serde_json::Value::Object(properties))
+    })?;
+    let content = kdm_state.content_snapshot()?;
+    let meta = Meta { kdm: KDM_VERSION, schema_version: SCHEMA_VERSION, doc_id: kdm_state.doc_id().to_string(), ..Default::default() };
+    let bytes = KDOC.write(&Container { meta, content, extra: file.extra }).map_err(container_error)?;
+    Ok((bytes, WrittenProperties { author: author.is_some(), title: title.is_some() }))
+}

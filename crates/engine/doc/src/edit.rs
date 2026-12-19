@@ -496,6 +496,22 @@ impl Document {
         Fragment { blocks, parts, comments, comment_texts }
     }
 
+    /// Takes every comment out of the document: its range markers in every story, its text and
+    /// the comment itself. Answers how many comments there were.
+    pub fn remove_all_comments(&mut self) -> usize {
+        let ids: std::collections::BTreeSet<u32> = self.comments.keys().copied().collect();
+        if ids.is_empty() {
+            return 0;
+        }
+        self.remove_comment_markers(&ids);
+        for id in &ids {
+            if let Some(comment) = self.comments.remove(id) {
+                self.parts.remove(&comment.part);
+            }
+        }
+        ids.len()
+    }
+
     /// The comment that opens comment `id`'s thread.
     pub fn comment_root(&self, id: u32) -> u32 {
         let mut at = id;

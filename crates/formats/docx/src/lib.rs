@@ -83,6 +83,12 @@ impl Flavor {
     }
 }
 
+/// Does `doc` carry a macro project (the VBA project of a `.docm` or `.dotm` it was read from)?
+/// Only a flavour that [`Flavor::macros`] writes it; any other leaves it out.
+pub fn has_macros(doc: &kition_doc_doc::Document) -> bool {
+    doc.passthrough.get(package::VBA_PROJECT_PART).is_some_and(|bytes| !bytes.is_empty())
+}
+
 /// Errors from reading or writing a DOCX package.
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum DocxError {
