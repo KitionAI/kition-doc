@@ -308,6 +308,11 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("change.track", json!({})),
         ("style.delete", json!({"style":"Mine"})),
         ("style.setVisibility", json!({"style":"Heading 1","gallery":false})),
+        ("form.fill", json!({"values":{"name":"Ada"}})),
+        ("form.reset", json!({})),
+        ("form.setProps", json!({"field":"name","label":"Name"})),
+        ("form.deleteField", json!({"field":"name"})),
+        ("form.removeField", json!({"field":"name"})),
     ];
     for id in &free {
         let params = calls.iter().find(|(command, _)| command == id).map(|(_, params)| params.clone()).unwrap_or_else(|| panic!("{id}: no call"));

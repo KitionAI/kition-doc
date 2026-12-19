@@ -97,6 +97,11 @@ pub const SELECTION_FREE: &[&str] = &[
     "style.delete",
     "style.set",
     "style.setVisibility",
+    "form.fill",
+    "form.reset",
+    "form.setProps",
+    "form.deleteField",
+    "form.removeField",
 ];
 
 /// The place parameters of each command (see the module docs).

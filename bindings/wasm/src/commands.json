@@ -3849,6 +3849,367 @@
    "type": "array"
   }
  },
+ "form.addField": {
+  "description": "Adds a field: a content control around the selected text (in one paragraph), around the selected paragraphs (richText only), or at the caret showing its placeholder (a check box its symbol). Answers the field's name.",
+  "params": {
+   "name": {
+    "type": "string",
+    "description": "The field's name (the control's tag), the key form.fill takes; controls of one name are one field. Without it, the first free name of its kind (Text1, Checkbox1, ComboBox1, ListBox1, Date1, Image1)."
+   },
+   "label": {
+    "type": "string",
+    "description": "What a person knows the field by (the control's title); \"\" removes it."
+   },
+   "options": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "value": {
+       "type": "string",
+       "required": true,
+       "description": "the value choosing the item gives the field"
+      },
+      "label": {
+       "type": "string",
+       "required": true,
+       "description": "the text the field shows for it"
+      }
+     }
+    },
+    "description": "A comboBox or listBox field's items: each {value, label}."
+   },
+   "multiline": {
+    "type": "boolean",
+    "description": "A plain text field takes line breaks."
+   },
+   "dateFormat": {
+    "type": "string",
+    "description": "How a date field shows its date: a picture of yyyy, yy, MMMM, MMM, MM, M, dddd, ddd, dd, d and 'text'; \"\" for the ISO date."
+   },
+   "locked": {
+    "type": "boolean",
+    "description": "The control cannot be deleted (it is still filled)."
+   },
+   "readOnly": {
+    "type": "boolean",
+    "description": "Its content cannot be edited: form.fill refuses it."
+   },
+   "kind": {
+    "type": "string",
+    "required": true,
+    "enum": [
+     "text",
+     "richText",
+     "checkbox",
+     "comboBox",
+     "listBox",
+     "date",
+     "image"
+    ],
+    "description": "The control: text (plain text), richText, checkbox, comboBox, listBox, date or image."
+   },
+   "checked": {
+    "type": "boolean",
+    "description": "A checkbox field starts checked."
+   }
+  },
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "field": {
+     "type": "string",
+     "description": "the field's name"
+    }
+   }
+  }
+ },
+ "form.deleteField": {
+  "description": "Deletes a field: every control of its name, with its content. A locked field is refused.",
+  "params": {
+   "field": {
+    "type": "string",
+    "required": true,
+    "description": "The field's name, as form.listFields reads it."
+   }
+  },
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "field": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "form.fill": {
+  "description": "Fills fields by name, all in one undo step: values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string (line breaks: a new paragraph in a control around paragraphs, a line break in one inside a paragraph; a plain text field without multiline takes none), boolean true or false, choice one item's value (a comboBox also takes other text), date an ISO 8601 date (\"2026-12-18\", shown in the field's dateFormat), image an attachment reference {asset: \"kition-asset:<sha256>\", mime, name?, size?} whose bytes the document's session holds. An empty text puts the placeholder back. Every control of a field's name takes the value. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (always empty: no content control is required) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked (read-only) or missingAsset); a refused value leaves the others to be written, and nothing is written when no value is taken.",
+  "params": {
+   "values": {
+    "type": "object",
+    "required": true,
+    "additionalProperties": true,
+    "description": "Field name -> value, of the field's valueKind."
+   }
+  },
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "entered": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the fields written"
+    },
+    "unmatched": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the keys of values that name no field"
+    },
+    "omitted": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the fields that take a value and were given none"
+    },
+    "requiredEmpty": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the required fields still without a value afterwards"
+    },
+    "rejected": {
+     "type": "array",
+     "description": "the values a field did not take",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string",
+        "enum": [
+         "wrongKind",
+         "notAnOption",
+         "locked",
+         "noValue",
+         "tooLong",
+         "missingAsset"
+        ],
+        "description": "wrongKind: not of the field's value kind; notAnOption: none of its items; locked: the field is read-only; noValue: the field takes none; tooLong: longer than its maximum length; missingAsset: the picture's attachment is not in the document"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "form.listFields": {
+  "description": "Lists the document's fields: its content controls that have a name, in document order, in every story (body, headers, footers, notes). Controls that share a name are one field (linked controls), filled in every place. Each field: name, label, kind, valueKind, value, required, readOnly, locked, and options (with editable) for a comboBox or listBox, multiline for plain text, dateFormat for a date. Group, repeating section and other controls are no fields.",
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "count": {
+     "type": "number"
+    },
+    "fields": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "the field's name (the content control's tag): form.fill's values take it as the key, matched exactly"
+       },
+       "label": {
+        "type": "string",
+        "description": "what a person knows the field by (the control's title); left out when it has none"
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "text",
+         "checkbox",
+         "comboBox",
+         "listBox",
+         "date",
+         "image"
+        ],
+        "description": "the control the field is (plain and rich text are both text)"
+       },
+       "valueKind": {
+        "type": "string",
+        "enum": [
+         "text",
+         "boolean",
+         "choice",
+         "date",
+         "image"
+        ],
+        "description": "what form.fill takes for it"
+       },
+       "value": {
+        "type": "json",
+        "description": "the value in its value kind: a string (text), true or false (boolean), an item's value (choice; a combo box's typed text), an ISO 8601 date (date); null while the field shows its placeholder or is empty; left out for an image field"
+       },
+       "required": {
+        "type": "boolean",
+        "description": "always false: a content control has no required flag"
+       },
+       "readOnly": {
+        "type": "boolean",
+        "description": "its content cannot be edited (form.fill refuses it: locked)"
+       },
+       "locked": {
+        "type": "boolean",
+        "description": "its control cannot be deleted (form.deleteField and form.removeField refuse it); it is still filled"
+       },
+       "options": {
+        "type": "array",
+        "description": "the items of a comboBox or listBox field",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "value": {
+           "type": "string",
+           "required": true,
+           "description": "the value choosing the item gives the field"
+          },
+          "label": {
+           "type": "string",
+           "required": true,
+           "description": "the text the field shows for it"
+          }
+         }
+        }
+       },
+       "editable": {
+        "type": "boolean",
+        "description": "a comboBox field takes typed text besides its items (true), a listBox only its items (false)"
+       },
+       "multiline": {
+        "type": "boolean",
+        "description": "a plain text field takes line breaks"
+       },
+       "dateFormat": {
+        "type": "string",
+        "description": "how a date field shows its date (a picture such as d MMMM yyyy); left out when it has none"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "form.removeField": {
+  "description": "Removes a field: every control of its name goes and its content stays as text. A locked field is refused.",
+  "params": {
+   "field": {
+    "type": "string",
+    "required": true,
+    "description": "The field's name, as form.listFields reads it."
+   }
+  },
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "field": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "form.reset": {
+  "description": "Puts fields back to no value: every field, or those fields names. Each shows its placeholder again (a check box is cleared); a read-only field keeps its value. Answers the fields reset.",
+  "params": {
+   "fields": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "The fields to reset, by name; all of them without it."
+   }
+  }
+ },
+ "form.setProps": {
+  "description": "Changes a field's properties, in every control of its name: name, label, options, multiline, dateFormat, locked, readOnly. Answers the field's name.",
+  "params": {
+   "name": {
+    "type": "string",
+    "description": "A new name for the field."
+   },
+   "label": {
+    "type": "string",
+    "description": "What a person knows the field by (the control's title); \"\" removes it."
+   },
+   "options": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "value": {
+       "type": "string",
+       "required": true,
+       "description": "the value choosing the item gives the field"
+      },
+      "label": {
+       "type": "string",
+       "required": true,
+       "description": "the text the field shows for it"
+      }
+     }
+    },
+    "description": "A comboBox or listBox field's items: each {value, label}."
+   },
+   "multiline": {
+    "type": "boolean",
+    "description": "A plain text field takes line breaks."
+   },
+   "dateFormat": {
+    "type": "string",
+    "description": "How a date field shows its date: a picture of yyyy, yy, MMMM, MMM, MM, M, dddd, ddd, dd, d and 'text'; \"\" for the ISO date."
+   },
+   "locked": {
+    "type": "boolean",
+    "description": "The control cannot be deleted (it is still filled)."
+   },
+   "readOnly": {
+    "type": "boolean",
+    "description": "Its content cannot be edited: form.fill refuses it."
+   },
+   "field": {
+    "type": "string",
+    "required": true,
+    "description": "The field's name, as form.listFields reads it."
+   }
+  },
+  "output": {
+   "type": "object",
+   "additionalProperties": true,
+   "properties": {
+    "field": {
+     "type": "string",
+     "description": "the field's name"
+    }
+   }
+  }
+ },
  "format.alignCenter": {
   "description": "Centres the selected paragraphs."
  },

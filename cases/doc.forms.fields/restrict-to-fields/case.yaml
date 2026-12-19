@@ -1,0 +1,27 @@
+format: 1
+id: doc.forms.fields/restrict-to-fields
+feature: doc.forms.fields
+intent: >-
+  file.restrictEditing {mode: forms} lets typing, deleting, pasting and formatting change only the
+  content of the fields a person may fill in (content controls that are fields and not read-only):
+  an edit that reaches outside them, or into a read-only field, is refused and changes nothing;
+  form.fill still fills, making or changing fields and other edits are refused. Saved, the .docx
+  holds w:documentProtection w:edit="forms" w:enforcement="1", and the document read again is
+  restricted the same way until the restriction is removed.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/form_fields.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: restricted_to_filling_in_only_the_fields_change
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"

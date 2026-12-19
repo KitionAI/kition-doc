@@ -70,6 +70,31 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("mailMerge.insertField", "field", "a merge field of the mail merge data source, outside the document"),
     ("mailMerge.rules", "field", "a merge field of the mail merge data source, outside the document"),
     ("citation.insert", "source", "a new bibliography source's values, no reference"),
+    (
+        "form.addField",
+        "name",
+        "a field's name: a content control's tag, which form.listFields reads; several controls may share it (linked controls), so it is no object id",
+    ),
+    (
+        "form.setProps",
+        "field",
+        "a field's name: a content control's tag, which form.listFields reads; several controls may share it (linked controls), so it is no object id",
+    ),
+    (
+        "form.setProps",
+        "name",
+        "a field's name: a content control's tag, which form.listFields reads; several controls may share it (linked controls), so it is no object id",
+    ),
+    (
+        "form.deleteField",
+        "field",
+        "a field's name: a content control's tag, which form.listFields reads; several controls may share it (linked controls), so it is no object id",
+    ),
+    (
+        "form.removeField",
+        "field",
+        "a field's name: a content control's tag, which form.listFields reads; several controls may share it (linked controls), so it is no object id",
+    ),
 ];
 
 #[test]

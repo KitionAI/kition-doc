@@ -1,0 +1,60 @@
+format: 1
+id: doc.forms.fields/fill-receipt
+feature: doc.forms.fields
+intent: >-
+  form.listFields reads every content control with a name as a field: its label, kind (text,
+  checkbox, comboBox, listBox, date, image), valueKind and value in that kind, readOnly, locked,
+  required (false: a content control has none) and a list's options as {value, label}, in the body,
+  a table cell, the header and the footer; a group, a repeating section and a gallery are no
+  fields. form.fill takes each value in its value kind's one JSON form by the field's exact name and
+  answers the receipt: entered, unmatched, omitted, requiredEmpty and rejected with each reason
+  (wrongKind, notAnOption, locked, missingAsset); a refused value leaves the others to be written in
+  one undo step, and no value taken makes no step. Controls of one name are one field filled in
+  every place; a picture field takes an attachment reference; form.reset brings the placeholders
+  back; form.addField, form.setProps, form.deleteField and form.removeField make, change and take
+  away controls; filled values and new controls are saved to .docx and read again.
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/form_fields.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: every_kind_of_control_is_listed_as_a_field
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: controls_of_one_name_are_one_field_filled_in_every_place
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: fields_are_added_changed_and_taken_away
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: filled_values_are_saved_and_read_again
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: reset_brings_back_the_placeholders
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: a_picture_field_takes_an_attachment_by_its_reference
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: filling_answers_the_receipt_in_one_undo_step
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_fields
+      filter: a_list_box_takes_only_its_items_and_dates_show_in_their_format
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"

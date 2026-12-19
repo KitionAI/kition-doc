@@ -1132,12 +1132,21 @@ impl Session {
             return Err(CmdError::Disabled(format!("{id}: Read Mode is on; the document is open for reading")));
         }
         // Restrict Editing.
+        let mut forms_guard = None;
         if mutates && let Some(mode) = self.doc.settings.protection.clone() {
             let allowed = id == "file.restrictEditing" || family == "file" || id == "edit.undo" || id == "edit.redo";
             // The comment commands.
             let comment_ok = matches!(id, "comment.add" | "comment.reply" | "comment.edit" | "comment.delete" | "comment.resolve" | "comment.move");
+            // Filling in forms: the fields' values, and typing, deleting, pasting and formatting
+            // that change nothing but the content of the fields a person may fill in (checked
+            // once the command ran, `cmd::forms::outside_fields`).
+            let fills = matches!(id, "form.fill" | "form.reset");
+            let field_edit = matches!(family, "text" | "format" | "edit") || id.starts_with("edit.paste");
             match mode.as_str() {
-                "readOnly" | "forms" if !allowed => return Err(CmdError::Disabled(format!("{id}: the document is protected (read only)"))),
+                "forms" if allowed || fills || self.depth > 1 => {}
+                "forms" if field_edit => forms_guard = Some(crate::cmd::forms::outside_fields(&self.doc)),
+                "forms" => return Err(CmdError::Disabled(format!("{id}: the document is restricted to filling in its fields"))),
+                "readOnly" if !allowed => return Err(CmdError::Disabled(format!("{id}: the document is protected (read only)"))),
                 "comments" if !allowed && !comment_ok => return Err(CmdError::Disabled(format!("{id}: only comments are allowed in this document"))),
                 "trackedChanges" => self.doc.settings.track_changes = true,
                 _ => {}
@@ -1197,6 +1206,14 @@ impl Session {
                 let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
                 Err(CmdError::Failed(format!("{id} panicked: {msg}")))
             }
+        };
+        // Restricted to filling in forms: an edit that reached outside the fields is refused (and
+        // undone below).
+        let result = match (result, forms_guard) {
+            (Ok(_), Some(before)) if crate::cmd::forms::outside_fields(&self.doc) != before => {
+                Err(CmdError::Disabled(format!("{id}: the document is restricted to filling in its fields; only their content can change")))
+            }
+            (result, _) => result,
         };
         match &result {
             Ok(_) => {

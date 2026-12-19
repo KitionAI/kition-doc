@@ -144,6 +144,23 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   suggestion (`quote`); a commenter can suggest but not accept or reject. An agent's suggestion
   is the agent's own (its name on the comment and on the tracked change).
 
+## Fields: fill in a template
+
+A document's fields are its content controls that have a name (the control's tag).
+`form.listFields` lists them: `name`, `label`, `kind` (`text`, `checkbox`, `comboBox`, `listBox`,
+`date`, `image`), `valueKind` and the `value` in it, `readOnly`, `locked`, and a list's `options`
+(`{value, label}`). Fill them by name in one step: `form.fill {"values": {"client": "Ada
+Lovelace", "agree": true, "city": "b", "signed": "2026-12-18"}}`, each value in its value kind's
+one form (text a string, boolean `true`/`false`, choice an item's `value`, date an ISO 8601 date,
+image `{"asset": "kition-asset:<sha256>", "mime": "image/png"}`). The answer says what happened to
+each key: `entered`, `unmatched` (no field of that name), `omitted`, `requiredEmpty` (always
+empty: a content control is never required) and `rejected` with the reason. Controls that share a
+name are one field and all take the value. A read-only field is refused (`locked`); a locked one
+(cannot be deleted) is still filled. `form.reset` puts the placeholders back. Make and change
+fields with `form.addField` (around the selection), `form.setProps`, `form.deleteField` (the
+control and its content) and `form.removeField` (the control only). `file.restrictEditing {"mode":
+"forms"}` lets a person change only the fields' content (the file's document protection).
+
 ## Workflow
 
 1. `doc_inspect` the document: blocks with their ids and texts, the pages, the word count, and a
@@ -256,6 +273,7 @@ whose handlers read the same things; it is not always one namespace):
 | `table` | the table the selection is in (its columns, properties) and each row's and cell's properties; a table style without a name: the styles |
 | the commands that insert at the caret (`page.break`, `table.insert`, `drawing.insert`, `link.insert`, `header.insert`, `field.insert`, …) | tracked changes; cross-references, captions, tables of contents, indexes, Quick Parts, fields: every paragraph's text and properties and the document |
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
+| `form` (`form.fill`, `form.reset`, `form.addField`, `form.setProps`, `form.deleteField`, `form.removeField`) | every paragraph's text and properties and the parts: a field is found by its name in every story |
 | `change`, `spelling`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
 | the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Resolve, Delete, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
 | the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |

@@ -74,7 +74,8 @@ fn reads_document(command: &str) -> bool {
     ) {
         return false;
     }
-    (command != "footnote.options" && matches!(kition_doc_engine::cmd::family::family(command), "reference" | "mailMerge"))
+    // The form commands find a field by its name in every story (`cmd::forms::fields`).
+    (command != "footnote.options" && matches!(kition_doc_engine::cmd::family::family(command), "reference" | "mailMerge" | "form"))
         || matches!(
             command,
             "crossReference.insert"
@@ -1725,7 +1726,16 @@ impl DocDocument {
             }
             part_premises(&session, Some(part), under);
         } else if reads_document(command) {
-            part_premises(&session, None, under);
+            if family == "form" {
+                // A field is looked for in every story but the comments (`cmd::forms::controls`).
+                for (id, part) in &doc.parts {
+                    if part.kind != kition_doc_engine::doc::PartKind::Comment {
+                        part_premises(&session, Some(*id), under);
+                    }
+                }
+            } else {
+                part_premises(&session, None, under);
+            }
             let ids = every_paragraph(doc);
             if ids.len() <= MAX_HELD {
                 for id in ids {

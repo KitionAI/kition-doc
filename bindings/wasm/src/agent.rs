@@ -167,6 +167,13 @@ pub const OFFERED: &[&str] = &[
     "footnote.insert",
     "footnote.options",
     "footnote.show",
+    "form.addField",
+    "form.deleteField",
+    "form.fill",
+    "form.listFields",
+    "form.removeField",
+    "form.reset",
+    "form.setProps",
     "format.changeCase",
     "format.clear",
     "format.fontDialog",
@@ -430,6 +437,7 @@ pub fn acts_at_the_caret(command: &str) -> bool {
         "mailMerge.greetingLine",
         "spelling.applySuggestion",
         "style.updateToMatch",
+        "form.addField",
     ];
     // What names its own place or reads the whole document.
     const NOT: &[&str] = &[

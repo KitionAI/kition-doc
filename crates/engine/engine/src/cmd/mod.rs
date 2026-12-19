@@ -14,6 +14,7 @@ pub mod family;
 pub mod file;
 pub mod fmt_revisions;
 pub mod format;
+pub mod forms;
 pub mod ink;
 pub mod insert;
 pub mod inspector;
@@ -74,6 +75,7 @@ pub fn registry() -> Registry {
     v.extend(ink::specs());
     v.extend(tools::specs());
     v.extend(speech::specs());
+    v.extend(forms::specs());
     Registry::new(v)
 }
 
