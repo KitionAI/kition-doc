@@ -11,18 +11,20 @@ use crate::package::{Rel, Rels, rel_is, rt};
 use crate::xml::El;
 
 /// The items of a smart graphic's drawing, scaled so its extent fills the `w` × `h` (points) frame.
-/// `data` is the diagram's data model, for the prompts of empty placeholder nodes.
+/// `data` is the diagram's data model, for the prompts of empty placeholder nodes; `layout` its
+/// layout definition, by which a frame of another size than the drawing's is laid out again.
 /// `image` maps a relationship id of the drawing part to a `Document::media` key.
 pub(crate) fn diagram_items(
     drawing: &El,
     data: Option<&El>,
+    layout: Option<&El>,
     theme: &[Rgb],
     w: f32,
     h: f32,
     image: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Vec<GraphicItem> {
     let theme: Vec<kition_kdm::color::Rgb> = theme.iter().map(|c| (*c).into()).collect();
-    smartart::items(drawing, data, &theme, w, h, image).into_iter().map(item).collect()
+    smartart::items_laid_out(drawing, data, layout, &theme, w, h, image).into_iter().map(item).collect()
 }
 
 /// The preset Doc draws for one of [`smartart::SIMPLE_PRESETS`] (a rectangle for another).
@@ -98,20 +100,27 @@ impl Reader<'_> {
         rels.by_id(&id).is_some_and(|r| !r.external && rel_is(&r.kind, rt::DIAGRAM_DRAWING)).then_some(id)
     }
 
+    /// The layout definition part of a smart graphic (`dgm:relIds r:lo`).
+    pub(super) fn diagram_layout(&mut self, gd: &El, rels: &Rels) -> Option<String> {
+        super::part_of(rels, gd.child("dgm:relIds")?.attr("r:lo")?, rt::DIAGRAM_LAYOUT)
+    }
+
     /// The data model part of a smart graphic (`dgm:relIds r:dm`).
     pub(super) fn diagram_data(&mut self, gd: &El, rels: &Rels) -> Option<String> {
         super::part_of(rels, gd.child("dgm:relIds")?.attr("r:dm")?, rt::DIAGRAM_DATA)
     }
 
     /// The items of the smart graphic's drawing part at `path`, fitted to `w` × `h` points, with the
-    /// prompts of the data model part at `data`.
-    pub(super) fn diagram_drawing(&mut self, path: &str, data: Option<&str>, w: f32, h: f32) -> Vec<GraphicItem> {
+    /// prompts of the data model part at `data` and laid out by the layout definition part at
+    /// `layout`.
+    pub(super) fn diagram_drawing(&mut self, path: &str, data: Option<&str>, layout: Option<&str>, w: f32, h: f32) -> Vec<GraphicItem> {
         let Some(root) = self.graphic_part(path) else { return Vec::new() };
         let model = data.and_then(|d| self.graphic_part(d));
+        let layout = layout.and_then(|l| self.graphic_part(l));
         let drels = self.pkg.rels(path);
         let theme = self.doc.theme_colors();
         let mut image = |id: &str| self.media_for(&drels, id);
-        diagram_items(&root, model.as_deref(), &theme, w, h, &mut image)
+        diagram_items(&root, model.as_deref(), layout.as_deref(), &theme, w, h, &mut image)
     }
 }
 
@@ -126,11 +135,40 @@ mod tests {
         // its text, the theme passed through in Doc's colours.
         let x = r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln></dsp:spPr><dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="2000"/><a:t>Foo</a:t></a:r></a:p></dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>"#;
         let root = crate::xml::parse(x.as_bytes()).unwrap();
-        let out = diagram_items(&root, None, &THEME_COLORS, 100.0, 50.0, &mut |_| None);
+        let out = diagram_items(&root, None, None, &THEME_COLORS, 100.0, 50.0, &mut |_| None);
         assert!(
             matches!(&out[0], GraphicItem::Shape { geometry, fill: kition_doc_doc::drawing::Fill::Solid(c), .. } if geometry.preset_name() == Some("roundRect") && kition_doc_doc::drawing::rgb_of(c) == Rgb(0x15, 0x60, 0x82)),
             "{out:?}"
         );
         assert!(matches!(&out[1], GraphicItem::Text { text, size, .. } if text == "Foo" && *size == 20.0), "{out:?}");
+    }
+
+    #[test]
+    fn a_block_list_is_laid_out_for_its_frame_by_its_layout_definition() {
+        // Two 50 x 30 pt boxes drawn one above the other (for a 50 x 70 pt frame), in a frame
+        // 120 x 40 pt: the layout definition's snake puts them side by side.
+        let sp = |y: u32| {
+            format!(
+                r#"<dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="{}"/><a:ext cx="635000" cy="381000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></dsp:spPr></dsp:sp>"#,
+                y * 12700
+            )
+        };
+        let x = format!(
+            r#"<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree><dsp:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="889000"/></a:xfrm></dsp:grpSpPr>{}{}</dsp:spTree></dsp:drawing>"#,
+            sp(0),
+            sp(40)
+        );
+        let layout = r#"<dgm:layoutDef xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:layoutNode name="diagram"><dgm:alg type="snake"><dgm:param type="flowDir" val="row"/></dgm:alg><dgm:constrLst><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/></dgm:constrLst></dgm:layoutNode></dgm:layoutDef>"#;
+        let (root, layout) = (crate::xml::parse(x.as_bytes()).unwrap(), crate::xml::parse(layout.as_bytes()).unwrap());
+        let tops = |out: &[GraphicItem]| -> Vec<f32> {
+            out.iter().filter_map(|i| if let GraphicItem::Shape { rect, .. } = i { Some(rect[1]) } else { None }).collect()
+        };
+        let laid = diagram_items(&root, None, Some(&layout), &THEME_COLORS, 120.0, 40.0, &mut |_| None);
+        let t = tops(&laid);
+        assert!(t.len() == 2 && (t[0] - t[1]).abs() < 0.01, "side by side: {laid:?}");
+        // Without the layout definition the stored drawing keeps its arrangement.
+        let stored = diagram_items(&root, None, None, &THEME_COLORS, 120.0, 40.0, &mut |_| None);
+        let t = tops(&stored);
+        assert!(t.len() == 2 && t[1] > t[0], "one above the other: {stored:?}");
     }
 }

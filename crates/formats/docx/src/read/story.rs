@@ -992,29 +992,36 @@ impl Reader<'_> {
         if let Some(g) = self.graphics.get(&key) {
             return g.clone();
         }
-        let data = match kind {
-            GraphicKind::Chart => None,
-            GraphicKind::Diagram => self.diagram_data(gd, rels),
+        let (data, layout) = match kind {
+            GraphicKind::Chart => (None, None),
+            GraphicKind::Diagram => (self.diagram_data(gd, rels), self.diagram_layout(gd, rels)),
         };
         // A chart's data and formatting, as the shared stored chart (its part stays kept).
         let chart = match kind {
             GraphicKind::Chart => self.pkg.get(&key.1).and_then(|b| super::stored_chart(&String::from_utf8_lossy(b))).map(Box::new),
             GraphicKind::Diagram => None,
         };
-        let items = if self.graphic_budget == 0 { Vec::new() } else { self.graphic_items(kind, &key.1, data.as_deref(), chart.as_deref(), w, h) };
+        let items = if self.graphic_budget == 0 {
+            Vec::new()
+        } else {
+            self.graphic_items(kind, &key.1, data.as_deref(), layout.as_deref(), chart.as_deref(), w, h)
+        };
         self.graphic_budget = self.graphic_budget.saturating_sub(graphic_work(&items));
         let g = Arc::new(Graphic { kind, items, w, h, source, uid, chart });
         self.graphics.insert(key, g.clone());
         g
     }
 
-    /// The items of the chart part or diagram drawing part at `path` (`data`: a diagram's data
-    /// model part; `chart`: a chart's stored chart, read from that part).
+    /// The items of the chart part or diagram drawing part at `path` (`data` and `layout`: a
+    /// diagram's data model and layout definition parts; `chart`: a chart's stored chart, read
+    /// from that part).
+    #[allow(clippy::too_many_arguments)]
     fn graphic_items(
         &mut self,
         kind: GraphicKind,
         path: &str,
         data: Option<&str>,
+        layout: Option<&str>,
         chart: Option<&kition_office_core::stored::Chart>,
         w: f32,
         h: f32,
@@ -1024,7 +1031,7 @@ impl Reader<'_> {
                 Some(space) => super::chart::chart_items(&space, chart, &self.doc.theme_colors(), w, h),
                 None => Vec::new(),
             },
-            GraphicKind::Diagram => self.diagram_drawing(path, data, w, h),
+            GraphicKind::Diagram => self.diagram_drawing(path, data, layout, w, h),
         }
     }
 

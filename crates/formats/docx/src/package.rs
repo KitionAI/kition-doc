@@ -39,6 +39,7 @@ pub mod rt {
     pub const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
     pub const DIAGRAM_DATA: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData";
     pub const DIAGRAM_DRAWING: &str = "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing";
+    pub const DIAGRAM_LAYOUT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramLayout";
 }
 
 /// `Document::passthrough` key for the font table (`w:fonts`: the panose numbers, character sets,
@@ -161,7 +162,7 @@ pub const WRITTEN_RELS: &[&str] = &[
     rt::CHART,
     rt::DIAGRAM_DATA,
     rt::DIAGRAM_DRAWING,
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramLayout",
+    rt::DIAGRAM_LAYOUT,
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramQuickStyle",
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramColors",
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject",
