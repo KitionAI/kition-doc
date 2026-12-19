@@ -172,7 +172,7 @@ fn each_para(b: &mut Block, depth: usize, f: &mut dyn FnMut(&mut Paragraph)) {
 
 /// Turn an imported document into a fragment of the session's document: bring over the media,
 /// lists and styles it refers to (renumbered so they can't collide with ours).
-fn adopt(s: &mut Session, src: Document) -> Fragment {
+pub(crate) fn adopt(s: &mut Session, src: Document) -> Fragment {
     let mut media = BTreeMap::new();
     for (key, data) in &src.media {
         let ext = key.rsplit_once('.').map(|(_, e)| e).unwrap_or("png");

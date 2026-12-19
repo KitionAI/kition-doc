@@ -444,7 +444,14 @@
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "props": { "kind": "json", "optional": true, "type": "RowProps" },
-        "cells": { "kind": "list", "of": "Cell" }
+        "cells": { "kind": "list", "of": "Cell" },
+        "wrap": {
+          "kind": "json",
+          "optional": true,
+          "readOnly": true,
+          "description": "The content controls and custom XML elements around the row, outermost first: a repeating section and its item.",
+          "items": { "type": "Wrapper" }
+        }
       }
     },
     "Cell": {
@@ -1485,7 +1492,8 @@
           "items": {
             "members": {
               "props": { "type": "RowProps" },
-              "cells": { "items": { "members": { "props": { "type": "CellProps" }, "blocks": { "items": { "type": "BlockValue" } } } } }
+              "cells": { "items": { "members": { "props": { "type": "CellProps" }, "blocks": { "items": { "type": "BlockValue" } } } } },
+              "wrap": { "items": { "type": "Wrapper" }, "optional": true }
             }
           }
         },

@@ -161,6 +161,18 @@ fields with `form.addField` (around the selection), `form.setProps`, `form.delet
 control and its content) and `form.removeField` (the control only). `file.restrictEditing {"mode":
 "forms"}` lets a person change only the fields' content (the file's document protection).
 
+Two kinds of field only documents have. A repeating section (`kind` `repeatingSection`, `valueKind`
+`rows`) repeats table rows or paragraphs, such as a contract's goods list: its `value` is a list of
+objects, one per item, and its `fields` are the fields inside an item. `form.fill {"values":
+{"goods": [{"item": "Chair", "price": "40.00"}, {"item": "Desk", "price": "120.00"}]}}` makes one
+item per object (copies of the first item) and fills each; `[]` leaves one empty item. A field
+inside an item answers in the receipt as `goods[1].price`. A building block control (`kind`
+`documentPart`, `valueKind` `document`) takes another `.docx`, such as a letterhead: give it `{"asset":
+"kition-asset:<sha256>", "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}`
+and that document's body takes the control's place with its styles, lists and pictures (not its
+sections, headers or footers). `form.addField {"kind": "documentPart"}` makes one around the
+selected paragraphs.
+
 ## Workflow
 
 1. `doc_inspect` the document: blocks with their ids and texts, the pages, the word count, and a

@@ -255,6 +255,7 @@ pub(crate) fn assemble(paras: Vec<ParaOut>) -> Blocks {
                 fmt_change: None,
             },
             cells,
+            wrap: Vec::new(),
         }
     }
     fn flush_table(out: &mut Blocks, rows: &mut Vec<Row>, cells: &mut Vec<Cell>, cell: &mut Blocks, grid: &[f32], props: &TableProps, nested: bool) {

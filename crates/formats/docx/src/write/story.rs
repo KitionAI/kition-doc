@@ -1129,7 +1129,10 @@ impl Writer<'_> {
             w.empty("w:gridCol", &[("w:w", &twips(gw.max(0.0)))]);
         }
         w.close("w:tblGrid");
+        // The content controls open around the rows (a repeating section and its items).
+        let mut open = OpenWrappers::default();
         for r in rows {
+            open.follow(w, &r.wrap);
             match self.take_row_id(r) {
                 Some(id) => w.open("w:tr", &[("w14:paraId", &id), ("w14:textId", "77777777")]),
                 None => w.open("w:tr", &[]),
@@ -1148,6 +1151,7 @@ impl Writer<'_> {
             }
             w.close("w:tr");
         }
+        open.follow(w, &[]);
         w.close("w:tbl");
     }
 

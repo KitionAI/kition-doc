@@ -516,7 +516,7 @@ impl Builder<'_> {
         }
         tb.rows.clear();
         for r in rows {
-            let mut row = kition_doc_doc::Row { props: RowProps::default(), cells: Vec::new() };
+            let mut row = kition_doc_doc::Row { props: RowProps::default(), cells: Vec::new(), wrap: Vec::new() };
             row.props.header = !r.is_empty() && r.iter().all(|c| c.header);
             let mut g = 0usize;
             for c in r.iter().take(kition_doc_doc::table::MAX_COLS) {

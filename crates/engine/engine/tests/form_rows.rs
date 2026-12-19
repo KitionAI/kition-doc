@@ -1,0 +1,421 @@
+//! Repeating sections and documents put in a control (`doc.forms.fields/rows-and-letterhead`):
+//! a repeating section around table rows (or paragraphs) is a field of value kind `rows`, filled
+//! with one item per object; a building block control around paragraphs is a field of value kind
+//! `document`, which takes another `.docx` (letterhead insertion). The documents are built here.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::io::{Read, Write};
+use std::sync::Arc;
+
+use kition_doc_doc::{Block, Document, InlineObject, StoryRef};
+use kition_doc_engine::{MemoryBlobs, Session};
+use kition_doc_layout::{LayoutCache, LayoutOptions, Placed};
+use serde_json::{Value, json};
+
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const W15: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
+const WP: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PIC: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+fn run(s: &mut Session, id: &str, params: Value) -> Value {
+    s.run(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
+}
+
+fn listed(s: &mut Session) -> Vec<Value> {
+    run(s, "form.listFields", json!({}))["fields"].as_array().unwrap().clone()
+}
+
+fn field(s: &mut Session, name: &str) -> Value {
+    listed(s).into_iter().find(|f| f["name"] == name).unwrap_or_else(|| panic!("no field {name}"))
+}
+
+fn body_text(s: &mut Session) -> String {
+    run(s, "file.text", json!({}))["text"].as_str().unwrap().to_owned()
+}
+
+fn p(t: &str) -> String {
+    format!("<w:p><w:r><w:t xml:space=\"preserve\">{t}</w:t></w:r></w:p>")
+}
+
+/// A plain text control named `tag` showing its placeholder.
+fn text_field(tag: &str, id: u32) -> String {
+    format!(
+        "<w:sdt><w:sdtPr><w:tag w:val=\"{tag}\"/><w:id w:val=\"{id}\"/><w:showingPlcHdr/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Enter text here.</w:t></w:r></w:sdtContent></w:sdt>"
+    )
+}
+
+fn cell(content: &str, width: u32) -> String {
+    format!("<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>")
+}
+
+/// A package of `parts` (name, bytes).
+fn package(parts: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zw = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in parts {
+        zw.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        zw.write_all(bytes).unwrap();
+    }
+    zw.finish().unwrap().into_inner()
+}
+
+fn part(docx: &[u8], name: &str) -> String {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+    let mut out = String::new();
+    zip.by_name(name).unwrap().read_to_string(&mut out).unwrap();
+    out
+}
+
+const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+
+fn document_xml(body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{W}" xmlns:r="{R}" xmlns:w15="{W15}" xmlns:wp="{WP}" xmlns:a="{A}" xmlns:pic="{PIC}"><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>"#
+    )
+}
+
+/// A goods list: a header row, a repeating section of one item (a row with the fields `item`
+/// and `price`), a total row with the field `total`; then a repeating section around a
+/// paragraph with the field `party`.
+fn goods_list() -> Vec<u8> {
+    let item_row = format!(
+        "<w:tr>{}{}</w:tr>",
+        cell(&format!("<w:p>{}</w:p>", text_field("item", 302)), 4000),
+        cell(&format!("<w:p>{}</w:p>", text_field("price", 303)), 2000)
+    );
+    let section = format!(
+        "<w:sdt><w:sdtPr><w:alias w:val=\"Goods\"/><w:tag w:val=\"goods\"/><w:id w:val=\"300\"/><w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:id w:val=\"301\"/><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent>{item_row}</w:sdtContent></w:sdt></w:sdtContent></w:sdt>"
+    );
+    let table = format!(
+        "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr>{}{}</w:tr>{section}<w:tr>{}{}</w:tr></w:tbl>",
+        cell(&p("Item"), 4000),
+        cell(&p("Price"), 2000),
+        cell(&p("Total"), 4000),
+        cell(&format!("<w:p>{}</w:p>", text_field("total", 304)), 2000),
+    );
+    let parties = format!(
+        "<w:sdt><w:sdtPr><w:tag w:val=\"parties\"/><w:id w:val=\"310\"/><w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:id w:val=\"311\"/><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent><w:p><w:r><w:t xml:space=\"preserve\">Party: </w:t></w:r>{}</w:p></w:sdtContent></w:sdt></w:sdtContent></w:sdt>",
+        text_field("party", 312)
+    );
+    let body = [p("Goods"), table, parties, p("End")].concat();
+    let types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+    package(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", ROOT_RELS.as_bytes()),
+        ("word/document.xml", document_xml(&body).as_bytes()),
+    ])
+}
+
+fn goods_session() -> Session {
+    Session::new(kition_doc_docx::read(&goods_list()).unwrap())
+}
+
+/// The texts of the table's rows, a row's cells joined by `|`.
+fn table_rows(doc: &Document) -> Vec<String> {
+    let Some(Block::Table(t)) = doc.body.iter().map(|b| &**b).find(|b| matches!(b, Block::Table(_))) else { panic!("no table") };
+    t.rows
+        .iter()
+        .map(|r| {
+            r.cells
+                .iter()
+                .map(|c| c.blocks.iter().filter_map(|b| b.as_para().map(|p| p.text.clone())).collect::<Vec<_>>().join("/"))
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .collect()
+}
+
+fn items(n: usize) -> Value {
+    Value::Array((1..=n).map(|k| json!({ "item": format!("Item {k}"), "price": format!("{k}.00") })).collect())
+}
+
+#[test]
+fn a_repeating_section_is_a_field_of_rows_with_the_fields_of_an_item() {
+    let mut s = goods_session();
+    let fields = listed(&mut s);
+    let names: Vec<&str> = fields.iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["goods", "total", "parties"], "the fields inside an item are the section's");
+    let goods = &fields[0];
+    assert_eq!(
+        (goods["kind"].as_str(), goods["valueKind"].as_str(), goods["label"].as_str()),
+        (Some("repeatingSection"), Some("rows"), Some("Goods"))
+    );
+    assert_eq!(goods["value"], json!([]), "one item with every field empty is no item");
+    let inner: Vec<(&str, &str)> =
+        goods["fields"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap(), f["valueKind"].as_str().unwrap())).collect();
+    assert_eq!(inner, [("item", "text"), ("price", "text")]);
+    assert!(goods["fields"][0].get("value").is_none());
+    assert_eq!(field(&mut s, "parties")["fields"][0]["name"], "party");
+}
+
+#[test]
+fn rows_are_made_one_per_item_five_one_and_none() {
+    let mut s = goods_session();
+    let r = run(&mut s, "form.fill", json!({ "values": { "goods": items(5), "total": "15.00" } }));
+    assert_eq!(r["entered"], json!(["goods", "total"]), "{r}");
+    assert_eq!(r["omitted"], json!(["parties"]));
+    assert_eq!(r["rejected"], json!([]));
+    assert_eq!(table_rows(&s.doc), ["Item|Price", "Item 1|1.00", "Item 2|2.00", "Item 3|3.00", "Item 4|4.00", "Item 5|5.00", "Total|15.00"]);
+    assert_eq!(field(&mut s, "goods")["value"], items(5));
+    // One undo step takes all of it back.
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(table_rows(&s.doc), ["Item|Price", "Enter text here.|Enter text here.", "Total|Enter text here."]);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(table_rows(&s.doc).len(), 7);
+    // Filled again with one item: the other rows go.
+    run(&mut s, "form.fill", json!({ "values": { "goods": items(1) } }));
+    assert_eq!(table_rows(&s.doc), ["Item|Price", "Item 1|1.00", "Total|15.00"]);
+    assert_eq!(field(&mut s, "goods")["value"], items(1));
+    // No item: one row stays, its fields empty, and the value is an empty list.
+    let r = run(&mut s, "form.fill", json!({ "values": { "goods": [] } }));
+    assert_eq!(r["entered"], json!(["goods"]));
+    assert_eq!(table_rows(&s.doc), ["Item|Price", "Enter text here.|Enter text here.", "Total|15.00"]);
+    assert_eq!(field(&mut s, "goods")["value"], json!([]));
+    // form.reset does the same.
+    run(&mut s, "form.fill", json!({ "values": { "goods": items(3) } }));
+    run(&mut s, "form.reset", json!({ "fields": ["goods"] }));
+    assert_eq!(field(&mut s, "goods")["value"], json!([]));
+    assert_eq!(table_rows(&s.doc).len(), 3);
+}
+
+#[test]
+fn the_fields_inside_items_answer_in_the_receipt_by_their_place() {
+    let mut s = goods_session();
+    let r = run(
+        &mut s,
+        "form.fill",
+        json!({ "values": { "goods": [
+            { "item": "Chair", "price": "40.00", "colour": "red" },
+            { "item": "Desk" },
+            { "item": "Lamp", "price": 12 },
+        ] } }),
+    );
+    assert_eq!(r["entered"], json!(["goods"]), "{r}");
+    assert_eq!(r["unmatched"], json!(["goods[0].colour"]));
+    assert_eq!(r["omitted"], json!(["goods[1].price", "total", "parties"]));
+    assert_eq!(r["rejected"], json!([{ "name": "goods[2].price", "reason": "wrongKind" }]));
+    assert_eq!(table_rows(&s.doc), ["Item|Price", "Chair|40.00", "Desk|Enter text here.", "Lamp|Enter text here.", "Total|Enter text here."]);
+    assert_eq!(
+        field(&mut s, "goods")["value"],
+        json!([{ "item": "Chair", "price": "40.00" }, { "item": "Desk", "price": null }, { "item": "Lamp", "price": null }])
+    );
+    // Not a list, or a list of other than objects: the section is not touched.
+    for wrong in [json!("Chair"), json!(["Chair"])] {
+        let r = run(&mut s, "form.fill", json!({ "values": { "goods": wrong } }));
+        assert_eq!(r["rejected"], json!([{ "name": "goods", "reason": "wrongKind" }]));
+    }
+    assert_eq!(table_rows(&s.doc).len(), 5);
+}
+
+#[test]
+fn filled_rows_are_saved_and_filled_again() {
+    let mut s = goods_session();
+    run(&mut s, "form.fill", json!({ "values": { "goods": items(3), "parties": [{ "party": "Ada" }, { "party": "Grace" }] } }));
+    let filled = listed(&mut s);
+    let bytes = kition_doc_docx::write(&s.doc).unwrap();
+    let xml = part(&bytes, "word/document.xml");
+    assert_eq!(xml.matches("<w15:repeatingSectionItem").count(), 5, "three rows and two paragraphs, each an item");
+    assert_eq!(xml.matches("<w15:repeatingSection/>").count() + xml.matches("<w15:repeatingSection>").count(), 2, "{xml}");
+    let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
+    assert_eq!(listed(&mut back), filled);
+    assert_eq!(table_rows(&back.doc).len(), 5);
+    // Opened again, the section is filled again.
+    run(&mut back, "form.fill", json!({ "values": { "goods": items(2) } }));
+    assert_eq!(table_rows(&back.doc), ["Item|Price", "Item 1|1.00", "Item 2|2.00", "Total|Enter text here."]);
+}
+
+#[test]
+fn filled_rows_reach_another_session_through_the_document_model() {
+    let mut a = goods_session();
+    let mut b = Session::new(Document::new());
+    b.open_snapshot(&a.snapshot().unwrap(), a.blobs().unwrap()).unwrap();
+    assert_eq!(listed(&mut b), listed(&mut a), "the sections are in the KDM state");
+    for n in [4, 2] {
+        run(&mut a, "form.fill", json!({ "values": { "goods": items(n), "parties": [{ "party": "Ada" }, { "party": "Grace" }] } }));
+        let since = b.version().unwrap();
+        b.add_blobs(&a.blobs().unwrap()).unwrap();
+        b.import_changes(&a.export_changes(&since).unwrap()).unwrap();
+        assert_eq!(table_rows(&b.doc), table_rows(&a.doc));
+        assert_eq!(listed(&mut b), listed(&mut a));
+    }
+}
+
+#[test]
+fn a_repeating_section_around_paragraphs_repeats_its_paragraphs() {
+    let mut s = goods_session();
+    run(&mut s, "form.fill", json!({ "values": { "parties": [{ "party": "Ada" }, { "party": "Grace" }, { "party": "Edsger" }] } }));
+    let text = body_text(&mut s);
+    assert!(text.contains("Party: Ada\nParty: Grace\nParty: Edsger\nEnd"), "{text}");
+    assert_eq!(field(&mut s, "parties")["value"], json!([{ "party": "Ada" }, { "party": "Grace" }, { "party": "Edsger" }]));
+    run(&mut s, "form.fill", json!({ "values": { "parties": [{ "party": "Ada" }] } }));
+    assert!(body_text(&mut s).contains("Party: Ada\nEnd"));
+}
+
+#[test]
+fn the_rows_made_lay_out_one_below_the_other() {
+    let mut s = goods_session();
+    run(&mut s, "form.fill", json!({ "values": { "goods": items(5) } }));
+    let table = s.doc.body.iter().position(|b| matches!(**b, Block::Table(_))).unwrap() as u32;
+    let layout = kition_doc_layout::layout(&s.doc, &mut LayoutCache::new(), &LayoutOptions::default());
+    // The first cell's paragraph of each row: its row and where it is.
+    let mut rows: Vec<(u32, f32)> = Vec::new();
+    for page in &layout.pages {
+        for item in &page.items {
+            if let Placed::Lines { story: StoryRef::Body, path, y, .. } = item
+                && path.0.len() == 4
+                && path.0[0] == table
+                && path.0[2] == 0
+            {
+                rows.push((path.0[1], *y));
+            }
+        }
+    }
+    rows.sort_by_key(|(r, _)| *r);
+    assert_eq!(rows.iter().map(|(r, _)| *r).collect::<Vec<_>>(), (0..7).collect::<Vec<u32>>(), "every row is laid out: {rows:?}");
+    assert!(rows.windows(2).all(|w| w[1].1 > w[0].1), "each row below the one before: {rows:?}");
+}
+
+/// A PNG of `w` × `h` pixels.
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// A letterhead: a paragraph in its own style `RedHeader` (red, large, centred) and a paragraph
+/// with a picture.
+fn letterhead(picture: &[u8]) -> Vec<u8> {
+    let drawing = format!(
+        r#"<w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="Seal"/><a:graphic><a:graphicData uri="{PIC}"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="seal.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+    );
+    let body = format!(
+        "<w:p><w:pPr><w:pStyle w:val=\"RedHeader\"/></w:pPr><w:r><w:t>Office of Example</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>{drawing}</w:p>"
+    );
+    let styles = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="RedHeader"><w:name w:val="Red Header"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:color w:val="FF0000"/><w:sz w:val="44"/></w:rPr></w:style></w:styles>"#
+    );
+    let types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#;
+    let rels = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="{RELS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>"#
+    );
+    package(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", ROOT_RELS.as_bytes()),
+        ("word/document.xml", document_xml(&body).as_bytes()),
+        ("word/styles.xml", styles.as_bytes()),
+        ("word/_rels/document.xml.rels", rels.as_bytes()),
+        ("word/media/image1.png", picture),
+    ])
+}
+
+/// An official document: a building block control named `letterhead` around an empty paragraph
+/// at the top, then its text.
+fn official() -> Vec<u8> {
+    let control = "<w:sdt><w:sdtPr><w:alias w:val=\"Letterhead\"/><w:tag w:val=\"letterhead\"/><w:id w:val=\"400\"/><w:docPartObj><w:docPartGallery w:val=\"Custom 1\"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent><w:p/></w:sdtContent></w:sdt>";
+    let body = [control.to_owned(), p("To all departments"), p("Body text.")].concat();
+    let types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+    package(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", ROOT_RELS.as_bytes()),
+        ("word/document.xml", document_xml(&body).as_bytes()),
+    ])
+}
+
+/// A session with `bytes` among its attachments; the reference to them.
+fn with_asset(s: &mut Session, bytes: &[u8], mime: &str) -> Value {
+    let hash = kdm_model::kition_kit::session::sha256_hex(bytes);
+    let mut blobs = MemoryBlobs::default();
+    blobs.0.insert(hash.clone(), Arc::from(bytes));
+    s.add_blobs(&blobs).unwrap();
+    json!({ "asset": format!("kition-asset:{hash}"), "mime": mime, "name": "letterhead.docx" })
+}
+
+/// The body's paragraphs: text, style, and whether a picture is in it.
+fn paragraphs(doc: &Document) -> Vec<(String, Option<String>, bool)> {
+    doc.body
+        .iter()
+        .filter_map(|b| b.as_para())
+        .map(|p| (p.text.replace('\u{FFFC}', ""), p.props.style.clone(), p.objects.iter().any(|o| matches!(o, InlineObject::Image { .. }))))
+        .collect()
+}
+
+#[test]
+fn a_document_goes_in_a_control_with_its_style_and_picture() {
+    let picture = png(60, 30);
+    let mut s = Session::new(kition_doc_docx::read(&official()).unwrap());
+    let f = field(&mut s, "letterhead");
+    assert_eq!((f["kind"].as_str(), f["valueKind"].as_str(), f["label"].as_str()), (Some("documentPart"), Some("document"), Some("Letterhead")));
+    assert!(f.get("value").is_none(), "a document has no value to read");
+    let reference = with_asset(&mut s, &letterhead(&picture), DOCX);
+    let r = run(&mut s, "form.fill", json!({ "values": { "letterhead": reference } }));
+    assert_eq!(r["entered"], json!(["letterhead"]), "{r}");
+    let expected = vec![
+        ("Office of Example".to_owned(), Some("RedHeader".to_owned()), false),
+        (String::new(), None, true),
+        ("To all departments".to_owned(), None, false),
+        ("Body text.".to_owned(), None, false),
+    ];
+    assert_eq!(paragraphs(&s.doc), expected, "the letterhead is at the top, in its style, with its picture");
+    assert!(s.doc.styles.get("RedHeader").is_some(), "its style comes with it");
+    assert!(s.doc.media.values().any(|m| m.as_slice() == picture.as_slice()), "and its picture");
+    // Laid out at the top of the first page, above the text.
+    let layout = kition_doc_layout::layout(&s.doc, &mut LayoutCache::new(), &LayoutOptions::default());
+    let y = |index: u32| {
+        layout.pages[0]
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Placed::Lines { story: StoryRef::Body, path, y, .. } if path.0 == [index] => Some(*y),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("paragraph {index} is not on the first page"))
+    };
+    assert!(y(0) < y(1) && y(1) < y(2), "letterhead, picture, then the text");
+    // Saved and opened again: the same paragraphs, the style and the picture in the file, the
+    // control still there and filled again in place (not twice).
+    let bytes = kition_doc_docx::write(&s.doc).unwrap();
+    let styles = part(&bytes, "word/styles.xml");
+    assert!(styles.contains("w:styleId=\"RedHeader\"") && styles.contains("FF0000"), "{styles}");
+    let mut back = Session::new(kition_doc_docx::read(&bytes).unwrap());
+    assert_eq!(paragraphs(&back.doc), expected);
+    assert!(back.doc.media.values().any(|m| m.as_slice() == picture.as_slice()));
+    assert_eq!(field(&mut back, "letterhead")["valueKind"], "document");
+    let reference = with_asset(&mut back, &letterhead(&picture), DOCX);
+    run(&mut back, "form.fill", json!({ "values": { "letterhead": reference } }));
+    assert_eq!(paragraphs(&back.doc), expected);
+    // Undone, the empty control comes back.
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(body_text(&mut s), "\nTo all departments\nBody text.");
+}
+
+#[test]
+fn a_document_field_refuses_other_values() {
+    let mut s = Session::new(kition_doc_docx::read(&official()).unwrap());
+    let picture = png(4, 4);
+    let image = with_asset(&mut s, &picture, "image/png");
+    let not_a_docx = with_asset(&mut s, b"not a package", DOCX);
+    let missing = json!({ "asset": format!("kition-asset:{}", "0".repeat(64)), "mime": DOCX });
+    for (value, reason) in [(json!("letterhead.docx"), "wrongKind"), (image, "wrongKind"), (not_a_docx, "wrongKind"), (missing, "missingAsset")] {
+        let r = run(&mut s, "form.fill", json!({ "values": { "letterhead": value } }));
+        assert_eq!(r["rejected"], json!([{ "name": "letterhead", "reason": reason }]), "{r}");
+    }
+    assert_eq!(body_text(&mut s), "\nTo all departments\nBody text.");
+}
+
+#[test]
+fn a_document_field_is_added_around_paragraphs() {
+    let mut s = Session::new(Document::new());
+    let r = run(&mut s, "form.addField", json!({ "kind": "documentPart", "name": "letterhead" }));
+    assert_eq!(r["field"], "letterhead");
+    let f = field(&mut s, "letterhead");
+    assert_eq!((f["kind"].as_str(), f["valueKind"].as_str()), (Some("documentPart"), Some("document")));
+    let reference = with_asset(&mut s, &letterhead(&png(8, 8)), DOCX);
+    run(&mut s, "form.fill", json!({ "values": { "letterhead": reference } }));
+    assert!(body_text(&mut s).starts_with("Office of Example"));
+    let mut back = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
+    assert_eq!(field(&mut back, "letterhead")["kind"], "documentPart");
+}

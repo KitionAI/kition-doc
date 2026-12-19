@@ -88,7 +88,7 @@ fn inserting_a_table_row_adds_one_row() {
 
     let mut after = before.clone();
     if let Block::Table(t) = Arc::make_mut(&mut after.body[3]) {
-        t.rows.insert(1, Row { props: Default::default(), cells: (0..3).map(|_| Cell::with_text("new")).collect() });
+        t.rows.insert(1, Row { props: Default::default(), cells: (0..3).map(|_| Cell::with_text("new")).collect(), wrap: Vec::new() });
     }
     assert!(write(&mut kdm_state, &before, &after, &mut ids, &blobs));
     let changed = kdm_state.take_changed();

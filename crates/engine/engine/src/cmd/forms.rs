@@ -3,8 +3,17 @@
 //!
 //! - `form.listFields` reads every field: a control's name (`w:tag`) is the field's name, its
 //!   value is its content. Controls that share a name are linked: one field, filled in every
-//!   place. A control without a name, and a group, repeating section or other control, is no
-//!   field.
+//!   place. A control without a name, and a group or other control, is no field.
+//! - A repeating section (`w15:repeatingSection`) with items (`w15:repeatingSectionItem`) around
+//!   table rows or paragraphs is a field of value kind `rows`: its value is a list of objects, one
+//!   per item, each the fields inside the item by name (`fields` lists them). `form.fill` makes
+//!   one copy of the first item per object, fills the fields inside each copy and takes away the
+//!   other items; an empty list leaves one item with its fields empty. A field inside an item is
+//!   named in the receipt as `<section>[<index>].<field>`.
+//! - A building block control (`w:docPartObj`, kind `documentPart`) around paragraphs is a field
+//!   of value kind `document`: `form.fill` takes a `kdm.AssetRef` to a `.docx` and puts that
+//!   document's body in the control's place (letterhead insertion), with the styles, lists and
+//!   pictures it uses, as pasting brings them; its sections, headers and footers are not taken.
 //! - `form.fill { values }` writes each value into the field its key names exactly, all in one
 //!   undo step, and answers the receipt ([`Receipt`]); nothing is written when no value is taken.
 //! - `form.reset { fields? }` puts the fields back to no value: their placeholder shows (a check
@@ -20,11 +29,12 @@
 //! [`Rejection`] and [`Receipt`] are the shared shapes of the doc and PDF kits (kition-pdf
 //! `crates/engine/automation/src/forms.rs`); they belong in the SDK once it defines them.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use kition_doc_doc::para::{InlineObject, OBJ};
 use kition_doc_doc::props::CharProps;
-use kition_doc_doc::{Block, Blocks, ContentControl, ControlKind, ControlOption, Document, Paragraph, Path, Pos, StoryRef, Wrapper};
+use kition_doc_doc::{Block, Blocks, ContentControl, ControlKind, ControlOption, Document, Paragraph, Path, Pos, Row, StoryRef, Wrapper};
 use serde_json::{Value, json};
 
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session};
@@ -117,12 +127,47 @@ pub enum Place {
     Runs { story: StoryRef, path: Path, start: usize, end: usize },
     /// `count` blocks side by side in one block list, from the block at `first`.
     Blocks { story: StoryRef, first: Path, count: usize },
+    /// `count` rows side by side of the table at `table`, from row `first`.
+    Rows { story: StoryRef, table: Path, first: usize, count: usize },
 }
 
 impl Place {
     /// Whether `other` lies inside this place (or is the same place).
     fn contains(&self, other: &Place) -> bool {
+        // Where a place starts, as the path of the block (or row) it is in.
+        let start = |p: &Place| -> (StoryRef, Path) {
+            match p {
+                Place::Runs { story, path, .. } => (*story, path.clone()),
+                Place::Blocks { story, first, .. } => (*story, first.clone()),
+                Place::Rows { story, table, first, .. } => {
+                    let mut path = table.0.clone();
+                    path.push(*first as u32);
+                    (*story, Path(path))
+                }
+            }
+        };
         match (self, other) {
+            (Place::Rows { story, table, first, count }, Place::Rows { story: s2, table: t2, first: f2, count: c2 })
+                if story == s2 && table == t2 =>
+            {
+                first <= f2 && f2 + c2 <= first + count
+            }
+            (Place::Rows { story, table, first, count }, other) => {
+                let (s2, p2) = start(other);
+                let depth = table.0.len();
+                *story == s2
+                    && p2.0.len() > depth
+                    && p2.0.get(..depth) == Some(table.0.as_slice())
+                    && p2.0.get(depth).is_some_and(|r| (*first..first + count).contains(&(*r as usize)))
+            }
+            (Place::Blocks { story, first, count }, Place::Rows { story: s2, table: p2, .. }) => {
+                let depth = first.0.len().saturating_sub(1);
+                story == s2
+                    && p2.0.len() > depth
+                    && p2.0.get(..depth) == first.0.get(..depth)
+                    && p2.0.get(depth).is_some_and(|i| (first.last()..first.last() + count).contains(&(*i as usize)))
+            }
+            (Place::Runs { .. }, Place::Rows { .. }) => false,
             (Place::Runs { story, path, start, end }, Place::Runs { story: s2, path: p2, start: a, end: b }) => {
                 story == s2 && path == p2 && start <= a && b <= end
             }
@@ -143,6 +188,11 @@ impl Place {
         match self {
             Place::Runs { story, path, start, .. } => (story_key(*story), path.clone(), *start),
             Place::Blocks { story, first, .. } => (story_key(*story), first.clone(), 0),
+            Place::Rows { story, table, first, .. } => {
+                let mut path = table.0.clone();
+                path.push(*first as u32);
+                (story_key(*story), Path(path), 0)
+            }
         }
     }
 }
@@ -157,9 +207,43 @@ pub struct Control {
 }
 
 impl Control {
-    /// Its field's name: the control's name, when it is a field.
+    /// Its field's name: the control's name, when it is a field that takes a value of its own (a
+    /// repeating section is a field only with its items, see [`fields`]).
     pub fn field(&self) -> Option<&str> {
-        self.control.name.as_deref().filter(|n| !n.is_empty() && self.control.kind.is_field())
+        self.name().filter(|_| self.control.kind.is_field() || self.is_document())
+    }
+
+    fn name(&self) -> Option<&str> {
+        self.control.name.as_deref().filter(|n| !n.is_empty())
+    }
+
+    /// Whether it is a repeating section's item (`w15:repeatingSectionItem`, kept in its markup).
+    pub fn is_item(&self) -> bool {
+        self.control.kind == ControlKind::Other && self.xml.contains("w15:repeatingSectionItem")
+    }
+
+    /// Whether it takes a document: a building block control (`w:docPartObj`) around paragraphs.
+    pub fn is_document(&self) -> bool {
+        self.control.kind == ControlKind::Other && self.xml.contains("w:docPartObj") && matches!(self.place, Place::Blocks { .. })
+    }
+
+    /// Its field kind, in the shared words (`documentPart` and `repeatingSection` for the two
+    /// kinds only content controls have).
+    pub fn kind_word(&self) -> Option<&'static str> {
+        match self.control.kind {
+            _ if self.is_document() => Some("documentPart"),
+            ControlKind::RepeatingSection => Some("repeatingSection"),
+            kind => kind_word(kind),
+        }
+    }
+
+    /// What `form.fill` takes for it (`document` and `rows` beside the shared value kinds).
+    pub fn value_kind(&self) -> Option<&'static str> {
+        match self.control.kind {
+            _ if self.is_document() => Some("document"),
+            ControlKind::RepeatingSection => Some("rows"),
+            kind => value_kind(kind),
+        }
     }
 }
 
@@ -246,7 +330,33 @@ fn walk(blocks: &Blocks, story: StoryRef, prefix: &mut Vec<u32>, out: &mut Vec<C
                 }
             }
             Block::Table(t) => {
+                // The controls around rows go on while rows side by side carry their wrapper.
+                let mut open_rows: Vec<(u32, usize)> = Vec::new();
                 for (r, row) in t.rows.iter().enumerate() {
+                    let mut now = Vec::new();
+                    for w in &row.wrap {
+                        let Some(cc) = &w.content_control else { continue };
+                        match open_rows.iter().find(|(id, _)| *id == w.id) {
+                            Some(&(id, k)) => {
+                                if let Some(Control { place: Place::Rows { count, .. }, .. }) = out.get_mut(k) {
+                                    *count += 1;
+                                }
+                                now.push((id, k));
+                            }
+                            None => {
+                                let mut table = prefix.clone();
+                                table.push(i as u32);
+                                out.push(Control {
+                                    id: w.id,
+                                    control: (**cc).clone(),
+                                    xml: w.xml.clone(),
+                                    place: Place::Rows { story, table: Path(table), first: r, count: 1 },
+                                });
+                                now.push((w.id, out.len() - 1));
+                            }
+                        }
+                    }
+                    open_rows = now;
                     for (c, cell) in row.cells.iter().enumerate() {
                         prefix.extend([i as u32, r as u32, c as u32]);
                         walk(&cell.blocks, story, prefix, out, depth + 1);
@@ -296,6 +406,17 @@ pub fn content_text(doc: &Document, place: &Place) -> String {
                 }
             }
             lines.join("\n")
+        }
+        Place::Rows { story, table, first, count } => {
+            let depth = table.0.len();
+            doc.para_paths(*story)
+                .into_iter()
+                .filter(|q| {
+                    q.0.get(..depth) == Some(table.0.as_slice()) && q.0.get(depth).is_some_and(|r| (*first..first + count).contains(&(*r as usize)))
+                })
+                .filter_map(|q| doc.para(*story, &q).map(|p| runs(p, 0, p.len())))
+                .collect::<Vec<_>>()
+                .join("\n")
         }
     }
 }
@@ -420,24 +541,85 @@ impl Field {
 }
 
 /// The fields of the document: its controls that are fields, by name, in the order their first
-/// control comes.
+/// control comes. A repeating section with items is one field; the fields inside it are its
+/// items' ([`item_fields`]), not the document's.
 pub fn fields(doc: &Document) -> Vec<Field> {
+    let all = controls(doc);
+    let sections: Vec<&Control> = all.iter().filter(|c| is_section(&all, c)).collect();
     let mut out: Vec<Field> = Vec::new();
-    for c in controls(doc) {
-        let Some(name) = c.field().map(str::to_owned) else { continue };
+    for c in &all {
+        let section = sections.iter().any(|s| s.id == c.id);
+        if !section && sections.iter().any(|s| s.place.contains(&c.place)) {
+            continue;
+        }
+        let name = if section { c.name() } else { c.field() };
+        let Some(name) = name.map(str::to_owned) else { continue };
         match out.iter_mut().find(|f| f.name == name) {
-            Some(f) => f.controls.push(c),
-            None => out.push(Field { name, controls: vec![c] }),
+            Some(f) => f.controls.push(c.clone()),
+            None => out.push(Field { name, controls: vec![c.clone()] }),
         }
     }
     out
+}
+
+/// Whether `c` is a repeating section that is a field: named, with items.
+fn is_section(all: &[Control], c: &Control) -> bool {
+    c.control.kind == ControlKind::RepeatingSection && c.name().is_some() && !items_of(all, c).is_empty()
+}
+
+/// The items of repeating section `section`, in order: the item controls of its own kind of
+/// place (rows, or blocks) inside it.
+fn items_of(all: &[Control], section: &Control) -> Vec<Control> {
+    all.iter()
+        .filter(|c| c.id != section.id && c.is_item() && std::mem::discriminant(&c.place) == std::mem::discriminant(&section.place))
+        .filter(|c| section.place.contains(&c.place))
+        .cloned()
+        .collect()
+}
+
+/// The fields inside `item` (a repeating section's item), by name.
+fn item_fields(all: &[Control], item: &Control) -> Vec<Field> {
+    let mut out: Vec<Field> = Vec::new();
+    for c in all.iter().filter(|c| c.id != item.id && item.place.contains(&c.place) && c.control.kind.is_field()) {
+        let Some(name) = c.field().map(str::to_owned) else { continue };
+        match out.iter_mut().find(|f| f.name == name) {
+            Some(f) => f.controls.push(c.clone()),
+            None => out.push(Field { name, controls: vec![c.clone()] }),
+        }
+    }
+    out
+}
+
+/// Whether control `c` shows no value: its placeholder, or a check box not checked.
+fn shows_no_value(c: &Control) -> bool {
+    c.control.showing_placeholder || (c.control.kind == ControlKind::Checkbox && !c.control.checked)
+}
+
+/// A repeating section's value: one object per item, its fields by name. A section whose one
+/// item has every field empty has no item (an empty list).
+fn rows_value(doc: &Document, all: &[Control], section: &Control) -> Value {
+    let items = items_of(all, section);
+    let mut empty = true;
+    let mut list = Vec::with_capacity(items.len());
+    for item in &items {
+        let fields = item_fields(all, item);
+        empty &= fields.iter().all(|f| f.controls.iter().all(shows_no_value));
+        let mut o = serde_json::Map::new();
+        for f in &fields {
+            if let Some(v) = f.first().and_then(|c| value_json(doc, c)) {
+                o.insert(f.name.clone(), v);
+            }
+        }
+        list.push(Value::Object(o));
+    }
+    if items.len() == 1 && empty { json!([]) } else { Value::Array(list) }
 }
 
 /// A control's value in its value kind, `null` while it shows its placeholder or is empty; `None`
 /// for a picture (the file keeps it as content only).
 fn value_json(doc: &Document, c: &Control) -> Option<Value> {
     let cc = &c.control;
-    if cc.kind == ControlKind::Image {
+    if cc.kind == ControlKind::Image || c.is_document() || cc.kind == ControlKind::RepeatingSection {
         return None;
     }
     if cc.kind == ControlKind::Checkbox {
@@ -463,7 +645,7 @@ fn value_json(doc: &Document, c: &Control) -> Option<Value> {
 }
 
 /// A field as `form.listFields` reads it.
-fn field_json(doc: &Document, f: &Field) -> Value {
+fn field_json(doc: &Document, all: &[Control], f: &Field) -> Value {
     let Some(c) = f.first() else { return Value::Null };
     let cc = &c.control;
     let mut o = serde_json::Map::new();
@@ -471,12 +653,28 @@ fn field_json(doc: &Document, f: &Field) -> Value {
     if let Some(label) = &cc.label {
         o.insert("label".into(), json!(label));
     }
-    o.insert("kind".into(), json!(kind_word(cc.kind)));
-    if let Some(kind) = value_kind(cc.kind) {
+    o.insert("kind".into(), json!(c.kind_word()));
+    if let Some(kind) = c.value_kind() {
         o.insert("valueKind".into(), json!(kind));
     }
     if let Some(value) = value_json(doc, c) {
         o.insert("value".into(), value);
+    }
+    if cc.kind == ControlKind::RepeatingSection {
+        o.insert("value".into(), rows_value(doc, all, c));
+        // The fields of an item, as they are listed, without their values.
+        let inner = items_of(all, c).first().map(|item| item_fields(all, item)).unwrap_or_default();
+        let inner: Vec<Value> = inner
+            .iter()
+            .map(|g| {
+                let mut v = field_json(doc, all, g);
+                if let Some(o) = v.as_object_mut() {
+                    o.remove("value");
+                }
+                v
+            })
+            .collect();
+        o.insert("fields".into(), Value::Array(inner));
     }
     o.insert("required".into(), json!(false));
     o.insert("readOnly".into(), json!(f.read_only()));
@@ -512,8 +710,26 @@ pub struct Change {
 #[derive(Clone, Debug)]
 pub enum Content {
     Text(String),
-    Picture { bytes: Arc<[u8]>, width: u32, height: u32 },
+    Picture {
+        bytes: Arc<[u8]>,
+        width: u32,
+        height: u32,
+    },
+    /// A `.docx` whose body goes in the control's place.
+    Document(Arc<[u8]>),
 }
+
+/// What `form.fill` does: a field's control given its content, or a repeating section's items
+/// made anew, one per object, with the changes of the fields inside each (by the controls of
+/// the first item, which every new item is a copy of).
+#[derive(Clone, Debug)]
+pub enum Job {
+    Field(Change),
+    Rows { section: u32, items: Vec<Vec<Change>> },
+}
+
+/// The media type of a `.docx`, the one a `document` value's attachment has.
+const DOCX_MIME: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 /// The bytes of the attachment `hash` names: a picture the document holds, or bytes its session
 /// was given (the host's attachment store).
@@ -532,11 +748,23 @@ fn clean(text: &str) -> String {
 /// What a value of `form.fill` writes into control `c`, or why the control does not take it.
 fn entry(s: &Session, c: &Control, v: &Value) -> Result<Change, Rejection> {
     let cc = &c.control;
-    if value_kind(cc.kind).is_none() {
+    if value_kind(cc.kind).is_none() && !c.is_document() {
         return Err(Rejection::NoValue);
     }
     if cc.read_only {
         return Err(Rejection::Locked);
+    }
+    if c.is_document() {
+        let Value::Object(reference) = v else { return Err(Rejection::WrongKind) };
+        let hash = reference
+            .get("asset")
+            .and_then(Value::as_str)
+            .and_then(kdm_model::kition_kit::kdm::asset::asset_hash_of)
+            .filter(|_| reference.get("mime").and_then(Value::as_str) == Some(DOCX_MIME))
+            .ok_or(Rejection::WrongKind)?;
+        let bytes = asset_bytes(s, hash).ok_or(Rejection::MissingAsset)?;
+        crate::io::open_bytes("document.docx", &bytes).map_err(|_| Rejection::WrongKind)?;
+        return Ok(Change { id: c.id, content: Content::Document(bytes), placeholder: false, checked: None, date: None });
     }
     let text = |t: String| Change { id: c.id, content: Content::Text(t), placeholder: false, checked: None, date: None };
     match (cc.kind, v) {
@@ -580,28 +808,288 @@ fn entry(s: &Session, c: &Control, v: &Value) -> Result<Change, Rejection> {
     }
 }
 
-/// What `form.fill` does with `values`: the changes to make and the receipt (without
+/// What `form.fill` does with `values`: the jobs to do and the receipt (without
 /// `requiredEmpty`, always empty: no control is required).
-fn plan(s: &Session, values: &serde_json::Map<String, Value>) -> (Vec<Change>, Receipt) {
+fn plan(s: &Session, values: &serde_json::Map<String, Value>) -> (Vec<Job>, Receipt) {
+    let all = controls(&s.doc);
     let fields = fields(&s.doc);
     let mut receipt = Receipt::default();
-    let mut changes = Vec::new();
+    let mut jobs = Vec::new();
     for (name, v) in values {
         let Some(f) = fields.iter().find(|f| &f.name == name) else {
             receipt.unmatched.push(name.clone());
             continue;
         };
         // Linked controls take the value together, or not at all.
-        match f.controls.iter().map(|c| entry(s, c, v)).collect::<Result<Vec<_>, _>>() {
+        let each: Result<Vec<Job>, Rejection> = f
+            .controls
+            .iter()
+            .map(|c| {
+                if c.control.kind == ControlKind::RepeatingSection {
+                    rows_job(s, &all, c, name, v, &mut receipt)
+                } else {
+                    entry(s, c, v).map(Job::Field)
+                }
+            })
+            .collect();
+        match each {
             Ok(mut each) => {
-                changes.append(&mut each);
+                jobs.append(&mut each);
                 receipt.entered.push(name.clone());
             }
             Err(reason) => receipt.rejected.push((name.clone(), reason)),
         }
     }
-    receipt.omitted = fields.iter().filter(|f| !values.contains_key(&f.name)).map(|f| f.name.clone()).collect();
-    (changes, receipt)
+    // After the fields inside rows items left without a value.
+    receipt.omitted.extend(fields.iter().filter(|f| !values.contains_key(&f.name)).map(|f| f.name.clone()));
+    (jobs, receipt)
+}
+
+/// The change that takes control `c` back to no value: its placeholder, or a check box cleared.
+fn reset_change(c: &Control) -> Change {
+    let kind = c.control.kind;
+    if kind == ControlKind::Checkbox {
+        Change { id: c.id, content: Content::Text(check_symbol(&c.xml, false).to_string()), placeholder: false, checked: Some(false), date: None }
+    } else {
+        Change {
+            id: c.id,
+            content: Content::Text(placeholder_text(kind).into()),
+            placeholder: true,
+            checked: None,
+            date: (kind == ControlKind::Date).then_some(None),
+        }
+    }
+}
+
+/// What repeating section `section` (field `name`) does with `v`, a list of objects: one item
+/// per object, its fields filled by name; a field an object does not give is left empty. An
+/// empty list leaves one item, every field empty. A field inside an item that is not taken goes
+/// in the receipt as `name[index].field` (the other values are still written).
+fn rows_job(s: &Session, all: &[Control], section: &Control, name: &str, v: &Value, receipt: &mut Receipt) -> Result<Job, Rejection> {
+    if section.control.read_only {
+        return Err(Rejection::Locked);
+    }
+    let Value::Array(list) = v else { return Err(Rejection::WrongKind) };
+    let objects: Vec<&serde_json::Map<String, Value>> = list.iter().map(Value::as_object).collect::<Option<_>>().ok_or(Rejection::WrongKind)?;
+    let template = items_of(all, section).into_iter().next().ok_or(Rejection::NoValue)?;
+    let inner = item_fields(all, &template);
+    let none = serde_json::Map::new();
+    let objects = if objects.is_empty() { vec![&none] } else { objects };
+    let mut items = Vec::with_capacity(objects.len());
+    for (k, object) in objects.iter().enumerate() {
+        let mut changes = Vec::new();
+        for (key, value) in object.iter() {
+            let label = format!("{name}[{k}].{key}");
+            let Some(f) = inner.iter().find(|f| &f.name == key) else {
+                receipt.unmatched.push(label);
+                continue;
+            };
+            match f.controls.iter().map(|c| entry(s, c, value)).collect::<Result<Vec<_>, _>>() {
+                Ok(mut each) => changes.append(&mut each),
+                Err(reason) => {
+                    receipt.rejected.push((label, reason));
+                    changes.extend(f.controls.iter().filter(|c| !c.control.read_only).map(reset_change));
+                }
+            }
+        }
+        for f in inner.iter().filter(|f| !object.contains_key(&f.name)) {
+            if !list.is_empty() {
+                receipt.omitted.push(format!("{name}[{k}].{}", f.name));
+            }
+            changes.extend(f.controls.iter().filter(|c| !c.control.read_only).map(reset_change));
+        }
+        items.push(changes);
+    }
+    Ok(Job::Rows { section: section.id, items })
+}
+
+/// Gives every wrapper in `ws` whose id is not in `keep` a fresh id, the same for the same id
+/// (`map`), from `next` on.
+fn reid(ws: &mut [Wrapper], keep: &[u32], map: &mut HashMap<u32, u32>, next: &mut u32) {
+    for w in ws.iter_mut().filter(|w| !keep.contains(&w.id)) {
+        w.id = *map.entry(w.id).or_insert_with(|| {
+            *next = next.saturating_add(1);
+            *next
+        });
+    }
+}
+
+/// [`reid`] over a block and everything in it; the copy's paragraph, row and table ids go (each
+/// gets its own when the document is next given ids).
+fn reid_block(b: &mut Block, keep: &[u32], map: &mut HashMap<u32, u32>, next: &mut u32, depth: usize) {
+    match b {
+        Block::Para(p) => {
+            reid(&mut p.wrap, keep, map, next);
+            for r in &mut p.runs {
+                reid(&mut r.props.sdt, keep, map, next);
+            }
+            reid(&mut p.mark.sdt, keep, map, next);
+            p.props.para_id = None;
+            p.touch();
+        }
+        Block::Table(t) => {
+            t.id = None;
+            reid(&mut t.wrap, keep, map, next);
+            for row in &mut t.rows {
+                reid_row(row, keep, map, next, depth + 1);
+            }
+        }
+    }
+}
+
+fn reid_row(row: &mut Row, keep: &[u32], map: &mut HashMap<u32, u32>, next: &mut u32, depth: usize) {
+    reid(&mut row.wrap, keep, map, next);
+    row.props.para_id = None;
+    if depth > 16 {
+        return;
+    }
+    for cell in &mut row.cells {
+        for b in &mut cell.blocks {
+            reid_block(Arc::make_mut(b), keep, map, next, depth + 1);
+        }
+    }
+}
+
+/// Makes repeating section `section`'s items anew: one copy of its first item for each list of
+/// changes, in place of all its items, then each copy's fields changed.
+fn fill_rows(doc: &mut Document, section: u32, items: &[Vec<Change>]) -> Result<(), CmdError> {
+    let gone = || CmdError::Failed(format!("the repeating section {section} is not in the document any more"));
+    let all = controls(doc);
+    let sec = all.iter().find(|c| c.id == section).cloned().ok_or_else(gone)?;
+    let its = items_of(&all, &sec);
+    let (Some(first), Some(last)) = (its.first(), its.last()) else { return Err(gone()) };
+    let mut next = last_wrapper_id(doc);
+    let mut maps: Vec<HashMap<u32, u32>> = Vec::with_capacity(items.len());
+    match (&first.place, &last.place) {
+        (Place::Rows { story, table, first: a, count: n }, Place::Rows { first: b, count: m, .. }) => {
+            let Some(Block::Table(t)) = doc.block(*story, table) else { return Err(gone()) };
+            let template: Vec<Row> = t.rows.get(*a..a + n).ok_or_else(gone)?.to_vec();
+            // The wrappers around the item (the section and those around it) stay.
+            let keep: Vec<u32> = template.first().map(|r| r.wrap.iter().take_while(|w| w.id != first.id).map(|w| w.id).collect()).unwrap_or_default();
+            let mut rows = Vec::with_capacity(items.len() * template.len());
+            for _ in items {
+                let mut map = HashMap::new();
+                for r in &template {
+                    let mut r = r.clone();
+                    reid_row(&mut r, &keep, &mut map, &mut next, 0);
+                    rows.push(r);
+                }
+                maps.push(map);
+            }
+            let end = b + m;
+            let list = doc.container_mut(*story, table)?;
+            let Some(Block::Table(t)) = list.get_mut(table.last()).map(Arc::make_mut) else { return Err(gone()) };
+            if *a > end || end > t.rows.len() {
+                return Err(gone());
+            }
+            t.rows.splice(*a..end, rows);
+        }
+        (Place::Blocks { story, first: p, count: n }, Place::Blocks { first: q, count: m, .. }) => {
+            let list = doc.container(*story, p).ok_or_else(gone)?;
+            let template: Vec<Block> = list.get(p.last()..p.last() + n).ok_or_else(gone)?.iter().map(|b| (**b).clone()).collect();
+            let wrap = |b: &Block| match b {
+                Block::Para(p) => p.wrap.clone(),
+                Block::Table(t) => t.wrap.clone(),
+            };
+            let keep: Vec<u32> =
+                template.first().map(|b| wrap(b).iter().take_while(|w| w.id != first.id).map(|w| w.id).collect()).unwrap_or_default();
+            let mut blocks = Vec::with_capacity(items.len() * template.len());
+            for _ in items {
+                let mut map = HashMap::new();
+                for b in &template {
+                    let mut b = b.clone();
+                    reid_block(&mut b, &keep, &mut map, &mut next, 0);
+                    blocks.push(Arc::new(b));
+                }
+                maps.push(map);
+            }
+            let end = q.last() + m;
+            let list = doc.container_mut(*story, p)?;
+            if p.last() > end || end > list.len() {
+                return Err(gone());
+            }
+            list.splice(p.last()..end, blocks);
+        }
+        _ => return Err(gone()),
+    }
+    for (changes, map) in items.iter().zip(&maps) {
+        for change in changes {
+            let id = map.get(&change.id).copied().unwrap_or(change.id);
+            apply(doc, &Change { id, ..change.clone() })?;
+        }
+    }
+    Ok(())
+}
+
+/// Puts the body of the `.docx` `bytes` in control `change.id`'s place (a control around
+/// paragraphs), with the styles, lists and pictures it uses (as pasting brings them); its
+/// sections, headers and footers stay behind. The document's first paragraph keeps its own
+/// formatting.
+fn apply_document(s: &mut Session, change: &Change, bytes: &[u8]) -> Result<(), CmdError> {
+    let id = change.id;
+    let c = find(&s.doc, id).ok_or_else(|| CmdError::Failed(format!("the content control {id} is not in the document any more")))?;
+    let Place::Blocks { story, first, count } = c.place.clone() else {
+        return Err(CmdError::Failed("a document goes in a control around paragraphs".into()));
+    };
+    replace_blocks(&mut s.doc, story, &first, count, id, &Content::Text(String::new()), false)?;
+    let prefix: Vec<Wrapper> = match s.doc.block(story, &first) {
+        Some(Block::Para(p)) => p.wrap.iter().take(p.wrap.iter().position(|w| w.id == id).map_or(p.wrap.len(), |i| i + 1)).cloned().collect(),
+        _ => return Err(CmdError::Failed(format!("the content control {id} lost its paragraph"))),
+    };
+    let src = crate::io::open_bytes("document.docx", bytes).map_err(|e| CmdError::Failed(format!("form.fill: the document does not open: {e}")))?;
+    let mut frag = super::paste::adopt(s, src);
+    let mut next = last_wrapper_id(&s.doc);
+    let mut map = HashMap::new();
+    for b in &mut frag.blocks {
+        if let Block::Para(p) = b {
+            p.section = None;
+        }
+        reid_block(b, &[], &mut map, &mut next, 0);
+    }
+    let first_props = match frag.blocks.first() {
+        Some(Block::Para(p)) => Some(p.props.clone()),
+        _ => None,
+    };
+    let end = super::paste::insert_at(s, &Pos::new(story, first.clone(), 0), frag)?;
+    // Every block from the control's first to the one the document ends in is in the control.
+    let depth = first.0.len();
+    let same_list = end.path.0.len() == depth && end.path.0.get(..depth - 1) == first.0.get(..depth - 1);
+    let last = if same_list { end.path.last().max(first.last()) } else { first.last() };
+    let ids: Vec<u32> = prefix.iter().map(|w| w.id).collect();
+    let list = s.doc.container_mut(story, &first)?;
+    for (i, b) in list.iter_mut().enumerate().take(last + 1).skip(first.last()) {
+        let block = Arc::make_mut(b);
+        let own = match block {
+            Block::Para(p) => &mut p.wrap,
+            Block::Table(t) => &mut t.wrap,
+        };
+        let inner: Vec<Wrapper> = own.iter().filter(|w| !ids.contains(&w.id)).cloned().collect();
+        *own = prefix.iter().cloned().chain(inner).collect();
+        if let Block::Para(p) = block {
+            if i == first.last()
+                && let Some(props) = &first_props
+            {
+                p.props = kition_doc_doc::props::ParaProps { para_id: p.props.para_id, ..props.clone() };
+            }
+            p.touch();
+        }
+    }
+    update_wrappers(&mut s.doc, id, &|cc| cc.showing_placeholder = false);
+    Ok(())
+}
+
+/// Does `jobs`, in order.
+fn run_jobs(s: &mut Session, jobs: &[Job]) -> Result<(), CmdError> {
+    for job in jobs {
+        match job {
+            Job::Field(change) => match &change.content {
+                Content::Document(bytes) => apply_document(s, change, bytes)?,
+                _ => apply(&mut s.doc, change)?,
+            },
+            Job::Rows { section, items } => fill_rows(&mut s.doc, *section, items)?,
+        }
+    }
+    Ok(())
 }
 
 fn values_param(v: &Value) -> Result<&serde_json::Map<String, Value>, CmdError> {
@@ -700,7 +1188,7 @@ fn replace_runs(
     let max_w = doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
     let media = match content {
         Content::Picture { bytes, .. } => Some(doc.add_media(bytes.to_vec(), picture_ext(bytes))),
-        Content::Text(_) => None,
+        Content::Text(_) | Content::Document(_) => None,
     };
     let p = doc.para_mut(story, path)?;
     let props = text_props(p, a, id, placeholder, styled);
@@ -725,7 +1213,7 @@ fn replace_runs(
             p.delete(a, b)?;
             p.insert_text(a, t, &props)?;
         }
-        (Content::Picture { .. }, None) => {}
+        (Content::Picture { .. } | Content::Document(_), _) => {}
     }
     p.mark = mark;
     p.touch();
@@ -736,9 +1224,13 @@ fn replace_runs(
 /// properties of every copy of its wrapper updated.
 pub fn apply(doc: &mut Document, change: &Change) -> Result<(), CmdError> {
     let c = find(doc, change.id).ok_or_else(|| CmdError::Failed(format!("the content control {} is not in the document any more", change.id)))?;
+    if matches!(change.content, Content::Document(_)) {
+        return Err(CmdError::Failed("a document is put in its place by form.fill".into()));
+    }
     match &c.place {
         Place::Runs { story, path, start, end } => replace_runs(doc, *story, path, (*start, *end), c.id, &change.content, change.placeholder)?,
         Place::Blocks { story, first, count } => replace_blocks(doc, *story, first, *count, c.id, &change.content, change.placeholder)?,
+        Place::Rows { .. } => return Err(CmdError::Failed("a control around rows takes its rows by form.fill".into())),
     }
     update_wrappers(doc, change.id, &|cc| {
         cc.showing_placeholder = change.placeholder;
@@ -782,12 +1274,12 @@ fn replace_blocks(
     let len = doc.para(story, first).map_or(0, Paragraph::len);
     let lines: Vec<String> = match content {
         Content::Text(t) => t.split('\n').map(str::to_owned).collect(),
-        Content::Picture { .. } => vec![String::new()],
+        Content::Picture { .. } | Content::Document(_) => vec![String::new()],
     };
     let line0 = lines.first().cloned().unwrap_or_default();
     match content {
         Content::Picture { .. } => replace_runs(doc, story, first, (0, len), id, content, placeholder)?,
-        Content::Text(_) => replace_runs(doc, story, first, (0, len), id, &Content::Text(line0), placeholder)?,
+        Content::Text(_) | Content::Document(_) => replace_runs(doc, story, first, (0, len), id, &Content::Text(line0), placeholder)?,
     }
     if section.is_some()
         && let Ok(p) = doc.para_mut(story, first)
@@ -807,7 +1299,11 @@ fn replace_blocks(
 fn holds(block: &Block, id: u32) -> bool {
     match block {
         Block::Para(p) => p.wrap.iter().any(|w| w.id == id) || p.runs.iter().any(|r| r.props.sdt.iter().any(|w| w.id == id)),
-        Block::Table(t) => t.wrap.iter().any(|w| w.id == id) || t.rows.iter().flat_map(|r| &r.cells).any(|c| c.blocks.iter().any(|b| holds(b, id))),
+        Block::Table(t) => {
+            t.wrap.iter().any(|w| w.id == id)
+                || t.rows.iter().any(|r| r.wrap.iter().any(|w| w.id == id))
+                || t.rows.iter().flat_map(|r| &r.cells).any(|c| c.blocks.iter().any(|b| holds(b, id)))
+        }
     }
 }
 
@@ -848,7 +1344,10 @@ pub fn update_wrappers(doc: &mut Document, id: u32, f: &dyn Fn(&mut ContentContr
             p.runs.iter_mut().flat_map(|r| r.props.sdt.iter_mut()).for_each(&mut each);
             p.touch();
         }
-        Block::Table(t) => t.wrap.iter_mut().for_each(&mut each),
+        Block::Table(t) => {
+            t.wrap.iter_mut().for_each(&mut each);
+            t.rows.iter_mut().flat_map(|r| r.wrap.iter_mut()).for_each(&mut each);
+        }
     });
 }
 
@@ -868,7 +1367,10 @@ fn unwrap(doc: &mut Document, id: u32) {
             p.normalize();
             p.touch();
         }
-        Block::Table(t) => t.wrap.retain(|w| w.id != id),
+        Block::Table(t) => {
+            t.wrap.retain(|w| w.id != id);
+            t.rows.iter_mut().for_each(|r| r.wrap.retain(|w| w.id != id));
+        }
     });
 }
 
@@ -885,6 +1387,20 @@ fn delete_control(doc: &mut Document, id: u32) -> Result<(), CmdError> {
         Place::Blocks { story, first, count } => {
             for k in (0..*count).rev() {
                 doc.remove_block(*story, &first.with_last(first.last() + k))?;
+            }
+        }
+        Place::Rows { story, table, first, count } => {
+            let list = doc.container_mut(*story, table)?;
+            let empty = match list.get_mut(table.last()).map(Arc::make_mut) {
+                Some(Block::Table(t)) if first + count <= t.rows.len() => {
+                    t.rows.drain(*first..first + count);
+                    t.rows.is_empty()
+                }
+                _ => false,
+            };
+            // A table left without rows goes.
+            if empty {
+                doc.remove_block(*story, table)?;
             }
         }
     }
@@ -940,7 +1456,7 @@ fn opt_bool(command: &str, v: &Value, key: &str) -> Result<Option<bool>, CmdErro
 }
 
 /// The kinds `form.addField` makes.
-const ADD_KINDS: &str = "text, richText, checkbox, comboBox, listBox, date, image";
+const ADD_KINDS: &str = "text, richText, checkbox, comboBox, listBox, date, image, documentPart";
 
 fn add_kind(word: &str) -> Option<ControlKind> {
     Some(match word {
@@ -1004,7 +1520,7 @@ fn last_wrapper_id(doc: &Document) -> u32 {
                     }
                 }
                 Block::Table(t) => {
-                    for w in &t.wrap {
+                    for w in t.wrap.iter().chain(t.rows.iter().flat_map(|r| &r.wrap)) {
                         *top = (*top).max(w.id);
                     }
                     if depth < 16 {
@@ -1032,6 +1548,9 @@ const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 fn add_field(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "form.addField";
     let word = v.get("kind").and_then(Value::as_str).ok_or_else(|| CmdError::Params(format!("{CMD}: `kind` is required, one of {ADD_KINDS}")))?;
+    if word == "documentPart" {
+        return add_document_field(s, v);
+    }
     let kind = add_kind(word).ok_or_else(|| CmdError::Params(format!("{CMD}: unknown field kind {word:?}; use one of {ADD_KINDS}")))?;
     let mut cc = ContentControl { kind, ..ContentControl::default() };
     set_props(CMD, v, &mut cc)?;
@@ -1112,6 +1631,48 @@ fn add_field(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({ "field": name }))
 }
 
+/// `form.addField { kind: "documentPart" }`: a building block control (`w:docPartObj`) around the
+/// selected paragraphs, or the caret's paragraph, a field that takes a document (`form.fill`
+/// with a `.docx`). An empty paragraph shows the placeholder.
+fn add_document_field(s: &mut Session, v: &Value) -> CmdResult {
+    const CMD: &str = "form.addField";
+    let mut cc = ContentControl { kind: ControlKind::Other, ..ContentControl::default() };
+    set_props(CMD, v, &mut cc)?;
+    if opt_str(CMD, v, "name")?.is_none() {
+        let taken: Vec<String> = fields(&s.doc).into_iter().map(|f| f.name).collect();
+        cc.name = (1..).map(|n| format!("Document{n}")).find(|n| !taken.contains(n));
+    }
+    let (a, b) = s.sel.ordered();
+    if a.story != b.story {
+        return Err(CmdError::Params(format!("{CMD}: select within one story")));
+    }
+    let paths = if a.path == b.path { vec![a.path.clone()] } else { s.doc.paths_between(&a, &b) };
+    let depth = a.path.0.len();
+    let same_list = paths.iter().all(|p| p.0.len() == depth && p.0.get(..depth - 1) == a.path.0.get(..depth - 1));
+    let side_by_side = paths.windows(2).all(|w| w.get(1).map(Path::last) == w.first().map(|p| p.last() + 1));
+    if !same_list || !side_by_side {
+        return Err(CmdError::Params(format!("{CMD}: select paragraphs side by side in one place (no table between them)")));
+    }
+    let id = last_wrapper_id(&s.doc).saturating_add(1);
+    let xml = format!(
+        "<w:sdt xmlns:w=\"{W_NS}\"><w:sdtPr><w:id w:val=\"{}\"/><w:docPartObj><w:docPartUnique/></w:docPartObj></w:sdtPr></w:sdt>",
+        0x4B00_0000u32.saturating_add(id)
+    );
+    let empty = paths.len() == 1 && paths.first().and_then(|p| s.doc.para(a.story, p)).is_some_and(Paragraph::is_empty);
+    if empty && let Some(path) = paths.first() {
+        let p = s.doc.para_mut(a.story, path)?;
+        let props = p.props_at(0).clone();
+        p.insert_text(0, placeholder_text(ControlKind::Other), &props)?;
+        cc.showing_placeholder = true;
+    }
+    let name = cc.name.clone();
+    let wrapper = Wrapper { id, xml, content_control: Some(Box::new(cc)) };
+    for path in &paths {
+        s.doc.para_mut(a.story, path)?.wrap.push(wrapper.clone());
+    }
+    Ok(json!({ "field": name }))
+}
+
 /// `form.setProps`: changes every control of a field.
 fn set_field_props(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "form.setProps";
@@ -1179,10 +1740,8 @@ fn remove_field(s: &mut Session, v: &Value) -> CmdResult {
 /// control of that name, all in one undo step, and the receipt.
 fn fill(s: &mut Session, v: &Value) -> CmdResult {
     let values = values_param(v)?.clone();
-    let (changes, receipt) = plan(s, &values);
-    for change in &changes {
-        apply(&mut s.doc, change)?;
-    }
+    let (jobs, receipt) = plan(s, &values);
+    run_jobs(s, &jobs)?;
     Ok(receipt.to_json())
 }
 
@@ -1203,38 +1762,32 @@ fn reset(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Failed(format!("{CMD}: there is no field named {unknown:?} (see form.listFields)")));
     }
     let mut done = Vec::new();
+    let every = controls(&s.doc);
+    let mut jobs = Vec::new();
     for f in all.iter().filter(|f| names.as_ref().is_none_or(|n| n.contains(&f.name))) {
         if f.read_only() {
             continue;
         }
         for c in &f.controls {
-            let kind = c.control.kind;
-            let change = if kind == ControlKind::Checkbox {
-                Change {
-                    id: c.id,
-                    content: Content::Text(check_symbol(&c.xml, false).to_string()),
-                    placeholder: false,
-                    checked: Some(false),
-                    date: None,
+            if c.control.kind == ControlKind::RepeatingSection {
+                // One item, its fields empty.
+                let mut ignored = Receipt::default();
+                if let Ok(job) = rows_job(s, &every, c, &f.name, &json!([]), &mut ignored) {
+                    jobs.push(job);
                 }
             } else {
-                Change {
-                    id: c.id,
-                    content: Content::Text(placeholder_text(kind).into()),
-                    placeholder: true,
-                    checked: None,
-                    date: (kind == ControlKind::Date).then_some(None),
-                }
-            };
-            apply(&mut s.doc, &change)?;
+                jobs.push(Job::Field(reset_change(c)));
+            }
         }
         done.push(f.name.clone());
     }
+    run_jobs(s, &jobs)?;
     Ok(json!({ "fields": done }))
 }
 
 fn list_fields(s: &mut Session, _: &Value) -> CmdResult {
-    let fields: Vec<Value> = fields(&s.doc).iter().map(|f| field_json(&s.doc, f)).collect();
+    let all = controls(&s.doc);
+    let fields: Vec<Value> = fields(&s.doc).iter().map(|f| field_json(&s.doc, &all, f)).collect();
     Ok(json!({ "count": fields.len(), "fields": fields }))
 }
 
@@ -1287,6 +1840,7 @@ pub fn outside_fields(doc: &Document) -> (Blocks, std::collections::BTreeMap<u32
                 p.wrap = wrap;
                 list.splice(at..at + count, [kition_doc_doc::para_block(p)]);
             }
+            Place::Rows { .. } => {}
         }
     }
     (d.body, d.parts)
@@ -1321,7 +1875,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .moves_only_when(takes_nothing),
         CommandSpec::new("form.reset", "Reset Fields", "Developer › Controls", reset).params(r#"{"fields"?: [string]}"#),
         CommandSpec::new("form.addField", "Add Field", "Developer › Controls", add_field).params(
-            r#"{"kind": "text|richText|checkbox|comboBox|listBox|date|image", "name"?: string, "label"?: string, "options"?: [{"value": string, "label": string}], "multiline"?: bool, "dateFormat"?: string, "checked"?: bool, "locked"?: bool, "readOnly"?: bool}"#,
+            r#"{"kind": "text|richText|checkbox|comboBox|listBox|date|image|documentPart", "name"?: string, "label"?: string, "options"?: [{"value": string, "label": string}], "multiline"?: bool, "dateFormat"?: string, "checked"?: bool, "locked"?: bool, "readOnly"?: bool}"#,
         ),
         CommandSpec::new("form.setProps", "Field Properties", "Developer › Controls", set_field_props).params(
             r#"{"field": string, "name"?: string, "label"?: string, "options"?: [{"value": string, "label": string}], "multiline"?: bool, "dateFormat"?: string, "locked"?: bool, "readOnly"?: bool}"#,

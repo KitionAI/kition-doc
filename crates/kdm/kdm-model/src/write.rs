@@ -1148,7 +1148,7 @@ impl Writer<'_, '_> {
 
     fn create_row(&mut self, row: &Row, depth: usize) -> KdmResult<RowIds> {
         let props = self.objects.translated(value(&row.props)?);
-        let object = self.create("Row", vec![("id", row_tool_id(row)), ("props", props)])?;
+        let object = self.create("Row", vec![("id", row_tool_id(row)), ("props", props), ("wrap", wrap_value(&row.wrap)?)])?;
         let mut cells = Vec::with_capacity(row.cells.len());
         for (c, cell) in row.cells.iter().enumerate() {
             let ids = self.create_cell(cell, depth)?;
@@ -1214,6 +1214,9 @@ impl Writer<'_, '_> {
             let props = self.objects.translated(value(&after.props)?);
             self.set(&object, "props", props)?;
             self.set(&object, "id", row_tool_id(after))?;
+        }
+        if self.remap || before.wrap != after.wrap {
+            self.set(&object, "wrap", wrap_value(&after.wrap)?)?;
         }
         let partner: Vec<Option<usize>> = if before.cells.len() != ids.cells.len() {
             vec![None; after.cells.len()]

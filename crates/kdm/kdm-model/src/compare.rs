@@ -300,6 +300,7 @@ impl Mapper<'_> {
                                         .iter()
                                         .map(|c| Ok(Cell { props: self.json(&c.props)?, blocks: self.blocks(&c.blocks, depth + 1)? }))
                                         .collect::<KdmResult<_>>()?,
+                                    wrap: r.wrap.clone(),
                                 })
                             })
                             .collect::<KdmResult<_>>()?,

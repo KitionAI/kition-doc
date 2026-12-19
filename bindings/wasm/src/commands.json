@@ -3850,11 +3850,11 @@
   }
  },
  "form.addField": {
-  "description": "Adds a field: a content control around the selected text (in one paragraph), around the selected paragraphs (richText only), or at the caret showing its placeholder (a check box its symbol). Answers the field's name.",
+  "description": "Adds a field: a content control around the selected text (in one paragraph), around the selected paragraphs (richText only), or at the caret showing its placeholder (a check box its symbol); a documentPart field goes around the selected paragraphs or the caret's paragraph and takes a document. Answers the field's name.",
   "params": {
    "name": {
     "type": "string",
-    "description": "The field's name (the control's tag), the key form.fill takes; controls of one name are one field. Without it, the first free name of its kind (Text1, Checkbox1, ComboBox1, ListBox1, Date1, Image1)."
+    "description": "The field's name (the control's tag), the key form.fill takes; controls of one name are one field. Without it, the first free name of its kind (Text1, Checkbox1, ComboBox1, ListBox1, Date1, Image1, Document1)."
    },
    "label": {
     "type": "string",
@@ -3906,9 +3906,10 @@
      "comboBox",
      "listBox",
      "date",
-     "image"
+     "image",
+     "documentPart"
     ],
-    "description": "The control: text (plain text), richText, checkbox, comboBox, listBox, date or image."
+    "description": "The control: text (plain text), richText, checkbox, comboBox, listBox, date, image, or documentPart (a building block control that takes a .docx)."
    },
    "checked": {
     "type": "boolean",
@@ -3946,7 +3947,7 @@
   }
  },
  "form.fill": {
-  "description": "Fills fields by name, all in one undo step: values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string (line breaks: a new paragraph in a control around paragraphs, a line break in one inside a paragraph; a plain text field without multiline takes none), boolean true or false, choice one item's value (a comboBox also takes other text), date an ISO 8601 date (\"2026-12-18\", shown in the field's dateFormat), image an attachment reference {asset: \"kition-asset:<sha256>\", mime, name?, size?} whose bytes the document's session holds. An empty text puts the placeholder back. Every control of a field's name takes the value. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (always empty: no content control is required) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked (read-only) or missingAsset); a refused value leaves the others to be written, and nothing is written when no value is taken.",
+  "description": "Fills fields by name, all in one undo step: values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string (line breaks: a new paragraph in a control around paragraphs, a line break in one inside a paragraph; a plain text field without multiline takes none), boolean true or false, choice one item's value (a comboBox also takes other text), date an ISO 8601 date (\"2026-12-18\", shown in the field's dateFormat), image an attachment reference {asset: \"kition-asset:<sha256>\", mime, name?, size?} whose bytes the document's session holds, rows a list of objects (one item per object, each the item's fields by name: the first item is copied once per object and the other items go; an empty list leaves one item with its fields empty), document an attachment reference to a .docx (mime application/vnd.openxmlformats-officedocument.wordprocessingml.document) whose body takes the control's place with its styles, lists and pictures (not its sections, headers or footers). An empty text puts the placeholder back. Every control of a field's name takes the value. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (always empty: no content control is required) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked (read-only) or missingAsset); a refused value leaves the others to be written, and nothing is written when no value is taken. A field inside a rows item is named name[index].field in unmatched, omitted and rejected.",
   "params": {
    "values": {
     "type": "object",
@@ -4007,7 +4008,7 @@
          "tooLong",
          "missingAsset"
         ],
-        "description": "wrongKind: not of the field's value kind; notAnOption: none of its items; locked: the field is read-only; noValue: the field takes none; tooLong: longer than its maximum length; missingAsset: the picture's attachment is not in the document"
+        "description": "wrongKind: not of the field's value kind; notAnOption: none of its items; locked: the field is read-only; noValue: the field takes none; tooLong: longer than its maximum length; missingAsset: the picture's or document's attachment is not in the document"
        }
       }
      }
@@ -4016,7 +4017,7 @@
   }
  },
  "form.listFields": {
-  "description": "Lists the document's fields: its content controls that have a name, in document order, in every story (body, headers, footers, notes). Controls that share a name are one field (linked controls), filled in every place. Each field: name, label, kind, valueKind, value, required, readOnly, locked, and options (with editable) for a comboBox or listBox, multiline for plain text, dateFormat for a date. Group, repeating section and other controls are no fields.",
+  "description": "Lists the document's fields: its content controls that have a name, in document order, in every story (body, headers, footers, notes). Controls that share a name are one field (linked controls), filled in every place. Each field: name, label, kind, valueKind, value, required, readOnly, locked, and options (with editable) for a comboBox or listBox, multiline for plain text, dateFormat for a date. A repeating section with items (around table rows or paragraphs) is one field of valueKind rows: its value is a list of objects, one per item, and fields lists the fields inside an item (a goods list). A building block control around paragraphs is a field of kind documentPart and valueKind document: it takes another .docx (a letterhead). Group and other controls are no fields.",
   "output": {
    "type": "object",
    "additionalProperties": true,
@@ -4046,9 +4047,11 @@
          "comboBox",
          "listBox",
          "date",
-         "image"
+         "image",
+         "repeatingSection",
+         "documentPart"
         ],
-        "description": "the control the field is (plain and rich text are both text)"
+        "description": "the control the field is (plain and rich text are both text; repeatingSection repeats rows or paragraphs; documentPart takes a document)"
        },
        "valueKind": {
         "type": "string",
@@ -4057,13 +4060,15 @@
          "boolean",
          "choice",
          "date",
-         "image"
+         "image",
+         "rows",
+         "document"
         ],
         "description": "what form.fill takes for it"
        },
        "value": {
         "type": "json",
-        "description": "the value in its value kind: a string (text), true or false (boolean), an item's value (choice; a combo box's typed text), an ISO 8601 date (date); null while the field shows its placeholder or is empty; left out for an image field"
+        "description": "the value in its value kind: a string (text), true or false (boolean), an item's value (choice; a combo box's typed text), an ISO 8601 date (date), a list of objects, one per item, each the item's fields by name (rows; an empty list when the one item has no value); null while the field shows its placeholder or is empty; left out for an image or document field"
        },
        "required": {
         "type": "boolean",
@@ -4108,6 +4113,14 @@
        "dateFormat": {
         "type": "string",
         "description": "how a date field shows its date (a picture such as d MMMM yyyy); left out when it has none"
+       },
+       "fields": {
+        "type": "array",
+        "description": "a repeating section's fields: those inside an item, as fields lists them, without their values",
+        "items": {
+         "type": "object",
+         "additionalProperties": true
+        }
        }
       }
      }
@@ -4135,7 +4148,7 @@
   }
  },
  "form.reset": {
-  "description": "Puts fields back to no value: every field, or those fields names. Each shows its placeholder again (a check box is cleared); a read-only field keeps its value. Answers the fields reset.",
+  "description": "Puts fields back to no value: every field, or those fields names. Each shows its placeholder again (a check box is cleared; a repeating section keeps one item, its fields empty); a read-only field keeps its value. Answers the fields reset.",
   "params": {
    "fields": {
     "type": "array",

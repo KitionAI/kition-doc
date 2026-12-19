@@ -1526,9 +1526,9 @@ impl Reader<'_> {
                 .collect();
         }
         let mut rows = Vec::new();
-        collect(t, "w:tr", &mut rows, 0);
-        for tr in rows.into_iter().take(MAX_ROWS) {
-            let mut row = Row { props: tr.child("w:trPr").map(trpr).unwrap_or_default(), cells: Vec::new() };
+        self.collect_rows(t, &mut Vec::new(), &mut rows, 0);
+        for (tr, wrap) in rows.into_iter().take(MAX_ROWS) {
+            let mut row = Row { props: tr.child("w:trPr").map(trpr).unwrap_or_default(), cells: Vec::new(), wrap };
             if let Some(ch) = tr.child("w:trPr").and_then(|p| p.child("w:trPrChange")) {
                 let old = ch.child("w:trPr").map(trpr).unwrap_or_default();
                 row.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
@@ -1567,6 +1567,31 @@ impl Reader<'_> {
             table.grid = vec![72.0; cols];
         }
         Some(table)
+    }
+
+    /// Gathers the rows (`w:tr`) of a table, each with the content controls and custom XML
+    /// elements it is in (outermost first): a repeating section around rows and its items.
+    fn collect_rows<'a>(&mut self, e: &'a El, open: &mut Vec<Wrapper>, out: &mut Vec<(&'a El, Vec<Wrapper>)>, depth: usize) {
+        if depth > 8 {
+            return;
+        }
+        for k in e.els() {
+            match k.name.as_str() {
+                "w:tr" => out.push((k, open.clone())),
+                "w:sdt" | "w:customXml" => {
+                    let content = if k.name == "w:sdt" { k.child("w:sdtContent") } else { Some(k) };
+                    let Some(content) = content else { continue };
+                    let w = self.wrapper(k);
+                    let pushed = w.is_some();
+                    open.extend(w);
+                    self.collect_rows(content, open, out, depth + 1);
+                    if pushed {
+                        open.pop();
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 

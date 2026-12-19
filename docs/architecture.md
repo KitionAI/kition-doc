@@ -161,9 +161,10 @@ footers and the package's properties. What it does not make is kept as the file 
   (`kition-doc:package.kept` and the embedded-parts manifest, `crates/formats/docx/src/package.rs`)
   and written back byte for byte, related from where the file related it. Charts, smart graphics,
   OLE objects and a macro project keep their parts the same way.
-- Content controls (`w:sdt`) and custom XML elements (`w:customXml`) around paragraphs, tables and
-  runs are `Wrapper`s (the element with its properties, without its content): a block's `wrap`
-  (the KDM `Block.wrap` field) and a run's `sdt` (the text field's `sdt` mark), written back around
+- Content controls (`w:sdt`) and custom XML elements (`w:customXml`) around paragraphs, tables,
+  table rows and runs are `Wrapper`s (the element with its properties, without its content): a
+  block's `wrap` (the KDM `Block.wrap` field), a row's `wrap` (`Row.wrap`: a repeating section
+  around rows and its items) and a run's `sdt` (the text field's `sdt` mark), written back around
   the same content. A content control is a model object, the wrapper's `ContentControl`: its name
   (`w:tag`), shown name (`w:alias`), kind, lock, placeholder, list items, date and date format and
   check box state (`crates/formats/docx/src/control.rs`). Its value is its content, which lays out

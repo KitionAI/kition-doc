@@ -442,7 +442,11 @@ impl Reader<'_> {
         }
         let mut row_ids = Vec::new();
         for row in self.live(&object, "rows")? {
-            let mut r = Row { props: from(self.translated(&row, "props")?)?, cells: Vec::new() };
+            let mut r = Row {
+                props: from(self.translated(&row, "props")?)?,
+                cells: Vec::new(),
+                wrap: crate::refs::wrap_from(&self.kdm_state.get(&row, "wrap")?),
+            };
             let mut cell_ids = Vec::new();
             for cell in self.live(&row, "cells")? {
                 let props = from(self.translated(&cell, "props")?)?;

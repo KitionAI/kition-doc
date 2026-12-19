@@ -147,7 +147,7 @@ or writes them:
 | `colorKept`, `shadingKept` (run marks, paragraph, table and cell properties, borders) and a table style's `fillsKept` | the file's own value of a theme colour, written back while the colour still resolves to the colour it resolved to when read |
 | `strikethroughKept`, `capsKept`, `highlightKept` (run marks) | the strike toggles, the capitals toggles (both on is `caps: "all"`) and a highlight turned off, where the shared `strikethrough`, `caps` and `highlight` do not give them back |
 | `textEffects` (run mark) | the run's `w14:` text effects, as their XML |
-| `sdt`, `control` (run marks), `Block.wrap`, `wrap` of whole paragraphs and tables | content controls and custom XML elements around runs and blocks, and the room their marks take; a content control's own properties are its `contentControl`, the rest of its markup is `xml` |
+| `sdt`, `control` (run marks), `Block.wrap`, `Row.wrap`, `wrap` of whole paragraphs and tables | content controls and custom XML elements around runs, blocks and table rows, and the room their marks take; a content control's own properties are its `contentControl`, the rest of its markup is `xml` |
 | `Document.passthrough` | package parts the kit does not read (embedded objects, custom XML, ...), each an asset reference with its relationships; read-only |
 | `ole` (pictures), `vml` (shapes), `graphic.source` (charts and diagrams) | the embedded object, the VML and the chart or diagram parts the file gave, with their relationships |
 | `opaque` inline objects | markup the kit does not edit, with the text it shows |
@@ -174,8 +174,8 @@ runs with their properties, styles and the document defaults, lists, tables, foo
 endnotes, text boxes, shapes, pictures with their crops and corrections, ink, groups, connectors,
 charts, diagrams, equations, fields, bookmarks, hyperlinks, comments, tracked changes, the theme,
 settings, document properties and bibliography sources. Kept and written back unchanged:
-everything in "Kept members". Not kept: content controls around table rows or cells (a wrapper is
-kept around the paragraphs, tables and runs it held), and the parts headers and footers relate to
+everything in "Kept members". Not kept: content controls around table cells (a wrapper is kept around
+the paragraphs, tables, table rows and runs it held), and the parts headers and footers relate to
 that no writer of the kit writes. A chart member the stored chart does not describe is read, shown
 and kept in the file while the chart is not edited; an edit of such a member is not written to the
 `.docx`.
@@ -571,6 +571,7 @@ tool id `` + `id`.
 | `cells` | list | `Cell` |  |
 | `id` | string |  | optional, read-only |
 | `props` | json | [`RowProps`](#rowprops) | optional |
+| `wrap` | json | array of [`Wrapper`](#wrapper) | optional, read-only, The content controls and custom XML elements around the row, outermost first: a repeating section and its item. |
 
 ### `Table`
 
@@ -1544,7 +1545,7 @@ A table, whole.
 | --- | --- | --- | --- | --- |
 | `props` | [`TableProps`](#tableprops) |  | required |  |
 | `grid` | array of number |  | required | The grid columns' widths. |
-| `rows` | array of object: `props`, `cells` |  | required |  |
+| `rows` | array of object: `props`, `cells`, `wrap` |  | required |  |
 | `wrap` | array of [`Wrapper`](#wrapper) |  |  |  |
 
 `TableValue.rows[]` members:
@@ -1553,6 +1554,7 @@ A table, whole.
 | --- | --- | --- | --- | --- |
 | `props` | [`RowProps`](#rowprops) |  | required |  |
 | `cells` | array of object: `props`, `blocks` |  | required |  |
+| `wrap` | array of [`Wrapper`](#wrapper) |  |  |  |
 
 ### `Width`
 

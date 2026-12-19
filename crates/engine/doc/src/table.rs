@@ -30,6 +30,11 @@ pub struct Row {
     #[serde(default)]
     pub props: RowProps,
     pub cells: Vec<Cell>,
+    /// The content controls and custom XML elements around the row, outermost first, kept to be
+    /// written back (see [`crate::props::Wrapper`]): rows side by side that carry the same
+    /// wrapper are in one element (a repeating section and its items).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrap: Vec<crate::props::Wrapper>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -74,6 +79,7 @@ impl Table {
                             c
                         })
                         .collect(),
+                    wrap: Vec::new(),
                 })
                 .collect(),
             wrap: Vec::new(),
@@ -108,7 +114,7 @@ impl Table {
         if self.rows.len() >= MAX_ROWS {
             return;
         }
-        let mut row = Row { props: src.props.clone(), cells: Vec::with_capacity(src.cells.len()) };
+        let mut row = Row { props: src.props.clone(), cells: Vec::with_capacity(src.cells.len()), wrap: src.wrap.clone() };
         row.props.header = false;
         // The new row is another row: it gets an id of its own (`Document::ensure_para_ids`), and
         // the row it copies keeps its id and its cells', above or below it.

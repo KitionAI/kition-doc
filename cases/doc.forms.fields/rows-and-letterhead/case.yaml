@@ -1,0 +1,71 @@
+format: 1
+id: doc.forms.fields/rows-and-letterhead
+feature: doc.forms.fields
+intent: >-
+  A repeating section with items around table rows (a contract's goods list) or around
+  paragraphs is a field of kind repeatingSection and valueKind rows: form.listFields reads its
+  value as a list of objects, one per item, each the item's fields by name, and its fields as the
+  fields inside an item; form.fill with a list of 0, 1 or 5 objects makes that many items (copies of
+  the first; no object leaves one item with its fields empty), fills the fields inside each, takes
+  the other items away, in one undo step, and names a field inside an item in the receipt as
+  name[index].field (unmatched, omitted, rejected). The rows made lay out one below the other, are
+  saved to .docx as w15:repeatingSection and w15:repeatingSectionItem around the rows, read again
+  the same, filled again, and reach another session through the document model. A building block
+  control (w:docPartObj) around paragraphs is a field of kind documentPart and valueKind document:
+  form.fill with an attachment reference to a .docx puts that document's body in the control's
+  place (letterhead insertion), at the top of the page, with its paragraph style and its picture;
+  saved and read again, the letterhead is still in its place, in its style, and filling again
+  replaces it rather than adding a second; another value is refused (wrongKind, missingAsset).
+layer: unit
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/form_rows.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: a_repeating_section_is_a_field_of_rows_with_the_fields_of_an_item
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: rows_are_made_one_per_item_five_one_and_none
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: the_fields_inside_items_answer_in_the_receipt_by_their_place
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: filled_rows_are_saved_and_filled_again
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: filled_rows_reach_another_session_through_the_document_model
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: a_repeating_section_around_paragraphs_repeats_its_paragraphs
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: the_rows_made_lay_out_one_below_the_other
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: a_document_goes_in_a_control_with_its_style_and_picture
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: a_document_field_refuses_other_values
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: a_document_field_is_added_around_paragraphs
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-19"
