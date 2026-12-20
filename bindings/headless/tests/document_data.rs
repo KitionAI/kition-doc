@@ -39,7 +39,8 @@ fn parts(dir: &Path) -> Vec<PathBuf> {
 /// Each comment the document lists: its body and its author.
 async fn comments(kits: &KitManager, view: &DocumentView) -> Vec<(String, String)> {
     let listed = kits.execute(Caller::User, view.kit_id, &view.document_id, "comment.list", Map::new()).await.unwrap().result.unwrap();
-    listed["threads"]
+    // Doc's `comment.list` answers the threads themselves (an array).
+    listed
         .as_array()
         .into_iter()
         .flatten()
@@ -57,7 +58,8 @@ async fn a_thread_keeps_its_author_through_the_mirror_part() {
 
     let first = kits(&dir);
     let view = first.create_at(Caller::User, FILE, Map::new()).await.unwrap();
-    let thread = json!({"body": "Check this before it ships."});
+    // A headless session knows no person: the comment names its author (a user id) and their name.
+    let thread = json!({"body": "Check this before it ships.", "author": "user:ann", "name": "Ann Lee"});
     let file = view.path.clone().unwrap();
     first.execute(Caller::User, view.kit_id, &view.document_id, "comment.add", params(thread)).await.unwrap();
     let written = comments(&first, &view).await;

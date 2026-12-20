@@ -40,8 +40,24 @@ async function openPage(query) {
 // (`caret.docEnd` and `edit.selectAll` are the editor's commands).
 const run = (page, steps) => page.evaluate(async (steps) => (await window.devHost.connection().ai.run(steps, false, { origin: 'system' })).completed.map((step) => step.result), steps)
 const bodyText = async (page) => (await run(page, [{ command: 'file.inspect', params: {} }]))[0].blocks.map((block) => block.text).join('\n')
-/** The object ids of the body's paragraphs, as the KDM state names them (`presence.caret` of the whole body). */
-const paragraphIds = async (page) => (await run(page, [{ command: 'edit.selectAll', params: {} }, { command: 'presence.caret', params: {} }]))[1].selection
+/**
+ * The object ids of the body's paragraphs, as the KDM state names them: what the editor shares as
+ * the person's presence (`?presence=1`) when they select the whole body. (A command's answer to
+ * `ai/run` names them by their tool ids, `para:` and the file's `w14:paraId`, which the file keeps.)
+ */
+async function paragraphIds(page) {
+  await run(page, [{ command: 'caret.docStart', params: {} }])
+  const shared = await page.evaluate(() => window.devHost.presences.length)
+  await page.frameLocator('#kit').getByTestId('kit-text-sink').focus()
+  await page.keyboard.press('ControlOrMeta+a')
+  const last = () => page.evaluate((shared) => {
+    const all = window.devHost.presences.slice(shared)
+    const whole = all.filter((presence) => (presence.selection?.length ?? 0) > 1)
+    return whole.length > 0 ? whole[whole.length - 1].selection : null
+  }, shared)
+  await until(page, async () => (await last()) != null, 'the whole body shared as presence')
+  return last()
+}
 const version = (page) => page.evaluate((path) => window.devHost.files.get(path).version, PATH)
 async function save(page) {
   const before = await version(page)
@@ -52,7 +68,7 @@ const append = (page, text) => run(page, [{ command: 'caret.docEnd', params: {} 
 
 try {
   // The person's editor: the host keeps the KDM state and its checkpoints.
-  const page = await openPage('&kdm-state=1&checkpoints=1')
+  const page = await openPage('&kdm-state=1&checkpoints=1&presence=1')
   await append(page, ' Kept here.')
   await until(page, async () => (await bodyText(page)).includes('Kept here.'), 'the edit')
   await save(page)

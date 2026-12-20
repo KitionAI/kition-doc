@@ -750,11 +750,17 @@ mod tests {
         assert_eq!(after[0]["name"], "Cy");
         assert_eq!(after[0]["mentions"][0]["person"], "user:ann");
         assert_eq!(after[1]["mentions"][0]["person"], "Ann", "a changed body keeps its mentions as they are");
+        // A second time there is nothing left to give back.
+        let none = json!(serde_json::to_value(Damage::None).unwrap());
+        assert_eq!(again.reconcile_comments(&part).unwrap(), none);
         // Undo takes back the edit of the second comment, not the ids given back.
         again.execute("edit.undo", json!({})).unwrap();
         assert_eq!(comments(&mut again)[0]["author"], "user:cy");
-        // A second time there is nothing left to give back.
-        assert_eq!(again.reconcile_comments(&part).unwrap(), json!(serde_json::to_value(Damage::None).unwrap()));
+        assert_eq!(comments(&mut again)[1]["author"], "user:cy");
+        // Its body is the part's again, so the part gives back its mention too, and then nothing.
+        assert_ne!(again.reconcile_comments(&part).unwrap(), none);
+        assert_eq!(comments(&mut again)[1]["mentions"][0]["person"], "user:ann");
+        assert_eq!(again.reconcile_comments(&part).unwrap(), none);
     }
 
     /// With no file yet (empty bytes), the KDM state alone opens: a peer's full change export

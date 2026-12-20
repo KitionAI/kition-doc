@@ -1064,8 +1064,10 @@ impl Session {
             self.run_pushed = false;
             self.comment_made = None;
             // A comment command names threads and comments by their KDM objects' ids
-            // (`thread:<id>`, `comment:<id>`): every comment is one before it runs.
-            if is_comment_command(id) {
+            // (`thread:<id>`, `comment:<id>`): every comment is one before it runs. The anchors
+            // of a host's own threads name no comment, and without a KDM state count in the
+            // body's text ([`crate::cmd::anchors::BODY`]): reading them makes no KDM state.
+            if is_comment_command(id) && !matches!(id, "comment.anchor" | "comment.locate") {
                 self.hold_comments()?;
             }
         }

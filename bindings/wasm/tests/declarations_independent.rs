@@ -1009,8 +1009,13 @@ impl Ownership {
                 if ty == "Document" {
                     named.insert(id, "doc".to_owned());
                 } else if let Some(tool) = &def.tool_id {
-                    let value = kdm_state.get(&id, &tool.field).unwrap();
-                    let value = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+                    // A `$id` tool id (the comment types) is the object's own id, not a field.
+                    let value = if tool.own_id() {
+                        id.as_str().to_owned()
+                    } else {
+                        let value = kdm_state.get(&id, &tool.field).unwrap();
+                        value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
+                    };
                     if let Some(name) = names.get(&format!("{}{value}", tool.prefix)) {
                         named.insert(id, name.clone());
                     }

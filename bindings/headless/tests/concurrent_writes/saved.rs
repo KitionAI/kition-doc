@@ -28,6 +28,12 @@ fn causes(file: &str, write: &str, others: &Value) -> Vec<(&'static str, String)
                 // literally (kition-sdk's `reread::diff_paired` pairs the objects but not the
                 // marks naming them).
                 "inline object's minted id in its text mark"
+            } else if write == "add a comment" && field == "author" && change["id"].as_str().is_some_and(|id| id.starts_with("comment:")) {
+                // The agent's comment is written as its principal id; a `.docx` carries no user ids
+                // (a250a2ba), so the file read again names the author by name. The comments part
+                // gives the id back when a session opens the file (`model.reconcileComments`), not
+                // on a reread within the session.
+                "a comment author's principal id the .docx has no place for"
             } else {
                 "unexplained"
             };

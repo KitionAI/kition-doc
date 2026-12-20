@@ -567,7 +567,8 @@ fn suggestion_rejected() -> Result<DocDocument, String> {
 // --- Samples and their check --------------------------------------------------------------------
 
 /// What a thread list says that a `.docx` keeps: each thread's quote and resolved flag, and its
-/// comments' names, texts, mentions and suggestions (a principal id is not kept in a `.docx`; ids are a session's own),
+/// comments' names, texts, mentions and suggestions (a principal id is not kept in a `.docx`, an
+/// author's nor a mentioned person's: a mention keeps its name and place; ids are a session's own),
 /// sorted.
 pub fn summary(doc: &mut DocDocument) -> Result<Vec<Value>, String> {
     let mut list: Vec<Value> = threads(doc)?
@@ -577,7 +578,15 @@ pub fn summary(doc: &mut DocDocument) -> Result<Vec<Value>, String> {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|c| json!({ "name": c["name"], "body": c["body"], "mentions": c["mentions"], "suggest": c["suggest"] }))
+                .map(|c| {
+                    let mentions: Vec<Value> = c["mentions"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|m| json!({ "name": m["name"], "start": m["start"], "length": m["length"] }))
+                        .collect();
+                    json!({ "name": c["name"], "body": c["body"], "mentions": mentions, "suggest": c["suggest"] })
+                })
                 .collect();
             json!({ "quote": t["anchor"]["quote"], "resolved": t["resolved"], "comments": comments })
         })

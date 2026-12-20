@@ -1406,6 +1406,14 @@ impl DocDocument {
         self.session().set_comment_only(comment_only);
     }
 
+    /// Makes every comment an object of the KDM state now (the KDM state made if there is none),
+    /// as a comment command does before it runs. A read-only session's editor asks it when it
+    /// opens: its comments are named by those objects' ids (`thread:<id>`), and in a read-only
+    /// session a command that makes a KDM state is refused as an edit, `comment.list` too.
+    pub fn hold_comments(&mut self) -> Result<(), String> {
+        self.session().hold_comments().map_err(|error| error.to_string())
+    }
+
     /// The person the host signed in (principal id and display name): the comments a person's
     /// commands write are theirs, whatever the call names, and their own comments are the ones
     /// they may edit (an agent's call still names who writes).
@@ -1541,6 +1549,12 @@ pub mod web {
         #[wasm_bindgen(js_name = setCommentOnly)]
         pub fn set_comment_only(&mut self, comment_only: bool) {
             self.0.set_comment_only(comment_only);
+        }
+
+        /// Makes every comment an object of the KDM state now (see `DocDocument::hold_comments`).
+        #[wasm_bindgen(js_name = holdComments)]
+        pub fn hold_comments(&mut self) -> Result<(), JsError> {
+            self.0.hold_comments().map_err(|error| JsError::new(&error))
         }
 
         // Kition phase 3e, Task 3: the collaboration members (engine contract 2). Shapes mirror

@@ -3,7 +3,8 @@
 // The person comments on a selection in the comments panel, replies, edits the comment, goes to a
 // thread from the panel, resolves it and deletes another; saved, the .docx holds the thread with
 // its reply, its edited text and its resolved state in the parts comments have; opened again, the
-// editor lists the same thread.
+// editor lists the same thread. The person is an editor the host names (`?as=editor`): a comment's
+// text is only its author's to edit (KitCommon CM-C12), so a session without a person edits none.
 import { inflateRawSync } from 'node:zlib'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
@@ -60,7 +61,7 @@ const open = async () => {
 }
 
 try {
-  await page.goto(`${origin}/tests/host/comments.html`)
+  await page.goto(`${origin}/tests/host/comments.html?as=editor`)
   await open()
   const kit = page.frameLocator('#kit')
   const panel = () => kit.getByTestId('doc-comments-panel')

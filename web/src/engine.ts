@@ -22,6 +22,9 @@ export function engineManifest(host: HostConnection): KitModuleManifest {
       ...(onMac() ? [{ method: 'setMac', args: [true] }] : []),
       ...(canvas ? [{ method: 'setBackdrop', args: [canvas] }] : []),
       ...(readOnly && identity?.canComment ? [{ method: 'setCommentOnly', args: [true] }] : []),
+      // Comments are named by their KDM objects' ids, and a read-only session refuses a command
+      // that makes the KDM state (`comment.list` too): every comment is one from the start.
+      ...(readOnly ? [{ method: 'holdComments', args: [] }] : []),
     ],
     // The web build embeds no CJK face: Chinese, and the metric-compatible stand-ins for Office's
     // fonts (decision F1), copied from kition-fonts by build-engine.sh.
