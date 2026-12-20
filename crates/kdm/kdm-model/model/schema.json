@@ -475,7 +475,7 @@
     },
     "CommentThread": {
       "batchOps": { "*": { "direct": true } },
-      "toolId": { "field": "id", "prefix": "thread:" },
+      "toolId": { "field": "$id", "prefix": "thread:" },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "anchor": { "kind": "json", "type": "kdm.CommentAnchor" },
@@ -491,7 +491,7 @@
     },
     "Comment": {
       "batchOps": { "*": { "direct": true } },
-      "toolId": { "field": "id", "prefix": "comment:" },
+      "toolId": { "field": "$id", "prefix": "comment:" },
       "fields": {
         "id": { "kind": "string", "optional": true, "readOnly": true },
         "author": { "kind": "string" },
