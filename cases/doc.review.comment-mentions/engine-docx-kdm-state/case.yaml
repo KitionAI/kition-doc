@@ -14,7 +14,7 @@ layer: gate
 tags: [comments, conversion, collab]
 source:
   kind: synthetic
-  from: kition-plan plans/2026-12-14-office-comments-ooxml.md section 12 (I1)
+  from: crates/engine/engine/tests/comment_threads.rs
   license: owned
 input: []
 steps:

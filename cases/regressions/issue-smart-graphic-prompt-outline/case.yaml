@@ -13,7 +13,7 @@ input: []
 steps:
   - cargo-test:
       package: kition-doc-layout
-      filter: graphic_prompts_are_drawn_as_outlines_not_text
+      filter: graphic_prompts_are_drawn_as_outlines_on_screen_and_left_out_of_print
 expected:
   - actual: out:cargo-test
     compare: exit
