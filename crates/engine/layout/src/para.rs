@@ -632,10 +632,14 @@ impl<'a> Builder<'a> {
             let Some(st) = self.styles.get(si as usize).cloned() else { continue };
             let upper = rc.caps || small;
             let map = |c: char| if upper { c.to_uppercase().next().unwrap_or(c) } else { c };
+            // Text is set with each glyph's own advance: no pair kerning and no ligatures, whatever
+            // the run's kerning size. Complex scripts keep their fonts' defaults (joining forms).
+            let plain = [kition_doc_fonts::feature_value(b"kern", 0), kition_doc_fonts::feature_value(b"liga", 0)];
+            let features: &[kition_doc_fonts::Feature] = if key.complex || key.rtl { &[] } else { &plain };
             let shaped = if use_levels {
-                kition_doc_fonts::shape_run(&st.face, sub, &[], map, key.rtl)
+                kition_doc_fonts::shape_run(&st.face, sub, features, map, key.rtl)
             } else {
-                kition_doc_fonts::shape(&st.face, sub, &[], map)
+                kition_doc_fonts::shape(&st.face, sub, features, map)
             };
             let k = st.size / st.face.upem.max(1.0) as f32;
             let hscale = rc.scale / 100.0;

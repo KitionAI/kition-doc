@@ -225,7 +225,18 @@ struct CatalogEntry {
     family: String,
     style: String,
     legacy: String,
+    /// The family's names in other languages ("圆体-简" for Yuanti SC).
+    aliases: Vec<String>,
     path: std::path::PathBuf,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl CatalogEntry {
+    fn named(&self, family: &str) -> bool {
+        self.family.eq_ignore_ascii_case(family)
+            || self.legacy.eq_ignore_ascii_case(family)
+            || self.aliases.iter().any(|a| a.eq_ignore_ascii_case(family))
+    }
 }
 
 /// Process-wide font database.
@@ -360,8 +371,14 @@ pub(crate) fn legacy_family(family: &str, style: &str) -> String {
 /// (family, style, legacy family) of every face in the font file at `path`, reading only its
 /// table directories and `name` and `fvar` tables: a scan opens hundreds of font files, many of
 /// them megabytes long. A variable font yields one entry per named instance, as it does loaded.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 fn file_face_names(path: &std::path::Path) -> Vec<(String, String, String)> {
+    file_faces(path).into_iter().map(|(family, style, legacy, _)| (family, style, legacy)).collect()
+}
+
+/// [`file_face_names`] with each face's family names in other languages.
+#[cfg(not(target_arch = "wasm32"))]
+fn file_faces(path: &std::path::Path) -> Vec<(String, String, String, Vec<String>)> {
     use std::io::{Read, Seek, SeekFrom};
     /// Caps on what a (possibly damaged) file can make the scan read.
     const MAX_FACES: u32 = 256;
@@ -407,8 +424,19 @@ fn file_face_names(path: &std::path::Path) -> Vec<(String, String, String)> {
             tables.push((*b"name", name));
             // A font holding just those tables, to read them as the font itself would.
             let font = mini_font(&tables);
-            let faces = font_faces(&skrifa::FontRef::new(&font).ok()?, 0);
-            Some(faces.into_iter().map(|f| (f.family, f.style, f.legacy)).collect::<Vec<_>>())
+            let font = skrifa::FontRef::new(&font).ok()?;
+            let faces = font_faces(&font, 0);
+            let names = localized_families(&font);
+            Some(
+                faces
+                    .into_iter()
+                    .map(|f| {
+                        let aliases =
+                            names.iter().filter(|n| !n.eq_ignore_ascii_case(&f.family) && !n.eq_ignore_ascii_case(&f.legacy)).cloned().collect();
+                        (f.family, f.style, f.legacy, aliases)
+                    })
+                    .collect::<Vec<_>>(),
+            )
         })
         .flatten()
         .collect()
@@ -450,8 +478,8 @@ pub fn no_system_fonts() {
     FontDb::global().set_system_fallback(false);
 }
 
-/// The platform's font folders (the system's and the user's), scanned by [`FontDb::global`].
-/// Empty on wasm and after [`no_system_fonts`].
+/// The platform's font folders (the system's and the user's) and those `KITION_FONT_DIRS` names,
+/// scanned by [`FontDb::global`]. Empty on wasm and after [`no_system_fonts`].
 pub fn system_font_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
     if cfg!(target_arch = "wasm32") || !SYSTEM_FONTS.load(Ordering::Relaxed) {
@@ -492,6 +520,11 @@ pub fn system_font_dirs() -> Vec<std::path::PathBuf> {
             dirs.push(h.join(".fonts"));
             dirs.push(h.join(".local/share/fonts"));
         }
+    }
+    // More folders scanned like the installed ones (`:`-separated), for tools laying documents
+    // out with another machine's fonts.
+    if let Some(more) = std::env::var_os("KITION_FONT_DIRS") {
+        dirs.extend(std::env::split_paths(&more));
     }
     dirs
 }
@@ -602,16 +635,21 @@ fn make_face(bytes: FontBytes, index: u32, family: String, style: String, legacy
 
 /// A face's family names in every language its name table has, but the ones it is known by.
 fn family_aliases(font: &skrifa::FontRef<'_>, face: &FontFace) -> Vec<String> {
-    let mut aliases: Vec<String> = Vec::new();
+    localized_families(font).into_iter().filter(|name| !face.named(name)).collect()
+}
+
+/// A font's typographic and legacy family names in every language its name table has, once each.
+fn localized_families(font: &skrifa::FontRef<'_>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
     for id in [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME] {
         for name in font.localized_strings(id) {
             let name = name.to_string();
-            if !name.is_empty() && !face.named(&name) && !aliases.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
-                aliases.push(name);
+            if !name.is_empty() && !names.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
+                names.push(name);
             }
         }
     }
-    aliases
+    names
 }
 
 /// The named style part of a style with axis settings (`Bold {wght:650}` → `Bold`).
@@ -816,8 +854,12 @@ impl FontDb {
         for bytes in files {
             let data = Arc::new(bytes);
             for f in enumerate_faces(&data) {
-                if let Some(f) = make_face(FontBytes::Owned(data.clone()), f.index, f.family, f.style, f.legacy, f.coords) {
-                    new.push(Arc::new(f));
+                let index = f.index;
+                if let Some(mut face) = make_face(FontBytes::Owned(data.clone()), index, f.family, f.style, f.legacy, f.coords) {
+                    // An installed face answers to its family's names in other languages too, as a
+                    // lent one does.
+                    face.aliases = skrifa::FontRef::from_index(&data, index).map(|font| family_aliases(&font, &face)).unwrap_or_default();
+                    new.push(Arc::new(face));
                 }
             }
         }
@@ -890,8 +932,8 @@ impl FontDb {
                 if !matches!(ext.as_deref(), Some("ttf" | "otf" | "ttc" | "otc")) {
                     continue;
                 }
-                for (family, style, legacy) in file_face_names(&p) {
-                    found.push(CatalogEntry { family, style, legacy, path: p.clone() });
+                for (family, style, legacy, aliases) in file_faces(&p) {
+                    found.push(CatalogEntry { family, style, legacy, aliases, path: p.clone() });
                 }
             }
         }
@@ -917,11 +959,7 @@ impl FontDb {
         }
         let paths: Vec<std::path::PathBuf> = {
             let cat = self.read_catalog();
-            let families: Vec<&str> = cat
-                .iter()
-                .filter(|c| c.family.eq_ignore_ascii_case(family) || c.legacy.eq_ignore_ascii_case(family))
-                .map(|c| c.family.as_str())
-                .collect();
+            let families: Vec<&str> = cat.iter().filter(|c| c.named(family)).map(|c| c.family.as_str()).collect();
             let mut p: Vec<_> = cat.iter().filter(|c| families.iter().any(|f| c.family.eq_ignore_ascii_case(f))).map(|c| c.path.clone()).collect();
             p.sort();
             p.dedup();
@@ -959,7 +997,7 @@ impl FontDb {
             return true;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self.read_catalog().iter().any(|c| c.family.eq_ignore_ascii_case(family) || c.legacy.eq_ignore_ascii_case(family)) {
+        if self.read_catalog().iter().any(|c| c.named(family)) {
             return true;
         }
         false

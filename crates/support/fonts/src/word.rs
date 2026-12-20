@@ -109,7 +109,7 @@ fn substitutes(family: &str) -> &'static [&'static str] {
         "cambria math" => MATH,
         "arial" | "helvetica" | "arial nova" => ARIAL,
         "times new roman" | "times" => TIMES,
-        "courier new" | "courier" => COURIER,
+        "courier new" => COURIER,
         "consolas" | "lucida console" | "cascadia code" | "cascadia mono" => MONO,
         // Symbol-encoded fonts keep a symbol face; Segoe UI Symbol, which holds text too, is a
         // missing Latin family like the others.
@@ -234,7 +234,12 @@ pub fn resolve(family: &str, bold: bool, italic: bool) -> Resolved {
     {
         return *r;
     }
-    let available = |name: &str| db.has_family(name).then(|| db.face(name, style_name(bold, italic))).filter(|face| face.named(name));
+    // A face without an OS/2 table (the old Courier of macOS) is not used: its family is missing.
+    let available = |name: &str| {
+        db.has_family(name)
+            .then(|| db.face(name, style_name(bold, italic)))
+            .filter(|face| face.named(name) && face.skrifa().is_some_and(|f| f.os2().is_ok()))
+    };
     let requested = available(family);
     let substituted = requested.is_none();
     let face = requested
@@ -554,6 +559,8 @@ pub fn measured_line_metrics(family: &str) -> Option<(f64, f64)> {
         }
         "fangsong" => (0.863, 0.25),
         f if f.contains("仿宋") => (0.863, 0.25),
+        // 等线 (DengXian) in a face 1.36 em tall, 0.983 em of it above the baseline.
+        "dengxian" | "等线" | "dengxian light" | "等线 light" => return Some((0.983, 0.377)),
         // The Song, Hei and Kai faces stand 0.969 em above the baseline and 0.329 em below.
         f if !f.starts_with("华文") && regional_list(f).is_some_and(|l| [SONG, HEI, KAI].iter().any(|s| std::ptr::eq(*s, l))) => {
             return Some((0.969, 0.329));
@@ -587,7 +594,9 @@ pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
             let extra = (a + d) * (EAST_ASIAN_LINE_FACTOR - 1.0) / 2.0;
             v = (a + extra, d + extra);
         } else if let Some(m) = hhea.filter(ok) {
-            v = m;
+            // The Windows ascent and descent when they stand taller (Helvetica's 1.175 em against
+            // its hhea 1 em).
+            v = win.filter(ok).filter(|w| w.0 + w.1 > m.0 + m.1).unwrap_or(m);
         } else if let Some(m) = win.filter(ok) {
             v = m;
         }
