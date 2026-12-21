@@ -308,9 +308,9 @@ async fn paragraph_property_commands_hold_paragraph_inputs() {
             ),
             (
                 "paragraph.set",
-                json!({ "props": { "tabs": [{ "pos": 72 }] } }),
-                json!({ "tabs": [{ "pos": 36 }] }),
-                "/props/tabs/0/pos",
+                json!({ "props": { "tabs": [{ "position": 72 }] } }),
+                json!({ "tabs": [{ "position": 36 }] }),
+                "/props/tabs/0/position",
                 json!(72.0),
                 true,
             ),
@@ -712,7 +712,7 @@ async fn removing_headers_rests_on_nested_body_section_properties() {
             let f = Fixture::with(Guard::Premise, &imported);
             let path = if outside { json!([0]) } else { json!([4, 0, 0, 0]) };
             let p = f.disk().execute("file.paragraph", json!({ "path": path })).unwrap();
-            let id = format!("para:{:08X}", p["paragraph"]["props"]["paraId"].as_u64().unwrap());
+            let id = format!("para:{:08X}", p["paragraph"]["props"]["paragraphId"].as_u64().unwrap());
             if !outside {
                 // Served open normalizes cell sections away. Seed the supported live-model
                 // path before observing it; the outside route uses a persisted body section.

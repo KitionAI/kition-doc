@@ -269,7 +269,7 @@ pub struct Comment {
     /// The `w14:paraId` of the comment's last paragraph in the file it was read from (eight hex
     /// digits), which `commentsExtended`, `commentsIds` and replies name it by; written back while
     /// it is still unique. Empty for comments made in Kition (the writer gives them one).
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(rename = "paragraphId", skip_serializing_if = "String::is_empty")]
     pub para_id: String,
     /// The comment's durable id (`w16cid:durableId` in `commentsIds.xml`, eight hex digits), which
     /// `commentsExtensible.xml` names it by. Empty when the file had none.

@@ -132,7 +132,7 @@ fn chinese_characters_are_words() {
 #[test]
 fn an_underscore_leader_is_one_line() {
     let mut s = session();
-    run(&mut s, "paragraph.tabs", json!({"tabs": [{"pos": 300, "align": "right", "leader": "underscore"}]}));
+    run(&mut s, "paragraph.tabs", json!({"tabs": [{"position": 300, "align": "right", "leader": "underscore"}]}));
     run(&mut s, "text.insert", json!({"text": "Name"}));
     run(&mut s, "text.tab", json!({}));
     run(&mut s, "text.insert", json!({"text": "1"}));

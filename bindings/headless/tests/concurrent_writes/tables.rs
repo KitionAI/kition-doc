@@ -112,7 +112,7 @@ fn paragraphs(doc: &mut DocDocument) -> Vec<Para> {
         }
         let mut props = p["props"].clone();
         if let Some(map) = props.as_object_mut() {
-            map.remove("paraId");
+            map.remove("paragraphId");
         }
         out.push(Para { id: block["id"].as_str().unwrap_or_default().to_owned(), chars: text.chars().collect(), marks, props: props.to_string() });
     }

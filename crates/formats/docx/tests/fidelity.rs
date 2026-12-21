@@ -155,7 +155,7 @@ fn renumber_parts(value: &mut Value) {
 
 /// Keys whose values are ids or caches a re-import may renumber without losing anything.
 fn ignored(key: &str) -> bool {
-    matches!(key, "rev" | "rsid" | "paraId" | "textId")
+    matches!(key, "rev" | "rsid" | "paragraphId" | "textId")
 }
 
 /// Whether two numbers of `class` are the same after a round trip: unit conversions (twips, EMU,

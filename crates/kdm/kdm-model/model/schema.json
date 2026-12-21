@@ -23,7 +23,7 @@
           "description": "numbered inline ids and their stored frames in story order; drawing stack and connector commands consume this index",
           "premiseOnly": true
         },
-        "paraIds": {
+        "paragraphIds": {
           "description": "the sorted set of paragraph and row ids in body and parts, as a fingerprint; fragment insertion reads this set to clear copied ids that are still in use",
           "premiseOnly": true
         },
@@ -505,7 +505,7 @@
           "description": "What the `.docx` kept of the comment beside the shared comment members.",
           "members": {
             "date": { "kind": "string", "description": "A `.docx`'s own spelling of the time in its local time, written back, where the file gave a UTC time (`created`) beside it.", "optional": true },
-            "paraId": { "kind": "string", "description": "The comment's paragraph id in the file.", "optional": true },
+            "paragraphId": { "kind": "string", "description": "The comment's paragraph id in the file.", "optional": true },
             "durableId": { "kind": "string", "description": "The comment's durable id in the file.", "optional": true },
             "resolved": { "const": true, "description": "A reply marked done.", "optional": true },
             "thread": { "kind": "string", "description": "The `CommentThread` it was written in.", "optional": true },
@@ -582,7 +582,7 @@
     "ColorKept": {
       "description": "What a `.docx` wrote for a theme colour that the colour does not give back, kept beside the colour and written back while the colour still resolves to `resolved`; an editor or an agent never reads it.",
       "members": {
-        "val": { "kind": "string", "description": "The file's value: `RRGGBB` or `auto`." },
+        "value": { "kind": "string", "description": "The file's value: `RRGGBB` or `auto`." },
         "resolved": { "format": "rgb", "description": "The colour the theme colour resolved to when read." }
       }
     },
@@ -782,7 +782,7 @@
     },
     "TabStop": {
       "members": {
-        "pos": { "kind": "number", "unit": "pt", "description": "From the paragraph's indent." },
+        "position": { "kind": "number", "unit": "pt", "description": "From the paragraph's indent." },
         "align": { "values": ["left", "center", "right", "decimal", "bar", "clear"] },
         "leader": { "values": ["none", "dot", "hyphen", "underscore", "middleDot"] }
       }
@@ -890,7 +890,7 @@
           "optional": true
         },
         "shadingKept": { "type": "ColorKept", "description": "The `.docx` spelling of `shading`.", "optional": true },
-        "paraId": { "kind": "integer", "description": "The paragraph's id in the `.docx` (`w14:paraId`).", "optional": true },
+        "paragraphId": { "kind": "integer", "description": "The paragraph's id in the `.docx` (`w14:paraId`).", "optional": true },
         "numberingChange": { "type": "NumChange", "optional": true },
         "formatChange": { "type": "ParaChange", "optional": true },
         "control": { "type": "ControlMarks", "description": "The paragraph opens or closes a content control with these marks.", "optional": true }
@@ -1078,7 +1078,7 @@
         "height": { "type": "RowHeight", "description": "Left out: as tall as its contents.", "optional": true },
         "repeatHeader": { "const": true, "description": "Repeated at the top of each page.", "optional": true },
         "allowSplit": { "const": false, "description": "Kept on one page; left out, it may break across pages.", "optional": true },
-        "paraId": { "kind": "integer", "description": "The row's id in the `.docx` (`w14:paraId`).", "optional": true },
+        "paragraphId": { "kind": "integer", "description": "The row's id in the `.docx` (`w14:paraId`).", "optional": true },
         "exceptions": {
           "kind": "string",
           "description": "Table properties that differ for this row (`w:tblPrEx`), kept as their XML for the `.docx`.",
@@ -1200,7 +1200,7 @@
       "description": "A package relationship that kept XML names.",
       "members": {
         "id": { "kind": "string", "description": "The relationship id (`rId3`)." },
-        "relType": { "kind": "string", "description": "Its type, the last part of the type's URI (`oleObject`, `image`)." },
+        "relationshipType": { "kind": "string", "description": "Its type, the last part of the type's URI (`oleObject`, `image`)." },
         "target": { "kind": "string", "description": "The part it names, or an address outside the package." },
         "external": { "const": true, "description": "The target is outside the package.", "optional": true }
       }

@@ -1023,6 +1023,7 @@ impl TabLeader {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TabStop {
     /// Points from the paragraph's left indent origin (the text column's left edge).
+    #[serde(rename = "position")]
     pub pos: f32,
     #[serde(default)]
     pub align: TabAlign,
@@ -1336,6 +1337,7 @@ pub struct ParaProps {
     /// The paragraph's id (`w14:paraId`, below 0x80000000), not formatting: kept from the file,
     /// written while unique in the package (a copy made by splitting or pasting gets a fresh one).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "paragraphId")]
     pub para_id: Option<u32>,
     /// Tracked change of the list numbering (`w:numberingChange`), stored as `numberingChange`.
     #[serde(rename = "numberingChange", skip_serializing_if = "Option::is_none")]
@@ -1571,6 +1573,7 @@ pub struct RowProps {
     pub cant_split: bool,
     /// The row's id (`w14:paraId` on `w:tr`), as [`ParaProps::para_id`].
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "paragraphId")]
     pub para_id: Option<u32>,
     /// The row's table property exceptions (`w:tblPrEx`: borders, cell margins, shading… that
     /// differ from the table's for this row), kept as their XML for round trip; layout does not

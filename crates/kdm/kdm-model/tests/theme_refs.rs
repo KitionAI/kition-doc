@@ -63,7 +63,7 @@ fn theme_references_and_paragraph_ids_replicate_and_older_builds_read_them() {
     // The paragraph's shading is the shared colour; its id is beside it.
     let meta: Value = kdm_state.get(&ids.body[0].object, "paragraph").unwrap_or_else(|error| panic!("para: {error}"));
     let props = meta.get("props").cloned().unwrap_or_default();
-    assert_eq!(props.get("paraId").and_then(Value::as_u64), Some(0x1A2B_3C4D));
+    assert_eq!(props.get("paragraphId").and_then(Value::as_u64), Some(0x1A2B_3C4D));
     assert_eq!(props.get("shading"), Some(&json!({"theme": "background1", "mods": [{"kind": "luminanceMultiply", "amount": 0.94902}]})), "{props}");
     let runs = kdm_state.text_delta(&ids.body[0].object, "text").unwrap_or_else(|error| panic!("text: {error}"));
     let marks = Value::Object(runs[0].attributes.clone().into_iter().collect());

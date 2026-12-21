@@ -1262,10 +1262,10 @@ impl Writer<'_, '_> {
     }
 }
 
-/// A kept relationship: its id, type (`relType`), target, and `external` when the target is
+/// A kept relationship: its id, type (`relationshipType`), target, and `external` when the target is
 /// outside the package.
 pub(crate) fn kept_rel(id: &str, rel_type: &str, target: &str, external: bool) -> Value {
-    let mut rel = json!({ "id": id, "relType": rel_type, "target": target });
+    let mut rel = json!({ "id": id, "relationshipType": rel_type, "target": target });
     if external && let Some(map) = rel.as_object_mut() {
         map.insert("external".into(), json!(true));
     }

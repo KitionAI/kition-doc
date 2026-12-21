@@ -158,7 +158,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"eastAsianLineBreak"?: bool (East Asian line-breaking rules), "latinLineBreak"?: bool (true: Latin words may break at any character), "hangingPunctuation"?: bool, "compressLineStartPunctuation"?: bool, "spaceEastAsianLatin"?: bool (space between Asian and Latin text), "spaceEastAsianDigits"?: bool (space between Asian text and numbers)}, the paragraph's stored names — flags left out stay as they are; returns the flags at the caret"#,
         ),
         CommandSpec::new("paragraph.tabs", "Tabs", "Home › Paragraph › Paragraph", tabs).params(
-            r#"{"tabs"?: [TabStop] (replace the direct stops), "set"?: [TabStop], "clear"?: [pt], "clearAll"?: bool, "default"?: pt} where TabStop = {"pos": pt, "align"?: "left|center|right|decimal|bar", "leader"?: "none|dot|hyphen|underscore|middleDot"}"#,
+            r#"{"tabs"?: [TabStop] (replace the direct stops), "set"?: [TabStop], "clear"?: [pt], "clearAll"?: bool, "default"?: pt} where TabStop = {"position": pt, "align"?: "left|center|right|decimal|bar", "leader"?: "none|dot|hyphen|underscore|middleDot"}"#,
         ),
         CommandSpec::new("paragraph.outlineLevel", "Outline Level", "Home › Paragraph › Paragraph", |s, v| {
             if v.get("level").is_some() {

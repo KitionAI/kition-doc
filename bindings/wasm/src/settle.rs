@@ -1,5 +1,5 @@
 //! Settling a batch of object-model operations: a paragraph a batch made
-//! (or copied, with another's `paraId` in its `para` register) gets its own `w14:paraId` and tool
+//! (or copied, with another's `paragraphId` in its `para` register) gets its own `w14:paraId` and tool
 //! id in the same transaction, as the saved file will hold them, so the batch's receipt names it
 //! by the id it keeps, and a reread of the saved file finds nothing new.
 use std::collections::HashSet;
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 /// The `w14:paraId` a `para` register holds.
 fn para_id(para: &Value) -> Option<u32> {
-    para.get("props")?.get("paraId")?.as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v < 0x8000_0000)
+    para.get("props")?.get("paragraphId")?.as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v < 0x8000_0000)
 }
 
 /// A fresh id derived from the object id, probed past every id in use.
@@ -45,7 +45,7 @@ fn settle(tx: &mut Tx<'_>) -> Result<(), String> {
         }
     }
     for row in tx.objects_of_type("Row") {
-        if let Some(v) = tx.get(&row, "props").ok().as_ref().and_then(|props| props.get("paraId")).and_then(Value::as_u64) {
+        if let Some(v) = tx.get(&row, "props").ok().as_ref().and_then(|props| props.get("paragraphId")).and_then(Value::as_u64) {
             used.insert(u32::try_from(v).unwrap_or(0));
         }
     }
@@ -61,7 +61,7 @@ fn settle(tx: &mut Tx<'_>) -> Result<(), String> {
         if let Some(map) = para.as_object_mut() {
             let props = map.entry("props").or_insert_with(|| json!({}));
             if let Some(props) = props.as_object_mut() {
-                props.insert("paraId".into(), json!(v));
+                props.insert("paragraphId".into(), json!(v));
             }
         }
         tx.set(&object, "paragraph", para).map_err(|e| e.to_string())?;

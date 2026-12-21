@@ -281,14 +281,14 @@ struct EmbeddedForm {
 #[serde(default, rename_all = "camelCase")]
 struct EmbeddedRefForm {
     id: String,
-    rel_type: String,
+    relationship_type: String,
     target: String,
     external: bool,
 }
 
 fn embedded_from(value: &Value) -> Option<std::sync::Arc<Embedded>> {
     let form = EmbeddedForm::deserialize(value).ok()?;
-    let refs = form.refs.into_iter().map(|r| EmbeddedRef { id: r.id, kind: r.rel_type, target: r.target, external: r.external }).collect();
+    let refs = form.refs.into_iter().map(|r| EmbeddedRef { id: r.id, kind: r.relationship_type, target: r.target, external: r.external }).collect();
     Some(std::sync::Arc::new(Embedded { xml: form.xml, refs }))
 }
 

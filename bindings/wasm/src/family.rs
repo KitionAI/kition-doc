@@ -1371,7 +1371,7 @@ impl DocDocument {
         {
             hold_paragraph(doc, &to, &["text"], under);
             crate::place::hit_premises(doc, &to, under);
-            under.premises.push(Premise::on(ROOT).fields(["~paraIds"]).positions(Vec::<String>::new()));
+            under.premises.push(Premise::on(ROOT).fields(["~paragraphIds"]).positions(Vec::<String>::new()));
         }
         for at in drawing_destinations(&session, command, params, &a, &b) {
             hold_paragraph(doc, &at, &["text"], under);
@@ -1639,7 +1639,7 @@ impl DocDocument {
         if matches!(command, "edit.paste" | "edit.pasteAllClipboard" | "edit.pasteClipboardItem" | "text.insertFromFile")
             || (command == "edit.pasteSpecial" && !matches!(params.get("as").and_then(Value::as_str), None | Some("text" | "plain" | "unformatted")))
         {
-            under.premises.push(Premise::on(ROOT).fields(["~paraIds"]).positions(Vec::<String>::new()));
+            under.premises.push(Premise::on(ROOT).fields(["~paragraphIds"]).positions(Vec::<String>::new()));
         }
         match command {
             "edit.pasteSpecial" if html => more.extend(["lists", "media", "numbering", "revisions"]),
@@ -2122,17 +2122,18 @@ impl DocDocument {
                     .push(kition_kit::DerivedValues { id: serde_json::json!(ROOT), values: [("bookmarks".to_owned(), value)].into_iter().collect() }),
             }
         }
-        if (ids.is_empty() || ids.iter().any(|id| id == ROOT)) && (names.is_empty() || names.iter().any(|name| name == "paraIds")) {
+        if (ids.is_empty() || ids.iter().any(|id| id == ROOT)) && (names.is_empty() || names.iter().any(|name| name == "paragraphIds")) {
             let mut ids: Vec<u32> = self.session.borrow().doc.para_ids_in_use().into_iter().collect();
             ids.sort_unstable();
             let value = fingerprint_of(&serde_json::json!(ids)).into();
             match out.iter_mut().find(|entry| entry.id == ROOT) {
                 Some(entry) => {
-                    entry.values.insert("paraIds".to_owned(), value);
+                    entry.values.insert("paragraphIds".to_owned(), value);
                 }
-                None => {
-                    out.push(kition_kit::DerivedValues { id: serde_json::json!(ROOT), values: [("paraIds".to_owned(), value)].into_iter().collect() })
-                }
+                None => out.push(kition_kit::DerivedValues {
+                    id: serde_json::json!(ROOT),
+                    values: [("paragraphIds".to_owned(), value)].into_iter().collect(),
+                }),
             }
         }
         let mut at: std::collections::HashMap<Value, usize> = out.iter().enumerate().map(|(i, d)| (d.id.clone(), i)).collect();

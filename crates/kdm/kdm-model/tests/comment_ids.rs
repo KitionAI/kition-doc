@@ -63,7 +63,7 @@ fn comment_ids_and_people_replicate_and_save() {
     assert_eq!(kdm_state.text(first, "body").ok().as_deref(), Some("Check this"));
     let props: Value = kdm_state.get(first, "props").unwrap_or_else(|error| panic!("props: {error}"));
     assert_eq!(props.get("durableId").and_then(Value::as_str), Some("5E6F7081"));
-    assert_eq!(props.get("paraId").and_then(Value::as_str), Some("1A2B3C4D"));
+    assert_eq!(props.get("paragraphId").and_then(Value::as_str), Some("1A2B3C4D"));
     assert_eq!(props.get("date").and_then(Value::as_str), Some("2026-03-01T09:00:00Z"));
 
     // The objects of a comment with a durable id take the ids it gives (`ObjectId::derived` of

@@ -154,7 +154,7 @@ fn base(tracked: bool) -> Base {
     let thread = added["id"].as_str().unwrap().to_owned();
     let bytes = doc.save(None).unwrap();
     let cell =
-        DocDocument::open(FILE, &bytes).unwrap().execute("file.paragraph", json!({ "path": [5, 0, 1, 0] })).unwrap()["paragraph"]["props"]["paraId"]
+        DocDocument::open(FILE, &bytes).unwrap().execute("file.paragraph", json!({ "path": [5, 0, 1, 0] })).unwrap()["paragraph"]["props"]["paragraphId"]
             .as_u64()
             .map(|id| format!("para:{id:08X}"))
             .unwrap();

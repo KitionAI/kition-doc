@@ -289,7 +289,7 @@ fn a_run_with_a_theme_colour_is_the_shared_colour() {
     };
     stored(
         &run,
-        r##"{"bold":true,"underlineColor":{"auto":true},"color":{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.74902}]},"colorKept":{"val":"2F5496","resolved":"#104861"}}"##,
+        r##"{"bold":true,"underlineColor":{"auto":true},"color":{"theme":"accent1","mods":[{"kind":"luminanceMultiply","amount":0.74902}]},"colorKept":{"value":"2F5496","resolved":"#104861"}}"##,
     );
     let tinted = CharProps { color: Some(theme_color(SchemeSlot::Text2, Some(0x99), None)), ..Default::default() };
     stored(&tinted, r#"{"color":{"theme":"text2","mods":[{"kind":"luminanceMultiply","amount":0.6},{"kind":"luminanceOffset","amount":0.4}]}}"#);

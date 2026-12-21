@@ -870,7 +870,7 @@ fn registers(
         props.insert("inPeople".into(), json!(true));
     }
     if !c.para_id.is_empty() {
-        props.insert("paraId".into(), json!(c.para_id));
+        props.insert("paragraphId".into(), json!(c.para_id));
     }
     if !c.durable_id.is_empty() {
         props.insert("durableId".into(), json!(c.durable_id));
@@ -1249,7 +1249,7 @@ pub(crate) fn read(
                 parent,
                 resolved: if n == 0 { resolved } else { props.get("resolved").and_then(Value::as_bool).unwrap_or(false) },
                 part,
-                para_id: string(&props, "paraId").unwrap_or_default(),
+                para_id: string(&props, "paragraphId").unwrap_or_default(),
                 durable_id: string(&props, "durableId").unwrap_or_default(),
                 // A local time kept beside `created` says the file gave a UTC time too.
                 date_utc: if props.get("date").is_some() { created.clone() } else { String::new() },

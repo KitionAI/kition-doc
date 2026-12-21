@@ -2525,7 +2525,7 @@ fn para_tabs_set_clear_and_undo() {
     run(
         &mut s,
         "paragraph.tabs",
-        json!({"set": [{"pos": 100.0, "align": "decimal", "leader": "dot"}, {"pos": 300.0}], "clear": [234.0], "default": 18.0}),
+        json!({"set": [{"position": 100.0, "align": "decimal", "leader": "dot"}, {"position": 300.0}], "clear": [234.0], "default": 18.0}),
     );
     assert_eq!(
         stops(&s),
@@ -2533,7 +2533,7 @@ fn para_tabs_set_clear_and_undo() {
     );
     assert_eq!(s.doc.settings.default_tab, 18.0);
     // Setting a stop at an existing position replaces it.
-    run(&mut s, "paragraph.tabs", json!({"set": [{"pos": 300.0, "align": "bar"}]}));
+    run(&mut s, "paragraph.tabs", json!({"set": [{"position": 300.0, "align": "bar"}]}));
     assert!(stops(&s).contains(&(300.0, TabAlign::Bar, TabLeader::None)));
     run(&mut s, "paragraph.tabs", json!({"clearAll": true}));
     assert!(stops(&s).is_empty(), "Clear All removes inherited stops too");
@@ -2543,7 +2543,7 @@ fn para_tabs_set_clear_and_undo() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(stops(&s).len(), 2);
     assert_eq!(s.doc.settings.default_tab, 36.0, "one undo step restores stops and default together");
-    assert!(s.run("paragraph.tabs", &json!({"set": [{"pos": f64::MAX}]})).is_err());
+    assert!(s.run("paragraph.tabs", &json!({"set": [{"position": f64::MAX}]})).is_err());
     assert!(s.run("paragraph.tabs", &json!({"clear": "x"})).is_err());
 }
 

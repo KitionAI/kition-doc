@@ -515,7 +515,7 @@ const KEPT: &[&str] = &[
     "control",
     "sdt",
     "textEffects",
-    "paraId",
+    "paragraphId",
 ];
 
 fn border() -> Value {
@@ -578,7 +578,7 @@ fn paragraph_sample(member: &str) -> Value {
         "outlineLevel" | "dropCap" => json!(2),
         "dropCapSpace" => json!(3),
         "numbering" => json!({ "list": 0, "level": 0 }),
-        "tabs" => json!([{ "pos": 72, "align": "right", "leader": "dot" }]),
+        "tabs" => json!([{ "position": 72, "align": "right", "leader": "dot" }]),
         "shading" => color(),
         "borders" => json!({ "top": border() }),
         "widowControl"

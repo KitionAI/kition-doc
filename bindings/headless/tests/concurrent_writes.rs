@@ -66,7 +66,7 @@ fn places(doc: &mut DocDocument) -> Places {
     for part in parts.as_array().into_iter().flatten().filter_map(|part| part["id"].as_u64()) {
         for i in 0..50u64 {
             let Ok(answer) = doc.execute("file.paragraph", json!({ "path": [i], "story": { "part": part } })) else { break };
-            let Some(id) = answer["paragraph"]["props"]["paraId"].as_u64() else { break };
+            let Some(id) = answer["paragraph"]["props"]["paragraphId"].as_u64() else { break };
             let len = answer["paragraph"]["text"].as_str().unwrap_or_default().chars().count();
             out.push((vec![PART, part as usize, i as usize], format!("para:{id:08X}"), len));
         }

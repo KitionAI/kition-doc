@@ -130,7 +130,7 @@ kit's own other units:
 - a `runs` or `codeRuns` item's `len` and a code field's `start` and `len` are bytes of the text's
   UTF-8; a comment anchor's `range` and its `props.end` are characters (Unicode scalar values);
 - a drawing object's id (`Inline.uid` and the `uid` of its value) is `shape:` and the number the
-  `.docx` names it by (`wp:docPr/@id`), an equation's `equation:` and its number; `paraId` and a
+  `.docx` names it by (`wp:docPr/@id`), an equation's `equation:` and its number; `paragraphId` and a
   wrapper's `id` are the numbers the kit's tools and the `.docx` name objects by, kept so a saved
   file numbers them the same;
 - a paragraph's `outlineLevel` is the level, 1 to 9, and 0 for body text (which overrides a style's
@@ -153,7 +153,7 @@ or writes them:
 | `opaque` inline objects | markup the kit does not edit, with the text it shows |
 | `Row.props.exceptions` | a row's table property exceptions |
 | `Document.customPropsKept`, `settings.compatFlags`, `settings.fontCharsets` | custom properties the shared document properties do not hold, compatibility options and the fonts' character sets |
-| `paraId`, `numberingChange`, `textAlignment`, `Comment.props` (`date`, `paraId`, `durableId`) | ids, a numbering change and settings the file gave, written back as they were (a comment's `date` is the file's own spelling of its local time, beside `created`) |
+| `paragraphId`, `numberingChange`, `textAlignment`, `Comment.props` (`date`, `paragraphId`, `durableId`) | ids, a numbering change and settings the file gave, written back as they were (a comment's `date` is the file's own spelling of its local time, beside `created`) |
 | shared types' kept members | a chart's `kept` part |
 
 What is regenerated on every save of a `.docx`: the document part, styles, numbering, settings,
@@ -449,7 +449,7 @@ tool id `comment:` + `id`.
 | `initials` | string |  | optional |
 | `mentions` | json | array of [`Mention`](#mention) | optional, The people its text mentions, in order: `@` and the name at `start` (UTF-16 units of `body`), `length` units long. |
 | `name` | string |  | optional |
-| `props` | json | members `date`, `paraId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor`, `anchorProps` and 2 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
+| `props` | json | members `date`, `paragraphId`, `durableId`, `resolved`, `thread`, `replyTo`, `anchor`, `anchorProps` and 2 more | optional, What the `.docx` kept of the comment beside the shared comment members. |
 | `suggest` | json | [`Suggestion`](#suggestion) | optional, What the first comment of a thread suggests the thread's anchored text become. |
 
 `Comment.props` members:
@@ -457,7 +457,7 @@ tool id `comment:` + `id`.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `date` | string |  |  | A `.docx`'s own spelling of the time in its local time, written back, where the file gave a UTC time (`created`) beside it. |
-| `paraId` | string |  |  | The comment's paragraph id in the file. |
+| `paragraphId` | string |  |  | The comment's paragraph id in the file. |
 | `durableId` | string |  |  | The comment's durable id in the file. |
 | `resolved` | `true` |  |  | A reply marked done. |
 | `thread` | string |  |  | The `CommentThread` it was written in. |
@@ -762,7 +762,7 @@ What a `.docx` wrote for a theme colour that the colour does not give back, kept
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `val` | string |  | required | The file's value: `RRGGBB` or `auto`. |
+| `value` | string |  | required | The file's value: `RRGGBB` or `auto`. |
 | `resolved` | `#RRGGBB` |  | required | The colour the theme colour resolved to when read. |
 
 ### `Columns`
@@ -1089,7 +1089,7 @@ A package relationship that kept XML names.
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `id` | string |  | required | The relationship id (`rId3`). |
-| `relType` | string |  | required | Its type, the last part of the type's URI (`oleObject`, `image`). |
+| `relationshipType` | string |  | required | Its type, the last part of the type's URI (`oleObject`, `image`). |
 | `target` | string |  | required | The part it names, or an address outside the package. |
 | `external` | `true` |  |  | The target is outside the package. |
 
@@ -1271,7 +1271,7 @@ Paragraph properties, each inherited when left out.
 | `snapToGrid` | boolean |  |  | Lines follow the document grid. |
 | `textAlignment` | string |  |  | How characters of different heights line up on a line (`top`, `center`, `baseline`, `bottom`, `auto`), kept for the `.docx`. |
 | `shadingKept` | [`ColorKept`](#colorkept) |  |  | The `.docx` spelling of `shading`. |
-| `paraId` | integer |  |  | The paragraph's id in the `.docx` (`w14:paraId`). |
+| `paragraphId` | integer |  |  | The paragraph's id in the `.docx` (`w14:paraId`). |
 | `numberingChange` | [`NumChange`](#numchange) |  |  |  |
 | `formatChange` | [`ParaChange`](#parachange) |  |  |  |
 | `control` | [`ControlMarks`](#controlmarks) |  |  | The paragraph opens or closes a content control with these marks. |
@@ -1335,7 +1335,7 @@ Told apart by the one member it holds:
 | `height` | [`RowHeight`](#rowheight) |  |  | Left out: as tall as its contents. |
 | `repeatHeader` | `true` |  |  | Repeated at the top of each page. |
 | `allowSplit` | `false` |  |  | Kept on one page; left out, it may break across pages. |
-| `paraId` | integer |  |  | The row's id in the `.docx` (`w14:paraId`). |
+| `paragraphId` | integer |  |  | The row's id in the `.docx` (`w14:paraId`). |
 | `exceptions` | string |  |  | Table properties that differ for this row (`w:tblPrEx`), kept as their XML for the `.docx`. |
 | `formatChange` | [`RowChange`](#rowchange) |  |  |  |
 
@@ -1446,7 +1446,7 @@ A suggested change of a comment thread's anchored text.
 
 | Member | Value | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `pos` | number | points | required | From the paragraph's indent. |
+| `position` | number | points | required | From the paragraph's indent. |
 | `align` | one of `left`, `center`, `right`, `decimal`, `bar`, `clear` |  | required |  |
 | `leader` | one of `none`, `dot`, `hyphen`, `underscore`, `middleDot` |  | required |  |
 

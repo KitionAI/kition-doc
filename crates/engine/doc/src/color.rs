@@ -279,10 +279,11 @@ pub fn theme_color(slot: SchemeSlot, tint: Option<u8>, shade: Option<u8>) -> Col
 /// writer computed from the theme its own way, and the colour the theme colour resolved to when
 /// read. The `.docx` writer writes `val` while the colour still resolves to `resolved` (the colour
 /// and the theme are unchanged); an edited colour drops it. Stored beside the colour as
-/// `colorKept` / `shadingKept` (`{"val":"2F5496","resolved":"#2F5597"}`), only when `val` is
+/// `colorKept` / `shadingKept` (`{"value":"2F5496","resolved":"#2F5597"}`), only when the value is
 /// not what the colour gives back; never read by an editor or an agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColorKept {
+    #[serde(rename = "value")]
     pub val: String,
     pub resolved: kition_kdm::color::Rgb,
 }
@@ -404,7 +405,7 @@ mod tests {
         let p = Palette::default();
         let c = theme_color(SchemeSlot::Accent1, None, Some(0xBF));
         let kept = ColorKept::of("2F5496", &c, &p).unwrap();
-        assert_eq!(serde_json::to_value(&kept).unwrap(), serde_json::json!({"val": "2F5496", "resolved": "#104861"}));
+        assert_eq!(serde_json::to_value(&kept).unwrap(), serde_json::json!({"value": "2F5496", "resolved": "#104861"}));
         assert_eq!(ColorKept::val(Some(&kept), &c, &p).as_deref(), Some("2F5496"));
         // What the colour gives back is not kept.
         assert_eq!(ColorKept::of("104861", &c, &p), None);

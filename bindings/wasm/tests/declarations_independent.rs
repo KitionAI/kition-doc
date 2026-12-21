@@ -108,9 +108,9 @@ ROW paragraph.sort | sel=b4/0/0/0:0 | params={"descending":true} | holds=b4/0/0/
 ROW paragraph.sort | sel=b1:0..b4/0/0/0:1 | params={} | holds=b1{*} | windows=doc.body | facts=none | reads=selection | note=different parents -> Failed
 ROW paragraph.spacing | sel=b1:6-10 | params={"before":6,"after":0} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=sets points; zeroes lines/auto when each paragraph's resolved value has them
 ROW paragraph.tabs | sel=b1:6-10 | params={"default":36} | holds=doc{*} | windows= | facts=none | reads=selection | note=only writes settings.default_tab
-ROW paragraph.tabs | sel=b1:6-10 | params={"set":[{"pos":72}]} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=merges into direct tabs
+ROW paragraph.tabs | sel=b1:6-10 | params={"set":[{"position":72}]} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=merges into direct tabs
 ROW paragraph.tabs | sel=b1:6-10 | params={"clear":[72]} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=clear stop recorded when style-resolved tabs have 72
-ROW paragraph.tabs | sel=b1:6-10 | params={"tabs":[{"pos":36}],"clearAll":true} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=replace list; inherited stops all cleared
+ROW paragraph.tabs | sel=b1:6-10 | params={"tabs":[{"position":36}],"clearAll":true} | holds=b1{para,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=replace list; inherited stops all cleared
 ROW style.addToGallery | sel=none | params={"style":"Heading 1"} | holds=doc{styles} | windows= | facts=none | reads=none | note=REQUIRES `style` (notation says {}), sets quick=value (default true); params {} -> Params error; returns selection
 ROW style.add | sel=b1:6-10 | params={"name":"Mine"} | holds=b1{para,text,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=copies focus para props + char props of the run left of byte 10; then applies (single paragraph: clears b1 runs' font/size/colour, pending=None)
 ROW style.add | sel=b1:6-10 | params={"name":"Mine","fromSelection":false,"basedOn":"Heading 1"} | holds=b1{para,text,@};doc{styles} | windows=doc.body | facts=none | reads=selection | note=no copy; still applies to selection (writes b1 style + clears its run fonts)
@@ -1472,7 +1472,7 @@ fn declared(doc: &mut DocDocument, names: &BTreeMap<String, String>, command: &K
     if holds.objects.get_mut("doc").is_some_and(|fields| fields.remove("~bookmarks")) {
         holds.facts.insert("bookmarks".into());
     }
-    if holds.objects.get_mut("doc").is_some_and(|fields| fields.remove("~paraIds")) {
+    if holds.objects.get_mut("doc").is_some_and(|fields| fields.remove("~paragraphIds")) {
         holds.facts.insert("paraIds".into());
     }
     // An external input the kit names holds the fact of that name (`mergeSource`, the

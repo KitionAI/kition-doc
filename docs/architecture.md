@@ -98,7 +98,7 @@ A `.docx` theme tint or shade (a byte `b`) scales the HSL luminance (ECMA-376 §
 `luminanceMultiply` b/255 for a shade and `luminanceMultiply` b/255 then `luminanceOffset`
 1 - b/255 for a tint; every byte comes back. What the `.docx` cached beside a theme colour that the colour does not give back
 (`w:val="2F5496"` beside accent 1 shaded, or `auto`) is a `colorKept` / `shadingKept` member (a
-border's `colorKept`, a table style's `fillsKept`): `{"val", "resolved"}`, written only when it
+border's `colorKept`, a table style's `fillsKept`): `{"value", "resolved"}`, written only when it
 differs, used by the `.docx` writer only while the colour still resolves to `resolved`, never read
 by an editor or agent. A highlight stays the word processor's palette word.
 
@@ -139,7 +139,7 @@ at that boundary, and custom geometry is read with the shared `custgeom` reader 
 evaluated). A theme colour in a fill or line is kept as the theme colour and resolved where it is
 drawn. A picture and a kept package part are asset
 references (`{"asset": "kition-asset:<sha256>", "mime"}`, kept relationships
-`{"id", "relType", "target"}`). Lengths are points,
+`{"id", "relationshipType", "target"}`). Lengths are points,
 angles degrees clockwise, ratios fractions (a character `scale` of `0.9`, a table's or cell's
 `width` of `{"share": 0.5}`). Two numbers keep the word processor's own unit: paragraph spacing given
 in lines (`spaceBeforeLines`, `spaceAfterLines`: `1.5` is one and a half lines of the paragraph's
