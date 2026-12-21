@@ -66,3 +66,22 @@ async fn each_command_and_parameter_kept_for_a_person_is_refused_naming_the_kept
     kits.shutdown().await;
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The Office clipboard's history and its pane are the person's (agent-interface standard R5): an
+/// agent neither reads what was copied, nor pastes, removes or shows it. Copying and pasting within
+/// one call stays an agent's (`concurrent_writes::independent::an_agent_pastes_only_what_its_own_call_copied`).
+#[test]
+fn the_clipboard_history_is_closed_to_agents() {
+    let closed = closed();
+    for command in [
+        "edit.clipboardItems",
+        "edit.clipboardPane",
+        "edit.pasteClipboardItem",
+        "edit.pasteAllClipboard",
+        "edit.deleteClipboardItem",
+        "edit.clearClipboard",
+    ] {
+        assert!(closed.iter().any(|(key, _)| key == command), "{command} is in agent.editorOnly");
+        assert!(!kition_doc_kit::agent::allowed(command), "{command} is not offered to an agent");
+    }
+}

@@ -167,6 +167,47 @@ fn an_agents_select_range_holds_for_its_next_step_through_the_editor() {
     assert!(error.contains("has not named where it acts"), "{error}");
 }
 
+/// The person's clipboard is not an agent's in the open editor either (agent-interface standard R5):
+/// after the person's copy, an agent's paste is refused, directly, given no content and as the
+/// repeat of the person's paste; what an earlier step of its own call copied pastes, although the
+/// editor puts the person's state back between the steps; its next call must copy again.
+#[test]
+fn an_agent_in_the_editor_pastes_only_what_its_own_call_copied() {
+    let mut doc = DocDocument::create("Shared.docx", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "secret plan" })).unwrap();
+    let range = |id: &Value, from: usize, to: usize| json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } });
+    let id = json!(first_paragraph_id(&doc));
+    doc.execute("select.range", range(&id, 0, 6)).unwrap();
+    doc.execute("edit.copy", json!({})).unwrap();
+    doc.execute("caret.docEnd", json!({})).unwrap();
+    doc.execute("edit.paste", json!({})).unwrap();
+    assert_eq!(text(&doc), "secret plansecret");
+    let person = doc.editor_state();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    for (command, params) in [("edit.paste", json!({})), ("edit.pasteSpecial", json!({ "as": "html" })), ("edit.repeat", json!({}))] {
+        doc.execute_as("select.range", range(&id, 0, 0), &agent).unwrap();
+        let refused = doc.execute_as(command, params, &agent).err().unwrap_or_default();
+        assert!(refused.contains("clipboard") && refused.contains("edit.copy"), "{command}: {refused:?}");
+        assert_eq!(text(&doc), "secret plansecret", "{command} changed nothing");
+        doc.restore_editor_state(&person).unwrap();
+    }
+    // Its own copy, an earlier step of the same call.
+    doc.execute_as("select.range", range(&id, 7, 11), &agent).unwrap();
+    doc.execute_as("edit.copy", json!({}), &agent).unwrap();
+    let own = doc.editor_state();
+    doc.restore_editor_state(&person).unwrap();
+    doc.restore_editor_state(&own).unwrap();
+    doc.execute_as("select.range", range(&id, 0, 0), &agent).unwrap();
+    doc.execute_as("edit.paste", json!({}), &agent).unwrap();
+    assert_eq!(text(&doc), "plansecret plansecret");
+    doc.restore_editor_state(&person).unwrap();
+    doc.execute_as("select.range", range(&id, 0, 0), &agent).unwrap();
+    assert!(doc.execute_as("edit.paste", json!({}), &agent).is_err(), "the next call copied nothing");
+    // The person pastes as before.
+    doc.restore_editor_state(&person).unwrap();
+    doc.execute("edit.paste", json!({})).unwrap();
+}
+
 /// The commands an agent is offered through the person's editor (`agentCommands`, `ai/commands`)
 /// are the ones it may call, as headless: none of the editor's own (`caret.docEnd`), every one the
 /// allow-list keeps; the person's editor still has all of them.

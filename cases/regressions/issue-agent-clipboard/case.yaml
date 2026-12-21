@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-agent-clipboard
+feature: doc.agent.guard
+intent: >-
+  An agent never reaches the person's clipboard: its history and pane are closed to it, and in the
+  open editor as in the headless kit a paste takes only what an earlier step of the same call
+  copied, also as the repeat of a person's paste.
+layer: gate
+dimension: ai
+tags: [agents, clipboard]
+source: { kind: synthetic, from: kition-sdk docs/standards/agent-interface.md, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: closed_to_agents }
+  - cargo-test: { package: kition-doc-kit, filter: "an_agent_in_the_editor_pastes_only_what_its_own_call_copied" }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-21"

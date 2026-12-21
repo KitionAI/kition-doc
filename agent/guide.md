@@ -248,9 +248,9 @@ else (`others` says what). What a write rests on:
   `width` (the caret's page and the editor's pen are not yours).
 - **Every write**: whether changes are tracked (`settings.trackChanges`); while they are, the
   document's revisions (what you type, delete or format becomes a revision numbered there).
-- **The clipboard** is not yours: `edit.paste`, the clipboard history and `edit.pasteSpecial`
-  given no content are refused unless your call copied first (`edit.copy`, `edit.cut`); give the
-  content instead (`text.insert {text}`, `edit.pasteSpecial {html}`).
+- **The clipboard** is the person's: its history and pane are closed to you, and `edit.paste` and
+  `edit.pasteSpecial` given no content are refused unless your call copied first (`edit.copy`,
+  `edit.cut`); or give the content (`text.insert {text}`, `edit.pasteSpecial {html}`).
 - **Document properties**: a Title or Author field, a cover page and a title header hold the
   property they read, never the save stamp another program's save changes.
 - **Tables a selection touches**: a cut across a table, Accept/Reject, Tab, Shift+Tab and Backspace

@@ -199,21 +199,31 @@ impl DocDocument {
 
     /// `params` with every position that names its paragraph by id (`{para, off}`)
     /// written as the engine reads positions.
-    /// An agent (the headless kit: [`files::serve_hosted`]) cannot see the session's clipboard: a
-    /// paste of it is refused unless its own call copied ([`acts::reads_clipboard`]).
-    /// People in the editor are not refused.
-    pub(crate) fn clipboard_gate(&self, command: &str, params: &Value) -> Result<(), String> {
-        if acts::reads_clipboard(command, params) && files::served() && !self.copied.get() {
+    /// An agent (`agent`: its call through the editor or the headless kit, and every call a served
+    /// kit takes, [`files::serve_hosted`]) cannot see the session's clipboard, which is the person's:
+    /// a paste of it, also as the repeat of one, is refused unless its own call copied
+    /// ([`acts::reads_clipboard`]). People in the editor are not refused.
+    pub(crate) fn clipboard_gate(&self, command: &str, params: &Value, agent: bool) -> Result<(), String> {
+        if !(agent || files::served()) || self.copied.get() {
+            return Ok(());
+        }
+        let pastes = if command == "edit.repeat" {
+            self.session.borrow().last_command.as_ref().is_some_and(|(last, given)| acts::reads_clipboard(last, given))
+        } else {
+            acts::reads_clipboard(command, params)
+        };
+        if pastes {
             return Err(format!(
-                "invalid_params: `{command}` pastes the session's clipboard, which an agent cannot see: give the content (`text`, or `html` for edit.pasteSpecial), use edit.pasteText, or copy in the same run first"
+                "invalid_params: `{command}` pastes the session's clipboard, which an agent cannot see: put an edit.copy step before it in the same call, or give the content (edit.pasteSpecial {{\"as\": \"html\", \"html\"}}, or text.insert {{\"text\"}})"
             ));
         }
         Ok(())
     }
 
-    /// Notes a copy this call made (see [`Self::clipboard_gate`]).
-    pub(crate) fn copied_by(&self, command: &str) {
-        if matches!(command, "edit.copy" | "edit.cut" | "edit.copyFormat") {
+    /// Notes a copy this agent's call made (see [`Self::clipboard_gate`]); a person's copy is not
+    /// the next agent call's.
+    pub(crate) fn copied_by(&self, command: &str, agent: bool) {
+        if (agent || files::served()) && matches!(command, "edit.copy" | "edit.cut" | "edit.copyFormat") {
             self.copied.set(true);
         }
     }
@@ -854,7 +864,7 @@ impl KitDocument for DocDocument {
 
     fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
         self.refuse_unknown(command, &params)?;
-        self.clipboard_gate(command, &params)?;
+        self.clipboard_gate(command, &params, false)?;
         let params = self.resolved(command, params);
         let selection = self.session.borrow().sel.clone();
         let marks = self.session.borrow().view.marks;
@@ -862,7 +872,7 @@ impl KitDocument for DocDocument {
         let answer = self.session().run(command, &params).map_err(|error| error.to_string())?;
         self.note_paste(paste);
         self.selection_active |= self.session.borrow().sel != selection || matches!(command, "select.range" | "caret.set");
-        self.copied_by(command);
+        self.copied_by(command, false);
         self.note_inserted_chart(command, &params, &answer);
         self.settle_preedit();
         self.after_run(marks);
@@ -1041,6 +1051,8 @@ impl KitDocument for DocDocument {
         // An agent's step that selected (`select.range`, a find) holds for the call's later steps:
         // an editor runs each of an agent's steps in the agent's state, put back between them.
         state["agentSelected"] = json!(self.agent_selected.get());
+        // So does what an agent's step copied: a later step of the call pastes it.
+        state["agentCopied"] = json!(self.copied.get());
         state
     }
 

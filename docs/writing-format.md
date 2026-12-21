@@ -96,7 +96,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ## Commands
 
-294 commands, by menu.
+288 commands, by menu.
 
 ### (no menu)
 
@@ -237,18 +237,6 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `edit.copy` (reads): Copies the selection to the clipboard without changing the document. No parameters.
 - `edit.paste` (writes): Pastes the clipboard (or the given text) at the caret, keeping its formatting.
   - `text` string
-- `edit.clipboardPane` (reads): Shows or hides the Office clipboard pane in the editor.
-  - `value` boolean
-
-### Home > Clipboard > Clipboard Pane
-
-- `edit.clipboardItems` (reads): Lists the items on the Office clipboard, newest first. No parameters.
-- `edit.pasteClipboardItem` (writes): Pastes one item of the Office clipboard (0 = newest) at the caret.
-  - `index` integer, 0 = newest
-- `edit.pasteAllClipboard` (writes): Pastes every item of the Office clipboard at the caret, oldest first. No parameters.
-- `edit.deleteClipboardItem` (reads): Removes one item (0 = newest) from the Office clipboard.
-  - `index` integer, 0 = newest
-- `edit.clearClipboard` (reads): Empties the Office clipboard. No parameters.
 
 ### Home > Editing
 

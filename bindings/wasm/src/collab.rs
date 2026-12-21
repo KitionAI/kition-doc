@@ -228,7 +228,7 @@ impl DocDocument {
             params
         };
         self.refuse_unknown(command, &params)?;
-        self.clipboard_gate(command, &params)?;
+        self.clipboard_gate(command, &params, agent)?;
         let params = self.resolved(command, params);
         let selection = self.session.borrow().sel.clone();
         let marks = self.session.borrow().view.marks;
@@ -237,7 +237,7 @@ impl DocDocument {
         let answer = self.session().execute_as(command, &params, origin).map_err(engine_error)?;
         self.note_paste(paste);
         self.selection_active |= self.session.borrow().sel != selection || matches!(command, "select.range" | "caret.set");
-        self.copied_by(command);
+        self.copied_by(command, agent);
         self.note_inserted_chart(command, &params, &answer);
         // The origin is back to the session's own here: a call given another's drops its dialogs.
         if kition_kit::kdm::UndoScope::of(origin.kind) != Some(kition_kit::kdm::UndoScope::Person) {
