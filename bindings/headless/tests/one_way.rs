@@ -1,0 +1,707 @@
+//! One way per thing (the agent interface standard, kition-sdk `docs/standards/agent-interface.md`):
+//! what an agent is told is what the kit takes, through the kits' MCP server's tools on the
+//! `kition-doc` executable, as an agent calls them.
+//!
+//! - The guide's start section stays within 3,500 characters (R12), and its example runs as written,
+//!   with the id a new document gives for its placeholder (T3).
+//! - Written forms (T1), type by type: a drawing's frame, geometry, fill, stroke and effects, its
+//!   text object with its paragraphs and runs, a colour, the character properties, the paragraph
+//!   properties, the section, and a table with its row and cell. Each member listed is taken written
+//!   alone and reads back as written; a member not listed is refused, by its name or with the form
+//!   to write, and nothing runs.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use kition_kits::tools::{self, CallOptions, KitToolError, KitToolOutput};
+use kition_kits::{KitDefinition, KitManager};
+use serde_json::{Map, Value, json};
+
+const GUIDE: &str = include_str!("../../../agent/guide.md");
+/// The document model's schema: the members of the stored properties the commands write.
+const MODEL: &str = include_str!("../../../crates/kdm/kdm-model/model/schema.json");
+const AGENT: &str = "one-way-agent";
+const FILE: &str = "Forms.docx";
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// A workspace served by the kits' MCP server's tools, with the `kition-doc` executable.
+struct Workspace {
+    kits: KitManager,
+    root: PathBuf,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("kition-doc-one-way-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        let kit = KitDefinition::from_manifest_text(include_str!("../../../kit.json")).unwrap();
+        let kits = KitManager::new(Some(root.clone()), vec![(kit, Some(PathBuf::from(env!("CARGO_BIN_EXE_kition-doc"))))]);
+        Self { kits, root }
+    }
+
+    async fn call(&self, tool: &str, input: &Value) -> Result<KitToolOutput, KitToolError> {
+        tools::call_as(&self.kits, tool, input, CallOptions::default(), AGENT).await.unwrap_or_else(|| panic!("{tool} is no tool"))
+    }
+
+    async fn ok(&self, tool: &str, input: Value) -> Value {
+        self.call(tool, &input).await.map(|output| output.output).unwrap_or_else(|error| panic!("{tool} {input}: {}", error.structured()))
+    }
+
+    /// One step on `on` ([`FILE`]): its answer.
+    async fn step(&self, command: &str, params: Value, on: &Value) -> Value {
+        let ran = self.ok("doc_run", json!({ "path": FILE, "steps": [step(command, params, on)] })).await;
+        ran["completed"][0]["result"].clone()
+    }
+
+    /// The refusal of one step, which must not run.
+    async fn refused(&self, command: &str, params: Value, on: &Value) -> String {
+        let input = json!({ "path": FILE, "steps": [step(command, params, on)] });
+        match self.call("doc_run", &input).await {
+            Ok(output) => panic!("{input} ran: {}", output.output),
+            Err(error) => error.message,
+        }
+    }
+
+    /// What `doc_commands` answers for `command`: its parameters, and each type it states.
+    async fn listed(&self, command: &str) -> (Value, Value) {
+        let answer = self.ok("doc_commands", json!({ "path": FILE, "query": command })).await;
+        let commands = answer["commands"].as_array().unwrap_or_else(|| panic!("a list: {answer}"));
+        let listed = commands.iter().find(|listed| listed["id"] == command).unwrap_or_else(|| panic!("{command} is listed: {answer}"));
+        (listed["params"]["properties"].clone(), answer["types"].clone())
+    }
+
+    /// A new document with one paragraph of text: the paragraph's id.
+    async fn document(&self) -> Value {
+        self.ok("doc_create", json!({ "path": FILE })).await;
+        let read = self.ok("doc_inspect", json!({ "path": FILE })).await;
+        let paragraph = read["content"]["paragraphs"][0]["id"].clone();
+        self.step("text.insert", json!({ "text": "Hello wide world" }), &json!([{ "para": paragraph, "start": 0, "end": 0 }])).await;
+        paragraph
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        std::fs::read(self.root.join(FILE)).unwrap()
+    }
+
+    async fn close(self) {
+        self.kits.shutdown().await;
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// One step; `on` left out when `null`.
+fn step(command: &str, params: Value, on: &Value) -> Value {
+    let mut step = json!({ "command": command, "params": params });
+    if !on.is_null() {
+        step["on"] = on.clone();
+    }
+    step
+}
+
+/// `{name: value}`.
+fn one(name: &str, value: Value) -> Value {
+    Value::Object(Map::from_iter([(name.to_owned(), value)]))
+}
+
+fn names(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// `read` holds every member `written` names, with the same value (a number within the file's
+/// rounding).
+fn holds(read: &Value, written: &Value) -> bool {
+    match (read, written) {
+        (Value::Object(read), Value::Object(written)) => written.iter().all(|(name, value)| read.get(name).is_some_and(|read| holds(read, value))),
+        (Value::Array(read), Value::Array(written)) => read.len() == written.len() && read.iter().zip(written).all(|(a, b)| holds(a, b)),
+        (Value::Number(read), Value::Number(written)) => (read.as_f64().unwrap() - written.as_f64().unwrap()).abs() < 0.01,
+        _ => read == written,
+    }
+}
+
+// The guide.
+
+/// The start section, trimmed.
+fn start() -> &'static str {
+    let from = GUIDE.find("<!-- agent-start -->").unwrap() + "<!-- agent-start -->".len();
+    let to = GUIDE.find("<!-- /agent-start -->").unwrap();
+    GUIDE[from..to].trim()
+}
+
+/// The start section's `doc_run` example: its input.
+fn example() -> Value {
+    let block = start().split("```json").nth(1).and_then(|rest| rest.split("```").next()).unwrap();
+    let input = block.trim().strip_prefix("doc_run").unwrap().trim();
+    serde_json::from_str(input).unwrap_or_else(|e| panic!("the example is JSON: {e}\n{input}"))
+}
+
+#[test]
+fn the_start_section_stays_within_its_budget() {
+    let length = start().chars().count();
+    assert!(length <= 3_500, "the start section is {length} characters");
+}
+
+/// The start section's loop on a new document: `doc_create`, `doc_inspect` for the paragraph's id
+/// and the revision, the example with that id for its placeholder, and what it made read back.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_start_sections_example_runs_as_written() {
+    let ws = Workspace::new();
+    let written = example();
+    let path = written["path"].as_str().unwrap().to_owned();
+    ws.ok("doc_create", json!({ "path": path })).await;
+    let read = ws.ok("doc_inspect", json!({ "path": path })).await;
+    let id = read["content"]["paragraphs"][0]["id"].as_str().unwrap_or_else(|| panic!("the paragraph's id: {read}"));
+    assert!(
+        written.to_string().contains("para:1F3542F4") && start().contains("`para:1F3542F4` stands for the id"),
+        "the placeholder the guide names"
+    );
+    let mut input: Value = serde_json::from_str(&written.to_string().replace("para:1F3542F4", id)).unwrap();
+    input["basis"] = read["revision"].clone();
+    let ran = ws.ok("doc_run", input).await;
+    assert_eq!(ran["completed"].as_array().map(Vec::len), written["steps"].as_array().map(Vec::len), "every step ran: {ran}");
+
+    let read = ws.ok("doc_inspect", json!({ "path": path })).await;
+    let blocks = read["details"]["blocks"].as_array().unwrap_or_else(|| panic!("the blocks: {read}"));
+    let block =
+        |text: &str| blocks.iter().find(|block| block["text"].as_str().is_some_and(|t| t.contains(text))).unwrap_or_else(|| panic!("{text}: {read}"));
+    assert_eq!(block("Quarterly report")["style"], "Heading1", "{read}");
+    let table = blocks.iter().find(|block| block["cells"].is_array()).unwrap_or_else(|| panic!("the table: {read}"));
+    assert_eq!(table["cells"][1][1]["text"], "1.2M", "{table}");
+    let intro = json!([{ "para": block("Sales rose")["id"], "start": 0, "end": 10 }]);
+    let run = |command: &str, params: Value, on: &Value| ws.ok("doc_run", json!({ "path": path, "steps": [step(command, params, on)] }));
+    let state = run("format.state", json!({}), &intro).await["completed"][0]["result"]["props"].clone();
+    assert!(holds(&state, &json!({ "bold": true, "color": { "rgb": "#1F6F54" } })), "{state}");
+    let drawn = run("drawing.describe", json!({}), &Value::Null).await["completed"][0]["result"]["objects"].clone();
+    assert_eq!(drawn[0]["text"]["paragraphs"][0]["runs"][0]["text"], "North leads", "{drawn}");
+    let checked = ws.ok("doc_check", json!({ "path": path })).await;
+    let errors = checked["diagnostics"].as_array().into_iter().flatten().filter(|found| found["severity"] == "error").count();
+    assert_eq!(errors, 0, "{checked}");
+    ws.close().await;
+}
+
+// Written forms: drawing objects.
+
+/// The members at the first level of a type's line, or of the first object a description writes
+/// (`the outline: {color?, width? (pt)} or {none: true}`).
+fn line_members(line: &str) -> BTreeSet<String> {
+    let mut depth = 0usize;
+    let mut found = BTreeSet::new();
+    let mut word: Option<String> = None;
+    for c in line.chars() {
+        match c {
+            '{' | '[' | '(' => {
+                if depth == 1 && c == '(' {
+                    found.extend(word.take().filter(|name| !name.is_empty()));
+                }
+                depth += 1;
+                word = (depth == 1 && c == '{').then(String::new);
+            }
+            '}' | ']' | ')' => {
+                if depth == 1 {
+                    found.extend(word.take().filter(|name| !name.is_empty()));
+                }
+                depth = depth.saturating_sub(1);
+                word = None;
+            }
+            ',' if depth == 1 => {
+                found.extend(word.take().filter(|name| !name.is_empty()));
+                word = Some(String::new());
+            }
+            ' ' | '"' if word.as_ref().is_some_and(String::is_empty) => {}
+            ':' | '?' if depth == 1 => found.extend(word.take().filter(|name| !name.is_empty())),
+            c if c.is_ascii_alphanumeric() => {
+                if let Some(name) = word.as_mut() {
+                    name.push(c);
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+fn color() -> Value {
+    json!({ "rgb": "#1E3A8A" })
+}
+
+/// A value for each member of a drawing object's types, to show it is taken.
+fn drawing_sample(ty: &str, member: &str) -> Value {
+    let shadow = json!({ "angle": 90, "blur": 6, "color": color(), "distance": 3 });
+    match (ty, member) {
+        ("frame", "x" | "y" | "width" | "height") => json!(60),
+        ("frame", "rotation") => json!(15),
+        ("frame", "flipH" | "flipV") => json!(true),
+        ("stroke" | "fill", "color") | ("run", "color") => color(),
+        ("stroke", "width") => json!(2),
+        ("stroke", "dash") => json!("dash"),
+        ("stroke" | "fill", "none") | ("fill", "background") => json!(true),
+        ("fill", "gradient") => {
+            json!({ "stops": [{ "position": 0, "color": color() }, { "position": 1, "color": { "theme": "accent1" } }], "angle": 45 })
+        }
+        ("fill", "pattern") => json!({ "preset": "cross", "fg": color(), "bg": { "rgb": "#FFFFFF" } }),
+        ("effects", "shadow" | "innerShadow") => shadow,
+        ("effects", "glow") => json!({ "color": color(), "size": 4 }),
+        ("effects", "reflection") => json!({ "blur": 2, "distance": 2, "endPosition": 0.5 }),
+        ("effects", "softEdge") => json!(2),
+        ("effects", "bevel" | "raw3d") => json!("x"),
+        ("text", "paragraphs") => json!([{ "runs": [{ "text": "b" }] }]),
+        ("text", "verticalAlign") => json!("center"),
+        ("text", "insets") => json!({ "left": 6, "top": 3, "right": 6, "bottom": 3 }),
+        ("text", "wrap") => json!(false),
+        ("text", "autofit") => json!({ "kind": "resize" }),
+        ("text", "warp") => json!({ "preset": "textArchUp" }),
+        ("text", "textDirection") => json!("vertical"),
+        ("text", "columns") => json!(2),
+        ("text", "columnSpacing") => json!(6),
+        ("paragraph", "align") => json!("center"),
+        ("paragraph", "alignLast") => json!("center"),
+        ("paragraph", "justifyBy") => json!("character"),
+        ("paragraph", "indentLeft" | "indentRight") | ("run", "spacing") => json!(6),
+        ("paragraph", "indentFirstLine") => json!(-6),
+        ("paragraph", "lineSpacing") => json!(1.2),
+        ("paragraph", "spaceBefore" | "spaceAfter") => json!({ "points": 6 }),
+        ("paragraph", "bullet") => json!({ "kind": "character", "character": "\u{2022}" }),
+        ("paragraph", "bulletColor") => color(),
+        ("paragraph", "bulletSize") => json!(0.8),
+        ("paragraph", "level") => json!(1),
+        ("paragraph", "rightToLeft") | ("run", "bold" | "italic") => json!(true),
+        ("run", "fontFamily") => json!("Inter"),
+        ("run", "fontFamilyEastAsian") => json!("Noto Sans SC"),
+        ("run", "fontFamilyComplexScript") => json!("Noto Naskh Arabic"),
+        ("run", "themeFont" | "themeFontEastAsian" | "themeFontComplexScript") => json!("minor"),
+        ("run", "fontSize") => json!(20),
+        ("run", "underline" | "strikethrough") => json!("single"),
+        ("run", "baseline") => json!(0.3),
+        ("run", "highlight") => json!({ "rgb": "#FFFF00" }),
+        ("run", "caps") => json!("small"),
+        ("run", "stroke") => json!({ "color": color(), "width": 0.5 }),
+        ("run", "effects") => json!({ "glow": { "color": color(), "size": 4 } }),
+        ("run", "link") => json!({ "kind": "url", "url": "https://example.com" }),
+        other => panic!("no sample for {other:?}: a member newly listed needs one"),
+    }
+}
+
+/// What the shared types' lines state (`office.TextBody`, `office.Paragraph`, `office.Run`,
+/// `office.Effects` are kition-sdk's, one line for every kit) and a document does not take: each is
+/// refused with the reason, never dropped. The list only shrinks.
+const NOT_IN_A_DOCUMENT: &[(&str, &str)] = &[
+    ("text", "textDirection"),
+    ("text", "columns"),
+    ("text", "columnSpacing"),
+    ("paragraph", "indentLeft"),
+    ("paragraph", "indentRight"),
+    ("paragraph", "indentFirstLine"),
+    ("paragraph", "lineSpacing"),
+    ("paragraph", "spaceBefore"),
+    ("paragraph", "spaceAfter"),
+    ("paragraph", "bullet"),
+    ("paragraph", "level"),
+    ("paragraph", "bulletColor"),
+    ("paragraph", "bulletSize"),
+    ("run", "stroke"),
+    ("run", "effects"),
+    ("effects", "bevel"),
+    ("effects", "innerShadow"),
+    ("effects", "raw3d"),
+];
+
+/// A drawing object's frame, geometry, fill, stroke, effects and text: what `doc_commands` lists is
+/// taken member by member or refused with the reason ([`NOT_IN_A_DOCUMENT`]), and a member it does
+/// not list is refused (a stroke's `cap`, a geometry's stray member and a paragraph's indents were
+/// dropped without a word before).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drawing_objects_types_take_the_members_they_list_and_no_other() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let caret = json!([{ "para": paragraph, "start": 0, "end": 0 }]);
+    let made = ws
+        .step(
+            "drawing.insert",
+            json!({ "kind": "textBox", "frame": { "x": 40, "y": 40, "width": 300, "height": 120 }, "text": { "paragraphs": [{ "runs": [{ "text": "a" }] }] } }),
+            &caret,
+        )
+        .await["id"]
+        .clone();
+    let ids = json!([made]);
+    // Each type: the command that writes it, and how a value of it is written there.
+    let written = |ty: &str, value: Value| -> (&'static str, Value) {
+        match ty {
+            "frame" => ("drawing.transform", json!({ "ids": ids, "frame": value })),
+            "fill" | "stroke" | "effects" | "geometry" => {
+                ("drawing.format", Value::Object(Map::from_iter([("ids".to_owned(), ids.clone()), (ty.to_owned(), value)])))
+            }
+            "text" => ("drawing.text", json!({ "ids": ids, "text": value })),
+            "paragraph" => {
+                let mut paragraph = value;
+                if paragraph.get("runs").is_none() {
+                    paragraph["runs"] = json!([{ "text": "c" }]);
+                }
+                ("drawing.text", json!({ "ids": ids, "text": { "paragraphs": [paragraph] } }))
+            }
+            _ => {
+                let mut run = value;
+                if run.get("text").is_none() {
+                    run["text"] = json!("d");
+                }
+                ("drawing.text", json!({ "ids": ids, "text": { "paragraphs": [{ "runs": [run] }] } }))
+            }
+        }
+    };
+    let read = |object: &Value, ty: &str| match ty {
+        "paragraph" => object["text"]["paragraphs"][0].clone(),
+        "run" => object["text"]["paragraphs"][0]["runs"][0].clone(),
+        _ => object[ty].clone(),
+    };
+    // What doc_commands lists: the types' lines, and the forms the parameters' descriptions write.
+    let (insert, insert_types) = ws.listed("drawing.insert").await;
+    let (format, format_types) = ws.listed("drawing.format").await;
+    let (_, text_types) = ws.listed("drawing.text").await;
+    let line = |types: &Value, ty: &str| line_members(types[ty]["is"].as_str().unwrap_or_else(|| panic!("{ty} is stated: {types}")));
+    let form = |params: &Value, name: &str| -> BTreeSet<String> {
+        let said = params[name]["description"].as_str().unwrap_or_else(|| panic!("{name} is described: {params}"));
+        forms(said)
+    };
+    assert_eq!(form(&insert, "stroke"), form(&format, "stroke"), "one stroke");
+    assert_eq!(form(&insert, "fill"), form(&format, "fill"), "one fill");
+    let listed = [
+        ("frame", line(&insert_types, "office.Frame")),
+        ("fill", form(&format, "fill")),
+        ("stroke", form(&format, "stroke")),
+        ("effects", line(&format_types, "office.Effects")),
+        ("text", line(&text_types, "office.TextBody")),
+        ("paragraph", line(&text_types, "office.Paragraph")),
+        ("run", line(&text_types, "office.Run")),
+    ];
+    assert_eq!(listed[1].1, names(&["background", "color", "gradient", "none", "pattern"]), "a fill's forms");
+    assert_eq!(listed[2].1, names(&["color", "dash", "none", "width"]), "a stroke's members");
+    for (ty, members) in &listed {
+        assert!(members.len() >= 4, "{ty}: {members:?}");
+        for member in members.iter().filter(|member| !matches!((*ty, member.as_str()), ("paragraph", "runs") | ("run", "text"))) {
+            let value = drawing_sample(ty, member);
+            let (command, params) = written(ty, one(member, value.clone()));
+            if NOT_IN_A_DOCUMENT.contains(&(*ty, member.as_str())) {
+                let refused = ws.refused(command, params, &Value::Null).await;
+                assert!(
+                    refused.contains(member.as_str()) || refused.contains("text box's") || refused.contains("list commands"),
+                    "{ty}.{member}: {refused}"
+                );
+                continue;
+            }
+            ws.step(command, params, &Value::Null).await;
+            let object = ws.step("drawing.describe", json!({ "ids": ids }), &Value::Null).await["objects"][0].clone();
+            let back = read(&object, ty);
+            assert!(holds(&back[member.as_str()], &value), "{ty}.{member} reads as written ({value}): {back}");
+        }
+    }
+    let before = ws.bytes();
+    for ty in ["frame", "fill", "stroke", "effects", "geometry", "text", "paragraph", "run"] {
+        let mut value = if ty == "geometry" { json!({ "preset": "rect" }) } else { json!({}) };
+        value["zzz"] = json!(1);
+        let (command, params) = written(ty, value);
+        let refused = ws.refused(command, params, &Value::Null).await;
+        assert!(refused.contains("zzz") || refused.contains("a fill is {color}") || refused.contains("`text` is the text object"), "{ty}: {refused}");
+    }
+    // What a stored stroke holds besides and the command does not write.
+    for (member, value) in [
+        ("cap", json!("round")),
+        ("join", json!("bevel")),
+        ("head", json!({ "kind": "triangle" })),
+        ("tail", json!({ "kind": "arrow" })),
+        ("compound", json!("double")),
+        ("miterLimit", json!(8)),
+        ("penAlign", json!("inside")),
+        ("fill", json!({ "color": color() })),
+    ] {
+        for command in ["drawing.format", "drawing.insert"] {
+            let mut params = json!({ "stroke": one(member, value.clone()) });
+            if command == "drawing.format" {
+                params["ids"] = ids.clone();
+            } else {
+                params["geometry"] = json!({ "preset": "rect" });
+            }
+            let refused = ws.refused(command, params, if command == "drawing.insert" { &caret } else { &Value::Null }).await;
+            assert!(refused.contains(member), "{command} stroke.{member}: {refused}");
+        }
+    }
+    assert_eq!(ws.bytes(), before, "a refused member changes nothing");
+    ws.close().await;
+}
+
+/// The members of every object a parameter's description writes at its first level
+/// (`{color?, width? (pt)} or {none: true}`: `color`, `width`, `none`).
+fn forms(said: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let (mut depth, mut from) = (0usize, 0usize);
+    for (at, c) in said.char_indices() {
+        match c {
+            '{' => {
+                if depth == 0 {
+                    from = at;
+                }
+                depth += 1;
+            }
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    found.extend(line_members(&said[from..=at]));
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+// Written forms: a colour.
+
+/// A colour (`kdm.Color`) is written in the two forms the manifest gives agents, each member the
+/// type's line lists is taken, and any other form is refused naming the one to write.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_colour_takes_the_members_it_lists_and_no_other() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let word = json!([{ "para": paragraph, "start": 0, "end": 5 }]);
+    let (_, types) = ws.listed("drawing.insert").await;
+    let line = types["kdm.Color"]["is"].as_str().unwrap_or_else(|| panic!("kdm.Color is stated: {types}"));
+    assert_eq!(forms(line), names(&["alpha", "mods", "rgb", "theme"]), "{line}");
+    let made =
+        ws.step("drawing.insert", json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "width": 100, "height": 50 } }), &word).await;
+    let ids = json!([made["id"]]);
+    for color in [
+        json!({ "rgb": "#1E3A8A" }),
+        json!({ "theme": "accent2" }),
+        json!({ "rgb": "#1E3A8A", "alpha": 0.5 }),
+        json!({ "theme": "accent1", "mods": [{ "kind": "luminanceMultiply", "amount": 0.75 }] }),
+    ] {
+        ws.step("drawing.format", json!({ "ids": ids, "fill": { "color": color } }), &Value::Null).await;
+        let read = ws.step("drawing.describe", json!({ "ids": ids }), &Value::Null).await["objects"][0]["fill"]["color"].clone();
+        assert!(holds(&read, &color), "a fill's colour reads as written ({color}): {read}");
+    }
+    let before = ws.bytes();
+    for color in [json!("#1E3A8A"), json!({ "hex": "#1E3A8A" }), json!({ "auto": true }), json!([30, 58, 138])] {
+        let refused = ws.refused("format.set", json!({ "props": { "color": color } }), &word).await;
+        assert!(refused.contains("rgb") || (color.is_array() && refused.contains("`props.color`")), "{color}: {refused}");
+        let refused = ws.refused("drawing.format", json!({ "ids": ids, "fill": { "color": color } }), &Value::Null).await;
+        assert!(refused.contains("rgb"), "{color}: {refused}");
+    }
+    assert_eq!(ws.bytes(), before, "a refused colour changes nothing");
+    ws.close().await;
+}
+
+// Written forms: text, paragraph, section and table properties.
+
+/// The members the model stores in `definition`.
+fn stored(definition: &str) -> BTreeSet<String> {
+    let model: Value = serde_json::from_str(MODEL).unwrap();
+    model["definitions"][definition]["members"].as_object().unwrap_or_else(|| panic!("{definition}")).keys().cloned().collect()
+}
+
+/// The stored members beside the properties that no agent writes: what a file or a tracked change
+/// keeps there (a file's own spelling of a value, the marks of a content control, revisions, the
+/// ids of paragraphs and rows).
+const KEPT: &[&str] = &[
+    "strikethroughKept",
+    "highlightKept",
+    "capsKept",
+    "colorKept",
+    "shadingKept",
+    "insertedBy",
+    "deletedBy",
+    "formatChange",
+    "numberingChange",
+    "control",
+    "sdt",
+    "textEffects",
+    "paraId",
+];
+
+fn border() -> Value {
+    json!({ "style": "single", "width": 1, "color": { "rgb": "#1E3A8A" }, "space": 1 })
+}
+
+fn character_sample(member: &str) -> Value {
+    match member {
+        "style" => json!("Strong"),
+        "fontFamily" => json!("Georgia"),
+        "fontFamilyEastAsian" => json!("SimSun"),
+        "fontFamilyComplexScript" => json!("Arial"),
+        "fontSize" => json!(14),
+        "fontSizeComplexScript" => json!(12),
+        "underline" | "strikethrough" => json!("single"),
+        "underlineColor" | "color" | "shading" => color(),
+        "highlight" => json!({ "rgb": "#FFFF00" }),
+        "border" => border(),
+        "baseline" => json!(0.3),
+        "caps" => json!("small"),
+        "spacing" => json!(1),
+        "scale" => json!(1.5),
+        "fitText" => json!({ "width": 50, "id": 1 }),
+        "eastAsianLayout" => json!({ "combine": true }),
+        "position" => json!(3),
+        "kerningFrom" => json!(10),
+        "language" => json!("en-GB"),
+        "languageComplexScript" => json!("ar-SA"),
+        "languageEastAsian" => json!("zh-CN"),
+        "proofing" => json!(false),
+        "fontHint" => json!("eastAsian"),
+        "themeFont" | "themeFontEastAsian" | "themeFontComplexScript" => json!("minor"),
+        "link" => json!({ "kind": "url", "url": "https://example.com" }),
+        "bold"
+        | "italic"
+        | "hidden"
+        | "hollow"
+        | "shadow"
+        | "emboss"
+        | "engrave"
+        | "rightToLeft"
+        | "complexScript"
+        | "boldComplexScript"
+        | "italicComplexScript" => json!(true),
+        other => panic!("no sample for the character property {other}"),
+    }
+}
+
+fn paragraph_sample(member: &str) -> Value {
+    match member {
+        "style" => json!("Heading1"),
+        "align" | "textAlignment" => json!("center"),
+        "alignLast" => json!("left"),
+        "justifyBy" => json!("character"),
+        "indentLeft" | "indentRight" => json!(10),
+        "indentFirstLine" => json!(-5),
+        "spaceBefore" | "spaceAfter" => json!(6),
+        "spaceBeforeLines" | "spaceAfterLines" => json!(1),
+        "lineSpacing" => json!(1.5),
+        "outlineLevel" | "dropCap" => json!(2),
+        "dropCapSpace" => json!(3),
+        "numbering" => json!({ "list": 0, "level": 0 }),
+        "tabs" => json!([{ "pos": 72, "align": "right", "leader": "dot" }]),
+        "shading" => color(),
+        "borders" => json!({ "top": border() }),
+        "widowControl"
+        | "hyphenate"
+        | "lineNumbers"
+        | "eastAsianLineBreak"
+        | "hangingPunctuation"
+        | "spaceEastAsianLatin"
+        | "spaceEastAsianDigits"
+        | "rightIndentToGrid"
+        | "snapToGrid" => json!(false),
+        "spaceBeforeAuto"
+        | "spaceAfterAuto"
+        | "contextualSpacing"
+        | "keepWithNext"
+        | "keepLinesTogether"
+        | "pageBreakBefore"
+        | "rightToLeft"
+        | "latinLineBreak"
+        | "compressLineStartPunctuation" => json!(true),
+        other => panic!("no sample for the paragraph property {other}"),
+    }
+}
+
+fn section_sample(member: &str) -> Value {
+    match member {
+        "start" => json!("continuous"),
+        "pageSize" => json!({ "width": 500, "height": 700 }),
+        "orientation" => json!("landscape"),
+        "margins" => json!({ "left": 50, "top": 50, "right": 50, "bottom": 50 }),
+        "headerDistance" | "footerDistance" => json!(20),
+        "gutter" => json!(5),
+        "columns" => json!({ "count": 2 }),
+        "headers" | "footers" => json!({}),
+        "differentFirstPage" | "rightToLeft" => json!(true),
+        "pageNumberStart" => json!(3),
+        "pageNumberFormat" => json!("lowerRoman"),
+        "lineNumbers" => json!({ "countBy": 5 }),
+        "verticalAlign" => json!("center"),
+        "pageBorders" => json!({ "top": border() }),
+        "textDirection" => json!("down"),
+        "grid" => json!({}),
+        other => panic!("no sample for the section's {other}"),
+    }
+}
+
+/// The character properties (`format.set`), the paragraph's (`paragraph.set`) and the section's
+/// (`page.pageSetup`): every member the model stores under that name is taken alone and read back by
+/// the same name (`format.state`, `paragraph.dialog`, `page.section`), except those a file or a
+/// tracked change keeps ([`KEPT`]); a member the type does not have is refused by name.
+#[tokio::test(flavor = "multi_thread")]
+async fn text_paragraph_and_section_properties_take_the_members_they_store_and_no_other() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let on = json!([paragraph]);
+    type Sample = fn(&str) -> Value;
+    let types: [(&str, &str, &str, &str, Sample); 3] = [
+        ("CharProps", "format.set", "props", "format.state", character_sample),
+        ("ParaProps", "paragraph.set", "props", "paragraph.dialog", paragraph_sample),
+        ("SectionProps", "page.pageSetup", "section", "page.section", section_sample),
+    ];
+    for (definition, command, parameter, reads, sample) in types {
+        for member in stored(definition).iter().filter(|member| !KEPT.contains(&member.as_str())) {
+            let value = sample(member);
+            let mut written = one(member, value.clone());
+            // A theme font is held beside the font it stands for (docs/format.md), so it is written with it.
+            if let Some(script) = member.strip_prefix("themeFont") {
+                written[format!("fontFamily{script}")] = json!("Inter");
+            }
+            let steps = json!([step(command, json!({ parameter: written }), &on), step(reads, json!({}), &on)]);
+            let ran = ws.ok("doc_run", json!({ "path": FILE, "steps": steps })).await;
+            let read = &ran["completed"][1]["result"];
+            let read = if definition == "SectionProps" { read } else { &read["props"] };
+            assert!(holds(&read[member.as_str()], &value), "{command} {member} reads as written ({value}): {read}");
+        }
+        let before = ws.bytes();
+        let refused = ws.refused(command, json!({ parameter: { "zzz": 1 } }), &on).await;
+        assert!(refused.contains("zzz"), "{command}: {refused}");
+        assert_eq!(ws.bytes(), before, "{command}: a refused member changes nothing");
+    }
+    ws.close().await;
+}
+
+/// A table, its row and its cell (`table.properties`): each member its description lists is taken
+/// alone and read back in the answer; a member none of them has is refused by name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tables_properties_take_the_members_they_list_and_no_other() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let caret = json!([{ "para": paragraph, "start": 16, "end": 16 }]);
+    let made = ws.step("table.insert", json!({ "cells": [["a", "b"], ["c", "d"]], "style": "TableGrid" }), &caret).await;
+    let cell = json!([made["cells"][0][0]["id"]]);
+    let (listed, _) = ws.listed("table.properties").await;
+    let named = listed.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();
+    assert_eq!(named, names(&["align", "cell", "cellInsets", "columnWidth", "indent", "row", "width"]), "{listed}");
+    for (member, value) in [
+        ("align", json!("center")),
+        ("width", json!(300)),
+        ("width", json!({ "share": 0.5 })),
+        ("indent", json!(12)),
+        ("cellInsets", json!({ "left": 4, "top": 3, "right": 4, "bottom": 3 })),
+        ("columnWidth", json!(120)),
+        ("row", json!({ "height": { "points": 30 } })),
+        ("row", json!({ "height": { "atLeast": 24 } })),
+        ("row", json!({ "repeatHeader": true })),
+        ("row", json!({ "allowSplit": false })),
+        ("cell", json!({ "width": 100 })),
+        ("cell", json!({ "verticalAlign": "center" })),
+        ("cell", json!({ "wrap": false })),
+    ] {
+        if let Some((inner, _)) = value.as_object().filter(|_| matches!(member, "row" | "cell")).and_then(|inner| inner.iter().next()) {
+            let said = listed[member]["description"].as_str().unwrap_or_default();
+            assert!(said.contains(inner.as_str()), "{member}.{inner} is listed: {said}");
+        }
+        ws.step("table.properties", one(member, value.clone()), &cell).await;
+        let read = ws.step("table.properties", json!({}), &cell).await;
+        assert!(holds(&read[member], &value), "table.properties {member} reads as written ({value}): {read}");
+    }
+    let before = ws.bytes();
+    for params in [json!({ "zzz": 1 }), json!({ "row": { "zzz": 1 } }), json!({ "cell": { "zzz": 1 } }), json!({ "cellInsets": { "zzz": 1 } })] {
+        let refused = ws.refused("table.properties", params.clone(), &cell).await;
+        assert!(refused.contains("zzz"), "{params}: {refused}");
+    }
+    assert_eq!(ws.bytes(), before, "a refused member changes nothing");
+    ws.close().await;
+}

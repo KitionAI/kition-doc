@@ -1,0 +1,18 @@
+format: 1
+id: doc.agent.act/written-forms
+feature: doc.agent.act
+intent: >-
+  Each type an agent writes (a drawing's frame, geometry, fill, outline, effects and text, a colour,
+  text, paragraph, section, table, row and cell properties) takes the members it lists, reads them
+  back as written, and refuses any other by name with nothing changed.
+layer: gate
+dimension: ai
+tags: [agents, one-way]
+source: { kind: synthetic, from: kition-sdk docs/standards/agent-interface.md, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: one_way, filter: and_no_other }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-21"

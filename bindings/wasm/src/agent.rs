@@ -491,6 +491,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
         }
     }
     objects(command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
+    drawing_members(command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     pictures_only(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     if command == "paragraph.insert" {
         for name in ["after", "before"] {
@@ -556,6 +557,26 @@ fn objects(command: &str, params: &Value) -> Result<(), String> {
             return Err(format!(
                 "`{key}` holds a number: an object's id is the string drawing.describe and drawing.insert answer (\"shape:5\"), so write [\"shape:5\"], not [5] or [\"5\"]"
             ));
+        }
+    }
+    Ok(())
+}
+
+/// A drawing's outline and geometry take the members their description lists and no other: one the
+/// shape would drop is refused by name, not taken and lost.
+fn drawing_members(command: &str, params: &Value) -> Result<(), String> {
+    if !matches!(command, "drawing.insert" | "drawing.format") {
+        return Ok(());
+    }
+    let taken: [(&str, &[&str], &str); 2] = [
+        ("stroke", &["none", "color", "width", "dash"], "{\"color\", \"width\", \"dash\"} or {\"none\": true}"),
+        // `paths`, custom geometry, is refused with its own reason where the geometry is applied.
+        ("geometry", &["preset", "adjust", "paths"], "{\"preset\", \"adjust\"}"),
+    ];
+    for (name, members, form) in taken {
+        let Some(value) = params.get(name).and_then(Value::as_object) else { continue };
+        if let Some(unknown) = value.keys().find(|key| !members.contains(&key.as_str())) {
+            return Err(format!("`{name}.{unknown}` is not a member of a drawing's {name}: write {form}"));
         }
     }
     Ok(())

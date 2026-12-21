@@ -139,7 +139,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `drawing.insert` (writes): Inserts a drawing object (shape, text box, chart, or a picture from an image file of the workspace) with geometry, a frame in page points, placement, fill, stroke and text; answers its id.
   - `chart` object, {kind?, grouping?, title?, categories? (a scatter chart's X values, numbers as texts), series?: [{name, values, color?}], legend?, labels?: {value?, position?, numberFormat?}, axes?: [{id (1 the category axis, 2 the value axis), title?, majorGridlines?, min?, max?, major?}]}; a scatter chart's X values, numbers as texts; 1 the category axis, 2 the value axis
   - `effects` object, read by the command beside its listed parameters
-  - `fill` object, the fill as drawing.describe reads it: {"color": {"rgb": "#1F6F54"}}, {"gradient": {"stops": [{"position", "color"}], "angle"?}} or {"none": true}
+  - `fill` object, the fill as drawing.describe reads it: {"color": {"rgb": "#1F6F54"}}, {"gradient": {"stops": [{"position", "color"}], "angle"?}}, {"pattern": {"preset", "fg", "bg"}}, {"background": true} or {"none": true}
   - `frame` object, {x,y,width,height,rotation?,flipH?,flipV?} (points on page "placement.page"; without x/y the object goes in line at the caret); points on page "placement.page"; without x/y the object goes in line at the caret
   - `geometry` object, {"preset", "adjust"?}
   - `kind` string, one of `shape` | `textBox` | `chart` | `picture`
@@ -161,8 +161,8 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `rotateBy` number or null
 - `drawing.format` (writes): Changes the fill, stroke, geometry, effects or placement of drawing objects by id, and a picture's alternative text (its description).
   - `effects` json
-  - `fill` object, the fill as drawing.describe reads it: {"color": {"rgb": "#1F6F54"}}, {"gradient": {"stops": [{"position", "color"}], "angle"?}} or {"none": true}
-  - `geometry` object, {preset, adjust?: {adj…: value}} or {paths: […]}
+  - `fill` object, the fill as drawing.describe reads it: {"color": {"rgb": "#1F6F54"}}, {"gradient": {"stops": [{"position", "color"}], "angle"?}}, {"pattern": {"preset", "fg", "bg"}}, {"background": true} or {"none": true}
+  - `geometry` object, {preset, adjust?: {adj…: value}}
   - `ids` string[], the objects by the ids drawing.describe lists, such as ["shape:1"]
   - `picture` object, a picture's alternative text: {"description": "…"}
   - `placement` object, where it sits and how text wraps around it, as drawing.describe reads it: {"kind", "page", "wrap"}

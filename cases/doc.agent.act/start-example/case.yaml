@@ -1,0 +1,17 @@
+format: 1
+id: doc.agent.act/start-example
+feature: doc.agent.act
+intent: >-
+  The guide's start section stays within its budget, and its example runs as written on a new
+  document, with the ids the kit answered.
+layer: gate
+dimension: ai
+tags: [agents, guide]
+source: { kind: synthetic, from: kition-sdk docs/standards/agent-interface.md, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: one_way, filter: the_start_section }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-21"

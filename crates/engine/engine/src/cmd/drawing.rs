@@ -739,6 +739,23 @@ fn story_blocks(t: &dm::TextBody, theme: &kition_office_core::stored::Theme) -> 
         if p.bullet_color.is_some() || p.bullet_size.is_some() {
             return Err(DrawingError::unsupported("text.bullet", "a text box's paragraphs are listed with the list commands"));
         }
+        // What this command does not set is refused by name, not taken and lost.
+        let unset = [
+            ("text.indentLeft", p.indent_left.is_some()),
+            ("text.indentRight", p.indent_right.is_some()),
+            ("text.indentFirstLine", p.indent_first_line.is_some()),
+            ("text.lineSpacing", p.line_spacing.is_some()),
+            ("text.spaceBefore", p.space_before.is_some()),
+            ("text.spaceAfter", p.space_after.is_some()),
+            ("text.bullet", p.bullet.as_ref().is_some_and(|bullet| *bullet != dm::Bullet::None)),
+            ("text.level", p.level > 0),
+        ];
+        if let Some((member, _)) = unset.iter().find(|(_, given)| *given) {
+            return Err(DrawingError::unsupported(
+                member,
+                "a text box's paragraph takes its runs, align, alignLast, justifyBy and rightToLeft, not indents, spacing or a list",
+            ));
+        }
         para.normalize();
         blocks.push(para_block(para));
     }

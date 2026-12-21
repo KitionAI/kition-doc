@@ -1802,11 +1802,11 @@
    "fill": {
     "type": "object",
     "additionalProperties": true,
-    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"position\", \"color\"}], \"angle\"?}} or {\"none\": true}"
+    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"position\", \"color\"}], \"angle\"?}}, {\"pattern\": {\"preset\", \"fg\", \"bg\"}}, {\"background\": true} or {\"none\": true}"
    },
    "geometry": {
     "additionalProperties": true,
-    "description": "{preset, adjust?: {adj…: value}} or {paths: […]}",
+    "description": "{preset, adjust?: {adj…: value}}",
     "type": "object"
    },
    "stroke": {
@@ -1844,7 +1844,7 @@
    "fill": {
     "type": "object",
     "additionalProperties": true,
-    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"position\", \"color\"}], \"angle\"?}} or {\"none\": true}"
+    "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"position\", \"color\"}], \"angle\"?}}, {\"pattern\": {\"preset\", \"fg\", \"bg\"}}, {\"background\": true} or {\"none\": true}"
    },
    "stroke": {
     "additionalProperties": true,

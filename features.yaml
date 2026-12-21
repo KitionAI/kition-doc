@@ -687,7 +687,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [doc.agent.act/bold-words, regressions/issue-param-types]
+    cases: [doc.agent.act/bold-words, doc.agent.act/start-example, doc.agent.act/written-forms, regressions/issue-param-types]
     since: "2026-11-17"
   - id: doc.agent.recover
     title: An agent fixes what the check reports
