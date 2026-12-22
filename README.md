@@ -150,28 +150,28 @@ A real session on a copy of the showcase's quarterly report, abridged:
 ```text
 > doc_inspect {"path":"report.docx","preview":false}
 Opened `report.docx`: 692 × 1688
-{"content":{"paragraphs":[{"index":0,"kind":"paragraph","style":"Title","text":"Third Quarter Report 2026"}, …
-  {"index":16,"kind":"paragraph","style":"ListParagraph","text":"The board is asked to approve a third new store, in Castlewick, for opening in spring 2027."}]},
- "details":{…,"words":271},"revision":"dsf1",…}
+{…,"content":{"paragraphs":[{"id":"para:1F3542F4","index":0,"kind":"paragraph","style":"Title","text":"Third Quarter Report 2026"}, …
+  {"id":"para:1ED1550A","index":16,"kind":"paragraph","style":"ListParagraph","text":"The board is asked to approve a third new store, in Castlewick, for opening in spring 2027."}],"total":17},
+ "details":{…,"words":271},…,"revision":"yps1",…}
 
-> doc_run {"path":"report.docx","steps":[
-    {"command":"select.range","params":{"anchor":{"block":16,"off":22},"focus":{"block":16,"off":47}}},
-    {"command":"format.bold"}]}
-Ran 2 commands on `report.docx` (saved): 692 × 1688 Changes: objects 2 changed.
+> doc_run {"path":"report.docx","basis":"yps1","steps":[
+    {"command":"format.set","on":[{"para":"para:1ED1550A","start":22,"end":47}],"params":{"props":{"bold":true}}}]}
+Ran 1 commands on `report.docx` (saved): 692 × 1688 Changes: objects 2 changed.
+{…,"revision":"yps2","saved":true}
 
 > doc_check {"path":"report.docx"}
 Checked `report.docx`: no errors, no warnings, 3 notes.
-{"diagnostics":[{"code":"doc.missing-alt-text","fix":{"command":"image.altText"},
+{"diagnostics":[{"code":"doc.missing-alt-text","fix":{"command":"image.altText","params":{"ids":["shape:1"]}},
   "message":"A picture or chart has no alternative text: screen readers cannot describe it.",
-  "severity":"info","target":{"page":1,"path":"body:6"}}, …]}
+  "severity":"info","target":{"objectId":"shape:1","part":"page:1"}}, …]}
 
-> doc_run {"path":"report.docx","steps":[{"command":"image.altText","on":[1],
-    "params":{"text":"Column chart of monthly revenue in 2025 and 2026, January to September; 2026 is higher every month."}}]}
+> doc_run {"path":"report.docx","basis":"yps2","steps":[{"command":"image.altText",
+    "params":{"ids":["shape:1"],"text":"Column chart of monthly revenue in 2025 and 2026, January to September; 2026 is higher every month."}}]}
 Ran 1 commands on `report.docx` (saved): 692 × 1688 Changes: objects 2 changed; 0 new diagnostic(s), 1 resolved.
 ```
 
-The agent bolded "approve a third new store", then gave the revenue chart (drawing object 1, as
-`drawing.describe` lists it) the alternative text the check asked for. The two notes left say that
+The agent bolded "approve a third new store" (characters 22 to 47 of the last paragraph), then gave
+the revenue chart, `shape:1`, the alternative text the check asked for. The two notes left say that
 two of the report's fonts are drawn with substitutes on this machine. The agent's guide is
 [agent/guide.md](agent/guide.md).
 
