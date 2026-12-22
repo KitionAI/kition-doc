@@ -367,10 +367,10 @@ fn plain_stacking(doc: &mut Document) {
         if let Ok(para) = doc.para_mut(*story, path) {
             for o in &mut para.objects {
                 let floats = o.frame().is_some_and(|(_, _, f)| f.wrap != Wrap::Inline);
-                if let Some(f) = o.float_mut() {
-                    if in_order || (floats && plain.get(at) == Some(&true)) {
-                        f.z = None;
-                    }
+                if (in_order || (floats && plain.get(at) == Some(&true)))
+                    && let Some(f) = o.float_mut()
+                {
+                    f.z = None;
                 }
                 at += usize::from(floats);
             }
