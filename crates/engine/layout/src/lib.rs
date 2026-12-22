@@ -20,6 +20,7 @@ pub mod kinsoku;
 mod lookahead;
 pub mod math;
 pub mod para;
+mod shown;
 mod spacing_units;
 mod table;
 mod two_lines;
@@ -39,6 +40,7 @@ use kition_doc_geom::{Point, Rect, Spin};
 pub use fields::FieldCtx;
 pub use hit::{TableZone, VisualStep};
 pub use para::{LineEnd, ParaLayout};
+pub use shown::{Overflow, Shown};
 pub use table::{autofit_widths, measure_table_columns};
 
 /// How the document is viewed.
@@ -3460,3 +3462,5 @@ mod tests_paragraph_borders;
 mod tests_picture_grid_lines;
 #[cfg(test)]
 mod tests_raised_lines;
+#[cfg(test)]
+mod tests_shown;

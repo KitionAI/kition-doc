@@ -21,7 +21,8 @@ paragraphs and styles `paragraph.set`, shapes, charts and pictures `drawing.*`. 
 2. `doc_run` with the last `revision` as `basis`. A step acts on its `on`: paragraph ids (whole
    paragraphs) or one range `{"para", "start", "end"}` (equal ends are a caret). An object goes in
    the command's own `ids`. `"as": "x"` names an answer; later steps write `"$x"`.
-3. Look: `doc_inspect {"preview": true}`; one page: `"target": {"id": "page:2"}`.
+3. Look: `doc_inspect {"preview": true}`; one page: `"target": {"id": "page:2"}`;
+   one object: `"target": {"objectId": "shape:3"}`.
 4. `doc_check`, then fix what it names.
 
 ### One document
@@ -122,7 +123,8 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   object or picture is named in the command's `ids`, never in `on`. A command that acts at the
   caret without either is refused: the editor's caret is not yours.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
-- A text box's text belongs to its drawing object: write it whole with `drawing.text`.
+- A text box's text belongs to its drawing object: write it whole with `drawing.text`. Its
+  paragraphs take `align`, their indents and their spacing, not lists.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
 ## Comments: mentions and suggestions
@@ -351,6 +353,11 @@ only when it is what the person asked for. Every code the kit reports is on the
 - `doc.font-substituted` (info): a font, often the theme's Aptos, isn't installed here. The file
   keeps the font; only the preview and line breaks use a substitute. Don't change fonts to silence
   it unless asked.
+- `doc.text-overflow` (warning): text past the bottom of its text box, or of a table row of exact
+  height. Make the box or the row taller, or the text shorter.
+- `doc.off-page` (warning): a drawing object, or a table's column, lies wholly outside its page.
+- `doc.split-row` (info): a page break cuts a table row in two. `table.properties` with
+  `{"row": {"allowSplit": false}}` keeps it whole.
 - `doc.tracked-changes` (info): if `settings.trackChanges` is on, your edits become tracked
   revisions, and this code reports them. Its `fix`
   [`change.acceptAll`](/kits/doc/commands/change.acceptAll/) accepts every revision, so run it only

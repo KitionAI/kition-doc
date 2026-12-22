@@ -119,3 +119,18 @@ fn a_target_that_names_nothing_drawable_is_refused_naming_the_member() {
         assert!(error.contains(member), "{bad}: {error}");
     }
 }
+
+/// A target that shows on its page is drawn alone, cut out of the page: smaller than the page, and
+/// not the page's picture.
+#[test]
+fn a_checks_target_draws_its_object_alone() {
+    for (fixture, code) in [("check-broken-link.docx", "doc.broken-link"), ("check-text-overflow.docx", "doc.text-overflow")] {
+        let (mut doc, targets) = targets(fixture);
+        let (_, target) = targets.into_iter().find(|(found, _)| found == code).unwrap();
+        let alone = doc.execute("file.render", serde_json::json!({ "target": target })).unwrap();
+        let page = doc.execute("file.render", serde_json::json!({ "target": { "id": target["part"] } })).unwrap();
+        assert_eq!(alone["page"], page["page"], "{fixture}");
+        let size = |answer: &Value| (answer["pixelWidth"].as_u64().unwrap(), answer["pixelHeight"].as_u64().unwrap());
+        assert!(size(&alone).0 < size(&page).0 && size(&alone).1 < size(&page).1 / 4, "{fixture}: {:?} of {:?}", size(&alone), size(&page));
+    }
+}

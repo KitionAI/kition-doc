@@ -42,6 +42,27 @@
     "fixture": "check-ragged-table.docx"
   },
   {
+    "code": "doc.text-overflow",
+    "severity": "warning",
+    "summary": "Text does not fit its text box, so the lines past the box's bottom edge are cut off or do not show, or a table cell's text runs past its exact-height row.",
+    "fixture": "check-text-overflow.docx",
+    "overflow": "text"
+  },
+  {
+    "code": "doc.off-page",
+    "severity": "warning",
+    "summary": "An object, or a table's columns, lies wholly outside the page, so it does not show.",
+    "fixture": "check-off-page.docx",
+    "overflow": "off-page"
+  },
+  {
+    "code": "doc.split-row",
+    "severity": "info",
+    "summary": "A page break cuts a table row in two, so the rest of the row is on the next page.",
+    "fixture": "check-split-row.docx",
+    "overflow": "page-break"
+  },
+  {
     "code": "doc.missing-alt-text",
     "severity": "info",
     "summary": "A picture or chart has no alternative text for screen readers.",

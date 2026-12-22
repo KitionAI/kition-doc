@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-missing-picture-saved
+feature: doc.file.docx
+intent: >-
+  A picture whose image a .docx lacks keeps its frame, description and image name through a
+  save, which names no part the package does not hold; the headless kit, which serves a document
+  as its save reads back, reports it (`doc.missing-media`), and a reference to a note without
+  text (`doc.missing-note`).
+layer: gate
+source:
+  kind: probe
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: roundtrip
+      filter: a_picture_without_its_image_round_trips_as_its_frame
+  - cargo-test:
+      package: kition-doc
+      test: agent_ready
+      filter: passes_the_phases_of_the_shared_agent_ready_check
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-22"

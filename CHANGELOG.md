@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `doc_check` reports what does not fit where it is: text past its text box or its exact-height row (`doc.text-overflow`), drawing objects and table columns wholly off their page (`doc.off-page`), and table rows a page break cuts (`doc.split-row`).
+- A preview of an object (`file.render` with `target` `{objectId}`, as `doc_check` gives it) shows that object alone, cut out of its page; an object with nothing to show is drawn by its page, as before.
+- A picture whose image a `.docx` lacks keeps its frame, description and size when the document is saved, and `doc_check` reports it for a host's agents too (they were served the document without it). A reference to a note with no text is reported as `doc.missing-note`.
+- `format.set` and `style.set` with a theme font alone set it on text that has a font of its own.
+- `drawing.text` and `drawing.insert` take a text box's paragraph indents and spacing (`indentLeft`, `indentRight`, `indentFirstLine`, `lineSpacing`, `spaceBefore`, `spaceAfter`), and `drawing.describe` reads them.
+- Floating objects keep their place in the stack as it was when a document with a new object on top of them is saved and read again.
+- An agent's `format.set`, `paragraph.set` and `style.set` refuse what the document keeps beside the formatting (tracked changes, content controls, kept file values), and `format.state` and `paragraph.dialog` do not answer it to an agent.
+
 ## 0.2.6
 
 - A `.docx` carries no Kition identity: no document id is written into it, and one an older file holds is not read. A `.docx` opens as a new KDM state each time; only a `.kdoc` answers `file.identity` and `file.fork` with its document.

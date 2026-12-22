@@ -3435,7 +3435,7 @@
   "description": "Removes chosen kinds of hidden content (comments, revisions, properties, hidden text, headers) and answers what was found."
  },
  "file.render": {
-  "description": "Answers one page as a PNG picture for an agent: the page `target` names by its id (`{\"id\": \"page:2\"}`) or as a doc_check diagnostic's target (`{\"objectId\": \"para:…\", \"part\": \"page:2\"}`), else the caret's, at `scale` pixels per point, at most `maxSize` pixels on its longer side.",
+  "description": "Answers one page, or one object of it, as a PNG picture for an agent: the page `target` names by its id (`{\"id\": \"page:2\"}`), or only the object an object's id or a doc_check diagnostic's target names (`{\"objectId\": \"para:…\", \"part\": \"page:2\"}`; its page when the object shows nothing itself, as an empty heading), else the caret's page, at `scale` pixels per point, at most `maxSize` pixels on its longer side.",
   "output": {
    "type": "object",
    "additionalProperties": true,
@@ -3460,19 +3460,19 @@
   "params": {
    "target": {
     "type": "object",
-    "description": "The page to draw: a part by its `id`, or a doc_check diagnostic's `target` as it is (`{objectId, part}`). Without one, the caret's page.",
+    "description": "What to draw: a page or an object by its `id`, or a doc_check diagnostic's `target` as it is (`{objectId, part}`), the object alone. Without one, the caret's page.",
     "properties": {
      "id": {
       "type": "string",
-      "description": "A part by its id, as doc_inspect lists it: a page (`page:1` is the first), or a paragraph's, table's, picture's or equation's id for the page it starts on."
+      "description": "A part by its id, as doc_inspect lists it: a page (`page:1` is the first), or a paragraph's, table's, picture's or equation's id, drawn alone, on the page it starts on."
      },
      "objectId": {
       "type": "string",
-      "description": "A doc_check diagnostic's `target.objectId`: the paragraph (`para:…`), table, picture (`shape:<n>`) or equation (`equation:<n>`); alone, the page it starts on."
+      "description": "A doc_check diagnostic's `target.objectId`: the paragraph (`para:…`), table, picture (`shape:<n>`) or equation (`equation:<n>`), drawn alone; without `part`, on the page it starts on."
      },
      "part": {
       "type": "string",
-      "description": "A doc_check diagnostic's `target.part`: the page (`page:1` is the first) to draw; the object `objectId` names is on it."
+      "description": "A doc_check diagnostic's `target.part`: the page (`page:1` is the first) to draw it on; the object `objectId` names is on it."
      }
     },
     "additionalProperties": false

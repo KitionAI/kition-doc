@@ -562,12 +562,63 @@ fn char_style(s: &mut Session, v: &Value) -> CmdResult {
 /// What a character props object takes, for a refusal.
 pub const CHAR_TAKES: &str = "the character members format.state answers in `props` (bold, italic, fontSize, fontFamily, color, underline, …)";
 
+/// A theme font written without a family is the font the document's theme gives it: a stored
+/// theme font stands beside its font and holds only while that is the text's, so written alone
+/// it would leave text that has a font of its own as it was ([`overlay_fonts`] sets both).
+pub(crate) fn name_theme_fonts(theme: &kition_office_core::stored::Theme, props: &mut CharProps) {
+    use kition_doc_doc::props::ThemeFont;
+    let CharProps { font_theme: Some(fonts), font, font_ea, font_cs, .. } = props else { return };
+    let set = |word: ThemeFont| if word == ThemeFont::Major { &theme.fonts.major } else { &theme.fonts.minor };
+    let named = |family: &String| (!family.is_empty()).then(|| family.clone());
+    if let (Some(word), None) = (fonts.latin, &font) {
+        *font = named(&set(word).latin);
+        fonts.font.clone_from(font);
+    }
+    if let (Some(word), None) = (fonts.east_asian, &font_ea) {
+        *font_ea = named(&set(word).east_asian);
+        fonts.font_ea.clone_from(font_ea);
+    }
+    if let (Some(word), None) = (fonts.complex_script, &font_cs) {
+        *font_cs = named(&set(word).complex_script);
+        fonts.font_cs.clone_from(font_cs);
+    }
+}
+
+/// `patch` over `c`, its theme fonts with the fonts they are ([`name_theme_fonts`]): a script whose
+/// theme font the theme does not name (often the East Asian one) is left without a family, as a
+/// file leaves it, and a script `patch` gives no theme font keeps its own.
+pub(crate) fn overlay_fonts(c: &mut CharProps, patch: &CharProps) {
+    let old = c.font_theme.take().unwrap_or_default();
+    c.overlay(patch);
+    let Some(mut fonts) = patch.font_theme.clone() else {
+        c.font_theme = (!old.is_empty()).then_some(old);
+        return;
+    };
+    if fonts.latin.is_some() {
+        c.font.clone_from(&fonts.font);
+    } else {
+        (fonts.latin, fonts.font) = (old.latin, old.font);
+    }
+    if fonts.east_asian.is_some() {
+        c.font_ea.clone_from(&fonts.font_ea);
+    } else {
+        (fonts.east_asian, fonts.font_ea) = (old.east_asian, old.font_ea);
+    }
+    if fonts.complex_script.is_some() {
+        c.font_cs.clone_from(&fonts.font_cs);
+    } else {
+        (fonts.complex_script, fonts.font_cs) = (old.complex_script, old.font_cs);
+    }
+    c.font_theme = Some(fonts);
+}
+
 fn set(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(props) = v.get("props") {
         p::char_names(props, "props")?;
     }
-    let props: CharProps = p::props(v, "props", CHAR_TAKES)?.ok_or_else(|| CmdError::Params(format!("`props` is required, {CHAR_TAKES}")))?;
-    apply(s, &|c| c.overlay(&props))
+    let mut props: CharProps = p::props(v, "props", CHAR_TAKES)?.ok_or_else(|| CmdError::Params(format!("`props` is required, {CHAR_TAKES}")))?;
+    name_theme_fonts(&s.doc.theme, &mut props);
+    apply(s, &|c| overlay_fonts(c, &props))
 }
 
 /// `format.state`, the formatting at the selection, in two parts. `props` is what is set on the

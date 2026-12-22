@@ -249,3 +249,67 @@ fn the_conformance_documents_sizes_read_back() {
         assert_eq!(state["effective"]["fontFamily"], json!("Source Serif 4"), "block {block}: {state}");
     }
 }
+
+/// A theme font written alone takes effect on text that has a font of its own: the text is in the
+/// theme's font, follows it, and its other scripts keep theirs.
+#[test]
+fn a_theme_font_alone_replaces_a_direct_font() {
+    let mut s = session();
+    run(&mut s, "format.set", json!({ "props": { "fontFamily": "Georgia", "fontFamilyEastAsian": "SimSun" } }));
+    run(&mut s, "format.set", json!({ "props": { "themeFont": "major" } }));
+    let props = run(&mut s, "format.state", json!({}))["props"].clone();
+    assert_eq!(props["themeFont"], json!("major"), "{props}");
+    assert_eq!(props["fontFamily"], json!(s.doc.theme.fonts.major.latin), "{props}");
+    assert_eq!(props["fontFamilyEastAsian"], json!("SimSun"), "{props}");
+    // A family written after it is the text's font again, not the theme's.
+    run(&mut s, "format.set", json!({ "props": { "fontFamily": "Georgia" } }));
+    let props = run(&mut s, "format.state", json!({}))["props"].clone();
+    assert_eq!((&props["fontFamily"], props.get("themeFont").filter(|v| !v.is_null())), (&json!("Georgia"), None), "{props}");
+}
+
+/// A text box's paragraphs take their indents and spacing in `drawing.text` as `drawing.describe`
+/// reads them, saved in a `.docx`; a value past what a paragraph takes is refused by name.
+#[test]
+fn a_text_boxs_indents_and_spacing_read_as_written() {
+    let mut s = session();
+    let id = run(
+        &mut s,
+        "drawing.insert",
+        json!({ "kind": "textBox", "frame": { "x": 40, "y": 40, "width": 300, "height": 200 }, "text": { "paragraphs": [{ "runs": [{ "text": "a" }] }] } }),
+    )["id"]
+        .clone();
+    let paragraphs = json!([
+        { "runs": [{ "text": "b" }], "indentLeft": 12, "indentRight": 6, "indentFirstLine": -6, "lineSpacing": 1.2,
+          "spaceBefore": { "points": 6 }, "spaceAfter": { "points": 0 } },
+        { "runs": [{ "text": "c" }], "lineSpacing": { "points": 18 } },
+    ]);
+    run(&mut s, "drawing.text", json!({ "ids": [id], "text": { "paragraphs": paragraphs } }));
+    let described = |s: &mut Session| run(s, "drawing.describe", json!({ "ids": [id] }))["objects"][0]["text"]["paragraphs"].clone();
+    let holds = |read: &Value| {
+        for (i, given) in paragraphs.as_array().unwrap().iter().enumerate() {
+            for (member, value) in given.as_object().unwrap().iter().filter(|(member, _)| *member != "runs") {
+                let read = &read[i][member];
+                let same = read == value || read.as_f64().is_some_and(|n| Some(n) == value.as_f64()) || {
+                    let points = |v: &Value| v["points"].as_f64();
+                    points(read).is_some() && points(read) == points(value)
+                };
+                assert!(same, "{i} {member}: {read}, not {value}");
+            }
+        }
+    };
+    holds(&described(&mut s));
+    let bytes = kition_doc_engine::io::save_bytes("a.docx", &s.doc).unwrap();
+    let mut s = Session::new(kition_doc_engine::io::open_bytes("a.docx", &bytes).unwrap());
+    holds(&described(&mut s));
+    let text = |member: &str, value: Value| {
+        let mut paragraph = json!({ "runs": [{ "text": "d" }] });
+        paragraph[member] = value;
+        json!({ "ids": [id], "text": { "paragraphs": [paragraph] } })
+    };
+    for (member, value, said) in
+        [("indentLeft", json!(5000), "indents"), ("spaceBefore", json!({ "points": -3 }), "spac"), ("lineSpacing", json!(1000), "pacing")]
+    {
+        let refused = s.run("drawing.text", &text(member, value)).unwrap_err().to_string();
+        assert!(refused.contains(said), "{member}: {refused}");
+    }
+}

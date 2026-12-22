@@ -147,6 +147,9 @@ fn comment_followers(doc: &Document) -> HashMap<u32, Vec<u32>> {
     out
 }
 
+/// Below the first floating object a save places (`relativeHeight`), as Word counts from.
+pub(crate) const STACK_BASE: u32 = 251_658_240;
+
 /// Most bytes of kept text effects on one run (see `CharProps::text_effects`).
 pub(crate) const MAX_TEXT_EFFECTS: usize = 64 * 1024;
 /// Most bytes of other properties kept as XML on one object (a row's `w:tblPrEx`…).
@@ -184,7 +187,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         next_rev_id: 0,
         docpr: 0,
         shape_ids: doc.numbered().into_iter().filter_map(|(_, o)| o.tool_uid().filter(|u| *u > 0)).collect(),
-        z: 251_658_240,
+        z: STACK_BASE,
         footnotes: Vec::new(),
         endnotes: Vec::new(),
         custom_marked: HashSet::new(),

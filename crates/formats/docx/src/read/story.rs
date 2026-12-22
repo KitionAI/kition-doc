@@ -1059,15 +1059,19 @@ impl Reader<'_> {
     fn read_pic(&mut self, pic: &El, rels: &Rels, w: f32, h: f32, alt: String, mut float: Float) -> Option<InlineObject> {
         let blip = pic.find("a:blip")?;
         float.set_spin(xfrm_spin(pic.find("pic:spPr")));
-        let embed = blip.attr("r:embed")?;
-        // A picture whose image part is missing from the package keeps its frame,
-        // under a media name the document does not hold, so the check reports the missing image.
-        let media = match self.media_for(rels, embed) {
-            Some(media) => media,
-            None => {
-                let rel = rels.by_id(embed).filter(|rel| !rel.external)?;
-                rel.target.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or("image").to_owned()
-            }
+        // A picture whose image part is missing from the package, or that names no image (as such a
+        // picture is written back), keeps its frame, under a media name the document does not hold,
+        // so the check reports the missing image.
+        let media = match blip.attr("r:embed") {
+            Some(embed) => match self.media_for(rels, embed) {
+                Some(media) => media,
+                None => {
+                    let rel = rels.by_id(embed).filter(|rel| !rel.external)?;
+                    self.missing_media(rel.target.rsplit('/').next().unwrap_or_default())
+                }
+            },
+            None if blip.attr("r:link").is_some() => return None,
+            None => self.missing_media(pic.find("pic:cNvPr").and_then(|props| props.attr("name")).unwrap_or_default()),
         };
         let mut crop = kition_doc_doc::drawing::NO_CROP;
         if let Some(sr) = pic.find("a:srcRect") {

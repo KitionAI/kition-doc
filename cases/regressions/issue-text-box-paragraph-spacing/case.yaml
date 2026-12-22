@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-text-box-paragraph-spacing
+feature: doc.drawing.objects
+intent: >-
+  drawing.text takes a text box's paragraph indents and spacing, drawing.describe reads them as
+  written, and a saved .docx reopens with them; a value past what a paragraph takes is refused
+  by name.
+layer: gate
+source:
+  kind: probe
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: read_write_back
+      filter: a_text_boxs_indents_and_spacing_read_as_written
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-22"

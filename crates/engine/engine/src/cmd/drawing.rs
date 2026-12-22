@@ -556,11 +556,11 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({ "id": id_of(uid) }))
 }
 
-/// A text box's story as the shared description's text (DR8): its paragraphs' alignment and
-/// their runs' font, size, weight, slant, underline and colour.
+/// A text box's story as the shared description's text (DR8): its paragraphs' alignment, indents
+/// and spacing and their runs' font, size, weight, slant, underline and colour.
 fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Paragraph> {
-    use kition_doc_doc::props::ThemeFont;
-    use kition_office_core::stored::{Align, ParaProps, Paragraph, Run, RunProps, Underline};
+    use kition_doc_doc::props::{LineSpacing, ThemeFont};
+    use kition_office_core::stored::{Align, ParaProps, Paragraph, Run, RunProps, Spacing, Underline};
     let blocks = s.doc.parts.get(&id).map(|p| p.blocks.clone()).unwrap_or_default();
     let mut paragraphs = Vec::new();
     for b in &blocks {
@@ -602,7 +602,24 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
             kition_doc_doc::props::Align::Right => Align::Right,
             kition_doc_doc::props::Align::Justify => Align::Justify,
         });
-        let props = ParaProps { align, align_last: p.props.align_last, justify_by: p.props.justify_by, rtl: p.props.bidi, ..ParaProps::default() };
+        let own = &p.props;
+        let props = ParaProps {
+            align,
+            align_last: own.align_last,
+            justify_by: own.justify_by,
+            rtl: own.bidi,
+            margin_left: own.indent_left.map(written),
+            margin_right: own.indent_right.map(written),
+            indent: own.indent_first.map(written),
+            line_spacing: own.line_spacing.map(|spacing| match spacing {
+                LineSpacing::Multiple(n) => Spacing::Lines { value: written(n) },
+                LineSpacing::Exactly(n) => Spacing::Points { value: written(n) },
+                LineSpacing::AtLeast(n) => Spacing::AtLeast { value: written(n) },
+            }),
+            space_before: described_gap(own.space_before, own.space_before_lines, own.space_before_auto),
+            space_after: described_gap(own.space_after, own.space_after_lines, own.space_after_auto),
+            ..ParaProps::default()
+        };
         paragraphs.push(Paragraph { props, runs, ..Paragraph::default() });
     }
     paragraphs
@@ -648,7 +665,11 @@ fn run_font(
 
 /// The shared description's text as a text box's story: a paragraph per paragraph, a run per run;
 /// a theme font is the font `theme` gives it.
-fn story_blocks(t: &dm::TextBody, theme: &kition_office_core::stored::Theme) -> Result<kition_doc_doc::Blocks, DrawingError> {
+fn story_blocks(
+    t: &dm::TextBody,
+    theme: &kition_office_core::stored::Theme,
+    styles: &kition_doc_doc::styles::StyleSheet,
+) -> Result<kition_doc_doc::Blocks, DrawingError> {
     use kition_doc_doc::props::ThemeFonts;
     if t.text_direction.is_some() || t.columns.is_some_and(|n| n > 1) || t.column_spacing.is_some() {
         return Err(DrawingError::unsupported(
@@ -739,21 +760,14 @@ fn story_blocks(t: &dm::TextBody, theme: &kition_office_core::stored::Theme) -> 
         if p.bullet_color.is_some() || p.bullet_size.is_some() {
             return Err(DrawingError::unsupported("text.bullet", "a text box's paragraphs are listed with the list commands"));
         }
-        // What this command does not set is refused by name, not taken and lost.
-        let unset = [
-            ("text.indentLeft", p.indent_left.is_some()),
-            ("text.indentRight", p.indent_right.is_some()),
-            ("text.indentFirstLine", p.indent_first_line.is_some()),
-            ("text.lineSpacing", p.line_spacing.is_some()),
-            ("text.spaceBefore", p.space_before.is_some()),
-            ("text.spaceAfter", p.space_after.is_some()),
-            ("text.bullet", p.bullet.as_ref().is_some_and(|bullet| *bullet != dm::Bullet::None)),
-            ("text.level", p.level > 0),
-        ];
+        indents_and_spacing(p, styles, &mut para.props)?;
+        // What this command does not set is refused by name, not taken and lost: a document's list
+        // is a definition its paragraphs name, not a bullet a paragraph holds.
+        let unset = [("text.bullet", p.bullet.as_ref().is_some_and(|bullet| *bullet != dm::Bullet::None)), ("text.level", p.level > 0)];
         if let Some((member, _)) = unset.iter().find(|(_, given)| *given) {
             return Err(DrawingError::unsupported(
                 member,
-                "a text box's paragraph takes its runs, align, alignLast, justifyBy and rightToLeft, not indents, spacing or a list",
+                "a text box's paragraph takes its runs, align, alignLast, justifyBy, rightToLeft, its indents and its spacing, not a list",
             ));
         }
         para.normalize();
@@ -763,6 +777,77 @@ fn story_blocks(t: &dm::TextBody, theme: &kition_office_core::stored::Theme) -> 
         blocks.push(para_block(Paragraph::new()));
     }
     Ok(blocks)
+}
+
+/// The largest indent or space a paragraph takes, points (22 inches), and in lines.
+const MAX_INDENT: f64 = 1584.0;
+const MAX_LINES: f64 = 132.0;
+
+/// A described paragraph's indents and spacing as the document's paragraph properties. A space in
+/// points or lines is the paragraph's own: the other forms its style gives are put out of force.
+fn indents_and_spacing(
+    p: &dm::Paragraph,
+    styles: &kition_doc_doc::styles::StyleSheet,
+    props: &mut kition_doc_doc::props::ParaProps,
+) -> Result<(), DrawingError> {
+    use kition_doc_doc::props::LineSpacing;
+    use kition_office_core::stored::Spacing;
+    let within = |member: &str, v: f64, low: f64, high: f64| {
+        if v.is_finite() && (low..=high).contains(&v) {
+            return Ok(v as f32);
+        }
+        Err(DrawingError::unsupported(&format!("text.{member}"), format!("`{member}` is {v}: it is from {low} to {high}")))
+    };
+    let indent = |member: &str, v: Option<f64>| v.map(|v| within(member, v, -MAX_INDENT, MAX_INDENT)).transpose();
+    props.indent_left = indent("indentLeft", p.indent_left)?;
+    props.indent_right = indent("indentRight", p.indent_right)?;
+    props.indent_first = indent("indentFirstLine", p.indent_first_line)?;
+    props.line_spacing = match p.line_spacing {
+        None => None,
+        Some(Spacing::Lines { value }) => Some(LineSpacing::Multiple(within("lineSpacing", value, 0.01, MAX_LINES)?)),
+        Some(Spacing::Points { value }) => Some(LineSpacing::Exactly(within("lineSpacing", value, 0.01, MAX_INDENT)?)),
+        Some(Spacing::AtLeast { value }) => Some(LineSpacing::AtLeast(within("lineSpacing", value, 0.0, MAX_INDENT)?)),
+        Some(Spacing::Auto) => return Err(DrawingError::unsupported("text.lineSpacing", LineSpacing::FORMS)),
+    };
+    let inherited = styles.resolve_para(props);
+    // Points, hundredths of a line, automatic: what the paragraph sets of each.
+    type Gap = (Option<f32>, Option<u32>, Option<bool>);
+    let gap = |member: &str, v: Option<Spacing>, (lines, auto): (Option<u32>, bool)| -> Result<Gap, DrawingError> {
+        let no_auto = auto.then_some(false);
+        Ok(match v {
+            None => (None, None, None),
+            Some(Spacing::Points { value }) => (Some(within(member, value, 0.0, MAX_INDENT)?), lines.filter(|lines| *lines > 0).map(|_| 0), no_auto),
+            Some(Spacing::Lines { value: 0.0 }) => (Some(0.0), Some(0), no_auto),
+            Some(Spacing::Lines { value }) => (None, Some((within(member, value, 0.01, MAX_LINES)? * 100.0).round() as u32), no_auto),
+            Some(Spacing::Auto) => (None, None, Some(true)),
+            Some(Spacing::AtLeast { .. }) => {
+                return Err(DrawingError::unsupported(&format!("text.{member}"), kition_office_core::stored::GAP_FORMS));
+            }
+        })
+    };
+    let before = gap("spaceBefore", p.space_before, (inherited.space_before_lines, inherited.space_before_auto))?;
+    let after = gap("spaceAfter", p.space_after, (inherited.space_after_lines, inherited.space_after_auto))?;
+    (props.space_before, props.space_before_lines, props.space_before_auto) = before;
+    (props.space_after, props.space_after_lines, props.space_after_auto) = after;
+    Ok(())
+}
+
+/// A stored `f32` as the number it was written as (`1.2`, not `1.2000000476837158`).
+fn written(v: f32) -> f64 {
+    v.to_string().parse().unwrap_or_else(|_| f64::from(v))
+}
+
+/// A paragraph's own space before or after as the description writes it: automatic, in lines, or in
+/// points, in the order the layout reads them.
+fn described_gap(points: Option<f32>, lines: Option<u32>, auto: Option<bool>) -> Option<kition_office_core::stored::Spacing> {
+    use kition_office_core::stored::Spacing;
+    match (points, lines, auto) {
+        (_, _, Some(true)) => Some(Spacing::Auto),
+        (_, Some(lines), _) if lines > 0 => Some(Spacing::Lines { value: f64::from(lines) / 100.0 }),
+        (Some(points), _, _) => Some(Spacing::Points { value: written(points) }),
+        (None, Some(_), _) => Some(Spacing::Lines { value: 0.0 }),
+        _ => None,
+    }
 }
 
 /// A described run's strikethrough, baseline, highlight and capitals as a document's character
@@ -1170,7 +1255,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         })
     };
     let text = match (&after.text, unbent(&after.text) != unbent(&before.text)) {
-        (Some(t), true) => Some(story_blocks(t, &s.doc.theme).map_err(|e| fail(cmd, e))?),
+        (Some(t), true) => Some(story_blocks(t, &s.doc.theme, &s.doc.styles).map_err(|e| fail(cmd, e))?),
         _ => None,
     };
     let warp_of = |t: &Option<dm::TextBody>| t.as_ref().and_then(|t| t.warp.clone());

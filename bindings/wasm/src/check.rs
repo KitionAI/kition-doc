@@ -2,14 +2,16 @@
 //! Standard 2.0 A21): pictures whose image the document lacks, internal links and field
 //! references to bookmarks that do not exist, fields whose result is an error, note references
 //! without their note, headings with no text, table rows that do not fill the table's grid,
-//! pictures without alternative text, fonts drawn with a substitute, and tracked changes left in
-//! the document. A target names its paragraph by the id an agent names it by (`para:` and eight hex
+//! pictures without alternative text, fonts drawn with a substitute, tracked changes left in
+//! the document, and what does not fit where it is (KHP A40): text past its text box or its
+//! exact-height row, objects and table columns off the page, and rows a page break cuts. A target names its paragraph by the id an agent names it by (`para:` and eight hex
 //! digits, in the body, a table cell, a header, footer, note or text box), a picture or chart by its
 //! id (`"5"`, as `image.*` and `drawing.*` take it), and, in the body, the page; a fix names them so.
 //!
 //! Codes: `doc.missing-media`, `doc.broken-link`, `doc.broken-reference`, `doc.field-error`,
 //! `doc.missing-note`, `doc.empty-heading`, `doc.ragged-table`, `doc.missing-alt-text`,
-//! `doc.font-substituted`, `doc.tracked-changes`, and `doc.truncated` when a code is found more
+//! `doc.font-substituted`, `doc.tracked-changes`, `doc.text-overflow`, `doc.off-page`,
+//! `doc.split-row`, and `doc.truncated` when a code is found more
 //! often than [`PER_CODE`] times.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,20 +19,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use kition_doc_doc::para::{InlineObject, OBJ, Paragraph};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, Document, Path, Pos, StoryRef};
-use kition_doc_engine::layout::DocLayout;
+use kition_doc_engine::layout::{DocLayout, Overflow};
 use kition_kit::diagnostics::{Diagnostic, ObjectRef, Severity, Target};
 
 /// At most this many diagnostics of one code; the rest are counted in one `doc.truncated`.
 pub const PER_CODE: usize = 100;
 
 /// Everything worth fixing in the document, errors first. `layout` (when given) adds the page of
-/// findings in the body.
+/// findings in the body, and what does not fit its page or its box.
 pub fn check(doc: &Document, layout: Option<&DocLayout>) -> Vec<Diagnostic> {
     let bookmarks = bookmarks(doc);
-    let mut walk = Walk { doc, layout, bookmarks: &bookmarks, found: Found::default(), fonts: BTreeMap::new(), tracked: 0 };
+    let overflows = layout.map(|layout| layout.overflows(doc)).unwrap_or_default();
+    let cut = overflows.iter().filter_map(|overflow| if let Overflow::TextBox(id) = overflow { Some(*id) } else { None }).collect();
+    let mut walk = Walk { doc, layout, bookmarks: &bookmarks, cut, found: Found::default(), fonts: BTreeMap::new(), tracked: 0 };
     walk.blocks(StoryRef::Body, &doc.body, &[]);
     for (id, part) in &doc.parts {
         walk.blocks(StoryRef::Part(*id), &part.blocks, &[]);
+    }
+    for overflow in &overflows {
+        walk.overflow(overflow);
     }
     let Walk { mut found, fonts, tracked, .. } = walk;
     for (family, target) in fonts {
@@ -120,6 +127,8 @@ struct Walk<'a> {
     doc: &'a Document,
     layout: Option<&'a DocLayout>,
     bookmarks: &'a BTreeSet<String>,
+    /// The text boxes whose text does not all show.
+    cut: BTreeSet<u32>,
     found: Found,
     /// Substituted font families, with where each is first used.
     fonts: BTreeMap<String, Target>,
@@ -219,7 +228,58 @@ impl Walk<'_> {
         }
     }
 
+    /// What does not fit its page or its cell; a text box is found where it is met ([`Walk::object`]).
+    fn overflow(&mut self, overflow: &Overflow) {
+        let in_cell = |walk: &Self, story: StoryRef, cell: &Path| {
+            let mut first = cell.clone();
+            first.0.push(0);
+            walk.target(story, &first)
+        };
+        let found = match overflow {
+            Overflow::TextBox(_) => return,
+            Overflow::Cell(story, cell) => Diagnostic::new(
+                "doc.text-overflow",
+                Severity::Warning,
+                "A table cell's text runs past its row, whose height is exact: it goes over what is below it.",
+            )
+            .on(in_cell(self, *story, cell))
+            .fix("table.properties", None),
+            Overflow::CellOffPage(story, cell) => {
+                Diagnostic::new("doc.off-page", Severity::Warning, "A table is wider than its page: its columns from this cell on do not show.")
+                    .on(in_cell(self, *story, cell))
+                    .fix("table.properties", None)
+            }
+            Overflow::SplitRow(story, cell) => {
+                Diagnostic::new("doc.split-row", Severity::Info, "A page break cuts a table row in two: the rest of it is on the next page.")
+                    .on(in_cell(self, *story, cell))
+                    .fix("table.properties", Some(serde_json::json!({ "row": { "allowSplit": false } })))
+            }
+            Overflow::OffPage(story, path, off) => {
+                let Some(object) = self.doc.para(*story, path).and_then(|p| p.object_at(*off)) else { return };
+                let target = self.object_target(*story, path, *off, object);
+                let ids = object_ids(&target);
+                Diagnostic::new("doc.off-page", Severity::Warning, "An object lies wholly outside its page: it does not show.")
+                    .on(target)
+                    .fix("drawing.transform", ids)
+            }
+        };
+        self.found.push(found);
+    }
+
     fn object(&mut self, story: StoryRef, path: &Path, off: usize, object: &InlineObject) {
+        if object.text_boxes().iter().any(|id| self.cut.contains(id)) {
+            let target = self.object_target(story, path, off, object);
+            let ids = object_ids(&target);
+            self.found.push(
+                Diagnostic::new(
+                    "doc.text-overflow",
+                    Severity::Warning,
+                    "A text box is too small for its text: the lines past its bottom edge are cut off or do not show.",
+                )
+                .on(target)
+                .fix("drawing.transform", ids),
+            );
+        }
         match object {
             InlineObject::Image { media, alt, .. } => {
                 let held = self.doc.media.get(media).is_some_and(|bytes| !bytes.is_empty());
@@ -254,7 +314,8 @@ impl Walk<'_> {
                 }
             }
             InlineObject::FieldStart { instr, .. } => self.field_instruction(story, path, off, instr),
-            InlineObject::NoteRef { kind, id, .. } if !self.doc.parts.contains_key(id) => {
+            // The note's own number in its text is a reference to itself.
+            InlineObject::NoteRef { kind, id, .. } if story != StoryRef::Part(*id) && self.no_note_text(*id) => {
                 let noun = match kind {
                     kition_doc_doc::para::NoteKind::Footnote => "footnote",
                     kition_doc_doc::para::NoteKind::Endnote => "endnote",
@@ -270,6 +331,18 @@ impl Walk<'_> {
     }
 
     /// REF, PAGEREF, NOTEREF, and HYPERLINK \l fields name a bookmark the document must have.
+    /// Whether the document has no text for the note `id`: no note, or an empty one (as a reference
+    /// whose note a Word file lacks is saved).
+    fn no_note_text(&self, id: u32) -> bool {
+        let text = |p: &Paragraph| p.text.chars().any(|c| c != OBJ && !c.is_whitespace());
+        self.doc.parts.get(&id).is_none_or(|note| {
+            note.blocks.iter().all(|block| match &**block {
+                Block::Para(p) => !text(p) && p.objects.iter().all(|o| matches!(o, InlineObject::NoteRef { .. })),
+                Block::Table(_) => false,
+            })
+        })
+    }
+
     fn field_instruction(&mut self, story: StoryRef, path: &Path, off: usize, instr: &str) {
         let Some(name) = referenced_bookmark(instr) else { return };
         if self.bookmarks.contains(&name) {
@@ -322,6 +395,12 @@ impl Walk<'_> {
         // The page by its id (`page:3`), as `doc_inspect`'s `target` takes it.
         Target { object_id: named, part: page, ..Target::default() }
     }
+}
+
+/// The object a target names, as the drawing commands take it.
+fn object_ids(target: &Target) -> Option<serde_json::Value> {
+    let id = target.object_id.as_ref()?.text();
+    kition_doc_doc::ids::parse_shape(&id).map(|_| serde_json::json!({ "ids": [id] }))
 }
 
 /// Text or a drawing besides the paragraph's anchors (bookmarks, comment marks, fields' ends).

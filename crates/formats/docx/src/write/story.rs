@@ -517,7 +517,8 @@ impl Writer<'_> {
                     self.rev_close(w, props);
                     return;
                 }
-                let Some(file) = self.media_files.get(media).cloned() else { return };
+                // Without its image (the document lacks it), the picture is written as its frame alone.
+                let file = self.media_files.get(media).cloned();
                 self.rev_open(w, props);
                 w.open("w:r", &[]);
                 self.rpr(w, props);
@@ -531,7 +532,7 @@ impl Writer<'_> {
                 w.empty("wp:cNvGraphicFramePr", &[]);
                 w.open("a:graphic", &[]);
                 w.open("a:graphicData", &[("uri", "http://schemas.openxmlformats.org/drawingml/2006/picture")]);
-                self.pic(w, o, &file, (0.0, 0.0), rels);
+                self.pic(w, o, file.as_deref(), (0.0, 0.0), rels);
                 w.close("a:graphicData");
                 w.close("a:graphic");
                 rel_size(w, float);
@@ -606,9 +607,8 @@ impl Writer<'_> {
                     let at = (c.x, c.y);
                     match &c.obj {
                         InlineObject::Image { media, .. } => {
-                            if let Some(file) = self.media_files.get(media).cloned() {
-                                self.pic(w, &c.obj, &file, at, rels);
-                            }
+                            let file = self.media_files.get(media).cloned();
+                            self.pic(w, &c.obj, file.as_deref(), at, rels);
                         }
                         InlineObject::Shape { uid, .. } => {
                             // A member keeps its id (DR2), as a shape on its own does.
@@ -788,25 +788,31 @@ impl Writer<'_> {
         run(w, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));
     }
 
-    /// A picture's `pic:pic` (the image in `media/{file}`), at `off` in its group (or 0, 0).
-    fn pic(&mut self, w: &mut W, o: &InlineObject, file: &str, off: (f32, f32), rels: &mut PartRels) {
+    /// A picture's `pic:pic` (the image in `media/{file}`), at `off` in its group (or 0, 0). A
+    /// picture whose image the document lacks has no `file`: its `a:blip` names no part (a
+    /// relationship to a part the package does not hold is a damaged file) and its name is the
+    /// image's, so the frame reads back as it was.
+    fn pic(&mut self, w: &mut W, o: &InlineObject, file: Option<&str>, off: (f32, f32), rels: &mut PartRels) {
         let InlineObject::Image { media, w: iw, h: ih, alt, crop, float, adjust, geometry, stroke, effects, .. } = o else { return };
-        let rid = rels.add(rt::IMAGE, &format!("media/{file}"), false);
-        self.used_media.insert(media.clone());
+        let rid = file.map(|file| {
+            self.used_media.insert(media.clone());
+            rels.add(rt::IMAGE, &format!("media/{file}"), false)
+        });
+        let embed: Vec<(&str, &str)> = rid.iter().map(|rid| ("r:embed", rid.as_str())).collect();
         w.open("pic:pic", &[]);
         w.open("pic:nvPicPr", &[]);
-        w.empty("pic:cNvPr", &[("id", "0"), ("name", file), ("descr", alt)]);
+        w.empty("pic:cNvPr", &[("id", "0"), ("name", file.unwrap_or(media)), ("descr", alt)]);
         w.open("pic:cNvPicPr", &[]);
         w.empty("a:picLocks", &[("noChangeAspect", "1"), ("noChangeArrowheads", "1")]);
         w.close("pic:cNvPicPr");
         w.close("pic:nvPicPr");
         w.open("pic:blipFill", &[]);
         if !kition_doc_doc::drawing::changes_colours(adjust) && adjust.opacity >= 1.0 {
-            w.empty("a:blip", &[("r:embed", &rid)]);
+            w.empty("a:blip", &embed);
         } else {
             // Its corrections, in thousandths of a percent.
             let k = |v: f64| n(kition_doc_doc::drawing::quant::fraction_units(if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }));
-            w.open("a:blip", &[("r:embed", &rid)]);
+            w.open("a:blip", &embed);
             if adjust.opacity < 1.0 {
                 w.empty("a:alphaModFix", &[("amt", &k(adjust.opacity.max(0.0)))]);
             }

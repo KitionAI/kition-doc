@@ -1912,6 +1912,26 @@ mod tests {
         assert_eq!(text, "words to talkX about");
     }
 
+    /// Resolve without an id, with the selection in a reply's own range (a file may give a reply
+    /// one elsewhere), resolves the reply's thread: the flag is the thread's.
+    #[test]
+    fn resolving_a_reply_resolves_its_thread() {
+        let mut s = Session::new(Document::new());
+        s.run("file.setText", &json!({"text": "words to talk about"})).unwrap();
+        // Offsets count a comment's marks: two of them stand before "talk" once "words" has one.
+        for (from, to) in [(0, 5), (11, 15)] {
+            s.run("select.range", &json!({"anchor": {"block": 0, "off": from}, "focus": {"block": 0, "off": to}})).unwrap();
+            s.run("comment.add", &json!({"body": "note"})).unwrap();
+        }
+        let ids: Vec<u32> = s.doc.comments.keys().copied().collect();
+        let (first, reply) = (ids[0], ids[1]);
+        s.doc.comments.get_mut(&reply).unwrap().parent = Some(first);
+        assert_eq!(super::comment_at_caret(&s), Some(reply), "the selection is in the reply's own range");
+        s.run("comment.resolve", &json!({})).unwrap();
+        assert!(s.doc.comments[&first].resolved);
+        assert!(!s.doc.comments[&reply].resolved);
+    }
+
     /// Resolving a thread sets the flag on its first comment (Word keeps it there), not on a
     /// reply; a reply's id names no thread.
     #[test]

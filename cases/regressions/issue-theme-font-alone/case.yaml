@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-theme-font-alone
+feature: doc.format.character
+intent: >-
+  format.set with `themeFont` alone sets the theme's font on text that has a font of its own (it
+  had no effect); the fonts of the other scripts stay, and a family written after it is the
+  text's own again.
+layer: gate
+source:
+  kind: probe
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: read_write_back
+      filter: a_theme_font_alone_replaces_a_direct_font
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-22"

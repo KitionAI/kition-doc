@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-target-drawn-alone
+feature: doc.platform.common
+intent: >-
+  A preview of an object, as a doc_check diagnostic's target names it (`{objectId, part}`),
+  shows that object alone, cut out of its page: a paragraph's lines, a table's cells, a drawing
+  object's frame. An object that shows nothing (an empty heading) has no place of its own and is
+  drawn by its page.
+layer: gate
+source:
+  kind: probe
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: checks
+      filter: a_checks_target_draws_its_object_alone
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_paragraphs_and_a_tables_area_hold_them_alone
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-22"

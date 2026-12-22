@@ -517,6 +517,7 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
             "`text` holds a line break: a new paragraph is paragraph.insert {\"after\": \"para:…\", \"text\"} (or text.newParagraph where select.range put the caret), a line break inside a paragraph page.break {\"kind\": \"textWrapping\"}".to_owned(),
         );
     }
+    kept_members(command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     if command == "format.set" {
         stored_words(params.get("props").unwrap_or(&Value::Null)).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     }
@@ -613,6 +614,44 @@ fn automatic_colours(value: &Value, depth: usize) -> Result<(), String> {
     }
 }
 
+/// What a file or a tracked change keeps beside a text's or a paragraph's formatting: a file's own
+/// spelling of a value, the marks of a content control, the revisions, a paragraph's id. No
+/// command of an agent writes them (`change.*`, `form.*` and the edits themselves do), and
+/// its reads leave them out, so what it read it can write back.
+const KEPT_BY_THE_FILE: &[&str] = &[
+    "strikethroughKept",
+    "highlightKept",
+    "capsKept",
+    "colorKept",
+    "shadingKept",
+    "insertedBy",
+    "deletedBy",
+    "formatChange",
+    "numberingChange",
+    "control",
+    "sdt",
+    "textEffects",
+    "paragraphId",
+];
+
+/// The members of [`KEPT_BY_THE_FILE`] are refused in the properties an agent writes.
+fn kept_members(command: &str, params: &Value) -> Result<(), String> {
+    let written: &[&str] = match command {
+        "format.set" | "paragraph.set" => &["props"],
+        "style.set" => &["marks", "paragraph"],
+        _ => return Ok(()),
+    };
+    for name in written {
+        let given = params.get(*name).and_then(Value::as_object);
+        if let Some(kept) = given.and_then(|props| KEPT_BY_THE_FILE.iter().find(|kept| props.contains_key(**kept))) {
+            return Err(format!(
+                "`{name}.{kept}` is not formatting: the document keeps it itself (a file's own spelling, a tracked change, a content control or a paragraph's id); leave it out"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The character properties `format.state` reads as words, not as switches.
 fn stored_words(props: &Value) -> Result<(), String> {
     for (name, words) in [("strikethrough", "\"none\", \"single\" or \"double\""), ("caps", "\"none\", \"small\" or \"all\"")] {
@@ -703,6 +742,16 @@ pub fn answer(doc: &Document, command: &str, mut answer: Value) -> Value {
         "comment.add" => json!({ "id": answer.get("id").cloned().unwrap_or(Value::Null) }),
         "comment.reply" => {
             json!({ "id": answer.get("comment").cloned().unwrap_or(Value::Null), "thread": answer.get("id").cloned().unwrap_or(Value::Null) })
+        }
+        // What the document keeps for itself is no property an agent writes back ([`kept_members`]).
+        "format.state" | "paragraph.dialog" => {
+            if let Some(props) = answer.get_mut("props").and_then(Value::as_object_mut) {
+                props.retain(|name, _| !KEPT_BY_THE_FILE.contains(&name.as_str()));
+            }
+            if let Some(mixed) = answer.get_mut("mixed").and_then(Value::as_array_mut) {
+                mixed.retain(|name| !name.as_str().is_some_and(|name| KEPT_BY_THE_FILE.contains(&name)));
+            }
+            answer
         }
         // Whether the person has the Clipboard pane open is theirs.
         "view.state" => {

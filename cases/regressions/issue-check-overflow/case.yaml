@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-check-overflow
+feature: doc.platform.common
+intent: >-
+  doc_check reports text past the bottom of its text box and of an exact-height row (`doc.text-
+  overflow`), objects wholly off their page (`doc.off-page`) and rows a page break cuts
+  (`doc.split-row`), each by a target a preview draws; a row that grows with its text and a
+  break between rows are not reported.
+layer: gate
+source:
+  kind: probe
+  from: a code audit
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: text_past_an_exact_row_overflows_and_a_row_that_grows_does_not
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_row_a_page_cuts_is_split_and_rows_between_pages_are_not
+  - cargo-test:
+      package: kition-doc
+      test: agent_ready
+      filter: a_text_box_too_small_for_its_text_is_reported_and_drawn
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-22"

@@ -39,6 +39,16 @@ pub struct Rendered {
 }
 
 impl Rendered {
+    /// The `w` × `h` pixels at (`x`, `y`), as far as the picture reaches.
+    pub fn cropped(&self, x: u32, y: u32, w: u32, h: u32) -> Rendered {
+        let (x, y) = (x.min(self.width), y.min(self.height));
+        let (w, h) = (w.min(self.width - x), h.min(self.height - y));
+        let stride = self.width as usize * 4;
+        let (from, to) = (x as usize * 4, (x + w) as usize * 4);
+        let rows = self.pixels.chunks_exact(stride.max(1)).skip(y as usize).take(h as usize);
+        let pixels = rows.flat_map(|row| row.get(from..to).unwrap_or(&[])).copied().collect();
+        Rendered { width: w, height: h, pixels }
+    }
     pub fn to_straight(&self) -> Vec<u8> {
         let mut out = self.pixels.clone();
         for px in out.as_chunks_mut::<4>().0 {

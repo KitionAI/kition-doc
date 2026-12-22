@@ -790,13 +790,16 @@ fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(para) = v.get("paragraph") {
         p::para_names(para, "paragraph")?;
     }
-    let chr: Option<kition_doc_doc::CharProps> = p::props(v, "marks", crate::cmd::format::CHAR_TAKES)?;
+    let mut chr: Option<kition_doc_doc::CharProps> = p::props(v, "marks", crate::cmd::format::CHAR_TAKES)?;
+    if let Some(chr) = &mut chr {
+        crate::cmd::format::name_theme_fonts(&s.doc.theme, chr);
+    }
     let para: Option<ParaProps> = p::props(v, "paragraph", PARA_TAKES)?;
     let next = p::str(v, "next").map(str::to_string);
     let name = p::str(v, "name").map(str::to_string);
     let st = s.doc.styles.get_mut(&id).ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
     if let Some(c) = chr {
-        st.chr.overlay(&c);
+        crate::cmd::format::overlay_fonts(&mut st.chr, &c);
     }
     if let Some(pp) = para {
         st.para.overlay(&pp);

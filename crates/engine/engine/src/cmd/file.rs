@@ -1,6 +1,7 @@
 //! File tab (Backstage): new, open, save, export, print, properties; document inspection.
 
 use kition_doc_doc::{Block, Document, StoryRef};
+use kition_doc_layout::Shown;
 use serde_json::{Value, json};
 
 use super::{pos_json, sel_result};
@@ -71,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"set"?: {title?, subject?, author?, keywords?, comments?, category?}, "custom"?: {name: string | null (removes)}} → {facts: [{label, value}], metadata: {title, subject, author, keywords, comments, category}, custom}"#),
         // A picture for an agent (KitCommon section 3): one page as PNG.
         CommandSpec::new("file.render", "Render Page", "Agents", render_file)
-            .params(r#"{"target"?: {"id"?: string (a part by its id as doc_inspect lists it: a page, "page:1" for the first, or a paragraph's, table's, picture's or equation's for its page), "objectId"?: string (a doc_check diagnostic's target.objectId: the paragraph, table, picture or equation), "part"?: string (a doc_check diagnostic's target.part: its page, "page:1")} (a page by its id, or a doc_check diagnostic's target as it is; default the caret's page), "scale"?: number (pixels per point, 0.1 to 8; 1 by default), "maxSize"?: n (the longer side's largest pixel count)}"#)
+            .params(r#"{"target"?: {"id"?: string (a part by its id as doc_inspect lists it: a page, "page:1" for the first, or a paragraph's, table's, picture's or equation's for that object alone), "objectId"?: string (a doc_check diagnostic's target.objectId: the paragraph, table, picture or equation), "part"?: string (a doc_check diagnostic's target.part: its page, "page:1")} (a page by its id, or an object, such as a doc_check diagnostic's target as it is: only the object is drawn, or its page when it shows nothing itself; default the caret's page), "scale"?: number (pixels per point, 0.1 to 8; 1 by default), "maxSize"?: n (the longer side's largest pixel count)}"#)
             .pure(),
         CommandSpec::new("file.options", "Options", "File", |s, _| {
             s.ui_requests.push(json!({"open": "options"}));
@@ -350,16 +351,29 @@ fn pdf_bytes(s: &mut Session, pages: Option<&str>) -> Result<Vec<u8>, CmdError> 
     kition_doc_pdf::export(doc.as_ref().unwrap_or(&s.doc), &opts).map_err(|e| CmdError::Failed(format!("PDF: {e}")))
 }
 
-/// One page as PNG at `scale` pixels per point (at most `max_side` pixels on its longer side).
-fn png_bytes(s: &mut Session, page: usize, scale: f32, max_side: Option<u32>) -> Result<(Vec<u8>, u32, u32), CmdError> {
+/// One page, or only the part of it that shows `only` (the whole page when nothing of that is on
+/// it), as PNG at `scale` pixels per point, at most `max_side` pixels on its longer side.
+fn png_bytes(s: &mut Session, page: usize, only: Option<&Shown>, scale: f32, max_side: Option<u32>) -> Result<(Vec<u8>, u32, u32), CmdError> {
     let (doc, l) = s.export_document();
     let pg = l.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {} (the document has {} pages)", page + 1, l.pages.len())))?;
-    let longer = pg.w.max(pg.h).max(1.0);
+    let area = only.and_then(|what| l.area_of(&doc, page, what));
+    let longer = area.map_or(pg.w.max(pg.h), |area| area.w.max(area.h)).max(1.0);
     let scale = match max_side {
         Some(side) if longer * scale > side as f32 => (side as f32 / longer).max(0.01),
         _ => scale,
     };
     let img = kition_doc_render::render_page(&doc, pg, scale, &Default::default());
+    let img = match area {
+        Some(area) => {
+            // Whole pixels around the area, at least one.
+            let pixel = |v: f32, limit: u32| (v.max(0.0) as u32).min(limit);
+            let (x0, y0) =
+                (pixel((area.x * scale).floor(), img.width.saturating_sub(1)), pixel((area.y * scale).floor(), img.height.saturating_sub(1)));
+            let (x1, y1) = (pixel((area.right() * scale).ceil(), img.width), pixel((area.bottom() * scale).ceil(), img.height));
+            img.cropped(x0, y0, x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1))
+        }
+        None => img,
+    };
     Ok((img.to_png(), img.width, img.height))
 }
 
@@ -422,7 +436,7 @@ fn export_file(s: &mut Session, v: &Value) -> CmdResult {
                 None => caret_page(s),
             };
             let scale = p::f32(v, "scale").unwrap_or(2.0).clamp(0.1, 8.0);
-            let (png, width, height) = png_bytes(s, page, scale, None)?;
+            let (png, width, height) = png_bytes(s, page, None, scale, None)?;
             let mut answer = file_answer("png", "image/png", png)?;
             if let Some(o) = answer.as_object_mut() {
                 o.insert("pixelWidth".into(), json!(width));
@@ -463,23 +477,24 @@ fn print_file(s: &mut Session, v: &Value) -> CmdResult {
 const RENDER_TARGET_MEMBERS: [&str; 3] = ["id", "objectId", "part"];
 
 /// The forms of a render target, for a refusal.
-const RENDER_TARGET_FORMS: &str = "{\"id\": \"page:1\"} (a page, or a paragraph's, table's, picture's or equation's id for its page), or a doc_check diagnostic's target as it is, {\"objectId\": \"para:…\", \"part\": \"page:1\"}";
+const RENDER_TARGET_FORMS: &str = "{\"id\": \"page:1\"} (a page, or a paragraph's, table's, picture's or equation's id for that object alone), or a doc_check diagnostic's target as it is, {\"objectId\": \"para:…\", \"part\": \"page:1\"}";
 
 /// The first and last page (from 0) of the paragraph, table, picture or equation `id` names
 /// (`para:…`, `table:…`, `shape:<n>`, `equation:<n>`), for one in a header or footer the first page
-/// that shows it; `Ok(None)` for one on no page (a note, a text box, a header no page shows), `Err`
-/// when `id` names nothing in the document.
-fn object_pages(s: &mut Session, id: &str) -> Result<Option<(usize, usize)>, ()> {
+/// that shows it, and what it is on them; `Ok(None)` for one on no page (a note, a text box, a
+/// header no page shows), `Err` when `id` names nothing in the document.
+fn object_pages(s: &mut Session, id: &str) -> Result<Option<(usize, usize, Shown)>, ()> {
     use kition_doc_doc::{Pos, ids};
     let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect();
     // The positions the object starts and ends at.
-    let (start, end) = if let Some(want) = ids::parse_paragraph(id) {
+    let (start, end, what) = if let Some(want) = ids::parse_paragraph(id) {
         stories
             .iter()
             .find_map(|story| {
                 s.doc.para_paths(*story).into_iter().find_map(|path| {
                     let p = s.doc.para(*story, &path).filter(|p| p.props.para_id == Some(want))?;
-                    Some((Pos::new(*story, path.clone(), 0), Pos::new(*story, path, p.len())))
+                    let what = Shown::Paragraph(*story, path.clone());
+                    Some((Pos::new(*story, path.clone(), 0), Pos::new(*story, path, p.len()), what))
                 })
             })
             .ok_or(())?
@@ -489,7 +504,8 @@ fn object_pages(s: &mut Session, id: &str) -> Result<Option<(usize, usize)>, ()>
         let first = inside.first().cloned().ok_or(())?;
         let last = inside.last().cloned().ok_or(())?;
         let len = s.doc.para(StoryRef::Body, &last).map_or(0, |p| p.len());
-        (Pos::new(StoryRef::Body, first, 0), Pos::new(StoryRef::Body, last, len))
+        let what = Shown::Table(StoryRef::Body, kition_doc_doc::Path::top(index));
+        (Pos::new(StoryRef::Body, first, 0), Pos::new(StoryRef::Body, last, len), what)
     } else {
         let (uid, equation) = match (ids::parse_shape(id), ids::parse_equation(id)) {
             (Some(uid), _) => (uid, false),
@@ -508,23 +524,26 @@ fn object_pages(s: &mut Session, id: &str) -> Result<Option<(usize, usize)>, ()>
                 })
             })
             .ok_or(())?;
-        (at.clone(), at)
+        // An equation is part of its line: its paragraph is what shows it.
+        let what = if equation { Shown::Paragraph(at.story, at.path.clone()) } else { Shown::Object(at.story, at.path.clone(), at.off) };
+        (at.clone(), at, what)
     };
     let layout = s.layout();
     if let StoryRef::Part(part) = start.story {
         // A header's or footer's: the first page that shows it.
         let shown = layout.pages.iter().position(|page| page.header_story == Some(part) || page.footer_story == Some(part));
-        return Ok(shown.map(|page| (page, page)));
+        return Ok(shown.map(|page| (page, page, what)));
     }
-    Ok(layout.page_of(&start).map(|first| (first, layout.page_of(&end).unwrap_or(first).max(first))))
+    Ok(layout.page_of(&start).map(|first| (first, layout.page_of(&end).unwrap_or(first).max(first), what)))
 }
 
-/// The page (from 0) render target `target` names: `{"id": "page:2"}`, a paragraph's, table's,
-/// picture's or equation's id for the page it starts on, or a check's target as the check gives
-/// it, `{"objectId": …, "part": "page:2"}` (the page `part` names, which the object is on), or
-/// `{"objectId": …}` alone (its first page). A member that names nothing drawable is refused,
-/// naming it. `count` is the number of pages.
-fn render_target(s: &mut Session, target: &Value, count: usize) -> Result<usize, CmdError> {
+/// The page (from 0) render target `target` names, and what of it to draw (`None`: all of it):
+/// `{"id": "page:2"}`; a paragraph's, table's, picture's or equation's id, that object on the page
+/// it starts on; or a check's target as the check gives it, `{"objectId": …, "part": "page:2"}`
+/// (the object on the page `part` names, which it is on), or `{"objectId": …}` alone (on its first
+/// page). A member that names nothing drawable is refused, naming it. `count` is the number of
+/// pages.
+fn render_target(s: &mut Session, target: &Value, count: usize) -> Result<(usize, Option<Shown>), CmdError> {
     use kition_doc_doc::ids;
     let refuse = |what: String| CmdError::Params(format!("file.render: {what}; a target is {RENDER_TARGET_FORMS}"));
     let Some(members) = target.as_object() else { return Err(refuse(format!("`target` is an object, got {target}"))) };
@@ -549,21 +568,21 @@ fn render_target(s: &mut Session, target: &Value, count: usize) -> Result<usize,
     };
     if let Some(id) = text("id")? {
         if ids::parse_page(id).is_some() {
-            return page_in("id", id);
+            return page_in("id", id).map(|page| (page, None));
         }
         return match object_pages(s, id) {
-            Ok(Some((first, _))) if first < count => Ok(first),
+            Ok(Some((first, _, what))) if first < count => Ok((first, Some(what))),
             Ok(_) => Err(refuse(format!("`target.id` {id:?} is on no page of its own (a note or a text box)"))),
             Err(()) => Err(refuse(format!("`target.id` {id:?} names no page, paragraph, table, picture or equation of this document"))),
         };
     }
     let part = text("part")?.map(|id| page_in("part", id)).transpose()?;
     let Some(object) = text("objectId")? else {
-        return part.ok_or_else(|| refuse("`target` names no page".to_owned()));
+        return part.map(|page| (page, None)).ok_or_else(|| refuse("`target` names no page".to_owned()));
     };
     match (object_pages(s, object), part) {
         (Err(()), _) => Err(refuse(format!("`target.objectId` {object:?} names no paragraph, table, picture or equation of this document"))),
-        (Ok(Some((first, last))), Some(page)) if page < first || page > last => Err(refuse(format!(
+        (Ok(Some((first, last, _))), Some(page)) if page < first || page > last => Err(refuse(format!(
             "`target.objectId` {object:?} is on {}, not on `target.part` \"page:{}\"",
             if first == last { format!("page {}", first + 1) } else { format!("pages {} to {}", first + 1, last + 1) },
             page + 1
@@ -571,24 +590,25 @@ fn render_target(s: &mut Session, target: &Value, count: usize) -> Result<usize,
         (Ok(None), Some(_)) => {
             Err(refuse(format!("`target.objectId` {object:?} is on no page of its own (a note or a text box), not on the page `target.part` names")))
         }
-        (_, Some(page)) => Ok(page),
-        (Ok(Some((first, _))), None) if first < count => Ok(first),
+        (Ok(Some((_, _, what))), Some(page)) => Ok((page, Some(what))),
+        (Ok(Some((first, _, what))), None) if first < count => Ok((first, Some(what))),
         (Ok(_), None) => Err(refuse(format!("`target.objectId` {object:?} is on no page of its own (a note or a text box)"))),
     }
 }
 
-/// `file.render`: one page as a PNG picture for an agent.
+/// `file.render`: one page, or one object of it, as a PNG picture for an agent. An object that
+/// shows nothing itself (an empty heading, a shape off the page) is shown by its page.
 fn render_file(s: &mut Session, v: &Value) -> CmdResult {
-    let page = match v.get("target").filter(|t| !t.is_null()) {
+    let (page, only) = match v.get("target").filter(|t| !t.is_null()) {
         Some(target) => {
             let count = s.export_document().1.pages.len();
             render_target(s, target, count)?
         }
-        None => caret_page(s),
+        None => (caret_page(s), None),
     };
     let scale = p::f32(v, "scale").unwrap_or(1.0).clamp(0.1, 8.0);
     let max_side = p::u64(v, "maxSize").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
-    let (png, width, height) = png_bytes(s, page, scale, max_side)?;
+    let (png, width, height) = png_bytes(s, page, only.as_ref(), scale, max_side)?;
     // `{png}` at the top, as a render command answers (`agent.render`).
     use base64::Engine as _;
     Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png), "page": page + 1, "pixelWidth": width, "pixelHeight": height }))

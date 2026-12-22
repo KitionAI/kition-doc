@@ -1810,3 +1810,48 @@ fn shape_ids_and_presets_round_trip() {
     assert_eq!((*b, gb.clone()), (7, arrow), "a shape's id and its preset come back");
     assert!(*a != 0 && *a != 7 && kition_doc_doc::drawing::is_rect(ga), "a shape without an id gets its drawing's, never another shape's");
 }
+
+/// A picture whose image the document lacks keeps its frame, its description and its image's name
+/// through a save, and the package names no part it does not hold.
+#[test]
+fn a_picture_without_its_image_round_trips_as_its_frame() {
+    let picture = |media: &str| InlineObject::Image {
+        stroke: Default::default(),
+        effects: Default::default(),
+        geometry: kition_doc_doc::drawing::rect(),
+        media: media.into(),
+        w: 40.0,
+        h: 30.0,
+        alt: "A chart of sales".into(),
+        float: Float::default(),
+        crop: kition_doc_doc::drawing::NO_CROP,
+        ole: None,
+        adjust: Default::default(),
+        uid: 0,
+    };
+    let mut p = Paragraph::with_text("A picture: ", CharProps::default());
+    p.insert_object(0, picture("sales.png"), &CharProps::default()).unwrap();
+    p.insert_object(0, picture("held.png"), &CharProps::default()).unwrap();
+    let mut d = doc_with(vec![p]);
+    d.media.insert("held.png".into(), Arc::new(tiny_png()));
+    let pictures = |d: &Document| -> Vec<(String, f32, f32, String)> {
+        d.body[0]
+            .as_para()
+            .unwrap()
+            .objects
+            .iter()
+            .filter_map(|o| match o {
+                InlineObject::Image { media, w, h, alt, .. } => Some((media.clone(), *w, *h, alt.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+    let r = rt(&d);
+    assert_eq!(pictures(&r), pictures(&d));
+    assert_eq!(pictures(&rt(&r)), pictures(&d));
+    assert_eq!(r.media.keys().map(String::as_str).collect::<Vec<_>>(), ["held.png"]);
+    let mut package = zip::ZipArchive::new(std::io::Cursor::new(kition_doc_docx::write(&d).unwrap())).unwrap();
+    let mut rels = String::new();
+    std::io::Read::read_to_string(&mut package.by_name("word/_rels/document.xml.rels").unwrap(), &mut rels).unwrap();
+    assert!(rels.contains("media/held.png") && !rels.contains("sales.png"), "{rels}");
+}

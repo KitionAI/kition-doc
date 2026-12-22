@@ -77,8 +77,8 @@ pub(crate) fn served() -> bool {
 const HOST_FILES: HostFiles = HostFiles { size: kition_kit::host::size, read: kition_kit::host::read };
 
 /// `doc` as its save would read back, when served for a host's agents: what a
-/// `.docx` reader keeps that the writer does not write (a picture whose media the file lacks, a
-/// paragraph mark's link to a bookmark the file lacks) is dropped, and what the writer adds (an
+/// `.docx` reader keeps that the writer does not write (a paragraph mark's link to a bookmark the
+/// file lacks) is dropped, and what the writer adds (an
 /// empty note for a note reference whose note the file lacks, ids for paragraphs without one)
 /// is there, so the document in memory is the one its next save holds and a reread of that save
 /// finds nothing the agent was not told. Kept as it was when the round trip fails.

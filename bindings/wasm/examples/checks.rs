@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use kition_doc_doc::para::{InlineObject, NoteKind, OBJ, Paragraph, Run};
+use kition_doc_doc::para::{Anchor, Float, InlineObject, NoteKind, OBJ, Paragraph, Run, Wrap};
 use kition_doc_doc::props::{CharProps, ParaProps};
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Document, Part, PartKind};
@@ -139,6 +139,45 @@ fn fixtures() -> Vec<(&'static str, Document)> {
     let mut tracked_changes = document(vec![para("Kept text."), Arc::new(Block::Para(added))]);
     tracked_changes.revisions.push(Default::default());
 
+    // A 150 by 40 point box whose text takes far more lines than show in it.
+    let boxed = |text: &str, w: f32, h: f32, float: Float| {
+        let mut anchor = Paragraph::with_text(&format!("The note beside this paragraph.{OBJ}"), props());
+        anchor.text = format!("The note beside this paragraph.{OBJ}");
+        anchor.runs = vec![Run { len: anchor.text.len(), props: props() }];
+        anchor.objects = vec![InlineObject::Shape {
+            kind: kition_doc_doc::drawing::DrawingKind::TextBox,
+            w,
+            h,
+            float,
+            story: Some(9),
+            geometry: kition_doc_doc::drawing::rect(),
+            fill: kition_doc_doc::drawing::Fill::None,
+            stroke: kition_doc_doc::drawing::solid_line(kition_doc_doc::Rgb(0, 0, 0).into(), 0.75),
+            effects: Default::default(),
+            ink: Vec::new(),
+            uid: 0,
+            vml: None,
+            connection: None,
+            text: None,
+            warp: None,
+        }];
+        let mut doc = document(vec![Arc::new(Block::Para(anchor))]);
+        doc.parts.insert(9, Part { kind: PartKind::TextBox, blocks: vec![para(text)] });
+        doc
+    };
+    let beside = |x: f32| Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Page, x, y: 200.0, ..Float::default() };
+    let long = "Sales rose in every region, and the new stores did better than planned. ".repeat(4);
+    let text_overflow = boxed(&long, 150.0, 40.0, beside(300.0));
+    // Page coordinates: the paper is 612 points wide.
+    let off_page = boxed("Out of sight.", 150.0, 60.0, beside(700.0));
+
+    // A row taller than what is left of the page under the paragraphs before it.
+    let mut rows = Table::new(1, 1, 300.0);
+    rows.rows[0].cells[0].blocks = (1..=12).map(|i| para(&format!("Line {i} of one long cell."))).collect();
+    let mut lines: Vec<Arc<Block>> = (1..=22).map(|i| para(&format!("Paragraph {i} above the table."))).collect();
+    lines.push(Arc::new(Block::Table(rows)));
+    let split_row = document(lines);
+
     let truncated = document((0..105).map(|i| linked(&format!("Link {i}"), "#missing")).collect());
 
     vec![
@@ -154,6 +193,9 @@ fn fixtures() -> Vec<(&'static str, Document)> {
         ("check-font-substituted.docx", font_substituted),
         ("check-tracked-changes.docx", tracked_changes),
         ("check-truncated.docx", truncated),
+        ("check-text-overflow.docx", text_overflow),
+        ("check-off-page.docx", off_page),
+        ("check-split-row.docx", split_row),
     ]
 }
 
@@ -217,7 +259,7 @@ fn main() -> Result<(), String> {
     // `basic.kdoc` alone: from the `basic.docx` already written.
     if only == ["basic.kdoc"] {
         let bytes = std::fs::read(Path::new(&dir).join("basic.docx")).map_err(|error| format!("basic.docx: {error}"))?;
-        return basic_kdoc(Path::new(&dir), &bytes);
+        return as_kdoc(Path::new(&dir), "basic.docx", &bytes, "basic.kdoc");
     }
     for (name, doc) in fixtures() {
         if !only.is_empty() && !only.iter().any(|wanted| wanted == name) {
@@ -233,35 +275,39 @@ fn main() -> Result<(), String> {
         println!("wrote {name}");
         if name == "basic.docx" {
             expected_previews(Path::new(&dir), &bytes)?;
-            basic_kdoc(Path::new(&dir), &bytes)?;
+            as_kdoc(Path::new(&dir), name, &bytes, "basic.kdoc")?;
+        }
+        // KHP A40's fixture: the same box, in the manifest's first format.
+        if name == "check-text-overflow.docx" {
+            as_kdoc(Path::new(&dir), name, &bytes, "overflow.kdoc")?;
         }
     }
     Ok(())
 }
 
-/// `basic.kdoc`: `basic.docx` as the kit opens it, in Kition Doc's own format (the manifest's
+/// `kdoc`: the fixture `docx` as the kit opens it, in Kition Doc's own format (the manifest's
 /// first format, the one `khp check` opens), with the paragraph ids the `.docx` opens with.
-fn basic_kdoc(dir: &Path, bytes: &[u8]) -> Result<(), String> {
+fn as_kdoc(dir: &Path, docx: &str, bytes: &[u8], kdoc: &str) -> Result<(), String> {
     use kition_kit::KitDocument;
-    let doc = kition_doc_kit::DocDocument::open("basic.docx", bytes)?;
-    let kdoc = doc.save(Some("basic.kdoc"))?;
-    std::fs::write(dir.join("basic.kdoc"), kdoc).map_err(|error| format!("basic.kdoc: {error}"))?;
-    println!("wrote basic.kdoc");
+    let doc = kition_doc_kit::DocDocument::open(docx, bytes)?;
+    std::fs::write(dir.join(kdoc), doc.save(Some(kdoc))?).map_err(|error| format!("{kdoc}: {error}"))?;
+    println!("wrote {kdoc}");
     Ok(())
 }
 
-/// `expected/basic.png` and `expected/basic-scale-2.png`: the engine's own render of `basic.docx`'s
-/// first page, at 1 and 2 pixels per point, which `<prefix>_inspect { preview }` must match.
+/// `expected/basic.png` and `expected/basic-scale-2.png`: `basic.docx`'s first page at 1 and 2 pixels
+/// per point, as `file.render`, the manifest's render command, draws it for `<prefix>_inspect
+/// { preview }`, which must match.
 fn expected_previews(dir: &Path, bytes: &[u8]) -> Result<(), String> {
+    use base64::Engine as _;
     use kition_kit::KitDocument;
-    let doc = kition_doc_kit::DocDocument::open("basic.docx", bytes)?;
+    let mut doc = kition_doc_kit::DocDocument::open("basic.docx", bytes)?;
     let expected = dir.join("expected");
     std::fs::create_dir_all(&expected).map_err(|error| error.to_string())?;
     for (file, scale) in [("basic.png", 1.0), ("basic-scale-2.png", 2.0)] {
-        let (width, height) = ((f64::from(doc.width()) * scale) as u32, (f64::from(doc.height()) * scale) as u32);
-        let rgba = doc.render(0.0, 0.0, scale, width, height)?;
-        let picture = image::RgbaImage::from_raw(width, height, rgba).ok_or("a render of the wrong size")?;
-        picture.save(expected.join(file)).map_err(|error| error.to_string())?;
+        let answer = doc.execute("file.render", serde_json::json!({ "scale": scale }))?;
+        let png = base64::engine::general_purpose::STANDARD.decode(answer["png"].as_str().ok_or("no picture")?).map_err(|error| error.to_string())?;
+        std::fs::write(expected.join(file), png).map_err(|error| error.to_string())?;
         println!("wrote expected/{file}");
     }
     Ok(())

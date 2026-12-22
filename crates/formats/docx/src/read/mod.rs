@@ -343,7 +343,9 @@ fn fold_reply_ranges(doc: &mut Document) {
 
 /// Floating objects stacked in document order (as most files have them, and as a save writes
 /// objects without a place of their own) need no place of their own: their `z` is cleared, so
-/// only a stack that differs from document order is kept as such.
+/// only a stack that differs from document order is kept as such. In such a stack, the objects at
+/// the places a save gives those without one ([`crate::write::STACK_BASE`] and their number in
+/// document order), all below the others, have none either.
 fn plain_stacking(doc: &mut Document) {
     let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(doc.parts.keys().map(|k| StoryRef::Part(*k))).collect();
     let paths: Vec<(StoryRef, kition_doc_doc::Path)> = stories.iter().flat_map(|s| doc.para_paths(*s).into_iter().map(move |p| (*s, p))).collect();
@@ -354,15 +356,23 @@ fn plain_stacking(doc: &mut Document) {
         }
     }
     let in_order = zs.iter().all(Option::is_some) && zs.windows(2).all(|w| w[0] < w[1]);
-    if !in_order {
+    let next = |i: usize| i64::from(crate::write::STACK_BASE) + i as i64 + 1;
+    let plain: Vec<bool> = zs.iter().enumerate().map(|(i, z)| in_order || *z == Some(next(i))).collect();
+    let last = zs.iter().zip(&plain).filter(|(_, plain)| **plain).filter_map(|(z, _)| *z).max();
+    if last.is_none() || zs.iter().zip(&plain).any(|(z, plain)| !plain && *z <= last) {
         return;
     }
+    let mut at = 0;
     for (story, path) in &paths {
         if let Ok(para) = doc.para_mut(*story, path) {
             for o in &mut para.objects {
+                let floats = o.frame().is_some_and(|(_, _, f)| f.wrap != Wrap::Inline);
                 if let Some(f) = o.float_mut() {
-                    f.z = None;
+                    if in_order || (floats && plain.get(at) == Some(&true)) {
+                        f.z = None;
+                    }
                 }
+                at += usize::from(floats);
             }
         }
     }
@@ -591,6 +601,16 @@ impl Reader<'_> {
         self.doc.media.insert(key.clone(), Arc::new(bytes.to_vec()));
         self.media_by_path.insert(rel.target.clone(), key.clone());
         Some(key)
+    }
+
+    /// The media name of a picture whose image the package lacks: `name`, told apart from the
+    /// images it holds.
+    pub fn missing_media(&self, name: &str) -> String {
+        let mut name = if name.is_empty() { "image".to_owned() } else { name.to_owned() };
+        while self.doc.media.contains_key(&name) || self.pkg.get(&format!("word/media/{name}")).is_some() {
+            name.insert_str(0, "missing-");
+        }
+        name
     }
 
     /// A chart or diagram part, parsed once however often it's referenced (`None` when unreadable).
