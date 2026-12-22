@@ -63,7 +63,8 @@ bytes). Pictures and kept package parts are `kition-asset:` references, never by
 are the KDM state's threads with their authors' identities. Entries this build does not know are
 written back as they were. The reader refuses what is no `.kdoc` (`not-a-doc`), a damaged one
 (`damaged`: missing entries, unsafe or repeated names, encryption, ZIP64, the entry and size
-limits, a `meta.json` naming another document) and a newer one (`too-new`). Opened, the document
+limits, a `meta.json` naming another document), a newer one (`too-new`) and one of an older form
+(`too-old`: `OLDEST_SCHEMA_VERSION`; nothing converts it). Opened, the document
 is its KDM state, with its docId and object ids (`crates/kdm/kdm-model/src/kdoc.rs`); saved, the
 KDM state's content is written. The headless kit answers `file.identity` and `file.fork` from it.
 

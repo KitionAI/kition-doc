@@ -69,6 +69,7 @@ impl DocSession {
     /// actor. `blobs` must hold the blobs it references.
     pub fn open_snapshot(bytes: &[u8], blobs: MemoryBlobs) -> Result<Self> {
         let mut kdm_state = KdmState::load(DocModel::schema(), bytes, ActorId::random()).map_err(kit_err)?;
+        crate::refuse_older(&kdm_state)?;
         kdm_state.take_changed();
         let model = DocModel::load(&kdm_state, &blobs)?;
         let index = BlobIndex::build(&kdm_state);
@@ -352,6 +353,7 @@ impl DocSession {
     pub fn restore_state(&mut self, snapshot: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage)> {
         let schema = DocModel::schema();
         let loaded = KdmState::load(Arc::clone(&schema), snapshot, ActorId::random()).map_err(kit_err)?;
+        crate::refuse_older(&loaded)?;
         if loaded.doc_id() != self.kdm_state.doc_id() {
             return Err(kit_err(KdmError::WrongDocument { expected: self.kdm_state.doc_id().to_string(), found: loaded.doc_id().to_string() }));
         }

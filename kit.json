@@ -409,7 +409,7 @@
   },
   "model": {
     "schema": "crates/kdm/kdm-model/model/schema.json",
-    "schemaVersion": 1
+    "schemaVersion": 2
   },
   "collaboration": {
     "leases": ["table:{objectId}", "frame:{objectId}", "part:{objectId}", "thread:{objectId}", "paragraph:{objectId}", "item:{objectId}", "document:{objectId}"],

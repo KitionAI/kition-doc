@@ -29,11 +29,13 @@ Kition Doc edits two kinds of file:
   entry with a safe name is kept byte for byte and written back after these, and the same content
   is the same bytes.
 
-  A reader refuses a file, opening nothing, with one of three codes: `not-a-doc` (no stored
+  A reader refuses a file, opening nothing, with one of four codes: `not-a-doc` (no stored
   `mimetype` first entry naming the document's media type, or a `meta.json` or content that names
   another format or kit), `too-new` (a newer `formatVersion`, or a minimum schema version newer
-  than the kit's) and `damaged` (a missing entry, an unsafe or repeated entry name, encryption,
-  ZIP64, a size or count over the limits, a `meta.json` whose `docId` is not the content's).
+  than the kit's), `too-old` (a minimum schema version below 2: stored members have other names
+  since, and nothing reads or converts the old ones) and `damaged` (a missing entry, an unsafe or
+  repeated entry name, encryption, ZIP64, a size or count over the limits, a `meta.json` whose
+  `docId` is not the content's).
 
 The editor also reads `.html` and `.htm` for viewing, and imports other formats (`.doc`, `.odt`,
 `.rtf`, Markdown, plain text) into a new document; none of them is a Kition file.
@@ -187,7 +189,7 @@ unchanged is the same bytes.
 
 ## Object types
 
-Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The root type is `Document`. A field left out of an object is empty (KitModel M5); a value's kinds are KitModel's field kinds, and a described value has the shape given here (KitModel M31).
+Generated from the kit's `model/schema.json` (`kit.doc`, schema version 2). The root type is `Document`. A field left out of an object is empty (KitModel M5); a value's kinds are KitModel's field kinds, and a described value has the shape given here (KitModel M31).
 
 ### `Document`
 
@@ -438,7 +440,7 @@ tool id `` + `id`.
 
 ### `Comment`
 
-tool id `comment:` + `id`.
+tool id `comment:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -469,7 +471,7 @@ tool id `comment:` + `id`.
 
 ### `CommentThread`
 
-tool id `thread:` + `id`.
+tool id `thread:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -1611,7 +1613,7 @@ settings, its theme, its styles and the document defaults.
   "kdm": 1,
   "kit": "kit.doc",
   "docId": "01a24abd-2fcc-715f-936f-f638ec31d595",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "objects": {
     "document": {
       "$type": "Document",

@@ -36,17 +36,19 @@ fn container_error(error: ContainerError) -> KitError {
     KitError::new(error.to_string())
 }
 
-/// A snapshot or content loaded as a KDM state of `actor`: `too-new: …`, `not-a-doc: …` or
-/// `damaged: …` when it does not load.
+/// A snapshot or content loaded as a KDM state of `actor`: `too-new: …`, `too-old: …`,
+/// `not-a-doc: …` or `damaged: …` when it does not load.
 pub(crate) fn load(content: &[u8], actor: ActorId) -> Result<KdmState> {
-    KdmState::load(DocModel::schema(), content, actor).map_err(|error| match error {
+    let kdm_state = KdmState::load(DocModel::schema(), content, actor).map_err(|error| match error {
         KdmError::NewerSchema { .. } => KitError::new(format!("too-new: {error}")),
         KdmError::Schema(_) => KitError::new(format!("not-a-doc: {error}")),
         other => KitError::new(format!("damaged: {other}")),
-    })
+    })?;
+    crate::refuse_older(&kdm_state)?;
+    Ok(kdm_state)
 }
 
-/// Reads a `.kdoc` file: refuses (`not-a-doc: …`, `damaged: …`, `too-new: …`) what is not one,
+/// Reads a `.kdoc` file: refuses (`not-a-doc: …`, `damaged: …`, `too-new: …`, `too-old: …`) what is not one,
 /// and a file whose `meta.json` names another document than its content holds.
 pub fn read(bytes: &[u8]) -> Result<KdocFile> {
     let parts = KDOC.read(bytes).map_err(container_error)?;
