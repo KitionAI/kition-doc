@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `kit.json` claims conformance level `agent-ready`: the expected previews in `conformance/expected/` are the ones `doc_inspect` answers.
 - `doc_check` reports what does not fit where it is: text past its text box or its exact-height row (`doc.text-overflow`), drawing objects and table columns wholly off their page (`doc.off-page`), and table rows a page break cuts (`doc.split-row`).
 - A preview of an object (`file.render` with `target` `{objectId}`, as `doc_check` gives it) shows that object alone, cut out of its page; an object with nothing to show is drawn by its page, as before.
 - A picture whose image a `.docx` lacks keeps its frame, description and size when the document is saved, and `doc_check` reports it for a host's agents too (they were served the document without it). A reference to a note with no text is reported as `doc.missing-note`.

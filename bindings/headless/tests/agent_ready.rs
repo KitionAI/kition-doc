@@ -37,13 +37,10 @@ fn open(kit: &mut Headless<DocDocument>, folder: &HostFolder, name: &str, read_o
     kit.open(OpenRequest { file: &file, read_only, create: None }).unwrap().id
 }
 
-/// Every phase of the shared check. `kit.json` claims `basic` until `conformance/expected/` holds the
-/// previews `doc_inspect` answers, so the claim alone is given here.
+/// Every phase of the shared check.
 #[test]
 fn passes_the_phases_of_the_shared_agent_ready_check() {
-    let mut manifest: Value = serde_json::from_str(kition_doc::MANIFEST).unwrap();
-    manifest["level"] = json!("agent-ready");
-    let failures = kition_headless::agent_ready::check(&manifest.to_string(), repo(), backend).err().unwrap_or_default();
+    let failures = kition_headless::agent_ready::check(kition_doc::MANIFEST, repo(), backend).err().unwrap_or_default();
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
