@@ -99,23 +99,9 @@ pub(crate) type KdmResult<T> = std::result::Result<T, KdmError>;
 
 const SCHEMA: &str = include_str!("../model/schema.json");
 
-/// `model/schema.json`'s schema version (`KitModel` M5).
-pub const SCHEMA_VERSION: u32 = 2;
-
-/// The oldest schema version whose documents are read. Version 2 renamed stored members
-/// (`paragraphId`, `paragraphIds`, `relationshipType`, a kept colour's `value`, a tab stop's
-/// `position`): an older document read as this one would lose them, so it is refused
-/// ([`refuse_older`]). There is no migration: a KDM state kept beside a file is rebuilt from it.
-pub const OLDEST_SCHEMA_VERSION: u32 = 2;
-
-/// Refuses a document of a form older than [`OLDEST_SCHEMA_VERSION`] (`too-old: …`), by the
-/// minimum schema version it records (M20). Every loaded KDM state passes here before it is read.
-pub(crate) fn refuse_older(kdm_state: &KdmState) -> Result<()> {
-    if kdm_state.min_schema_version() >= OLDEST_SCHEMA_VERSION {
-        return Ok(());
-    }
-    Err(kit_err("too-old: this document was written by an older Kition Doc in a form that is no longer read"))
-}
+/// `model/schema.json`'s schema version. There is no migration from the shapes earlier builds
+/// wrote: their KDM states are rebuilt from their files.
+pub const SCHEMA_VERSION: u32 = 1;
 
 /// The `Document` object's id: one per KDM state, minted by [`write_document`] with
 /// [`Tx::create_with_id`], so every reader finds it without an index.

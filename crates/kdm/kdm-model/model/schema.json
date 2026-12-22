@@ -1,7 +1,7 @@
 {
   "kdm": 1,
   "kit": "kit.doc",
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "root": "Document",
   "types": {
     "Document": {
