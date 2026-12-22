@@ -43,10 +43,8 @@ fn open(kit: &mut Headless<DocDocument>, folder: &HostFolder, name: &str, read_o
 fn passes_the_phases_of_the_shared_agent_ready_check() {
     let mut manifest: Value = serde_json::from_str(kition_doc::MANIFEST).unwrap();
     manifest["level"] = json!("agent-ready");
-    // The shared check asks every step of `edit.json` to change the document; Doc's first step
-    // names the place the second writes at, and `khp check` passes it.
     let failures = kition_headless::agent_ready::check(&manifest.to_string(), repo(), backend).err().unwrap_or_default();
-    assert_eq!(failures, ["act: edit.json select.range: did not change the document"], "{failures:#?}");
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// KHP A40: the check reports the text a box hides with a code the catalogue tags as an overflow,

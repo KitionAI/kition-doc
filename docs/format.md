@@ -33,7 +33,8 @@ Kition Doc edits two kinds of file:
   `mimetype` first entry naming the document's media type, or a `meta.json` or content that names
   another format or kit), `too-new` (a newer `formatVersion`, or a minimum schema version newer
   than the kit's) and `damaged` (a missing entry, an unsafe or repeated entry name, encryption,
-  ZIP64, a size or count over the limits, a `meta.json` whose `docId` is not the content's).
+  ZIP64, a size or count over the limits, a `meta.json` whose `docId` is not the content's, a
+  `content.json` with a `version`, which is a host's snapshot).
 
 The editor also reads `.html` and `.htm` for viewing, and imports other formats (`.doc`, `.odt`,
 `.rtf`, Markdown, plain text) into a new document; none of them is a Kition file.

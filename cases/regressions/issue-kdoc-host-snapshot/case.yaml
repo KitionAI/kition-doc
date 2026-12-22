@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-kdoc-host-snapshot
+feature: doc.file.kdoc
+intent: >-
+  A .kdoc whose content.json has a `version` is a host's snapshot, not a file's content: it is
+  refused as damaged. It was opened, on another session's line of changes.
+layer: gate
+source:
+  kind: probe
+  from: a code audit
+  license: Apache-2.0
+input: []
+steps:
+  - cargo-test:
+      package: kdm-model
+      test: kdoc_format
+      filter: a_file_holding_a_hosts_snapshot_is_refused
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-22"

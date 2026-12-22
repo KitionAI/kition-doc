@@ -36,21 +36,27 @@ fn container_error(error: ContainerError) -> KitError {
     KitError::new(error.to_string())
 }
 
-/// A snapshot or content loaded as a KDM state of `actor`: `too-new: …`, `not-a-doc: …` or
-/// `damaged: …` when it does not load.
-pub(crate) fn load(content: &[u8], actor: ActorId) -> Result<KdmState> {
-    KdmState::load(DocModel::schema(), content, actor).map_err(|error| match error {
+/// Why a file's content or a host's snapshot does not load: `too-new: …`, `not-a-doc: …` or
+/// `damaged: …`.
+fn refused(error: KdmError) -> KitError {
+    match error {
         KdmError::NewerSchema { .. } => KitError::new(format!("too-new: {error}")),
         KdmError::Schema(_) => KitError::new(format!("not-a-doc: {error}")),
         other => KitError::new(format!("damaged: {other}")),
-    })
+    }
+}
+
+/// A file's content loaded as a KDM state of `actor`. A file holds content, never a host's
+/// snapshot (data model 7.4, C10): one with a `version` is `damaged`.
+fn load_content(content: &[u8], actor: ActorId) -> Result<KdmState> {
+    KdmState::load_content(DocModel::schema(), content, actor).map_err(refused)
 }
 
 /// Reads a `.kdoc` file: refuses (`not-a-doc: …`, `damaged: …`, `too-new: …`) what is not one,
 /// and a file whose `meta.json` names another document than its content holds.
 pub fn read(bytes: &[u8]) -> Result<KdocFile> {
     let parts = KDOC.read(bytes).map_err(container_error)?;
-    let kdm_state = load(&parts.content, ActorId::random())?;
+    let kdm_state = load_content(&parts.content, ActorId::random())?;
     let doc_id = kdm_state.doc_id().to_string();
     if parts.meta.doc_id != doc_id {
         return Err(KitError::new(format!("damaged: meta.json names document {}, the content {doc_id}", parts.meta.doc_id)));
@@ -60,7 +66,7 @@ pub fn read(bytes: &[u8]) -> Result<KdocFile> {
 
 /// The KDM state a `.kdoc` file opens as, for `actor`.
 pub fn open(bytes: &[u8], actor: ActorId) -> Result<KdmState> {
-    load(&read(bytes)?.content, actor)
+    load_content(&read(bytes)?.content, actor)
 }
 
 /// The `.kdoc` file holding `kdm_state`'s content, with `extra` (entries a file it was opened from
@@ -75,7 +81,7 @@ pub fn write(kdm_state: &KdmState, extra: &[(String, Vec<u8>)]) -> Result<Vec<u8
 /// its content and `meta.json`'s docId the snapshot's; unknown entries kept.
 pub fn replace_kdm_state(bytes: &[u8], snapshot: &[u8]) -> Result<Vec<u8>> {
     let parts = KDOC.read(bytes).map_err(container_error)?;
-    let kdm_state = load(snapshot, ActorId::random())?;
+    let kdm_state = KdmState::load(DocModel::schema(), snapshot, ActorId::random()).map_err(refused)?;
     write(&kdm_state, &parts.extra)
 }
 
@@ -93,7 +99,7 @@ pub struct WrittenProperties {
 /// a file is the same bytes for the same arguments.
 pub fn with_new_properties(bytes: &[u8], now: &str, author: Option<&str>, title: Option<&str>) -> Result<(Vec<u8>, WrittenProperties)> {
     let file = read(bytes)?;
-    let mut kdm_state = load(&file.content, ActorId::random())?;
+    let mut kdm_state = load_content(&file.content, ActorId::random())?;
     let root = crate::root_id();
     let mut properties = match kdm_state.get(&root, "properties")? {
         serde_json::Value::Object(map) => map,

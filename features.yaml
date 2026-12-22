@@ -769,7 +769,7 @@ features:
     status: partial
     paths: [crates/kdm/kdm-model/src/kdoc.rs, crates/kdm/kdm-model/tests/kdoc_format.rs, bindings/wasm/src/lib.rs, bindings/wasm/src/collab.rs, bindings/headless/src/lib.rs, kit.json, web/src/App.tsx]
     gap: Save as Kition Document writes the .kdoc beside the .docx but the editor stays on the .docx (switching to the new file is the host's); Send a Copy's package and the icon of the .kdoc file are the host's; the container is kition-sdk's kition-container, whose own tests hold the full list of refused files.
-    cases: [doc.file.kdoc/roundtrip, doc.file.kdoc/stable-bytes, doc.file.kdoc/refuses, doc.file.kdoc/unknown-entries, doc.file.convert/docx-kdoc-docx]
+    cases: [doc.file.kdoc/roundtrip, doc.file.kdoc/stable-bytes, doc.file.kdoc/refuses, doc.file.kdoc/unknown-entries, doc.file.convert/docx-kdoc-docx, regressions/issue-kdoc-host-snapshot]
     since: "2026-12-03"
   - id: doc.file.docx
     title: "New documents are .docx; a .docx is opened and saved as a .docx, keeping what the writer does not write (every other package part byte for byte, the content controls and custom XML elements around content), carrying no Kition identity"

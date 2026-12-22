@@ -2,10 +2,13 @@
 //! M27): the container's own rules are tested in kition-sdk; these check the kit's parameters (its
 //! media type, format name, kit id and error names) and what the cases `doc.file.kdoc/*` name.
 
+mod common;
+
 use std::io::Read;
 
-use kdm_model::kdoc::KDOC;
+use kdm_model::kdoc::{self, KDOC};
 use kition_container::{Container, Meta};
+use kition_kit::kdm::ActorId;
 
 fn sample() -> Container {
     Container {
@@ -50,4 +53,28 @@ fn unknown_entries_are_written_back_byte_for_byte() {
     file.extra.push(("later/notes.bin".into(), vec![9, 8, 7, 0, 255]));
     let back = KDOC.read(&KDOC.write(&file).unwrap()).unwrap();
     assert_eq!(back.extra, file.extra);
+}
+
+/// A file holds content, never a host's snapshot (data model 7.4, C10): a `.kdoc` whose
+/// `content.json` has a `version` is refused as damaged, read, opened or made into a new document.
+#[test]
+fn a_file_holding_a_hosts_snapshot_is_refused() {
+    let (kdm_state, _) = common::new_kdm_state(&common::rich(), &common::SharedBlobs::default());
+    let bytes = kdoc::write(&kdm_state, &[]).unwrap();
+    kdoc::open(&bytes, ActorId::random()).unwrap();
+    let mut parts = KDOC.read(&bytes).unwrap();
+    parts.content = kdm_state.snapshot().unwrap();
+    let held = KDOC.write(&parts).unwrap();
+    let refusals = [
+        kdoc::read(&held).err(),
+        kdoc::open(&held, ActorId::random()).err(),
+        kdoc::with_new_properties(&held, "2026-12-22T00:00:00Z", None, None).err(),
+    ];
+    for refused in refusals {
+        let said = refused.expect("a snapshot is no file").to_string();
+        assert!(said.starts_with("damaged") && said.contains("version"), "{said}");
+    }
+    // A fork takes a host's snapshot as what it writes.
+    let forked = kdoc::replace_kdm_state(&bytes, &kdm_state.snapshot().unwrap()).unwrap();
+    kdoc::open(&forked, ActorId::random()).unwrap();
 }

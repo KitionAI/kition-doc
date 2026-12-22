@@ -9,6 +9,7 @@
 - `drawing.text` and `drawing.insert` take a text box's paragraph indents and spacing (`indentLeft`, `indentRight`, `indentFirstLine`, `lineSpacing`, `spaceBefore`, `spaceAfter`), and `drawing.describe` reads them.
 - Floating objects keep their place in the stack as it was when a document with a new object on top of them is saved and read again.
 - An agent's `format.set`, `paragraph.set` and `style.set` refuse what the document keeps beside the formatting (tracked changes, content controls, kept file values), and `format.state` and `paragraph.dialog` do not answer it to an agent.
+- A `.kdoc` whose content is a host's snapshot (it has a `version`) is refused as damaged.
 
 ## 0.2.6
 
