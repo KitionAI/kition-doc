@@ -15,6 +15,11 @@ export async function commandScopes(doc: KitEngine, command: string, params: Rec
   return JSON.parse(await doc.invoke<string>('commandScopes', command, JSON.stringify(params))) as string[]
 }
 
+/** [`commandScopes`] of an agent's command: what it pastes is what its own call copied, not the person's clipboard. */
+export async function agentCommandScopes(doc: KitEngine, command: string, params: Record<string, unknown>) {
+  return JSON.parse(await doc.invoke<string>('agentCommandScopes', command, JSON.stringify(params))) as string[]
+}
+
 /** Runs `edit` while this session holds every one of `scopes`; a refusal of any runs nothing. */
 async function guarded<T>(kit: LeaseKit, host: HostConnection, scopes: string[], edit: () => Promise<T | null>, options?: LeaseOptions): Promise<T | null> {
   let result: T | null = null

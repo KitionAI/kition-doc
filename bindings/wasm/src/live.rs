@@ -144,6 +144,20 @@ impl DocDocument {
         self.plan_scopes(|trial| trial.execute(command, params).map(drop))
     }
 
+    /// [`DocDocument::command_scopes`] of an agent's command: what it pastes is what its own call
+    /// copied, never the person's clipboard. A lease is asked for between the steps of a call, with
+    /// the person's state in place, so the copy is the last one an agent made.
+    pub fn agent_command_scopes(&mut self, command: &str, params: Value) -> Result<Vec<String>, String> {
+        if !self.session.borrow().registry.get(command).is_some_and(|spec| spec.mutates) {
+            return Ok(Vec::new());
+        }
+        let own = self.own_clipboard.last();
+        self.plan_scopes(|trial| {
+            trial.session().swap_copied(own);
+            trial.execute(command, params).map(drop)
+        })
+    }
+
     pub fn input_scopes(&mut self, name: &str, args: &[Value]) -> Result<Vec<String>, String> {
         let key = args.first().and_then(Value::as_str).unwrap_or_default();
         if name == "toolPreedit" || (name == "toolKey" && matches!(key, "Escape" | "Shift" | "Control" | "Meta" | "Alt")) {

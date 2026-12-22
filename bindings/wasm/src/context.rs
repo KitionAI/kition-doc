@@ -211,8 +211,8 @@ impl DocDocument {
         self.selection_active = selection_active;
         if !self.planning {
             // Both set only in an agent's own state, which lasts one call: a state put back after a
-            // call (the person's) says false.
-            self.copied.set(saved.get("agentCopied").and_then(Value::as_bool).unwrap_or(false));
+            // call (the person's) names neither.
+            self.own_clipboard.set_at(saved.get("agentCopied").and_then(Value::as_u64));
             self.agent_selected.set(saved.get("agentSelected").and_then(Value::as_bool).unwrap_or(false));
         }
         let mut session = self.session();

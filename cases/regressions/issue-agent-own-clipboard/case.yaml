@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-agent-own-clipboard
+feature: doc.agent.guard
+intent: >-
+  An agent's call has a clipboard of its own, empty at its start and gone after it. An empty copy
+  leaves it empty, Paste Special falls back to nothing else, edit.repeat is checked as the command
+  it repeats, and the person's clipboard, its history, its pane and the copied formatting are after
+  each step what they were before it.
+layer: gate
+dimension: ai
+tags: [agents, clipboard]
+source: { kind: synthetic, from: kition-sdk docs/standards/agent-interface.md, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, filter: "an_agents_paste_special_never_falls_back_to_the_persons_clipboard" }
+  - cargo-test: { package: kition-doc-kit, filter: "an_agents_empty_copy_opens_no_clipboard" }
+  - cargo-test: { package: kition-doc-kit, filter: "an_agents_copy_and_cut_leave_the_persons_clipboard_alone" }
+  - cargo-test: { package: kition-doc-kit, filter: "an_agents_clipboard_follows_its_calls_state" }
+  - cargo-test: { package: kition-doc-kit, filter: "an_agents_repeat_is_checked_as_what_it_repeats" }
+  - cargo-test: { package: kition-doc-kit, filter: "an_agents_paste_is_planned_with_its_own_copy" }
+  - cargo-test: { package: kition-doc-kit, filter: "an_agents_view_state_says_nothing_of_the_clipboard_pane" }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 60
+since: "2026-12-21"

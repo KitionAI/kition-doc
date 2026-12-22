@@ -2387,7 +2387,7 @@ fn every_write_command_is_declared_as_its_code_reads() {
         if kition_doc_kit::acts::reads_clipboard(command, params) {
             holds.facts.remove("clipboard");
             // Clipboard history is session-local too; hosted agents use only their own
-            // call's copies (lib.rs clipboard_gate/copied_by), not another writer's list.
+            // call's copies (own_clipboard.rs), not another writer's list.
             holds.windows.remove("other:clipHistory");
         }
         // A command that names a file by path is refused for every agent (`files::refuse_for_agent`,

@@ -352,7 +352,7 @@ fn copy(s: &mut Session, block: &CellBlock) -> CmdResult {
     s.clipboard_text = rows.join("\n");
     s.clip_history.push(&frag, &s.clipboard_text);
     let html = super::edit::copied_html(s, &frag);
-    s.clipboard = Some(frag);
+    s.clipboard = Some(std::sync::Arc::new(frag));
     Ok(json!({"text": s.clipboard_text, "html": html}))
 }
 

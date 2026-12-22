@@ -26,6 +26,7 @@ pub mod files;
 mod live;
 mod margin_guides;
 mod objects;
+mod own_clipboard;
 mod params;
 mod pasted;
 mod place;
@@ -124,10 +125,9 @@ pub struct DocDocument {
     context_named: bool,
     /// What the guard's questions about one run's steps found so far (see [`place::Pass`]).
     pass: place::Pass,
-    /// Whether a copy (`edit.copy`, `edit.cut`, `edit.copyFormat`) ran in this call: an agent's
-    /// paste takes only what its own call copied ([`acts::reads_clipboard`]). Cleared
-    /// when the editor state is put back after a call.
-    pub(crate) copied: std::cell::Cell<bool>,
+    /// The clipboard of the agent's call under way (`own_clipboard`): session state, never the
+    /// person's.
+    own_clipboard: own_clipboard::OwnClipboard,
     /// Whether an agent's step in this call set the place the next steps act on (`select.range`,
     /// a find): an agent's command that acts at the caret runs only then, or with `on`
     /// ([`agent::check`]). Cleared when the editor state is put back after a call.
@@ -199,35 +199,6 @@ impl DocDocument {
 
     /// `params` with every position that names its paragraph by id (`{para, off}`)
     /// written as the engine reads positions.
-    /// An agent (`agent`: its call through the editor or the headless kit, and every call a served
-    /// kit takes, [`files::serve_hosted`]) cannot see the session's clipboard, which is the person's:
-    /// a paste of it, also as the repeat of one, is refused unless its own call copied
-    /// ([`acts::reads_clipboard`]). People in the editor are not refused.
-    pub(crate) fn clipboard_gate(&self, command: &str, params: &Value, agent: bool) -> Result<(), String> {
-        if !(agent || files::served()) || self.copied.get() {
-            return Ok(());
-        }
-        let pastes = if command == "edit.repeat" {
-            self.session.borrow().last_command.as_ref().is_some_and(|(last, given)| acts::reads_clipboard(last, given))
-        } else {
-            acts::reads_clipboard(command, params)
-        };
-        if pastes {
-            return Err(format!(
-                "invalid_params: `{command}` pastes the session's clipboard, which an agent cannot see: put an edit.copy step before it in the same call, or give the content (edit.pasteSpecial {{\"as\": \"html\", \"html\"}}, or text.insert {{\"text\"}})"
-            ));
-        }
-        Ok(())
-    }
-
-    /// Notes a copy this agent's call made (see [`Self::clipboard_gate`]); a person's copy is not
-    /// the next agent call's.
-    pub(crate) fn copied_by(&self, command: &str, agent: bool) {
-        if (agent || files::served()) && matches!(command, "edit.copy" | "edit.cut" | "edit.copyFormat") {
-            self.copied.set(true);
-        }
-    }
-
     pub(crate) fn resolved(&self, command: &str, mut params: Value) -> Value {
         // A command runs: the guard's questions about the run before it are over.
         if self.planning {
@@ -290,7 +261,7 @@ impl DocDocument {
             context_on: Vec::new(),
             context_range: None,
             context_named: false,
-            copied: std::cell::Cell::new(false),
+            own_clipboard: own_clipboard::OwnClipboard::default(),
             agent_selected: std::cell::Cell::new(false),
             pass: place::Pass::default(),
             validating_reread: false,
@@ -869,10 +840,9 @@ impl KitDocument for DocDocument {
         let selection = self.session.borrow().sel.clone();
         let marks = self.session.borrow().view.marks;
         let paste = self.paste_start(command, &params, None);
-        let answer = self.session().run(command, &params).map_err(|error| error.to_string())?;
+        let answer = self.on_clipboard_of(false, |session| session.run(command, &params)).map_err(|error| error.to_string())?;
         self.note_paste(paste);
         self.selection_active |= self.session.borrow().sel != selection || matches!(command, "select.range" | "caret.set");
-        self.copied_by(command, false);
         self.note_inserted_chart(command, &params, &answer);
         self.settle_preedit();
         self.after_run(marks);
@@ -1052,7 +1022,7 @@ impl KitDocument for DocDocument {
         // an editor runs each of an agent's steps in the agent's state, put back between them.
         state["agentSelected"] = json!(self.agent_selected.get());
         // So does what an agent's step copied: a later step of the call pastes it.
-        state["agentCopied"] = json!(self.copied.get());
+        state["agentCopied"] = json!(self.own_clipboard.at());
         state
     }
 
@@ -1074,7 +1044,7 @@ impl KitDocument for DocDocument {
         let mut fork = Self::from_session(self.session.borrow().fork_for_premises().map_err(|error| error.to_string())?);
         fork.planning = true;
         fork.selection_active = self.selection_active;
-        fork.copied.set(self.copied.get());
+        fork.own_clipboard = self.own_clipboard.clone();
         fork.agent_selected.set(self.agent_selected.get());
         Ok(fork)
     }
@@ -1514,6 +1484,12 @@ pub mod web {
         pub fn command_scopes(&mut self, command: &str, params: &str) -> Result<String, JsError> {
             let params = serde_json::from_str(params).map_err(|e| error(e.to_string()))?;
             self.0.command_scopes(command, params).map(|scopes| json!(scopes).to_string()).map_err(error)
+        }
+
+        #[wasm_bindgen(js_name = agentCommandScopes)]
+        pub fn agent_command_scopes(&mut self, command: &str, params: &str) -> Result<String, JsError> {
+            let params = serde_json::from_str(params).map_err(|e| error(e.to_string()))?;
+            self.0.agent_command_scopes(command, params).map(|scopes| json!(scopes).to_string()).map_err(error)
         }
 
         #[wasm_bindgen(js_name = inputScopes)]

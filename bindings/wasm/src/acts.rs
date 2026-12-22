@@ -158,12 +158,12 @@ pub fn declare(command: &mut KitCommand) {
     }
 }
 
-/// Whether `command` with `params` pastes what the session's clipboard holds (from the
-/// independent reading): `edit.paste` always (given `text`, it still compares it with the
-/// clipboard to keep the clipboard's formatting), the clipboard history, a formatting copied with
-/// `edit.copyFormat`, and the plain-text and special pastes given no content. No stored field
-/// holds the clipboard and an agent cannot read it: the kit refuses these for an agent unless its
-/// own call copied first (`DocDocument::execute`).
+/// Whether `command` with `params` pastes what the clipboard holds (from the independent
+/// reading): `edit.paste` always (given `text`, it still compares it with the clipboard to keep
+/// the clipboard's formatting), the clipboard history, a formatting copied with `edit.copyFormat`,
+/// and the plain-text and special pastes given no content. No stored field holds the clipboard: an
+/// agent's call has one of its own, and the kit refuses these for it while that is empty
+/// (`own_clipboard`).
 pub fn reads_clipboard(command: &str, params: &serde_json::Value) -> bool {
     let given = |name: &str| params.get(name).is_some_and(|value| !value.is_null());
     match command {

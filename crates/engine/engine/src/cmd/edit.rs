@@ -108,7 +108,7 @@ fn copy(s: &mut Session, _: &Value) -> CmdResult {
     // The copy as HTML too, for the system clipboard (other applications keep its formatting);
     // only for the one who copied: the answer goes to them alone.
     let html = copied_html(s, &f);
-    s.clipboard = Some(f);
+    s.clipboard = Some(std::sync::Arc::new(f));
     Ok(json!({"text": s.clipboard_text, "html": html}))
 }
 
@@ -139,9 +139,9 @@ fn cut(s: &mut Session, v: &Value) -> CmdResult {
 fn paste(s: &mut Session, v: &Value) -> CmdResult {
     // An explicit text param (from the system clipboard) wins unless it matches our own copy.
     let frag = match (p::str(v, "text"), &s.clipboard) {
-        (Some(t), Some(f)) if f.plain_text() == t.replace("\r\n", "\n") => f.clone(),
+        (Some(t), Some(f)) if f.plain_text() == t.replace("\r\n", "\n") => (**f).clone(),
         (Some(t), _) => Fragment::from_text(&t.replace("\r\n", "\n")),
-        (None, Some(f)) => f.clone(),
+        (None, Some(f)) => (**f).clone(),
         (None, None) => return Err(CmdError::Failed("the clipboard is empty".into())),
     };
     super::paste::insert(s, frag)?;
@@ -260,7 +260,7 @@ fn clip_index(s: &Session, v: &Value) -> Result<usize, CmdError> {
 
 /// Paste a collected item through the normal paste path. The clipboard itself stays as it was.
 fn paste_clip(s: &mut Session, f: Fragment) -> CmdResult {
-    let saved = s.clipboard.replace(f);
+    let saved = s.clipboard.replace(std::sync::Arc::new(f));
     let r = paste(s, &json!({}));
     s.clipboard = saved;
     r
@@ -290,7 +290,7 @@ fn paste_all_clips(s: &mut Session, _: &Value) -> CmdResult {
 fn paste_text(s: &mut Session, v: &Value) -> CmdResult {
     let text = match p::str(v, "text") {
         Some(t) => t.to_string(),
-        None => s.clipboard.as_ref().map(Fragment::plain_text).unwrap_or_default(),
+        None => s.clipboard.as_ref().map(|f| f.plain_text()).unwrap_or_default(),
     };
     super::type_text(s, &text.replace("\r\n", "\r").replace('\n', "\r"))?;
     sel_result(s)

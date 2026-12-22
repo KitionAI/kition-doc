@@ -207,7 +207,7 @@ pub struct Session {
     pub body_return: Option<Pos>,
     pub path: Option<std::path::PathBuf>,
     pub dirty: bool,
-    pub clipboard: Option<Fragment>,
+    pub clipboard: Option<Arc<Fragment>>,
     /// Plain text mirror of the clipboard (for the system clipboard).
     pub clipboard_text: String,
     /// Items collected by Copy and Cut this session, for the Clipboard pane.
@@ -249,6 +249,8 @@ pub struct Session {
     pub originals: std::collections::HashMap<String, String>,
     /// Last mutating command (Repeat).
     pub last_command: Option<(String, Value)>,
+    /// Whether an agent ran `last_command`.
+    pub last_command_by_agent: bool,
     /// The mutating command before the running one: AutoFormat on Enter acts only right after
     /// typing ([`Session::typed_just_before`]).
     previous_command: Option<(String, Value)>,
@@ -365,10 +367,32 @@ impl Default for Prefs {
     }
 }
 
+/// What Copy, Cut and Copy Formatting put aside: the clipboard, the items the Clipboard pane
+/// collected, and the copied formatting. One value, so it is exchanged whole
+/// ([`Session::swap_copied`]).
+#[derive(Clone, Debug, Default)]
+pub struct Copied {
+    pub clipboard: Option<Arc<Fragment>>,
+    pub text: String,
+    pub history: crate::cmd::edit::ClipHistory,
+    pub painter: Option<(CharProps, kition_doc_doc::props::ParaProps, bool)>,
+}
+
 /// Maximum undo depth.
 const MAX_UNDO: usize = 500;
 
 impl Session {
+    /// Puts `copied` in the place of what the session holds copied, and answers what it held: a
+    /// kit runs an agent's command between two of these, on a clipboard of the agent's own.
+    pub fn swap_copied(&mut self, copied: Copied) -> Copied {
+        Copied {
+            clipboard: std::mem::replace(&mut self.clipboard, copied.clipboard),
+            text: std::mem::replace(&mut self.clipboard_text, copied.text),
+            history: std::mem::replace(&mut self.clip_history, copied.history),
+            painter: std::mem::replace(&mut self.painter, copied.painter),
+        }
+    }
+
     /// An isolated command-planning session; no history or transient input is shared mutably.
     pub fn fork_for_premises(&self) -> Result<Self, CmdError> {
         let mut fork = Self::new(self.doc.clone());
@@ -408,6 +432,7 @@ impl Session {
             .collect();
         fork.originals = self.originals.clone();
         fork.last_command = self.last_command.clone();
+        fork.last_command_by_agent = self.last_command_by_agent;
         fork.previous_command = self.previous_command.clone();
         fork.autocorrect_on = self.autocorrect_on;
         fork.autocorrect_user = self.autocorrect_user.clone();
@@ -482,6 +507,7 @@ impl Session {
             layout_fonts: 0,
             originals: Default::default(),
             last_command: None,
+            last_command_by_agent: false,
             previous_command: None,
             autocorrect_on: true,
             autocorrect_user: Vec::new(),
@@ -907,6 +933,7 @@ impl Session {
             layout_fonts: _,
             originals: _,
             last_command: _,
+            last_command_by_agent: _,
             previous_command: _,
             autocorrect_on: _,
             autocorrect_user: _,
@@ -1156,6 +1183,7 @@ impl Session {
         }
         if mutates && !matches!(id, "edit.undo" | "edit.redo" | "edit.repeat") {
             self.previous_command = self.last_command.replace((id.to_string(), params.clone()));
+            self.last_command_by_agent = self.origin.as_ref().is_some_and(|origin| origin.kind == kdm_model::kition_kit::kdm::OriginKind::Agent);
         }
         // Typing, caret movement and selection outside the equation commands leave the equation.
         if self.math.is_some()

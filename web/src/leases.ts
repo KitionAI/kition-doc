@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { colourOf, kitLeases, withObjectLease, type HostConnection, type KitEngine, type KitSession, type Strings } from '@kition/sdk/editor'
 import type { DocInfo } from './doc'
-import { commandScopes, leaseDispatch, type LeaseKit } from './leaseDispatch'
+import { agentCommandScopes, leaseDispatch, type LeaseKit } from './leaseDispatch'
 
 const SDK: LeaseKit = { kitLeases, withObjectLease, colourOf }
 
@@ -9,7 +9,7 @@ type Session = KitSession<DocInfo>
 
 /** The agent hook takes a single string. Its lease client expands a group into the same individual grants as a person's edit. */
 export async function agentLeaseScope(command: string, params: Record<string, unknown>, doc: KitEngine) {
-  const scopes = await commandScopes(doc, command, params)
+  const scopes = await agentCommandScopes(doc, command, params)
   return scopes.length > 1 ? JSON.stringify(scopes) : scopes[0] ?? null
 }
 

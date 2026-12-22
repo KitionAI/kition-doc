@@ -208,6 +208,186 @@ fn an_agent_in_the_editor_pastes_only_what_its_own_call_copied() {
     doc.execute("edit.paste", json!({})).unwrap();
 }
 
+/// A document holding `secret plan`, whose person copied `secret`, copied its formatting and opened
+/// the clipboard pane; the paragraph's id and the person's editor state.
+fn with_a_persons_clipboard() -> (DocDocument, Value, Value) {
+    let mut doc = DocDocument::create("Shared.docx", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "secret plan" })).unwrap();
+    let id = json!(first_paragraph_id(&doc));
+    doc.execute("select.range", range_in(&id, 0, 6)).unwrap();
+    doc.execute("edit.copyFormat", json!({})).unwrap();
+    doc.execute("edit.copy", json!({})).unwrap();
+    doc.execute("edit.clipboardPane", json!({ "value": true })).unwrap();
+    doc.execute("caret.docEnd", json!({})).unwrap();
+    let person = doc.editor_state();
+    (doc, id, person)
+}
+
+fn range_in(id: &Value, from: usize, to: usize) -> Value {
+    json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } })
+}
+
+/// Everything the person copied, as the session holds it.
+fn persons_clipboard(doc: &DocDocument) -> String {
+    let s = doc.session.borrow();
+    let history: Vec<_> = s.clip_history.items().iter().map(|item| &item.text).collect();
+    format!("{:?} {:?} {history:?} {:?} {}", s.clipboard, s.clipboard_text, s.painter, s.view.clipboard_pane)
+}
+
+/// `edit.pasteSpecial` given one form and asked for another (or for `formatted`) reads the
+/// clipboard for it: an agent's reads its own call's, never the person's.
+#[test]
+fn an_agents_paste_special_never_falls_back_to_the_persons_clipboard() {
+    let (mut doc, id, person) = with_a_persons_clipboard();
+    let before = persons_clipboard(&doc);
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    for params in [
+        json!({ "as": "text", "html": "<b>x</b>" }),
+        json!({ "as": "formatted", "html": "<b>x</b>" }),
+        json!({ "as": "formatted", "text": "secret" }),
+        json!({ "as": "rtf", "html": "<b>x</b>" }),
+    ] {
+        doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+        let refused = doc.execute_as("edit.pasteSpecial", params.clone(), &agent).err().unwrap_or_default();
+        assert!(refused.contains("clipboard"), "{params}: {refused:?}");
+        assert_eq!(text(&doc), "secret plan", "{params} pasted nothing");
+        doc.restore_editor_state(&person).unwrap();
+    }
+    // The content given in the call pastes, and is not on a clipboard after it.
+    doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+    doc.execute_as("edit.pasteSpecial", json!({ "as": "html", "html": "<p>given </p>" }), &agent).unwrap();
+    assert!(text(&doc).starts_with("given"), "{}", text(&doc));
+    assert!(doc.execute_as("edit.paste", json!({}), &agent).is_err());
+    assert_eq!(persons_clipboard(&doc), before);
+}
+
+/// An agent's copy of nothing leaves its clipboard empty: the paste after it is refused.
+#[test]
+fn an_agents_empty_copy_opens_no_clipboard() {
+    let (mut doc, id, _) = with_a_persons_clipboard();
+    let before = persons_clipboard(&doc);
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+    assert_eq!(doc.execute_as("edit.copy", json!({}), &agent).unwrap()["text"], "");
+    for (command, params) in [("edit.paste", json!({})), ("edit.paste", json!({ "text": "secret" })), ("edit.pasteSpecial", json!({ "as": "text" }))]
+    {
+        let refused = doc.execute_as(command, params, &agent).err().unwrap_or_default();
+        assert!(refused.contains("clipboard") && refused.contains("edit.copy"), "{command}: {refused:?}");
+    }
+    assert_eq!(text(&doc), "secret plan");
+    assert_eq!(persons_clipboard(&doc), before);
+}
+
+/// An agent's copy, cut and paste, one that fails too, leave the person's clipboard, its history
+/// and the copied formatting as they were, and the person then pastes what they had copied.
+#[test]
+fn an_agents_copy_and_cut_leave_the_persons_clipboard_alone() {
+    let (mut doc, id, person) = with_a_persons_clipboard();
+    let before = persons_clipboard(&doc);
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    doc.execute_as("select.range", range_in(&id, 7, 11), &agent).unwrap();
+    assert_eq!(doc.execute_as("edit.cut", json!({}), &agent).unwrap()["text"], "plan");
+    assert_eq!(persons_clipboard(&doc), before, "after the cut");
+    doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+    doc.execute_as("edit.paste", json!({}), &agent).unwrap();
+    assert_eq!(text(&doc), "plansecret ");
+    assert!(doc.execute_as("edit.pasteSpecial", json!({ "as": "rtf" }), &agent).is_err(), "a step that fails");
+    assert_eq!(persons_clipboard(&doc), before, "after the paste");
+    doc.restore_editor_state(&person).unwrap();
+    assert_eq!(persons_clipboard(&doc), before, "after the call");
+    doc.execute("caret.docEnd", json!({})).unwrap();
+    doc.execute("edit.paste", json!({})).unwrap();
+    assert_eq!(text(&doc), "plansecret secret");
+}
+
+/// What a call copied follows its state: a fork plans with it, a state put back (a step rolled
+/// back) brings what was copied by then, and the next call has none.
+#[test]
+fn an_agents_clipboard_follows_its_calls_state() {
+    let (mut doc, id, person) = with_a_persons_clipboard();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    doc.execute_as("select.range", range_in(&id, 7, 11), &agent).unwrap();
+    doc.execute_as("edit.copy", json!({}), &agent).unwrap();
+    let copied_plan = doc.editor_state();
+    doc.restore_editor_state(&person).unwrap();
+    doc.restore_editor_state(&copied_plan).unwrap();
+    let mut fork = doc.fork_for_premises().unwrap();
+    fork.restore_editor_state(&copied_plan).unwrap();
+    fork.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+    fork.execute_as("edit.paste", json!({}), &agent).unwrap();
+    assert_eq!(text(&fork), "plansecret plan");
+    // A later copy, rolled back.
+    doc.execute_as("select.range", range_in(&id, 0, 2), &agent).unwrap();
+    doc.execute_as("edit.copy", json!({}), &agent).unwrap();
+    doc.restore_editor_state(&copied_plan).unwrap();
+    doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+    doc.execute_as("edit.paste", json!({}), &agent).unwrap();
+    assert_eq!(text(&doc), "plansecret plan");
+    doc.restore_editor_state(&person).unwrap();
+    doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+    assert!(doc.execute_as("edit.paste", json!({}), &agent).is_err(), "the next call copied nothing");
+}
+
+/// `edit.repeat` is checked as what it repeats: a person's command an agent is not offered is
+/// refused, and so is a person's paste of what the system clipboard gave, also after a copy of the
+/// agent's own; the agent's own paste repeats.
+#[test]
+fn an_agents_repeat_is_checked_as_what_it_repeats() {
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    for (command, params) in [
+        ("edit.pasteAllClipboard", json!({})),
+        ("edit.pasteClipboardItem", json!({ "index": 0 })),
+        ("edit.pasteText", json!({})),
+        ("edit.paste", json!({ "text": "outside" })),
+        ("edit.pasteSpecial", json!({ "as": "html", "html": "<p>outside</p>" })),
+    ] {
+        let (mut doc, id, _) = with_a_persons_clipboard();
+        doc.execute(command, params).unwrap();
+        let before = (text(&doc), persons_clipboard(&doc));
+        doc.execute_as("select.range", range_in(&id, 7, 11), &agent).unwrap();
+        doc.execute_as("edit.copy", json!({}), &agent).unwrap();
+        doc.execute_as("select.range", range_in(&id, 0, 0), &agent).unwrap();
+        let refused = doc.execute_as("edit.repeat", json!({}), &agent).err().unwrap_or_default();
+        assert!(refused.contains("edit.repeat") && refused.contains(command), "{command}: {refused:?}");
+        assert_eq!((text(&doc), persons_clipboard(&doc)), before, "{command}");
+        doc.execute_as("edit.paste", json!({}), &agent).unwrap();
+        doc.execute_as("edit.repeat", json!({}), &agent).unwrap();
+        assert!(text(&doc).starts_with("planplansecret"), "{}", text(&doc));
+        doc.execute_as("edit.pasteSpecial", json!({ "as": "html", "html": "<p>mine</p>" }), &agent).unwrap();
+        doc.execute_as("edit.repeat", json!({}), &agent).unwrap();
+        assert_eq!(text(&doc).matches("mine").count(), 2, "{}", text(&doc));
+    }
+}
+
+/// The leases an agent's paste takes are planned with what its call copied, with nothing on the
+/// person's clipboard and without reading it: the person's state is in place then.
+#[test]
+fn an_agents_paste_is_planned_with_its_own_copy() {
+    let mut doc = DocDocument::create("Shared.docx", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "secret plan" })).unwrap();
+    let id = json!(first_paragraph_id(&doc));
+    let person = doc.editor_state();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    let refused = doc.agent_command_scopes("edit.paste", json!({})).err().unwrap_or_default();
+    assert!(refused.contains("clipboard"), "{refused:?}");
+    doc.execute_as("select.range", range_in(&id, 7, 11), &agent).unwrap();
+    doc.execute_as("edit.copy", json!({}), &agent).unwrap();
+    doc.restore_editor_state(&person).unwrap();
+    assert!(doc.agent_command_scopes("edit.paste", json!({})).is_ok());
+    assert!(doc.command_scopes("edit.paste", json!({})).is_err(), "the person copied nothing");
+    assert!(doc.session.borrow().clipboard.is_none());
+}
+
+/// Whether the person has the clipboard pane open is not an agent's to read.
+#[test]
+fn an_agents_view_state_says_nothing_of_the_clipboard_pane() {
+    let (mut doc, _, _) = with_a_persons_clipboard();
+    let agent = kition_doc_engine::Origin::agent("user:agent-1");
+    assert_eq!(doc.execute("view.state", json!({})).unwrap()["clipboardPane"], true);
+    let state = doc.execute_as("view.state", json!({}), &agent).unwrap();
+    assert!(state.get("clipboardPane").is_none() && state.get("mode").is_some(), "{state}");
+}
+
 /// The commands an agent is offered through the person's editor (`agentCommands`, `ai/commands`)
 /// are the ones it may call, as headless: none of the editor's own (`caret.docEnd`), every one the
 /// allow-list keeps; the person's editor still has all of them.

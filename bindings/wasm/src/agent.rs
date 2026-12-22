@@ -704,6 +704,13 @@ pub fn answer(doc: &Document, command: &str, mut answer: Value) -> Value {
         "comment.reply" => {
             json!({ "id": answer.get("comment").cloned().unwrap_or(Value::Null), "thread": answer.get("id").cloned().unwrap_or(Value::Null) })
         }
+        // Whether the person has the Clipboard pane open is theirs.
+        "view.state" => {
+            if let Some(state) = answer.as_object_mut() {
+                state.remove("clipboardPane");
+            }
+            answer
+        }
         _ => answer,
     }
 }

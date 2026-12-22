@@ -30,7 +30,7 @@ pub use kdm_model::kition_kit::session::{Damage, MemoryBlobs};
 pub use kition_doc_doc as doc;
 pub use kition_doc_layout as layout;
 pub use kition_doc_render as render;
-pub use session::{ColumnBlock, EditSnapshot, FindState, MathEdit, Prefs, Selection, Session, ViewState};
+pub use session::{ColumnBlock, Copied, EditSnapshot, FindState, MathEdit, Prefs, Selection, Session, ViewState};
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum CmdError {
