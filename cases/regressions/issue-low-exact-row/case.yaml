@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-low-exact-row
+feature: doc.layout.table-position
+intent: >-
+  A row of an exact height is that high, however low: a row of 1.15 pt draws a rule and takes 1.15 pt.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/official_documents.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: row_height_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

@@ -594,10 +594,10 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         // a 30pt row with 5pt margins and 0.5pt borders is 40.5pt tall even when its text needs less.
         let rh = match (row.props.height, row.props.height_rule) {
             (Some(h), HeightRule::Exact) if h > 0.0 => h,
-            (Some(h), _) if h > 0.0 => rh.max(h + row_insets),
-            _ => rh,
+            (Some(h), _) if h > 0.0 => rh.max(h + row_insets).max(4.0),
+            _ => rh.max(4.0),
         };
-        heights.push(rh.max(4.0));
+        heights.push(rh);
         rows.push(cells);
     }
     // Vertically merged cells: grow the last row of the merge if the content is taller.

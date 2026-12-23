@@ -350,3 +350,13 @@ fn two_line_border_is_saved() {
     let borders = first_table(&doc).rows[0].cells[0].props.borders.clone().unwrap();
     assert_eq!((borders.top.unwrap().style, borders.bottom.unwrap().style), (BorderStyle::ThinThick, BorderStyle::ThickThin));
 }
+
+#[test]
+fn row_height_of_an_exact_row_has_no_minimum() {
+    let row = |height: u32| format!(r#"<w:tr><w:trPr><w:trHeight w:val="{height}" w:hRule="exact"/></w:trPr><w:tc><w:p/></w:tc></w:tr>"#);
+    let table = format!("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid>{}{}{}</w:tbl><w:p/>", row(23), row(96), row(600));
+    let laid = lay(&open(&table, "", "", [""; 2]));
+    let items = laid.pages[0].items.iter();
+    let rows: Vec<f32> = items.filter_map(|item| if let Placed::Cell { rect, .. } = item { Some(rect.y) } else { None }).collect();
+    assert!(near(rows[1] - rows[0], 1.15) && near(rows[2] - rows[1], 4.8), "{rows:?}");
+}
