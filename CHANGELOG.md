@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.7
+
 - A style the document has not is refused, naming `style.manage`, which lists the ones it has. `paragraph.set`, `format.set`, a level's `style` in `list.define` and `next` in `style.set` wrote the name into the document, where it means nothing, and `style.add` took Normal for an unknown `basedOn`. A style given by its name (`Heading 1`) is stored by its id.
 - `paragraph.bullets`, `paragraph.numbering` and `paragraph.multilevel` refuse a `kind` they do not make and name the ones they do. They made the default list and answered as if it were the one asked for; only an agent's `kind` for the last two was refused already. `paragraph.defineBullet` refuses more than one character, and `paragraph.defineNumber` and `footnote.options` a number format Doc does not draw, in the same way.
 - An agent's `comment.add` given an `anchor` and nothing else puts the comment there. It was refused as naming no place, although its parameters offer `anchor`. A paragraph's id in an agent's `anchor` is refused, with where it goes: the comment went to the first place its quote occurs.
