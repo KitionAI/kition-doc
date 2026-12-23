@@ -621,7 +621,7 @@ impl<'a> Builder<'a> {
                 Some(k) if mark => (k.face, k.filler),
                 _ if prim.covers(c) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => (east_asian.then_some(prim), false),
                 // Stay in the fallback face the word started in while it covers the letters.
-                Some(SegKey { face: Some(f), filler, default: same, .. }) if f.covers(c) && same == default => (Some(f), filler),
+                Some(SegKey { face: Some(f), filler, default: same, .. }) if f.stands_in_for(c) && same == default => (Some(f), filler),
                 _ => {
                     let (bold, italic) = if complex { (rc.bold_cs, rc.italic_cs) } else { (rc.bold, rc.italic) };
                     let regional = east_asian.then(|| self.east_asian_font(rc, c, bold, italic).face).filter(|face| face.covers(c));

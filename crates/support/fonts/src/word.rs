@@ -254,6 +254,10 @@ pub fn resolve(family: &str, bold: bool, italic: bool) -> Resolved {
     };
     let requested = available(family).or_else(|| own_name(family).and_then(available));
     let substituted = requested.is_none();
+    if substituted && [crate::KOREAN_FALLBACK_FAMILY, crate::KOREAN_FALLBACK_LOCAL_NAME].iter().any(|name| name.eq_ignore_ascii_case(family)) {
+        // The kit has this family: the web editor loads it when a text asks for it.
+        db.want_korean();
+    }
     let face = requested
         .or_else(|| substitutes(family).iter().find_map(|name| available(name)))
         .unwrap_or_else(|| db.face(crate::FALLBACK_FAMILY, style_name(bold, italic)));
@@ -393,6 +397,7 @@ pub fn is_east_asian_family(family: &str) -> bool {
         "gulim",
         "dotum",
         "gungsuh",
+        "nanumgothic",
         "stsong",
         "stheiti",
         "stkaiti",

@@ -1628,7 +1628,7 @@ fn line_draws(doc: &Document, text: &str, line: &LineStyle, place: impl FnOnce(f
         let last = runs.last().map(|(_, _, f)| *f);
         let face = if primary.covers(c) || c.is_whitespace() || c.is_control() {
             None
-        } else if let Some(Some(f)) = last.filter(|f| f.is_some_and(|f| f.covers(c))) {
+        } else if let Some(Some(f)) = last.filter(|f| f.is_some_and(|f| f.stands_in_for(c))) {
             Some(f)
         } else {
             kition_doc_fonts::FontDb::global().fallback_styled(c, primary.id(), bold, italic).map(|f| kition_doc_fonts::FaceRef::of(&f))

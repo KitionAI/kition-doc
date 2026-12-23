@@ -588,6 +588,7 @@ features:
       - regressions/issue-macos-reserved-fonts
       - regressions/issue-nondrawable-font
       - regressions/issue-late-font-registration
+      - regressions/issue-korean-text
       - regressions/issue-regional-cjk-fallback
       - regressions/issue-east-asian-font-hint
       - regressions/issue-unnamed-east-asian-font

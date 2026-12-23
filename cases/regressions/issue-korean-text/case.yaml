@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-korean-text
+feature: doc.layout.east-asian-font
+intent: >-
+  Korean text draws in Nanum Gothic when the font it asks for has no Hangul (it showed a box for
+  every syllable), and every other character keeps the face it had. The editor gives its engine
+  that font only once a document has text that needs it, so a document without any is not laid out
+  a second time; the pages drawn before are then drawn again.
+layer: gate
+source:
+  kind: issue
+  from: Korean text showed as boxes in the editor (2026-12-22)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: hangul_takes_the_korean_face_and_every_other_character_keeps_its_own }
+  - cargo-test: { package: kition-doc-kit, test: korean_text }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

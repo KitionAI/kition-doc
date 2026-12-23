@@ -63,6 +63,27 @@ pub fn chinese_fonts() -> impl Iterator<Item = &'static KitionFont> {
     KITION_FONTS.iter().filter(|f| f.scripts.contains(&"Hans"))
 }
 
+/// The kition-fonts faces for Korean (`"Hang"`), in manifest order. Empty without kition-fonts.
+pub fn korean_fonts() -> impl Iterator<Item = &'static KitionFont> {
+    KITION_FONTS.iter().filter(|f| f.scripts.contains(&"Hang"))
+}
+
+/// The face (kition-fonts, OFL-1.1) that draws Korean text when the font a document asks for has no
+/// Hangul: the Chinese fallback face has almost none. It stands in for Hangul only
+/// ([`FontFace::stands_in_for`]), so any other character keeps the face it has without it.
+pub const KOREAN_FALLBACK_FAMILY: &str = "NanumGothic";
+
+/// Its family name in Korean, which documents name it by too.
+pub(crate) const KOREAN_FALLBACK_LOCAL_NAME: &str = "\u{b098}\u{b214}\u{ace0}\u{b515}";
+
+/// A character of the Korean script: syllables, letters (jamo) and their half-width, circled and
+/// parenthesised forms.
+pub fn is_hangul(c: char) -> bool {
+    matches!(u32::from(c),
+        0x1100..=0x11FF | 0x302E..=0x302F | 0x3131..=0x318E | 0x3200..=0x321E | 0x3260..=0x327E
+        | 0xA960..=0xA97C | 0xAC00..=0xD7A3 | 0xD7B0..=0xD7FB | 0xFFA0..=0xFFDC)
+}
+
 /// The CJK interface faces, Regular styles only (the UI fakes no bold): the Japanese UI face and
 /// the Chinese face, Chinese first when `prefer_hans` (a Chinese interface), Japanese first
 /// otherwise. Mixing the two within a line would mix glyph styles, so the first face should

@@ -190,6 +190,12 @@ impl FontFace {
         }
         self.skrifa().is_some_and(|f| f.charmap().map(c).is_some())
     }
+    /// May the face draw `c` in place of a font without it? Any face that has the character does,
+    /// but the Korean fallback face, which stands in for Hangul only: loading it (the web editor
+    /// does so once a text needs it) changes no other character.
+    pub fn stands_in_for(&self, c: char) -> bool {
+        self.covers(c) && (crate::is_hangul(c) || !self.named(crate::KOREAN_FALLBACK_FAMILY))
+    }
     /// Units per em.
     pub fn units_per_em(&self) -> f64 {
         self.upem
@@ -249,6 +255,8 @@ pub struct FontDb {
     /// search sorts every loaded face, so without this text in a script the requested font lacks
     /// (Thai) got slower with every font loaded.
     fallbacks: RwLock<FallbackCache>,
+    /// Text asked for the Korean fallback face since [`FontDb::take_wanted`], and it is not loaded.
+    wanted: AtomicBool,
     #[cfg(not(target_arch = "wasm32"))]
     catalog: RwLock<Vec<CatalogEntry>>,
     /// The folders the system font scan reads (the platform's font folders for [`FontDb::global`]).
@@ -689,15 +697,21 @@ fn style_italic(style: &str) -> bool {
 
 impl FontDb {
     /// A database holding the bundled fonts, then the kition-fonts Japanese faces (Mincho first,
-    /// so they are the fallback for Japanese text after the requested and bundled fonts; empty
-    /// without `KITION_FONTS_DIR`), whose system font scan reads `font_dirs`.
+    /// so they are the fallback for Japanese text after the requested and bundled fonts) and its
+    /// Korean ones (both empty without `KITION_FONTS_DIR`), whose system font scan reads
+    /// `font_dirs`.
     pub fn with_font_dirs(font_dirs: Vec<std::path::PathBuf>) -> Self {
         let mut faces = Vec::new();
-        let kition_fonts = crate::japanese_document_fonts().into_iter().map(|f| f.bytes);
+        let kition_fonts = crate::japanese_document_fonts().into_iter().chain(crate::korean_fonts()).map(|f| f.bytes);
         for data in BUNDLED.iter().copied().chain(kition_fonts) {
             for f in enumerate_faces(data) {
-                if let Some(f) = make_face(FontBytes::Static(data), f.index, f.family, f.style, f.legacy, f.coords) {
-                    faces.push(Arc::new(f));
+                let index = f.index;
+                if let Some(mut face) = make_face(FontBytes::Static(data), index, f.family, f.style, f.legacy, f.coords) {
+                    if face.named(crate::KOREAN_FALLBACK_FAMILY) {
+                        // Documents name it in Korean too, as it answers when it is added at run time.
+                        face.aliases = skrifa::FontRef::from_index(data, index).map(|font| family_aliases(&font, &face)).unwrap_or_default();
+                    }
+                    faces.push(Arc::new(face));
                 }
             }
         }
@@ -706,6 +720,7 @@ impl FontDb {
             revision: AtomicU64::new(0),
             outlines: Mutex::new(HashMap::new()),
             fallbacks: RwLock::new(FallbackCache::default()),
+            wanted: AtomicBool::new(false),
             #[cfg(not(target_arch = "wasm32"))]
             catalog: RwLock::new(Vec::new()),
             font_dirs,
@@ -1097,7 +1112,12 @@ impl FontDb {
     /// [`Self::fallback_for`], preferring a bold and/or italic face of the chosen family (so
     /// bold Persian text in a font without Persian letters stays bold).
     pub fn fallback_styled(&self, c: char, exclude: u32, bold: bool, italic: bool) -> Option<Arc<FontFace>> {
-        let base = self.cached_fallback(c, exclude)?;
+        let Some(base) = self.cached_fallback(c, exclude) else {
+            if crate::is_hangul(c) {
+                self.want_korean();
+            }
+            return None;
+        };
         if !bold && !italic {
             return Some(base);
         }
@@ -1108,6 +1128,18 @@ impl FontDb {
         };
         let styled = self.face(&base.family, style);
         Some(if styled.family.eq_ignore_ascii_case(&base.family) && styled.covers(c) && styled.id != exclude { styled } else { base })
+    }
+
+    /// Whether text laid out since the last call needs the Korean fallback face, which is not loaded
+    /// (Hangul no face has, drawn as missing glyphs, or text in that family); the call clears it. The
+    /// web editor gives the engine that face only then (engine contract E9a, `wantsFonts`): a
+    /// document that does not need it is not laid out again for it.
+    pub fn take_wanted(&self) -> bool {
+        self.wanted.swap(false, Ordering::Relaxed)
+    }
+
+    pub(crate) fn want_korean(&self) {
+        self.wanted.store(true, Ordering::Relaxed);
     }
 
     /// The fallback search, cached per (character, excluded face) until more faces load or the
@@ -1157,7 +1189,7 @@ impl FontDb {
             }
         };
         order.sort_by_key(|f| (rank(f), !f.family.eq_ignore_ascii_case(FALLBACK_FAMILY), f.italic, (f.weight - 400.0).abs() as i32));
-        order.into_iter().find(|f| f.covers(c)).cloned()
+        order.into_iter().find(|f| f.stands_in_for(c)).cloned()
     }
 
     /// Load a system font covering `c` (preferred fallback families first, then any cataloged
@@ -1173,7 +1205,7 @@ impl FontDb {
                 return false;
             }
         }
-        let covered = |db: &FontDb| db.read_faces().iter().any(|f| f.covers(c));
+        let covered = |db: &FontDb| db.read_faces().iter().any(|f| f.stands_in_for(c));
         let cataloged: Vec<String> = self.read_catalog().iter().map(|e| e.family.clone()).collect();
         let rtl = crate::is_rtl(c) || arabic_block(c);
         let preferred = RTL_FALLBACKS.iter().filter(|_| rtl);

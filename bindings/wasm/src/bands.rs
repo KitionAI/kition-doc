@@ -1,7 +1,8 @@
 //! The pages drawn at the editor's zoom in bands: at a zoom that is not
 //! 1 : 1 (the editor's usual 133 %, any zoom on a 2x screen) each page is drawn in bands of
 //! [`BAND_ROWS`] screen pixels, on the pixel grid kit-editor's canvas uses (whole pixels from the
-//! canvas origin at that zoom), and the bands are kept until the document or the zoom changes.
+//! canvas origin at that zoom), and the bands are kept until the document, the zoom or the fonts
+//! change.
 //! A scroll then draws only the bands it uncovers, and typing only the bands its damaged area
 //! reaches ([`DocDocument::carry_bands`]): the others are the same pixels. A band is always drawn
 //! the same way, whatever area asked for it, so a repaint of a part of the view is pixel for pixel
@@ -30,11 +31,12 @@ struct Band {
     pixels: Vec<u8>,
 }
 
-/// The bands drawn, for one revision of the pages and one zoom.
+/// The bands drawn, for one revision of the pages, one zoom and one set of fonts.
 #[derive(Default)]
 pub(crate) struct Bands {
-    /// The revision and the zoom (its bits) they were drawn for.
-    key: Option<(u64, u64)>,
+    /// The revision and the zoom (its bits) they were drawn for, and the font database's revision:
+    /// a face added since (a font the host lent, a lazy font) changes them.
+    key: Option<(u64, u64, u64)>,
     /// By page and band number.
     map: HashMap<(usize, i64), Band>,
     bytes: usize,
@@ -63,7 +65,7 @@ impl DocDocument {
         let revision = self.revision();
         let layout = self.drawn_layout();
         let areas = Self::areas(&layout);
-        let key = (revision, scale.to_bits());
+        let key = (revision, scale.to_bits(), kition_doc_fonts::FontDb::global().revision());
         let mut bands = self.bands.borrow_mut();
         if bands.key != Some(key) {
             bands.clear();
@@ -117,7 +119,7 @@ impl DocDocument {
     pub(crate) fn carry_bands(&self, before: u64, damage: &ToolDamage) {
         let revision = self.revision();
         let mut bands = self.bands.borrow_mut();
-        let Some((drawn, zoom)) = bands.key else { return };
+        let Some((drawn, zoom, fonts)) = bands.key else { return };
         if drawn != before {
             return;
         }
@@ -127,7 +129,7 @@ impl DocDocument {
         let empty = damage.x1 <= damage.x0 || damage.y1 <= damage.y0;
         bands.map.retain(|_, band| empty || band.x + i64::from(band.w) <= x0 || band.x >= x1 || band.y + i64::from(band.h) <= y0 || band.y >= y1);
         bands.bytes = bands.map.values().map(|band| band.pixels.len()).sum();
-        bands.key = Some((revision, zoom));
+        bands.key = Some((revision, zoom, fonts));
     }
 }
 

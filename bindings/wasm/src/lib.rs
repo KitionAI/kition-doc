@@ -1384,6 +1384,13 @@ pub fn add_font(bytes: &[u8]) -> usize {
     kition_doc_fonts::FontDb::global().add_font(bytes.to_vec())
 }
 
+/// Whether text laid out since the last call needs the Korean face, which the engine does not have
+/// (its Hangul drew as missing glyphs); the call clears it (engine contract E9a: the editor loads
+/// its `lazyFonts` then).
+pub fn wants_fonts() -> bool {
+    kition_doc_fonts::FontDb::global().take_wanted()
+}
+
 impl DocDocument {
     /// Opens the document for commenting only (a commenter of a shared document, the Kit UI
     /// protocol's `document.comments`): the engine refuses every edit of the content (typing,
@@ -1472,6 +1479,13 @@ pub mod web {
     #[wasm_bindgen(js_name = addFont, wasm_bindgen = kition_kit::wasm_bindgen)]
     pub fn add_font(bytes: &[u8]) -> u32 {
         crate::add_font(bytes) as u32
+    }
+
+    /// Whether text laid out since the last call needs the Korean face, which the engine does not
+    /// have; the call clears it.
+    #[wasm_bindgen(js_name = wantsFonts, wasm_bindgen = kition_kit::wasm_bindgen)]
+    pub fn wants_fonts() -> bool {
+        crate::wants_fonts()
     }
 
     fn error(message: String) -> JsError {
