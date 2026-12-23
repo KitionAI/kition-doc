@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-flat-rule-ends
+feature: doc.layout.table-position
+intent: >-
+  A thick border line is painted with flat ends, not past the end it is given.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/render/render/src/lib.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-render
+      filter: a_thick_rule_has_flat_ends
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

@@ -482,8 +482,10 @@ fn char_box(pal: &Palette, b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, 
     let (l, r) = (x0 - b.space, x1 + b.space);
     out.push(rule(pal, l, top, r, top, b, alpha));
     out.push(rule(pal, l, bottom, r, bottom, b, alpha));
-    out.push(rule(pal, l, top, l, bottom, b, alpha));
-    out.push(rule(pal, r, top, r, bottom, b, alpha));
+    // The vertical lines close the corners.
+    let half = crate::half_width(Some(b));
+    out.push(rule(pal, l, top - half, l, bottom + half, b, alpha));
+    out.push(rule(pal, r, top - half, r, bottom + half, b, alpha));
 }
 
 /// The draws of placed items in order, art text bent by its warp.

@@ -111,3 +111,18 @@ fn a_paragraphs_last_line_fits_only_with_its_bottom_borders_room() {
     }
     assert!(moved_for_the_border, "some line moved on only because of its border band");
 }
+
+#[test]
+fn a_paragraphs_box_closes_its_corners() {
+    let rules = |borders: Borders| -> Vec<[f32; 4]> {
+        let mut doc = document(1);
+        border(&mut doc, 0, &borders);
+        let result = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let rules = result.pages[0].items.iter();
+        rules.filter_map(|item| if let Placed::Rule { x0, y0, x1, y1, .. } = item { Some([*x0, *y0, *x1, *y1]) } else { None }).collect()
+    };
+    let [top, left] = rules(Borders { top: rule(1.0, 1.0), left: rule(6.0, 4.0), ..Default::default() })[..] else { panic!() };
+    assert!((top[0] - (left[0] - 3.0)).abs() < 0.01, "the top line runs to the far side of the left one: {top:?} {left:?}");
+    let [alone] = rules(Borders { top: rule(1.0, 1.0), ..Default::default() })[..] else { panic!() };
+    assert!((alone[2] - top[2]).abs() < 0.01 && (alone[0] - top[0] - 7.0).abs() < 0.01, "{alone:?} {top:?}");
+}

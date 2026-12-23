@@ -961,6 +961,12 @@ fn push_para(
     path: &[u32],
     pl: &Arc<ParaLayout>,
     l0: usize,
+/// Half the width of a line another line meets at a corner: how far that one runs on past the
+/// corner to close it. 0 where there is no line.
+pub(crate) fn half_width(border: Option<&Border>) -> f32 {
+    border.filter(|b| b.is_visible()).map_or(0.0, |b| b.width.max(0.25) / 2.0)
+}
+
     l1: usize,
     x: f32,
     y: f32,
@@ -993,12 +999,12 @@ fn push_para(
         if let Some(t) = above.filter(|_| l0 == 0)
             && t.is_visible()
         {
-            items.push(Placed::Rule { x0: lx, y0: ty, x1: rx, y1: ty, border: t });
+            items.push(Placed::Rule { x0: from, y0: ty, x1: to, y1: ty, border: t });
         }
         if let Some(t) = b.bottom.clone().filter(|_| l1 >= pl.lines.len() && !room.joined_below)
             && t.is_visible()
         {
-            items.push(Placed::Rule { x0: lx, y0: by, x1: rx, y1: by, border: t });
+            items.push(Placed::Rule { x0: from, y0: by, x1: to, y1: by, border: t });
         }
         if let Some(t) = b.left.clone().filter(Border::is_visible) {
             items.push(Placed::Rule { x0: lx, y0: ty, x1: lx, y1: by, border: t });
@@ -1009,6 +1015,8 @@ fn push_para(
     }
 }
 
+        // The horizontal lines close the corners with the vertical ones.
+        let (from, to) = (lx - half_width(b.left.as_ref()), rx + half_width(b.right.as_ref()));
 struct PageBuilder<'a> {
     pages: Vec<Page>,
     /// Floating objects placed on each page (by page index), drawn in stacking order once the
@@ -1397,7 +1405,7 @@ impl PageBuilder<'_> {
                 let sp = |e: &Option<Border>| e.as_ref().map(|x| x.space).unwrap_or(24.0);
                 let (x0, x1, y0, y1) = (sp(&b.left), s.page_width - sp(&b.right), sp(&b.top), s.page_height - sp(&b.bottom));
                 for (e, a, bb) in
-                    [(&b.top, (x0, y0), (x1, y0)), (&b.bottom, (x0, y1), (x1, y1)), (&b.left, (x0, y0), (x0, y1)), (&b.right, (x1, y0), (x1, y1))]
+                    [(&b.top, (from, y0), (to, y0)), (&b.bottom, (from, y1), (to, y1)), (&b.left, (x0, y0), (x0, y1)), (&b.right, (x1, y0), (x1, y1))]
                 {
                     if let Some(e) = e.clone().filter(Border::is_visible) {
                         decor.push(Placed::Rule { x0: a.0, y0: a.1, x1: bb.0, y1: bb.1, border: e });
@@ -1419,6 +1427,7 @@ impl PageBuilder<'_> {
             (false, true) => self.footer_tops[1],
             (false, false) => self.footer_tops[0],
         };
+                let (from, to) = (x0 - half_width(b.left.as_ref()), x1 + half_width(b.right.as_ref()));
         self.bottom = if self.web { f32::MAX / 8.0 } else { (s.page_height - s.margin_bottom).min(footer_top).max(body_top + 36.0) };
         if let Some((_, bottom)) = self.balance_at.filter(|(at, _)| *at + 1 == self.pages.len()) {
             self.bottom = self.bottom.min(bottom).max(body_top + 1.0);

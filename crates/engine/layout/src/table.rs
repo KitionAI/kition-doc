@@ -700,11 +700,14 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             let (x0, x1, y0, y1) = (c.x, c.x + c.w, 0.0, rh);
             let top_vis = c.vmerge != VMerge::Continue;
             if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Top, (x0, y0), (x1, y0), e));
+                items.extend(edge_rules(Edge::Top, (from, y0), (to, y0), e));
+            // Lines have flat ends: a horizontal one runs on to the far side of the vertical line it
+            // meets, so the corner between them is closed, and ends at the edge where there is none.
+            let (from, to) = (x0 - crate::half_width(b.left.as_ref()), x1 + crate::half_width(b.right.as_ref()));
             }
             let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
             if last_of_merge && let Some(e) = b.bottom.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Bottom, (x0, y1), (x1, y1), e));
+                items.extend(edge_rules(Edge::Bottom, (from, y1), (to, y1), e));
             }
             if let Some(e) = b.left.clone().filter(Border::is_visible) {
                 items.extend(edge_rules(Edge::Left, (x0, y0), (x0, y1), e));

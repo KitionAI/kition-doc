@@ -564,7 +564,8 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
             ctx.set_transform(view);
             ctx.set_paint(color(opts.ink(*c), *alpha));
             let w = *width as f64;
-            let mut st = kurbo::Stroke::new(w);
+            // Lines end where they are said to, as in the exported PDF.
+            let mut st = kurbo::Stroke::new(w).with_caps(kurbo::Cap::Butt);
             match stroke {
                 Stroke::Dotted => st = st.with_dashes(0.0, [w, w * 2.0]),
                 Stroke::Dashed => st = st.with_dashes(0.0, [w * 4.0, w * 2.0]),
@@ -585,7 +586,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
                 return;
             }
             if *stroke == Stroke::Double {
-                ctx.set_stroke(kurbo::Stroke::new(w * 0.6));
+                ctx.set_stroke(kurbo::Stroke::new(w * 0.6).with_caps(kurbo::Cap::Butt));
                 line(ctx, -w * 0.9);
                 line(ctx, w * 0.9);
                 return;
@@ -1007,6 +1008,28 @@ mod tests {
         assert!(dark > 30, "dark {dark}");
         assert_eq!(img.pixel(5, 5), [255, 255, 255, 255]);
         assert!(!img.to_png().is_empty());
+    }
+
+    /// A thick rule ends where it is said to end: nothing is painted past its ends.
+    #[test]
+    fn a_thick_rule_has_flat_ends() {
+        use kition_doc_doc::props::{Border, BorderStyle, Borders};
+        for style in [BorderStyle::Single, BorderStyle::Dashed, BorderStyle::Double] {
+            let mut d = Document::from_text("");
+            let border = Border { style, width: 12.0, color: None, space: 1.0, color_kept: None };
+            d.para_mut(kition_doc_doc::StoryRef::Body, &kition_doc_doc::Path::top(0)).unwrap().props.borders =
+                Some(Borders { bottom: Some(border), ..Default::default() });
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let lines = kition_doc_layout::display::page_display(&d, &l.pages[0], &Default::default());
+            let ends: Vec<(f32, f32)> =
+                lines.iter().filter_map(|it| if let Draw::Line { x0, x1, .. } = it { Some((*x0, *x1)) } else { None }).collect();
+            let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+            let inked: Vec<u32> = (0..img.width).filter(|x| (0..img.height).any(|y| img.pixel(*x, y)[0] < 128)).collect();
+            let (first, last) = (inked[0] as f32, inked[inked.len() - 1] as f32);
+            assert_eq!(ends.len(), 1);
+            assert!((first - ends[0].0).abs() <= 1.0, "{style:?}: {first} and {ends:?}");
+            assert!(last <= ends[0].1 + 0.5, "{style:?}: {last} and {ends:?}");
+        }
     }
 
     /// Table Layout › Text Direction: a turned cell's text is painted running down the
