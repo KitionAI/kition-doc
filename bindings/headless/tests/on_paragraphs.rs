@@ -15,7 +15,6 @@ use kition_kits::{KitDefinition, KitManager};
 use serde_json::{Value, json};
 
 const AGENT: &str = "on-paragraphs-agent";
-const FILE: &str = "On.docx";
 const TEXTS: [&str; 4] = ["Alpha one", "Beta two", "Gamma three", "Delta four"];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -23,6 +22,8 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 struct Workspace {
     kits: KitManager,
     root: PathBuf,
+    /// The documents made so far, each a file of its own ([`Self::file`]).
+    made: AtomicUsize,
 }
 
 impl Workspace {
@@ -33,15 +34,21 @@ impl Workspace {
         let root = std::fs::canonicalize(root).unwrap();
         let kit = KitDefinition::from_manifest_text(include_str!("../../../kit.json")).unwrap();
         let kits = KitManager::new(Some(root.clone()), vec![(kit, Some(PathBuf::from(env!("CARGO_BIN_EXE_kition-doc"))))]);
-        let ws = Self { kits, root };
+        let ws = Self { kits, root, made: AtomicUsize::new(0) };
         ws.create().await;
         ws
     }
 
-    /// The document as every test starts from it.
+    /// The document in hand: the last one made.
+    fn file(&self) -> String {
+        format!("On-{}.docx", self.made.load(Ordering::Relaxed))
+    }
+
+    /// The document as every test starts from it, in a new file: the kit holds the one before open
+    /// and writes it back when it likes, so its name is not free again by removing it.
     async fn create(&self) {
-        let _ = std::fs::remove_file(self.root.join(FILE));
-        self.ok("doc_create", json!({ "path": FILE })).await;
+        self.made.fetch_add(1, Ordering::Relaxed);
+        self.ok("doc_create", json!({ "path": self.file() })).await;
         let first = self.blocks().await[0]["id"].clone();
         self.run("text.insert", json!({ "text": TEXTS[0] }), json!([{ "para": first, "start": 0, "end": 0 }])).await.unwrap();
         for text in TEXTS.iter().skip(1) {
@@ -64,14 +71,14 @@ impl Workspace {
         if !on.is_null() {
             step["on"] = on;
         }
-        let input = json!({ "path": FILE, "steps": [step] });
+        let input = json!({ "path": self.file(), "steps": [step] });
         let answer = tools::call_as(&self.kits, "doc_run", &input, CallOptions::default(), AGENT).await.expect("doc_run is a tool");
         answer.map(|output| output.output["completed"][0]["result"].clone()).map_err(|error| error.message)
     }
 
     /// The body's paragraphs and tables, as `doc_inspect` lists them.
     async fn blocks(&self) -> Vec<Value> {
-        let read = self.ok("doc_inspect", json!({ "path": FILE })).await;
+        let read = self.ok("doc_inspect", json!({ "path": self.file() })).await;
         read["details"]["blocks"].as_array().unwrap_or_else(|| panic!("the blocks: {read}")).clone()
     }
 
@@ -310,7 +317,7 @@ async fn a_step_that_writes_a_header_or_footer_puts_the_selection_back() {
         ("pageNumber.insert", json!({ "position": "top" })),
     ] {
         ws.create().await;
-        let input = json!({ "path": FILE, "steps": [{ "command": command, "params": params }] });
+        let input = json!({ "path": ws.file(), "steps": [{ "command": command, "params": params }] });
         let answer = tools::call_as(&ws.kits, "doc_run", &input, CallOptions::default(), AGENT).await.expect("doc_run is a tool");
         let summary = answer.unwrap_or_else(|error| panic!("{command}: {}", error.structured())).summary;
         assert!(!summary.contains("could not be put back"), "{command}: {summary}");
