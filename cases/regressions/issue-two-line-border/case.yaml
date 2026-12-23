@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-two-line-border
+feature: doc.layout.table-position
+intent: >-
+  A thin and thick cell border is drawn as a thick line and a thin one with a gap between them, in the order its name gives, and keeps its style when saved.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/official_documents.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: two_line_border_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-text-box-direction
+feature: doc.layout.float-position
+intent: >-
+  A text box whose lines run top to bottom is as tall as its longest line, keeps its direction when its text changes and when saved, and outside alignment is the top of an even page and the bottom of an odd one.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/official_documents.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: text_box_direction_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

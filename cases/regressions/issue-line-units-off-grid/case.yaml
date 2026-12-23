@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-line-units-off-grid
+feature: doc.layout.document-grid
+intent: >-
+  Spacing in line units counts the grid's rows for a paragraph that does not snap to the grid too.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/official_documents.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: line_units_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

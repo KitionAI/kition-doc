@@ -129,7 +129,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/table.rs]
     gap: A first cell without a left margin should start its text half a border further in, which isn't done; floating tables keep the compatibility-mode rule.
-    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-table-double-border, regressions/issue-table-room]
+    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border]
     since: "2026-11-17"
   - id: doc.layout.table-row-split
     title: A table row split across pages keeps the first line of every cell on the first page, or moves on whole
@@ -147,7 +147,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/lib.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/mirrored_alignment.rs]
     gap: Vertical inside and outside alignment, Word 2010 percentage positions (read from their absolute fallback, not computed), and wrap polygons of turned objects (their turned bounds are used) remain incomplete; polygons keep at most 32 points.
-    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-word-beside-float]
+    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-word-beside-float, regressions/issue-text-box-direction]
     since: "2026-11-17"
   - id: doc.layout.line-numbers
     title: Line numbers in text formatting, as selectable text, skipping section-break marks
@@ -157,7 +157,7 @@ features:
     commands: [page.lineNumbers]
     paths: [crates/engine/layout/src/lib.rs, crates/engine/engine/tests/line_numbers.rs]
     gap: Numbering of empty paragraphs other than section-break marks and table rows is not reference-checked.
-    cases: [regressions/issue-line-number-format]
+    cases: [regressions/issue-line-number-format, regressions/issue-left-out-settings]
     since: "2026-11-17"
   - id: doc.layout.column-balance
     title: Columns before a continuous section break are balanced
@@ -193,7 +193,7 @@ features:
     status: partial
     paths: [crates/support/fonts/src/word.rs, crates/support/fonts/src/tests_line_metrics.rs]
     gap: Applies to the font that draws each run; the rule for East Asian characters drawn by a fallback font inside a Latin run, and remaining 8pt and large-multiple grid outliers in the reference corpus, are not yet confirmed.
-    cases: [regressions/issue-east-asian-line-height, regressions/issue-song-face-metrics, regressions/issue-character-border-height]
+    cases: [regressions/issue-east-asian-line-height, regressions/issue-song-face-metrics, regressions/issue-character-border-height, regressions/issue-blank-line-height]
     since: "2026-11-17"
   - id: doc.layout.eq-field
     title: Uncached EQ fields are drawn from their codes in each code run's formatting
@@ -301,7 +301,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/compression.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/tests_compression.rs]
     gap: Opening brackets, quotation marks, Japanese kana compression and historical compatibility flags still need reference validation.
-    cases: [regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression]
+    cases: [regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression, regressions/issue-line-start-marks]
     since: "2026-11-17"
   - id: doc.editor.viewer
     title: "Read and select document text in a read-only viewer"
@@ -660,6 +660,9 @@ features:
       - regressions/issue-grid-tall-multiple
       - regressions/issue-at-least-on-grid
       - regressions/issue-character-grid
+      - regressions/issue-grid-character-widths
+      - regressions/issue-exact-line-baseline
+      - regressions/issue-line-units-off-grid
     since: "2026-11-17"
   - id: doc.view.page-scroll
     title: Scrolling stays within the document pages
@@ -957,7 +960,7 @@ features:
     paths: [crates/engine/engine/src/cmd/insert.rs, web/src/ribbon/InsertTab.tsx, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for header text and a page-number footer; the feature's other commands are covered by engine tests only.
-    cases: [doc.headers.footers/save-reopen]
+    cases: [doc.headers.footers/save-reopen, regressions/issue-header-off-grid]
     since: "2026-11-17"
   - id: doc.equations.edit
     title: "Equation editing, structures, symbols, formats and numbering"
