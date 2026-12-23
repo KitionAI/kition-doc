@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-line-start-after-space
+feature: doc.layout.line-break-opportunities
+intent: >-
+  In a paragraph with East Asian text no line starts with a half-width percent sign, greater-than sign or ellipsis, after a space either, and one may start with a slash after a space.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/kinsoku.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: half_width_marks_after_a_space_start_a_line_or_not
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

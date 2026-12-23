@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-quote-line-breaks
+feature: doc.layout.line-break-opportunities
+intent: >-
+  In a paragraph with East Asian text a line may start at an opening quotation mark and after a closing one, whatever is beside them, but not inside a Latin word or next to a mark that belongs with the quote.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/layout/src/kinsoku.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-layout
+      filter: a_line_starts_at_an_opening_quote_and_after_a_closing_one
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

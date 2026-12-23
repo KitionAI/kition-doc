@@ -7,8 +7,9 @@
 //! - Kinsoku off: a line may break between any two East Asian characters, punctuation included.
 //! - Word wrap off: Latin words may break at any character.
 //!
-//! Only East Asian characters are in the lists, and the extra breaks need letters on both sides,
-//! so text with no East Asian characters breaks exactly as before unless word wrap is off.
+//! Only East Asian characters are in the lists, the rules about half-width marks after a space are
+//! for paragraphs with East Asian characters, and the extra breaks need letters on both sides, so
+//! text with no East Asian characters breaks exactly as before unless word wrap is off.
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -19,6 +20,13 @@ const NO_START: &str = "、。，．・：；？！゛゜ヽヾゝゞ々〻〉�
 
 /// East Asian characters a line may not end with: opening brackets and quotes, currency signs.
 const NO_END: &str = "〈《「『【〔〖〘〚〝（［｛｟｢＄￡￥";
+
+/// Half-width marks and symbols a line of East Asian text may not start with, whatever comes
+/// before them (UAX #14 keeps the closing marks and `/` from it; `/` may start one after a space).
+const NO_START_HALF_WIDTH: &str = "%>…";
+
+/// What a closing quotation mark keeps on its line besides [`NO_START`] and [`NO_START_HALF_WIDTH`].
+const NO_START_AFTER_QUOTE: &str = "”’—·.,!?)]}:; \u{3000}";
 
 /// Whether `c` is East Asian text: CJK ideographs, kana, bopomofo, CJK punctuation, and
 /// fullwidth/halfwidth forms (not spaces, not combining sound marks).
@@ -45,6 +53,24 @@ pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) 
     let prev_char = |i: usize| text.get(..i).and_then(|t| t.chars().next_back());
     if kinsoku {
         opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START.contains(c)) && !prev_char(i).is_some_and(|c| NO_END.contains(c)));
+        if text.chars().any(is_east_asian) {
+            opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START_HALF_WIDTH.contains(c)));
+            opps.extend(text.match_indices(" /").map(|(i, _)| i + 1));
+            // UAX #14 keeps quotation marks with the text on both sides, not knowing which way they
+            // face. Here a line may start at an opening one and after a closing one, except between
+            // two opening or two closing marks and inside a Latin word (an apostrophe).
+            let (starts, ends) = (|c: char| matches!(c, '“' | '‘'), |c: char| matches!(c, '”' | '’'));
+            opps.extend(text.char_indices().skip(1).map(|(i, _)| i).filter(|&i| {
+                let (Some(before), Some(after)) = (prev_char(i), next_char(i)) else { return false };
+                let next = text.get(i..).and_then(|t| t.chars().nth(1));
+                let last = text.get(..i).and_then(|t| t.chars().rev().nth(1));
+                let latin = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+                let in_word = starts(after) && latin(Some(before)) && latin(next) || ends(before) && latin(last) && latin(Some(after));
+                !in_word
+                    && (starts(after) && !starts(before) && !NO_END.contains(before) && !"([{".contains(before)
+                        || ends(before) && !NO_START.contains(after) && !NO_START_HALF_WIDTH.contains(after) && !NO_START_AFTER_QUOTE.contains(after))
+            }));
+        }
     } else {
         // Between any two East Asian characters.
         for (i, c) in text.char_indices().skip(1) {
@@ -99,5 +125,27 @@ mod tests {
         assert_eq!(breaks(en, true, true), ["w", "(", "5"]);
         let any = breaks("Hello café", true, false);
         assert_eq!(any, ["e", "l", "l", "o", "c", "a", "f", "é"]);
+    }
+
+    #[test]
+    fn half_width_marks_after_a_space_start_a_line_or_not() {
+        let mixed = "汉 a %b >c …d /e -f";
+        assert_eq!(breaks(mixed, true, true), ["a", "d", "/", "e", "-", "f"]);
+        assert_eq!(breaks("汉a%%b", true, true), ["a"]);
+        // Text with no East Asian characters keeps the Unicode rules.
+        assert_eq!(breaks("a %b >c", true, true), ["%", ">"]);
+    }
+
+    #[test]
+    fn a_line_starts_at_an_opening_quote_and_after_a_closing_one() {
+        assert_eq!(breaks("汉：“字”汉‘字’（字", true, true), ["“", "汉", "‘", "（"]);
+        assert_eq!(breaks("汉a“字”1”“字", true, true), ["a", "“", "1", "“"]);
+        // Not between a bracket and the quote it opens with, nor before what closes a quote.
+        assert_eq!(breaks("汉（“字”）《‘字’》。“‘字’”，汉", true, true), ["（", "《", "“", "汉"]);
+        assert_eq!(breaks("“字”——“字”……汉", true, true), ["“", "汉"]);
+        // An apostrophe and a quote inside a Latin word stay there, and Latin text keeps the
+        // Unicode rules.
+        assert_eq!(breaks("汉 don’t say“so”now", true, true), ["d", "s"]);
+        assert_eq!(breaks("say“so”now", true, true), Vec::<String>::new());
     }
 }
