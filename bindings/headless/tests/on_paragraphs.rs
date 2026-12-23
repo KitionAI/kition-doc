@@ -1,0 +1,175 @@
+//! What a step does to the paragraphs its `on` names, through the kits' MCP server's tools on the
+//! `kition-doc` executable, as an agent calls them: a step acts on the paragraphs `on` names and on
+//! no other. One between two named paragraphs stays as it is, or the step is refused with the
+//! reason.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use kition_kits::tools::{self, CallOptions};
+use kition_kits::{KitDefinition, KitManager};
+use serde_json::{Value, json};
+
+const AGENT: &str = "on-paragraphs-agent";
+const FILE: &str = "On.docx";
+const TEXTS: [&str; 4] = ["Alpha one", "Beta two", "Gamma three", "Delta four"];
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// A workspace served by the kits' MCP server's tools, with a document of the paragraphs [`TEXTS`].
+struct Workspace {
+    kits: KitManager,
+    root: PathBuf,
+}
+
+impl Workspace {
+    async fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("kition-doc-on-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        let kit = KitDefinition::from_manifest_text(include_str!("../../../kit.json")).unwrap();
+        let kits = KitManager::new(Some(root.clone()), vec![(kit, Some(PathBuf::from(env!("CARGO_BIN_EXE_kition-doc"))))]);
+        let ws = Self { kits, root };
+        ws.create().await;
+        ws
+    }
+
+    /// The document as every test starts from it.
+    async fn create(&self) {
+        let _ = std::fs::remove_file(self.root.join(FILE));
+        self.ok("doc_create", json!({ "path": FILE })).await;
+        let first = self.blocks().await[0]["id"].clone();
+        self.run("text.insert", json!({ "text": TEXTS[0] }), json!([{ "para": first, "start": 0, "end": 0 }])).await.unwrap();
+        for text in TEXTS.iter().skip(1) {
+            let last = self.blocks().await.last().unwrap()["id"].clone();
+            self.run("paragraph.insert", json!({ "after": last, "text": text }), Value::Null).await.unwrap();
+        }
+    }
+
+    async fn ok(&self, tool: &str, input: Value) -> Value {
+        let answer = tools::call_as(&self.kits, tool, &input, CallOptions::default(), AGENT).await;
+        answer
+            .unwrap_or_else(|| panic!("{tool} is no tool"))
+            .map(|output| output.output)
+            .unwrap_or_else(|e| panic!("{tool} {input}: {}", e.structured()))
+    }
+
+    /// One step on `on` (left out when `null`): its answer, or why it was refused.
+    async fn run(&self, command: &str, params: Value, on: Value) -> Result<Value, String> {
+        let mut step = json!({ "command": command, "params": params });
+        if !on.is_null() {
+            step["on"] = on;
+        }
+        let input = json!({ "path": FILE, "steps": [step] });
+        let answer = tools::call_as(&self.kits, "doc_run", &input, CallOptions::default(), AGENT).await.expect("doc_run is a tool");
+        answer.map(|output| output.output["completed"][0]["result"].clone()).map_err(|error| error.message)
+    }
+
+    /// The body's paragraphs and tables, as `doc_inspect` lists them.
+    async fn blocks(&self) -> Vec<Value> {
+        let read = self.ok("doc_inspect", json!({ "path": FILE })).await;
+        read["details"]["blocks"].as_array().unwrap_or_else(|| panic!("the blocks: {read}")).clone()
+    }
+
+    async fn close(self) {
+        self.kits.shutdown().await;
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn texts(blocks: &[Value]) -> Vec<&str> {
+    blocks.iter().map(|block| block["text"].as_str().unwrap_or("")).collect()
+}
+
+/// A style and a paragraph property set on paragraphs 0 and 2 are theirs alone: paragraph 1,
+/// between them, keeps its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paragraph_format_leaves_the_paragraphs_between_the_named_ones() {
+    let ws = Workspace::new().await;
+    let blocks = ws.blocks().await;
+    let on = json!([blocks[0]["id"], blocks[2]["id"]]);
+    ws.run("paragraph.set", json!({ "props": { "style": "Heading1", "align": "center" } }), on).await.unwrap();
+    let mut found = Vec::new();
+    for block in ws.blocks().await {
+        let props = ws.run("paragraph.dialog", json!({}), json!([block["id"]])).await.unwrap()["props"].clone();
+        found.push((block["style"].as_str().unwrap_or("Normal").to_owned(), props["align"] == "center"));
+    }
+    let heading = ("Heading1".to_owned(), true);
+    let plain = ("Normal".to_owned(), false);
+    assert_eq!(found, [heading.clone(), plain.clone(), heading, plain]);
+    ws.close().await;
+}
+
+/// So is a character format.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_character_format_leaves_the_paragraphs_between_the_named_ones() {
+    let ws = Workspace::new().await;
+    let blocks = ws.blocks().await;
+    // In any order, one of them twice.
+    let on = json!([blocks[3]["id"], blocks[0]["id"], blocks[3]["id"]]);
+    ws.run("format.set", json!({ "props": { "bold": true } }), on).await.unwrap();
+    let mut bold = Vec::new();
+    for block in &blocks {
+        let state = ws.run("format.state", json!({}), json!([block["id"]])).await.unwrap();
+        bold.push(state["props"]["bold"] == true);
+    }
+    assert_eq!(bold, [true, false, false, true]);
+    ws.close().await;
+}
+
+/// The cells of a table are named by their paragraphs: two cells one row apart are those two, not
+/// the block of cells whose corners they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_format_on_two_cells_leaves_the_other_cells() {
+    let ws = Workspace::new().await;
+    let last = ws.blocks().await[3]["id"].clone();
+    let table = ws
+        .run("table.insert", json!({ "cells": [["a", "b"], ["c", "d"]] }), json!([{ "para": last, "start": 10, "end": 10 }]))
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let blocks = ws.blocks().await;
+    let cells = &blocks.iter().find(|block| block["id"] == table["id"]).unwrap()["cells"];
+    let id = |r: usize, c: usize| cells[r][c]["id"].clone();
+    ws.run("format.set", json!({ "props": { "italic": true } }), json!([id(0, 1), id(1, 0)])).await.unwrap();
+    for (r, c, italic) in [(0, 0, false), (0, 1, true), (1, 0, true), (1, 1, false)] {
+        let state = ws.run("format.state", json!({}), json!([id(r, c)])).await.unwrap();
+        assert_eq!(state["props"]["italic"] == true, italic, "cell {r}, {c}: {state}");
+    }
+    // A whole row named is a block of cells, as it was: its cells are merged.
+    ws.run("table.merge", json!({}), json!([id(0, 0), id(0, 1)])).await.unwrap();
+    ws.close().await;
+}
+
+/// A command that acts on one stretch of text (it replaces it, copies it, numbers it as one list)
+/// is refused when unnamed paragraphs are between the named ones, saying which; nothing runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_that_would_take_the_paragraphs_between_is_refused() {
+    let ws = Workspace::new().await;
+    let before = ws.blocks().await;
+    let on = json!([before[0]["id"], before[2]["id"]]);
+    let between = before[1]["id"].as_str().unwrap();
+    for (command, params) in [
+        ("text.insert", json!({ "text": "New" })),
+        ("text.delete", json!({})),
+        ("edit.cut", json!({})),
+        ("edit.copy", json!({})),
+        ("paragraph.numbering", json!({})),
+        ("paragraph.sort", json!({})),
+        ("table.fromText", json!({})),
+        ("link.insert", json!({ "url": "https://example.com" })),
+        ("comment.add", json!({ "body": "Look" })),
+        ("format.state", json!({})),
+    ] {
+        let refused = match ws.run(command, params, on.clone()).await {
+            Ok(answer) => panic!("{command} ran: {answer}"),
+            Err(refused) => refused,
+        };
+        assert!(refused.contains(command) && refused.contains(between) && refused.contains("`on`"), "{command}: {refused}");
+    }
+    assert_eq!(ws.blocks().await, before);
+    // Neighbours are one stretch, whatever their order in `on`.
+    ws.run("text.insert", json!({ "text": "New" }), json!([before[1]["id"], before[0]["id"]])).await.unwrap();
+    assert_eq!(texts(&ws.blocks().await), ["New", TEXTS[2], TEXTS[3]]);
+    ws.close().await;
+}

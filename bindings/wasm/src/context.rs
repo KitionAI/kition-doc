@@ -11,7 +11,8 @@
 //! (offsets in Unicode scalar values into the paragraph's text, as `select.range` counts a
 //! position's `off`): the selection becomes
 //! the whole of each named paragraph (from the first one's start to the last one's end, in one
-//! story), or that range. A drawing object is named in a command's own `ids`, never in `on`.
+//! story), or that range. What is between two named paragraphs is not named, and no command acts
+//! on it (`aim`). A drawing object is named in a command's own `ids`, never in `on`.
 //! A part (`page:3`, `para:…`, `table:…`, as `doc_inspect` lists them) puts the caret at its
 //! start, on its page. Doc has no time.
 use kition_doc_engine::doc::{Document, Pos, StoryRef, ids};
@@ -20,6 +21,7 @@ use kition_kit::CallContext;
 use serde_json::{Value, json};
 
 use crate::DocDocument;
+use crate::aim::NamedParagraphs;
 
 /// The keys and JSON Pointers of `inspect()` that are the editing session, not the file: the
 /// kit's editor-state list (kition-headless's volatile keys and `testing::check_context`).
@@ -208,6 +210,7 @@ impl DocDocument {
         self.context_on.clear();
         self.context_range = None;
         self.context_named = false;
+        self.context_paragraphs = None;
         self.selection_active = selection_active;
         if !self.planning {
             // Both set only in an agent's own state, which lasts one call: a state put back after a
@@ -284,6 +287,7 @@ impl DocDocument {
         self.context_on.clear();
         self.context_range = None;
         self.context_named = false;
+        self.context_paragraphs = None;
         if let Some((pos, page)) = part {
             let mut session = self.session();
             session.page_hint = page;
@@ -350,13 +354,15 @@ impl DocDocument {
         session.column = None;
         session.column_mode = false;
         paragraphs.sort();
-        let (Some(first), Some(last)) = (paragraphs.first().cloned(), paragraphs.last().cloned()) else { return Ok(()) };
-        if first.story != last.story {
+        paragraphs.dedup();
+        if paragraphs.first().map(|first| first.story) != paragraphs.last().map(|last| last.story) {
             return Err("invalid_params: `on` names paragraphs of different stories; give one story per step".into());
         }
-        let end = doc.para_at(&last).map_or(0, kition_doc_engine::doc::Paragraph::len);
-        session.sel = Selection { anchor: first, focus: Pos { off: end, ..last } };
+        let Some(named) = NamedParagraphs::new(&doc, &paragraphs) else { return Ok(()) };
+        session.sel = named.selection.clone();
         session.also_selected.clear();
+        drop(session);
+        self.context_paragraphs = Some(named);
         Ok(())
     }
 }

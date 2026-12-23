@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A step acts on the paragraphs its `on` names and on no other. Formatting two paragraphs with others between them (`format.set`, `paragraph.set`) leaves those as they are, as it does the cells between two cells of a table; a command that acts on one stretch of text, such as `text.insert`, `text.delete` or `paragraph.numbering`, is refused there and names the paragraphs between. All of them were changed before.
 - `kit.json` claims conformance level `agent-ready`: the expected previews in `conformance/expected/` are the ones `doc_inspect` answers.
 - `doc_check` reports what does not fit where it is: text past its text box or its exact-height row (`doc.text-overflow`), drawing objects and table columns wholly off their page (`doc.off-page`), and table rows a page break cuts (`doc.split-row`).
 - A preview of an object (`file.render` with `target` `{objectId}`, as `doc_check` gives it) shows that object alone, cut out of its page; an object with nothing to show is drawn by its page, as before.

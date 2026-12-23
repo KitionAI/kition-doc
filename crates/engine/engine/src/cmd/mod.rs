@@ -135,6 +135,27 @@ pub fn sel_result(s: &Session) -> CmdResult {
     Ok(json!({"anchor": pos_json(&s.doc, &s.sel.anchor), "focus": pos_json(&s.doc, &s.sel.focus)}))
 }
 
+/// Runs a command on each of `stretches` ([`Session::act_on_each`]) as on a selection of it, then
+/// selects from the first one's start to the last one's end.
+pub(crate) fn on_each(
+    s: &mut Session,
+    id: &str,
+    mutates: bool,
+    run: fn(&mut Session, &Value) -> CmdResult,
+    v: &Value,
+    stretches: &[(Pos, Pos)],
+) -> CmdResult {
+    let end = |s: &Session, last: &Pos| Pos { off: s.doc.para_at(last).map_or(0, |p| p.len()), ..last.clone() };
+    for (first, last) in stretches {
+        s.sel = crate::Selection { anchor: Pos { off: 0, ..first.clone() }, focus: end(s, last) };
+        cells::dispatch(s, id, mutates, run, v)?;
+    }
+    if let (Some((first, _)), Some((_, last))) = (stretches.first(), stretches.last()) {
+        s.sel = crate::Selection { anchor: Pos { off: 0, ..first.clone() }, focus: end(s, last) };
+    }
+    sel_result(s)
+}
+
 /// Delete the selection (respecting track changes); returns the collapsed position.
 pub fn delete_selection(s: &mut Session) -> Result<Pos, CmdError> {
     let (a, b) = s.sel.ordered();

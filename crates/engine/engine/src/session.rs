@@ -288,6 +288,8 @@ pub struct Session {
     pub column: Option<ColumnBlock>,
     /// Column selection mode (Ctrl+Shift+F8): caret movement extends the block.
     pub column_mode: bool,
+    /// The stretches of whole paragraphs the next command acts on ([`Session::act_on_each`]).
+    pub(crate) stretches: Vec<(Pos, Pos)>,
     /// The document as last saved (or as opened, when its file has a save stamp), with the save
     /// stamp it was written with: a save with nothing new since writes that stamp again, so its
     /// bytes are the same ([`Session::save_stamped`]).
@@ -526,6 +528,7 @@ impl Session {
             password: None,
             column: None,
             column_mode: false,
+            stretches: Vec::new(),
             saved: None,
         };
         session.saved = session.stamped_baseline();
@@ -961,6 +964,8 @@ impl Session {
             // Column selection, like `sel`'s shape: valid only while `sel` matches it.
             column: _,
             column_mode: _,
+            // What the next command acts on besides the selection: used up as it starts.
+            stretches: _,
             // What the last save wrote: not an edit (a document taken back to it saves the same).
             saved: _,
             undo_limit,
@@ -1124,7 +1129,16 @@ impl Session {
         result
     }
 
+    /// The next command acts on each of `stretches` in turn (from the start of its first paragraph
+    /// to the end of its last) instead of on the selection, as one step: paragraphs named apart,
+    /// with others between them that stay as they are. For a command that sets formatting; the
+    /// commands it runs act on the selection as ever. None: the selection.
+    pub fn act_on_each(&mut self, stretches: Vec<(Pos, Pos)>) {
+        self.stretches = stretches;
+    }
+
     fn run_command(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
+        let stretches = std::mem::take(&mut self.stretches);
         let join = std::mem::take(&mut self.join_next);
         let reg = self.registry.clone();
         let Some(spec) = reg.get(id) else { return Err(CmdError::Unknown(id.to_string())) };
@@ -1229,7 +1243,13 @@ impl Session {
         let sel_before = self.sel.clone();
         let return_before = self.body_return.clone();
         let run = spec.run;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::cmd::cells::dispatch(self, id, mutates, run, params)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if stretches.is_empty() {
+                crate::cmd::cells::dispatch(self, id, mutates, run, params)
+            } else {
+                crate::cmd::on_each(self, id, mutates, run, params, &stretches)
+            }
+        }));
         let result = match result {
             Ok(r) => r,
             Err(p) => {

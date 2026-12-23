@@ -13,6 +13,7 @@
 
 pub mod acts;
 pub mod agent;
+mod aim;
 mod bands;
 mod check;
 pub mod collab;
@@ -123,6 +124,8 @@ pub struct DocDocument {
     /// the paragraph, as a step after `select.range` does.
     context_range: Option<context::OnRange>,
     context_named: bool,
+    /// The paragraphs a step's `on` selected whole, for the command to act on them alone (`aim`).
+    context_paragraphs: Option<aim::NamedParagraphs>,
     /// What the guard's questions about one run's steps found so far (see [`place::Pass`]).
     pass: place::Pass,
     /// The clipboard of the agent's call under way (`own_clipboard`): session state, never the
@@ -261,6 +264,7 @@ impl DocDocument {
             context_on: Vec::new(),
             context_range: None,
             context_named: false,
+            context_paragraphs: None,
             own_clipboard: own_clipboard::OwnClipboard::default(),
             agent_selected: std::cell::Cell::new(false),
             pass: place::Pass::default(),
@@ -837,6 +841,7 @@ impl KitDocument for DocDocument {
         self.refuse_unknown(command, &params)?;
         self.clipboard_gate(command, &params, false)?;
         let params = self.resolved(command, params);
+        self.aim(command, &params)?;
         let selection = self.session.borrow().sel.clone();
         let marks = self.session.borrow().view.marks;
         let paste = self.paste_start(command, &params, None);

@@ -230,6 +230,7 @@ impl DocDocument {
         self.refuse_unknown(command, &params)?;
         self.clipboard_gate(command, &params, agent)?;
         let params = self.resolved(command, params);
+        self.aim(command, &params)?;
         let selection = self.session.borrow().sel.clone();
         let marks = self.session.borrow().view.marks;
         let scope = kition_kit::kdm::UndoScope::of(origin.kind);

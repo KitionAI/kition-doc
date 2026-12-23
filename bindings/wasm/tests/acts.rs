@@ -92,6 +92,32 @@ fn on_selects_the_named_paragraphs_whole() {
     assert!(doc.set_context(&CallContext { on: vec![], part: Some(json!({ "page": 2 })), time: None }).is_err());
 }
 
+/// A format of paragraphs with others between them is one step: one Undo takes all of it back, and
+/// a refused one changes none of them.
+#[test]
+fn a_format_of_paragraphs_apart_is_one_undo_step() {
+    let bytes = fixture();
+    let mut doc = open(&bytes);
+    let ids = body_ids(&doc);
+    let styles = |doc: &DocDocument| -> Vec<Value> {
+        let read = doc.inspect().unwrap();
+        read["blocks"].as_array().unwrap()[6..=10].iter().map(|block| block["style"].clone()).collect()
+    };
+    let before = styles(&doc);
+    let on = vec![json!(ids[6]), json!(ids[8]), json!(ids[10])];
+    doc.set_context(&CallContext { on: on.clone(), part: None, time: None }).unwrap();
+    doc.execute("paragraph.set", json!({ "props": { "style": "Heading2" } })).unwrap();
+    let after = styles(&doc);
+    for (k, (was, is)) in before.iter().zip(&after).enumerate() {
+        assert_eq!(is, if k % 2 == 0 { &json!("Heading2") } else { was }, "paragraph {}: {after:?}", k + 6);
+    }
+    doc.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(styles(&doc), before, "one Undo");
+    doc.set_context(&CallContext { on, part: None, time: None }).unwrap();
+    assert!(doc.execute("paragraph.set", json!({ "props": { "style": "NoSuchStyle" } })).is_err());
+    assert_eq!(styles(&doc), before, "a refused step changes none of them");
+}
+
 /// A part is named by its id alone (`{"id": "page:1"}`, a paragraph's or a table's id as
 /// `doc_inspect` lists it): the caret goes to its start. A place, a bare number or an old
 /// spelling of an id is refused.

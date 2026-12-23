@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-on-paragraphs-between
+feature: doc.agent.act
+intent: >-
+  A step acts on the paragraphs its `on` names and on no other. With paragraphs between the named
+  ones (or cells of a table apart), a command that sets formatting acts on the named ones alone, as
+  one undo step; a command that acts on one stretch of text (typing, deleting, copying, a list, a
+  link, a comment) is refused, naming the paragraphs between, and changes nothing. The paragraphs
+  between were formatted, and overwritten, with the named ones.
+layer: gate
+source:
+  kind: issue
+  from: a style set on paragraphs 1 and 3 changed paragraph 2 (2026-12-22)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: the_paragraphs_between }
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: a_format_on_two_cells_leaves_the_other_cells }
+  - cargo-test: { package: kition-doc-kit, test: acts, filter: a_format_of_paragraphs_apart_is_one_undo_step }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

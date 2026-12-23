@@ -122,6 +122,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing
   object or picture is named in the command's `ids`, never in `on`. A command that acts at the
   caret without either is refused: the editor's caret is not yours.
+- Paragraphs between two that `on` names are not named, and stay as they are. A command that sets
+  formatting (`format.set`, `paragraph.set`) acts on the named ones alone, wherever each is, table
+  cells too. One that acts on one stretch of text (typing, deleting, copying, a list, a link, a
+  comment) is refused when others are between them: give each run of neighbours its own step.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`. Its
   paragraphs take `align`, their indents and their spacing, not lists.

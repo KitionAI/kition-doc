@@ -1,0 +1,112 @@
+//! What a command does with the paragraphs a step's `on` names.
+//!
+//! `on` selects from the first named paragraph's start to the last one's end (`context`), and a
+//! command acts on a selection. When other paragraphs are between the named ones, that selection
+//! holds them too, and they were not named: a command that sets formatting ([`EACH`]) then acts on
+//! each run of neighbouring named paragraphs in turn, as one step, and any other command that acts
+//! on the selection is refused, naming the paragraphs between.
+use kition_doc_engine::Selection;
+use kition_doc_engine::cmd::cells;
+use kition_doc_engine::doc::{Document, Paragraph, Path, Pos, ids};
+use serde_json::Value;
+
+use crate::DocDocument;
+
+/// The paragraphs a step's `on` names whole.
+#[derive(Clone, Debug)]
+pub(crate) struct NamedParagraphs {
+    /// The selection they make: from the first one's start to the last one's end.
+    pub(crate) selection: Selection,
+    /// Their runs of neighbours, each as its first and its last paragraph.
+    runs: Vec<(Pos, Pos)>,
+    /// The ids of the paragraphs the selection holds besides them.
+    between: Vec<String>,
+}
+
+/// The commands that set the same on every paragraph and character they act on, wherever each is:
+/// they run on each run of the named paragraphs.
+const EACH: &[&str] = &[
+    "format.set",
+    "format.clear",
+    "format.resetChar",
+    "format.changeCase",
+    "paragraph.set",
+    "horizontalLine.insert",
+    "toc.addText",
+    "spelling.language",
+    "style.inspectorClear",
+];
+
+/// The commands that act on the whole table the selection is in, whichever of its cells are named.
+const WHOLE_TABLE: &[&str] =
+    &["table.autofit", "table.deleteTable", "table.distributeColumns", "table.distributeRows", "table.look", "table.style", "table.toText"];
+
+/// How many of the paragraphs between the named ones a refusal names.
+const SHOWN: usize = 3;
+
+impl NamedParagraphs {
+    /// The paragraphs `named` (of one story, in document order, each once) and the selection of
+    /// them. None when there are none.
+    pub(crate) fn new(doc: &Document, named: &[Pos]) -> Option<Self> {
+        let (first, last) = (named.first()?, named.last()?);
+        let selection = Selection { anchor: first.clone(), focus: Pos { off: doc.para_at(last).map_or(0, Paragraph::len), ..last.clone() } };
+        let block = cells::of(doc, &selection);
+        // The paragraphs a command on that selection acts on: those of the block of cells it is,
+        // or all from the first to the last.
+        let covered: Vec<Path> = match &block {
+            Some(block) => block.ranges(doc).iter().flat_map(|(a, b)| doc.paths_between(a, b)).collect(),
+            None => doc.paths_between(&selection.anchor, &selection.focus),
+        };
+        let between: Vec<String> = covered
+            .iter()
+            .filter(|path| named.binary_search_by(|at| at.path.cmp(path)).is_err())
+            .map(|path| doc.para(first.story, path).and_then(|p| p.props.para_id).map(ids::paragraph).unwrap_or_default())
+            .collect();
+        if between.is_empty() {
+            return Some(Self { runs: vec![(first.clone(), last.clone())], selection, between });
+        }
+        let mut runs: Vec<(Pos, Pos)> = Vec::new();
+        for at in named {
+            match runs.last_mut().filter(|(_, last)| neighbours(doc, last, at)) {
+                Some((_, last)) => *last = at.clone(),
+                None => runs.push((at.clone(), at.clone())),
+            }
+        }
+        Some(Self { selection, runs, between })
+    }
+}
+
+/// Whether paragraph `b` follows `a` with none between them, in the same cell if they are in one
+/// table: a selection of both holds nothing else.
+fn neighbours(doc: &Document, a: &Pos, b: &Pos) -> bool {
+    cells::of(doc, &Selection { anchor: a.clone(), focus: b.clone() }).is_none() && doc.paths_between(a, b).len() == 2
+}
+
+impl DocDocument {
+    /// Has `command` act on the paragraphs the step's `on` names and on no other, or says why it
+    /// cannot. Nothing when `on` names none, or the selection is no longer the one it made.
+    pub(crate) fn aim(&mut self, command: &str, params: &Value) -> Result<(), String> {
+        let mut session = self.session.borrow_mut();
+        session.act_on_each(Vec::new());
+        let Some(named) = self.context_paragraphs.as_ref().filter(|named| named.selection == session.sel) else { return Ok(()) };
+        if named.between.is_empty() {
+            return Ok(());
+        }
+        if EACH.contains(&command) {
+            session.act_on_each(named.runs.clone());
+            return Ok(());
+        }
+        let on_objects = ["ids", "id"].iter().any(|name| params.get(*name).is_some_and(|value| !value.is_null()));
+        let on_the_table = WHOLE_TABLE.contains(&command) && cells::block(&session).is_some();
+        if on_objects || on_the_table || !crate::agent::needs_place(command, params) {
+            return Ok(());
+        }
+        let mut between = named.between.iter().take(SHOWN).map(|id| format!("`{id}`")).collect::<Vec<_>>().join(", ");
+        if let Some(more) = named.between.len().checked_sub(SHOWN).filter(|more| *more > 0) {
+            between.push_str(&format!(" and {more} more"));
+        }
+        Err(format!(
+            "invalid_params: {command}: `on` names paragraphs with others between them ({between}), and this command acts on one stretch of the document: give each run of neighbouring paragraphs a step of its own, or name those between too"
+        ))
+    }
+}
