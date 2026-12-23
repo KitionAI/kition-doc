@@ -83,3 +83,63 @@ fn an_agents_text_at_a_caret_is_written_as_it_is() {
     doc.execute("text.newParagraph", json!({})).unwrap();
     assert_eq!(texts(&doc)[0], "see the", "a person's Enter finishes the word");
 }
+
+/// The text of the document's header or footer, a line for each paragraph (a page number is 1).
+fn part(doc: &mut DocDocument, kind: &str) -> Vec<String> {
+    let inspect = doc.execute("file.inspect", json!({})).unwrap();
+    let parts: Vec<&Value> = inspect["parts"].as_array().unwrap().iter().filter(|part| part["kind"] == json!(kind)).collect();
+    assert_eq!(parts.len(), 1, "one {kind}: {inspect}");
+    parts[0]["text"].as_str().unwrap().lines().map(str::to_owned).collect()
+}
+
+/// A page number at the top or bottom of the page keeps what the header or footer says: it goes on
+/// a line of its own, aligned as asked, and a second one takes the first one's place. An agent's
+/// call and the editor's button run the same command.
+#[test]
+fn a_page_number_keeps_the_text_of_the_header_or_footer() {
+    for (kind, insert, position) in [("footer", "footer.insert", "bottom"), ("header", "header.insert", "top")] {
+        for by_agent in [true, false] {
+            let run = |doc: &mut DocDocument, command: &str, params: Value| {
+                if by_agent { agent(doc, command, params) } else { doc.execute(command, params).unwrap() }
+            };
+            let number = |align: &str| json!({ "position": position, "align": align });
+            let mut doc = written(&["Body text"]);
+            run(&mut doc, insert, json!({ "text": "Internal draft" }));
+            let story = json!({ "part": run(&mut doc, "pageNumber.insert", number("right"))["story"] });
+            assert_eq!(part(&mut doc, kind), ["Internal draft", "1"], "{kind}: the text stays, the number after it");
+            let align = |doc: &mut DocDocument, line: usize| {
+                doc.execute("file.paragraph", json!({ "path": [line], "story": story })).unwrap()["paragraph"]["props"]["align"].clone()
+            };
+            assert_eq!(align(&mut doc, 1), "right");
+            assert_ne!(align(&mut doc, 0), "right", "the text keeps its alignment");
+            // A number there already is replaced, not added to.
+            run(&mut doc, "pageNumber.insert", number("center"));
+            assert_eq!(part(&mut doc, kind), ["Internal draft", "1"], "{kind}: one number");
+            assert_eq!(align(&mut doc, 1), "center");
+            run(&mut doc, "pageNumber.insert", json!({ "position": position, "format": "x of y" }));
+            assert_eq!(part(&mut doc, kind), ["Internal draft", "Page 1 of 1"]);
+            run(&mut doc, "pageNumber.insert", number("center"));
+            assert_eq!(part(&mut doc, kind), ["Internal draft", "1"], "the words of Page X of Y go with it");
+
+            // In an empty header or footer the number is all there is, also the second time.
+            let mut doc = written(&["Body text"]);
+            run(&mut doc, "pageNumber.insert", number("center"));
+            run(&mut doc, "pageNumber.insert", number("center"));
+            assert_eq!(part(&mut doc, kind), ["1"], "{kind}: number after number");
+        }
+    }
+}
+
+/// A number written among other words is replaced where it is, and the words stay.
+#[test]
+fn a_page_number_among_words_is_replaced_in_place() {
+    let mut doc = written(&["Body text"]);
+    doc.execute("footer.insert", json!({ "text": "Draft, page " })).unwrap();
+    doc.execute("caret.docEnd", json!({})).unwrap();
+    doc.execute("pageNumber.insert", json!({ "position": "current" })).unwrap();
+    doc.execute("text.insert", json!({ "text": " (confidential)" })).unwrap();
+    assert_eq!(part(&mut doc, "footer"), ["Draft, page 1 (confidential)"]);
+    doc.execute("header.close", json!({})).unwrap();
+    agent(&mut doc, "pageNumber.insert", json!({ "position": "bottom", "align": "right" }));
+    assert_eq!(part(&mut doc, "footer"), ["Draft, page 1 (confidential)"]);
+}

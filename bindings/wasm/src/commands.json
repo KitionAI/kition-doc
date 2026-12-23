@@ -5717,7 +5717,7 @@
   }
  },
  "pageNumber.insert": {
-  "description": "Inserts a page number field at the top or bottom of the page or at the caret, aligned left, centre or right (at the caret: the caret's paragraph, when align is given), optionally as Page x of y."
+  "description": "Inserts a page number field at the top or bottom of the page or at the caret, aligned left, centre or right (at the caret: the caret's paragraph, when align is given), optionally as Page x of y. A header or footer keeps its text: the number goes on a line of its own after it, and takes the place of a number already there."
  },
  "paragraph.addSpaceBefore": {
   "description": "Adds 12 points of space before the selected paragraphs."

@@ -530,7 +530,7 @@ fn page_number(s: &mut Session, v: &Value) -> CmdResult {
         other => return Err(CmdError::Params(format!("pageNumber.insert: `align` is one of left, center, right; got `{other}`"))),
     };
     let x_of_y = p::str(v, "format").is_some_and(|f| f.contains("of"));
-    let field = InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() };
+    let field = number_field("PAGE");
     if position == "current" {
         // At the caret, in its formatting: "Page X of Y" with bold numbers like the header and
         // footer's, and the caret's paragraph aligned when `align` is given.
@@ -542,9 +542,7 @@ fn page_number(s: &mut Session, v: &Value) -> CmdResult {
             end = s.doc.insert_text(&end, "Page ", &props)?;
             end = s.doc.insert_object(&end, field, &bold)?;
             end = s.doc.insert_text(&end, " of ", &props)?;
-            let pages =
-                InlineObject::Field { instr: "NUMPAGES".into(), result: "1".into(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() };
-            end = s.doc.insert_object(&end, pages, &bold)?;
+            end = s.doc.insert_object(&end, number_field("NUMPAGES"), &bold)?;
         } else {
             end = s.doc.insert_object(&end, field, &props)?;
         }
@@ -558,23 +556,82 @@ fn page_number(s: &mut Session, v: &Value) -> CmdResult {
     }
     let header = position == "top";
     let id = hf_part(s, header);
+    let story = StoryRef::Part(id);
+    // A number already there gives way to the new one, wherever it is; the text around it stays.
+    let there = s.doc.para_paths(story).into_iter().find_map(|path| {
+        let range = page_number_in(s.doc.para(story, &path)?, x_of_y)?;
+        Some((path, range))
+    });
+    if let Some((path, range)) = there {
+        let para = s.doc.para_mut(story, &path)?;
+        let alone = range == (0..para.len());
+        let props = para.props_of_char(range.start).clone();
+        para.delete(range.start, range.end)?;
+        write_page_number(para, range.start, x_of_y, &props)?;
+        if alone {
+            para.props.align = Some(align);
+            para.touch();
+        }
+        return Ok(json!({"story": id}));
+    }
     let mut para = Paragraph::new().styled(if header { "Header" } else { "Footer" });
     para.props.align = Some(align);
     para.props.tabs = Some(vec![TabStop { pos: 0.0, align: TabAlign::Clear, leader: Default::default() }]);
-    if x_of_y {
-        para.insert_text(0, "Page  of ", &CharProps::default())?;
-        para.insert_object(5, field, &CharProps { bold: Some(true), ..Default::default() })?;
-        let end = para.len();
-        para.insert_object(
-            end,
-            InlineObject::Field { instr: "NUMPAGES".into(), result: "1".into(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() },
-            &CharProps { bold: Some(true), ..Default::default() },
-        )?;
-    } else {
-        para.insert_object(0, field, &CharProps::default())?;
+    write_page_number(&mut para, 0, x_of_y, &CharProps::default())?;
+    let blocks = s.doc.story_mut(story)?;
+    if blocks.iter().all(|block| matches!(&**block, Block::Para(p) if p.text.trim().is_empty())) {
+        s.doc.set_story(story, vec![para_block(para)])?;
+        return Ok(json!({"story": id}));
     }
-    s.doc.set_story(StoryRef::Part(id), vec![para_block(para)])?;
+    // What the header or footer says stays: the number goes on a line of its own after it, or on the
+    // empty line it ends with.
+    if let Some(Block::Para(last)) = blocks.last().map(|block| &**block)
+        && last.is_empty()
+    {
+        para.props.para_id = last.props.para_id;
+        blocks.pop();
+    }
+    blocks.push(para_block(para));
     Ok(json!({"story": id}))
+}
+
+/// The field `name` of a page number, not computed yet.
+fn number_field(name: &str) -> InlineObject {
+    InlineObject::Field { instr: name.into(), result: "1".into(), locked: false, code_runs: Vec::new(), code_fields: Vec::new() }
+}
+
+/// Writes the page number at `at` in `para`, formatted as `props`: the number, or "Page X of Y" with
+/// bold numbers.
+fn write_page_number(para: &mut Paragraph, at: usize, x_of_y: bool, props: &CharProps) -> Result<(), CmdError> {
+    if !x_of_y {
+        para.insert_object(at, number_field("PAGE"), props)?;
+        return Ok(());
+    }
+    let bold = CharProps { bold: Some(true), ..props.clone() };
+    let len = kition_doc_doc::para::OBJ.len_utf8();
+    let at = at + para.insert_text(at, PAGE_WORD, props)?;
+    para.insert_object(at, number_field("PAGE"), &bold)?;
+    let at = at + len;
+    let at = at + para.insert_text(at, OF_WORD, props)?;
+    para.insert_object(at, number_field("NUMPAGES"), &bold)?;
+    Ok(())
+}
+
+/// The words of "Page X of Y".
+const PAGE_WORD: &str = "Page ";
+const OF_WORD: &str = " of ";
+
+/// Where the page number of a header's or footer's paragraph is: its PAGE field, with the words and
+/// the number of pages of "Page X of Y" when it is one. `x_of_y`: a "Page X of Y" takes its place,
+/// so a "Page " written before the number goes with it.
+fn page_number_in(para: &Paragraph, x_of_y: bool) -> Option<std::ops::Range<usize>> {
+    let is = |off: usize, name: &str| matches!(para.object_at(off), Some(InlineObject::Field { instr, .. }) if kition_doc_layout::fields::field_name(instr) == name);
+    let at = para.object_offsets().into_iter().find(|off| is(*off, "PAGE"))?;
+    let end = at + kition_doc_doc::para::OBJ.len_utf8();
+    let pages = end + OF_WORD.len();
+    let of_pages = para.text.get(end..).is_some_and(|rest| rest.starts_with(OF_WORD)) && is(pages, "NUMPAGES");
+    let word = (of_pages || x_of_y) && para.text.get(..at).is_some_and(|before| before.ends_with(PAGE_WORD));
+    Some(if word { at - PAGE_WORD.len() } else { at }..if of_pages { pages + kition_doc_doc::para::OBJ.len_utf8() } else { end })
 }
 
 fn date_time(s: &mut Session, v: &Value) -> CmdResult {

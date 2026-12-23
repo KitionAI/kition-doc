@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-page-number-keeps-text
+feature: doc.agent.act
+intent: >-
+  A page number at the top or bottom of the page keeps the text of the header or footer: it goes on
+  a line of its own after it, and takes the place of a page number already there. It replaced the
+  whole header or footer, for a person's click as for an agent's call.
+layer: gate
+source:
+  kind: issue
+  from: pageNumber.insert replaced the footer's text (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_page_number_keeps_the_text_of_the_header_or_footer }
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_page_number_among_words_is_replaced_in_place }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"
