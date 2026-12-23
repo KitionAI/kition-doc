@@ -124,7 +124,8 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   caret without either is refused: the editor's caret is not yours.
 - Paragraphs between two that `on` names are not named, and stay as they are. A command that sets
   formatting (`format.set`, `paragraph.set`) acts on the named ones alone, wherever each is, table
-  cells too. One that acts on one stretch of text (typing, deleting, copying, a list, a link, a
+  cells too; one that sets the page (`page.pageSetup`, `page.columns`, `page.borders`) on the
+  sections they are in. One that acts on one stretch of text (typing, deleting, copying, a list, a link, a
   comment) is refused when others are between them: give each run of neighbours its own step.
 - A command that puts something new in the document (`table.insert`, `drawing.insert`, `toc.insert`,
   `field.insert`, `page.break`, …) puts it after the paragraphs `on` names, whose text stays; a

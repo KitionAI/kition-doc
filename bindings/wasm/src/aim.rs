@@ -4,7 +4,8 @@
 //! command acts on a selection. When other paragraphs are between the named ones, that selection
 //! holds them too, and they were not named: a command that sets formatting ([`EACH`]) then acts on
 //! each run of neighbouring named paragraphs in turn, as one step, and any other command that acts
-//! on the selection is refused, naming the paragraphs between.
+//! on the selection is refused, naming the paragraphs between. A command that sets a section's page
+//! ([`SECTIONS`]) acts on each section one of the named paragraphs is in, in turn.
 //!
 //! A command that puts something new in the document ([`INSERTS`]) replaces the selected text, as
 //! typing does. The named paragraphs only say where: it acts at the end of the last one, and their
@@ -12,7 +13,7 @@
 //! and a range in `on` is the text to replace.
 use kition_doc_engine::Selection;
 use kition_doc_engine::cmd::cells;
-use kition_doc_engine::doc::{Document, Paragraph, Path, Pos, ids};
+use kition_doc_engine::doc::{Document, Paragraph, Path, Pos, StoryRef, ids};
 use serde_json::Value;
 
 use crate::DocDocument;
@@ -26,6 +27,8 @@ pub(crate) struct NamedParagraphs {
     runs: Vec<(Pos, Pos)>,
     /// The ids of the paragraphs the selection holds besides them.
     between: Vec<String>,
+    /// The paragraphs themselves, in document order.
+    paragraphs: Vec<Pos>,
 }
 
 /// The commands that set the same on every paragraph and character they act on, wherever each is:
@@ -40,6 +43,22 @@ const EACH: &[&str] = &[
     "toc.addText",
     "spelling.language",
     "style.inspectorClear",
+];
+
+/// The commands that set the page of the section the selection is in: they run on each section a
+/// named paragraph is in, and leave those between.
+const SECTIONS: &[&str] = &[
+    "page.borders",
+    "page.columns",
+    "page.differentFirstPage",
+    "page.lineNumbers",
+    "page.linkToPrevious",
+    "page.margins",
+    "page.orientation",
+    "page.pageNumberFormat",
+    "page.pageSetup",
+    "page.size",
+    "page.verticalAlign",
 ];
 
 /// The commands that act on the whole table the selection is in, whichever of its cells are named.
@@ -101,7 +120,7 @@ impl NamedParagraphs {
             .map(|path| doc.para(first.story, path).and_then(|p| p.props.para_id).map(ids::paragraph).unwrap_or_default())
             .collect();
         if between.is_empty() {
-            return Some(Self { runs: vec![(first.clone(), last.clone())], selection, between });
+            return Some(Self { runs: vec![(first.clone(), last.clone())], selection, between, paragraphs: named.to_vec() });
         }
         let mut runs: Vec<(Pos, Pos)> = Vec::new();
         for at in named {
@@ -110,7 +129,26 @@ impl NamedParagraphs {
                 None => runs.push((at.clone(), at.clone())),
             }
         }
-        Some(Self { selection, runs, between })
+        Some(Self { selection, runs, between, paragraphs: named.to_vec() })
+    }
+
+    /// The named paragraphs of the body by the section they are in: the first and the last of each.
+    /// None in a header, footer or note, which is no part of one section.
+    fn by_section(&self, doc: &Document) -> Vec<(Pos, Pos)> {
+        if self.selection.anchor.story != StoryRef::Body {
+            return Vec::new();
+        }
+        let ends: Vec<usize> = doc.sections().iter().map(|(end, _)| *end).collect();
+        let mut sections: Vec<(usize, (Pos, Pos))> = Vec::new();
+        for at in &self.paragraphs {
+            let block = at.path.0.first().copied().unwrap_or(0) as usize;
+            let section = ends.iter().position(|end| block <= *end).unwrap_or(0);
+            match sections.last_mut().filter(|(of, _)| *of == section) {
+                Some((_, (_, last))) => *last = at.clone(),
+                None => sections.push((section, (at.clone(), at.clone()))),
+            }
+        }
+        sections.into_iter().map(|(_, stretch)| stretch).collect()
     }
 }
 
@@ -150,6 +188,14 @@ impl DocDocument {
         if inserts(command, params, named) {
             let end = session.sel.focus.clone();
             session.sel = Selection::caret(end);
+            return Ok(());
+        }
+        let whole = ["apply", "applyTo"].iter().any(|name| params.get(*name).and_then(Value::as_str).is_some_and(|to| to != "section"));
+        if SECTIONS.contains(&command) && !whole {
+            let sections = named.by_section(&session.doc);
+            if sections.len() > 1 {
+                session.act_on_each(sections);
+            }
             return Ok(());
         }
         if named.between.is_empty() {

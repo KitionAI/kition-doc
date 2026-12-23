@@ -121,6 +121,49 @@ async fn a_character_format_leaves_the_paragraphs_between_the_named_ones() {
     ws.close().await;
 }
 
+/// A section's page is set for the sections the named paragraphs are in, one between them keeps its
+/// own; a range of paragraphs named whole sets every one of their sections, as one step each.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_setting_leaves_the_sections_between_the_named_ones() {
+    let ws = Workspace::new().await;
+    for text in [TEXTS[1], TEXTS[0]] {
+        let blocks = ws.blocks().await;
+        let on = blocks.iter().find(|block| block["text"] == text).unwrap()["id"].clone();
+        ws.run("page.break", json!({ "kind": "nextPage" }), json!([on])).await.unwrap();
+    }
+    // Alpha | "", Beta | "", Gamma, Delta.
+    let blocks = ws.blocks().await;
+    assert_eq!(texts(&blocks), [TEXTS[0], "", TEXTS[1], "", TEXTS[2], TEXTS[3]]);
+    let id = |k: usize| blocks[k]["id"].clone();
+    let every = json!(blocks.iter().map(|block| block["id"].clone()).collect::<Vec<_>>());
+    let apart = json!([id(0), id(5)]);
+    let read = async |member: &str| {
+        let mut found = Vec::new();
+        for k in [0, 2, 4] {
+            found.push(ws.run("page.section", json!({}), json!([id(k)])).await.unwrap()[member].clone());
+        }
+        found
+    };
+    for (command, params, member) in [
+        ("page.pageSetup", json!({ "section": { "orientation": "landscape" } }), "orientation"),
+        ("page.pageSetup", json!({ "section": { "margins": { "left": 100 } } }), "margins"),
+        ("page.columns", json!({ "count": 2 }), "columns"),
+        ("page.lineNumbers", json!({ "value": "continuous" }), "lineNumbers"),
+        ("page.borders", json!({ "kind": "box" }), "pageBorders"),
+    ] {
+        let before = read(member).await;
+        ws.run(command, params.clone(), apart.clone()).await.unwrap_or_else(|e| panic!("{command}: {e}"));
+        let after = read(member).await;
+        assert!(after[0] != before[0] && after[2] != before[2], "{command} {params}: {after:?}");
+        assert_eq!(after[0], after[2], "{command} {params}");
+        assert_eq!(after[1], before[1], "{command} {params}: the section between");
+        ws.run(command, params.clone(), every.clone()).await.unwrap_or_else(|e| panic!("{command}: {e}"));
+        let after = read(member).await;
+        assert!(after.iter().all(|section| *section == after[0]) && after[1] != before[1], "{command} {params}: {after:?}");
+    }
+    ws.close().await;
+}
+
 /// The cells of a table are named by their paragraphs: two cells one row apart are those two, not
 /// the block of cells whose corners they are.
 #[tokio::test(flavor = "multi_thread")]

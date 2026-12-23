@@ -136,7 +136,8 @@ pub fn sel_result(s: &Session) -> CmdResult {
 }
 
 /// Runs a command on each of `stretches` ([`Session::act_on_each`]) as on a selection of it, then
-/// selects from the first one's start to the last one's end.
+/// selects from the first one's start to the last one's end. A command of a section answers the last
+/// one's, as on a selection.
 pub(crate) fn on_each(
     s: &mut Session,
     id: &str,
@@ -146,14 +147,15 @@ pub(crate) fn on_each(
     stretches: &[(Pos, Pos)],
 ) -> CmdResult {
     let end = |s: &Session, last: &Pos| Pos { off: s.doc.para_at(last).map_or(0, |p| p.len()), ..last.clone() };
+    let mut answer = Value::Null;
     for (first, last) in stretches {
         s.sel = crate::Selection { anchor: Pos { off: 0, ..first.clone() }, focus: end(s, last) };
-        cells::dispatch(s, id, mutates, run, v)?;
+        answer = cells::dispatch(s, id, mutates, run, v)?;
     }
     if let (Some((first, _)), Some((_, last))) = (stretches.first(), stretches.last()) {
         s.sel = crate::Selection { anchor: Pos { off: 0, ..first.clone() }, focus: end(s, last) };
     }
-    sel_result(s)
+    if family::family(id) == "section" { Ok(answer) } else { sel_result(s) }
 }
 
 /// Delete the selection (respecting track changes); returns the collapsed position.

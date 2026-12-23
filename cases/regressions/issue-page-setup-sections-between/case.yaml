@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-page-setup-sections-between
+feature: doc.agent.act
+intent: >-
+  A step that sets the page (page.pageSetup, page.columns, page.lineNumbers, page.borders) acts on
+  the sections the paragraphs its `on` names are in and on no other: with two paragraphs of the
+  first and the third section named, the second keeps its page. It was changed with them, and
+  page.borders reached the last one's section only.
+layer: gate
+source:
+  kind: issue
+  from: Page setup on two named paragraphs changed the section between them (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: a_page_setting_leaves_the_sections_between_the_named_ones }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"
