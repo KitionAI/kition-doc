@@ -4364,7 +4364,7 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, underline, color…); colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}, color also {\"auto\": true})",
+    "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, underline, color…); style is the id of a style the document has, as style.manage lists it; colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}, color also {\"auto\": true})",
     "type": "object"
    }
   }
@@ -6023,7 +6023,7 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
+    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); style is the id of a style the document has, as style.manage lists it; colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
     "type": "object"
    }
   }
@@ -7402,7 +7402,7 @@
   "description": "Inserts a table from CSV text at the caret."
  },
  "style.add": {
-  "description": "Creates a new paragraph style, based on another style or on the selection's formatting."
+  "description": "Creates a new paragraph style, based on another style the document has (Normal when `basedOn` is left out), with the selection's formatting unless `fromSelection` is false."
  },
  "style.addToGallery": {
   "description": "Adds the selection's style to the Styles gallery."

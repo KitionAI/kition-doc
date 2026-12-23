@@ -173,7 +173,11 @@ pub fn specs() -> Vec<CommandSpec> {
             if let Some(props) = v.get("props") {
                 p::para_names(props, "props")?;
             }
-            let props: ParaProps = p::props(v, "props", PARA_TAKES)?.ok_or_else(|| CmdError::Params(format!("`props` is required, {PARA_TAKES}")))?;
+            let mut props: ParaProps = p::props(v, "props", PARA_TAKES)?.ok_or_else(|| CmdError::Params(format!("`props` is required, {PARA_TAKES}")))?;
+            if let Some(name) = props.style.take() {
+                let current = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.style.as_deref());
+                props.style = Some(given_style(s, &name, current)?);
+            }
             fmt(s, &|p| p.overlay(&props))
         })
         .params(r#"{"props": ParaProps}"#),
@@ -430,8 +434,20 @@ fn line_spacing(s: &mut Session, v: &Value) -> CmdResult {
     ls(s, l)
 }
 
-fn style_id(s: &Session, name: &str) -> Result<String, CmdError> {
-    s.doc.styles.find(name).map(|x| x.id.clone()).ok_or_else(|| CmdError::Params(format!("no style `{name}`")))
+/// The refusal of a style the document has not: what it has is read with `style.manage`.
+pub(crate) fn no_style(name: &str) -> CmdError {
+    CmdError::Params(format!("no style `{name}`; style.manage lists the document's styles by id and name"))
+}
+
+/// The id of the document's style `name`, by id or by name.
+pub(crate) fn style_id(s: &Session, name: &str) -> Result<String, CmdError> {
+    s.doc.styles.find(name).map(|x| x.id.clone()).ok_or_else(|| no_style(name))
+}
+
+/// The style a call gives beside other properties, as its id. `current` is the one there already
+/// and stays as it is: a file may name a style it does not define, and what is read is written back.
+pub(crate) fn given_style(s: &Session, name: &str, current: Option<&str>) -> Result<String, CmdError> {
+    if current == Some(name) { Ok(name.to_owned()) } else { style_id(s, name) }
 }
 
 /// Apply Styles. Pure itself: with a `style` it runs `paragraph.style` as its own command (so undo,
@@ -781,13 +797,13 @@ fn create_style(s: &mut Session, v: &Value) -> CmdResult {
     if s.doc.styles.find(&name).is_some() {
         return Err(CmdError::Failed(format!("a style named `{name}` already exists")));
     }
+    let based = p::str(v, "basedOn").map_or_else(|| Ok("Normal".to_owned()), |base| style_id(s, base))?;
     let id = s.doc.styles.new_id(&name);
-    let based = p::str(v, "basedOn").and_then(|b| s.doc.styles.find(b).map(|x| x.id.clone())).or(Some("Normal".into()));
     let mut st = Style {
         id: id.clone(),
         name,
         kind: StyleKind::Paragraph,
-        based_on: based,
+        based_on: Some(based),
         next: Some(id.clone()),
         quick: true,
         priority: Some(50),
@@ -829,10 +845,19 @@ fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(chr) = &mut chr {
         crate::cmd::format::name_theme_fonts(&s.doc.theme, chr);
     }
-    let para: Option<ParaProps> = p::props(v, "paragraph", PARA_TAKES)?;
-    let next = p::str(v, "next").map(str::to_string);
+    let mut para: Option<ParaProps> = p::props(v, "paragraph", PARA_TAKES)?;
+    // The styles the call names besides its own.
+    let now = s.doc.styles.get(&id).ok_or_else(|| no_style(&id))?;
+    let named = |given: Option<String>, current: &Option<String>| given.map(|name| given_style(s, &name, current.as_deref())).transpose();
+    let next = named(p::str(v, "next").map(str::to_string), &now.next)?;
+    if let Some(chr) = &mut chr {
+        chr.style = named(chr.style.take(), &now.chr.style)?;
+    }
+    if let Some(para) = &mut para {
+        para.style = named(para.style.take(), &now.para.style)?;
+    }
     let name = p::str(v, "name").map(str::to_string);
-    let st = s.doc.styles.get_mut(&id).ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
+    let st = s.doc.styles.get_mut(&id).ok_or_else(|| no_style(&id))?;
     if let Some(c) = chr {
         crate::cmd::format::overlay_fonts(&mut st.chr, &c);
     }
@@ -885,7 +910,7 @@ fn update_to_match(s: &mut Session, v: &Value) -> CmdResult {
 /// goes with it. Built-in styles are refused.
 fn delete_style(s: &mut Session, v: &Value) -> CmdResult {
     let id = style_id(s, p::req_str(v, "style")?)?;
-    let Some(st) = s.doc.styles.get(&id).cloned() else { return Err(CmdError::Params(format!("no style `{id}`"))) };
+    let Some(st) = s.doc.styles.get(&id).cloned() else { return Err(no_style(&id)) };
     // Table styles: their tables take Table Grid and styles based on them keep their look.
     if st.kind == StyleKind::Table {
         let mut out = super::table_style::delete(s, &id)?;
@@ -924,7 +949,7 @@ fn set_visibility(s: &mut Session, v: &Value) -> CmdResult {
     if gallery.is_none() && hidden.is_none() {
         return Err(CmdError::Params("give `gallery` and/or `hidden`".into()));
     }
-    let st = s.doc.styles.get_mut(&id).ok_or_else(|| CmdError::Params(format!("no style `{id}`")))?;
+    let st = s.doc.styles.get_mut(&id).ok_or_else(|| no_style(&id))?;
     if let Some(h) = hidden {
         st.hidden = h;
     }

@@ -48,6 +48,11 @@ pub fn table_style_id(s: &Session, name: &str) -> Option<String> {
         .map(|x| x.id.clone())
 }
 
+/// The refusal of a table style the document has not: what it has is read with `style.manage`.
+pub(crate) fn no_table_style(name: &str) -> CmdError {
+    CmdError::Params(format!("no table style `{name}`; style.manage lists the document's styles by id and name, a table style with `kind` \"table\""))
+}
+
 /// The style of the table at the caret.
 fn current_table_style(s: &Session) -> Option<String> {
     let (tp, _, _) = s.sel.focus.path.cell()?;
@@ -64,7 +69,7 @@ fn build_new(s: &Session, v: &Value) -> Result<Style, CmdError> {
         return Err(CmdError::Failed(format!("a style named `{name}` already exists")));
     }
     let based_on = match p::str(v, "basedOn") {
-        Some(b) => Some(table_style_id(s, b).ok_or_else(|| CmdError::Params(format!("no table style `{b}`")))?),
+        Some(b) => Some(table_style_id(s, b).ok_or_else(|| no_table_style(b))?),
         None => table_style_id(s, "TableGrid").or_else(|| table_style_id(s, "TableNormal")),
     };
     let id = s.doc.styles.new_id(&name);
@@ -87,7 +92,7 @@ fn new_style(s: &mut Session, v: &Value) -> CmdResult {
 /// The table style `v` names (`style`), else the current table's.
 fn target(s: &Session, v: &Value) -> Result<String, CmdError> {
     match p::str(v, "style") {
-        Some(n) => table_style_id(s, n).ok_or_else(|| CmdError::Params(format!("no table style `{n}`"))),
+        Some(n) => table_style_id(s, n).ok_or_else(|| no_table_style(n)),
         None => current_table_style(s).ok_or_else(|| CmdError::Disabled("the cursor isn't in a table with a style".into())),
     }
 }
@@ -114,7 +119,7 @@ fn build_modified(s: &Session, v: &Value) -> Result<Style, CmdError> {
     }
     let based_on = match p::str(v, "basedOn") {
         Some(b) => {
-            let b = table_style_id(s, b).ok_or_else(|| CmdError::Params(format!("no table style `{b}`")))?;
+            let b = table_style_id(s, b).ok_or_else(|| no_table_style(b))?;
             // A style can't be based on itself or on a style based on it.
             if s.doc.styles.chain(&b).iter().any(|x| x.id == id) {
                 return Err(CmdError::Params("a style can't be based on itself".into()));
@@ -123,8 +128,7 @@ fn build_modified(s: &Session, v: &Value) -> Result<Style, CmdError> {
         }
         None => None,
     };
-    let mut st =
-        s.doc.styles.get(&id).cloned().ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
+    let mut st = s.doc.styles.get(&id).cloned().ok_or_else(|| no_table_style(&id))?;
     if let Some(n) = rename {
         st.name = n;
     }
@@ -171,8 +175,7 @@ fn delete_style(s: &mut Session, v: &Value) -> CmdResult {
 /// [`delete_style`].
 pub fn delete(s: &mut Session, id: &str) -> CmdResult {
     let id = id.to_string();
-    let st =
-        s.doc.styles.get(&id).cloned().ok_or_else(|| CmdError::Params(format!("no style `{id}`; style.list lists the styles by id and name")))?;
+    let st = s.doc.styles.get(&id).cloned().ok_or_else(|| no_table_style(&id))?;
     if st.kind != StyleKind::Table {
         return Err(CmdError::Params(format!("`{}` isn't a table style", st.name)));
     }

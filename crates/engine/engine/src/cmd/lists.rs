@@ -211,7 +211,17 @@ fn define(s: &mut Session, v: &Value) -> CmdResult {
         .into_iter()
         .enumerate()
         .map(|(i, l)| match given.get(i) {
-            Some(lv) if lv.is_object() => level_from(l, i, lv),
+            Some(lv) if lv.is_object() => {
+                let linked = l.style.clone();
+                let mut level = level_from(l, i, lv)?;
+                if let Some(name) = level.style.take() {
+                    level.style = Some(super::para::given_style(s, &name, linked.as_deref()).map_err(|e| match e {
+                        CmdError::Params(why) => CmdError::Params(format!("level {}: {why}", i + 1)),
+                        other => other,
+                    })?);
+                }
+                Ok::<Level, CmdError>(level)
+            }
             _ => Ok(l),
         })
         .collect::<Result<_, _>>()?;
@@ -249,10 +259,10 @@ fn define(s: &mut Session, v: &Value) -> CmdResult {
     // Levels linked to a paragraph style number every paragraph in that style.
     let mut linked = Vec::new();
     for (i, l) in levels.iter().enumerate() {
-        let Some(id) = l.style.as_deref().map(|st| s.doc.styles.find(st).map(|x| x.id.clone()).unwrap_or_else(|| st.to_string())) else { continue };
-        if let Some(st) = s.doc.styles.get_mut(&id) {
+        let Some(id) = &l.style else { continue };
+        if let Some(st) = s.doc.styles.get_mut(id) {
             st.para.numbering = Some(NumRef { num, level: i as u8 });
-            linked.push(id);
+            linked.push(id.clone());
         }
     }
     if !linked.is_empty() {

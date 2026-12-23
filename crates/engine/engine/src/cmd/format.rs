@@ -555,7 +555,7 @@ fn reset_char(s: &mut Session, _: &Value) -> CmdResult {
 
 fn char_style(s: &mut Session, v: &Value) -> CmdResult {
     let st = p::req_str(v, "style")?;
-    let id = s.doc.styles.find(st).map(|x| x.id.clone()).ok_or_else(|| CmdError::Params(format!("no style `{st}`")))?;
+    let id = super::para::style_id(s, st)?;
     apply(s, &|c| c.style = Some(id.clone()))
 }
 
@@ -618,6 +618,10 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     }
     let mut props: CharProps = p::props(v, "props", CHAR_TAKES)?.ok_or_else(|| CmdError::Params(format!("`props` is required, {CHAR_TAKES}")))?;
     name_theme_fonts(&s.doc.theme, &mut props);
+    if let Some(name) = props.style.take() {
+        let (now, _) = direct(s);
+        props.style = Some(super::para::given_style(s, &name, now.get("style").and_then(Value::as_str))?);
+    }
     apply(s, &|c| overlay_fonts(c, &props))
 }
 

@@ -20,7 +20,8 @@
 //! The kit refuses here only what the declaration cannot say: a form of a kept command's
 //! parameters, or a command that is an agent's for some objects and not others.
 
-use kition_doc_engine::doc::{Block, Document, InlineObject, Pos};
+use kition_doc_engine::doc::para::OBJ;
+use kition_doc_engine::doc::{Block, Document, InlineObject, Paragraph, Pos};
 use serde_json::{Map, Value, json};
 
 /// The commands that are a person's, the editor's (the manifest's `agent.editorOnly`), each with
@@ -819,7 +820,7 @@ pub fn cells_of(table: &kition_doc_engine::doc::Table) -> Value {
                         .blocks
                         .iter()
                         .filter_map(|block| match &**block {
-                            Block::Para(p) => Some(p.text.chars().filter(|c| *c != kition_doc_engine::doc::para::OBJ).collect::<String>()),
+                            Block::Para(p) => Some(p.text.chars().filter(|c| *c != OBJ).collect::<String>()),
                             Block::Table(_) => None,
                         })
                         .collect::<Vec<_>>()
@@ -827,13 +828,40 @@ pub fn cells_of(table: &kition_doc_engine::doc::Table) -> Value {
                         .chars()
                         .take(60)
                         .collect();
-                    json!({ "id": first.and_then(|p| p.props.para_id).map(kition_doc_doc::ids::paragraph), "text": text })
+                    let mut listed = json!({ "id": first.and_then(|p| p.props.para_id).map(kition_doc_doc::ids::paragraph), "text": text });
+                    if let Some(p) = first {
+                        list_objects(&mut listed, p);
+                    }
+                    listed
                 })
                 .collect();
             Value::Array(cells)
         })
         .collect();
     Value::Array(rows)
+}
+
+/// Adds to a listed paragraph, as `objects`, what its `text` leaves out and a reader sees: each
+/// field's last result (a citation, a page number), equation and kept piece of text, with its kind
+/// as the paragraph stores it and its place, `off`, where a position counts it as one character.
+pub fn list_objects(listed: &mut Value, p: &Paragraph) {
+    let places = p.text.chars().enumerate().filter(|(_, c)| *c == OBJ).map(|(off, _)| off);
+    let found: Vec<Value> = places
+        .zip(&p.objects)
+        .filter_map(|(off, object)| {
+            let kind = match object {
+                InlineObject::Field { .. } => "field",
+                InlineObject::Equation { .. } => "equation",
+                InlineObject::Opaque { .. } => "opaque",
+                _ => return None,
+            };
+            let text: String = object.plain_text().chars().take(200).collect();
+            (!text.is_empty()).then(|| json!({ "off": off, "kind": kind, "text": text }))
+        })
+        .collect();
+    if !found.is_empty() {
+        listed["objects"] = Value::Array(found);
+    }
 }
 
 /// `params` as the engine reads them: `paragraph.insert`'s `after` or `before`, a body

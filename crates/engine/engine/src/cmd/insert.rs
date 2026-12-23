@@ -165,8 +165,7 @@ fn table(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     if let Some(st) = p::str(v, "style") {
-        let id = s.doc.styles.find(st).map(|x| x.id.clone()).ok_or_else(|| CmdError::Params(format!("no table style `{st}`")))?;
-        t.props.style = Some(id);
+        t.props.style = Some(super::table_style::table_style_id(s, st).ok_or_else(|| super::table_style::no_table_style(st))?);
     }
     let story = s.sel.focus.story;
     let path = insert_block_at_caret(s, Block::Table(t))?;

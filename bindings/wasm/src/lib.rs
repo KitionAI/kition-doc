@@ -305,13 +305,15 @@ impl DocDocument {
             .map(|(index, block)| match &**block {
                 kition_doc_engine::doc::Block::Para(p) => {
                     let text: String = p.text.chars().filter(|c| *c != kition_doc_engine::doc::para::OBJ).take(200).collect();
-                    json!({
+                    let mut listed = json!({
                         "index": index,
                         "id": p.props.para_id.map(kition_doc_doc::ids::paragraph),
                         "kind": "paragraph",
                         "style": p.props.style.as_deref().unwrap_or("Normal"),
                         "text": text,
-                    })
+                    });
+                    agent::list_objects(&mut listed, p);
+                    listed
                 }
                 kition_doc_engine::doc::Block::Table(t) => json!({
                     "index": index,

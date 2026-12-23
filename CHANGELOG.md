@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A style the document has not is refused, naming `style.manage`, which lists the ones it has. `paragraph.set`, `format.set`, a level's `style` in `list.define` and `next` in `style.set` wrote the name into the document, where it means nothing, and `style.add` took Normal for an unknown `basedOn`. A style given by its name (`Heading 1`) is stored by its id.
+- `doc_inspect`'s `details.blocks` list, in `objects`, the fields and equations of a paragraph with what they show and the place each takes. A citation, a page number or an equation left no trace there.
 - A step that sets the page (`page.pageSetup`, `page.columns`, `page.lineNumbers`, `page.borders`, `page.linkToPrevious`) acts on every section a paragraph in its `on` is in, and on no other. The sections between two named paragraphs were changed too, and `page.borders` and `page.linkToPrevious` acted on the last one's section only.
 - A watermark in Chinese, Japanese or Korean shows, on the screen, in pictures of the pages and as text in a PDF: it takes the letters its font lacks from the faces body text takes them from. Each was an empty box. `doc_check` reports a watermark character no font has (`doc.missing-glyph`).
 - An agent's `footer.insert` and `header.insert` no longer answer that the selection "could not be put back". The caret leaving the header or footer counted as a change of the document outside the editor too, where the pages do not follow it.

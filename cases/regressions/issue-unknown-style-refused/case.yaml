@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-unknown-style-refused
+feature: doc.agent.act
+intent: >-
+  A style the document has not is refused by every command that takes a style, naming style.manage,
+  which lists the ones it has, and nothing changes: paragraph.set and format.set wrote the name into
+  the document and style.add took Normal for it. A style is stored by its id, whichever way it is
+  named, and one a file names without defining is written back as it was read. The blocks
+  doc_inspect lists say what a paragraph's fields and equations show, and the place each takes in
+  its text, which left them out without a word.
+layer: gate
+source:
+  kind: issue
+  from: An unknown style was accepted, and doc_inspect's blocks left out citations (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_style_the_document_has_not_is_refused }
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: the_blocks_say_what_the_fields_in_them_show }
+  - cargo-test: { package: kition-doc-engine, filter: a_style_is_stored_by_its_id_and_an_undefined_one_is_kept }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

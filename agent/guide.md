@@ -105,7 +105,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them in
   `content.paragraphs` (and `details.blocks`), each with its `id`, `index` (its place, for reading
   only), `kind`, `style` and `text`; `details.blocks` also lists a table's `cells` by row, each
-  cell's first paragraph's `id` and `text`.
+  cell's first paragraph's `id` and `text`. A field (a citation, a page number) and an equation are
+  not characters of the text: the `text` in `details.blocks` leaves them out and `objects` lists
+  them, `[{"off", "kind", "text"}]` with what each shows; `content.paragraphs` has that written
+  into its `text`, so count no offset in it.
 - Every paragraph has a stable **id**, `para:` and eight hex digits (kept in the file), in the
   body, a table cell, a header, footer or note alike. A table has its own, `table:` and eight hex
   digits, which stays when rows are added above. A page is `page:` and its number from 1. A
@@ -117,6 +120,7 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `{"id": "page:2"}`, or a paragraph's or table's id for the page it starts on.
 - A **position** is `{"para": "para:1A2B3C4D", "off": 5}`. `off` counts **characters** (Unicode
   scalar values, not UTF-8 bytes) from 0: `日本語😀` is 4 long; a paragraph's end is its text's length.
+  A field or an equation takes one place, its `off` in `objects`.
 - A step acts on its `on`: paragraph ids select those paragraphs whole; one range
   `{"para": "para:…", "start": 0, "end": 5}` selects that text of one paragraph (equal ends are a
   caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing
@@ -214,7 +218,8 @@ selected paragraphs.
 
 Values are written as they are read: a colour is `{"rgb": "#C00000"}` or `{"theme": "accent1",
 "mods": [{"kind": "luminanceMultiply", "amount": 0.75}]}`; an agent writes no automatic colour
-(`{"auto": true}` is refused: leave the member out, or `null` to take it out, to take the style's); a style is its id (`Heading1`);
+(`{"auto": true}` is refused: leave the member out, or `null` to take it out, to take the style's); a style is its id (`Heading1`), one
+the document has (`style.manage` lists them; another is refused);
 ratios are from 0 to 1 (`view.zoom` takes `zoom`, 1 is 100%). A drawing object's values are those
 `drawing.describe` gives (`fill`, `stroke`, `effects`, `geometry`, `text`, and `frame` as
 `{x, y, width, height, rotation?, flipH?, flipV?}` in points and degrees; a turn is

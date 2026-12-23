@@ -288,3 +288,85 @@ fn the_selection_put_back_from_a_header_or_footer_is_no_edit() {
         assert_eq!(doc.editor_state()["positions"], person["positions"], "{command}");
     }
 }
+
+/// The blocks' `text` is a paragraph's own characters. What a reader sees besides is in `objects`,
+/// each with the place it takes in the text, as a position counts it.
+#[test]
+fn the_blocks_say_what_the_fields_in_them_show() {
+    let mut doc = written(&["Said before.", "Page  and a formula.", "plain"]);
+    let ids = ids(&doc);
+    let last = json!({ "anchor": { "para": ids[2], "off": 5 }, "focus": { "para": ids[2], "off": 5 } });
+    for (place, command, params) in [
+        (range(&doc, 5, 0, 11), "citation.insert", json!({ "source": { "author": "Chen, Mei", "title": "Shared Spaces", "year": "2021" } })),
+        (caret(&ids[1], 5), "field.insert", json!({ "code": "PAGE", "result": "7" })),
+        (caret(&ids[1], 20), "equation.insert", json!({ "linear": "a+b", "edit": false })),
+        (last, "table.insert", json!({ "cells": [["Total ", "x"]] })),
+    ] {
+        agent(&mut doc, "select.range", place);
+        agent(&mut doc, command, params);
+    }
+    assert_eq!(texts(&doc)[..3], ["Said before.", "Page  and a formula.", "plain"]);
+    let cell = blocks(&doc)[3]["cells"][0][0]["id"].as_str().unwrap().to_owned();
+    agent(&mut doc, "select.range", caret(&cell, 6));
+    agent(&mut doc, "field.insert", json!({ "code": "NUMPAGES", "result": "9" }));
+
+    let blocks = blocks(&doc);
+    assert_eq!(blocks[0]["objects"], json!([{ "off": 11, "kind": "field", "text": "(Chen, 2021)" }]));
+    assert_eq!(blocks[1]["objects"], json!([{ "off": 5, "kind": "field", "text": "7" }, { "off": 20, "kind": "equation", "text": "a+b" }]));
+    assert!(blocks[2].get("objects").is_none(), "{}", blocks[2]);
+    assert_eq!(blocks[3]["cells"][0][0]["objects"], json!([{ "off": 6, "kind": "field", "text": "9" }]));
+    assert!(blocks[3]["cells"][0][1].get("objects").is_none(), "{}", blocks[3]);
+    // The places are positions: the text written at the one after the page number is after it.
+    agent(&mut doc, "select.range", caret(&ids[1], 6));
+    agent(&mut doc, "text.insert", json!({ "text": "of 9" }));
+    assert_eq!(texts_with_fields(&mut doc)[1], "Page 7of 9 and a formulaa+b.");
+}
+
+/// A style the document has not is refused by every command that takes a style's name, naming the
+/// command that lists the ones it has, and nothing changes. `paragraph.set` and `format.set` wrote
+/// it, and `style.add` took Normal for it.
+#[test]
+fn a_style_the_document_has_not_is_refused() {
+    let mut doc = written(&["Body."]);
+    // In a table's cell, where the commands of a table run too.
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2, "style": "Table Grid" })).unwrap();
+    let state = |doc: &mut DocDocument| {
+        let blocks = doc.execute("file.inspect", json!({ "text": true })).unwrap()["blocks"].clone();
+        (blocks, doc.execute("style.list", json!({})).unwrap(), doc.execute("table.properties", json!({})).unwrap())
+    };
+    let before = state(&mut doc);
+    for (command, params) in [
+        ("paragraph.set", json!({ "props": { "style": "Nope", "align": "center" } })),
+        ("format.set", json!({ "props": { "style": "Nope", "bold": true } })),
+        ("paragraph.style", json!({ "style": "Nope" })),
+        ("style.apply", json!({ "style": "Nope" })),
+        ("format.charStyle", json!({ "style": "Nope" })),
+        ("style.add", json!({ "name": "Mine", "basedOn": "Nope" })),
+        ("style.set", json!({ "style": "Nope", "name": "Mine" })),
+        ("style.set", json!({ "style": "Heading1", "name": "Mine", "next": "Nope" })),
+        ("style.set", json!({ "style": "Heading1", "name": "Mine", "paragraph": { "style": "Nope" } })),
+        ("style.updateToMatch", json!({ "style": "Nope" })),
+        ("style.delete", json!({ "style": "Nope" })),
+        ("style.setVisibility", json!({ "style": "Nope", "hidden": true })),
+        ("style.addToGallery", json!({ "style": "Nope" })),
+        ("list.define", json!({ "levels": [{}, { "style": "Nope" }] })),
+        ("table.insert", json!({ "rows": 1, "columns": 1, "style": "Nope" })),
+        // A style of another kind is no table style.
+        ("table.insert", json!({ "rows": 1, "columns": 1, "style": "Heading1" })),
+        ("table.style", json!({ "style": "Nope" })),
+        ("table.newStyle", json!({ "name": "Mine", "basedOn": "Nope" })),
+        ("table.setStyle", json!({ "style": "Nope", "name": "Mine" })),
+        ("table.setStyle", json!({ "style": "TableGrid", "name": "Mine", "basedOn": "Nope" })),
+        ("table.deleteStyle", json!({ "style": "Nope" })),
+    ] {
+        let Err(refused) = doc.execute(command, params.clone()) else { panic!("{command} {params} ran") };
+        let named = refused.contains("style `Nope`") || refused.contains("style `Heading1`");
+        assert!(named && refused.contains("style.manage"), "{command} {params}: {refused}");
+        assert_eq!(state(&mut doc), before, "{command} {params}");
+    }
+    // An agent is told the same.
+    let paragraph = ids(&doc).into_iter().find(|id| id.starts_with("para:")).unwrap();
+    agent(&mut doc, "select.range", caret(&paragraph, 0));
+    let refused = doc.execute_as("paragraph.set", json!({ "props": { "style": "Nope" } }), &Origin::agent("agent:test")).unwrap_err();
+    assert!(refused.contains("no style `Nope`; style.manage lists the document's styles"), "{refused}");
+}

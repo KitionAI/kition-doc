@@ -3130,6 +3130,26 @@ fn toc_entries_show_heading_numbers() {
     assert_eq!(numbering, None, "the TOC Heading is not numbered like Heading 1");
 }
 
+/// A style is stored by its id, whichever way it is named, where a file's `w:pStyle` names it; and
+/// one a file names without defining is written back as it was read, but not anew.
+#[test]
+fn a_style_is_stored_by_its_id_and_an_undefined_one_is_kept() {
+    let mut a = s();
+    run(&mut a, "paragraph.set", json!({"props": {"style": "heading 1"}}));
+    let path = kition_doc_doc::Path(vec![0]);
+    let style = |s: &Session| s.doc.para(StoryRef::Body, &path).unwrap().props.style.clone();
+    assert_eq!(style(&a).as_deref(), Some("Heading1"));
+    let list = run(&mut a, "list.define", json!({"levels": [{"style": "Heading 2"}], "apply": false}));
+    let levels = run(&mut a, "list.get", json!({"list": list["list"]}));
+    assert_eq!(levels["levels"][0]["style"], "Heading2");
+    a.doc.para_mut(StoryRef::Body, &path).unwrap().props.style = Some("Ghost".into());
+    let read = run(&mut a, "paragraph.dialog", json!({}))["props"].clone();
+    assert_eq!(read["style"], "Ghost");
+    run(&mut a, "paragraph.set", json!({"props": read}));
+    assert_eq!(style(&a).as_deref(), Some("Ghost"));
+    assert!(a.run("paragraph.set", &json!({"props": {"style": "Phantom"}})).is_err());
+}
+
 /// Table formulas take cell references, arithmetic and functions over
 /// ranges, read "£360.50" as a number, format with a `\#` picture, and compute again on F9.
 #[test]
