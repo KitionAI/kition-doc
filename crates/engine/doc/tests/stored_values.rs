@@ -158,7 +158,8 @@ fn shapes_name_their_kind_and_store_their_text_frame_and_connection_in_camel_cas
         *stroke = solid_line(Rgb(0, 0, 0).into(), 1.0);
         *story = Some(3);
         *connection = Some(Connection { start: Some((5, 2)), end: None });
-        *body = Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
+        *body =
+            Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true, direction: None });
     }
     stored(
         &shape,

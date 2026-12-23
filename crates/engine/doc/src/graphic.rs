@@ -252,9 +252,21 @@ pub struct TextFrame {
     /// The box takes its text's size (`a:spAutoFit`): with its lines wrapped it keeps its width
     /// and takes its text's height; unwrapped it is as wide as its widest line too.
     pub resize: bool,
+    /// The way its lines run; `None`: left to right.
+    pub direction: Option<kition_office_core::stored::TextDirection>,
 }
 
 impl TextFrame {
+    /// How its lines are turned on the page.
+    pub fn turn(&self) -> crate::props::TextDirection {
+        use kition_office_core::stored::TextDirection as Shared;
+        match self.direction {
+            Some(Shared::Vertical | Shared::EastAsianVertical | Shared::MongolianVertical) => crate::props::TextDirection::Down,
+            Some(Shared::Vertical270) => crate::props::TextDirection::Up,
+            _ => crate::props::TextDirection::Horizontal,
+        }
+    }
+
     /// DrawingML's default margins: 0.1 inch left and right, 0.05 inch top and bottom.
     pub const DEFAULT_INSETS: [f32; 4] = [7.2, 3.6, 7.2, 3.6];
 
@@ -274,7 +286,7 @@ impl TextFrame {
 
 impl Default for TextFrame {
     fn default() -> Self {
-        Self { vertical_align: VerticalAlign::Top, insets: Self::DEFAULT_INSETS, wrap: true, resize: false }
+        Self { vertical_align: VerticalAlign::Top, insets: Self::DEFAULT_INSETS, wrap: true, resize: false, direction: None }
     }
 }
 
@@ -297,6 +309,7 @@ impl From<TextFrame> for kition_office_core::stored::TextBody {
             insets,
             wrap: (!f.wrap).then_some(false),
             autofit: f.resize.then_some(Autofit::Resize),
+            direction: f.direction,
             ..Default::default()
         }
     }
@@ -327,6 +340,7 @@ impl TryFrom<kition_office_core::stored::TextBody> for TextFrame {
             insets,
             wrap: b.wrap.unwrap_or(true),
             resize: matches!(b.autofit, Some(Autofit::Resize)),
+            direction: b.direction,
         })
     }
 }

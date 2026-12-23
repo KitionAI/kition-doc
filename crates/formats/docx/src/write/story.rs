@@ -1003,6 +1003,15 @@ impl Writer<'_> {
                 if !f.wrap {
                     attrs.push(("wrap", "none".to_string()));
                 }
+                use kition_office_core::stored::TextDirection;
+                let vert = match f.direction {
+                    Some(TextDirection::Vertical) => Some("vert"),
+                    Some(TextDirection::Vertical270) => Some("vert270"),
+                    Some(TextDirection::EastAsianVertical) => Some("eaVert"),
+                    Some(TextDirection::MongolianVertical) => Some("mongolianVert"),
+                    _ => None,
+                };
+                attrs.extend(vert.map(|v| ("vert", v.to_string())));
                 attrs
             })
             .unwrap_or_default();

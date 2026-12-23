@@ -3,10 +3,16 @@
 use std::io::Write;
 
 use kition_doc_engine::{
-    doc::{Block, Document, Table, para::Anchor},
+    Session,
+    doc::{
+        Block, Document, Table,
+        para::{Anchor, InlineObject},
+    },
     io,
     layout::{self, DocLayout, Placed},
 };
+use kition_office_core::stored::TextDirection;
+use serde_json::json;
 
 const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#;
 const BALANCED: &str = "<w:compat><w:balanceSingleByteDoubleByteWidth/></w:compat>";
@@ -314,4 +320,21 @@ fn row_columns_skipped_are_saved() {
     let doc = saved(&open(&format!("<w:tbl><w:tblPr/>{grid}{row}</w:tbl><w:p/>"), "", "", [""; 2]));
     let row = &first_table(&doc).rows[0].props;
     assert_eq!((row.columns_before, row.columns_after), (1, 2));
+}
+
+/// The way the lines of the first body paragraph's text box run.
+fn direction(doc: &Document) -> Option<TextDirection> {
+    let Block::Para(paragraph) = doc.body[0].as_ref() else { panic!() };
+    let Some(InlineObject::Shape { text, .. }) = paragraph.objects.first() else { panic!() };
+    text.unwrap().direction
+}
+
+#[test]
+fn text_box_direction_stays_when_its_text_changes_and_when_saved() {
+    let mut s = Session::new(open(&text_box(r#"vert="eaVert""#), "", "", [""; 2]));
+    assert_eq!(direction(&s.doc), Some(TextDirection::EastAsianVertical));
+    let id = s.run("drawing.describe", &json!({})).unwrap()["objects"][0]["id"].clone();
+    s.run("drawing.text", &json!({ "ids": [id], "text": { "paragraphs": [{ "runs": [{ "text": "四" }] }], "verticalAlign": "center" } })).unwrap();
+    assert_eq!(direction(&s.doc), Some(TextDirection::EastAsianVertical));
+    assert_eq!(direction(&saved(&s.doc)), Some(TextDirection::EastAsianVertical));
 }

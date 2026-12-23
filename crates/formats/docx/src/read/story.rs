@@ -1486,6 +1486,7 @@ impl Reader<'_> {
             (*f, *st) = (float, Some(story));
             *warp = Some(Geom::preset("textPlain"));
             *body = Some(kition_doc_doc::graphic::TextFrame {
+                direction: None,
                 vertical_align: kition_doc_doc::graphic::VerticalAlign::Center,
                 insets: [0.0; 4],
                 ..Default::default()
@@ -1954,6 +1955,7 @@ fn xfrm_of(x: Option<&El>) -> Xfrm {
 /// defaults.
 fn text_frame(body: &El) -> Option<kition_doc_doc::graphic::TextFrame> {
     use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
+    use kition_office_core::stored::TextDirection;
     let anchor = match body.attr("anchor") {
         Some("ctr") => VerticalAlign::Center,
         Some("b") => VerticalAlign::Bottom,
@@ -1965,7 +1967,15 @@ fn text_frame(body: &El) -> Option<kition_doc_doc::graphic::TextFrame> {
             *slot = v.clamp(0.0, 1584.0);
         }
     }
-    let frame = TextFrame { vertical_align: anchor, insets, wrap: body.attr("wrap") != Some("none"), resize: body.child("a:spAutoFit").is_some() };
+    let direction = match body.attr("vert") {
+        Some("vert") => Some(TextDirection::Vertical),
+        Some("vert270") => Some(TextDirection::Vertical270),
+        Some("eaVert") => Some(TextDirection::EastAsianVertical),
+        Some("mongolianVert") => Some(TextDirection::MongolianVertical),
+        _ => None,
+    };
+    let frame =
+        TextFrame { vertical_align: anchor, insets, wrap: body.attr("wrap") != Some("none"), resize: body.child("a:spAutoFit").is_some(), direction };
     (frame != TextFrame::default()).then_some(frame)
 }
 

@@ -2047,7 +2047,7 @@ fn a_shape_keeps_its_text_frame() {
     };
     assert_eq!(frame_of(&read_body(&shape("<wps:bodyPr/>"))), None);
     let d = read_body(&shape(r#"<wps:bodyPr rot="0" lIns="0" tIns="45720" rIns="91440" bIns="45720" anchor="ctr"/>"#));
-    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0, 3.6, 7.2, 3.6], wrap: true, resize: false };
+    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0, 3.6, 7.2, 3.6], wrap: true, resize: false, direction: None };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2063,7 +2063,7 @@ fn a_text_box_that_fits_its_text_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true };
+    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: false, resize: true, direction: None };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2080,7 +2080,7 @@ fn a_text_box_that_grows_to_its_wrapped_text_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true };
+    let want = TextFrame { vertical_align: VerticalAlign::Top, insets: [0.0; 4], wrap: true, resize: true, direction: None };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));
@@ -2097,7 +2097,7 @@ fn a_text_box_that_does_not_wrap_keeps_saying_so() {
         other => panic!("{other:?}"),
     };
     let d = read_body(body);
-    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0; 4], wrap: false, resize: false };
+    let want = TextFrame { vertical_align: VerticalAlign::Center, insets: [0.0; 4], wrap: false, resize: false, direction: None };
     assert_eq!(frame_of(&d), Some(want));
     let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(frame_of(&back), Some(want));

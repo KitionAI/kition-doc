@@ -1265,6 +1265,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     let text_frame = (frame_of_text(&after.text) != frame_of_text(&before.text)).then(|| {
         after.text.as_ref().and_then(|t| {
             let frame = TextFrame {
+                direction: None,
                 vertical_align: match t.vertical_align {
                     dm::VerticalAlign::Top => VerticalAlign::Top,
                     dm::VerticalAlign::Center => VerticalAlign::Center,
@@ -1346,6 +1347,7 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     edit(s, &pos, |o| {
         if let InlineObject::Shape { kind, fill: f, stroke: st, geometry: g, float, effects: fx, warp: wp, connection: cn, text: bd, .. } = o {
             if let Some(next) = text_frame {
+                let direction = bd.and_then(|b| b.direction);
                 // A box that fits its text, or doesn't wrap it, keeps doing so when the change
                 // leaves its wrapping and autofit at their defaults (a new anchor or margins).
                 let unwrapped = bd.filter(|b| !b.wrap);
@@ -1354,6 +1356,10 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                     (None, Some(b)) => Some(TextFrame { wrap: false, resize: b.resize, ..TextFrame::default() }),
                     (next, _) => next,
                 };
+                // The command has no word for the way the lines run: the box keeps its own.
+                if direction.is_some() {
+                    *bd = Some(TextFrame { direction, ..bd.unwrap_or_default() });
+                }
             }
             // ...and sits in the middle, unless the text came with a frame of its own.
             if first_text && bd.is_none() {

@@ -2158,7 +2158,14 @@ fn placed_size(ctx: &mut Ctx, o: &InlineObject, w: f32, h: f32, depth: usize) ->
     let size = if frame.fit() {
         // Laid out unwrapped: wide enough for any line.
         let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, MAX_FIT_WIDTH, depth + 1);
-        (widest_line(&laid.items) + il + ir + FIT_SLACK, laid.height + it + ib)
+        if frame.turn().is_turned() {
+            (laid.height + il + ir, widest_line(&laid.items) + it + ib + FIT_SLACK)
+        } else {
+            (widest_line(&laid.items) + il + ir + FIT_SLACK, laid.height + it + ib)
+        }
+    } else if frame.turn().is_turned() {
+        let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, (h - it - ib).max(12.0), depth + 1);
+        (laid.height + il + ir, h)
     } else {
         let laid = measure_box(ctx, StoryRef::Part(*id), &blocks, (w - il - ir).max(12.0), depth + 1);
         (w, laid.height + it + ib)
@@ -2239,12 +2246,12 @@ fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32,
     let y0 = if float.v_rel == Anchor::Paragraph { ys.0 } else { ys.1 };
     let vy = frame.and_then(|f| page_y(f.sect).map(|(a, e)| (a - f.origin.1, e))).unwrap_or((y0, 0.0));
     // Inside and outside alignment mirror on even pages (ECMA-376 Part 1, ST_AlignH).
-    let h_align = match float.h_align {
+    let mirrored = |align: Option<FloatAlign>| match align {
         Some(FloatAlign::Inside) if even => Some(FloatAlign::End),
         Some(FloatAlign::Outside) if even => Some(FloatAlign::Start),
         other => other,
     };
-    let mut y = align_in(vy, float.y, h, float.v_align);
+    let mut y = align_in(vy, float.y, h, mirrored(float.v_align));
     // An object text wraps around, positioned from its paragraph or line, that would end below
     // the page is moved up to end at the page's bottom edge, when it fits on a page; one text
     // doesn't wrap around stays where it is put, past the page if so.
@@ -2255,7 +2262,7 @@ fn float_rect(frame: Option<PageFrame>, col: (f32, f32), ys: (f32, f32), w: f32,
     {
         y = y.min(f.sect.page_height - f.origin.1 - h);
     }
-    Rect::new(align_in(hx, float.x, w, h_align), y, w, h)
+    Rect::new(align_in(hx, float.x, w, mirrored(float.h_align)), y, w, h)
 }
 
 /// Where an object of `size` starts on one axis of `area` (start, extent): at `offset` from the
@@ -2619,11 +2626,16 @@ fn place_objects(
                 let blocks = ctx.doc.parts.get(&id).map(|p| p.blocks.clone()).unwrap_or_default();
                 // Text that isn't wrapped is laid out as wide as its widest line: a box that fits its
                 // text takes that size (whatever its fields show now), one that doesn't keeps its own.
-                let mut width = margins.w;
+                // Turned text runs along the box's height, its lines stacking across the width.
+                let turn = frame.turn();
+                let mut width = if turn.is_turned() { margins.h.max(12.0) } else { margins.w };
                 if !frame.wrap {
                     let unwrapped = measure_box(ctx, StoryRef::Part(id), &blocks, MAX_FIT_WIDTH, depth + 1);
                     width = width.max(widest_line(&unwrapped.items) + FIT_SLACK);
-                    if frame.fit() {
+                    if frame.fit() && turn.is_turned() {
+                        margins.h = width;
+                        margins.w = margins.w.max(unwrapped.height);
+                    } else if frame.fit() {
                         margins.w = width;
                         margins.h = margins.h.max(unwrapped.height);
                     }
@@ -2632,8 +2644,9 @@ fn place_objects(
                 ctx.boxes.leave();
                 let layer = if behind_text { &mut drawn } else { &mut over };
                 // Lines that start below the margins are hidden; the rest are clipped to the box.
-                let fitted = fit_box(laid.items, margins.h);
-                let spare = (margins.h - laid.height).max(0.0);
+                let across = if turn.is_turned() { margins.w } else { margins.h };
+                let fitted = fit_box(laid.items, across);
+                let spare = (across - laid.height).max(0.0);
                 let down = match frame.vertical_align {
                     VerticalAlign::Top => 0.0,
                     VerticalAlign::Center => spare / 2.0,
@@ -2649,7 +2662,7 @@ fn place_objects(
                 let clip = warp.is_none()
                     && fitted.iter().any(|it| match it {
                         Placed::Lines { para, l0, l1, y, .. } => match (para.lines.get(*l0), para.lines.get(l1.wrapping_sub(1))) {
-                            (Some(first), Some(last)) => y + last.top + last.height - first.top > margins.h + 0.5,
+                            (Some(first), Some(last)) => y + last.top + last.height - first.top > across + 0.5,
                             _ => false,
                         },
                         _ => false,
@@ -2664,8 +2677,14 @@ fn place_objects(
                     let rect = if frame.wrap { rect } else { Rect::new(rect.x - MAX_FIT_WIDTH, rect.y, rect.w + 2.0 * MAX_FIT_WIDTH, rect.h) };
                     layer.push(Placed::Clip { rect, items: fitted.len() });
                 }
+                let (x0, y0) = match turn {
+                    TextDirection::Horizontal => (margins.x, margins.y),
+                    TextDirection::Down => (margins.x + margins.w, margins.y),
+                    TextDirection::Up => (margins.x, margins.y + margins.h),
+                };
                 for mut item in fitted {
-                    item.translate(margins.x, margins.y + down);
+                    item.translate(0.0, down);
+                    item.turn(turn, x0, y0);
                     layer.push(item);
                 }
             }

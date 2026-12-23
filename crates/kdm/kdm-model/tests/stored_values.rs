@@ -111,7 +111,8 @@ fn everything() -> Document {
             ..Float::default()
         };
         *s = Some(story);
-        *body = Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true });
+        *body =
+            Some(TextFrame { vertical_align: VerticalAlign::Center, insets: TextFrame::DEFAULT_INSETS, wrap: false, resize: true, direction: None });
         effects.shadow = Some(kition_doc_doc::effects::default_shadow());
     }
     append_object(&mut d, StoryRef::Body, 1, boxed);
