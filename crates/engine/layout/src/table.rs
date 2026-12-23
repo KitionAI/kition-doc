@@ -152,7 +152,7 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
     let mut spanned: Vec<(usize, usize, f32, f32)> = Vec::new();
     let mut budget = MEASURE_BUDGET;
     'rows: for (ri, row) in t.rows.iter().enumerate() {
-        let mut g = 0usize;
+        let mut g = row.props.columns_before;
         for cell in &row.cells {
             let span = cell.span();
             let margins = cell.props.insets.unwrap_or(margins_def);
@@ -323,7 +323,15 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     let ncols = t.cols().max(1);
     // Column widths.
     let mut grid: Vec<f32> = if t.grid.len() == ncols {
-        t.grid.iter().map(|w| if w.is_finite() { w.max(4.0) } else { 72.0 }).collect()
+        t.grid
+            .iter()
+            .map(|w| match *w {
+                w if !w.is_finite() => 72.0,
+                // A column stored without a width still shows; a narrow one keeps its own.
+                w if w <= 0.0 => 4.0,
+                w => w,
+            })
+            .collect()
     } else {
         vec![avail / ncols as f32; ncols]
     };
@@ -415,7 +423,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     let mut rows: Vec<Vec<CellBox>> = Vec::with_capacity(nrows);
     let mut heights: Vec<f32> = Vec::with_capacity(nrows);
     for (ri, row) in t.rows.iter().enumerate() {
-        let mut g = 0usize;
+        let mut g = row.props.columns_before;
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut rh = 0.0f32;
         // The tallest cell margins plus border bands in the row.
@@ -935,7 +943,7 @@ fn column_content(ctx: &mut Ctx, t: &Table, style: Option<&TableStyleProps>, dep
     let mut spanning = Vec::new();
     let mut any = false;
     for (ri, row) in t.rows.iter().enumerate() {
-        let mut g = 0usize;
+        let mut g = row.props.columns_before;
         for cell in &row.cells {
             let span = cell.span();
             if cell.props.vmerge != VMerge::Continue {

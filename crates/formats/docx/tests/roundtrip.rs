@@ -315,6 +315,8 @@ fn tables_with_merges_round_trip() {
         cant_split: true,
         para_id: None,
         exceptions: None,
+        columns_before: 0,
+        columns_after: 0,
         fmt_change: None,
     };
     t.rows[1].props = RowProps { height: Some(15.0), height_rule: HeightRule::AtLeast, ..Default::default() };

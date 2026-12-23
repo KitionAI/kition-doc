@@ -250,9 +250,7 @@ pub(crate) fn assemble(paras: Vec<ParaOut>) -> Blocks {
                 height_rule: info.height_rule,
                 header: info.header,
                 cant_split: info.cant_split,
-                para_id: None,
-                exceptions: None,
-                fmt_change: None,
+                ..Default::default()
             },
             cells,
             wrap: Vec::new(),

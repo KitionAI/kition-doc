@@ -1078,6 +1078,8 @@
         "height": { "type": "RowHeight", "description": "Left out: as tall as its contents.", "optional": true },
         "repeatHeader": { "const": true, "description": "Repeated at the top of each page.", "optional": true },
         "allowSplit": { "const": false, "description": "Kept on one page; left out, it may break across pages.", "optional": true },
+        "columnsBefore": { "kind": "integer", "description": "The grid columns left empty before its first cell; left out, none.", "optional": true },
+        "columnsAfter": { "kind": "integer", "description": "The grid columns left empty after its last cell; left out, none.", "optional": true },
         "paragraphId": { "kind": "integer", "description": "The row's id in the `.docx` (`w14:paraId`).", "optional": true },
         "exceptions": {
           "kind": "string",

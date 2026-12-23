@@ -59,6 +59,8 @@ const HANDLED: &[&str] = &[
     "para.rs: start: usize",
     "para.rs: rev: u64",
     "props.rs: span: u32",
+    "props.rs: columns_before: usize",
+    "props.rs: columns_after: usize",
     // Paragraph spacing in hundredths of a line, not object references.
     "props.rs: space_before_lines: Option<u32>",
     "props.rs: space_after_lines: Option<u32>",

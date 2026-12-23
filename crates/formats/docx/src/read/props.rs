@@ -581,6 +581,8 @@ pub fn trpr(e: &El) -> RowProps {
             }
             "w:tblHeader" => r.header = on_off(k),
             "w:cantSplit" => r.cant_split = on_off(k),
+            "w:gridBefore" => r.columns_before = k.attr("w:val").and_then(u32_of).unwrap_or(0).min(62) as usize,
+            "w:gridAfter" => r.columns_after = k.attr("w:val").and_then(u32_of).unwrap_or(0).min(62) as usize,
             _ => {}
         }
     }

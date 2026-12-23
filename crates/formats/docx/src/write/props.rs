@@ -566,7 +566,7 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
 /// `w:trPr` (when the row has any), with a tracked change last as for [`tblpr`].
 pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>) {
     let change = change.zip(r.fmt_change.as_ref());
-    if r.height.is_none() && !r.header && !r.cant_split && change.is_none() {
+    if r.height.is_none() && !r.header && !r.cant_split && r.columns_before == 0 && r.columns_after == 0 && change.is_none() {
         return;
     }
     w.open("w:trPr", &[]);
@@ -578,6 +578,11 @@ pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>) {
 }
 
 fn trpr_inner(w: &mut W, r: &RowProps) {
+    for (name, columns) in [("w:gridBefore", r.columns_before), ("w:gridAfter", r.columns_after)] {
+        if columns > 0 {
+            w.val(name, &columns.min(62).to_string());
+        }
+    }
     if r.cant_split {
         w.empty("w:cantSplit", &[]);
     }

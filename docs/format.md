@@ -439,7 +439,7 @@ tool id `` + `id`.
 
 ### `Comment`
 
-tool id `comment:` + `id`.
+tool id `comment:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -470,7 +470,7 @@ tool id `comment:` + `id`.
 
 ### `CommentThread`
 
-tool id `thread:` + `id`.
+tool id `thread:` + `$id`.
 
 | Field | Kind | Value | Notes |
 | --- | --- | --- | --- |
@@ -1336,6 +1336,8 @@ Told apart by the one member it holds:
 | `height` | [`RowHeight`](#rowheight) |  |  | Left out: as tall as its contents. |
 | `repeatHeader` | `true` |  |  | Repeated at the top of each page. |
 | `allowSplit` | `false` |  |  | Kept on one page; left out, it may break across pages. |
+| `columnsBefore` | integer |  |  | The grid columns left empty before its first cell; left out, none. |
+| `columnsAfter` | integer |  |  | The grid columns left empty after its last cell; left out, none. |
 | `paragraphId` | integer |  |  | The row's id in the `.docx` (`w14:paraId`). |
 | `exceptions` | string |  |  | Table properties that differ for this row (`w:tblPrEx`), kept as their XML for the `.docx`. |
 | `formatChange` | [`RowChange`](#rowchange) |  |  |  |

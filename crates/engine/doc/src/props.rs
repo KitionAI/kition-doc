@@ -1571,6 +1571,11 @@ pub struct RowProps {
     /// Don't let the row break across pages.
     #[serde(skip)]
     pub cant_split: bool,
+    /// Grid columns left empty before the row's first cell and after its last.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub columns_before: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub columns_after: usize,
     /// The row's id (`w14:paraId` on `w:tr`), as [`ParaProps::para_id`].
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "paragraphId")]
@@ -1637,6 +1642,10 @@ pub struct CellProps {
     /// Tracked formatting change (`w:tcPrChange`).
     #[serde(rename = "formatChange", skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<CellProps>>>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 use std::io::Write;
 
 use kition_doc_engine::{
-    doc::{Block, Document, para::Anchor},
+    doc::{Block, Document, Table, para::Anchor},
     io,
     layout::{self, DocLayout, Placed},
 };
@@ -294,4 +294,24 @@ fn blank_line_is_as_tall_as_its_paragraph_mark() {
         }
     }
     assert!(!near(height(18, 64, "<w:t>字</w:t>"), height(18, 64, "")));
+}
+
+/// `doc` saved as `.docx` and read back.
+fn saved(doc: &Document) -> Document {
+    io::open_bytes("saved.docx", &io::save_bytes("saved.docx", doc).unwrap()).unwrap()
+}
+
+/// The table that starts the body.
+fn first_table(doc: &Document) -> &Table {
+    let Block::Table(table) = doc.body[0].as_ref() else { panic!() };
+    table
+}
+
+#[test]
+fn row_columns_skipped_are_saved() {
+    let grid = r#"<w:tblGrid><w:gridCol w:w="500"/><w:gridCol w:w="2000"/><w:gridCol w:w="500"/><w:gridCol w:w="500"/></w:tblGrid>"#;
+    let row = r#"<w:tr><w:trPr><w:gridBefore w:val="1"/><w:gridAfter w:val="2"/></w:trPr><w:tc><w:p/></w:tc></w:tr>"#;
+    let doc = saved(&open(&format!("<w:tbl><w:tblPr/>{grid}{row}</w:tbl><w:p/>"), "", "", [""; 2]));
+    let row = &first_table(&doc).rows[0].props;
+    assert_eq!((row.columns_before, row.columns_after), (1, 2));
 }
