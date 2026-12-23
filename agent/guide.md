@@ -138,7 +138,9 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `edit.pasteSpecial` write over the paragraphs `on` names, `table.formula` over the cell's text.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`. Its
-  paragraphs take `align`, their indents and their spacing, not lists.
+  paragraphs take `align`, their indents and their spacing, not lists: a list there is a person's,
+  made in the editor. `drawing.describe` does not show it, and `drawing.text` writes plain
+  paragraphs in its place.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
 ## Comments: mentions and suggestions

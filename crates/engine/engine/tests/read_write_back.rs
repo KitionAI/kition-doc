@@ -6,7 +6,7 @@
 //! name or with a word the command does not know is refused with the right name or words.
 
 use kition_doc_engine::Session;
-use kition_doc_engine::doc::{Document, Pos};
+use kition_doc_engine::doc::{Document, Path, Pos, StoryRef};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
@@ -312,4 +312,70 @@ fn a_text_boxs_indents_and_spacing_read_as_written() {
         let refused = s.run("drawing.text", &text(member, value)).unwrap_err().to_string();
         assert!(refused.contains(said), "{member}: {refused}");
     }
+}
+
+/// The list commands act in a text box's text as in the body, with the caret in it: its paragraphs
+/// are bulleted, lettered and put a level deeper, and a `.docx` keeps them.
+#[test]
+fn a_text_boxs_paragraphs_take_the_list_commands() {
+    let mut s = session();
+    let words = json!([{ "runs": [{ "text": "a" }] }, { "runs": [{ "text": "b" }] }, { "runs": [{ "text": "c" }] }]);
+    run(&mut s, "drawing.insert", json!({ "kind": "textBox", "frame": { "width": 300, "height": 200 }, "text": { "paragraphs": words } }));
+    let boxed = |s: &Session| {
+        let has = |story: &StoryRef| s.doc.para(*story, &Path::top(0)).is_some_and(|p| p.text == "a");
+        s.doc.parts.keys().map(|id| StoryRef::Part(*id)).find(has).unwrap_or_else(|| panic!("no text box"))
+    };
+    let story = boxed(&s);
+    let mut list = |command: &str, params: Value, from: usize, to: usize| {
+        let at = |index: usize, off: usize| Pos::new(story, Path::top(index), off);
+        run(&mut s, "select.range", json!({ "anchor": at(from, 0), "focus": at(to, 1) }));
+        run(&mut s, command, params);
+    };
+    list("paragraph.bullets", json!({}), 0, 0);
+    list("paragraph.numbering", json!({ "kind": "upperLetter" }), 1, 2);
+    list("paragraph.listLevel", json!({ "level": 1 }), 2, 2);
+    // Each paragraph's list: its number format, label and level; and whether another shares it.
+    let lists = |s: &Session| {
+        let story = boxed(s);
+        let own: Vec<_> = (0..3).map(|i| s.doc.para(story, &Path::top(i)).unwrap().props.numbering.unwrap()).collect();
+        let shown: Vec<_> = own.iter().map(|n| (s.doc.numbering.level(n.num, n.level).map(|l| (l.format, l.text.clone())), n.level)).collect();
+        (shown, own[0].num == own[1].num, own[1].num == own[2].num)
+    };
+    let made = lists(&s);
+    let format = |i: usize| serde_json::to_value(made.0[i].0.as_ref().unwrap().0).unwrap();
+    assert_eq!((format(0), format(1)), (json!("bullet"), json!("upperLetter")), "{made:?}");
+    assert_eq!((made.0[2].1, made.1, made.2), (1, false, true), "{made:?}");
+    assert_eq!(s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().props.numbering, None, "the body is in no list");
+    let bytes = kition_doc_engine::io::save_bytes("a.docx", &s.doc).unwrap();
+    assert_eq!(lists(&Session::new(kition_doc_engine::io::open_bytes("a.docx", &bytes).unwrap())), made, "as the file keeps them");
+}
+
+/// A line's arrowheads, cap and join are written as `drawing.describe` reads them and saved in a
+/// `.docx`; they were dropped without a word. One not given stays as it is.
+#[test]
+fn a_lines_ends_read_as_written() {
+    let mut s = session();
+    let given = json!({ "color": { "rgb": "#204080" }, "width": 2, "cap": "round", "join": "bevel",
+        "head": { "kind": "oval" }, "tail": { "kind": "triangle", "width": "large" } });
+    let line = json!({ "geometry": { "preset": "line" }, "frame": { "width": 200, "height": 20 }, "stroke": given });
+    let id = run(&mut s, "drawing.insert", line)["id"].clone();
+    let stroke = |s: &mut Session| run(s, "drawing.describe", json!({ "ids": [id] }))["objects"][0]["stroke"].clone();
+    let holds = |read: &Value, given: &Value| {
+        for (member, value) in given.as_object().unwrap() {
+            let same = read[member] == *value || read[member].as_f64().is_some_and(|n| Some(n) == value.as_f64());
+            assert!(same, "{member}: {read}, not {value}");
+        }
+    };
+    holds(&stroke(&mut s), &given);
+    // The other end changed, the rest as it was.
+    run(&mut s, "drawing.format", json!({ "ids": [id], "stroke": { "head": { "kind": "none" }, "width": 3 } }));
+    let mut changed = given.clone();
+    changed["head"] = json!({ "kind": "none" });
+    changed["width"] = json!(3);
+    holds(&stroke(&mut s), &changed);
+    run(&mut s, "drawing.format", json!({ "ids": [id], "stroke": { "head": { "kind": "stealth" } } }));
+    changed["head"] = json!({ "kind": "stealth" });
+    let bytes = kition_doc_engine::io::save_bytes("a.docx", &s.doc).unwrap();
+    let mut s = Session::new(kition_doc_engine::io::open_bytes("a.docx", &bytes).unwrap());
+    holds(&stroke(&mut s), &changed);
 }

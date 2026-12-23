@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-text-box-list-line-ends
+feature: doc.drawing.objects
+intent: >-
+  With the caret in a text box, the list commands make its paragraphs a bulleted and a lettered list
+  and put one a level deeper, and a .docx keeps the lists. A line's arrowheads, cap and join are
+  written as drawing.describe reads them and kept by a .docx; they were dropped without a word.
+layer: gate
+source:
+  kind: issue
+  from: A text box's lists and a line's arrows were not known to be written and kept (2026-12-22)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: read_write_back, filter: a_text_boxs_paragraphs_take_the_list_commands }
+  - cargo-test: { package: kition-doc-engine, test: read_write_back, filter: a_lines_ends_read_as_written }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

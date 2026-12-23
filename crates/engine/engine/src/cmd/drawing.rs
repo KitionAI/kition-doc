@@ -757,17 +757,19 @@ fn story_blocks(
         para.props.align_last = p.align_last;
         para.props.justify_by = p.justify_by;
         para.props.bidi = p.right_to_left;
-        if p.bullet_color.is_some() || p.bullet_size.is_some() {
-            return Err(DrawingError::unsupported("text.bullet", "a text box's paragraphs are listed with the list commands"));
-        }
         indents_and_spacing(p, styles, &mut para.props)?;
         // What this command does not set is refused by name, not taken and lost: a document's list
         // is a definition its paragraphs name, not a bullet a paragraph holds.
-        let unset = [("text.bullet", p.bullet.as_ref().is_some_and(|bullet| *bullet != dm::Bullet::None)), ("text.level", p.level > 0)];
+        let unset = [
+            ("text.bullet", p.bullet.as_ref().is_some_and(|bullet| *bullet != dm::Bullet::None)),
+            ("text.level", p.level > 0),
+            ("text.bulletColor", p.bullet_color.is_some()),
+            ("text.bulletSize", p.bullet_size.is_some()),
+        ];
         if let Some((member, _)) = unset.iter().find(|(_, given)| *given) {
             return Err(DrawingError::unsupported(
                 member,
-                "a text box's paragraph takes its runs, align, alignLast, justifyBy, rightToLeft, its indents and its spacing, not a list",
+                "a text box's paragraph takes its runs, align, alignLast, justifyBy, rightToLeft, its indents and its spacing, not a list: a person makes one in the editor, with the caret in the text box",
             ));
         }
         para.normalize();
@@ -1224,13 +1226,15 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         (Some(f), true) => Some(Fill::try_from(f).map_err(|e| unsupported("fill", e))?),
         (None, true) => Some(Fill::None),
     };
-    // The outline: its paint, width and dash; the pen's other members (ends, caps) stay.
+    // The outline: its paint, width and dash, and the ends, cap and join it gives; the pen's other
+    // members stay.
     let stroke = match (&after.stroke, after.stroke != before.stroke) {
         (Some(st), true) => {
             let line = Line::try_from(st).map_err(|e| unsupported("stroke.dash", e))?;
             let paint = if st.none { Fill::None } else { line.fill.unwrap_or_else(|| Fill::Solid(Rgb::BLACK.into())) };
             let dash = line.dash.filter(|d| !matches!(d, kition_doc_doc::drawing::Dash::Preset(kition_doc_doc::drawing::DashPreset::Solid)));
-            Some((paint, line.width.map(|w| kition_doc_doc::drawing::quant::extent(w.clamp(0.0, 72.0))), dash))
+            let width = line.width.map(|w| kition_doc_doc::drawing::quant::extent(w.clamp(0.0, 72.0)));
+            Some(Line { fill: Some(paint), width, dash, ..line })
         }
         _ => None,
     };
@@ -1387,12 +1391,14 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 fx.reflection = reflection;
                 *fx = kition_doc_doc::effects::sanitized(fx);
             }
-            if let Some((paint, w, d)) = stroke.clone() {
-                st.fill = Some(paint);
-                st.dash = d;
-                if let Some(w) = w {
-                    st.width = Some(w);
-                }
+            if let Some(line) = stroke.clone() {
+                st.fill = line.fill;
+                st.dash = line.dash;
+                st.width = line.width.or(st.width);
+                st.cap = line.cap.or(st.cap);
+                st.join = line.join.or(st.join);
+                st.head = line.head.or(st.head);
+                st.tail = line.tail.or(st.tail);
             }
             if let Some(next) = &geom
                 && *kind != DrawingKind::Ink
