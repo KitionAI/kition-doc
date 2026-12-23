@@ -123,7 +123,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("paragraph.bullets", "Bullets", "Home › Paragraph", |s, v| list(s, v, ListKind::Bullet)).params(r#"{"kind"?: "bullet" | single char, "off"?: bool}"#).key("Mod+Shift+L"),
         CommandSpec::new("paragraph.numbering", "Numbering", "Home › Paragraph", |s, v| list(s, v, ListKind::Numbered))
             .params(r#"{"kind"?: "numbered|numberedParen|upperLetter|lowerLetter|lowerRoman|outline", "off"?: bool}"#),
-        CommandSpec::new("paragraph.multilevel", "Multilevel List", "Home › Paragraph", |s, v| list(s, v, ListKind::Legal)).params(r#"{"kind"?: "legal|outline"}"#),
+        CommandSpec::new("paragraph.multilevel", "Multilevel List", "Home › Paragraph", |s, v| list(s, v, ListKind::Legal)).params(r#"{"kind"?: "legal|outline", "off"?: bool}"#),
         CommandSpec::new("paragraph.listLevel", "Change List Level", "Home › Paragraph › Bullets", |s, v| {
             let lvl = p::u64(v, "level").unwrap_or(0).min(8) as u8;
             fmt(s, &|p| {
@@ -505,22 +505,33 @@ fn apply_style(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-/// The list a command of the Bullets, Numbering or Multilevel List button makes: `kind`, or the
-/// command's own when the call names none.
-fn kind_of(v: &Value, default: ListKind) -> ListKind {
-    p::str(v, "kind").and_then(ListKind::parse).unwrap_or(default)
+/// The `kind` a call of Bullets, Numbering or Multilevel List names, `None` when it names none (the
+/// command makes its own, `default`). One the command does not make is refused.
+fn named_kind(v: &Value, default: ListKind) -> Result<Option<ListKind>, CmdError> {
+    let Some(given) = v.get("kind").filter(|kind| !kind.is_null()) else { return Ok(None) };
+    let (command, kinds): (&str, &[&str]) = match default {
+        ListKind::Bullet => ("paragraph.bullets", &["bullet"]),
+        ListKind::Legal => ("paragraph.multilevel", &["legal", "outline"]),
+        _ => ("paragraph.numbering", &["numbered", "numberedParen", "upperLetter", "lowerLetter", "lowerRoman", "outline"]),
+    };
+    let bullets = default.is_bullet();
+    let kind = given.as_str().filter(|kind| kinds.contains(kind) || (bullets && kind.chars().count() == 1)).and_then(ListKind::parse);
+    kind.map(Some).ok_or_else(|| {
+        let or = if bullets { ", or a single bullet character such as \"\u{25aa}\"" } else { "" };
+        CmdError::Params(format!("{command}: `kind` is one of {}{or}; got {given}", kinds.join(", ")))
+    })
 }
 
-/// Whether `n` is a list the call asks for. A call that names no `kind` asks for bullets or for
+/// Whether `n` is the list a call asks for. A call that names no kind asks for bullets or for
 /// numbers, whichever they are; one that does asks for the first level's bullet, or number format
 /// and text. A legal list (1., 1.1., 1.1.1.) starts as a plain numbered one does: its second level
 /// tells them apart.
-fn asked_for(s: &Session, v: &Value, default: ListKind, n: &NumRef) -> bool {
-    let kind = kind_of(v, default);
+fn asked_for(s: &Session, named: Option<ListKind>, default: ListKind, n: &NumRef) -> bool {
+    let kind = named.unwrap_or(default);
     let want = kition_doc_doc::numbering::levels_for(kind);
     let (Some(want), Some(have)) = (want.first(), s.doc.numbering.level(n.num, 0)) else { return false };
     let bullets = want.format == kition_doc_doc::section::NumFormat::Bullet;
-    if p::str(v, "kind").is_none() && default != ListKind::Legal {
+    if named.is_none() && default != ListKind::Legal {
         return bullets == (have.format == kition_doc_doc::section::NumFormat::Bullet);
     }
     let legal = s.doc.numbering.level(n.num, 1).is_some_and(|below| below.text.contains("%1"));
@@ -528,13 +539,13 @@ fn asked_for(s: &Session, v: &Value, default: ListKind, n: &NumRef) -> bool {
 }
 
 /// Whether every selected paragraph is in the list the call asks for already.
-fn in_list(s: &Session, v: &Value, default: ListKind) -> bool {
+fn in_list(s: &Session, named: Option<ListKind>, default: ListKind) -> bool {
     let (a, b) = s.sel.ordered();
     let paths = s.doc.paths_between(&a, &b);
     !paths.is_empty()
-        && paths
-            .iter()
-            .all(|path| s.doc.para(a.story, path).and_then(|para| para.props.numbering).is_some_and(|n| n.num != 0 && asked_for(s, v, default, &n)))
+        && paths.iter().all(|path| {
+            s.doc.para(a.story, path).and_then(|para| para.props.numbering).is_some_and(|n| n.num != 0 && asked_for(s, named, default, &n))
+        })
 }
 
 /// Whether choosing Bullets, Numbering or Multilevel List (`command` with `params`) in the editor
@@ -547,10 +558,11 @@ pub fn list_chosen_again(s: &Session, command: &str, params: &Value) -> bool {
         "paragraph.multilevel" => ListKind::Legal,
         _ => return false,
     };
-    params.get("off").is_none() && in_list(s, params, default)
+    params.get("off").is_none() && named_kind(params, default).is_ok_and(|named| in_list(s, named, default))
 }
 
 fn list(s: &mut Session, v: &Value, default: ListKind) -> CmdResult {
+    let named = named_kind(v, default)?;
     if p::bool(v, "off").unwrap_or(false) {
         return fmt(s, &|p| {
             p.numbering = Some(NumRef { num: 0, level: 0 });
@@ -562,17 +574,17 @@ fn list(s: &mut Session, v: &Value, default: ListKind) -> CmdResult {
         });
     }
     // In the list already: they stay as they are.
-    if in_list(s, v, default) {
+    if in_list(s, named, default) {
         return sel_result(s);
     }
-    let kind = kind_of(v, default);
+    let kind = named.unwrap_or(default);
     let (a, _) = s.sel.ordered();
     // Continue the list of the previous paragraph if it has the same kind; else a new list.
     let prev_num = s
         .doc
         .prev_para(a.story, &a.path)
         .and_then(|q| s.doc.para(a.story, &q).and_then(|x| x.props.numbering))
-        .filter(|n| n.num != 0 && asked_for(s, v, default, n));
+        .filter(|n| n.num != 0 && asked_for(s, named, default, n));
     let num = match prev_num {
         Some(n) => n.num,
         None => match kind {

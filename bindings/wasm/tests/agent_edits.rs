@@ -245,6 +245,39 @@ fn a_list_takes_the_kind_it_is_given() {
     }
 }
 
+/// A kind the command does not make is refused with the ones it makes, for a person as for an agent,
+/// and nothing changes: the default list was made, and answered as done. So is a number format Doc
+/// does not draw, which became 1, 2, 3.
+#[test]
+fn a_list_kind_or_number_format_there_is_not_is_refused() {
+    let numbers = "numbered, numberedParen, upperLetter, lowerLetter, lowerRoman, outline";
+    for (command, params, takes) in [
+        ("paragraph.bullets", json!({ "kind": "square" }), "bullet, or a single bullet character"),
+        ("paragraph.bullets", json!({ "kind": "numbered" }), "bullet, or a single bullet character"),
+        ("paragraph.numbering", json!({ "kind": "decimal" }), numbers),
+        ("paragraph.numbering", json!({ "kind": "\u{2022}" }), numbers),
+        ("paragraph.multilevel", json!({ "kind": "numbered" }), "legal, outline"),
+        ("paragraph.multilevel", json!({ "kind": "bullets", "off": true }), "legal, outline"),
+        ("paragraph.defineBullet", json!({ "char": "->" }), "one character"),
+        ("paragraph.defineNumber", json!({ "format": "hebrew2" }), "decimal, upperRoman"),
+        ("footnote.options", json!({ "footnoteFormat": "lowerRoman", "endnoteFormat": "hebrew2" }), "decimal, upperRoman"),
+    ] {
+        let mut doc = written(&["one"]);
+        let id = ids(&doc).pop().unwrap();
+        agent(&mut doc, "select.range", caret(&id, 0));
+        let state = |doc: &mut DocDocument| (whole(doc, 0), doc.execute("footnote.options", json!({})).unwrap());
+        let before = state(&mut doc);
+        let given = params.as_object().unwrap().values().find_map(|value| value.as_str().filter(|value| *value != "lowerRoman")).unwrap();
+        let answers =
+            [doc.execute(command, params.clone()), doc.execute_as(command, params.clone(), &Origin::agent("agent:test"))].map(Result::unwrap_err);
+        for refused in answers {
+            let named = takes.split(", ").all(|word| refused.contains(word));
+            assert!(refused.contains(given) && named, "{command} {params}: {refused}");
+        }
+        assert_eq!(state(&mut doc), before, "{command} {params}");
+    }
+}
+
 /// The editor's Bullets stays a switch: its key takes off the list the paragraphs are in, and the
 /// ribbon and the menus ask the same question before they run the command.
 #[test]

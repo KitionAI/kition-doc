@@ -303,11 +303,17 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"value": n}"#),
         CommandSpec::new("paragraph.defineBullet", "Define New Bullet", "Home › Paragraph › Bullets", |s, v| {
-            s.run("paragraph.bullets", &json!({"kind": p::str(v, "char").unwrap_or("★")}))
+            let char = match v.get("char") {
+                None | Some(Value::Null) => "★",
+                Some(given) => given.as_str().filter(|c| c.chars().count() == 1).ok_or_else(|| {
+                    CmdError::Params(format!("paragraph.defineBullet: `char` is the bullet, one character such as \"★\"; got {given}"))
+                })?,
+            };
+            s.run("paragraph.bullets", &json!({"kind": char}))
         })
         .params(r#"{"char": string}"#),
         CommandSpec::new("paragraph.defineNumber", "Define New Number Format", "Home › Paragraph › Numbering", |s, v| {
-            let fmt = kition_doc_doc::section::NumFormat::from_ooxml(p::str(v, "format").unwrap_or("decimal"));
+            let fmt = super::lists::number_format(p::str(v, "format").unwrap_or("decimal"))?;
             let text = p::str(v, "text").unwrap_or("%1.").to_string();
             let start = p::u64(v, "start").unwrap_or(1).min(100_000) as u32;
             let id = s.doc.numbering.add_list(kition_doc_doc::ListKind::Numbered);

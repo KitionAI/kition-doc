@@ -138,14 +138,14 @@ impl ListKind {
     pub fn parse(s: &str) -> Option<ListKind> {
         Some(match s {
             "bullet" => ListKind::Bullet,
-            "numbered" | "number" => ListKind::Numbered,
+            "numbered" => ListKind::Numbered,
             "numberedParen" => ListKind::NumberedParen,
             "outline" => ListKind::Outline,
             "upperLetter" => ListKind::UpperLetter,
             "lowerLetter" => ListKind::LowerLetter,
             "lowerLetterDot" => ListKind::LowerLetterDot,
             "lowerRoman" => ListKind::LowerRoman,
-            "legal" | "multilevel" => ListKind::Legal,
+            "legal" => ListKind::Legal,
             s if s.chars().count() == 1 => ListKind::BulletChar(s.chars().next()?),
             _ => return None,
         })

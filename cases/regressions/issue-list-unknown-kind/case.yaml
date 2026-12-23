@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-list-unknown-kind
+feature: doc.agent.act
+intent: >-
+  paragraph.bullets, paragraph.numbering and paragraph.multilevel refuse a kind they do not make and
+  name the ones they make, for a person as for an agent, and the paragraph stays as it is. They made
+  the default list and answered as if it were the one asked for. paragraph.defineBullet refuses more
+  than one character, and paragraph.defineNumber and footnote.options a number format that is not
+  drawn, which became plain numbers.
+layer: gate
+source:
+  kind: issue
+  from: An unknown list kind gave the default list without a word (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_list_kind_or_number_format_there_is_not_is_refused }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

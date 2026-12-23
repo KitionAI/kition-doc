@@ -56,6 +56,23 @@ pub fn level_json(l: &Level) -> Value {
     })
 }
 
+/// The number format `name`, one Kition Doc draws. Another is refused rather than drawn as
+/// something else.
+pub(crate) fn number_format(name: &str) -> Result<NumFormat, CmdError> {
+    NumFormat::parse(name).ok_or_else(|| {
+        let known: Vec<&str> = NumFormat::ALL.iter().map(|f| f.ooxml()).collect();
+        CmdError::Params(format!("unknown number format `{name}` (one of {})", known.join(", ")))
+    })
+}
+
+/// `error`, said of level `i`.
+fn at_level(i: usize, error: CmdError) -> CmdError {
+    match error {
+        CmdError::Params(why) => CmdError::Params(format!("level {}: {why}", i + 1)),
+        other => other,
+    }
+}
+
 /// `base` changed by the fields `v` gives.
 pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> {
     // The members `list.get` answers, and nothing else: a member it does not know is refused
@@ -82,10 +99,7 @@ pub fn level_from(mut l: Level, i: usize, v: &Value) -> Result<Level, CmdError> 
     }
     let pt = |k: &str| p::f32(v, k).map(|x| x.clamp(-1584.0, 1584.0));
     if let Some(f) = p::str(v, "format") {
-        l.format = NumFormat::parse(f).ok_or_else(|| {
-            let known: Vec<&str> = NumFormat::ALL.iter().map(|f| f.ooxml()).collect();
-            CmdError::Params(format!("level {}: unknown number format `{f}` (one of {})", i + 1, known.join(", ")))
-        })?;
+        l.format = number_format(f).map_err(|e| at_level(i, e))?;
     }
     if let Some(t) = p::str(v, "text") {
         l.text = t.chars().take(64).collect();
@@ -215,10 +229,7 @@ fn define(s: &mut Session, v: &Value) -> CmdResult {
                 let linked = l.style.clone();
                 let mut level = level_from(l, i, lv)?;
                 if let Some(name) = level.style.take() {
-                    level.style = Some(super::para::given_style(s, &name, linked.as_deref()).map_err(|e| match e {
-                        CmdError::Params(why) => CmdError::Params(format!("level {}: {why}", i + 1)),
-                        other => other,
-                    })?);
+                    level.style = Some(super::para::given_style(s, &name, linked.as_deref()).map_err(|e| at_level(i, e))?);
                 }
                 Ok::<Level, CmdError>(level)
             }
