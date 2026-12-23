@@ -616,6 +616,10 @@ impl DocDocument {
             // the body caret. Keep selection reads on the caret fallback.
             return false;
         }
+        if crate::agent::comments_on_an_anchor(command, params) {
+            // The thread goes where the anchor is found; the family holds the text it is found in.
+            return false;
+        }
         if matches!(command, "ink.stroke" | "ink.erase" | "drawing.ink" | "drawing.erase") {
             // These adjust selection offsets after editing at a page point; they consume no
             // text from the caret's paragraph. Their actual anchors are held by the family.

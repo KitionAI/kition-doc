@@ -646,6 +646,16 @@ fn anchored_in(doc: &Document, id: u32) -> Option<u32> {
     None
 }
 
+/// What finding a step's `anchor` rests on: it is found in its story read as one text
+/// (`anchors.rs` `range_of`), so every paragraph's text there. Nothing for a step without one.
+fn anchor_premises(session: &kition_doc_engine::Session, params: &Value, under: &mut Under) {
+    if let Some((a, _)) = params.get("anchor").and_then(|anchor| kition_doc_engine::cmd::anchors::range_of(session, anchor)) {
+        for id in story_paragraphs(&session.doc, a.story) {
+            under.premises.push(Premise::on(id.as_str()).fields(["text"]).positions(Vec::<String>::new()));
+        }
+    }
+}
+
 /// The premises a comment command rests on, by the tool ids comments and threads have
 /// (`comment:<object id>`, `thread:<object id>`, their objects' in the KDM state): a comment's `props` hold its parent
 /// (`replyTo`, and its thread's list) and a reply's resolved flag, its `body` its text; a thread
@@ -670,6 +680,10 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
                 }
             }
         }
+        return;
+    }
+    if command == "comment.add" {
+        anchor_premises(session, params, under);
         return;
     }
     let Some(id) = named_comment(session, command, params) else { return };
@@ -712,16 +726,11 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
             chain.iter().filter(|c| **c != root || id == root).for_each(|c| comment(*c, &["props"], under));
             thread(&["resolved"], under);
         }
-        // The thread's range, moved: the anchor is found again in its story read as one text
-        // (`anchors.rs` `range_of`), every paragraph's text there; its markers come out of the
-        // paragraph they are in and go round the place found.
+        // The thread's range, moved: its markers come out of the paragraph they are in and go
+        // round the place the anchor is found at.
         "comment.move" => {
             chain.iter().for_each(|c| comment(*c, &["props"], under));
-            if let Some((a, _)) = params.get("anchor").and_then(|anchor| kition_doc_engine::cmd::anchors::range_of(session, anchor)) {
-                for id in story_paragraphs(&session.doc, a.story) {
-                    under.premises.push(Premise::on(id.as_str()).fields(["text"]).positions(Vec::<String>::new()));
-                }
-            }
+            anchor_premises(session, params, under);
         }
         // A suggestion: the thread's first comment (its parent chain, its suggestion); an open
         // one is resolved, and accepted, its range's text (the quote it was made on) becomes the

@@ -450,9 +450,17 @@ pub fn acts_at_the_caret(command: &str) -> bool {
 }
 
 /// Whether a step of `command` with `params` acts where the caret is ([`acts_at_the_caret`]): a
-/// list defined without applying it (`list.define {"apply": false}`) acts on no paragraph.
+/// list defined without applying it (`list.define {"apply": false}`) acts on no paragraph, and a
+/// comment given an `anchor` goes there.
 pub fn needs_place(command: &str, params: &Value) -> bool {
-    acts_at_the_caret(command) && !(command == "list.define" && params.get("apply") == Some(&Value::Bool(false)))
+    acts_at_the_caret(command)
+        && !(command == "list.define" && params.get("apply") == Some(&Value::Bool(false)))
+        && !comments_on_an_anchor(command, params)
+}
+
+/// Whether the step starts a comment thread at the `anchor` it gives, wherever the selection is.
+pub(crate) fn comments_on_an_anchor(command: &str, params: &Value) -> bool {
+    command == "comment.add" && params.get("anchor").is_some_and(|anchor| !anchor.is_null())
 }
 
 /// Commands whose step sets the place the next steps of the call act on.
@@ -512,6 +520,14 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
                 return refuse(format!("`{name}` is {value}: name {what} by the id comment.list answers (`{prefix}…`)"));
             }
         }
+        // An anchor's ids are not a paragraph's: with a quote, one it does not know would be left
+        // out and the quote found at its first occurrence, in another paragraph.
+        let ids = params.get("anchor").and_then(|anchor| anchor.get("ids")).and_then(Value::as_array);
+        if let Some(id) = ids.into_iter().flatten().find(|id| id.as_str().is_some_and(|id| id.starts_with("para:"))) {
+            return refuse(format!(
+                "`anchor.ids` holds {id}: give `anchor` as comment.anchor or comment.list answers it; a paragraph's id goes in `on`, or in a select.range step before comment.add or comment.anchor"
+            ));
+        }
     }
     if command == "text.insert" && params.get("text").and_then(Value::as_str).is_some_and(|text| text.contains(['\n', '\r', '\u{2029}', '\u{b}'])) {
         return refuse(
@@ -526,8 +542,9 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
     style_by_id(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     let names_objects = ["ids", "id"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
     if needs_place(command, params) && !named.on && !named.selected && !names_objects {
+        let anchor = if command == "comment.add" { ", or give `anchor` as comment.anchor or comment.list answers it" } else { "" };
         return refuse(format!(
-            "this call has not named where it acts: put a select.range step before it in the same call ({{\"anchor\": {POSITION}, \"focus\": {POSITION}}}; a caret is a range whose anchor and focus are equal), or give the step \"on\": [\"<paragraph id>\"] for whole paragraphs; {WHERE_PARAGRAPH_IDS}"
+            "this call has not named where it acts: put a select.range step before it in the same call ({{\"anchor\": {POSITION}, \"focus\": {POSITION}}}; a caret is a range whose anchor and focus are equal), or give the step \"on\": [\"<paragraph id>\"] for whole paragraphs{anchor}; {WHERE_PARAGRAPH_IDS}"
         ));
     }
     Ok(())

@@ -403,3 +403,49 @@ fn a_style_the_document_has_not_is_refused() {
     let refused = doc.execute_as("paragraph.set", json!({ "props": { "style": "Nope" } }), &Origin::agent("agent:test")).unwrap_err();
     assert!(refused.contains("no style `Nope`; style.manage lists the document's styles"), "{refused}");
 }
+
+/// A comment given an `anchor` has named where it goes, as one with `on` has: the thread is on the
+/// anchored text, not on what a person has selected. It was refused, although the parameters offer
+/// it. A comment that names no place still is.
+#[test]
+fn a_comments_anchor_names_where_it_goes() {
+    let mut doc = written(&["Alpha beta.", "Gamma beta."]);
+    let me = Origin::agent("agent:test");
+    doc.execute("select.range", range(&doc, 0, 0, 5)).unwrap();
+    // The state each of the agent's calls starts from: a person's.
+    let person = doc.editor_state();
+    let second = ids(&doc)[1].clone();
+    agent(&mut doc, "select.range", json!({ "anchor": { "para": second, "off": 6 }, "focus": { "para": second, "off": 10 } }));
+    let anchor = agent(&mut doc, "comment.anchor", json!({}));
+    assert_eq!(anchor["quote"], "beta", "{anchor}");
+    doc.restore_editor_state(&person).unwrap();
+    let before = [whole(&mut doc, 0), whole(&mut doc, 1)];
+
+    for nowhere in [json!({ "body": "Why?" }), json!({ "body": "Why?", "anchor": null })] {
+        let refused = doc.execute_as("comment.add", nowhere.clone(), &me).unwrap_err();
+        assert!(refused.contains("has not named where it acts") && refused.contains("`anchor`"), "{nowhere}: {refused}");
+    }
+    let on_the_anchor = json!({ "body": "Why?", "anchor": anchor });
+    // It rests on the text the anchor is found in, every paragraph's.
+    let under = doc.under("comment.add", &on_the_anchor).unwrap().unwrap_or_default();
+    for id in ids(&doc) {
+        let held = |premise: &kition_kit::Premise| premise.id == json!(id) && premise.fields == Some(vec!["text".to_owned()]);
+        assert!(under.premises.iter().any(held), "{id}: {under:?}");
+    }
+    let made = agent(&mut doc, "comment.add", on_the_anchor);
+    let threads = doc.execute("comment.list", json!({})).unwrap();
+    assert_eq!(threads.as_array().map(Vec::len), Some(1), "{threads}");
+    assert_eq!((&threads[0]["id"], &threads[0]["anchor"]["quote"]), (&made["id"], &json!("beta")), "{threads}");
+    assert_eq!(whole(&mut doc, 0), before[0], "the first `beta` and the selected `Alpha` have no comment");
+    assert_ne!(whole(&mut doc, 1), before[1], "the second `beta` has it");
+
+    // An anchor's ids are not a paragraph's: it would be the first `beta`.
+    let by_paragraph = json!({ "ids": [second], "quote": "beta" });
+    for (command, params) in
+        [("comment.add", json!({ "body": "Here", "anchor": by_paragraph })), ("comment.move", json!({ "id": made["id"], "anchor": by_paragraph }))]
+    {
+        let refused = doc.execute_as(command, params.clone(), &me).unwrap_err();
+        assert!(refused.contains(&second) && refused.contains("comment.list") && refused.contains("`on`"), "{command} {params}: {refused}");
+    }
+    assert_eq!(doc.execute("comment.list", json!({})).unwrap(), threads);
+}

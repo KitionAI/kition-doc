@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-comment-anchor-is-a-place
+feature: doc.agent.act
+intent: >-
+  An agent's comment.add given an anchor, and nothing else, has named where it acts: the thread goes
+  on the anchored text, not on what a person has selected, and the step rests on the text the anchor
+  is found in. Without an anchor, on or a selection of its own it is refused. A paragraph's id in the
+  anchor is refused too, for comment.move as well, since only the quote would be read.
+layer: gate
+source:
+  kind: issue
+  from: An agent's comment.add with only its anchor was refused as naming no place (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_comments_anchor_names_where_it_goes }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"
