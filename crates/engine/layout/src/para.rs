@@ -2109,7 +2109,10 @@ fn break_lines(
         // A gridded line of only pictures has them in the middle of its rows, with nothing below
         // them: the room the rows add below may reach into the bottom margin.
         let centred = flush > 0.0 && !exact && !at_least_floor;
-        let baseline = if below {
+        let baseline = if exact && texted {
+            // An exact line's baseline is four fifths down, whatever its font or size.
+            top + height * 0.8
+        } else if below {
             top + unsnapped.min(natural.max(pictures)) - desc
         } else if at_least_floor {
             top + height - desc
@@ -2288,7 +2291,11 @@ fn break_lines(
                 lines.push(Line {
                     top,
                     height: h,
-                    baseline: top + unsnapped - desc + (h - unsnapped) / 2.0,
+                    baseline: if matches!(rp.line_spacing, LineSpacing::Exactly(_)) {
+                        top + h * 0.8
+                    } else {
+                        top + unsnapped - desc + (h - unsnapped) / 2.0
+                    },
                     descent: desc,
                     c0: n,
                     c1: n,
