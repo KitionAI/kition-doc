@@ -672,20 +672,30 @@ impl<'a> Builder<'a> {
                 } else {
                     ClKind::Text
                 });
-                // A symbol of a Chinese font that is missing is one em wide, as in the font named,
-                // however narrow the stand-in's glyph: that glyph stands in the em's middle.
+                // The Latin characters and quotation marks of a Chinese font that is missing are as
+                // wide as in the font named, and its other symbols one em, whatever the width of
+                // the stand-in's glyph: that glyph stands in the middle, a quotation mark's on the
+                // side of the text it quotes.
                 let em = st.size * hscale;
-                if key.east_asian
-                    && !key.filler
-                    && matches!(ch as u32, 0xa1..=0xff | 0x2100..=0x2bff)
-                    && adv > 0.0
-                    && adv < em
-                    && kition_doc_fonts::word::resolve(&rc.font, rc.bold, rc.italic).substituted
-                {
-                    for glyph in self.glyphs.iter_mut().skip(g0 as usize) {
-                        glyph.dx += (em - adv) / 2.0;
+                let width = || {
+                    let symbol = key.east_asian && matches!(ch as u32, 0xa1..=0xff | 0x2010..=0x2027 | 0x2100..=0x2bff);
+                    if key.filler || key.complex || adv <= 0.0 || s.len() != ch.len_utf8() || !(symbol || ch.is_ascii()) {
+                        return None;
                     }
-                    adv = em;
+                    let measured = kition_doc_fonts::word::measured_advance(&rc.font, map(ch)).map(|width| width * em);
+                    let width = measured.or((symbol && adv < em).then_some(em))?;
+                    kition_doc_fonts::word::resolve(&rc.font, rc.bold, rc.italic).substituted.then_some(width)
+                };
+                if let Some(width) = width() {
+                    let before = match ch {
+                        '‘' | '“' => width - adv,
+                        '’' | '”' => 0.0,
+                        _ => (width - adv) / 2.0,
+                    };
+                    for glyph in self.glyphs.iter_mut().skip(g0 as usize) {
+                        glyph.dx += before;
+                    }
+                    adv = width;
                 }
                 let adv = if kind == ClKind::Marker { 0.0 } else { adv + rc.spacing };
                 self.clusters.push(Cluster {

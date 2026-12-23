@@ -37,6 +37,18 @@ const FANGSONG: &[&str] = &["STFangsong", "STSong", "Songti SC"];
 /// Windows ascent plus descent is one em.
 const MING: &[&str] = &["Songti TC", "STSong", "Noto Serif CJK TC", "Source Han Serif TC"];
 
+/// The family an installed macOS face goes by, for the Chinese name documents call it: the face
+/// itself, not a substitute (its name table holds the Chinese name for old systems only).
+fn own_name(family: &str) -> Option<&'static str> {
+    match family {
+        "华文宋体" => Some("STSong"),
+        "华文楷体" => Some("STKaiti"),
+        "华文仿宋" => Some("STFangsong"),
+        "华文细黑" => Some("STXihei"),
+        _ => None,
+    }
+}
+
 /// The faces to try for a missing Chinese family Word documents name (lowercased): macOS faces by
 /// their Chinese names, then Song, Ming, Hei, Kai or FangSong by name, and other Chinese names by
 /// the style they name (方正小标宋简体 is a Song face, 方正黑体_GBK a Hei one). `None` for other
@@ -240,7 +252,7 @@ pub fn resolve(family: &str, bold: bool, italic: bool) -> Resolved {
             .then(|| db.face(name, style_name(bold, italic)))
             .filter(|face| face.named(name) && face.skrifa().is_some_and(|f| f.os2().is_ok()))
     };
-    let requested = available(family);
+    let requested = available(family).or_else(|| own_name(family).and_then(available));
     let substituted = requested.is_none();
     let face = requested
         .or_else(|| substitutes(family).iter().find_map(|name| available(name)))
@@ -571,6 +583,49 @@ pub fn measured_line_metrics(family: &str) -> Option<(f64, f64)> {
     Some((ascent + extra, descent + extra))
 }
 
+/// The kinds of Chinese families whose characters' widths are known ([`crate::advances`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Song,
+    NSimSun,
+    Hei,
+    Kai,
+    /// A Kai face by a name other than 楷体 itself (楷体_GB2312, 方正楷体_GBK).
+    KaiNamed,
+    FangSong,
+    YaHei,
+    DengXian,
+}
+
+fn kind(family: &str) -> Option<Kind> {
+    let is = |list: &[&str]| regional_list(family).is_some_and(|l| std::ptr::eq(l, list));
+    match family {
+        // FangSong_GB2312 (the English name) is drawn in the 微软雅黑 face.
+        "微软雅黑" | "microsoft yahei" | "微软雅黑 light" | "microsoft yahei light" | "microsoft yahei ui" | "fangsong_gb2312" => {
+            Some(Kind::YaHei)
+        }
+        "dengxian" | "等线" | "dengxian light" | "等线 light" => Some(Kind::DengXian),
+        "新宋体" | "nsimsun" => Some(Kind::NSimSun),
+        "楷体" | "kaiti" => Some(Kind::Kai),
+        "华文中宋" | "stzhongsong" => Some(Kind::Song),
+        _ if family.starts_with("华文") => None,
+        _ if is(FANGSONG) => Some(Kind::FangSong),
+        _ if is(SONG) => Some(Kind::Song),
+        _ if is(HEI) => Some(Kind::Hei),
+        _ if is(KAI) => Some(Kind::KaiNamed),
+        _ => None,
+    }
+}
+
+/// How wide `c` is in a Chinese family that may be missing, in em; `None` for a character or a
+/// family whose stand-in's own width is used.
+pub fn measured_advance(family: &str, c: char) -> Option<f32> {
+    if !matches!(c, ' '..='~' | '“' | '”' | '‘' | '’') {
+        return None;
+    }
+    crate::advances::width(kind(&family.to_lowercase())?, c)
+}
+
 /// 1.3 times its Windows ascent plus descent with the extra split evenly above and below.
 pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
     static CACHE: OnceLock<Mutex<HashMap<u32, (f64, f64)>>> = OnceLock::new();
@@ -757,6 +812,29 @@ mod tests {
             assert_eq!(measured_line_metrics(family), Some((0.969, 0.329)), "{family}");
         }
         assert_eq!(measured_line_metrics("华文宋体"), None, "the installed STSong measures as itself");
+    }
+
+    #[test]
+    fn latin_widths_are_fixed_for_missing_chinese_families() {
+        let widths = |family: &str| ['2', ' ', 'W', '“'].map(|c| measured_advance(family, c));
+        assert_eq!(widths("宋体"), [Some(0.5), Some(0.245), Some(0.887), Some(1.0)]);
+        assert_eq!(widths("方正小标宋简体"), widths("SimSun"));
+        assert_eq!(widths("黑体"), [Some(0.58), Some(0.5), Some(0.92), Some(1.0)]);
+        assert_eq!(widths("仿宋_GB2312"), widths("FangSong"));
+        assert_eq!(widths("仿宋")[1], Some(0.449));
+        assert_eq!(widths("等线")[3], Some(0.355));
+        for (family, c) in [("华文宋体", 'a'), ("KaiTi_GB2312", 'a'), ("Cambria", 'a'), ("宋体", '国'), ("宋体", '\u{7f}')] {
+            assert_eq!(measured_advance(family, c), None, "{family}");
+        }
+    }
+
+    #[test]
+    fn an_installed_face_by_its_chinese_name_is_no_substitute() {
+        for (chinese, own) in [("华文宋体", "STSong"), ("华文楷体", "STKaiti"), ("华文仿宋", "STFangsong"), ("华文细黑", "STXihei")] {
+            let (by_chinese, by_own) = (resolve(chinese, false, false), resolve(own, false, false));
+            assert_eq!(by_chinese.substituted, by_own.substituted, "{chinese}");
+            assert!(by_own.substituted || by_chinese.face.id() == by_own.face.id(), "{chinese}");
+        }
     }
 
     #[test]
