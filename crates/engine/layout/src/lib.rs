@@ -1053,6 +1053,8 @@ struct PageBuilder<'a> {
     /// Where the current section's footers start (default, even and first page): the body ends
     /// above a footer that reaches past the bottom margin.
     footer_tops: [f32; 3],
+    /// Where the text of even pages starts, under their own header.
+    even_top: Option<f32>,
     /// Even pages take the even footer.
     even_odd: bool,
     /// The next page is the first of its section.
@@ -1370,6 +1372,8 @@ impl PageBuilder<'_> {
         }
         let s = self.sect;
         self.number = self.next_number.take().unwrap_or_else(|| self.number.saturating_add(1));
+        let titled = self.section_start && s.title_page;
+        let body_top = self.even_top.filter(|_| !titled && self.even_odd && self.number.is_multiple_of(2)).unwrap_or(body_top);
         let (w, h) = if self.web { (s.page_width, f32::MAX / 4.0) } else { (s.page_width, s.page_height) };
         let body = Rect::new(s.margin_left + s.gutter, body_top, s.text_width(), (s.page_height - s.margin_bottom - body_top).max(36.0));
         let mut decor = Vec::new();
@@ -1856,6 +1860,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         mid_page: false,
         after_break: false,
         footer_tops: [f32::MAX; 3],
+        even_top: None,
         even_odd: doc.settings.even_odd_headers,
         section_start: false,
         region: ColumnRegion::default(),
@@ -1878,6 +1883,11 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         // A turned section's headers and footers stay upright, clear of its turned body.
         let body_top = if web || frame.is_some() { sect.margin_top } else { body_top_for(&mut ctx, sect, sect.headers.default) };
         let first_top = if web || frame.is_some() || !sect.title_page { body_top } else { body_top_for(&mut ctx, sect, sect.headers.first) };
+        pb.even_top = if web || frame.is_some() || !pb.even_odd {
+            None
+        } else {
+            Some(body_top_for(&mut ctx, sect, sect.headers.even.or(sect.headers.default)))
+        };
         if frame.is_some() {
             pb.footer_tops = [f32::MAX; 3];
         } else if !web {
@@ -2086,7 +2096,7 @@ fn body_top_for(ctx: &mut Ctx, sect: &SectionProps, header: Option<u32>) -> f32 
     let blocks = part.blocks.clone();
     // Placed as `headers_footers` draws it, so page-relative floats wrap the same way.
     let frame = PageFrame { sect, origin: (sect.margin_left + sect.gutter, sect.header), even: false };
-    let h = layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, Some(frame)).height;
+    let h = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, Some(frame)).height);
     // The body starts right below a header that reaches past the top margin, no gap.
     sect.margin_top.max(sect.header + h)
 }
@@ -2096,8 +2106,16 @@ fn footer_top_for(ctx: &mut Ctx, sect: &SectionProps, footer: Option<u32>) -> f3
     let Some(id) = footer else { return f32::MAX };
     let Some(part) = ctx.doc.parts.get(&id) else { return f32::MAX };
     let blocks = part.blocks.clone();
-    let h = layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, None).height;
+    let h = off_grid(ctx, |ctx| layout_box(ctx, StoryRef::Part(id), &blocks, &[], sect.text_width(), None, 0, None).height);
     sect.page_height - sect.footer - h
+}
+
+/// Lay out header or footer text: a section's document grid holds its body text only.
+fn off_grid<T>(ctx: &mut Ctx, lay: impl FnOnce(&mut Ctx) -> T) -> T {
+    let (lines, chars) = (ctx.grid_pitch.take(), ctx.char_grid.take());
+    let laid = lay(ctx);
+    (ctx.grid_pitch, ctx.char_grid) = (lines, chars);
+    laid
 }
 
 /// Where a box of laid-out items sits on its page, for floating objects positioned relative to
@@ -3346,7 +3364,8 @@ fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(usize, &Secti
         if page.blank {
             continue;
         }
-        ctx.grid_pitch = sect.grid.as_ref().and_then(|grid| grid.line_pitch_points());
+        // The document grid holds body text only.
+        (ctx.grid_pitch, ctx.char_grid) = (None, None);
         // Inherit header/footer references from earlier sections ("link to previous").
         let pick = |get: &dyn Fn(&SectionProps) -> kition_doc_doc::section::HeaderSet| -> Option<u32> {
             let mut set = get(sect);
