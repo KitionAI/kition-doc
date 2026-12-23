@@ -25,6 +25,12 @@ fn texts(doc: &DocDocument) -> Vec<String> {
     blocks(doc).iter().map(|block| block["text"].as_str().unwrap_or_default().to_owned()).collect()
 }
 
+/// The body's paragraphs with the text of the fields in them, which [`texts`] leaves out.
+fn texts_with_fields(doc: &mut DocDocument) -> Vec<String> {
+    let inspect = doc.execute("file.inspect", json!({})).unwrap();
+    inspect["blocks"].as_array().unwrap().iter().map(|block| block["text"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
 /// Everything the file keeps of the body block at `index`: its text, formats and properties.
 fn whole(doc: &mut DocDocument, index: usize) -> Value {
     doc.execute("file.paragraph", json!({ "path": [index] })).unwrap()
@@ -169,7 +175,8 @@ fn a_citation_keeps_the_text_it_cites() {
                     doc.execute(command, params).unwrap();
                 }
             }
-            assert_eq!(texts(&doc), expected);
+            assert_eq!(texts_with_fields(&mut doc), expected, "the citation stands after the text");
+            assert_eq!(texts(&doc), ["first: original must stay.", "Second line."], "the text stays");
         }
     }
 }

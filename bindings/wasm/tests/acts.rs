@@ -92,8 +92,7 @@ fn on_selects_the_named_paragraphs_whole() {
     assert!(doc.set_context(&CallContext { on: vec![], part: Some(json!({ "page": 2 })), time: None }).is_err());
 }
 
-/// A format of paragraphs with others between them is one step: one Undo takes all of it back, and
-/// a refused one changes none of them.
+/// A format of paragraphs with others between them is one step: one Undo takes all of it back.
 #[test]
 fn a_format_of_paragraphs_apart_is_one_undo_step() {
     let bytes = fixture();
@@ -105,7 +104,7 @@ fn a_format_of_paragraphs_apart_is_one_undo_step() {
     };
     let before = styles(&doc);
     let on = vec![json!(ids[6]), json!(ids[8]), json!(ids[10])];
-    doc.set_context(&CallContext { on: on.clone(), part: None, time: None }).unwrap();
+    doc.set_context(&CallContext { on, part: None, time: None }).unwrap();
     doc.execute("paragraph.set", json!({ "props": { "style": "Heading2" } })).unwrap();
     let after = styles(&doc);
     let heading = json!("Heading2");
@@ -114,9 +113,48 @@ fn a_format_of_paragraphs_apart_is_one_undo_step() {
     }
     doc.execute("edit.undo", json!({})).unwrap();
     assert_eq!(styles(&doc), before, "one Undo");
-    doc.set_context(&CallContext { on, part: None, time: None }).unwrap();
-    assert!(doc.execute("paragraph.set", json!({ "props": { "style": "NoSuchStyle" } })).is_err());
-    assert_eq!(styles(&doc), before, "a refused step changes none of them");
+}
+
+/// A step refused part-way leaves nothing of itself. The page of the first named paragraph has room
+/// for the margins, the page of the last one has not: neither section gets them, and the next Undo
+/// takes back the edit before the refused one.
+#[test]
+fn a_step_refused_part_way_is_taken_back() {
+    let bytes = fixture();
+    let mut doc = open(&bytes);
+    let ids = body_ids(&doc);
+    let on = |doc: &mut DocDocument, named: &[usize]| {
+        let on = named.iter().map(|k| json!(ids[*k])).collect();
+        doc.set_context(&CallContext { on, part: None, time: None }).unwrap();
+    };
+    let page = |doc: &mut DocDocument, k: usize| {
+        on(doc, &[k]);
+        doc.execute("page.section", json!({})).unwrap()
+    };
+    on(&mut doc, &[8]);
+    doc.execute("page.break", json!({ "kind": "nextPage" })).unwrap();
+    let wide = page(&mut doc, 10)["pageSize"].clone();
+    on(&mut doc, &[10]);
+    doc.execute("page.size", json!({ "width": 200, "height": 300 })).unwrap();
+    assert_ne!(page(&mut doc, 10)["pageSize"], wide, "a small page after the break");
+    assert_eq!(page(&mut doc, 6)["pageSize"], wide, "the page before it is as it was");
+
+    let margins = json!({ "left": 100, "right": 100 });
+    let old = page(&mut doc, 6)["margins"].clone();
+    on(&mut doc, &[6]);
+    doc.execute("page.margins", margins.clone()).unwrap();
+    assert_ne!(page(&mut doc, 6)["margins"], old, "the first page has room for them");
+    doc.execute("edit.undo", json!({})).unwrap();
+
+    on(&mut doc, &[6, 10]);
+    let whole = |doc: &mut DocDocument| outcome(doc, "page.section", &json!({})).1;
+    let before = whole(&mut doc);
+    let error = doc.execute("page.margins", margins).unwrap_err();
+    assert!(error.contains("no room for text"), "{error}");
+    assert_eq!(whole(&mut doc), before, "the refused step changed the document");
+    assert_eq!(page(&mut doc, 6)["margins"], old, "the first section's margins are taken back");
+    doc.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(page(&mut doc, 10)["pageSize"], wide, "the step before the refused one is undone");
 }
 
 /// A part is named by its id alone (`{"id": "page:1"}`, a paragraph's or a table's id as

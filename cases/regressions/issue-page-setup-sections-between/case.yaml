@@ -5,7 +5,8 @@ intent: >-
   A step that sets the page (page.pageSetup, page.columns, page.lineNumbers, page.borders) acts on
   the sections the paragraphs its `on` names are in and on no other: with two paragraphs of the
   first and the third section named, the second keeps its page. It was changed with them, and
-  page.borders reached the last one's section only.
+  page.borders reached the last one's section only. A step that one of the sections refuses (margins
+  its page has no room for) changes none of them.
 layer: gate
 source:
   kind: issue
@@ -14,6 +15,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-doc, test: on_paragraphs, filter: a_page_setting_leaves_the_sections_between_the_named_ones }
+  - cargo-test: { package: kition-doc-kit, test: acts, filter: a_step_refused_part_way_is_taken_back }
 expected:
   - actual: out:exit
     compare: exit
