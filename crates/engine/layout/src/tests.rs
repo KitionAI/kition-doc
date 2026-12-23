@@ -3189,13 +3189,13 @@ fn objects_that_may_not_overlap_stand_one_below_the_other() {
 
 #[test]
 fn a_character_grid_gives_chinese_characters_whole_cells() {
-    // `linesAndChars` with charSpace 13735 (as in 出师表): each Chinese character
+    // `snapToChars` with charSpace 13735: each Chinese character
     // takes a cell of the normal size plus charSpace/4096 pt (13.85 pt at 10.5 pt); Latin text
     // keeps its own widths.
     let mut d = Document::from_text("汉字Ab");
     d.styles.default_chr.size = Some(10.5);
     d.last_section.grid =
-        Some(kition_doc_doc::section::DocumentGrid { kind: Some("linesAndChars".into()), line_pitch: Some(407), char_space: Some(13735) });
+        Some(kition_doc_doc::section::DocumentGrid { kind: Some("snapToChars".into()), line_pitch: Some(407), char_space: Some(13735) });
     let l = lay(&d);
     let Placed::Lines { para, .. } = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })).unwrap() else { panic!() };
     let pitch = 10.5 + 13735.0 / 4096.0;
