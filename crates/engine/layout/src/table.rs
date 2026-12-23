@@ -1107,7 +1107,7 @@ fn is_automatic(t: &Table) -> bool {
 ///   the table, unless the table is already wider than the room it has. A table with no width
 ///   of its own and a grid wider than its `room` (to its borders, from its indent) narrows to
 ///   it, every column in proportion; one whose words widen it past the room gives up the
-///   excess from its last columns, and long words there break.
+///   excess from all its columns, in proportion to what each has to spare over its longest word.
 fn autofit(grid: &mut [f32], content: &[(f32, f32)], t: &Table, avail: f32, room: Option<f32>) {
     if grid.len() != content.len() || !avail.is_finite() {
         return;
@@ -1128,7 +1128,7 @@ fn autofit(grid: &mut [f32], content: &[(f32, f32)], t: &Table, avail: f32, room
         return;
     }
     let sum = grid.iter().sum::<f32>();
-    if sum <= avail + 0.01 {
+    if sum <= room.unwrap_or(avail).max(avail) + 0.01 {
         for (w, c) in grid.iter_mut().zip(content) {
             *w = w.max(c.0);
         }
@@ -1139,13 +1139,13 @@ fn autofit(grid: &mut [f32], content: &[(f32, f32)], t: &Table, avail: f32, room
         }
         return;
     }
-    let mut excess = grid.iter().sum::<f32>() - room.unwrap_or(avail);
-    for (w, c) in grid.iter_mut().zip(content).rev() {
-        if excess <= 0.01 {
-            break;
+    let excess = grid.iter().sum::<f32>() - room.unwrap_or(avail);
+    let spare = |w: f32, c: &(f32, f32)| (w - c.0.max(4.0)).max(0.0);
+    let all: f32 = grid.iter().zip(content).map(|(w, c)| spare(*w, c)).sum();
+    if excess > 0.01 && all > 0.0 {
+        let share = (excess / all).min(1.0);
+        for (w, c) in grid.iter_mut().zip(content) {
+            *w -= spare(*w, c) * share;
         }
-        let give = (*w - c.0.max(4.0)).clamp(0.0, excess);
-        *w -= give;
-        excess -= give;
     }
 }

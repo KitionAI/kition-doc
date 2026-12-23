@@ -4099,6 +4099,33 @@ fn autofit_grows_a_column_for_its_word_only_while_the_table_has_room() {
 }
 
 #[test]
+fn autofit_takes_a_words_room_from_every_column_with_some_to_spare() {
+    let text = |s: &str| kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text(s, Default::default()));
+    // The room is 478.8 pt, to the borders: a grid between it and the 468 pt text column still grows
+    // for a word, and what the table then lacks comes out of the other columns, each giving in
+    // proportion to what it has over its own longest word.
+    let mut t = Table::new(1, 4, 468.0);
+    t.grid = vec![300.0, 20.0, 120.0, 38.8];
+    t.rows[0].cells[1].blocks = vec![text("Unbreakable")];
+    for cell in [0, 2, 3] {
+        t.rows[0].cells[cell].blocks = vec![text("x")];
+    }
+    let mut d = Document::from_text("After");
+    d.insert_block(StoryRef::Body, &Path::top(0), kition_doc_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let x = |c: u32| para_at(&l, &[0, 0, c, 0])[0].0;
+    assert_eq!(para_at(&l, &[0, 0, 1, 0])[0].2, 1, "the word is broken");
+    let (first, second, third) = (x(1) - x(0), x(2) - x(1), x(3) - x(2));
+    let last = 478.8 - first - second - third;
+    let given = [300.0 - first, 120.0 - third, 38.8 - last];
+    assert!((given.iter().sum::<f32>() - (second - 20.0)).abs() < 0.1 && given[2] > 0.5, "{given:?}, {second}");
+    // The three hold the same letter: what is left above it shrank by the same factor in each.
+    let factor = |a: f32, b: f32, c: f32, d: f32| (a - b) / (c - d);
+    let (wide, narrow) = (factor(first, third, 300.0, 120.0), factor(third, last, 120.0, 38.8));
+    assert!((wide - narrow).abs() < 0.01 && wide < 0.95, "{wide} {narrow}");
+}
+
+#[test]
 fn a_tables_double_border_takes_its_whole_extent() {
     use kition_doc_doc::props::{Border, BorderStyle, Borders};
     // Double-bordered tables: a double outer border 0.5 pt wide takes 1.5 pt
