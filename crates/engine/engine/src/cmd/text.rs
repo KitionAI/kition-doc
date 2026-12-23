@@ -55,7 +55,10 @@ fn autoformat(s: &mut Session, text: &str) -> Option<String> {
 fn insert(s: &mut Session, v: &Value) -> CmdResult {
     let text = p::req_str(v, "text")?;
     let raw = p::bool(v, "raw").unwrap_or(false);
-    let t = if raw { None } else { autoformat(s, text) };
+    // AutoCorrect and the changes made while typing are for a person's keys: text given by anyone
+    // else is written as it is.
+    let person = s.by_person();
+    let t = if raw || !person { None } else { autoformat(s, text) };
     type_text(s, t.as_deref().unwrap_or(text))?;
     let trigger = text.chars().count() == 1 && text.chars().all(|c| c == ' ' || ",.;:!?".contains(c));
     if raw || !trigger {
@@ -66,11 +69,11 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     let typed = s.doc.para_at(&f).cloned().map(|p| (p, s.sel.clone()));
     // A list label ("a. ") becomes a list before AutoCorrect could capitalise it.
     let listed = text == " " && list_autoformat(s)?;
-    if !listed {
+    if person && !listed {
         super::tools::autocorrect(s)?;
-    }
-    if text == " " && !listed {
-        dash_autoformat(s)?;
+        if text == " " {
+            dash_autoformat(s)?;
+        }
     }
     if let Some((para, sel)) = typed
         && s.doc.para_at(&f) != Some(&para)
@@ -228,12 +231,18 @@ fn new_paragraph(s: &mut Session, _: &Value) -> CmdResult {
     if border_line_autoformat(s, &at)? {
         return sel_result(s);
     }
-    // Enter finishes a word like a space does ("teh" → "the", sentence capitals, links).
-    if s.sel.is_collapsed() && at.off > 0 {
+    // Enter finishes a word like a space does ("teh" → "the", sentence capitals, links); a person's
+    // does, not an agent's call.
+    if s.by_person() && s.sel.is_collapsed() && at.off > 0 {
         super::tools::autocorrect_word(s, true)?;
         at = s.sel.focus.clone();
     }
-    let new = split_para(s, &at)?;
+    split_at(s, &at)
+}
+
+/// Starts a new paragraph at `at`, the caret in it: what Enter does once the word before it is done.
+pub(super) fn split_at(s: &mut Session, at: &Pos) -> CmdResult {
+    let new = split_para(s, at)?;
     // Formatting picked at the caret (Bold off after bold text) is the new paragraph's: its mark
     // takes it, so the list number it shows is formatted as the text typed there will be.
     if let Some(pending) = s.pending.clone()

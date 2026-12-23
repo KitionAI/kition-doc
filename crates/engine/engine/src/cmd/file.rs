@@ -136,18 +136,22 @@ fn index_param(v: &Value, key: &str) -> Option<usize> {
     v.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok())
 }
 
-/// `paragraph.insert`: the caret steps a person would take (end of the paragraph, Enter, type).
+/// `paragraph.insert`: a paragraph split off at the end (or the start) of the one named, as Enter
+/// does there, with `text` in it. Nothing is corrected as when typing: the text of the paragraph
+/// named and the text given stay as they are.
 fn para_insert(s: &mut Session, v: &Value) -> CmdResult {
     let text = p::req_str(v, "text")?.to_owned();
     if let Some(after) = index_param(v, "after") {
         let len = para_len(s, after)?;
         s.run("caret.set", &json!({"pos": {"block": after, "off": len}}))?;
-        s.run("text.newParagraph", &json!({}))?;
+        let at = s.sel.focus.clone();
+        super::text::split_at(s, &at)?;
     } else if let Some(before) = index_param(v, "before") {
         para_len(s, before)?;
         let named = body_para_id(s, before);
         s.run("caret.set", &json!({"pos": {"block": before, "off": 0}}))?;
-        s.run("text.newParagraph", &json!({}))?;
+        let at = s.sel.focus.clone();
+        super::text::split_at(s, &at)?;
         // The new paragraph is the one before: the paragraph named keeps its id after it. (Enter
         // at the start of an empty paragraph leaves the id on the first of the two.)
         if named.is_some() && body_para_id(s, before) == named {
@@ -162,7 +166,7 @@ fn para_insert(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("give `after` or `before` (a paragraph index)".into()));
     }
     if !text.is_empty() {
-        s.run("text.insert", &json!({"text": text}))?;
+        s.run("text.insert", &json!({"text": text, "raw": true}))?;
     }
     sel_result(s)
 }
@@ -188,7 +192,7 @@ fn para_text(s: &mut Session, v: &Value) -> CmdResult {
             s.run("text.delete", &json!({}))?;
         }
     } else {
-        s.run("text.insert", &json!({"text": text}))?;
+        s.run("text.insert", &json!({"text": text, "raw": true}))?;
     }
     sel_result(s)
 }

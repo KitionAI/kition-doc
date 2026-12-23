@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-insert-autocorrects-previous
+feature: doc.agent.act
+intent: >-
+  An agent's paragraph.insert leaves the last word of the paragraph it goes after, and its own text,
+  as they were written: "npm", "teh", "(c)" and "wait..." were AutoCorrected as if a person had
+  pressed Enter there. So does its text at a caret. A person's typing is corrected as before.
+layer: gate
+source:
+  kind: issue
+  from: a paragraph changed when another was inserted after it (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: an_inserted_paragraph_leaves_the_last_word_before_it }
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: an_agents_text_at_a_caret_is_written_as_it_is }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

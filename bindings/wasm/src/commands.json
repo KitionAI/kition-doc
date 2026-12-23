@@ -5914,7 +5914,7 @@
   "description": "Sets the left, right and first-line indents of the selected paragraphs in points (a negative first line is hanging)."
  },
  "paragraph.insert": {
-  "description": "Inserts a new paragraph with text after or before a body paragraph, keeping the neighbouring style; answers the new paragraph's id.",
+  "description": "Inserts a new paragraph with text after or before a body paragraph, keeping the neighbouring style; the text is written as given, and the neighbour's stays as it is (no AutoCorrect). Answers the new paragraph's id.",
   "params": {
    "after": {
     "type": "string",

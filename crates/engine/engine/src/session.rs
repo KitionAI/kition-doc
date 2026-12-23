@@ -1079,6 +1079,12 @@ impl Session {
         self.view.read_mode && person && !matches!(family, "view" | "file") && !is_comment_command(id) && !matches!(id, "edit.undo" | "edit.redo")
     }
 
+    /// Whether the running command is a person's (their key, or a button of the editor), not an
+    /// agent's or an extension's call.
+    pub fn by_person(&self) -> bool {
+        self.origin.as_ref().is_none_or(|origin| origin.kind == kdm_model::kition_kit::kdm::OriginKind::Person)
+    }
+
     /// Whether only comments may be written ([`Session::set_comment_only`]).
     pub fn comment_only(&self) -> bool {
         self.comment_only

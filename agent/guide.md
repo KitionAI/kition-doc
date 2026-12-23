@@ -250,7 +250,7 @@ else (`others` says what). What a write rests on:
   paragraphs' characters carry (typing in them applies; a word of them bolded refuses); a
   paragraph command (`paragraph.*`, the alignments) holds their paragraph properties.
 - **`paragraph.insert`** (`after`/`before`): the paragraph's properties, and what Enter reads at
-  its end: whether it is empty, what AutoCorrect does to its last word, its last character's
+  its end: whether it is empty, what AutoCorrect would do to its last word, its last character's
   formatting, its style's `next`.
 - **A style** (`style`, `basedOn`, `next`): that style (a change of another style applies).
 - **`drawing.*` by id**: what they name, every field of it. `drawing.erase` holds the ink strokes its path takes; `drawing.ink` and

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An agent's text is written as it is given, and `paragraph.insert` leaves the paragraph next to it alone: AutoCorrect ran as if a person had pressed Enter, so `npm` became `Npm` and `Copyright (c)` became `Copyright ©` when a paragraph was inserted after it. A person's typing is corrected as before.
 - Korean text shows: the kit carries Nanum Gothic (2 MB), which the editor loads only once a document has text that needs it. Every syllable was a box, in the editor and in the headless kit's previews and exports. All other text looks as before, and a document without Korean text is not laid out again for it.
 - A command that inserts something puts it after the paragraph its `on` names, whose text stays: `table.insert`, `drawing.insert`, `toc.insert`, `pageNumber.insert` at the caret, notes, fields, breaks and the others replaced the paragraph's text. A range of a paragraph in `on` is still the text to replace, and `text.insert` and pasting still write over the paragraphs `on` names.
 - A step acts on the paragraphs its `on` names and on no other. Formatting two paragraphs with others between them (`format.set`, `paragraph.set`) leaves those as they are, as it does the cells between two cells of a table; a command that acts on one stretch of text, such as `text.insert`, `text.delete` or `paragraph.numbering`, is refused there and names the paragraphs between. All of them were changed before.
