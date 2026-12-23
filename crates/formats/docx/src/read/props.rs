@@ -737,7 +737,8 @@ pub fn sectpr(ctx: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                     Some("continuous") => LineNumberRestart::Continuous,
                     _ => LineNumberRestart::Page,
                 };
-                s.line_numbers = Some(l);
+                // Counting by none numbers no line.
+                s.line_numbers = (k.attr("w:countBy").and_then(u32_of) != Some(0)).then_some(l);
             }
             "w:vAlign" => {
                 s.vertical_align = match k.attr("w:val") {
@@ -766,7 +767,12 @@ fn table_float(e: &El) -> TableFloat {
     let align = |n: &str| e.attr(n).and_then(FloatAlign::from_ooxml);
     TableFloat {
         h_rel: rel("w:horzAnchor", Anchor::Column),
-        v_rel: rel("w:vertAnchor", Anchor::Paragraph),
+        // Left out, the margin.
+        v_rel: match e.attr("w:vertAnchor") {
+            Some("page") => Anchor::Page,
+            Some("text") => Anchor::Paragraph,
+            _ => Anchor::Margin,
+        },
         x: pt("w:tblpX"),
         y: pt("w:tblpY"),
         h_align: align("w:tblpXSpec"),
