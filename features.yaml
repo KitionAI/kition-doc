@@ -175,7 +175,7 @@ features:
     status: partial
     paths: [crates/engine/doc/src/section.rs, crates/engine/engine/tests/chinese_numbering.rs]
     gap: The reference pages only show values up to three; forms above ten follow standard Chinese numerals, unconfirmed against a reference. Other ECMA-376 number formats still read as decimal and save as decimal.
-    cases: [regressions/issue-chinese-numbering]
+    cases: [regressions/issue-chinese-numbering, regressions/issue-label-opening-mark]
     since: "2026-11-17"
   - id: doc.layout.font-substitution
     title: Missing Latin families fall back to PingFang SC (Calibri and Aptos to Helvetica Neue after Carlito), missing Song, Ming, Hei, Kai and FangSong (宋体, 新細明體, 黑体, 楷体, 仿宋) families to an installed face of their style, and equation text falls back for letters its font lacks

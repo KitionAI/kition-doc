@@ -34,7 +34,18 @@ fn open(body: &str, section: &str, settings: &str, headers: [&str; 2]) -> Docume
     let [default, even] = headers.map(|paragraphs| format!(r#"<w:hdr {NS}>{paragraphs}<w:p/></w:hdr>"#));
     let base = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let relations = format!(
-        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="{base}/styles" Target="styles.xml"/><Relationship Id="rIdT" Type="{base}/settings" Target="settings.xml"/><Relationship Id="rIdD" Type="{base}/header" Target="header1.xml"/><Relationship Id="rIdE" Type="{base}/header" Target="header2.xml"/></Relationships>"#
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="{base}/styles" Target="styles.xml"/><Relationship Id="rIdT" Type="{base}/settings" Target="settings.xml"/><Relationship Id="rIdD" Type="{base}/header" Target="header1.xml"/><Relationship Id="rIdE" Type="{base}/header" Target="header2.xml"/><Relationship Id="rIdN" Type="{base}/numbering" Target="numbering.xml"/></Relationships>"#
+    );
+    // List 1 numbers "（一）" and list 2 "(一)", with nothing between the number and the text.
+    let list = |id: u32, text: &str| {
+        format!(
+            r#"<w:abstractNum w:abstractNumId="{id}"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="chineseCounting"/><w:suff w:val="nothing"/><w:lvlText w:val="{text}"/><w:pPr><w:ind w:left="0" w:firstLine="0"/></w:pPr><w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr></w:lvl></w:abstractNum>"#
+        )
+    };
+    let numbering = format!(
+        r#"<w:numbering {NS}>{}{}<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#,
+        list(1, "（%1）"),
+        list(2, "(%1)")
     );
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (name, data) in [
@@ -43,6 +54,7 @@ fn open(body: &str, section: &str, settings: &str, headers: [&str; 2]) -> Docume
         ("word/settings.xml", &settings),
         ("word/header1.xml", &default),
         ("word/header2.xml", &even),
+        ("word/numbering.xml", &numbering),
         ("word/_rels/document.xml.rels", &relations),
     ] {
         zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
@@ -349,6 +361,20 @@ fn two_line_border_is_saved() {
     let doc = saved(&open(&table, "", "", [""; 2]));
     let borders = first_table(&doc).rows[0].cells[0].props.borders.clone().unwrap();
     assert_eq!((borders.top.unwrap().style, borders.bottom.unwrap().style), (BorderStyle::ThinThick, BorderStyle::ThickThin));
+}
+
+#[test]
+fn label_opening_mark_brings_the_text_half_a_character_nearer() {
+    let start = |list: u32, properties: &str| {
+        let numbered = format!(r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{list}"/></w:numPr>{properties}"#);
+        let laid = lay(&open(&paragraph(&numbered, "汉字"), "", "", [""; 2]));
+        let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+        (para.label.as_ref().unwrap().x, para.lines[0].xs[0])
+    };
+    let (plain, compressed) = (start(1, ""), start(1, "<w:topLinePunct/>"));
+    assert!(near(plain.0, compressed.0) && near(plain.1 - compressed.1, 8.0), "{plain:?} and {compressed:?}");
+    let (plain, compressed) = (start(2, ""), start(2, "<w:topLinePunct/>"));
+    assert!(near(plain.1, compressed.1), "{plain:?} and {compressed:?}");
 }
 
 #[test]

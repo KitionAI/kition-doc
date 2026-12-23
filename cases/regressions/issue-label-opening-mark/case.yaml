@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-label-opening-mark
+feature: doc.lists.chinese-numbering
+intent: >-
+  Where a paragraph compresses opening marks at a line start and its number begins with a full-width one, the text starts half that mark nearer and the number stays whole.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/official_documents.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: label_opening_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

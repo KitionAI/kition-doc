@@ -235,6 +235,9 @@ pub struct Label {
     pub runs: Vec<LabelRun>,
     pub x: f32,
     pub width: f32,
+    /// How much earlier the text after it starts: half the opening mark the label begins with,
+    /// where the paragraph compresses such marks at a line's start. The label itself stays whole.
+    pub open: f32,
 }
 
 /// Glyphs of a list label in one style, and the bytes of its text they show.
@@ -1307,7 +1310,9 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             x += c.adv;
         }
         b.glyphs.truncate(before_g);
-        Label { text, style, glyphs, runs, x: 0.0, width: x }
+        let opens = crate::compression::openers(cl.get(..1).unwrap_or(&[]), &text, rp.top_line_punct);
+        let open = if opens.first() == Some(&true) { cl.first().map_or(0.0, |c| c.adv / 2.0) } else { 0.0 };
+        Label { text, style, glyphs, runs, x: 0.0, width: x, open }
     });
 
     // A space beside Chinese text or another space, with single-byte and double-byte widths
@@ -1754,7 +1759,7 @@ fn break_lines(
                 Some(Align::Right) => left - lab.width,
                 _ => left,
             };
-            let end = lab.x + lab.width;
+            let end = lab.x + lab.width - lab.open;
             x = match suffix.unwrap_or(LevelSuffix::Tab) {
                 LevelSuffix::Tab => {
                     let t = next_tab(end, &rp.tabs, default_tab, hanging_at).pos;
