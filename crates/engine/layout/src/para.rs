@@ -1445,7 +1445,8 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         hang: crate::compression::hangers(&pl.clusters, &pl.styles, &p.text, pl.rp.overflow_punct),
         gaps,
         reach,
-        spread: crate::compression::spreads(&pl.clusters, &p.text),
+        spread: crate::compression::spreads(&pl.clusters, &pl.styles, &p.text),
+        open: crate::compression::openers(&pl.clusters, &p.text, pl.rp.top_line_punct),
     };
     for index in 0..pl.clusters.len() {
         if fit.contains(index) {
@@ -1765,6 +1766,12 @@ fn break_lines(
                 LevelSuffix::Space => end + pl.styles.get(lab.style as usize).map(|s| s.size * 0.25).unwrap_or(3.0),
                 LevelSuffix::Nothing => end,
             };
+        }
+        // `w:topLinePunct`: an opening mark at the line's start gives up its blank left half.
+        if marks.open.get(i).copied().unwrap_or(false)
+            && let Some(c) = pl.clusters.get(i)
+        {
+            x -= c.adv / 2.0;
         }
         let line_start_x = x;
         let c0 = i;

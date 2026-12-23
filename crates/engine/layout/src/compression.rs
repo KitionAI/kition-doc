@@ -129,17 +129,31 @@ pub(super) struct Marks {
     pub reach: Vec<f32>,
     /// Whether each cluster spreads when a justified line has no spaces ([`spreads`]).
     pub spread: Vec<bool>,
+    /// Whether each cluster gives up its blank left half at a line's start ([`openers`]).
+    pub open: Vec<bool>,
+}
+
+/// Whether each cluster is a full-width opening mark that gives up its blank left half at a
+/// line's start (`w:topLinePunct`). Empty when the paragraph doesn't compress such marks.
+pub(super) fn openers(clusters: &[Cluster], text: &str, compress: bool) -> Vec<bool> {
+    if !compress {
+        return Vec::new();
+    }
+    let opening = |c: char| matches!(c, '（' | '〔' | '［' | '｛' | '《' | '〈' | '「' | '『' | '【' | '〖');
+    clusters.iter().map(|c| c.kind == ClKind::Text && text.get(c.start..c.end).and_then(|s| s.chars().next()).is_some_and(opening)).collect()
 }
 
 /// Whether each cluster takes part in spreading a justified line that has no spaces: East Asian
 /// text and inline objects do, as East Asian justification shares the slack between them; Latin
 /// letters, digits and other text keep together, so a word is never pulled apart.
-pub(super) fn spreads(clusters: &[Cluster], text: &str) -> Vec<bool> {
+pub(super) fn spreads(clusters: &[Cluster], styles: &[StyleRun], text: &str) -> Vec<bool> {
     clusters
         .iter()
         .map(|cluster| match cluster.kind {
             ClKind::Object(_) => true,
-            ClKind::Text => text.get(cluster.start..cluster.end).and_then(|s| s.chars().next()).is_some_and(crate::kinsoku::is_east_asian),
+            ClKind::Text => text.get(cluster.start..cluster.end).and_then(|s| s.chars().next()).is_some_and(|c| {
+                crate::kinsoku::is_east_asian(c) || styles.get(cluster.style as usize).is_some_and(|style| style.rc.uses_east_asian(c))
+            }),
             _ => false,
         })
         .collect()
