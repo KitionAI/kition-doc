@@ -1,6 +1,6 @@
 //! Writes the conformance fixtures (KHP `spec/conformance.md`): `basic.docx`, which `doc_check`
 //! finds clean, and the same document as `basic.kdoc` (`-- conformance basic.kdoc` writes it alone
-//! from the `basic.docx` there), and one `check-<code>.docx` per code of `agent/checks.json`, each a document on
+//! from the `basic.docx` there), and one `check-<code>` document per code of `agent/checks.json`, on
 //! which the check reports that code. `cargo run -p kition-doc-kit --example checks -- conformance`.
 //! The documents are built on the model and written by the engine's own DOCX writer, so they are
 //! the same on every run.
@@ -260,6 +260,16 @@ fn main() -> Result<(), String> {
     if only == ["basic.kdoc"] {
         let bytes = std::fs::read(Path::new(&dir).join("basic.docx")).map_err(|error| format!("basic.docx: {error}"))?;
         return as_kdoc(Path::new(&dir), "basic.docx", &bytes, "basic.kdoc");
+    }
+    // A watermark is kept in the kit's own format, not in a `.docx`.
+    let glyph = "check-missing-glyph.kdoc";
+    if only.is_empty() || only.iter().any(|wanted| wanted == glyph) {
+        use kition_kit::KitDocument;
+        let mut doc = kition_doc_kit::DocDocument::create(glyph, 0, 0)?;
+        doc.execute("text.insert", serde_json::json!({ "text": "A page with a watermark." }))?;
+        doc.execute("page.watermark", serde_json::json!({ "text": "Draft \u{378}" }))?;
+        std::fs::write(Path::new(&dir).join(glyph), doc.save(Some(glyph))?).map_err(|error| format!("{glyph}: {error}"))?;
+        println!("wrote {glyph}");
     }
     for (name, doc) in fixtures() {
         if !only.is_empty() && !only.iter().any(|wanted| wanted == name) {

@@ -2,16 +2,17 @@
 //! Standard 2.0 A21): pictures whose image the document lacks, internal links and field
 //! references to bookmarks that do not exist, fields whose result is an error, note references
 //! without their note, headings with no text, table rows that do not fill the table's grid,
-//! pictures without alternative text, fonts drawn with a substitute, tracked changes left in
-//! the document, and what does not fit where it is (KHP A40): text past its text box or its
-//! exact-height row, objects and table columns off the page, and rows a page break cuts. A target names its paragraph by the id an agent names it by (`para:` and eight hex
+//! pictures without alternative text, fonts drawn with a substitute, a watermark with characters
+//! no font has, tracked changes left in the document, and what does not fit where it is (KHP A40):
+//! text past its text box or its exact-height row, objects and table columns off the page, and rows
+//! a page break cuts. A target names its paragraph by the id an agent names it by (`para:` and eight hex
 //! digits, in the body, a table cell, a header, footer, note or text box), a picture or chart by its
 //! id (`"5"`, as `image.*` and `drawing.*` take it), and, in the body, the page; a fix names them so.
 //!
 //! Codes: `doc.missing-media`, `doc.broken-link`, `doc.broken-reference`, `doc.field-error`,
 //! `doc.missing-note`, `doc.empty-heading`, `doc.ragged-table`, `doc.missing-alt-text`,
-//! `doc.font-substituted`, `doc.tracked-changes`, `doc.text-overflow`, `doc.off-page`,
-//! `doc.split-row`, and `doc.truncated` when a code is found more
+//! `doc.font-substituted`, `doc.missing-glyph`, `doc.tracked-changes`, `doc.text-overflow`,
+//! `doc.off-page`, `doc.split-row`, and `doc.truncated` when a code is found more
 //! often than [`PER_CODE`] times.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,6 +51,13 @@ pub fn check(doc: &Document, layout: Option<&DocLayout>) -> Vec<Diagnostic> {
             .on(target),
         );
     }
+    if let Some(letters) = watermark_boxes(doc) {
+        found.push(Diagnostic::new(
+            "doc.missing-glyph",
+            Severity::Warning,
+            format!("No font here has the watermark's \"{letters}\": it is drawn as an empty box."),
+        ));
+    }
     if tracked > 0 {
         found.push(
             Diagnostic::new(
@@ -61,6 +69,17 @@ pub fn check(doc: &Document, layout: Option<&DocLayout>) -> Vec<Diagnostic> {
         );
     }
     found.finish()
+}
+
+/// The watermark's characters that neither its font nor any other here has, each once.
+fn watermark_boxes(doc: &Document) -> Option<String> {
+    let watermark = doc.settings.watermark.as_ref()?;
+    let charset = doc.settings.font_charset(&watermark.font);
+    let face = kition_doc_fonts::word::resolve_with_charset(&watermark.font, charset, false, false).face;
+    let drawn =
+        |c: char| c.is_whitespace() || c.is_control() || face.covers(c) || kition_doc_fonts::FontDb::global().fallback_for(c, face.id()).is_some();
+    let letters: BTreeSet<char> = watermark.text.chars().filter(|c| !drawn(*c)).collect();
+    (!letters.is_empty()).then(|| letters.into_iter().collect())
 }
 
 /// Every bookmark name in the document.
@@ -618,6 +637,25 @@ mod tests {
         let found = check(&doc, None);
         assert_eq!(found.iter().filter(|d| d.code == "doc.font-substituted").count(), 1);
         assert!(found.iter().any(|d| d.code == "doc.font-substituted" && d.message.contains("No Such Font Family 42")));
+    }
+
+    /// A character no font has is reported; one a fallback face draws is not.
+    #[test]
+    fn a_watermark_with_a_character_no_font_has() {
+        let mut doc = Document::new();
+        doc.body = vec![para("Body")];
+        let mut says = |text: &str| {
+            doc.settings.watermark = Some(kition_doc_doc::Watermark { text: text.into(), ..Default::default() });
+            check(&doc, None).into_iter().filter(|d| d.code == "doc.missing-glyph").map(|d| d.message).collect::<Vec<_>>()
+        };
+        assert_eq!(says("DRAFT 1"), Vec::<String>::new());
+        // U+0378 is no character of any script.
+        let found = says("DRAFT \u{378}\u{378}");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("\"\u{378}\""), "{found:?}");
+        if kition_doc_fonts::chinese_fonts().next().is_some() {
+            assert_eq!(says("\u{673a}\u{5bc6}"), Vec::<String>::new());
+        }
     }
 
     #[test]

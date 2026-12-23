@@ -589,6 +589,7 @@ features:
       - regressions/issue-nondrawable-font
       - regressions/issue-late-font-registration
       - regressions/issue-korean-text
+      - regressions/issue-watermark-fonts
       - regressions/issue-regional-cjk-fallback
       - regressions/issue-east-asian-font-hint
       - regressions/issue-unnamed-east-asian-font

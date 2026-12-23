@@ -361,6 +361,8 @@ only when it is what the person asked for. Every code the kit reports is on the
 - `doc.font-substituted` (info): a font, often the theme's Aptos, isn't installed here. The file
   keeps the font; only the preview and line breaks use a substitute. Don't change fonts to silence
   it unless asked.
+- `doc.missing-glyph` (warning): the watermark has a character no font here has, and shows an empty
+  box for it. Write it without that character with `page.watermark`.
 - `doc.text-overflow` (warning): text past the bottom of its text box, or of a table row of exact
   height. Make the box or the row taller, or the text shorter.
 - `doc.off-page` (warning): a drawing object, or a table's column, lies wholly outside its page.

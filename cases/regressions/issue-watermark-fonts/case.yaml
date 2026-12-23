@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-watermark-fonts
+feature: doc.layout.east-asian-font
+intent: >-
+  A watermark takes the letters its font lacks from the kit's fallback fonts, as body text does, on
+  screen, in a picture of the page and in a PDF, where it stays text (Chinese, Japanese and Korean
+  watermarks were drawn as boxes). A character no font has is reported by the document's checks.
+layer: gate
+source:
+  kind: issue
+  from: A Chinese watermark was drawn as boxes (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-pdf, filter: a_watermark_in_east_asian_text_is_text_in_the_file }
+  - cargo-test: { package: kition-doc-kit, test: korean_text, filter: a_watermark_draws_with_the_kits_own_fonts }
+  - cargo-test: { package: kition-doc-kit, filter: a_watermark_with_a_character_no_font_has }
+  - cargo-test: { package: kition-doc-kit, test: checks }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

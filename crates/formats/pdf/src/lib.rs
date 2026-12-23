@@ -1293,12 +1293,10 @@ impl Exporter<'_> {
     }
 
     fn watermark(&mut self, s: &mut Surface, wm: &kition_doc_doc::Watermark, w: f32, h: f32) {
-        let r = kition_doc_fonts::word::resolve_with_charset(&wm.font, self.doc.settings.font_charset(&wm.font), false, false);
-        let face = r.face;
-        let text: String = wm.text.chars().take(200).collect();
-        let shaped = kition_doc_fonts::shape(&face, &text, &[], |c| c);
-        let upem = face.upem.max(1.0) as f32;
-        let raw_w: f32 = shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() / upem;
+        let parts = kition_doc_layout::display::watermark_text(self.doc, wm);
+        // The width in ems: each part's in its own face's units.
+        let advance = |shaped: &[kition_doc_fonts::ShapedGlyph]| shaped.iter().map(|g| g.x_advance as f32).sum::<f32>();
+        let raw_w: f32 = parts.iter().map(|(face, _, shaped)| advance(shaped) / face.upem.max(1.0) as f32).sum();
         if raw_w <= 0.0 || !raw_w.is_finite() {
             return;
         }
@@ -1309,47 +1307,49 @@ impl Exporter<'_> {
         let (c, sn) = (angle.cos(), angle.sin());
         let (dx, dy) = (-raw_w * size / 2.0, size * 0.35);
         let (cx, cy) = (w / 2.0, hh / 2.0);
-        let font = self.font(&face);
-        if font.is_none() && !self.outlined.contains(&face.id()) {
-            return;
-        }
-        let glyphs: Vec<KrillaGlyph> = shaped
-            .iter()
-            .enumerate()
-            .map(|(i, g)| {
-                let end = shaped.iter().skip(i + 1).map(|n| n.cluster).find(|cl| *cl > g.cluster).unwrap_or(text.len());
-                let start = g.cluster.min(end);
-                KrillaGlyph::new(
-                    GlyphId::new(g.gid),
-                    g.x_advance as f32 / upem,
-                    g.x_offset as f32 / upem,
-                    g.y_offset as f32 / upem,
-                    0.0,
-                    start..end,
-                    None,
-                )
-            })
-            .collect();
         s.push_transform(&Transform::from_row(c, sn, -sn, c, c * dx - sn * dy + cx, sn * dx + c * dy + cy));
         s.set_stroke(None);
         let ink = self.doc.palette().or(&wm.color, kition_doc_doc::Rgb(0xC0, 0xC0, 0xC0));
         s.set_fill(Some(fill(ink, if wm.semitransparent { 0.5 } else { 1.0 })));
-        match font {
-            Some(font) => {
-                s.draw_glyphs(Point::from_xy(0.0, 0.0), &glyphs, font, &text, size, false);
-            }
-            None => {
-                let k = size / upem;
-                let mut x = 0.0;
-                let mut pen = Vec::with_capacity(shaped.len());
-                for g in &shaped {
-                    pen.push((g.gid, x + g.x_offset as f32 * k, -(g.y_offset as f32) * k));
-                    x += g.x_advance as f32 * k;
+        let mut x = 0.0;
+        for (face, text, shaped) in &parts {
+            let upem = face.upem.max(1.0) as f32;
+            match self.font(face) {
+                Some(font) => {
+                    let glyphs: Vec<KrillaGlyph> = shaped
+                        .iter()
+                        .enumerate()
+                        .map(|(i, g)| {
+                            let end = shaped.iter().skip(i + 1).map(|n| n.cluster).find(|cl| *cl > g.cluster).unwrap_or(text.len());
+                            let start = g.cluster.min(end);
+                            KrillaGlyph::new(
+                                GlyphId::new(g.gid),
+                                g.x_advance as f32 / upem,
+                                g.x_offset as f32 / upem,
+                                g.y_offset as f32 / upem,
+                                0.0,
+                                start..end,
+                                None,
+                            )
+                        })
+                        .collect();
+                    s.draw_glyphs(Point::from_xy(x, 0.0), &glyphs, font, text, size, false);
                 }
-                if let Some(path) = glyph_outlines(&face, size, &pen) {
-                    s.draw_path(&path);
+                None if self.outlined.contains(&face.id()) => {
+                    let k = size / upem;
+                    let mut at = x;
+                    let mut pen = Vec::with_capacity(shaped.len());
+                    for g in shaped {
+                        pen.push((g.gid, at + g.x_offset as f32 * k, -(g.y_offset as f32) * k));
+                        at += g.x_advance as f32 * k;
+                    }
+                    if let Some(path) = glyph_outlines(face, size, &pen) {
+                        s.draw_path(&path);
+                    }
                 }
+                None => {}
             }
+            x += advance(shaped) / upem * size;
         }
         s.set_fill(None);
         s.pop();

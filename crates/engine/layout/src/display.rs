@@ -1622,29 +1622,14 @@ fn line_draws(doc: &Document, text: &str, line: &LineStyle, place: impl FnOnce(f
     let LineStyle { family, size, bold, italic, x_scale, color, alpha } = *line;
     let resolved = kition_doc_fonts::word::resolve_with_charset(family, doc.settings.font_charset(family), bold, italic);
     let primary = resolved.face;
-    // Runs of the text by the face that draws them (`None`: the line's own).
-    let mut runs: Vec<(usize, usize, Option<kition_doc_fonts::FaceRef>)> = Vec::new();
-    for (i, c) in text.char_indices() {
-        let last = runs.last().map(|(_, _, f)| *f);
-        let face = if primary.covers(c) || c.is_whitespace() || c.is_control() {
-            None
-        } else if let Some(Some(f)) = last.filter(|f| f.is_some_and(|f| f.stands_in_for(c))) {
-            Some(f)
-        } else {
-            kition_doc_fonts::FontDb::global().fallback_styled(c, primary.id(), bold, italic).map(|f| kition_doc_fonts::FaceRef::of(&f))
-        };
-        match runs.last_mut() {
-            Some((_, end, f)) if f.map(|x| x.id()) == face.map(|x| x.id()) => *end = i + c.len_utf8(),
-            _ => runs.push((i, i + c.len_utf8(), face)),
-        }
-    }
+    let runs = kition_doc_fonts::face_runs(text, primary, bold, italic);
     let (ascent, descent) = kition_doc_fonts::word::line_metrics(primary.get());
     let em = size / primary.get().upem.max(1.0) as f32;
     let shaped: Vec<_> = runs
         .iter()
-        .filter_map(|(a, b, f)| {
+        .filter_map(|(run, f)| {
             let face = f.unwrap_or(primary);
-            let part = text.get(*a..*b)?;
+            let part = text.get(run.clone())?;
             let glyphs = kition_doc_fonts::shape(face.get(), part, &[], |c| c);
             let k = size / face.get().upem.max(1.0) as f32;
             (!glyphs.is_empty()).then_some((face, f.is_none(), part, glyphs, k))
@@ -1675,6 +1660,21 @@ fn line_draws(doc: &Document, text: &str, line: &LineStyle, place: impl FnOnce(f
         });
     }
     out
+}
+
+/// The watermark's text cut by the face that draws it (letters its font lacks in a fallback face, as
+/// body text takes them), each part shaped: what the screen, a picture of the page and a PDF draw.
+pub fn watermark_text(doc: &Document, watermark: &kition_doc_doc::Watermark) -> Vec<(FaceRef, String, Vec<kition_doc_fonts::ShapedGlyph>)> {
+    let font = &watermark.font;
+    let primary = kition_doc_fonts::word::resolve_with_charset(font, doc.settings.font_charset(font), false, false).face;
+    let text: String = watermark.text.chars().take(200).collect();
+    let runs = kition_doc_fonts::face_runs(&text, primary, false, false);
+    runs.into_iter()
+        .filter_map(|(run, face)| {
+            let (face, part) = (face.unwrap_or(primary), text.get(run)?);
+            Some((face, part.to_owned(), kition_doc_fonts::shape(&face, part, &[], |c| c)))
+        })
+        .collect()
 }
 
 /// The lines of text of a metafile picture (an EMF's text records) drawn in `rect` with `crop`, in

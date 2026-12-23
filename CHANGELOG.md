@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A watermark in Chinese, Japanese or Korean shows, on the screen, in pictures of the pages and as text in a PDF: it takes the letters its font lacks from the faces body text takes them from. Each was an empty box. `doc_check` reports a watermark character no font has (`doc.missing-glyph`).
 - An agent's `footer.insert` and `header.insert` no longer answer that the selection "could not be put back". The caret leaving the header or footer counted as a change of the document outside the editor too, where the pages do not follow it.
 - `paragraph.bullets`, `paragraph.numbering` and `paragraph.multilevel` make the list they are asked for, and only `off: true` takes it off. They were switches: a paragraph inserted after a list item is in the list already, so bullets given one paragraph at a time came out on, off, on, off, even with `off: false`; and a numbered list asked to be `lowerRoman` or multilevel lost its numbers. The editor's buttons, menus and Cmd+Shift+L stay switches.
 - `citation.insert` puts the citation after the selected text, for a person as for an agent. It deleted the text it was to cite.

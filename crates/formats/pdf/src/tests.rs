@@ -240,6 +240,24 @@ fn hostile_documents_export() {
     assert!(export(&Document::new(), &PdfOptions::default()).unwrap().starts_with(b"%PDF"));
 }
 
+/// A watermark takes the letters its font lacks from the faces body text takes them from: Chinese,
+/// Japanese and Korean are text in the file, not missing glyphs, also mixed with Latin.
+#[test]
+fn a_watermark_in_east_asian_text_is_text_in_the_file() {
+    if kition_doc_fonts::chinese_fonts().next().is_none() || kition_doc_fonts::korean_fonts().next().is_none() {
+        eprintln!("skipped: built without kition-fonts (set KITION_FONTS_DIR to a checkout)");
+        return;
+    }
+    for text in ["\u{673a}\u{5bc6}\u{6d4b}\u{8bd5}", "\u{304b}\u{306a}\u{6f22}\u{5b57}", "\u{c548}\u{b155}", "DRAFT \u{673a}\u{5bc6} 2"] {
+        for diagonal in [true, false] {
+            let mut d = Document::new();
+            d.settings.watermark = Some(Watermark { text: text.into(), diagonal, ..Default::default() });
+            let found = squash(&extract_text(&export(&d, &PdfOptions::default()).unwrap()).concat());
+            assert_eq!(found, text, "diagonal {diagonal}");
+        }
+    }
+}
+
 #[test]
 fn tracked_deletions_are_left_out_without_markup() {
     use kition_doc_doc::{Revision, RevisionKind};

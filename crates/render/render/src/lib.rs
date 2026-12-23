@@ -459,7 +459,7 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     let items = page_display(doc, page, &opts.display);
     let visible = view.inverse().transform_rect_bbox(kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64)).inflate(40.0, 40.0);
     if let Some(wm) = &doc.settings.watermark {
-        draw_watermark(&mut ctx, view, page, wm, pal.or(&wm.color, kition_doc_doc::Rgb(0xC0, 0xC0, 0xC0)), opts, doc.settings.font_charset(&wm.font));
+        draw_watermark(&mut ctx, view, page, doc, wm, pal.or(&wm.color, kition_doc_doc::Rgb(0xC0, 0xC0, 0xC0)), opts);
     }
     for it in &items {
         draw(&mut ctx, doc, it, view, &visible, opts);
@@ -473,27 +473,23 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     Rendered { width: w16 as u32, height: h16 as u32, pixels }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_watermark(
     ctx: &mut RenderContext,
     view: Affine,
     page: &Page,
+    doc: &Document,
     wm: &kition_doc_doc::Watermark,
     ink: kition_doc_doc::Rgb,
     opts: &RenderOptions,
-    charset: Option<u8>,
 ) {
-    let r = kition_doc_fonts::word::resolve_with_charset(&wm.font, charset, false, false);
-    let face = r.face;
-    let glyphs = kition_doc_fonts::shape(&face, &wm.text, &[], |c| c);
-    let upem = face.upem.max(1.0);
-    let raw_w: f64 = glyphs.iter().map(|g| g.x_advance as f64).sum::<f64>() / upem;
+    let parts = kition_doc_layout::display::watermark_text(doc, wm);
+    // The width in ems: each part's in its own face's units.
+    let raw_w: f64 = parts.iter().map(|(face, _, glyphs)| glyphs.iter().map(|g| g.x_advance as f64).sum::<f64>() / face.upem.max(1.0)).sum();
     if raw_w <= 0.0 {
         return;
     }
     let diag = if wm.diagonal { ((page.w as f64).powi(2) + (page.h.min(2000.0) as f64).powi(2)).sqrt() } else { page.w as f64 };
     let size = (diag * 0.5 / raw_w).min(200.0);
-    let k = size / upem;
     let angle = if wm.diagonal { -((page.h.min(2000.0) as f64) / page.w.max(1.0) as f64).atan() } else { 0.0 };
     let base = Affine::translate((page.w as f64 / 2.0, page.h.min(2000.0) as f64 / 2.0))
         * Affine::rotate(angle)
@@ -501,11 +497,14 @@ fn draw_watermark(
     ctx.set_paint(color(opts.ink(ink), if wm.semitransparent { 0.35 } else { 0.8 }));
     let db = FontDb::global();
     let mut x = 0.0;
-    for g in &glyphs {
-        let o = db.outline(&face, g.gid);
-        ctx.set_transform(view * base * Affine::translate((x, 0.0)) * Affine::scale(k));
-        ctx.fill_path(&o);
-        x += g.x_advance as f64 * k;
+    for (face, _, glyphs) in &parts {
+        let k = size / face.upem.max(1.0);
+        for g in glyphs {
+            let o = db.outline(face, g.gid);
+            ctx.set_transform(view * base * Affine::translate((x, 0.0)) * Affine::scale(k));
+            ctx.fill_path(&o);
+            x += g.x_advance as f64 * k;
+        }
     }
 }
 

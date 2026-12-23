@@ -1,6 +1,7 @@
-//! Korean text draws with the kit's own fonts, as the headless kit draws previews and exports (this
-//! machine's fonts are never read), and a face the engine is given after it drew is drawn from then
-//! on, at every zoom. A test binary of its own: fonts are the process's.
+//! Korean text, and a watermark in Chinese, Japanese or Korean, draws with the kit's own fonts, as
+//! the headless kit draws previews and exports (this machine's fonts are never read), and a face the
+//! engine is given after it drew is drawn from then on, at every zoom. A test binary of its own:
+//! fonts are the process's.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use base64::Engine as _;
@@ -32,6 +33,24 @@ fn korean_text_draws_with_the_kits_own_fonts() {
     assert_ne!(an, empty, "the syllable leaves ink");
     assert_ne!(an, nyeong, "each syllable is its own glyph");
     assert!(!kition_doc_kit::wants_fonts(), "every character has a face");
+}
+
+/// A watermark takes the letters its font lacks from the same faces as the text.
+#[test]
+fn a_watermark_draws_with_the_kits_own_fonts() {
+    if kition_doc_fonts::korean_fonts().next().is_none() || kition_doc_fonts::chinese_fonts().next().is_none() {
+        eprintln!("skipped: built without kition-fonts (set KITION_FONTS_DIR to a checkout)");
+        return;
+    }
+    let watermark = |text: &str| {
+        let mut doc = document("Body");
+        doc.execute("page.watermark", json!({ "text": text })).unwrap();
+        doc.render(0.0, 0.0, 0.5, 400, 500).unwrap()
+    };
+    // Two characters of each script: missing glyphs would be the same box twice.
+    for (script, one, other) in [("Chinese", "\u{673a}", "\u{5bc6}"), ("Japanese", "\u{304b}", "\u{306a}"), ("Korean", "\u{c548}", "\u{b155}")] {
+        assert!(watermark(one) != watermark(other), "{script}: each character is its own glyph");
+    }
 }
 
 #[test]

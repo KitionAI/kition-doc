@@ -160,6 +160,29 @@ fn direction_runs(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
     runs
 }
 
+/// `text` cut where the face that draws it changes: runs of characters in `primary` (`None`) and in
+/// the fallback face that stands in for those it lacks ([`FontDb::fallback_styled`]), each with its
+/// bytes. A character no face has stays in `primary`, which draws its missing glyph.
+pub fn face_runs(text: &str, primary: FaceRef, bold: bool, italic: bool) -> Vec<(std::ops::Range<usize>, Option<FaceRef>)> {
+    let mut runs: Vec<(std::ops::Range<usize>, Option<FaceRef>)> = Vec::new();
+    for (i, c) in text.char_indices() {
+        let last = runs.last().map(|(_, face)| *face);
+        let face = if primary.covers(c) || c.is_whitespace() || c.is_control() {
+            None
+        } else if let Some(Some(face)) = last.filter(|face| face.is_some_and(|face| face.stands_in_for(c))) {
+            Some(face)
+        } else {
+            FontDb::global().fallback_styled(c, primary.id(), bold, italic).map(|face| FaceRef::of(&face))
+        };
+        let end = i + c.len_utf8();
+        match runs.last_mut() {
+            Some((run, of)) if *of == face => run.end = end,
+            _ => runs.push((i..end, face)),
+        }
+    }
+    runs
+}
+
 /// Shape `text` with `face`. `chars` lets callers substitute characters (e.g. uppercase for All
 /// Caps) while keeping clusters pointing into the original string. Glyphs come in logical
 /// order: right-to-left runs are shaped right to left, then their clusters put back in text
