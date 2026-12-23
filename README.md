@@ -75,7 +75,7 @@ Every sample is built with Doc's own commands. [See all of them](https://github.
 
 | Opens | Creates | Exports |
 | --- | --- | --- |
-| `.docx` (edits and saves it); `.html`, `.htm` (to read) | `.docx` | `.pdf`, `.png` |
+| `.docx`, `.kdoc`, `.dotx`, `.dotm` (edits and saves them; a new document from a `.dotx` or `.dotm` is a `.docx`); `.html`, `.htm` (to read) | `.docx`, `.kdoc` | `.pdf`, `.png` |
 
 ## Quick start
 
@@ -181,7 +181,7 @@ Version 0.2.6 · KHP 202612, conformance level `agent-ready`.
 
 | Works today | Partly there | Not yet |
 | --- | --- | --- |
-| Typing, character and paragraph formatting<br />Styles, bullets and multilevel lists<br />Tables: rows, columns, merge and split, sorting<br />Headers, footers, page numbers and page setup<br />Agent tools that read, edit, check and fix, with drafts | Comments and tracked changes<br />Export to PDF and PNG; printing<br />Pictures, shapes, charts and equations<br />Table of contents, footnotes and citations<br />East Asian layout: line grids, punctuation compression, Chinese numbering | Laying out smart graphics (they show their stored drawing)<br />Saving content controls back to the file<br />Shadow, glow, reflection and 3-D effects on text<br />Recolor, duotone and artistic effects on pictures |
+| Typing, character and paragraph formatting<br />Styles, bullets and multilevel lists<br />Tables: rows, columns, merge and split, sorting<br />Headers, footers, page numbers and page setup<br />Agent tools that read, edit, check and fix, with drafts | Comments and tracked changes<br />Form fields (content controls): an agent fills, adds and edits them, saved in the `.docx`; no panel for them in the editor yet<br />Export to PDF and PNG; printing<br />Pictures, shapes, charts and equations<br />Table of contents, footnotes and citations<br />East Asian layout: line grids, punctuation compression, Chinese numbering | Laying out smart graphics (they show their stored drawing)<br />Shadow, glow, reflection and 3-D effects on text<br />Recolor, duotone and artistic effects on pictures |
 
 Known gaps: [docs/gaps.md](docs/gaps.md). What's next: [docs/roadmap.md](docs/roadmap.md).
 
