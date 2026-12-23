@@ -108,8 +108,9 @@ fn a_format_of_paragraphs_apart_is_one_undo_step() {
     doc.set_context(&CallContext { on: on.clone(), part: None, time: None }).unwrap();
     doc.execute("paragraph.set", json!({ "props": { "style": "Heading2" } })).unwrap();
     let after = styles(&doc);
+    let heading = json!("Heading2");
     for (k, (was, is)) in before.iter().zip(&after).enumerate() {
-        assert_eq!(is, if k % 2 == 0 { &json!("Heading2") } else { was }, "paragraph {}: {after:?}", k + 6);
+        assert_eq!(is, if k % 2 == 0 { &heading } else { was }, "paragraph {}: {after:?}", k + 6);
     }
     doc.execute("edit.undo", json!({})).unwrap();
     assert_eq!(styles(&doc), before, "one Undo");
