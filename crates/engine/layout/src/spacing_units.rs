@@ -35,7 +35,7 @@ pub(super) fn margins(
 const LINE_UNIT: f32 = 12.0;
 
 pub(super) fn apply(paragraph: &mut ParaLayout, environment: &ParaEnv) {
-    let grid = environment.grid_pitch.filter(|pitch| paragraph.rp.snap_to_grid && pitch.is_finite() && *pitch > 0.0);
+    let grid = environment.grid_pitch.filter(|pitch| pitch.is_finite() && *pitch > 0.0);
     // A line unit is the grid's pitch, or 12 pt without a line grid whatever the paragraph's
     // fonts and size.
     let line = grid.unwrap_or(LINE_UNIT);
