@@ -126,7 +126,7 @@ fn measure(
         numbers: HashMap::new(),
         eq_count: ctx.eq_count,
         grid_pitch: ctx.grid_pitch,
-        char_pitch: ctx.char_pitch,
+        char_grid: ctx.char_grid,
         vertical: ctx.vertical,
         boxes: Default::default(),
         table_starts: HashMap::new(),

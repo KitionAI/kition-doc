@@ -170,7 +170,7 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
                 exclusions: &[],
                 eq_number: 0,
                 grid_pitch: None,
-                char_pitch: None,
+                char_grid: None,
                 vertical: false,
                 widen: None,
             };

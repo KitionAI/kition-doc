@@ -647,7 +647,7 @@ features:
       - crates/formats/docx/src/read/props.rs
       - crates/formats/docx/src/write/story.rs
       - crates/engine/layout/src/tests_picture_grid_lines.rs
-    gap: Character grids set East Asian characters in whole cells but don't snap Latin text or compress punctuation into them; exact glyph baseline parity still needs validation against reference pages. A multiple whose text fits one row stays unrounded.
+    gap: A snapToChars grid sets East Asian characters in whole cells but doesn't snap Latin text or compress punctuation into them. A multiple whose text fits one row stays unrounded.
     cases:
       - regressions/issue-document-grid
       - regressions/issue-grid-line-multiples

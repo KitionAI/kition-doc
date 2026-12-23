@@ -390,15 +390,24 @@ impl DocumentGrid {
         }
         self.line_pitch.filter(|pitch| (1..=31_680).contains(pitch)).map(|pitch| pitch as f32 / 20.0)
     }
-    /// The character grid's pitch for text whose normal size is `base` points: that size plus the
-    /// grid's adjustment (`w:charSpace`, 1/4096 pt). `None` without a character grid.
-    pub fn char_pitch_points(&self, base: f32) -> Option<f32> {
-        if !matches!(self.kind.as_deref(), Some("linesAndChars" | "snapToChars")) {
-            return None;
+    /// The character grid of text whose normal size is `base` points. `None` without one.
+    pub fn char_grid(&self, base: f32) -> Option<CharGrid> {
+        let space = self.char_space.unwrap_or(0) as f32 / 4096.0;
+        match self.kind.as_deref() {
+            Some("snapToChars") => (base + space >= 1.0).then(|| CharGrid::Cells((base + space).min(1584.0))),
+            Some("linesAndChars") => Some(CharGrid::Added(space.clamp(-1584.0, 1584.0))),
+            _ => None,
         }
-        let pitch = base + self.char_space.unwrap_or(0) as f32 / 4096.0;
-        (pitch.is_finite() && pitch >= 1.0).then(|| pitch.min(1584.0))
     }
+}
+
+/// How a section's character grid spaces its text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CharGrid {
+    /// `snapToChars`: East Asian characters take whole cells this wide, points.
+    Cells(f32),
+    /// `linesAndChars`: every character is this much wider, points (negative: narrower).
+    Added(f32),
 }
 
 /// Page setup and section-level settings. Stored ([`crate::stored::section`]) with the page's

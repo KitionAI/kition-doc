@@ -8,6 +8,7 @@ use kition_doc_doc::numbering::{Level, LevelSuffix};
 use kition_doc_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, SOFT_HYPHEN};
 use kition_doc_doc::props::{Align, AlignLast, CharProps, JustifyBy, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
 use kition_doc_doc::resolve::{ResolvedChar, ResolvedPara};
+use kition_doc_doc::section::CharGrid;
 use kition_doc_doc::{Document, Paragraph, Run};
 use kition_doc_fonts::FaceRef;
 use kition_office_core::math::MathJc;
@@ -327,8 +328,8 @@ pub struct ParaEnv<'a> {
     pub eq_number: u32,
     /// Section line grid in points (absent in web view and in ordinary table cells).
     pub grid_pitch: Option<f32>,
-    /// The section's character grid pitch, points: East Asian characters take whole cells.
-    pub char_pitch: Option<f32>,
+    /// The section's character grid.
+    pub char_grid: Option<CharGrid>,
     /// The text runs top to bottom (a turned section): runs set across the line take one em.
     pub vertical: bool,
     /// The lines from this one on run this wide: a paragraph continuing in a column of another
@@ -668,6 +669,21 @@ impl<'a> Builder<'a> {
                 } else {
                     ClKind::Text
                 });
+                // A symbol of a Chinese font that is missing is one em wide, as in the font named,
+                // however narrow the stand-in's glyph: that glyph stands in the em's middle.
+                let em = st.size * hscale;
+                if key.east_asian
+                    && !key.filler
+                    && matches!(ch as u32, 0xa1..=0xff | 0x2100..=0x2bff)
+                    && adv > 0.0
+                    && adv < em
+                    && kition_doc_fonts::word::resolve(&rc.font, rc.bold, rc.italic).substituted
+                {
+                    for glyph in self.glyphs.iter_mut().skip(g0 as usize) {
+                        glyph.dx += (em - adv) / 2.0;
+                    }
+                    adv = em;
+                }
                 let adv = if kind == ClKind::Marker { 0.0 } else { adv + rc.spacing };
                 self.clusters.push(Cluster {
                     start: base + a + gs,
@@ -1297,9 +1313,21 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     // A space beside Chinese text or another space, with single-byte and double-byte widths
     // balanced: half an em.
     let mut firm_spaces = Vec::new();
+    let balanced = env.doc.settings.compat_flags.iter().any(|f| f == "balanceSingleByteDoubleByteWidth");
+    let double_byte: Vec<bool> = b
+        .clusters
+        .iter()
+        .map(|c| {
+            let ch = p.text.get(c.start..c.end).and_then(|t| t.chars().next());
+            ch == Some('\u{3000}')
+                || c.kind == ClKind::Text && ch.zip(b.styles.get(c.style as usize)).is_some_and(|(ch, st)| st.rc.uses_east_asian(ch))
+        })
+        .collect();
+    let beside = |k: usize| [k.checked_sub(1), Some(k + 1)].into_iter().flatten().any(|n| double_byte.get(n).copied().unwrap_or(false));
     for (k, c) in b.clusters.iter_mut().enumerate() {
         if c.kind == ClKind::Space
-            && b.ea_spaces.binary_search(&c.start).is_ok()
+            && balanced
+            && (beside(k) || b.ea_spaces.binary_search(&c.start).is_ok())
             && let Some(st) = b.styles.get(c.style as usize)
         {
             c.adv = st.size * st.width_scale * 0.5;
@@ -1307,7 +1335,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         }
     }
     // On a character grid East Asian characters take whole grid cells, set at the cell's start.
-    if let Some(pitch) = env.char_pitch.filter(|_| rp.snap_to_grid) {
+    if let Some(CharGrid::Cells(pitch)) = env.char_grid.filter(|_| rp.snap_to_grid) {
         for c in &mut b.clusters {
             let east_asian = c.kind == ClKind::Text
                 && p.text
@@ -1318,6 +1346,28 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             if east_asian && c.adv > 0.0 {
                 c.adv = pitch * (c.adv / pitch - 0.01).ceil().max(1.0);
             }
+        }
+    }
+    // On a `linesAndChars` grid every character, Latin too, is wider by the grid's spacing. With
+    // single-byte and double-byte widths balanced, a single-byte character takes half of it and a
+    // double-byte one its own spacing twice, off a grid too.
+    let added = if let Some(CharGrid::Added(space)) = env.char_grid { space } else { 0.0 };
+    if added != 0.0 || balanced {
+        for (k, c) in b.clusters.iter_mut().enumerate() {
+            if !matches!(c.kind, ClKind::Text | ClKind::Space) || c.adv <= 0.0 {
+                continue;
+            }
+            let Some(st) = b.styles.get(c.style as usize) else { continue };
+            let own = if !balanced {
+                added
+            } else if firm_spaces.binary_search(&(k as u32)).is_ok() {
+                added / 2.0 + st.rc.spacing * 2.0
+            } else if double_byte.get(k).copied().unwrap_or(false) {
+                added + st.rc.spacing
+            } else {
+                added / 2.0
+            };
+            c.adv = (c.adv + own).max(0.0);
         }
     }
     // In vertical text a run set across the line (`w:eastAsianLayout w:vert`) takes one em

@@ -33,7 +33,7 @@ use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::{Counters, Level};
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, InlineObject, Wrap};
 use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
-use kition_doc_doc::section::{SectionProps, SectionStart};
+use kition_doc_doc::section::{CharGrid, SectionProps, SectionStart};
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
 use kition_doc_geom::{Point, Rect, Spin};
 
@@ -339,7 +339,7 @@ struct Key {
     excl: u64,
     eq: u32,
     grid: u32,
-    chars: u32,
+    chars: Option<(bool, u32)>,
     vertical: bool,
     widen: Option<(usize, u32)>,
 }
@@ -426,8 +426,8 @@ struct Ctx<'a> {
     /// Automatic equation numbers so far.
     eq_count: u32,
     grid_pitch: Option<f32>,
-    /// The section's character grid pitch, points (`w:docGrid` `linesAndChars`).
-    char_pitch: Option<f32>,
+    /// The section's character grid (`w:docGrid` `linesAndChars`, `snapToChars`).
+    char_grid: Option<CharGrid>,
     /// The section's text runs top to bottom (see `turned_frame`).
     vertical: bool,
     /// Bounds laying out text boxes inside text boxes, for the whole layout.
@@ -459,7 +459,7 @@ impl Ctx<'_> {
             exclusions: &[],
             eq_number: 0,
             grid_pitch: None,
-            char_pitch: None,
+            char_grid: None,
             vertical: false,
             widen: None,
         };
@@ -529,7 +529,10 @@ impl Ctx<'_> {
             excl: if exclusions.is_empty() { 0 } else { hash_of(&format!("{exclusions:?}")) },
             eq: if eq_here > 0 { eq_number } else { 0 },
             grid: self.grid_pitch.unwrap_or(0.0).to_bits(),
-            chars: self.char_pitch.unwrap_or(0.0).to_bits(),
+            chars: self.char_grid.map(|grid| match grid {
+                CharGrid::Cells(pitch) => (true, pitch.to_bits()),
+                CharGrid::Added(space) => (false, space.to_bits()),
+            }),
             vertical: self.vertical,
             widen: widen.map(|(line, w)| (line, w.to_bits())),
         };
@@ -551,7 +554,7 @@ impl Ctx<'_> {
             exclusions,
             eq_number,
             grid_pitch: self.grid_pitch,
-            char_pitch: self.char_pitch,
+            char_grid: self.char_grid,
             vertical: self.vertical,
             widen,
         };
@@ -1790,7 +1793,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         numbers: HashMap::new(),
         eq_count: 0,
         grid_pitch: None,
-        char_pitch: None,
+        char_grid: None,
         vertical: false,
         boxes: kition_doc_doc::BoxBudget::default(),
         table_starts: HashMap::new(),
@@ -1870,7 +1873,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         ctx.grid_pitch = if web { None } else { sect.grid.as_ref().and_then(|grid| grid.line_pitch_points()) };
         // Characters snap to the grid by the default paragraph style's size.
         let base = doc.styles.resolve_char_in(None, None, &CharProps::default()).size;
-        ctx.char_pitch = if web { None } else { sect.grid.as_ref().and_then(|grid| grid.char_pitch_points(base)) };
+        ctx.char_grid = if web { None } else { sect.grid.as_ref().and_then(|grid| grid.char_grid(base)) };
         ctx.vertical = frame.is_some();
         // A turned section's headers and footers stay upright, clear of its turned body.
         let body_top = if web || frame.is_some() { sect.margin_top } else { body_top_for(&mut ctx, sect, sect.headers.default) };
