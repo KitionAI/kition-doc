@@ -124,17 +124,19 @@ try {
   await page.goto(`${origin}/dev.html?modes=classic&locale=zh-CN&role=commenter`)
   await page.waitForFunction(() => document.getElementById('status')?.textContent?.includes(' open in '), null, { timeout: 60000 })
   await page.waitForTimeout(500)
-  const agent = (command, params = {}) => page.evaluate(async ({ command, params }) => {
+  const agent = (command, params = {}, context = undefined) => page.evaluate(async ({ command, params, context }) => {
     try {
-      return { result: (await window.devHost.connection().ai.run([{ command, params }], false)).completed[0].result }
+      return { result: (await window.devHost.connection().ai.run([{ command, params, ...(context ? { context } : {}) }], false)).completed[0].result }
     } catch (error) {
       return { error: String(error?.message ?? error) }
     }
-  }, { command, params })
+  }, { command, params, context })
   const before = await bodyText()
   step('a commenter cannot type', /read-only/.test((await agent('text.insert', { text: 'Typed by a commenter' })).error ?? ''))
   step('a commenter cannot undo', /read-only/.test((await agent('edit.undo')).error ?? ''))
-  const added = await agent('comment.add', { body: 'From a commenter' })
+  // An agent names the paragraph its comment goes on, in a commenter's session as in any other.
+  const first = (await agent('file.inspect')).result.blocks[0].id
+  const added = await agent('comment.add', { body: 'From a commenter' }, { on: [first] })
   const threads = async () => (await agent('comment.list')).result ?? []
   step('a commenter comments', !added.error && (await threads()).some((thread) => thread.comments[0].body === 'From a commenter'), added.error)
   step('the agent comment inherits the host identity', (await threads()).some((thread) => thread.comments[0].body === 'From a commenter' && thread.comments[0].author === 'dev-commenter'))
