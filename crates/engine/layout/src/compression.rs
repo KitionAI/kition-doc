@@ -127,12 +127,68 @@ pub(super) struct Marks {
     /// cluster may reach for the gaps to bring it back ([`gaps`]).
     pub gaps: Vec<f32>,
     pub reach: Vec<f32>,
-    /// Whether each cluster spreads when a justified line has no spaces ([`spreads`]).
+    /// Whether each cluster spreads on a justified line ([`spreads`]).
     pub spread: Vec<bool>,
     /// Whether each cluster gives up its blank left half at a line's start ([`openers`]).
     pub open: Vec<bool>,
     /// The first cluster of the paragraph's blank end ([`blank_end`]).
     pub blank_from: usize,
+    /// Whether each cluster is a mark set closer to the next one ([`tighten`]). Empty when no
+    /// text is kerned.
+    pub tight: Vec<bool>,
+}
+
+/// Full-width marks whose blank half comes after their ink.
+const BLANK_AFTER: &str = "、。，．：；！”’）》〉」』】〕］｝·";
+
+/// Full-width marks whose blank half comes before their ink.
+const BLANK_BEFORE: &str = "“‘（《〈「『【〔［｛";
+
+/// Sets neighbouring full-width marks closer where both are kerned (`w:kern`): the blank half
+/// between a closing mark and the mark after it goes, and so does the one between two opening
+/// marks. Between a closing and an opening mark, each with a blank half there, the closing one's
+/// goes. The first mark's advance carries the change; question marks, dashes and ellipses take no part,
+/// nor does one that isn't `double_byte` (a quotation mark of the Latin font). Returns which marks
+/// were set closer.
+pub(super) fn tighten(clusters: &mut [Cluster], styles: &[StyleRun], text: &str, double_byte: &[bool]) -> Vec<bool> {
+    let kerned = |c: &Cluster| styles.get(c.style as usize).is_some_and(|st| st.rc.kern > 0.0 && st.size > 0.0 && st.rc.size >= st.rc.kern);
+    // Each mark's advance, and whether its blank half comes after its ink.
+    let marks: Vec<Option<(f32, bool)>> = clusters
+        .iter()
+        .enumerate()
+        .map(|(k, c)| {
+            if c.kind != ClKind::Text || !double_byte.get(k).copied().unwrap_or(false) || !kerned(c) {
+                return None;
+            }
+            let mark = text.get(c.start..c.end)?.chars().next()?;
+            let after = BLANK_AFTER.contains(mark);
+            (after || BLANK_BEFORE.contains(mark)).then_some((c.adv, after))
+        })
+        .collect();
+    let mut tight = vec![false; clusters.len()];
+    let mut before: Option<(usize, f32, bool)> = None;
+    for (k, mark) in marks.iter().enumerate() {
+        if clusters.get(k).is_some_and(|c| c.kind == ClKind::Marker) {
+            continue;
+        }
+        if let (Some((first, advance, after)), Some((next, next_after))) = (before, *mark) {
+            let blank = match (after, next_after) {
+                (true, _) => advance / 2.0,
+                (false, false) => next / 2.0,
+                // An opening mark and the closing one it goes with: no blank between them.
+                (false, true) => 0.0,
+            };
+            if blank > 0.0
+                && let Some(c) = clusters.get_mut(first)
+                && let Some(set) = tight.get_mut(first)
+            {
+                c.adv = (advance - blank).max(0.0);
+                *set = true;
+            }
+        }
+        before = mark.map(|(advance, after)| (k, advance, after));
+    }
+    tight
 }
 
 /// Where the paragraph's blank end starts: nothing but spaces, ideographic spaces and tabs from
@@ -148,22 +204,31 @@ pub(super) fn blank_end(clusters: &[Cluster], text: &str) -> usize {
 
 /// Whether each cluster is a full-width opening mark that gives up its blank left half at a
 /// line's start (`w:topLinePunct`). Empty when the paragraph doesn't compress such marks.
-pub(super) fn openers(clusters: &[Cluster], text: &str, compress: bool) -> Vec<bool> {
+pub(super) fn openers(clusters: &[Cluster], styles: &[StyleRun], text: &str, compress: bool) -> Vec<bool> {
     if !compress {
         return Vec::new();
     }
-    let opening = |c: char| matches!(c, '（' | '〔' | '［' | '｛' | '《' | '〈' | '「' | '『' | '【' | '〖');
-    clusters.iter().map(|c| c.kind == ClKind::Text && text.get(c.start..c.end).and_then(|s| s.chars().next()).is_some_and(opening)).collect()
+    let opening = |cluster: &Cluster, c: char| match c {
+        '（' | '〔' | '［' | '｛' | '《' | '〈' | '「' | '『' | '【' | '〖' => true,
+        // A quotation mark of the Latin font has no blank half.
+        '“' | '‘' => styles.get(cluster.style as usize).is_some_and(|style| style.rc.uses_east_asian(c)),
+        _ => false,
+    };
+    clusters
+        .iter()
+        .map(|c| c.kind == ClKind::Text && text.get(c.start..c.end).and_then(|s| s.chars().next()).is_some_and(|mark| opening(c, mark)))
+        .collect()
 }
 
-/// Whether each cluster takes part in spreading a justified line that has no spaces: East Asian
-/// text and inline objects do, as East Asian justification shares the slack between them; Latin
+/// Whether each cluster takes part in spreading a justified line: East Asian text, ideographic
+/// spaces and inline objects do, as East Asian justification shares the slack between them; Latin
 /// letters, digits and other text keep together, so a word is never pulled apart.
 pub(super) fn spreads(clusters: &[Cluster], styles: &[StyleRun], text: &str) -> Vec<bool> {
     clusters
         .iter()
         .map(|cluster| match cluster.kind {
             ClKind::Object(_) => true,
+            ClKind::Space => text.get(cluster.start..cluster.end) == Some("\u{3000}"),
             ClKind::Text => text.get(cluster.start..cluster.end).and_then(|s| s.chars().next()).is_some_and(|c| {
                 crate::kinsoku::is_east_asian(c) || styles.get(cluster.style as usize).is_some_and(|style| style.rc.uses_east_asian(c))
             }),

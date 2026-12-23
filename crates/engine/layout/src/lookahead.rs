@@ -129,6 +129,8 @@ fn measure(
         char_grid: ctx.char_grid,
         cells: ctx.cells.clone(),
         vertical: ctx.vertical,
+        upright: ctx.upright,
+        kern_marks: ctx.kern_marks,
         boxes: Default::default(),
         table_starts: HashMap::new(),
     };

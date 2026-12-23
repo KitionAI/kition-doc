@@ -706,7 +706,7 @@ fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, alpha: f32, backgrou
                     *link = None;
                 }
             }
-            if *turn == TextDirection::Down {
+            if *turn == TextDirection::Down && para.upright != crate::para::Upright::None {
                 items = upright_east_asian(items);
             }
             out.push(Draw::Turned { x: *x, y: *y, turn: *turn, items });
@@ -881,9 +881,11 @@ fn lines(
             let mut text = String::new();
             let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
             let run_start = k;
+            // Clusters set across the line are a run of their own.
+            let set_across = pl.across.iter().find(|r| r.start == run_start);
             while k < line.c1 {
                 let Some(c) = pl.clusters.get(k) else { break };
-                if c.style != si {
+                if c.style != si || set_across.is_some_and(|r| k >= r.end) || k > run_start && pl.across.iter().any(|r| r.start == k) {
                     break;
                 }
                 let cx = x + line.cl_left(k).unwrap_or(0.0);
@@ -1034,7 +1036,10 @@ fn lines(
                     // Letters with a blurred shadow, glow or reflection are ink, printed as a
                     // picture (the effects aren't drawn).
                     None if rc.text_blur => out.extend(outlined(vec![run])),
-                    None if pl.across.iter().any(|r| r.start == run_start) => out.push(across_line(run, x + line.cl_left(run_start).unwrap_or(0.0))),
+                    None if let Some(r) = set_across => {
+                        let along = pl.clusters.get(r.clone()).unwrap_or(&[]).iter().map(|c| c.adv).sum();
+                        out.push(across_line(run, x + line.cl_left(run_start).unwrap_or(0.0), along));
+                    }
                     None => out.push(run),
                 }
             }
@@ -1851,9 +1856,9 @@ fn stands_upright(c: char) -> bool {
 /// (see [`stands_upright`]) turned back a quarter about the middle of their em box, each its own
 /// run; the rest stays in its runs, lying along the line.
 /// A run set across a vertical line (`w:eastAsianLayout w:vert`): its letters side by side,
-/// squeezed into the one em it takes along the line from `x`, turned back a quarter about that em
-/// so they read across the column.
-fn across_line(run: Draw, x: f32) -> Draw {
+/// squeezed into one em, turned back a quarter about the middle of the room it takes along the line
+/// (`along`, from `x`) so they read across the column.
+fn across_line(run: Draw, x: f32, along: f32) -> Draw {
     let Draw::Glyphs { face, size, horizontal_scale, mut glyphs, color, alpha, synth_bold, synth_italic, text, link, ranges } = run else {
         return run;
     };
@@ -1861,7 +1866,7 @@ fn across_line(run: Draw, x: f32) -> Draw {
     let natural: f32 = glyphs.iter().map(|(gid, _, _)| face.advance(*gid) as f32 * k).sum();
     let squeeze = if natural > size { size / natural } else { 1.0 };
     let base = glyphs.first().map_or(0.0, |g| g.2);
-    let mut gx = x + (size - natural * squeeze) / 2.0;
+    let mut gx = x + (along - natural * squeeze) / 2.0;
     for g in &mut glyphs {
         let adv = face.advance(g.0) as f32 * k * squeeze;
         (g.1, g.2) = (gx, base);
@@ -1870,7 +1875,7 @@ fn across_line(run: Draw, x: f32) -> Draw {
     let run =
         Draw::Glyphs { face, size, horizontal_scale: horizontal_scale * squeeze, glyphs, color, alpha, synth_bold, synth_italic, text, link, ranges };
     // The em box stands from 0.88 em above the baseline to 0.12 em below it (as upright letters').
-    Draw::Rotated { cx: x + size / 2.0, cy: base - 0.38 * size, spin: Spin::new(270.0, false, false), items: vec![run] }
+    Draw::Rotated { cx: x + along / 2.0, cy: base - 0.38 * size, spin: Spin::new(270.0, false, false), items: vec![run] }
 }
 
 fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {

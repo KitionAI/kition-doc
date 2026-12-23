@@ -41,13 +41,13 @@ features:
     cases: [regressions/issue-content-control-marks, regressions/issue-content-control-marks-read]
     since: "2026-11-17"
   - id: doc.layout.line-break-opportunities
-    title: Lines break - not inside a word after a slash, question mark, exclamation mark or hyphen
+    title: Lines break - not inside a word after a slash, question mark, exclamation mark or hyphen, and in East Asian text at opening quotation marks and after closing ones
     dimension: [fidelity]
     priority: P0
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/kinsoku.rs]
     gap: Other punctuation inside Latin words follows the Unicode line breaking rules; breaks at hyphens before digits and in East Asian runs are not reference-checked.
-    cases: [regressions/issue-no-break-in-word-punctuation]
+    cases: [regressions/issue-no-break-in-word-punctuation, regressions/issue-line-start-after-space, regressions/issue-quote-line-breaks]
     since: "2026-11-17"
   - id: doc.layout.drop-cap
     title: Drop caps keep the size and distance from the text the document gives them and span lines of the text after them
@@ -129,7 +129,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/table.rs]
     gap: A first cell without a left margin should start its text half a border further in, which isn't done; floating tables keep the compatibility-mode rule.
-    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins]
+    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins, regressions/issue-line-ends, regressions/issue-flat-rule-ends]
     since: "2026-11-17"
   - id: doc.layout.table-row-split
     title: A table row split across pages keeps the first line of every cell on the first page, or moves on whole
@@ -147,7 +147,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/lib.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/engine/tests/mirrored_alignment.rs]
     gap: Word 2010 percentage positions (read from their absolute fallback, not computed), and wrap polygons of turned objects (their turned bounds are used) remain incomplete; polygons keep at most 32 points.
-    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-word-beside-float, regressions/issue-text-box-direction]
+    cases: [regressions/issue-mirrored-float-alignment, regressions/issue-wrap-polygon, regressions/issue-fit-text-box, regressions/issue-fit-text-box-indent, regressions/issue-fit-text-box-save, regressions/issue-grid-wrap-text-band, regressions/issue-no-wrap-text-box, regressions/issue-no-wrap-text-box-save, regressions/issue-text-box-fit-height, regressions/issue-text-box-fit-height-save, regressions/issue-float-page-foot, regressions/issue-float-anchor-line-height, regressions/issue-text-box-overflow-clip, regressions/issue-9, regressions/issue-unwrapped-float-past-page, regressions/issue-float-paragraph-origin, regressions/issue-keep-next-float, regressions/issue-float-reach-up, regressions/issue-floating-table-runs-on, regressions/issue-reach-back-new-page, regressions/issue-tight-wrap-outline, regressions/issue-wrap-distances, regressions/issue-relative-width, regressions/issue-keep-apart, regressions/issue-word-beside-float, regressions/issue-text-box-direction, regressions/issue-upright-page-number]
     since: "2026-11-17"
   - id: doc.layout.line-numbers
     title: Line numbers in text formatting, as selectable text, skipping section-break marks
@@ -182,9 +182,9 @@ features:
     dimension: [fidelity]
     priority: P0
     status: partial
-    paths: [crates/support/fonts/src/word.rs, crates/engine/layout/src/math.rs]
+    paths: [crates/support/fonts/src/word.rs, crates/support/fonts/src/advances.rs, crates/engine/layout/src/math.rs]
     gap: Families the reference pages may lack but this machine has (Arial) and run font hints on ASCII punctuation are not yet compared; the line heights of the legacy macOS faces Helvetica, Courier and Monaco are not matched.
-    cases: [regressions/issue-missing-latin-font, regressions/issue-math-text-fallback, regressions/issue-song-font-substitute, regressions/issue-chinese-family-substitutes, regressions/issue-ming-font-substitute, regressions/issue-measured-line-heights, regressions/issue-fangsong-line-height, regressions/issue-chinese-font-names, regressions/issue-gb2312-english-names, regressions/issue-japanese-font-names, regressions/issue-symbol-fallback-song, regressions/issue-segoe-ui-symbol-substitute]
+    cases: [regressions/issue-missing-latin-font, regressions/issue-math-text-fallback, regressions/issue-song-font-substitute, regressions/issue-chinese-family-substitutes, regressions/issue-ming-font-substitute, regressions/issue-measured-line-heights, regressions/issue-fangsong-line-height, regressions/issue-chinese-font-names, regressions/issue-gb2312-english-names, regressions/issue-japanese-font-names, regressions/issue-symbol-fallback-song, regressions/issue-segoe-ui-symbol-substitute, regressions/issue-missing-font-quotes, regressions/issue-missing-font-latin-widths, regressions/issue-installed-chinese-names]
     since: "2026-11-17"
   - id: doc.layout.east-asian-line-height
     title: Fonts for East Asian text use the East Asian single line height
@@ -295,13 +295,13 @@ features:
     cases: [regressions/issue-group-freeform, regressions/issue-flat-group-scale]
     since: "2026-11-17"
   - id: doc.layout.punctuation-compression
-    title: Enabled full-width punctuation compression participates in line breaking, and closing marks hang past the right margin
+    title: Enabled full-width punctuation compression participates in line breaking, closing marks hang past the right margin, and neighbouring marks of kerned text close up
     dimension: [fidelity]
     priority: P0
     status: partial
     paths: [crates/engine/layout/src/compression.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/tests_compression.rs]
     gap: Opening brackets, quotation marks, Japanese kana compression and historical compatibility flags still need reference validation.
-    cases: [regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression, regressions/issue-line-start-marks]
+    cases: [regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression, regressions/issue-line-start-marks, regressions/issue-neighbouring-marks, regressions/issue-hanging-mark-line]
     since: "2026-11-17"
   - id: doc.editor.viewer
     title: "Read and select document text in a read-only viewer"
@@ -560,7 +560,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/auto_spacing.rs, crates/engine/layout/src/para.rs]
     gap: Field boundaries, character grids and historical spacing compatibility flags still need reference validation.
-    cases: [regressions/issue-east-asian-auto-spacing, regressions/issue-east-asian-numeric-symbols, regressions/issue-balanced-space-width, regressions/issue-space-runs, regressions/issue-space-shrink]
+    cases: [regressions/issue-east-asian-auto-spacing, regressions/issue-east-asian-numeric-symbols, regressions/issue-opening-spaces, regressions/issue-balanced-space-width, regressions/issue-space-runs, regressions/issue-space-shrink]
     since: "2026-11-17"
   - id: doc.layout.paragraph-spacing
     title: Adjacent paragraph spacing overlaps in body text and nested stories
@@ -661,6 +661,7 @@ features:
       - regressions/issue-at-least-on-grid
       - regressions/issue-character-grid
       - regressions/issue-grid-character-widths
+      - regressions/issue-balanced-full-width-space
       - regressions/issue-exact-line-baseline
       - regressions/issue-line-units-off-grid
       - regressions/issue-right-indent-grid
@@ -896,7 +897,7 @@ features:
     paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/tests_bidi.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/layout/src/tests_east_asian_justify.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for alignment, indent and line spacing; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.paragraph/save-reopen, regressions/issue-east-asian-justify]
+    cases: [doc.format.paragraph/save-reopen, regressions/issue-east-asian-justify, regressions/issue-justified-mixed-line, regressions/issue-paragraph-box-corners]
     since: "2026-11-17"
   - id: doc.lists.bullets-numbering
     title: "Bullets, numbering, multilevel lists and list levels"
@@ -907,7 +908,7 @@ features:
     paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/lists.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for bullets, numbering and list levels; the feature's other commands are covered by engine tests only.
-    cases: [doc.lists.bullets-numbering/save-reopen, regressions/issue-text-box-list, regressions/issue-symbol-label-text]
+    cases: [doc.lists.bullets-numbering/save-reopen, regressions/issue-text-box-list, regressions/issue-symbol-label-text, regressions/issue-aligned-number]
     since: "2026-11-17"
   - id: doc.styles.manage
     title: "Apply, create, modify, update, delete and inspect styles"

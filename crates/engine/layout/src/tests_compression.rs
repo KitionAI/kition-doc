@@ -141,6 +141,40 @@ fn punctuation_hangs_past_the_right_edge_at_a_line_end() {
 }
 
 #[test]
+fn a_mark_that_hangs_moves_its_line_only_when_a_space_follows() {
+    let four = width(&paragraph("\u{4e00}\u{4e8c}\u{4e09}\u{56db}", 468.0, None, Align::Left));
+    let available = four + 2.0;
+    let line = |text: &str, align: Align| {
+        let mut doc = Document::from_text(text);
+        doc.styles.default_chr.size = Some(20.0);
+        doc.styles.default_chr.lang_ea = Some("zh-CN".to_string());
+        doc.last_section.page_width = available + 144.0;
+        let props = &mut doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
+        props.align = Some(align);
+        let result = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+        let Placed::Lines { para, .. } = &result.pages[0].items[0] else { panic!() };
+        assert_eq!(para.lines.len(), 2);
+        para.lines[0].xs.clone()
+    };
+    for align in [Align::Left, Align::Center, Align::Right, Align::Justify] {
+        // Text right after the mark: the line starts at the left edge, its characters in their
+        // natural places.
+        let xs = line("\u{4e00}\u{4e8c}\u{4e09}\u{56db}\u{ff0c}\u{4e94}\u{516d}", align);
+        assert!(xs[0].abs() < 0.01 && (xs[4] - four).abs() < 0.01, "{align:?}: {xs:?}");
+        // A space after it: the text before the mark reaches the right edge.
+        let xs = line("\u{4e00}\u{4e8c}\u{4e09}\u{56db}\u{ff0c} \u{4e94}\u{516d}", align);
+        assert!(xs[0].abs() < 0.01 && (xs[4] - available).abs() < 0.01, "{align:?}: {xs:?}");
+        assert!((xs[1] - available / 4.0).abs() < 0.01, "{align:?}: {xs:?}");
+    }
+    // Every character takes the same share, the letters of a word and a space too.
+    let text = "ab \u{4e00}\u{4e8c}\u{ff0c} \u{4e94}\u{516d}\u{4e03}";
+    let (natural, xs) = (line(&text.replace("\u{ff0c} ", "\u{ff0c}"), Align::Left), line(text, Align::Left));
+    let gains: Vec<f32> = (0..5).map(|k| xs[k + 1] - xs[k] - (natural[k + 1] - natural[k])).collect();
+    assert!((xs[5] - available).abs() < 0.01 && gains[0] > 0.1, "{xs:?}");
+    assert!(gains.iter().all(|gain| (gain - gains[0]).abs() < 0.01), "{gains:?}");
+}
+
+#[test]
 fn punctuation_hangs_only_in_east_asian_language_text() {
     // The same text with `w:eastAsia="zh-CN"` runs and with an `en-US` East Asian language:
     // the comma hangs only where the text's East Asian

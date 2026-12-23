@@ -295,7 +295,11 @@ pub struct ParaLayout {
     /// Runs set across the line in vertical text (`w:eastAsianLayout w:vert`), by cluster
     /// range: the first cluster takes one em along the line, the rest none (see
     /// `display::lines`).
+    /// A character standing upright on its own ([`Upright::Alone`]) is a range too, and keeps its
+    /// width along the line.
     pub across: Vec<std::ops::Range<usize>>,
+    /// Which characters stand upright where the text runs top to bottom.
+    pub upright: Upright,
     pub combined: Vec<CombinedGroup>,
     /// Content-control marks: the byte offset of the character beside each, and the ascent and
     /// descent it gives its line ([`control_marks`]).
@@ -335,9 +339,26 @@ pub struct ParaEnv<'a> {
     pub char_grid: Option<CharGrid>,
     /// The text runs top to bottom (a turned section): runs set across the line take one em.
     pub vertical: bool,
+    /// Which characters stand upright where the text runs top to bottom.
+    pub upright: Upright,
+    /// Kerned text sets neighbouring full-width marks closer ([`Document::kerns_punctuation`]).
+    pub kern_marks: bool,
     /// The lines from this one on run this wide: a paragraph continuing in a column of another
     /// width.
     pub widen: Option<(usize, f32)>,
+}
+
+/// Which characters stand upright in text that runs top to bottom; the others lie along the line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Upright {
+    /// East Asian characters: table cells and sections.
+    #[default]
+    EastAsian,
+    /// Those, and a dash, digit or Latin letter standing on its own in an East Asian font: text
+    /// boxes whose text direction is East Asian (a page number such as "— 3 —").
+    Alone,
+    /// None: the text is turned as a whole.
+    None,
 }
 
 /// An area text wraps around.
@@ -982,11 +1003,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         clusters: Vec::new(),
         levels,
         shown: Vec::new(),
-        ea_spaces: if env.doc.settings.compat_flags.iter().any(|f| f == "balanceSingleByteDoubleByteWidth") {
-            ea_spaces(&p.text)
-        } else {
-            Vec::new()
-        },
+        ea_spaces: if balanced_widths(env.doc) { ea_spaces(&p.text) } else { Vec::new() },
     };
     let mark_rc = resolve(&p.mark);
     let mark_style = b.style(&mark_rc, None, false, false);
@@ -1320,15 +1337,15 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             x += c.adv;
         }
         b.glyphs.truncate(before_g);
-        let opens = crate::compression::openers(cl.get(..1).unwrap_or(&[]), &text, rp.top_line_punct);
+        let opens = crate::compression::openers(cl.get(..1).unwrap_or(&[]), &b.styles, &text, rp.top_line_punct);
         let open = if opens.first() == Some(&true) { cl.first().map_or(0.0, |c| c.adv / 2.0) } else { 0.0 };
         Label { text, style, glyphs, runs, x: 0.0, width: x, open }
     });
 
-    // A space beside Chinese text or another space, with single-byte and double-byte widths
-    // balanced: half an em.
+    // A space beside Chinese text or another space, or opening the paragraph, with single-byte and
+    // double-byte widths balanced: half an em. An ideographic space is a double-byte character and keeps its em.
     let mut firm_spaces = Vec::new();
-    let balanced = env.doc.settings.compat_flags.iter().any(|f| f == "balanceSingleByteDoubleByteWidth");
+    let balanced = balanced_widths(env.doc);
     let double_byte: Vec<bool> = b
         .clusters
         .iter()
@@ -1339,10 +1356,12 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         })
         .collect();
     let beside = |k: usize| [k.checked_sub(1), Some(k + 1)].into_iter().flatten().any(|n| double_byte.get(n).copied().unwrap_or(false));
+    let opening = b.clusters.iter().take_while(|c| matches!(c.kind, ClKind::Space | ClKind::Marker)).count();
     for (k, c) in b.clusters.iter_mut().enumerate() {
         if c.kind == ClKind::Space
             && balanced
-            && (beside(k) || b.ea_spaces.binary_search(&c.start).is_ok())
+            && !double_byte.get(k).copied().unwrap_or(false)
+            && (k < opening || beside(k) || b.ea_spaces.binary_search(&c.start).is_ok())
             && let Some(st) = b.styles.get(c.style as usize)
         {
             c.adv = st.size * st.width_scale * 0.5;
@@ -1385,6 +1404,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             c.adv = (c.adv + own).max(0.0);
         }
     }
+    let tight = if env.kern_marks { crate::compression::tighten(&mut b.clusters, &b.styles, &p.text, &double_byte) } else { Vec::new() };
     // In vertical text a run set across the line (`w:eastAsianLayout w:vert`) takes one em
     // along it, whatever its letters.
     let mut across: Vec<std::ops::Range<usize>> = Vec::new();
@@ -1413,6 +1433,9 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
             k = end;
         }
     }
+    if env.upright == Upright::Alone {
+        across = alone(&b, &p.text);
+    }
     let mut fit = crate::fit_text::apply(&fit_runs, &mut b.styles, &mut b.glyphs, &mut b.clusters);
     let combined = if !rp.bidi && b.levels.is_empty() && drop_cap.is_none() {
         crate::two_lines::apply(&combined_runs, &rp, &mut b.styles, &mut b.glyphs, &mut b.clusters, &mut fit, &p.text)
@@ -1427,6 +1450,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         shown: b.shown,
         combined,
         across,
+        upright: env.upright,
         lines: Vec::new(),
         label,
         height: 0.0,
@@ -1461,9 +1485,14 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         gaps,
         reach,
         spread: crate::compression::spreads(&pl.clusters, &pl.styles, &p.text),
-        open: crate::compression::openers(&pl.clusters, &p.text, pl.rp.top_line_punct),
+        open: crate::compression::openers(&pl.clusters, &pl.styles, &p.text, pl.rp.top_line_punct),
         blank_from: crate::compression::blank_end(&pl.clusters, &p.text),
+        tight,
     };
+    // A mark set closer to the next one has no blank half left to give.
+    for (squeeze, _) in marks.squeeze.iter_mut().zip(&marks.tight).filter(|(_, tight)| **tight) {
+        *squeeze = 0.0;
+    }
     for index in 0..pl.clusters.len() {
         if fit.contains(index) {
             if let Some(value) = marks.squeeze.get_mut(index) {
@@ -1591,11 +1620,11 @@ fn line_spacing_heights(natural: f32, paragraph: &ResolvedPara, pitch: Option<f3
     }
 }
 
-/// Shares a justified line's `slack` between the boundaries of its East Asian characters and
-/// inline objects (a boundary with one of them on either side), when the line has no spaces to
-/// widen. Boundaries inside a group that keeps together (a manual run width, two lines in one) and
-/// between other text (the letters of a Latin word) take nothing; marks, spaces and breaks at the
-/// line's end are not content.
+/// Shares a justified line's `slack` between the boundaries of its East Asian characters, inline
+/// objects and spaces: a boundary with a character or object on either side, and the one after a
+/// space. Boundaries inside a group that keeps together (a manual run width, two lines in one) and
+/// between other text (the letters of a Latin word, a word and the space after it) take nothing;
+/// marks, spaces and breaks at the line's end are not content.
 #[allow(clippy::too_many_arguments)]
 fn spread_east_asian(
     pl: &ParaLayout,
@@ -1607,24 +1636,31 @@ fn spread_east_asian(
     fit: &crate::inline_groups::Groups,
     spread: &[bool],
 ) {
-    let visible: Vec<usize> = (from..c1)
-        .filter(|k| {
-            pl.clusters
-                .get(*k)
-                .is_some_and(|c| !matches!(c.kind, ClKind::Marker | ClKind::Space | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak))
-        })
+    let kind = |k: usize| pl.clusters.get(k).map(|c| c.kind);
+    let mut visible: Vec<usize> = (from..c1)
+        .filter(|k| kind(*k).is_some_and(|kind| !matches!(kind, ClKind::Marker | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak)))
         .collect();
+    while visible.last().is_some_and(|k| kind(*k) == Some(ClKind::Space) && !fit.contains(*k)) {
+        visible.pop();
+    }
+    let takes_part = |k: usize| spread.get(k).copied().unwrap_or(false);
     let boundaries: Vec<usize> = visible
         .windows(2)
         .filter(|pair| {
             let (a, b) = (pair[0], pair[1]);
-            // Only between neighbours: a space or tab between them would have widened instead.
-            (a + 1..b).all(|k| pl.clusters.get(k).is_some_and(|c| c.kind == ClKind::Marker))
+            // Only between neighbours, with nothing but marks between them.
+            (a + 1..b).all(|k| kind(k) == Some(ClKind::Marker))
                 && !(a..b).any(|k| fit.internal_after(k))
-                && (spread.get(a).copied().unwrap_or(false) || spread.get(b).copied().unwrap_or(false))
+                && (takes_part(a) || kind(a) == Some(ClKind::Space) || takes_part(b))
         })
         .map(|pair| pair[0])
         .collect();
+    share_slack(xs, c0, &boundaries, slack);
+}
+
+/// Shares `slack` equally between `boundaries`, each the cluster before one, in order: every
+/// position of the line (its first cluster is `c0`) moves by the shares before it.
+fn share_slack(xs: &mut [f32], c0: usize, boundaries: &[usize], slack: f32) {
     if boundaries.is_empty() {
         return;
     }
@@ -1779,7 +1815,7 @@ fn break_lines(
                         _ => t,
                     }
                 }
-                LevelSuffix::Space => end + pl.styles.get(lab.style as usize).map(|s| s.size * 0.25).unwrap_or(3.0),
+                LevelSuffix::Space => end + pl.styles.get(lab.style as usize).map_or(3.0, |s| number_space(s, balanced_widths(env.doc))),
                 LevelSuffix::Nothing => end,
             };
         }
@@ -1787,7 +1823,7 @@ fn break_lines(
         if marks.open.get(i).copied().unwrap_or(false)
             && let Some(c) = pl.clusters.get(i)
         {
-            x -= c.adv / 2.0;
+            x -= if marks.tight.get(i).copied().unwrap_or(false) { c.adv } else { c.adv / 2.0 };
         }
         let line_start_x = x;
         let c0 = i;
@@ -2162,15 +2198,24 @@ fn break_lines(
                 _ => break,
             }
         }
-        // A closing mark hanging past the right edge leaves the text before it to reach the edge.
+        // A closing mark that hangs past the right edge with a space after it leaves the text before
+        // it to reach the edge, every character taking the same share, however the paragraph is
+        // aligned; with more text right after it the line keeps its natural places from the left
+        // edge on.
+        let (mut to_edge, mut natural) = (None, false);
         let hung = (c0..c1).rev().find(|k| !matches!(pl.clusters.get(*k).map(|c| c.kind), Some(ClKind::Space | ClKind::Marker)));
         if let Some(k) = hung.filter(|k| marks.hang.get(*k).copied().unwrap_or(false) && !has_tab)
             && let Some(start) = xs.get(k - c0).copied()
             && content_end > right_edge + 0.01
         {
-            content_end = start.min(content_end);
+            let next = (k + 1..c1).map(|k| pl.clusters.get(k).map(|c| c.kind)).find(|kind| *kind != Some(ClKind::Marker));
+            to_edge = (end == LineEnd::Wrap && next == Some(Some(ClKind::Space))).then_some(k);
+            natural = to_edge.is_none();
+            if to_edge.is_some() {
+                content_end = start.min(content_end);
+            }
         }
-        if !has_tab {
+        if !has_tab && !natural {
             content_end -= crate::compression::apply(&marks.squeeze, c0..c1, &mut xs, content_end - right_edge);
             line_gaps.retain(|(k, _)| *k < c1);
             content_end -= crate::compression::apply_gaps(&line_gaps, c0, &mut xs, content_end - right_edge);
@@ -2186,6 +2231,7 @@ fn break_lines(
             (Some(MathJc::Left), _) => 0.0,
             (Some(MathJc::Right), _) => slack,
             (Some(_), _) => slack / 2.0,
+            (None, _) if to_edge.is_some() || natural => 0.0,
             (None, Align::Center) => slack / 2.0,
             (None, Align::Right) => slack,
             (None, Align::Justify) if last_line => match rp.align_last {
@@ -2199,13 +2245,24 @@ fn break_lines(
             for v in xs.iter_mut().skip(align_from - c0) {
                 *v += shift;
             }
+            // The number goes with its text, unless a tab in the text holds the line's start.
+            if first
+                && last_tab.is_none()
+                && let Some(lab) = pl.label.as_mut()
+            {
+                lab.x += shift;
+            }
         }
-        let justify = display.is_none() && rp.align == Align::Justify && (!last_line || rp.align_last == Some(AlignLast::Justify));
+        let justify = display.is_none() && !natural && rp.align == Align::Justify && (!last_line || rp.align_last == Some(AlignLast::Justify));
         let by_character = rp.justify_by == JustifyBy::Character;
         // A line that only fits with shrunk spaces is shrunk, the last line of the paragraph too.
-        let shrink = display.is_none() && shrink_spaces && slack < 0.0 && last_tab.is_none();
+        let shrink = display.is_none() && shrink_spaces && !natural && slack < 0.0 && last_tab.is_none();
         if shrink {
             shrink_line_spaces(pl, &mut xs, c0, c1, content_end, slack, fit);
+        } else if let Some(mark) = to_edge.filter(|_| display.is_none()) {
+            let boundaries: Vec<usize> =
+                (c0..mark).filter(|k| !fit.internal_after(*k) && pl.clusters.get(*k).is_some_and(|c| c.kind != ClKind::Marker)).collect();
+            share_slack(&mut xs, c0, &boundaries, slack.max(0.0));
         } else if justify && slack > 0.0 {
             // Spaces inside the content (after the last tab).
             let spaces: Vec<usize> = (align_from..c1)
@@ -2215,23 +2272,18 @@ fn break_lines(
                         && xs.get(k - c0).copied().unwrap_or(f32::MAX) < content_end - 0.01
                 })
                 .collect();
-            if !by_character && spaces.is_empty() {
+            // Chinese, Japanese and Korean text spreads all along the line, spaces or not; in other
+            // text the spaces take it all.
+            let east_asian = (align_from..c1).any(|k| {
+                marks.spread.get(k).copied().unwrap_or(false) && pl.clusters.get(k).is_some_and(|c| matches!(c.kind, ClKind::Text | ClKind::Space))
+            });
+            if !by_character && (spaces.is_empty() || east_asian) {
                 spread_east_asian(pl, &mut xs, c0, align_from, c1, slack, fit, &marks.spread);
             } else if by_character || spaces.is_empty() {
                 if by_character {
                     if (align_from..c1).any(|k| fit.contains(k)) {
                         let boundaries: Vec<usize> = (align_from..c1.saturating_sub(1)).filter(|k| !fit.internal_after(*k)).collect();
-                        if !boundaries.is_empty() {
-                            let per = slack / boundaries.len() as f32;
-                            let mut count = 0;
-                            for (q, value) in xs.iter_mut().enumerate().skip(align_from - c0) {
-                                let k = q + c0;
-                                while boundaries.get(count).is_some_and(|boundary| *boundary < k) {
-                                    count += 1;
-                                }
-                                *value += per * count as f32;
-                            }
-                        }
+                        share_slack(&mut xs, c0, &boundaries, slack);
                     } else {
                         let cnt = (c1 - align_from).saturating_sub(1).max(1) as f32;
                         let per = slack / cnt;
@@ -2729,6 +2781,64 @@ pub fn proof_text(p: &kition_doc_doc::Paragraph) -> String {
         }
     }
     out
+}
+
+/// The document balances single-byte and double-byte widths.
+pub(crate) fn balanced_widths(doc: &Document) -> bool {
+    doc.settings.compat_flags.iter().any(|f| f == "balanceSingleByteDoubleByteWidth")
+}
+
+/// The run is in a font for East Asian text: the one named, whatever stands in for it, or the one
+/// it is drawn in.
+fn in_east_asian_font(st: &StyleRun) -> bool {
+    st.face.glyph_for('\u{4e00}') != 0 || kition_doc_fonts::word::is_east_asian_family(&st.rc.font)
+}
+
+/// The width of the space between a number and its text: the space of the number's font, or, with
+/// single-byte and double-byte widths balanced, half an em of an East Asian one.
+fn number_space(st: &StyleRun, balanced: bool) -> f32 {
+    let em = st.size * st.width_scale;
+    if balanced && in_east_asian_font(st) {
+        return em * 0.5;
+    }
+    // (A missing Chinese font's space, as in its text.)
+    if let Some(width) = kition_doc_fonts::word::measured_advance(&st.rc.font, ' ')
+        && kition_doc_fonts::word::resolve(&st.rc.font, st.rc.bold, st.rc.italic).substituted
+    {
+        return em * width;
+    }
+    match st.face.glyph_for(' ') {
+        0 => em * 0.25,
+        gid => st.face.advance(gid) as f32 / st.face.upem.max(1.0) as f32 * em,
+    }
+}
+
+/// The characters that stand upright on their own in an East Asian text box ([`Upright::Alone`]),
+/// each a cluster range: a dash between spaces, and a digit or Latin letter with no other
+/// half-width character beside it. Longer numbers, words and dashes joined to text lie along the
+/// line, where they can be read.
+fn alone(b: &Builder, text: &str) -> Vec<std::ops::Range<usize>> {
+    let shown = |k: usize| -> Option<&str> {
+        let c = b.clusters.get(k).filter(|c| c.kind == ClKind::Text)?;
+        match b.shown.iter().find(|(i, _, _)| *i == k) {
+            Some((_, s, _)) => Some(s.as_str()),
+            None => text.get(c.start..c.end),
+        }
+    };
+    let beside = |k: usize| [k.checked_sub(1).and_then(shown).and_then(|s| s.chars().next_back()), shown(k + 1).and_then(|s| s.chars().next())];
+    (0..b.clusters.len())
+        .filter(|&k| {
+            let mut chars = shown(k).unwrap_or("").chars();
+            let (Some(c), None) = (chars.next(), chars.next()) else { return false };
+            let stands = match c {
+                '\u{2013}'..='\u{2015}' => beside(k).iter().all(Option::is_none),
+                _ => c.is_ascii_alphanumeric() && !beside(k).iter().flatten().any(char::is_ascii_graphic),
+            };
+            let style = b.clusters.get(k).and_then(|c| b.styles.get(c.style as usize));
+            stands && style.is_some_and(in_east_asian_font)
+        })
+        .map(|k| k..k + 1)
+        .collect()
 }
 
 /// Byte offsets of the spaces beside a Han, kana or Hangul character or another space in `text`,

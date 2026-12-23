@@ -62,6 +62,25 @@ fn latin_letters_inside_a_word_stay_together_on_a_spread_line() {
 }
 
 #[test]
+fn a_justified_line_with_spaces_spreads_beside_its_characters_too() {
+    // Every boundary beside an ideograph and the one after a space take the same share of the
+    // slack; the letters of a word, the digits of a number and a word and its space take none.
+    let text = "段 ab cd落12　段落段落段落段落段落";
+    let (justified, natural) = (chinese(text, 95.0, Align::Justify), chinese(text, 95.0, Align::Left));
+    let (line, plain) = (&justified.lines[0], &natural.lines[0]);
+    assert_eq!((line.c0, line.c1), (plain.c0, plain.c1));
+    assert!((content_right(&justified, line) - line.right).abs() < 0.01);
+    let characters: Vec<char> = text.chars().collect();
+    let wide = |k: usize| !characters[k].is_ascii();
+    let gains: Vec<f32> = (0..line.xs.len() - 2).map(|k| line.xs[k + 1] - line.xs[k] - (plain.xs[k + 1] - plain.xs[k])).collect();
+    assert!(gains[0] > 0.1, "{gains:?}");
+    for (k, gain) in gains.iter().enumerate() {
+        let share = if wide(k) || characters[k] == ' ' || wide(k + 1) { gains[0] } else { 0.0 };
+        assert!((gain - share).abs() < 0.01, "after character {k}: {gains:?}");
+    }
+}
+
+#[test]
 fn a_justified_line_of_inline_pictures_spreads_the_pictures_to_the_edges() {
     // Three pictures in one justified paragraph: two fit on the first line, the third wraps. The
     // first line's slack goes between its two pictures, so the second ends at the right edge.

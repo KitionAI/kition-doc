@@ -72,6 +72,9 @@ pub struct ResolvedChar {
     /// [`crate::props::CharProps::text_blur`]).
     #[serde(skip)]
     pub text_blur: bool,
+    /// The size from which the run's text is kerned, points; 0: not at any size.
+    #[serde(skip)]
+    pub kern: f32,
 }
 
 impl ResolvedChar {
@@ -119,6 +122,7 @@ impl ResolvedChar {
             italic_cs: c.italic_cs.or(c.italic).unwrap_or(false),
             text_outline: c.text_outline,
             text_blur: c.text_blur.unwrap_or(false),
+            kern: c.kern.unwrap_or(0.0).max(0.0),
         }
     }
     /// The formatting complex-script text in this run is drawn with: the complex-script font,

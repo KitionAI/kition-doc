@@ -341,6 +341,7 @@ struct Key {
     grid: u32,
     chars: Option<(bool, u32)>,
     vertical: bool,
+    upright: para::Upright,
     widen: Option<(usize, u32)>,
 }
 
@@ -399,6 +400,8 @@ fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
         &doc.settings.char_spacing,
         &doc.settings.font_charsets,
         spacing_units::fixed_auto_spacing(doc),
+        para::balanced_widths(doc),
+        doc.kerns_punctuation(),
     ))
     .unwrap_or_default();
     hash_of(&(s, opts.show_hidden, opts.hide_deleted, opts.proofing, kition_doc_proof::user_dictionary().len(), doc.settings.auto_hyphenation))
@@ -433,6 +436,10 @@ struct Ctx<'a> {
     cells: Option<(DocumentGrid, f32, f32)>,
     /// The section's text runs top to bottom (see `turned_frame`).
     vertical: bool,
+    /// Which characters stand upright in the text being laid out, where it runs top to bottom.
+    upright: para::Upright,
+    /// Kerned text sets neighbouring full-width marks closer ([`Document::kerns_punctuation`]).
+    kern_marks: bool,
     /// Bounds laying out text boxes inside text boxes, for the whole layout.
     boxes: kition_doc_doc::BoxBudget,
     table_starts: HashMap<usize, lookahead::TableStart>,
@@ -474,6 +481,8 @@ impl Ctx<'_> {
             grid_pitch: None,
             char_grid: None,
             vertical: false,
+            upright: para::Upright::default(),
+            kern_marks: false,
             widen: None,
         };
         let mut pl = para::layout_para(&p, &env);
@@ -547,6 +556,7 @@ impl Ctx<'_> {
                 CharGrid::Added(space) => (false, space.to_bits()),
             }),
             vertical: self.vertical,
+            upright: self.upright,
             widen: widen.map(|(line, w)| (line, w.to_bits())),
         };
         self.cache.used.insert(key.clone());
@@ -569,6 +579,8 @@ impl Ctx<'_> {
             grid_pitch: self.grid_pitch,
             char_grid: self.char_grid,
             vertical: self.vertical,
+            upright: self.upright,
+            kern_marks: self.kern_marks,
             widen,
         };
         let pl = Arc::new(para::layout_para(p, &env));
@@ -655,6 +667,17 @@ fn paragraph_spacing(current: &kition_doc_doc::resolve::ResolvedPara, previous: 
     let effective_after = if same && contextual { 0.0 } else { after };
     let effective_before = if same && current.contextual_spacing { 0.0 } else { before };
     effective_before.max(effective_after) - after
+}
+
+/// Which characters of a text box stand upright: East Asian vertical text stands them, plain
+/// vertical text is turned as a whole.
+fn upright_in(frame: &TextFrame) -> para::Upright {
+    use kition_office_core::stored::TextDirection as Shared;
+    match frame.direction {
+        Some(Shared::EastAsianVertical | Shared::MongolianVertical) => para::Upright::Alone,
+        Some(Shared::Vertical) => para::Upright::None,
+        _ => para::Upright::default(),
+    }
 }
 
 /// Lay out a block list into a free-standing box of `width` (no page breaks): table cells,
@@ -938,6 +961,12 @@ fn border_room(
     BorderRoom { top, bottom, joined_above, joined_below }
 }
 
+/// Half the width of a line another line meets at a corner: how far that one runs on past the
+/// corner to close it. 0 where there is no line.
+pub(crate) fn half_width(border: Option<&Border>) -> f32 {
+    border.filter(|b| b.is_visible()).map_or(0.0, |b| b.width.max(0.25) / 2.0)
+}
+
 /// How much room a paragraph border's line takes across: composite styles take more than their
 /// width (calibrated at 0.75 and 1.5 pt): a double line three widths, a
 /// triple five, a wave 2.16 pt more and a double wave 4.56 pt more.
@@ -961,12 +990,6 @@ fn push_para(
     path: &[u32],
     pl: &Arc<ParaLayout>,
     l0: usize,
-/// Half the width of a line another line meets at a corner: how far that one runs on past the
-/// corner to close it. 0 where there is no line.
-pub(crate) fn half_width(border: Option<&Border>) -> f32 {
-    border.filter(|b| b.is_visible()).map_or(0.0, |b| b.width.max(0.25) / 2.0)
-}
-
     l1: usize,
     x: f32,
     y: f32,
@@ -992,6 +1015,8 @@ pub(crate) fn half_width(border: Option<&Border>) -> f32 {
         let sp = |o: &Option<Border>| o.as_ref().map(|b| b.space).unwrap_or(0.0);
         let (lx, rx) = (left - sp(&b.left), right + sp(&b.right));
         let (ty, by) = (y - sp(&b.top), y + h + sp(&b.bottom));
+        // The horizontal lines close the corners with the vertical ones.
+        let (from, to) = (lx - half_width(b.left.as_ref()), rx + half_width(b.right.as_ref()));
         // In a row of paragraphs with the same borders, the top border goes above the first and
         // the between border above the others; the bottom border below the last.
         let above = if room.joined_above { b.between.clone() } else { b.top.clone() };
@@ -1015,8 +1040,6 @@ pub(crate) fn half_width(border: Option<&Border>) -> f32 {
     }
 }
 
-        // The horizontal lines close the corners with the vertical ones.
-        let (from, to) = (lx - half_width(b.left.as_ref()), rx + half_width(b.right.as_ref()));
 struct PageBuilder<'a> {
     pages: Vec<Page>,
     /// Floating objects placed on each page (by page index), drawn in stacking order once the
@@ -1404,6 +1427,7 @@ impl PageBuilder<'_> {
             if let Some(b) = &s.page_borders {
                 let sp = |e: &Option<Border>| e.as_ref().map(|x| x.space).unwrap_or(24.0);
                 let (x0, x1, y0, y1) = (sp(&b.left), s.page_width - sp(&b.right), sp(&b.top), s.page_height - sp(&b.bottom));
+                let (from, to) = (x0 - half_width(b.left.as_ref()), x1 + half_width(b.right.as_ref()));
                 for (e, a, bb) in
                     [(&b.top, (from, y0), (to, y0)), (&b.bottom, (from, y1), (to, y1)), (&b.left, (x0, y0), (x0, y1)), (&b.right, (x1, y0), (x1, y1))]
                 {
@@ -1427,7 +1451,6 @@ impl PageBuilder<'_> {
             (false, true) => self.footer_tops[1],
             (false, false) => self.footer_tops[0],
         };
-                let (from, to) = (x0 - half_width(b.left.as_ref()), x1 + half_width(b.right.as_ref()));
         self.bottom = if self.web { f32::MAX / 8.0 } else { (s.page_height - s.margin_bottom).min(footer_top).max(body_top + 36.0) };
         if let Some((_, bottom)) = self.balance_at.filter(|(at, _)| *at + 1 == self.pages.len()) {
             self.bottom = self.bottom.min(bottom).max(body_top + 1.0);
@@ -1822,6 +1845,8 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         char_grid: None,
         cells: None,
         vertical: false,
+        upright: para::Upright::default(),
+        kern_marks: doc.kerns_punctuation(),
         boxes: kition_doc_doc::BoxBudget::default(),
         table_starts: HashMap::new(),
     };
@@ -2652,6 +2677,7 @@ fn place_objects(
                 // text takes that size (whatever its fields show now), one that doesn't keeps its own.
                 // Turned text runs along the box's height, its lines stacking across the width.
                 let turn = frame.turn();
+                let around = std::mem::replace(&mut ctx.upright, upright_in(&frame));
                 let mut width = if turn.is_turned() { margins.h.max(12.0) } else { margins.w };
                 if !frame.wrap {
                     let unwrapped = measure_box(ctx, StoryRef::Part(id), &blocks, MAX_FIT_WIDTH, depth + 1);
@@ -2665,6 +2691,7 @@ fn place_objects(
                     }
                 }
                 let laid = layout_box(ctx, StoryRef::Part(id), &blocks, &[], width, None, depth + 1, None);
+                ctx.upright = around;
                 ctx.boxes.leave();
                 let layer = if behind_text { &mut drawn } else { &mut over };
                 // Lines that start below the margins are hidden; the rest are clipped to the box.

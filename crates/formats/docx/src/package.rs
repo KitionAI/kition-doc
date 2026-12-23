@@ -46,10 +46,7 @@ pub mod rt {
 /// pitches and alternate names Word substitutes missing fonts by), kept verbatim.
 pub const FONT_TABLE_PART: &str = "word/fontTable.xml";
 
-/// `Document::passthrough` key for the settings Kition Doc does not model (document variables,
-/// revision save ids, the colour scheme mapping, compatibility settings, view options…), kept as
-/// their XML and written back in schema order around the modelled ones. Not a package part.
-pub const SETTINGS_KEPT: &str = "kition-doc:settings.kept";
+pub use kition_doc_doc::SETTINGS_KEPT;
 
 /// `Document::passthrough` key for the people part (`w15:people`: the comment and revision
 /// authors' sign-in identities), kept verbatim.

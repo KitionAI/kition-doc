@@ -145,6 +145,7 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
     let margins_def = default_margins(t, style.as_ref());
     let ncols = t.cols().clamp(1, kition_doc_doc::table::MAX_COLS);
     let fields = crate::FieldCtx::default();
+    let kern_marks = doc.kerns_punctuation();
     let mut cols = vec![(0.0f32, 0.0f32); ncols];
     // Cells spanning several columns: (first column, span, min, max), applied after the others.
     let mut spanned: Vec<(usize, usize, f32, f32)> = Vec::new();
@@ -170,6 +171,8 @@ pub fn measure_table_columns(doc: &kition_doc_doc::Document, t: &Table) -> Vec<(
                 grid_pitch: None,
                 char_grid: None,
                 vertical: false,
+                upright: crate::para::Upright::default(),
+                kern_marks,
                 widen: None,
             };
             let (mut min, mut max) = (EMPTY_TEXT, EMPTY_TEXT);
@@ -698,12 +701,12 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             }
             let b = &c.borders;
             let (x0, x1, y0, y1) = (c.x, c.x + c.w, 0.0, rh);
-            let top_vis = c.vmerge != VMerge::Continue;
-            if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Top, (from, y0), (to, y0), e));
             // Lines have flat ends: a horizontal one runs on to the far side of the vertical line it
             // meets, so the corner between them is closed, and ends at the edge where there is none.
             let (from, to) = (x0 - crate::half_width(b.left.as_ref()), x1 + crate::half_width(b.right.as_ref()));
+            let top_vis = c.vmerge != VMerge::Continue;
+            if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
+                items.extend(edge_rules(Edge::Top, (from, y0), (to, y0), e));
             }
             let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
             if last_of_merge && let Some(e) = b.bottom.clone().filter(Border::is_visible) {

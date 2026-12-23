@@ -10,7 +10,10 @@ use kition_doc_engine::{
         props::BorderStyle,
     },
     io,
-    layout::{self, DocLayout, Placed},
+    layout::{
+        self, DocLayout, Placed,
+        display::{DisplayOptions, Draw, page_display},
+    },
 };
 use kition_office_core::stored::TextDirection;
 use serde_json::json;
@@ -36,16 +39,18 @@ fn open(body: &str, section: &str, settings: &str, headers: [&str; 2]) -> Docume
     let relations = format!(
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="{base}/styles" Target="styles.xml"/><Relationship Id="rIdT" Type="{base}/settings" Target="settings.xml"/><Relationship Id="rIdD" Type="{base}/header" Target="header1.xml"/><Relationship Id="rIdE" Type="{base}/header" Target="header2.xml"/><Relationship Id="rIdN" Type="{base}/numbering" Target="numbering.xml"/></Relationships>"#
     );
-    // List 1 numbers "（一）" and list 2 "(一)", with nothing between the number and the text.
-    let list = |id: u32, text: &str| {
+    // List 1 numbers "（一）" and list 2 "(一)", with nothing between the number and the text; list 3
+    // numbers "一、" with a space.
+    let list = |id: u32, text: &str, suffix: &str| {
         format!(
-            r#"<w:abstractNum w:abstractNumId="{id}"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="chineseCounting"/><w:suff w:val="nothing"/><w:lvlText w:val="{text}"/><w:pPr><w:ind w:left="0" w:firstLine="0"/></w:pPr><w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr></w:lvl></w:abstractNum>"#
+            r#"<w:abstractNum w:abstractNumId="{id}"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="chineseCounting"/><w:suff w:val="{suffix}"/><w:lvlText w:val="{text}"/><w:pPr><w:ind w:left="0" w:firstLine="0"/></w:pPr><w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr></w:lvl></w:abstractNum>"#
         )
     };
     let numbering = format!(
-        r#"<w:numbering {NS}>{}{}<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#,
-        list(1, "（%1）"),
-        list(2, "(%1)")
+        r#"<w:numbering {NS}>{}{}{}<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="3"/></w:num></w:numbering>"#,
+        list(1, "（%1）", "nothing"),
+        list(2, "(%1)", "nothing"),
+        list(3, "%1、", "space")
     );
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (name, data) in [
@@ -125,6 +130,94 @@ fn grid_widths_of_snap_to_chars_stay_whole_cells() {
     let grid = r#"<w:docGrid w:type="snapToChars" w:linePitch="592" w:charSpace="4096"/>"#;
     let (plain, cells) = (advances("汉A", "", ""), advances("汉A", grid, ""));
     assert!(near(cells[0], 17.0) && near(cells[1], plain[1]), "{cells:?} and {plain:?}");
+}
+
+#[test]
+fn full_width_space_is_as_wide_as_a_character_when_balanced() {
+    for section in ["", GRID] {
+        let widths = advances("汉　字　　汉 字", section, BALANCED);
+        for k in [1, 3, 4] {
+            assert!(near(widths[k], widths[0]), "space {k} of {widths:?}");
+        }
+        assert!(widths[6] < widths[0] * 0.6, "{widths:?}");
+    }
+}
+
+/// The advances of `text` in 16 pt runs kerned from `half_points` on, in ems.
+fn kerned(text: &str, half_points: u32, settings: &str) -> Vec<f32> {
+    let run = paragraph("", text).replace(r#"<w:spacing w:val="-6"/>"#, &format!(r#"<w:kern w:val="{half_points}"/>"#));
+    let laid = lay(&open(&run, "", settings, [""; 2]));
+    let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+    para.clusters.iter().map(|cluster| cluster.adv / 16.0).collect()
+}
+
+#[test]
+fn neighbouring_marks_close_up_where_they_are_kerned() {
+    let same = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(*a, *b));
+    // Closing marks, a closing and an opening one, opening marks: the blank half between them goes.
+    let close = [0.5, 0.5, 0.5, 1.0, 1.0, 0.5, 1.0];
+    assert!(same(&kerned("》，（《国。）", 2, ""), &close), "{:?}", kerned("》，（《国。）", 2, ""));
+    // From the size on, and not below it or without kerning.
+    assert!(same(&kerned("》，（《国。）", 32, ""), &close));
+    for from in [0, 33] {
+        assert!(same(&kerned("》，（《国。）", from, ""), &[1.0; 7]));
+    }
+    // A pair of brackets, a question mark and a character on its own keep their places.
+    assert!(same(&kerned("（）？，？国、国", 2, ""), &[1.0; 8]));
+    // Only Latin text is kerned when the settings say so.
+    assert!(same(&kerned("》，（《国。）", 2, "<w:noPunctuationKerning/>"), &[1.0; 7]));
+    assert!(same(&kerned("》，（《国。）", 2, r#"<w:noPunctuationKerning w:val="0"/>"#), &close));
+}
+
+#[test]
+fn quotes_of_a_missing_chinese_font_are_a_character_wide() {
+    let quoted = paragraph("", "“国”…").replace(r#"<w:rFonts w:hint="eastAsia"/>"#, r#"<w:rFonts w:hint="eastAsia" w:eastAsia="方正小标宋_GBK"/>"#);
+    let laid = lay(&open(&quoted, "", "", [""; 2]));
+    let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+    let widths: Vec<f32> = para.clusters.iter().map(|cluster| cluster.adv).collect();
+    assert!(widths.iter().all(|width| near(*width, widths[1])), "{widths:?}");
+}
+
+#[test]
+fn latin_text_of_a_missing_chinese_font_keeps_its_widths() {
+    // In 方正仿宋_GBK "W" is 0.471 em wide, "2" 0.495, "i" 0.389 and a space 0.449; in 方正黑体_GBK
+    // 0.92, 0.58, 0.25 and 0.5.
+    for (family, widths) in [("方正仿宋_GBK", [0.471, 0.495, 0.389, 0.449, 0.389]), ("方正黑体_GBK", [0.92, 0.58, 0.25, 0.5, 0.25])] {
+        let named = format!(r#"<w:rFonts w:hint="eastAsia" w:ascii="{family}" w:hAnsi="{family}" w:eastAsia="{family}"/>"#);
+        let text = paragraph("", "W2i i").replace(r#"<w:rFonts w:hint="eastAsia"/>"#, &named);
+        let laid = lay(&open(&text, "", "", [""; 2]));
+        let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+        let laid: Vec<f32> = para.clusters.iter().map(|cluster| cluster.adv).collect();
+        // The run is 16 pt with 0.3 pt less after each character.
+        assert!(laid.iter().zip(widths).all(|(laid, width)| (laid - (width * 16.0 - 0.3)).abs() < 0.03), "{family}: {laid:?}");
+    }
+}
+
+#[test]
+fn spaces_that_open_a_paragraph_are_half_a_character_when_balanced() {
+    let balanced = advances("  ab c", "", BALANCED);
+    let plain = advances("  ab c", "", "");
+    // Half of 16 pt, and the run's -0.3 pt twice.
+    assert!(near(balanced[0], 7.4) && near(balanced[1], 7.4), "{balanced:?}");
+    assert!(near(balanced[4], plain[4]) || near(balanced[4] + 0.3, plain[4] + 0.6), "{balanced:?} and {plain:?}");
+    let one = advances(" ab", "", BALANCED);
+    assert!(near(one[0], 7.4), "{one:?}");
+}
+
+#[test]
+fn table_line_ends_close_the_corners_they_meet() {
+    // The horizontal lines of a table with a left border and no right one.
+    let table = r#"<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="8" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="48" w:space="0" w:color="000000"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"#;
+    let laid = lay(&open(table, "", "", [""; 2]));
+    let rules: Vec<[f32; 4]> = laid.pages[0]
+        .items
+        .iter()
+        .filter_map(|item| if let Placed::Rule { x0, y0, x1, y1, .. } = item { Some([*x0, *y0, *x1, *y1]) } else { None })
+        .collect();
+    let [top, left] = rules[..] else { panic!("{rules:?}") };
+    assert!(near(top[1], top[3]) && near(left[0], left[2]), "{rules:?}");
+    assert!(near(top[0], left[0] - 3.0), "{rules:?}");
+    assert!(near(top[2], left[0] + 120.0), "{rules:?}");
 }
 
 #[test]
@@ -281,6 +374,33 @@ fn text_box_direction_outside_is_the_top_of_even_pages() {
     assert!(near(placed[0].0 + placed[0].2, 841.9 - 72.0) && near(placed[1].0, 72.0), "{placed:?}");
 }
 
+/// The characters of a text box's `text` in `font` that stand upright on the page.
+fn standing(body: &str, font: &str, text: &str) -> String {
+    let fonts = format!(r#"<w:rPr><w:rFonts w:hint="eastAsia" w:ascii="{font}" w:hAnsi="{font}" w:eastAsia="宋体"/></w:rPr>"#);
+    let doc = open(&text_box(body).replace("<w:t>一二三</w:t>", &format!("{fonts}<w:t>{text}</w:t>")), "", "", [""; 2]);
+    let laid = lay(&doc);
+    let mut standing = String::new();
+    for draw in page_display(&doc, &laid.pages[0], &DisplayOptions::default()) {
+        let Draw::Turned { items, .. } = draw else { continue };
+        for item in items {
+            let Draw::Rotated { items, .. } = item else { continue };
+            standing.extend(items.iter().filter_map(|item| if let Draw::Glyphs { text, .. } = item { Some(text.trim()) } else { None }));
+        }
+    }
+    standing
+}
+
+#[test]
+fn text_box_upright_characters_are_east_asian_or_alone() {
+    let vertical = r#"vert="eaVert""#;
+    assert_eq!(standing(vertical, "宋体", "—　3　—"), "—3—");
+    // Numbers of several digits, and a dash joined to text, lie along the line.
+    assert_eq!(standing(vertical, "宋体", "第12页—共3页"), "第页共3页");
+    assert_eq!(standing(vertical, "Times New Roman", "第3页"), "第页");
+    // Plain vertical text is turned as a whole.
+    assert_eq!(standing(r#"vert="vert""#, "宋体", "—　3　—第"), "");
+}
+
 #[test]
 fn two_line_border_draws_a_thick_and_a_thin_line() {
     let rules = |style: &str| -> Vec<(f32, f32)> {
@@ -375,6 +495,55 @@ fn label_opening_mark_brings_the_text_half_a_character_nearer() {
     assert!(near(plain.0, compressed.0) && near(plain.1 - compressed.1, 8.0), "{plain:?} and {compressed:?}");
     let (plain, compressed) = (start(2, ""), start(2, "<w:topLinePunct/>"));
     assert!(near(plain.1, compressed.1), "{plain:?} and {compressed:?}");
+}
+
+#[test]
+fn line_marks_at_the_start_include_quotes_of_the_chinese_font() {
+    let start = |hint: &str| {
+        let quoted = paragraph("<w:topLinePunct/>", "“汉字”").replace(r#" w:hint="eastAsia""#, hint);
+        let laid = lay(&open(&quoted, "", "", [""; 2]));
+        let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+        (para.lines[0].xs[0], para.clusters[0].adv)
+    };
+    let (chinese, width) = start(r#" w:hint="eastAsia""#);
+    assert!(near(chinese, -width / 2.0), "{chinese} and {width}");
+    assert!(near(start("").0, 0.0), "a quote of the Latin font has no blank half: {:?}", start(""));
+}
+
+/// The first line of a paragraph of list `list`, aligned `align`.
+fn numbered(list: u32, align: &str, settings: &str) -> std::sync::Arc<layout::ParaLayout> {
+    let properties = format!(r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{list}"/></w:numPr><w:jc w:val="{align}"/>"#);
+    let laid = lay(&open(&paragraph(&properties, "汉字"), "", settings, [""; 2]));
+    let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+    para.clone()
+}
+
+#[test]
+fn aligned_number_goes_with_its_text() {
+    let places = |align: &str| {
+        let para = numbered(1, align, "");
+        (para.label.as_ref().unwrap().x, para.lines[0].xs[0])
+    };
+    let (left, center, right) = (places("left"), places("center"), places("right"));
+    assert!(center.1 > left.1 + 100.0 && right.1 > center.1 + 100.0, "{left:?}, {center:?}, {right:?}");
+    for aligned in [center, right] {
+        assert!(near(aligned.1 - aligned.0, left.1 - left.0), "{left:?} and {aligned:?}");
+    }
+}
+
+#[test]
+fn aligned_number_is_followed_by_its_fonts_space() {
+    let space = |settings: &str| {
+        let para = numbered(3, "left", settings);
+        let label = para.label.as_ref().unwrap();
+        let face = para.styles[label.style as usize].face;
+        let own = face.advance(face.glyph_for(' ')) as f32 / face.upem as f32 * 16.0;
+        (para.lines[0].xs[0] - label.x - label.width, own)
+    };
+    let (plain, own) = space("");
+    assert!(near(plain, own), "{plain} and {own}");
+    // Half an em with single-byte and double-byte widths balanced.
+    assert!(near(space(BALANCED).0, 8.0), "{:?}", space(BALANCED));
 }
 
 #[test]

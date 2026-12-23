@@ -737,6 +737,11 @@ impl Default for Settings {
     }
 }
 
+/// `Document::passthrough` key for the settings Kition Doc does not model (document variables,
+/// revision save ids, the colour scheme mapping, compatibility settings, view options…), kept as
+/// their XML and written back in schema order around the modelled ones. Not a package part.
+pub const SETTINGS_KEPT: &str = "kition-doc:settings.kept";
+
 /// A document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -841,6 +846,16 @@ impl Document {
                 p.blocks.push(para_block(Paragraph::new()));
             }
         }
+    }
+
+    /// Whether kerned text sets neighbouring full-width punctuation marks closer: always, unless a
+    /// `.docx`'s settings say to kern Latin text only (`w:noPunctuationKerning`).
+    pub fn kerns_punctuation(&self) -> bool {
+        const LATIN_ONLY: &str = "<w:noPunctuationKerning";
+        let kept = self.passthrough.get(SETTINGS_KEPT).and_then(|kept| std::str::from_utf8(kept).ok()).unwrap_or("");
+        let Some((_, rest)) = kept.split_once(LATIN_ONLY) else { return true };
+        let attributes = rest.split('>').next().unwrap_or("");
+        ["\"0\"", "\"false\"", "\"off\""].iter().any(|off| attributes.contains(off))
     }
 
     pub fn story(&self, s: StoryRef) -> Option<&Blocks> {
