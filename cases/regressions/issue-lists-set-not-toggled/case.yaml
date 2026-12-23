@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-lists-set-not-toggled
+feature: doc.agent.act
+intent: >-
+  Bullets and numbering given to paragraphs one at a time are on every one of them, and only
+  `off: true` takes them off; another kind of list replaces the one there. The commands were
+  switches, so every second paragraph lost its list. The editor's buttons and key stay switches.
+layer: gate
+source:
+  kind: issue
+  from: paragraph.bullets took the list off a paragraph in it already (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_list_made_one_paragraph_at_a_time_keeps_every_item }
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_list_takes_the_kind_it_is_given }
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: the_editors_list_buttons_are_switches }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

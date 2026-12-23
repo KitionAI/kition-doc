@@ -1306,6 +1306,13 @@ impl DocDocument {
         self.execute(command, params).ok()
     }
 
+    /// Whether a list command (`paragraph.bullets`, `paragraph.numbering`, `paragraph.multilevel`)
+    /// chosen in the editor takes the list off, as every selected paragraph is in it already: the
+    /// editor then runs it with `off`. An agent's call always makes the list.
+    pub fn list_chosen_again(&self, command: &str, params: &Value) -> bool {
+        kition_doc_engine::cmd::para::list_chosen_again(&self.session.borrow(), command, params)
+    }
+
     /// Whether Cmd+A selects the table the caret is in (not yet the whole table selected).
     fn selects_table_first(&self) -> bool {
         let session = self.session.borrow();
@@ -1358,7 +1365,9 @@ impl DocDocument {
             if spec.mutates && self.session.borrow().read_mode_refuses(spec.id) {
                 return Ok(self.respond());
             }
-            self.session().run(spec.id, &json!({})).map_err(|error| error.to_string())?;
+            // The Bullets key is a switch, as the button is.
+            let params = if self.list_chosen_again(spec.id, &json!({})) { json!({ "off": true }) } else { json!({}) };
+            self.session().run(spec.id, &params).map_err(|error| error.to_string())?;
         } else if mods.shift
             && let Some(spec) = registry.by_shortcut_on(&Self::combo(mods, &name, false), self.platform)
             && spec.id.starts_with("caret.")
@@ -1767,6 +1776,14 @@ pub mod web {
         /// (see `DocDocument::queries`).
         pub fn queries(&mut self, list: &str) -> String {
             self.0.queries(list)
+        }
+
+        /// Whether the list command `command` with `params` (JSON), chosen in the editor, takes the
+        /// list off (see `DocDocument::list_chosen_again`).
+        #[wasm_bindgen(js_name = listChosenAgain)]
+        pub fn list_chosen_again(&self, command: &str, params: &str) -> Result<bool, JsError> {
+            let params = kition_kit::parse_params(params).map_err(error)?;
+            Ok(self.0.list_chosen_again(command, &params))
         }
 
         /// The paste options button's choice: the person's last paste again with `command` and

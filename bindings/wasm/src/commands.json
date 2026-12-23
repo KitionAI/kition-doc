@@ -5822,7 +5822,7 @@
   }
  },
  "paragraph.bullets": {
-  "description": "Makes the selected paragraphs a bulleted list (with a bullet kind or character), or removes the bullets with off.",
+  "description": "Makes the selected paragraphs a bulleted list (with a bullet kind or character); ones in such a list already stay as they are. Only off: true takes the bullets off.",
   "params": {
    "kind": {
     "description": "\"bullet\", or a single bullet character",
@@ -5980,13 +5980,13 @@
   "description": "Makes the selected paragraphs left to right (true) or right to left (false)."
  },
  "paragraph.multilevel": {
-  "description": "Applies a multilevel list (legal or outline numbering) to the selected paragraphs."
+  "description": "Makes the selected paragraphs a multilevel list (legal or outline numbering); ones in such a list already stay as they are. Only off: true takes the numbers off."
  },
  "paragraph.normal": {
   "description": "Applies the Normal style to the selected paragraphs."
  },
  "paragraph.numbering": {
-  "description": "Makes the selected paragraphs a numbered list in a format (1., 1), A., a., i., outline), or removes numbering with off."
+  "description": "Makes the selected paragraphs a numbered list in a format (1., 1), A., a., i., outline); ones in such a list already stay as they are. Only off: true takes the numbers off."
  },
  "paragraph.oneAndHalf": {
   "description": "Sets 1.5 line spacing on the selected paragraphs."

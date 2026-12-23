@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `paragraph.bullets`, `paragraph.numbering` and `paragraph.multilevel` make the list they are asked for, and only `off: true` takes it off. They were switches: a paragraph inserted after a list item is in the list already, so bullets given one paragraph at a time came out on, off, on, off, even with `off: false`; and a numbered list asked to be `lowerRoman` or multilevel lost its numbers. The editor's buttons, menus and Cmd+Shift+L stay switches.
 - `citation.insert` puts the citation after the selected text, for a person as for an agent. It deleted the text it was to cite.
 - `pageNumber.insert` at the top or bottom of the page keeps what the header or footer says, for a person as for an agent: the number goes on a line of its own after the text, and takes the place of a page number already there. It replaced the whole header or footer.
 - An agent's text is written as it is given, and `paragraph.insert` leaves the paragraph next to it alone: AutoCorrect ran as if a person had pressed Enter, so `npm` became `Npm` and `Copyright (c)` became `Copyright ©` when a paragraph was inserted after it. A person's typing is corrected as before.

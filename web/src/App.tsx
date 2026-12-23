@@ -122,6 +122,9 @@ const COPY_ROWS: ReadonlyMap<string, string> = new Map([
   ['file.exportDocx', 'docx'],
 ])
 
+/** The list buttons, on or off as the selected paragraphs are. */
+const LIST_SWITCHES: ReadonlySet<string> = new Set(['paragraph.bullets', 'paragraph.numbering', 'paragraph.multilevel'])
+
 /** The copy rows for the document at `path`: by its extension. */
 export function copyRows(path: string, t: (key: string) => string): FileMenuRow[] {
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
@@ -649,9 +652,15 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
   }, [tab, doc, change.revision, ownEditor.query])
   greyed.current = (id) => (REVIEW_OWN.comments.includes(id) && threadCount === 0) || (REVIEW_OWN.changes.includes(id) && revisions === 0)
-  special.current = (id) => {
+  special.current = (id, params) => {
     const extension = COPY_ROWS.get(id)
     if (extension) return doc ? writeCopy(extension) : Promise.resolve(null)
+    // The list buttons are switches: the list every selected paragraph is in already comes off. The
+    // command itself only makes the list, or takes it off with `off`.
+    if (doc && LIST_SWITCHES.has(id) && params?.off === undefined) {
+      const again = doc.invoke<boolean>('listChosenAgain', id, JSON.stringify(params ?? {})).catch(() => false)
+      return again.then((off) => ownEditor.run(id, off ? { off: true } : params))
+    }
     // Next Footnote, and Show Notes (which only lists them to an agent), go to the next note's
     // reference; with none in the text the caret stays, and they say so.
     if (id !== 'footnote.next' && id !== 'footnote.show') return null

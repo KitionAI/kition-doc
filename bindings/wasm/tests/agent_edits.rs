@@ -5,6 +5,7 @@
 use kition_doc_engine::Origin;
 use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
+use kition_kit::tools::{KitTools, ToolMods};
 use serde_json::{Value, json};
 
 fn agent(doc: &mut DocDocument, command: &str, params: Value) -> Value {
@@ -171,4 +172,91 @@ fn a_citation_keeps_the_text_it_cites() {
             assert_eq!(texts(&doc), expected);
         }
     }
+}
+
+/// The number of the list the body block at `index` is in, 0 without one.
+fn list(doc: &mut DocDocument, index: usize) -> u64 {
+    whole(doc, index)["paragraph"]["props"]["numbering"]["list"].as_u64().unwrap_or(0)
+}
+
+/// The first two levels' formats and texts of the list `id`.
+fn looks(doc: &mut DocDocument, id: u64) -> Vec<(String, String)> {
+    let answer = doc.execute("list.get", json!({ "list": id })).unwrap();
+    let text = |level: &Value, member: &str| level[member].as_str().unwrap().to_owned();
+    answer["levels"].as_array().unwrap()[..2].iter().map(|level| (text(level, "format"), text(level, "text"))).collect()
+}
+
+/// A paragraph inserted after a list item is in its list already: asking for the list again keeps
+/// it, and only `off: true` takes it off.
+#[test]
+fn a_list_made_one_paragraph_at_a_time_keeps_every_item() {
+    for command in ["paragraph.bullets", "paragraph.numbering", "paragraph.multilevel"] {
+        for params in [json!({}), json!({ "off": false })] {
+            let mut doc = written(&["Intro"]);
+            for text in ["one", "two", "three", "four"] {
+                let last = ids(&doc).pop().unwrap();
+                agent(&mut doc, "paragraph.insert", json!({ "after": last, "text": text }));
+                let new = ids(&doc).pop().unwrap();
+                agent(&mut doc, "select.range", caret(&new, 0));
+                agent(&mut doc, command, params.clone());
+            }
+            assert_eq!(texts(&doc), ["Intro", "one", "two", "three", "four"]);
+            let first = list(&mut doc, 1);
+            assert_ne!(first, 0, "{command}");
+            let lists: Vec<u64> = (0..5).map(|index| list(&mut doc, index)).collect();
+            assert_eq!(lists, [0, first, first, first, first], "{command} {params}");
+            // Again changes nothing; `off: true` takes it off that paragraph alone.
+            let before = whole(&mut doc, 4);
+            agent(&mut doc, command, params.clone());
+            assert_eq!(whole(&mut doc, 4), before, "{command} {params}");
+            agent(&mut doc, command, json!({ "off": true }));
+            assert_eq!([list(&mut doc, 3), list(&mut doc, 4)], [first, 0], "{command}");
+        }
+    }
+}
+
+/// Another kind of list is made, not taken for the one there, though the text of its number is the
+/// same (`1.` and `i.` are both `%1.`) or its first level is (`1.` and `1.1.`).
+#[test]
+fn a_list_takes_the_kind_it_is_given() {
+    let mut doc = written(&["one"]);
+    let id = ids(&doc).pop().unwrap();
+    agent(&mut doc, "select.range", caret(&id, 0));
+    for (command, params, expected) in [
+        ("paragraph.numbering", json!({}), [("decimal", "%1."), ("lowerLetter", "%2.")]),
+        ("paragraph.numbering", json!({ "kind": "lowerRoman" }), [("lowerRoman", "%1."), ("lowerLetter", "%2.")]),
+        ("paragraph.numbering", json!({ "kind": "numbered" }), [("decimal", "%1."), ("lowerLetter", "%2.")]),
+        ("paragraph.multilevel", json!({ "kind": "legal" }), [("decimal", "%1."), ("decimal", "%1.%2.")]),
+        ("paragraph.bullets", json!({ "kind": "\u{25aa}" }), [("bullet", "\u{25aa}"), ("bullet", "\u{25cb}")]),
+        ("paragraph.bullets", json!({ "kind": "bullet" }), [("bullet", "\u{2022}"), ("bullet", "\u{25cb}")]),
+    ] {
+        agent(&mut doc, command, params.clone());
+        let id = list(&mut doc, 0);
+        assert_ne!(id, 0, "{command} {params}");
+        let found = looks(&mut doc, id);
+        assert_eq!(found, expected.map(|(format, text)| (format.to_owned(), text.to_owned())), "{command} {params}");
+    }
+}
+
+/// The editor's Bullets stays a switch: its key takes off the list the paragraphs are in, and the
+/// ribbon and the menus ask the same question before they run the command.
+#[test]
+fn the_editors_list_buttons_are_switches() {
+    let mut doc = written(&["one"]);
+    let key = |doc: &mut DocDocument| doc.key("l", ToolMods { command: true, shift: true, ..ToolMods::default() }, 1.0).unwrap();
+    assert!(!doc.list_chosen_again("paragraph.bullets", &json!({})));
+    key(&mut doc);
+    assert_ne!(list(&mut doc, 0), 0, "Cmd+Shift+L makes the list");
+    for (command, params, again) in [
+        ("paragraph.bullets", json!({}), true),
+        ("paragraph.bullets", json!({ "kind": "\u{2022}" }), true),
+        ("paragraph.bullets", json!({ "kind": "\u{25c6}" }), false),
+        ("paragraph.bullets", json!({ "off": true }), false),
+        ("paragraph.numbering", json!({}), false),
+        ("format.bold", json!({}), false),
+    ] {
+        assert_eq!(doc.list_chosen_again(command, &params), again, "{command} {params}");
+    }
+    key(&mut doc);
+    assert_eq!(list(&mut doc, 0), 0, "and takes it off");
 }

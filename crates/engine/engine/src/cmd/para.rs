@@ -489,24 +489,53 @@ fn apply_style(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-fn list(s: &mut Session, v: &Value, default: ListKind) -> CmdResult {
-    let kind = p::str(v, "kind").and_then(ListKind::parse).unwrap_or(default);
-    let off = p::bool(v, "off").unwrap_or(false);
+/// The list a command of the Bullets, Numbering or Multilevel List button makes: `kind`, or the
+/// command's own when the call names none.
+fn kind_of(v: &Value, default: ListKind) -> ListKind {
+    p::str(v, "kind").and_then(ListKind::parse).unwrap_or(default)
+}
+
+/// Whether `n` is a list the call asks for. A call that names no `kind` asks for bullets or for
+/// numbers, whichever they are; one that does asks for the first level's bullet, or number format
+/// and text. A legal list (1., 1.1., 1.1.1.) starts as a plain numbered one does: its second level
+/// tells them apart.
+fn asked_for(s: &Session, v: &Value, default: ListKind, n: &NumRef) -> bool {
+    let kind = kind_of(v, default);
+    let want = kition_doc_doc::numbering::levels_for(kind);
+    let (Some(want), Some(have)) = (want.first(), s.doc.numbering.level(n.num, 0)) else { return false };
+    let bullets = want.format == kition_doc_doc::section::NumFormat::Bullet;
+    if p::str(v, "kind").is_none() && default != ListKind::Legal {
+        return bullets == (have.format == kition_doc_doc::section::NumFormat::Bullet);
+    }
+    let legal = s.doc.numbering.level(n.num, 1).is_some_and(|below| below.text.contains("%1"));
+    want.format == have.format && want.text == have.text && (bullets || legal == (kind == ListKind::Legal))
+}
+
+/// Whether every selected paragraph is in the list the call asks for already.
+fn in_list(s: &Session, v: &Value, default: ListKind) -> bool {
     let (a, b) = s.sel.ordered();
-    // Toggle: if every selected paragraph already has this kind of list, remove it.
-    let current: Vec<Option<NumRef>> =
-        s.doc.paths_between(&a, &b).iter().map(|p| s.doc.para(a.story, p).and_then(|x| x.props.numbering).filter(|n| n.num != 0)).collect();
-    let same_kind = |n: &NumRef| {
-        s.doc.numbering.level(n.num, 0).is_some_and(|l| {
-            let want = kition_doc_doc::numbering::levels_for(kind);
-            want.first().is_some_and(|w| {
-                (w.format == kition_doc_doc::section::NumFormat::Bullet) == (l.format == kition_doc_doc::section::NumFormat::Bullet)
-                    && (p::str(v, "kind").is_none() || w.text == l.text)
-            })
-        })
+    let paths = s.doc.paths_between(&a, &b);
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|path| s.doc.para(a.story, path).and_then(|para| para.props.numbering).is_some_and(|n| n.num != 0 && asked_for(s, v, default, &n)))
+}
+
+/// Whether choosing Bullets, Numbering or Multilevel List (`command` with `params`) in the editor
+/// takes the list off: its buttons, menus and keys are switches, off when every selected paragraph
+/// is in that list. The commands are not: they make the list, and only `off` takes it off.
+pub fn list_chosen_again(s: &Session, command: &str, params: &Value) -> bool {
+    let default = match command {
+        "paragraph.bullets" => ListKind::Bullet,
+        "paragraph.numbering" => ListKind::Numbered,
+        "paragraph.multilevel" => ListKind::Legal,
+        _ => return false,
     };
-    let remove = off || (!current.is_empty() && current.iter().all(|n| n.as_ref().is_some_and(same_kind)));
-    if remove {
+    params.get("off").is_none() && in_list(s, params, default)
+}
+
+fn list(s: &mut Session, v: &Value, default: ListKind) -> CmdResult {
+    if p::bool(v, "off").unwrap_or(false) {
         return fmt(s, &|p| {
             p.numbering = Some(NumRef { num: 0, level: 0 });
             p.indent_left = None;
@@ -516,12 +545,18 @@ fn list(s: &mut Session, v: &Value, default: ListKind) -> CmdResult {
             }
         });
     }
+    // In the list already: they stay as they are.
+    if in_list(s, v, default) {
+        return sel_result(s);
+    }
+    let kind = kind_of(v, default);
+    let (a, _) = s.sel.ordered();
     // Continue the list of the previous paragraph if it has the same kind; else a new list.
     let prev_num = s
         .doc
         .prev_para(a.story, &a.path)
         .and_then(|q| s.doc.para(a.story, &q).and_then(|x| x.props.numbering))
-        .filter(|n| n.num != 0 && same_kind(n));
+        .filter(|n| n.num != 0 && asked_for(s, v, default, n));
     let num = match prev_num {
         Some(n) => n.num,
         None => match kind {
