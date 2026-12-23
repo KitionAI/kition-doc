@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-citation-keeps-selection
+feature: doc.agent.act
+intent: >-
+  A citation goes after the selected text and takes none of it, within a paragraph and across two,
+  for a person as for an agent. It deleted the text it was to cite.
+layer: gate
+source:
+  kind: issue
+  from: citation.insert replaced the selected text (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: a_citation_keeps_the_text_it_cites }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

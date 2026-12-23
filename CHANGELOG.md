@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `citation.insert` puts the citation after the selected text, for a person as for an agent. It deleted the text it was to cite.
 - `pageNumber.insert` at the top or bottom of the page keeps what the header or footer says, for a person as for an agent: the number goes on a line of its own after the text, and takes the place of a page number already there. It replaced the whole header or footer.
 - An agent's text is written as it is given, and `paragraph.insert` leaves the paragraph next to it alone: AutoCorrect ran as if a person had pressed Enter, so `npm` became `Npm` and `Copyright (c)` became `Copyright ©` when a paragraph was inserted after it. A person's typing is corrected as before.
 - Korean text shows: the kit carries Nanum Gothic (2 MB), which the editor loads only once a document has text that needs it. Every syllable was a box, in the editor and in the headless kit's previews and exports. All other text looks as before, and a document without Korean text is not laid out again for it.

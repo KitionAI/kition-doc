@@ -1135,7 +1135,7 @@
   "description": "Inserts a chart (column, bar, line, pie…) with categories and series values at the caret."
  },
  "citation.insert": {
-  "description": "Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages.",
+  "description": "Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages; after the selected text, which stays.",
   "params": {
    "source": {
     "additionalProperties": true,

@@ -143,3 +143,32 @@ fn a_page_number_among_words_is_replaced_in_place() {
     agent(&mut doc, "pageNumber.insert", json!({ "position": "bottom", "align": "right" }));
     assert_eq!(part(&mut doc, "footer"), ["Draft, page 1 (confidential)"]);
 }
+
+/// The selection from `a` in the first paragraph to `b` in the paragraph at `last`.
+fn range(doc: &DocDocument, a: usize, last: usize, b: usize) -> Value {
+    let ids = ids(doc);
+    json!({ "anchor": { "para": ids[0], "off": a }, "focus": { "para": ids[last], "off": b } })
+}
+
+/// A citation says where the selected text is from: it goes after the text and takes none of it,
+/// within a paragraph and across two, for an agent's call and for the editor's button.
+#[test]
+fn a_citation_keeps_the_text_it_cites() {
+    let source = json!({ "author": "Chen, Mei", "title": "Shared Spaces", "year": "2021" });
+    for by_agent in [true, false] {
+        for (last, off, expected) in
+            [(0, 15, ["first: original(Chen, 2021) must stay.", "Second line."]), (1, 6, ["first: original must stay.", "Second(Chen, 2021) line."])]
+        {
+            let mut doc = written(&["first: original must stay.", "Second line."]);
+            let selection = range(&doc, 7, last, off);
+            for (command, params) in [("select.range", selection), ("citation.insert", json!({ "source": source }))] {
+                if by_agent {
+                    agent(&mut doc, command, params);
+                } else {
+                    doc.execute(command, params).unwrap();
+                }
+            }
+            assert_eq!(texts(&doc), expected);
+        }
+    }
+}
