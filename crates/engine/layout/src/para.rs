@@ -1447,6 +1447,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         reach,
         spread: crate::compression::spreads(&pl.clusters, &pl.styles, &p.text),
         open: crate::compression::openers(&pl.clusters, &p.text, pl.rp.top_line_punct),
+        blank_from: crate::compression::blank_end(&pl.clusters, &p.text),
     };
     for index in 0..pl.clusters.len() {
         if fit.contains(index) {
@@ -2034,11 +2035,14 @@ fn break_lines(
         // A line break's font sets the height of a line holding nothing else; beside other content
         // it takes no room.
         let content = pl.clusters.get(c0..c1).into_iter().flatten().any(|c| !matches!(c.kind, ClKind::Marker | ClKind::LineBreak));
+        // A blank line at the paragraph's end is as tall as the paragraph mark, whatever the size
+        // of its spaces and tabs.
+        let blank = c0 >= marks.blank_from && c1 == pl.clusters.len();
         for (k, c) in pl.clusters.get(c0..c1).into_iter().flatten().enumerate() {
             // A floating object's anchor takes no room on its line: the font of the run holding it
             // doesn't make the line taller.
             let floating_anchor = matches!(c.kind, ClKind::Object(_)) && c.obj_h == 0.0 && c.adv == 0.0;
-            if c.kind == ClKind::Marker || floating_anchor || c0 + k < dropped || (content && c.kind == ClKind::LineBreak) {
+            if blank || c.kind == ClKind::Marker || floating_anchor || c0 + k < dropped || (content && c.kind == ClKind::LineBreak) {
                 continue;
             }
             if let Some(st) = pl.styles.get(c.style as usize) {

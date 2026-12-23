@@ -131,6 +131,19 @@ pub(super) struct Marks {
     pub spread: Vec<bool>,
     /// Whether each cluster gives up its blank left half at a line's start ([`openers`]).
     pub open: Vec<bool>,
+    /// The first cluster of the paragraph's blank end ([`blank_end`]).
+    pub blank_from: usize,
+}
+
+/// Where the paragraph's blank end starts: nothing but spaces, ideographic spaces and tabs from
+/// there on.
+pub(super) fn blank_end(clusters: &[Cluster], text: &str) -> usize {
+    let blank = |c: &Cluster| match c.kind {
+        ClKind::Space | ClKind::Tab | ClKind::Marker => true,
+        ClKind::Text => text.get(c.start..c.end) == Some("\u{3000}"),
+        _ => false,
+    };
+    clusters.iter().rposition(|c| !blank(c)).map_or(0, |last| last + 1)
 }
 
 /// Whether each cluster is a full-width opening mark that gives up its blank left half at a
