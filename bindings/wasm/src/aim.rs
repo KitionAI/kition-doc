@@ -5,6 +5,11 @@
 //! holds them too, and they were not named: a command that sets formatting ([`EACH`]) then acts on
 //! each run of neighbouring named paragraphs in turn, as one step, and any other command that acts
 //! on the selection is refused, naming the paragraphs between.
+//!
+//! A command that puts something new in the document ([`INSERTS`]) replaces the selected text, as
+//! typing does. The named paragraphs only say where: it acts at the end of the last one, and their
+//! text stays. Typing and pasting (`text.insert`, `edit.paste`, `edit.pasteSpecial`) replace them,
+//! and a range in `on` is the text to replace.
 use kition_doc_engine::Selection;
 use kition_doc_engine::cmd::cells;
 use kition_doc_engine::doc::{Document, Paragraph, Path, Pos, ids};
@@ -40,6 +45,39 @@ const EACH: &[&str] = &[
 /// The commands that act on the whole table the selection is in, whichever of its cells are named.
 const WHOLE_TABLE: &[&str] =
     &["table.autofit", "table.deleteTable", "table.distributeColumns", "table.distributeRows", "table.look", "table.style", "table.toText"];
+
+/// The commands that put something new where the caret is.
+const INSERTS: &[&str] = &[
+    "bibliography.insert",
+    "caption.insert",
+    "citation.insert",
+    "crossReference.insert",
+    "endnote.insert",
+    "field.insert",
+    "field.insertDateTime",
+    "field.insertDocProperty",
+    "footnote.insert",
+    "index.insert",
+    "mailMerge.addressBlock",
+    "mailMerge.greetingLine",
+    "mailMerge.insertField",
+    "mailMerge.rules",
+    "object.insert",
+    "page.break",
+    "page.insertBlank",
+    "pageNumber.insert",
+    "signatureLine.insert",
+    "symbol.insert",
+    "table.insert",
+    "tableOfAuthorities.insert",
+    "tableOfFigures.insert",
+    "text.insertFromFile",
+    "text.nbHyphen",
+    "text.nbsp",
+    "text.newParagraph",
+    "text.optionalHyphen",
+    "toc.insert",
+];
 
 /// How many of the paragraphs between the named ones a refusal names.
 const SHOWN: usize = 3;
@@ -82,6 +120,26 @@ fn neighbours(doc: &Document, a: &Pos, b: &Pos) -> bool {
     cells::of(doc, &Selection { anchor: a.clone(), focus: b.clone() }).is_none() && doc.paths_between(a, b).len() == 2
 }
 
+/// Whether `command` with `params` puts something new after the paragraphs `named`: one of
+/// [`INSERTS`], or a command that does so with these parameters.
+fn inserts(command: &str, params: &Value, named: &NamedParagraphs) -> bool {
+    let given = |pointer: &str| params.pointer(pointer).filter(|value| !value.is_null());
+    match command {
+        // A floating object (at a point of a page, or wrapped) replaces no text: the engine
+        // anchors it in the first paragraph.
+        "drawing.insert" => {
+            given("/frame/x").is_none() && given("/frame/y").is_none() && given("/placement/wrap").is_none_or(|wrap| wrap.as_str() == Some("inline"))
+        }
+        // Without an equation given, the selected text becomes one.
+        "equation.insert" => ["/linear", "/latex", "/builtin", "/id"].iter().any(|form| given(form).is_some()),
+        // `save` keeps the selected text as a building block.
+        "quickPart.insert" => given("/insert").is_some() && given("/save").is_none(),
+        // Over several paragraphs a tab indents them.
+        "text.tab" => named.selection.anchor.path == named.selection.focus.path,
+        _ => INSERTS.contains(&command),
+    }
+}
+
 impl DocDocument {
     /// Has `command` act on the paragraphs the step's `on` names and on no other, or says why it
     /// cannot. Nothing when `on` names none, or the selection is no longer the one it made.
@@ -89,6 +147,11 @@ impl DocDocument {
         let mut session = self.session.borrow_mut();
         session.act_on_each(Vec::new());
         let Some(named) = self.context_paragraphs.as_ref().filter(|named| named.selection == session.sel) else { return Ok(()) };
+        if inserts(command, params, named) {
+            let end = session.sel.focus.clone();
+            session.sel = Selection::caret(end);
+            return Ok(());
+        }
         if named.between.is_empty() {
             return Ok(());
         }

@@ -1,7 +1,10 @@
 //! What a step does to the paragraphs its `on` names, through the kits' MCP server's tools on the
-//! `kition-doc` executable, as an agent calls them: a step acts on the paragraphs `on` names and on
-//! no other. One between two named paragraphs stays as it is, or the step is refused with the
-//! reason.
+//! `kition-doc` executable, as an agent calls them.
+//!
+//! - A step acts on the paragraphs `on` names and on no other: one between two named paragraphs
+//!   stays as it is, or the step is refused with the reason.
+//! - A command that puts something new in the document puts it after the paragraphs `on` names:
+//!   their text stays.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
@@ -171,5 +174,83 @@ async fn a_command_that_would_take_the_paragraphs_between_is_refused() {
     // Neighbours are one stretch, whatever their order in `on`.
     ws.run("text.insert", json!({ "text": "New" }), json!([before[1]["id"], before[0]["id"]])).await.unwrap();
     assert_eq!(texts(&ws.blocks().await), ["New", TEXTS[2], TEXTS[3]]);
+    ws.close().await;
+}
+
+/// `table.insert` on a paragraph with text puts the table after it; the text stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_goes_after_the_paragraph_it_is_inserted_on() {
+    let ws = Workspace::new().await;
+    let named = ws.blocks().await[1]["id"].clone();
+    let answer = ws.run("table.insert", json!({ "cells": [["Region", "Sales"], ["North", "1.2M"]] }), json!([named])).await.unwrap();
+    let blocks = ws.blocks().await;
+    assert_eq!((&blocks[1]["id"], &blocks[1]["text"]), (&named, &json!(TEXTS[1])), "{blocks:?}");
+    assert_eq!(blocks[2]["id"], answer["id"], "the table is next: {blocks:?}");
+    assert_eq!(blocks[2]["cells"][1][1]["text"], "1.2M");
+    let kept: Vec<&str> = texts(&blocks).into_iter().filter(|text| TEXTS.contains(text)).collect();
+    assert_eq!(kept, TEXTS, "no paragraph lost its text: {blocks:?}");
+    ws.close().await;
+}
+
+/// So does every other command that puts something new in the document: the text of the paragraph
+/// (or paragraphs) `on` names stays, and what is new comes after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_inserting_command_keeps_the_text_of_the_paragraphs_it_names() {
+    let ws = Workspace::new().await;
+    let frame = json!({ "width": 120, "height": 60 });
+    let chart = json!({ "kind": "column", "categories": ["a", "b"], "series": [{ "name": "s", "values": [1, 2] }] });
+    let mut tried = 0;
+    for (command, params) in [
+        ("drawing.insert", json!({ "kind": "shape", "geometry": { "preset": "ellipse" }, "frame": frame })),
+        ("drawing.insert", json!({ "kind": "textBox", "frame": frame, "text": { "paragraphs": [{ "runs": [{ "text": "box" }] }] } })),
+        ("drawing.insert", json!({ "kind": "chart", "frame": frame, "chart": chart })),
+        ("drawing.insert", json!({ "kind": "shape", "geometry": { "preset": "rect" }, "frame": { "x": 100, "y": 100, "width": 50, "height": 50 } })),
+        ("toc.insert", json!({})),
+        ("tableOfFigures.insert", json!({})),
+        ("index.insert", json!({})),
+        ("tableOfAuthorities.insert", json!({})),
+        ("bibliography.insert", json!({})),
+        ("pageNumber.insert", json!({ "position": "current" })),
+        ("pageNumber.insert", json!({ "position": "bottom" })),
+        ("caption.insert", json!({ "label": "Figure", "text": "A caption" })),
+        ("footnote.insert", json!({ "text": "A note" })),
+        ("endnote.insert", json!({ "text": "A note" })),
+        ("field.insert", json!({ "code": "PAGE" })),
+        ("field.insertDateTime", json!({ "format": "yyyy-MM-dd" })),
+        ("field.insertDateTime", json!({ "format": "yyyy-MM-dd", "update": true })),
+        ("field.insertDocProperty", json!({ "name": "title" })),
+        ("symbol.insert", json!({ "char": "\u{2665}" })),
+        ("equation.insert", json!({ "linear": "E=mc^2", "edit": false })),
+        ("signatureLine.insert", json!({ "signer": "Ann Lee" })),
+        ("horizontalLine.insert", json!({})),
+        ("page.insertBlank", json!({})),
+        ("page.break", json!({ "kind": "page" })),
+        ("page.break", json!({ "kind": "column" })),
+        ("page.break", json!({ "kind": "textWrapping" })),
+        ("page.break", json!({ "kind": "nextPage" })),
+        ("text.newParagraph", json!({})),
+        ("text.tab", json!({})),
+        ("text.nbsp", json!({})),
+        ("text.nbHyphen", json!({})),
+        ("text.optionalHyphen", json!({})),
+        ("mailMerge.insertField", json!({ "field": "City" })),
+        ("mailMerge.addressBlock", json!({})),
+        ("mailMerge.greetingLine", json!({})),
+    ] {
+        ws.create().await;
+        let blocks = ws.blocks().await;
+        // Two neighbours: what is new goes after the second.
+        let on = json!([blocks[1]["id"], blocks[2]["id"]]);
+        ws.run(command, params.clone(), on).await.unwrap_or_else(|e| panic!("{command} {params}: {e}"));
+        let after = ws.blocks().await;
+        let found = texts(&after);
+        let mut from = 0;
+        for text in TEXTS {
+            let at = found[from..].iter().position(|found| found.starts_with(text));
+            from += at.unwrap_or_else(|| panic!("{command} {params}: `{text}` is lost: {found:?}")) + 1;
+        }
+        tried += 1;
+    }
+    assert_eq!(tried, 35);
     ws.close().await;
 }

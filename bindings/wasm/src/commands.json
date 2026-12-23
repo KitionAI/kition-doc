@@ -2124,7 +2124,7 @@
   }
  },
  "edit.paste": {
-  "description": "Pastes the clipboard (or the given text) at the caret, keeping its formatting."
+  "description": "Pastes the clipboard (or the given text) at the caret, keeping its formatting; it replaces the selected text, and the paragraphs a step's `on` names."
  },
  "edit.pasteAllClipboard": {
   "description": "Pastes every item of the Office clipboard at the caret, oldest first."
@@ -2139,7 +2139,7 @@
   "description": "Pastes the clipboard (or the given text) at the caret, merging its formatting with the surrounding text."
  },
  "edit.pasteSpecial": {
-  "description": "Pastes given text, HTML or RTF (or the clipboard) at the caret in a chosen form: formatted, RTF, HTML or plain text."
+  "description": "Pastes given text, HTML or RTF (or the clipboard) at the caret in a chosen form: formatted, RTF, HTML or plain text; it replaces the selected text, and the paragraphs a step's `on` names."
  },
  "edit.pasteText": {
   "description": "Pastes the clipboard (or the given text) at the caret as plain text, taking the formatting at the caret."
@@ -7741,13 +7741,13 @@
   "description": "Removes the border between two cells within 4 points of a point on a page, merging them."
  },
  "table.formula": {
-  "description": "Inserts a formula field into the table cell at the caret and answers its result: arithmetic (+ - * / ^ %, comparisons), cell references and ranges (B2, B2:C4, B:B, 3:3), ABOVE, BELOW, LEFT and RIGHT, the functions SUM, AVERAGE, COUNT, MAX, MIN, PRODUCT, ABS, INT, MOD, ROUND, SIGN, IF, AND, OR and NOT, and a \\# number picture (=SUM(ABOVE) \\# \"£#,##0.00\"). Cells read as numbers allow currency signs and thousands separators (£1,360.50). Update Field (F9) computes it again."
+  "description": "Inserts a formula field into the table cell at the caret (in place of the text of a cell a step's `on` names) and answers its result: arithmetic (+ - * / ^ %, comparisons), cell references and ranges (B2, B2:C4, B:B, 3:3), ABOVE, BELOW, LEFT and RIGHT, the functions SUM, AVERAGE, COUNT, MAX, MIN, PRODUCT, ABS, INT, MOD, ROUND, SIGN, IF, AND, OR and NOT, and a \\# number picture (=SUM(ABOVE) \\# \"£#,##0.00\"). Cells read as numbers allow currency signs and thousands separators (£1,360.50). Update Field (F9) computes it again."
  },
  "table.fromText": {
   "description": "Converts the selected text, separated by tabs or commas, into a table."
  },
  "table.insert": {
-  "description": "Inserts a table at the caret, with the text of its cells when given, optionally with a table style; answers the new table's id and its cells by row (each cell's first paragraph id, where select.range puts the caret).",
+  "description": "Inserts a table at the caret, or after the paragraph a step's `on` names, with the text of its cells when given, optionally with a table style; answers the new table's id and its cells by row (each cell's first paragraph id, where select.range puts the caret).",
   "params": {
    "cells": {
     "type": "array",
@@ -9052,7 +9052,7 @@
   "description": "Deletes from the caret to the start of the next word."
  },
  "text.insert": {
-  "description": "Types text at the caret, replacing the selection, with the formatting at the caret; a select.range step earlier in the same call puts the caret. A new paragraph is paragraph.insert (or text.newParagraph at the caret), a line break page.break {kind: textWrapping}."
+  "description": "Types text at the caret, replacing the selection (the paragraphs a step's `on` names, whole), with the formatting at the caret; a select.range step earlier in the same call puts the caret. A new paragraph is paragraph.insert (or text.newParagraph at the caret), a line break page.break {kind: textWrapping}."
  },
  "text.insertFromFile": {
   "description": "Inserts the text of a file at the caret."

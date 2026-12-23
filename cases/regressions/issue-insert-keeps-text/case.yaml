@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-insert-keeps-text
+feature: doc.agent.act
+intent: >-
+  A command that puts something new in the document (a table, a drawing object, a table of contents,
+  a page number, a note, a field, a break and the others) puts it after the paragraphs a step's `on`
+  names, and their text stays. They were selected whole and the new thing replaced their text.
+layer: gate
+source:
+  kind: issue
+  from: table.insert replaced the text of the paragraph it was inserted on (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: a_table_goes_after_the_paragraph_it_is_inserted_on }
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: an_inserting_command_keeps_the_text_of_the_paragraphs_it_names }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

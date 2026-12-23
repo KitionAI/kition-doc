@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A command that inserts something puts it after the paragraph its `on` names, whose text stays: `table.insert`, `drawing.insert`, `toc.insert`, `pageNumber.insert` at the caret, notes, fields, breaks and the others replaced the paragraph's text. A range of a paragraph in `on` is still the text to replace, and `text.insert` and pasting still write over the paragraphs `on` names.
 - A step acts on the paragraphs its `on` names and on no other. Formatting two paragraphs with others between them (`format.set`, `paragraph.set`) leaves those as they are, as it does the cells between two cells of a table; a command that acts on one stretch of text, such as `text.insert`, `text.delete` or `paragraph.numbering`, is refused there and names the paragraphs between. All of them were changed before.
 - `kit.json` claims conformance level `agent-ready`: the expected previews in `conformance/expected/` are the ones `doc_inspect` answers.
 - `doc_check` reports what does not fit where it is: text past its text box or its exact-height row (`doc.text-overflow`), drawing objects and table columns wholly off their page (`doc.off-page`), and table rows a page break cuts (`doc.split-row`).

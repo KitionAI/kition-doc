@@ -126,6 +126,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   formatting (`format.set`, `paragraph.set`) acts on the named ones alone, wherever each is, table
   cells too. One that acts on one stretch of text (typing, deleting, copying, a list, a link, a
   comment) is refused when others are between them: give each run of neighbours its own step.
+- A command that puts something new in the document (`table.insert`, `drawing.insert`, `toc.insert`,
+  `field.insert`, `page.break`, …) puts it after the paragraphs `on` names, whose text stays; a
+  caret in `on` puts it inside one, and a longer range is the text it replaces. `text.insert` and
+  `edit.pasteSpecial` write over the paragraphs `on` names, `table.formula` over the cell's text.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`. Its
   paragraphs take `align`, their indents and their spacing, not lists.
@@ -194,13 +198,13 @@ selected paragraphs.
 
 | To | Use |
 |---|---|
-| Write or replace text | `text.insert {"text"}` on a range; delete with `text.delete` |
+| Write or replace text | `text.insert {"text"}` on a range (on a paragraph's id: all its text); delete with `text.delete` |
 | Add a paragraph | `paragraph.insert {"after": "para:…", "text"}` (answers the new id); split one at the caret with `text.newParagraph` |
 | Character formatting | `format.set {"props"}` with the members `format.state` reads in `props` (`bold`, `italic`, `underline`, `strikethrough` and `caps` as words, `fontFamily`, `fontSize`, `color`, `highlight`, …) |
 | Paragraph formatting and style | `paragraph.set {"props"}` with the members `paragraph.dialog` reads in `props` (`style`, `align`, `indentLeft`, `spaceBefore`, `lineSpacing`, `keepWithNext`, …) |
 | Lists | `paragraph.bullets`, `paragraph.numbering`, or `list.define` with `paragraph.set {"props": {"numbering"}}` |
 | Breaks | `page.break {"kind": "page" \| "column" \| "textWrapping" \| "nextPage" \| …}` |
-| A table | `table.insert {"cells": [[…], …], "style"}`; its rows, cells and options with `table.*` on a cell's paragraph |
+| A table | `table.insert {"cells": [[…], …], "style"}` on the paragraph it goes after; its rows, cells and options with `table.*` on a cell's paragraph |
 | Shapes, text boxes, charts, pictures | `drawing.insert`, `drawing.transform`, `drawing.format`, `drawing.text`, `drawing.chart`, `drawing.arrange`, `drawing.group`, `drawing.delete`; a picture is `drawing.insert {"kind": "picture", "picture": {"path", "description"}, "frame"}` from an image file of the workspace |
 | A picture's look | `image.crop`, `image.border`, `image.effects`, `image.corrections`, … with `ids`; its alternative text `drawing.format {"ids", "picture": {"description"}}` (a chart's: `image.altText {"ids", "text"}`), its size `drawing.transform {"ids", "frame": {"width", "height"}}` |
 | Page setup | `page.pageSetup {"section"}` with the members `page.section` reads |
