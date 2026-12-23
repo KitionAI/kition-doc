@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-row-top-margin
+feature: doc.layout.table-position
+intent: >-
+  The cells of a row start their text at one height, below the tallest top margin among them.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/layout_rules.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: row_top_margin_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

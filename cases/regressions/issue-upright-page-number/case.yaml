@@ -2,11 +2,11 @@ format: 1
 id: regressions/issue-upright-page-number
 feature: doc.layout.float-position
 intent: >-
-  In a text box of East Asian vertical text a dash between spaces and a single digit stand upright like the Chinese characters, longer numbers lie along the line, and plain vertical text is turned as a whole.
+  In a text box of East Asian vertical text a dash between spaces and a single digit stand upright like the ideographs, longer numbers lie along the line, and plain vertical text is turned as a whole.
 layer: gate
 source:
   kind: synthetic
-  from: crates/engine/engine/tests/official_documents.rs
+  from: crates/engine/engine/tests/layout_rules.rs
   license: owned
 input: []
 steps:

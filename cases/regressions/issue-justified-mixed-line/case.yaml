@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-justified-mixed-line
 feature: doc.format.paragraph
 intent: >-
-  A justified line of Chinese text with spaces shares its slack between all its characters and spaces, not between the spaces alone.
+  A justified line of East Asian text with spaces shares its slack between all its characters and spaces, not between the spaces alone.
 layer: gate
 source:
   kind: synthetic

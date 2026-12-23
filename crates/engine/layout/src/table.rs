@@ -328,23 +328,33 @@ enum Edge {
 /// The gap between the two lines of a thin and thick border, and the thin line's width, points.
 const THIN_LINE: f32 = 0.75;
 
+/// How much room a cell border takes across: a thin and a thick line both of theirs and the gap.
+fn edge_extent(border: &Border) -> f32 {
+    match border.style {
+        BorderStyle::ThinThick | BorderStyle::ThickThin => border.width.max(THIN_LINE) + 2.0 * THIN_LINE,
+        _ => crate::border_extent(border),
+    }
+}
+
 /// The lines a cell's border draws along its edge from `a` to `b`: one, or a thick line of the
-/// border's width and a thin one beside it, the first starting on the edge.
+/// border's width and a thin one beside it, in the same order on every edge. The two start on a
+/// horizontal edge and stand about a vertical one.
 fn edge_rules(edge: Edge, a: (f32, f32), b: (f32, f32), border: Border) -> Vec<Placed> {
     let thick = border.width.max(THIN_LINE);
-    // The widths from the top (or the left) on: a thin line outside is the lower one of a bottom edge.
-    let widths = match (border.style, edge) {
-        (BorderStyle::ThinThick, Edge::Top | Edge::Left) | (BorderStyle::ThickThin, Edge::Bottom | Edge::Right) => [THIN_LINE, thick],
-        (BorderStyle::ThinThick, _) | (BorderStyle::ThickThin, _) => [thick, THIN_LINE],
+    // The widths from the top (or the left) on.
+    let widths = match border.style {
+        BorderStyle::ThinThick => [thick, THIN_LINE],
+        BorderStyle::ThickThin => [THIN_LINE, thick],
         _ => return vec![Placed::Rule { x0: a.0, y0: a.1, x1: b.0, y1: b.1, border }],
     };
-    let mut from = 0.0;
+    let flat = matches!(edge, Edge::Top | Edge::Bottom);
+    let mut from = if flat { 0.0 } else { -edge_extent(&border) / 2.0 };
     widths
         .into_iter()
         .map(|width| {
             let d = from + width / 2.0;
             from += width + THIN_LINE;
-            let (dx, dy) = if matches!(edge, Edge::Top | Edge::Bottom) { (0.0, d) } else { (d, 0.0) };
+            let (dx, dy) = if flat { (0.0, d) } else { (d, 0.0) };
             let border = Border { style: BorderStyle::Single, width, ..border.clone() };
             Placed::Rule { x0: a.0 + dx, y0: a.1 + dy, x1: b.0 + dx, y1: b.1 + dy, border }
         })
@@ -464,9 +474,13 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         let mut rh = 0.0f32;
         // The tallest cell margins plus border bands in the row.
         let mut row_insets = 0.0f32;
+        // The last row's bottom border, below the row.
+        let mut row_end = 0.0f32;
         let is_header = header_rows && ri == 0;
         let is_total = t.props.look.total_row && ri + 1 == nrows && nrows > 1;
         let band = banded(t, style.as_ref(), ri);
+        // The cells of a row start their text at one height: below the tallest top margin of all.
+        let top = row.cells.iter().map(|cell| cell.props.insets.unwrap_or(margins_def)[0]).fold(0.0f32, f32::max);
         for (ci, cell) in row.cells.iter().enumerate() {
             let span = cell.span();
             let x0 = colx.get(g).copied().unwrap_or(acc);
@@ -537,9 +551,9 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             // The cell's text keeps clear of its top border (and the last row's of its bottom
             // border): the border sits on top of the cell margin, a double or triple line taking
             // its whole extent (a double-bordered table ends 1.5 pt lower).
-            let band = |b: Option<&Border>| b.filter(|b| b.is_visible()).map_or(0.0, |b| crate::border_extent(b).clamp(0.0, 12.0));
+            let band = |b: Option<&Border>| b.filter(|b| b.is_visible()).map_or(0.0, |b| edge_extent(b).clamp(0.0, 12.0));
             let (band_t, band_b) = (band(borders.top.as_ref()), if ri + 1 == nrows { band(borders.bottom.as_ref()) } else { 0.0 });
-            let insets = margins[0] + margins[2] + band_t + band_b;
+            let insets = top + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;
             let mut turned = None;
             let (items, h) = if cell.props.vmerge == VMerge::Continue {
@@ -560,12 +574,12 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 };
                 let BoxLayout { items, height, floats_bottom } = layout_box(ctx, story, &cell.blocks, &cpath, len, text, depth, None);
                 let across = height.max(floats_bottom);
-                turned = Some(Turned { turn, len, across, snap, region, ci, top: margins[0] + band_t });
+                turned = Some(Turned { turn, len, across, snap, region, ci, top: top + band_t });
                 (items, len)
             } else {
                 let BoxLayout { mut items, height, floats_bottom } = layout_box(ctx, story, &cell.blocks, &cpath, cw, text, depth, None);
                 for it in &mut items {
-                    it.translate(x0 + margins[1], margins[0] + band_t);
+                    it.translate(x0 + margins[1], top + band_t);
                 }
                 // The cell grows to hold its floating tables.
                 (items, height.max(floats_bottom))
@@ -575,6 +589,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
                 rh = rh.max(h);
             }
             row_insets = row_insets.max(insets);
+            row_end = row_end.max(band_b);
             cells.push(CellBox {
                 items,
                 h,
@@ -594,7 +609,7 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
         // The cells' top and bottom margins and border bands add to an at-least row height:
         // a 30pt row with 5pt margins and 0.5pt borders is 40.5pt tall even when its text needs less.
         let rh = match (row.props.height, row.props.height_rule) {
-            (Some(h), HeightRule::Exact) if h > 0.0 => h,
+            (Some(h), HeightRule::Exact) if h > 0.0 => h + row_end,
             (Some(h), _) if h > 0.0 => rh.max(h + row_insets).max(4.0),
             _ => rh.max(4.0),
         };
@@ -704,19 +719,26 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             // Lines have flat ends: a horizontal one runs on to the far side of the vertical line it
             // meets, so the corner between them is closed, and ends at the edge where there is none.
             let (from, to) = (x0 - crate::half_width(b.left.as_ref()), x1 + crate::half_width(b.right.as_ref()));
+            // The upright ones stop at the inner side of a thin and thick line.
+            let two = |b: Option<&Border>| {
+                b.filter(|b| b.is_visible() && matches!(b.style, BorderStyle::ThinThick | BorderStyle::ThickThin)).map_or(0.0, edge_extent)
+            };
             let top_vis = c.vmerge != VMerge::Continue;
+            let above = if top_vis { two(b.top.as_ref()) } else { 0.0 };
+            // (The last row holds its bottom border's two lines; another row's stand in the row below.)
+            let foot = y1 - if ri + 1 == nrows { two(b.bottom.as_ref()) } else { 0.0 };
             if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
                 items.extend(edge_rules(Edge::Top, (from, y0), (to, y0), e));
             }
             let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
             if last_of_merge && let Some(e) = b.bottom.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Bottom, (from, y1), (to, y1), e));
+                items.extend(edge_rules(Edge::Bottom, (from, foot), (to, foot), e));
             }
             if let Some(e) = b.left.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Left, (x0, y0), (x0, y1), e));
+                items.extend(edge_rules(Edge::Left, (x0, y0 + above), (x0, foot), e));
             }
             if let Some(e) = b.right.clone().filter(Border::is_visible) {
-                items.extend(edge_rules(Edge::Right, (x1, y0), (x1, y1), e));
+                items.extend(edge_rules(Edge::Right, (x1, y0 + above), (x1, foot), e));
             }
             items.push(Placed::Cell { rect: Rect::new(c.x, 0.0, c.w, rh), table: kition_doc_doc::Path(path.to_vec()), row: ri, cell: ci, story });
         }

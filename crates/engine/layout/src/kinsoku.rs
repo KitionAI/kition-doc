@@ -129,23 +129,23 @@ mod tests {
 
     #[test]
     fn half_width_marks_after_a_space_start_a_line_or_not() {
-        let mixed = "汉 a %b >c …d /e -f";
+        let mixed = "\u{4e00} a %b >c …d /e -f";
         assert_eq!(breaks(mixed, true, true), ["a", "d", "/", "e", "-", "f"]);
-        assert_eq!(breaks("汉a%%b", true, true), ["a"]);
+        assert_eq!(breaks("\u{4e00}a%%b", true, true), ["a"]);
         // Text with no East Asian characters keeps the Unicode rules.
         assert_eq!(breaks("a %b >c", true, true), ["%", ">"]);
     }
 
     #[test]
     fn a_line_starts_at_an_opening_quote_and_after_a_closing_one() {
-        assert_eq!(breaks("汉：“字”汉‘字’（字", true, true), ["“", "汉", "‘", "（"]);
-        assert_eq!(breaks("汉a“字”1”“字", true, true), ["a", "“", "1", "“"]);
+        assert_eq!(breaks("\u{4e00}：“\u{4e8c}”\u{4e00}‘\u{4e8c}’（\u{4e8c}", true, true), ["“", "\u{4e00}", "‘", "（"]);
+        assert_eq!(breaks("\u{4e00}a“\u{4e8c}”1”“\u{4e8c}", true, true), ["a", "“", "1", "“"]);
         // Not between a bracket and the quote it opens with, nor before what closes a quote.
-        assert_eq!(breaks("汉（“字”）《‘字’》。“‘字’”，汉", true, true), ["（", "《", "“", "汉"]);
-        assert_eq!(breaks("“字”——“字”……汉", true, true), ["“", "汉"]);
+        assert_eq!(breaks("\u{4e00}（“\u{4e8c}”）《‘\u{4e8c}’》。“‘\u{4e8c}’”，\u{4e00}", true, true), ["（", "《", "“", "\u{4e00}"]);
+        assert_eq!(breaks("“\u{4e8c}”——“\u{4e8c}”……\u{4e00}", true, true), ["“", "\u{4e00}"]);
         // An apostrophe and a quote inside a Latin word stay there, and Latin text keeps the
         // Unicode rules.
-        assert_eq!(breaks("汉 don’t say“so”now", true, true), ["d", "s"]);
+        assert_eq!(breaks("\u{4e00} don’t say“so”now", true, true), ["d", "s"]);
         assert_eq!(breaks("say“so”now", true, true), Vec::<String>::new());
     }
 }

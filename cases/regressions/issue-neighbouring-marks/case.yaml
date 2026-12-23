@@ -6,7 +6,7 @@ intent: >-
 layer: gate
 source:
   kind: synthetic
-  from: crates/engine/engine/tests/official_documents.rs
+  from: crates/engine/engine/tests/layout_rules.rs
   license: owned
 input: []
 steps:

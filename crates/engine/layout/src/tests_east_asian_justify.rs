@@ -65,7 +65,7 @@ fn latin_letters_inside_a_word_stay_together_on_a_spread_line() {
 fn a_justified_line_with_spaces_spreads_beside_its_characters_too() {
     // Every boundary beside an ideograph and the one after a space take the same share of the
     // slack; the letters of a word, the digits of a number and a word and its space take none.
-    let text = "段 ab cd落12　段落段落段落段落段落";
+    let text = "\u{4e00} ab cd\u{4e00}12　\u{4e00}\u{4e00}\u{4e00}\u{4e00}\u{4e00}\u{4e00}\u{4e00}\u{4e00}\u{4e00}\u{4e00}";
     let (justified, natural) = (chinese(text, 95.0, Align::Justify), chinese(text, 95.0, Align::Left));
     let (line, plain) = (&justified.lines[0], &natural.lines[0]);
     assert_eq!((line.c0, line.c1), (plain.c0, plain.c1));

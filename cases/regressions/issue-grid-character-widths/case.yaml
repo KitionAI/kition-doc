@@ -2,11 +2,11 @@ format: 1
 id: regressions/issue-grid-character-widths
 feature: doc.layout.document-grid
 intent: >-
-  On a linesAndChars grid every character, Latin too, is wider by the grid's spacing; with single-byte and double-byte widths balanced a double-byte character takes the grid's spacing and its own twice, a single-byte one half the grid's, and a space beside a double-byte character is half an em. On snapToChars Chinese characters take whole cells.
+  On a linesAndChars grid every character, Latin too, is wider by the grid's spacing; with single-byte and double-byte widths balanced a double-byte character takes the grid's spacing and its own twice, a single-byte one half the grid's, and a space beside a double-byte character is half an em. On snapToChars ideographs take whole cells.
 layer: gate
 source:
   kind: synthetic
-  from: crates/engine/engine/tests/official_documents.rs
+  from: crates/engine/engine/tests/layout_rules.rs
   license: owned
 input: []
 steps:

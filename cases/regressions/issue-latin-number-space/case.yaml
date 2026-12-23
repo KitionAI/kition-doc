@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-latin-number-space
+feature: doc.lists.bullets-numbering
+intent: >-
+  With single-byte and double-byte widths balanced the space after a number is half an em in a Latin font too.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/layout_rules.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: aligned_number_in_a_latin_font_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

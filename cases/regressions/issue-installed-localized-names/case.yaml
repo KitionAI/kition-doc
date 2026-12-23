@@ -1,8 +1,8 @@
 format: 1
-id: regressions/issue-installed-chinese-names
+id: regressions/issue-installed-localized-names
 feature: doc.layout.font-substitution
 intent: >-
-  An installed Chinese face asked for by its Chinese name is that face, not a substitute.
+  An installed East Asian face asked for by its name in its own language is that face, not a substitute.
 layer: gate
 source:
   kind: synthetic
@@ -12,7 +12,7 @@ input: []
 steps:
   - cargo-test:
       package: kition-doc-fonts
-      filter: an_installed_face_by_its_chinese_name_is_no_substitute
+      filter: an_installed_face_by_its_localized_name_is_no_substitute
 expected:
   - actual: out:cargo-test
     compare: exit

@@ -2,11 +2,11 @@ format: 1
 id: regressions/issue-balanced-full-width-space
 feature: doc.layout.document-grid
 intent: >-
-  With single-byte and double-byte widths balanced, an ideographic space is as wide as a Chinese character, beside one too; only a half-width space is half an em.
+  With single-byte and double-byte widths balanced, an ideographic space is as wide as an ideograph, beside one too; only a half-width space is half an em.
 layer: gate
 source:
   kind: synthetic
-  from: crates/engine/engine/tests/official_documents.rs
+  from: crates/engine/engine/tests/layout_rules.rs
   license: owned
 input: []
 steps:

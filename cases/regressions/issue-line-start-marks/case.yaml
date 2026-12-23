@@ -2,11 +2,11 @@ format: 1
 id: regressions/issue-line-start-marks
 feature: doc.layout.punctuation-compression
 intent: >-
-  With topLinePunct an opening full-width mark at a line's start gives up its blank left half, and symbols set in the Chinese font spread on a justified line as Chinese characters do.
+  With topLinePunct an opening full-width mark at a line's start gives up its blank left half, and symbols set in the East Asian font spread on a justified line as ideographs do.
 layer: gate
 source:
   kind: synthetic
-  from: crates/engine/engine/tests/official_documents.rs
+  from: crates/engine/engine/tests/layout_rules.rs
   license: owned
 input: []
 steps:

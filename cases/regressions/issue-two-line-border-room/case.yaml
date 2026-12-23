@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-two-line-border-room
+feature: doc.layout.table-position
+intent: >-
+  A thin and thick cell border takes the room of both lines and the gap between them, keeps the order of its lines on every edge, and the upright borders stop at its inner side.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/layout_rules.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: two_line_border_room_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

@@ -46,8 +46,8 @@ features:
     priority: P0
     status: partial
     paths: [crates/engine/layout/src/para.rs, crates/engine/layout/src/kinsoku.rs]
-    gap: Other punctuation inside Latin words follows the Unicode line breaking rules; breaks at hyphens before digits and in East Asian runs are not reference-checked.
-    cases: [regressions/issue-no-break-in-word-punctuation, regressions/issue-line-start-after-space, regressions/issue-quote-line-breaks]
+    gap: Other punctuation inside Latin words follows the Unicode line breaking rules; breaks at hyphens before digits, between two hyphens or plus signs and in East Asian runs are not reference-checked. The automatic space between East Asian and Latin text is a quarter of an em on both sides, where the reference varies it with the font, and a justified line with East Asian text does not narrow its spaces to take one more word.
+    cases: [doc.layout.line-break-opportunities/mixed-lines-page, regressions/issue-no-break-in-word-punctuation, regressions/issue-line-start-after-space, regressions/issue-quote-line-breaks]
     since: "2026-11-17"
   - id: doc.layout.drop-cap
     title: Drop caps keep the size and distance from the text the document gives them and span lines of the text after them
@@ -128,8 +128,8 @@ features:
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/table.rs]
-    gap: A first cell without a left margin should start its text half a border further in, which isn't done; floating tables keep the compatibility-mode rule.
-    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-autofit-shared-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins, regressions/issue-line-ends, regressions/issue-flat-rule-ends]
+    gap: A first cell without a left margin should start its text half a border further in, which isn't done; floating tables keep the compatibility-mode rule. An autofit table wider than its room, a table that names no cell margins anywhere and the row heights beside a border of several lines inside a table are not reference-checked.
+    cases: [doc.layout.table-position/tables-page, regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-autofit-shared-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins, regressions/issue-line-ends, regressions/issue-flat-rule-ends, regressions/issue-row-top-margin, regressions/issue-two-line-border-room, regressions/issue-exact-last-row-border]
     since: "2026-11-17"
   - id: doc.layout.table-row-split
     title: A table row split across pages keeps the first line of every cell on the first page, or moves on whole
@@ -184,7 +184,7 @@ features:
     status: partial
     paths: [crates/support/fonts/src/word.rs, crates/support/fonts/src/advances.rs, crates/engine/layout/src/math.rs]
     gap: Families the reference pages may lack but this machine has (Arial) and run font hints on ASCII punctuation are not yet compared; the line heights of the legacy macOS faces Helvetica, Courier and Monaco are not matched.
-    cases: [regressions/issue-missing-latin-font, regressions/issue-math-text-fallback, regressions/issue-song-font-substitute, regressions/issue-chinese-family-substitutes, regressions/issue-ming-font-substitute, regressions/issue-measured-line-heights, regressions/issue-fangsong-line-height, regressions/issue-chinese-font-names, regressions/issue-gb2312-english-names, regressions/issue-japanese-font-names, regressions/issue-symbol-fallback-song, regressions/issue-segoe-ui-symbol-substitute, regressions/issue-missing-font-quotes, regressions/issue-missing-font-latin-widths, regressions/issue-installed-chinese-names]
+    cases: [regressions/issue-missing-latin-font, regressions/issue-math-text-fallback, regressions/issue-song-font-substitute, regressions/issue-chinese-family-substitutes, regressions/issue-ming-font-substitute, regressions/issue-measured-line-heights, regressions/issue-fangsong-line-height, regressions/issue-chinese-font-names, regressions/issue-gb2312-english-names, regressions/issue-japanese-font-names, regressions/issue-symbol-fallback-song, regressions/issue-segoe-ui-symbol-substitute, regressions/issue-missing-font-quotes, regressions/issue-missing-font-latin-widths, regressions/issue-installed-localized-names]
     since: "2026-11-17"
   - id: doc.layout.east-asian-line-height
     title: Fonts for East Asian text use the East Asian single line height
@@ -193,7 +193,7 @@ features:
     status: partial
     paths: [crates/support/fonts/src/word.rs, crates/support/fonts/src/tests_line_metrics.rs]
     gap: Applies to the font that draws each run; the rule for East Asian characters drawn by a fallback font inside a Latin run, and remaining 8pt and large-multiple grid outliers in the reference corpus, are not yet confirmed.
-    cases: [regressions/issue-east-asian-line-height, regressions/issue-song-face-metrics, regressions/issue-character-border-height, regressions/issue-blank-line-height]
+    cases: [regressions/issue-east-asian-line-height, regressions/issue-song-face-metrics, doc.layout.east-asian-line-height/blank-lines-page, regressions/issue-character-border-height, regressions/issue-blank-line-height]
     since: "2026-11-17"
   - id: doc.layout.eq-field
     title: Uncached EQ fields are drawn from their codes in each code run's formatting
@@ -300,8 +300,8 @@ features:
     priority: P0
     status: partial
     paths: [crates/engine/layout/src/compression.rs, crates/engine/layout/src/para.rs, crates/engine/layout/src/tests_compression.rs]
-    gap: Opening brackets, quotation marks, Japanese kana compression and historical compatibility flags still need reference validation.
-    cases: [regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression, regressions/issue-line-start-marks, regressions/issue-neighbouring-marks, regressions/issue-hanging-mark-line]
+    gap: Opening brackets, quotation marks, Japanese kana compression, how much of a line compressPunctuation takes up and historical compatibility flags still need reference validation.
+    cases: [doc.layout.punctuation-compression/marks-page, regressions/issue-punctuation-compression, regressions/issue-punctuation-squeeze, regressions/issue-punctuation-hang, regressions/issue-punctuation-hang-language, regressions/issue-autospace-compression, regressions/issue-line-start-marks, regressions/issue-neighbouring-marks, regressions/issue-hanging-mark-line, regressions/issue-closing-marks-hang]
     since: "2026-11-17"
   - id: doc.editor.viewer
     title: "Read and select document text in a read-only viewer"
@@ -590,6 +590,7 @@ features:
       - regressions/issue-late-font-registration
       - regressions/issue-regional-cjk-fallback
       - regressions/issue-east-asian-font-hint
+      - regressions/issue-unnamed-east-asian-font
     since: "2026-11-17"
   - id: doc.platform.file-parameters
     title: File parameters declare their actual read, write or create access
@@ -647,8 +648,9 @@ features:
       - crates/formats/docx/src/read/props.rs
       - crates/formats/docx/src/write/story.rs
       - crates/engine/layout/src/tests_picture_grid_lines.rs
-    gap: A snapToChars grid sets East Asian characters in whole cells but doesn't snap Latin text or compress punctuation into them. A multiple whose text fits one row stays unrounded.
+    gap: A snapToChars grid sets East Asian characters in whole cells but doesn't snap Latin text or compress punctuation into them. A multiple whose text fits one row stays unrounded. An indent in character units counts the grid's spacing but not the style's own character spacing.
     cases:
+      - doc.layout.document-grid/grid-page
       - regressions/issue-document-grid
       - regressions/issue-grid-line-multiples
       - regressions/issue-grid-pitch-multiple
@@ -908,7 +910,7 @@ features:
     paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/lists.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for bullets, numbering and list levels; the feature's other commands are covered by engine tests only.
-    cases: [doc.lists.bullets-numbering/save-reopen, regressions/issue-text-box-list, regressions/issue-symbol-label-text, regressions/issue-aligned-number]
+    cases: [doc.lists.bullets-numbering/save-reopen, doc.lists.bullets-numbering/labels-page, regressions/issue-text-box-list, regressions/issue-symbol-label-text, regressions/issue-aligned-number, regressions/issue-latin-number-space]
     since: "2026-11-17"
   - id: doc.styles.manage
     title: "Apply, create, modify, update, delete and inspect styles"

@@ -2,17 +2,17 @@ format: 1
 id: regressions/issue-missing-font-quotes
 feature: doc.layout.font-substitution
 intent: >-
-  The quotation marks and ellipses of a Chinese font that is missing are as wide as a character, as in the font named.
+  The quotation marks and ellipses of an East Asian font that is missing are as wide as a character, as in the font named.
 layer: gate
 source:
   kind: synthetic
-  from: crates/engine/engine/tests/official_documents.rs
+  from: crates/engine/engine/tests/layout_rules.rs
   license: owned
 input: []
 steps:
   - cargo-test:
       package: kition-doc-engine
-      filter: quotes_of_a_missing_chinese_font_
+      filter: quotes_of_a_missing_font_
 expected:
   - actual: out:cargo-test
     compare: exit

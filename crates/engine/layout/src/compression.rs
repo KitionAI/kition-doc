@@ -141,6 +141,11 @@ pub(super) struct Marks {
 /// Full-width marks whose blank half comes after their ink.
 const BLANK_AFTER: &str = "、。，．：；！”’）》〉」』】〕］｝·";
 
+/// Whether text of `cluster` is kerned (`w:kern`).
+fn is_kerned(cluster: &Cluster, styles: &[StyleRun]) -> bool {
+    styles.get(cluster.style as usize).is_some_and(|st| st.rc.kern > 0.0 && st.size > 0.0 && st.rc.size >= st.rc.kern)
+}
+
 /// Full-width marks whose blank half comes before their ink.
 const BLANK_BEFORE: &str = "“‘（《〈「『【〔［｛";
 
@@ -151,13 +156,12 @@ const BLANK_BEFORE: &str = "“‘（《〈「『【〔［｛";
 /// nor does one that isn't `double_byte` (a quotation mark of the Latin font). Returns which marks
 /// were set closer.
 pub(super) fn tighten(clusters: &mut [Cluster], styles: &[StyleRun], text: &str, double_byte: &[bool]) -> Vec<bool> {
-    let kerned = |c: &Cluster| styles.get(c.style as usize).is_some_and(|st| st.rc.kern > 0.0 && st.size > 0.0 && st.rc.size >= st.rc.kern);
     // Each mark's advance, and whether its blank half comes after its ink.
     let marks: Vec<Option<(f32, bool)>> = clusters
         .iter()
         .enumerate()
         .map(|(k, c)| {
-            if c.kind != ClKind::Text || !double_byte.get(k).copied().unwrap_or(false) || !kerned(c) {
+            if c.kind != ClKind::Text || !double_byte.get(k).copied().unwrap_or(false) || !is_kerned(c, styles) {
                 return None;
             }
             let mark = text.get(c.start..c.end)?.chars().next()?;
@@ -240,21 +244,29 @@ pub(super) fn spreads(clusters: &[Cluster], styles: &[StyleRun], text: &str) -> 
 /// Whether each cluster is a closing mark that may hang past the right edge at a line's end
 /// (ideographic comma and full stop, full-width comma and full stop), when the paragraph lets
 /// punctuation overflow and the mark's East Asian language is Chinese, Japanese or Korean (nothing
-/// hangs in text of another East Asian language, or none). Empty when the paragraph
-/// doesn't let punctuation overflow.
-pub(super) fn hangers(clusters: &[Cluster], styles: &[StyleRun], text: &str, overflow: bool) -> Vec<bool> {
+/// hangs in text of another East Asian language, or none). Where marks are kerned (`kerned`: which
+/// clusters are double-byte), every closing mark whose blank half comes after its ink hangs:
+/// brackets, quotation marks, colons and exclamation marks too, a question mark not. Empty when the
+/// paragraph doesn't let punctuation overflow.
+pub(super) fn hangers(clusters: &[Cluster], styles: &[StyleRun], text: &str, overflow: bool, kerned: Option<&[bool]>) -> Vec<bool> {
     if !overflow {
         return Vec::new();
     }
+    let closes = |k: usize, cluster: &Cluster, mark: char| {
+        mark != '·' && BLANK_AFTER.contains(mark) && kerned.is_some_and(|wide| wide.get(k) == Some(&true)) && is_kerned(cluster, styles)
+    };
     clusters
         .iter()
-        .map(|cluster| {
+        .enumerate()
+        .map(|(k, cluster)| {
             let character = text.get(cluster.start..cluster.end).and_then(|text| text.chars().next());
             let east_asian = styles.get(cluster.style as usize).and_then(|style| style.rc.lang_ea.as_deref()).is_some_and(|lang| {
                 let lang = lang.get(..2).unwrap_or("");
                 lang.eq_ignore_ascii_case("zh") || lang.eq_ignore_ascii_case("ja") || lang.eq_ignore_ascii_case("ko")
             });
-            east_asian && cluster.kind == ClKind::Text && character.is_some_and(|c| matches!(c as u32, 0x3001 | 0x3002 | 0xff0c | 0xff0e))
+            east_asian
+                && cluster.kind == ClKind::Text
+                && character.is_some_and(|c| matches!(c as u32, 0x3001 | 0x3002 | 0xff0c | 0xff0e) || closes(k, cluster, c))
         })
         .collect()
 }

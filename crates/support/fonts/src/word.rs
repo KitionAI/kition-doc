@@ -829,7 +829,7 @@ mod tests {
     }
 
     #[test]
-    fn an_installed_face_by_its_chinese_name_is_no_substitute() {
+    fn an_installed_face_by_its_localized_name_is_no_substitute() {
         for (chinese, own) in [("华文宋体", "STSong"), ("华文楷体", "STKaiti"), ("华文仿宋", "STFangsong"), ("华文细黑", "STXihei")] {
             let (by_chinese, by_own) = (resolve(chinese, false, false), resolve(own, false, false));
             assert_eq!(by_chinese.substituted, by_own.substituted, "{chinese}");

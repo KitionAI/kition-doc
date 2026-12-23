@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-unnamed-east-asian-font
+feature: doc.layout.east-asian-font
+intent: >-
+  Quotation marks, dashes and ellipses that a run gives to its East Asian font are a character wide when the run names only a Latin font.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/layout_rules.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: symbols_of_an_unnamed_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

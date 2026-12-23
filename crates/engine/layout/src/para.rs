@@ -412,6 +412,8 @@ struct SegKey {
     /// Formatted with the complex-script properties (Persian, Arabic, Hebrew…).
     complex: bool,
     east_asian: bool,
+    /// In the default East Asian font, as the run names none.
+    default: bool,
     /// Odd bidi level: shaped right to left.
     rtl: bool,
 }
@@ -423,6 +425,7 @@ impl SegKey {
             && self.small == o.small
             && self.complex == o.complex
             && self.east_asian == o.east_asian
+            && self.default == o.default
             && self.rtl == o.rtl
     }
 }
@@ -574,6 +577,15 @@ impl<'a> Builder<'a> {
         let rc_cs: Option<Arc<ResolvedChar>> = text.chars().any(|c| rc.uses_complex(c)).then(|| Arc::new(rc.complex()));
         let ea_sample = text.chars().find(|c| rc.uses_east_asian(*c));
         let rc_ea = ea_sample.map(|_| Arc::new(rc.east_asian()));
+        // Quotation marks, dashes and other symbols a run gives to an East Asian font it doesn't
+        // name are in the default one, not in the Latin font that covers them too.
+        let unnamed = rc.font_ea_left_out && !kition_doc_fonts::word::is_east_asian_family(&rc.font_ea);
+        let in_default = |c: char| unnamed && is_wide_symbol(c) && rc.uses_east_asian(c);
+        let rc_default = text.chars().any(in_default).then(|| {
+            let family = DEFAULT_EAST_ASIAN_FONT.to_string();
+            Arc::new(ResolvedChar { font: family.clone(), font_ea: family, ..(**rc).clone() })
+        });
+        let primary_default = rc_default.as_ref().map(|rc| self.east_asian_font(rc, '\u{4e2d}', rc.bold, rc.italic).face);
         let primary_ea = ea_sample.map(|c| {
             let requested = kition_doc_fonts::word::resolve(&rc.font_ea, rc.bold, rc.italic);
             // A missing family's stand-in is chosen for Han text as a whole, not by its first
@@ -595,8 +607,11 @@ impl<'a> Builder<'a> {
                 _ => rc_cs.is_some() && rc.uses_complex(c),
             };
             let east_asian = !complex && if mark { cur.map_or_else(|| rc.uses_east_asian(c), |k| k.east_asian) } else { rc.uses_east_asian(c) };
+            let default = east_asian && if mark { cur.is_some_and(|k| k.default) } else { in_default(c) };
             let prim = if complex {
                 primary_cs.unwrap_or(primary)
+            } else if default {
+                primary_default.unwrap_or(primary)
             } else if east_asian {
                 primary_ea.unwrap_or(primary)
             } else {
@@ -606,7 +621,7 @@ impl<'a> Builder<'a> {
                 Some(k) if mark => (k.face, k.filler),
                 _ if prim.covers(c) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => (east_asian.then_some(prim), false),
                 // Stay in the fallback face the word started in while it covers the letters.
-                Some(SegKey { face: Some(f), filler, .. }) if f.covers(c) => (Some(f), filler),
+                Some(SegKey { face: Some(f), filler, default: same, .. }) if f.covers(c) && same == default => (Some(f), filler),
                 _ => {
                     let (bold, italic) = if complex { (rc.bold_cs, rc.italic_cs) } else { (rc.bold, rc.italic) };
                     let regional = east_asian.then(|| self.east_asian_font(rc, c, bold, italic).face).filter(|face| face.covers(c));
@@ -628,7 +643,7 @@ impl<'a> Builder<'a> {
             };
             let small = rc.small_caps && !rc.caps && c.is_lowercase();
             let rtl = use_levels && self.levels.get(base + i).is_some_and(|l| l % 2 == 1);
-            let k = SegKey { face, filler, small, complex, east_asian, rtl };
+            let k = SegKey { face, filler, small, complex, east_asian, default, rtl };
             match cur {
                 Some(p) if p.same(&k) => {}
                 Some(p) => {
@@ -646,6 +661,8 @@ impl<'a> Builder<'a> {
             let Some(sub) = text.get(a..b) else { continue };
             let rc = if key.complex {
                 rc_cs.as_ref().unwrap_or(rc).clone()
+            } else if key.default {
+                rc_default.as_ref().unwrap_or(rc).clone()
             } else if key.east_asian {
                 rc_ea.as_ref().unwrap_or(rc).clone()
             } else {
@@ -699,7 +716,7 @@ impl<'a> Builder<'a> {
                 // side of the text it quotes.
                 let em = st.size * hscale;
                 let width = || {
-                    let symbol = key.east_asian && matches!(ch as u32, 0xa1..=0xff | 0x2010..=0x2027 | 0x2100..=0x2bff);
+                    let symbol = key.east_asian && is_wide_symbol(ch);
                     if key.filler || key.complex || adv <= 0.0 || s.len() != ch.len_utf8() || !(symbol || ch.is_ascii()) {
                         return None;
                     }
@@ -1481,7 +1498,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     let (gaps, reach) = crate::compression::gaps(&pl.clusters, &p.text, &auto_spacing, env.doc.settings.char_spacing.as_deref());
     let mut marks = crate::compression::Marks {
         squeeze: crate::compression::capacities(&pl.clusters, &pl.styles, &p.text, env.doc.settings.char_spacing.as_deref()),
-        hang: crate::compression::hangers(&pl.clusters, &pl.styles, &p.text, pl.rp.overflow_punct),
+        hang: crate::compression::hangers(&pl.clusters, &pl.styles, &p.text, pl.rp.overflow_punct, env.kern_marks.then_some(&double_byte)),
         gaps,
         reach,
         spread: crate::compression::spreads(&pl.clusters, &pl.styles, &p.text),
@@ -2795,10 +2812,10 @@ fn in_east_asian_font(st: &StyleRun) -> bool {
 }
 
 /// The width of the space between a number and its text: the space of the number's font, or, with
-/// single-byte and double-byte widths balanced, half an em of an East Asian one.
+/// single-byte and double-byte widths balanced, half an em in every font.
 fn number_space(st: &StyleRun, balanced: bool) -> f32 {
     let em = st.size * st.width_scale;
-    if balanced && in_east_asian_font(st) {
+    if balanced {
         return em * 0.5;
     }
     // (A missing Chinese font's space, as in its text.)
@@ -2858,6 +2875,15 @@ fn ea_spaces(text: &str) -> Vec<usize> {
         })
         .map(|(_, (i, _))| *i)
         .collect()
+}
+
+/// The font of East Asian text that names none.
+const DEFAULT_EAST_ASIAN_FONT: &str = "SimSun";
+
+/// Quotation marks, dashes, ellipses and other symbols that are a character wide in an East Asian
+/// font and narrower in a Latin one.
+fn is_wide_symbol(c: char) -> bool {
+    matches!(u32::from(c), 0xa1..=0xff | 0x2010..=0x2027 | 0x2100..=0x2bff)
 }
 
 /// A CJK unified ideograph (the base block and extensions A and B).

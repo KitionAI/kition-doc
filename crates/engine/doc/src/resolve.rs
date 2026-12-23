@@ -19,6 +19,9 @@ pub struct ResolvedChar {
     pub font: String,
     /// The inherited East Asian font slot, independent of the Latin font.
     pub font_ea: String,
+    /// No East Asian font is named: `font_ea` is the Latin one.
+    #[serde(skip)]
+    pub font_ea_left_out: bool,
     pub font_hint: Option<String>,
     pub lang_ea: Option<String>,
     pub size: f32,
@@ -82,6 +85,7 @@ impl ResolvedChar {
         ResolvedChar {
             font: c.font.clone().unwrap_or_else(|| crate::styles::BODY_FONT.to_string()),
             font_ea: c.font_ea.clone().or_else(|| c.font.clone()).unwrap_or_else(|| crate::styles::BODY_FONT.to_string()),
+            font_ea_left_out: c.font_ea.is_none(),
             font_hint: c.font_hint.clone(),
             lang_ea: c.lang_ea.clone(),
             size: c.size.unwrap_or(11.0).clamp(1.0, 1638.0),

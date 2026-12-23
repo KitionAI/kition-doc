@@ -1,0 +1,25 @@
+format: 1
+id: doc.layout.punctuation-compression/marks-page
+feature: doc.layout.punctuation-compression
+intent: >-
+  Full-width marks close up beside each other, hang past the margin and break lines on one page, in text whose marks are kerned and in text whose marks are not. Every character stands within 0.5 pt of its measured place.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/measured_pages.rs
+  license: owned
+  note: Pages written for this case from a placeholder ideograph, full-width marks and Latin letters; expected/ holds the places measured on the pages a reference word processor exports of them.
+input:
+  - input/kerned.docx
+  - input/unkerned.docx
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: measured_pages
+      filter: marks_page_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

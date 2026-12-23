@@ -1,0 +1,24 @@
+format: 1
+id: doc.layout.line-break-opportunities/mixed-lines-page
+feature: doc.layout.line-break-opportunities
+intent: >-
+  Justified lines of East Asian text with Latin words, numbers, quotation marks and spaces break at the measured places and share out what is left. Every character stands within 0.5 pt of its measured place.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/measured_pages.rs
+  license: owned
+  note: Pages written for this case from a placeholder ideograph, full-width marks and Latin letters; expected/ holds the places measured on the pages a reference word processor exports of them.
+input:
+  - input/mixed.docx
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: measured_pages
+      filter: mixed_lines_page
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

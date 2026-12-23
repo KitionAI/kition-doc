@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-closing-marks-hang
+feature: doc.layout.punctuation-compression
+intent: >-
+  Where marks are kerned, closing brackets, closing quotation marks and colons that start inside the margin hang past it as commas do; a question mark never hangs, and nothing hangs when the paragraph turns that off.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/layout_rules.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: closing_marks_hang_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"
