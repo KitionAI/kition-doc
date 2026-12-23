@@ -360,3 +360,32 @@ fn row_height_of_an_exact_row_has_no_minimum() {
     let rows: Vec<f32> = items.filter_map(|item| if let Placed::Cell { rect, .. } = item { Some(rect.y) } else { None }).collect();
     assert!(near(rows[1] - rows[0], 1.15) && near(rows[2] - rows[1], 4.8), "{rows:?}");
 }
+
+/// The right end of a right-aligned paragraph's line, from its column's left edge.
+fn right_end(laid: &DocLayout) -> f32 {
+    let Some(Placed::Lines { para, .. }) = laid.pages[0].items.iter().find(|item| matches!(item, Placed::Lines { .. })) else { panic!() };
+    let line = &para.lines[0];
+    line.cl_right(line.c1 - 1).unwrap()
+}
+
+#[test]
+fn whole_cells_end_the_lines_of_a_character_grid() {
+    // The text is 451.3 pt wide: 26 whole cells of 16 pt and the grid's 1 pt.
+    let end = |properties: &str, section: &str| {
+        right_end(&lay(&open(&paragraph(&format!(r#"{properties}<w:jc w:val="right"/>"#), "汉字"), section, "", [""; 2])))
+    };
+    assert!(near(end("", GRID), 442.0), "{}", end("", GRID));
+    assert!(near(end(r#"<w:adjustRightInd w:val="0"/>"#, GRID), 451.3), "{}", end(r#"<w:adjustRightInd w:val="0"/>"#, GRID));
+    assert!(near(end("", ""), 451.3), "{}", end("", ""));
+    assert!(near(end("", r#"<w:docGrid w:type="lines" w:linePitch="592"/>"#), 451.3));
+}
+
+#[test]
+fn whole_cells_do_not_narrow_a_table_cell() {
+    let end = |properties: &str| {
+        let text = paragraph(&format!(r#"{properties}<w:jc w:val="right"/>"#), "汉字");
+        let table = format!(r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>{text}</w:tc></w:tr></w:tbl><w:p/>"#);
+        right_end(&lay(&open(&table, GRID, "", [""; 2])))
+    };
+    assert!(near(end(""), end(r#"<w:adjustRightInd w:val="0"/>"#)), "{}", end(""));
+}

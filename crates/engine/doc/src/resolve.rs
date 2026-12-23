@@ -211,6 +211,14 @@ pub struct ResolvedPara {
     pub auto_space_de: bool,
     #[serde(rename = "spaceEastAsianDigits")]
     pub auto_space_dn: bool,
+    /// The paragraph's lines are whole cells of the section's character grid (`rightIndentToGrid`);
+    /// not reported.
+    #[serde(skip, default = "on")]
+    pub adjust_right_ind: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 const MAX_INDENT: f32 = 1584.0; // 22"
@@ -270,6 +278,7 @@ impl ResolvedPara {
             top_line_punct: p.top_line_punct.unwrap_or(false),
             auto_space_de: p.auto_space_de.unwrap_or(true),
             auto_space_dn: p.auto_space_dn.unwrap_or(true),
+            adjust_right_ind: p.adjust_right_ind.unwrap_or(true),
         }
     }
 }

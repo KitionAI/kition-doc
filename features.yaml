@@ -663,6 +663,7 @@ features:
       - regressions/issue-grid-character-widths
       - regressions/issue-exact-line-baseline
       - regressions/issue-line-units-off-grid
+      - regressions/issue-right-indent-grid
     since: "2026-11-17"
   - id: doc.view.page-scroll
     title: Scrolling stays within the document pages

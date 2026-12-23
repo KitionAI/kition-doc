@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-right-indent-grid
+feature: doc.layout.document-grid
+intent: >-
+  On a linesAndChars grid a body line is as wide as the whole cells its column holds, a cell being a double-byte character of the default paragraph style, unless the paragraph turns that off; a table cell's lines keep their width.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/engine/engine/tests/official_documents.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: whole_cells_
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-22"

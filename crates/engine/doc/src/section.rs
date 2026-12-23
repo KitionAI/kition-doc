@@ -399,6 +399,17 @@ impl DocumentGrid {
             _ => None,
         }
     }
+    /// The width of a body line whose right indent follows the grid, in a column `width` wide,
+    /// points: on a `linesAndChars` grid the whole cells that fit it. A cell is a double-byte
+    /// character in the default paragraph style: its `size`, the grid's spacing and twice the
+    /// style's own `spacing`.
+    pub fn line_width(&self, width: f32, size: f32, spacing: f32) -> f32 {
+        let cell = size + self.char_space.unwrap_or(0) as f32 / 4096.0 + spacing * 2.0;
+        if self.kind.as_deref() != Some("linesAndChars") || !cell.is_finite() || cell < 1.0 || width < cell {
+            return width;
+        }
+        (width / cell + 0.001).floor() * cell
+    }
 }
 
 /// How a section's character grid spaces its text.

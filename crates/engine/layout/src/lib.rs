@@ -33,7 +33,7 @@ use kition_doc_doc::graphic::{TextFrame, VerticalAlign};
 use kition_doc_doc::numbering::{Counters, Level};
 use kition_doc_doc::para::{Anchor, Float, FloatAlign, InlineObject, Wrap};
 use kition_doc_doc::props::{Border, CharProps, Rgb, TableFloat, TextDirection};
-use kition_doc_doc::section::{CharGrid, SectionProps, SectionStart};
+use kition_doc_doc::section::{CharGrid, DocumentGrid, SectionProps, SectionStart};
 use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
 use kition_doc_geom::{Point, Rect, Spin};
 
@@ -428,6 +428,9 @@ struct Ctx<'a> {
     grid_pitch: Option<f32>,
     /// The section's character grid (`w:docGrid` `linesAndChars`, `snapToChars`).
     char_grid: Option<CharGrid>,
+    /// The section's document grid with the default paragraph style's size and character spacing,
+    /// which set the width of the body's lines ([`Ctx::line_width`]).
+    cells: Option<(DocumentGrid, f32, f32)>,
     /// The section's text runs top to bottom (see `turned_frame`).
     vertical: bool,
     /// Bounds laying out text boxes inside text boxes, for the whole layout.
@@ -436,6 +439,16 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// The width of the lines of the body's paragraph `p` in a column `width` wide: whole cells of
+    /// the section's character grid, unless its right indent doesn't follow the grid. Table cells,
+    /// text boxes, notes, headers and footers keep their own width.
+    fn line_width(&self, p: &Paragraph, width: f32) -> f32 {
+        match &self.cells {
+            Some((grid, size, spacing)) if self.doc.styles.resolve_para(&p.props).adjust_right_ind => grid.line_width(width, *size, *spacing),
+            _ => width,
+        }
+    }
+
     /// A laid-out line number (cached).
     fn number_para(&mut self, n: u32) -> Arc<ParaLayout> {
         if let Some(p) = self.numbers.get(&n) {
@@ -1798,6 +1811,7 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         eq_count: 0,
         grid_pitch: None,
         char_grid: None,
+        cells: None,
         vertical: false,
         boxes: kition_doc_doc::BoxBudget::default(),
         table_starts: HashMap::new(),
@@ -1877,8 +1891,9 @@ fn layout_pass(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions, se
         pb.sect_idx = si;
         ctx.grid_pitch = if web { None } else { sect.grid.as_ref().and_then(|grid| grid.line_pitch_points()) };
         // Characters snap to the grid by the default paragraph style's size.
-        let base = doc.styles.resolve_char_in(None, None, &CharProps::default()).size;
-        ctx.char_grid = if web { None } else { sect.grid.as_ref().and_then(|grid| grid.char_grid(base)) };
+        let normal = doc.styles.resolve_char_in(None, None, &CharProps::default());
+        ctx.char_grid = if web { None } else { sect.grid.as_ref().and_then(|grid| grid.char_grid(normal.size)) };
+        ctx.cells = if web { None } else { sect.grid.clone().map(|grid| (grid, normal.size, normal.spacing)) };
         ctx.vertical = frame.is_some();
         // A turned section's headers and footers stay upright, clear of its turned body.
         let body_top = if web || frame.is_some() { sect.margin_top } else { body_top_for(&mut ctx, sect, sect.headers.default) };
@@ -2462,7 +2477,7 @@ fn anchor_floats(
     }
     let rel = rel_exclusions(&pb.excl, col_x, y0);
     pb.para_excl = rel.clone();
-    (rects, ctx.para_labelled(p, width, None, &rel, label.clone()))
+    (rects, ctx.para_labelled(p, ctx.line_width(p, width), None, &rel, label.clone()))
 }
 
 /// Where a paragraph's floating objects are positioned from, when they aren't placed already:
@@ -3109,7 +3124,8 @@ fn place_para_lines(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
         // The rest runs as wide as the column it continues in (unequal columns).
         if l0 < n && (pb.col_w() - laid_width).abs() > 0.01 {
             let rel = std::mem::take(&mut pb.para_excl);
-            pl = ctx.para_widened(p, base_width, None, &rel, label.clone(), Some((l0, pb.col_w())));
+            let widen = Some((l0, ctx.line_width(p, pb.col_w())));
+            pl = ctx.para_widened(p, ctx.line_width(p, base_width), None, &rel, label.clone(), widen);
             pb.para_excl = rel;
             laid_width = pb.col_w();
             n = pl.lines.len();

@@ -127,6 +127,7 @@ fn measure(
         eq_count: ctx.eq_count,
         grid_pitch: ctx.grid_pitch,
         char_grid: ctx.char_grid,
+        cells: ctx.cells.clone(),
         vertical: ctx.vertical,
         boxes: Default::default(),
         table_starts: HashMap::new(),
@@ -141,7 +142,7 @@ fn measure(
         match &**next {
             Block::Para(paragraph) => {
                 let label = peek.next_label(paragraph);
-                let layout = peek.para_labelled(paragraph, width, None, &[], label);
+                let layout = peek.para_labelled(paragraph, peek.line_width(paragraph, width), None, &[], label);
                 if layout.rp.page_break_before {
                     break;
                 }
