@@ -260,3 +260,24 @@ fn the_editors_list_buttons_are_switches() {
     key(&mut doc);
     assert_eq!(list(&mut doc, 0), 0, "and takes it off");
 }
+
+/// Where the caret is, in the text or in a header or footer, is not the document's: the selection
+/// put back after a step that wrote a header or footer is no edit.
+#[test]
+fn the_selection_put_back_from_a_header_or_footer_is_no_edit() {
+    for (command, params) in [
+        ("footer.insert", json!({ "text": "Internal draft" })),
+        ("header.insert", json!({ "text": "Internal draft" })),
+        ("pageNumber.insert", json!({ "position": "bottom" })),
+        ("pageNumber.insert", json!({ "position": "top" })),
+    ] {
+        let mut doc = written(&["Body text"]);
+        let person = doc.editor_state();
+        agent(&mut doc, command, params);
+        let now = (doc.revision(), doc.dirty(), doc.editor_state()["positions"] != person["positions"]);
+        assert_eq!(now.2, command != "pageNumber.insert", "{command} goes into the part it writes");
+        doc.restore_editor_state(&person).unwrap();
+        assert_eq!((doc.revision(), doc.dirty()), (now.0, now.1), "{command}");
+        assert_eq!(doc.editor_state()["positions"], person["positions"], "{command}");
+    }
+}

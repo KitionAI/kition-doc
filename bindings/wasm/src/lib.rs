@@ -160,8 +160,8 @@ pub struct DocDocument {
     /// How many times the pages changed without the document changing (a composition shown,
     /// changed or taken away): part of the revision the canvas repaints on.
     drawn: u64,
-    /// Whether the pages were last drawn for a header or footer being edited (the body faded),
-    /// and how many times that changed: part of the revision too.
+    /// Whether the pages were last drawn for a header or footer being edited (the body faded, in
+    /// the editor's look only), and how many times that changed: part of the revision too.
     look: std::cell::Cell<(bool, u64)>,
     /// `inspect()`'s body blocks and word count, for the document revision they were read at:
     /// they follow the document only, so a caret move or a selection does not list
@@ -757,8 +757,10 @@ impl KitDocument for DocDocument {
     fn revision(&self) -> u64 {
         // The caret moves without changing the document; the overlays follow it either way. A
         // composition shown changes the pages drawn, not the document (`composing`), and so does
-        // the caret going into a header or footer or out of it (the body faded, `stories`).
-        let header_footer = self.editing_header_footer();
+        // the caret going into a header or footer or out of it in the editor (the body faded,
+        // `stories`). Without the editing look the pages are the same: where the caret goes, and
+        // the selection put back after an agent's step, changes nothing.
+        let header_footer = self.editing && self.editing_header_footer();
         let (was, changes) = self.look.get();
         let changes = if was == header_footer { changes } else { changes.saturating_add(1) };
         self.look.set((header_footer, changes));

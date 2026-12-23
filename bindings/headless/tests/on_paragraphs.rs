@@ -254,3 +254,23 @@ async fn an_inserting_command_keeps_the_text_of_the_paragraphs_it_names() {
     assert_eq!(tried, 35);
     ws.close().await;
 }
+
+/// A step that writes a header or footer leaves the caret in it, and the selection goes back to the
+/// text after the call: that is no edit, and the answer does not say it failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_that_writes_a_header_or_footer_puts_the_selection_back() {
+    let ws = Workspace::new().await;
+    for (command, params) in [
+        ("footer.insert", json!({ "text": "Internal draft" })),
+        ("header.insert", json!({ "text": "Internal draft" })),
+        ("pageNumber.insert", json!({ "position": "bottom" })),
+        ("pageNumber.insert", json!({ "position": "top" })),
+    ] {
+        ws.create().await;
+        let input = json!({ "path": FILE, "steps": [{ "command": command, "params": params }] });
+        let answer = tools::call_as(&ws.kits, "doc_run", &input, CallOptions::default(), AGENT).await.expect("doc_run is a tool");
+        let summary = answer.unwrap_or_else(|error| panic!("{command}: {}", error.structured())).summary;
+        assert!(!summary.contains("could not be put back"), "{command}: {summary}");
+    }
+    ws.close().await;
+}

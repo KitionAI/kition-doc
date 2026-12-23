@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-footer-selection-put-back
+feature: doc.agent.act
+intent: >-
+  A step that writes a header or footer leaves the caret in it; the selection goes back to the text
+  after the call, which is no edit, so the answer does not say it could not be put back. Outside the
+  editor the caret's going in or out of a header or footer changes nothing that is drawn.
+layer: gate
+source:
+  kind: issue
+  from: footer.insert answered with an internal error about the selection (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: the_selection_put_back_from_a_header_or_footer_is_no_edit }
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: a_step_that_writes_a_header_or_footer_puts_the_selection_back }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"
