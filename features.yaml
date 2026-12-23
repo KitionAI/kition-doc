@@ -129,7 +129,7 @@ features:
     status: partial
     paths: [crates/engine/layout/src/table.rs]
     gap: A first cell without a left margin should start its text half a border further in, which isn't done; floating tables keep the compatibility-mode rule.
-    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row]
+    cases: [regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins]
     since: "2026-11-17"
   - id: doc.layout.table-row-split
     title: A table row split across pages keeps the first line of every cell on the first page, or moves on whole

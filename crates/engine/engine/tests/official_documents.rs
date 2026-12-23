@@ -415,3 +415,18 @@ fn whole_cells_do_not_narrow_a_table_cell() {
     };
     assert!(near(end(""), end(r#"<w:adjustRightInd w:val="0"/>"#)), "{}", end(""));
 }
+
+#[test]
+fn cell_margins_left_out_are_the_tables() {
+    let margins = |table: &str, cell: &str| {
+        let table = format!(
+            r#"<w:tbl><w:tblPr>{table}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcMar>{cell}</w:tcMar></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#
+        );
+        first_table(&open(&table, "", "", [""; 2])).rows[0].cells[0].props.insets.unwrap()
+    };
+    let right = r#"<w:right w:w="100" w:type="dxa"/>"#;
+    assert_eq!(margins("", right), [0.0, 5.4, 0.0, 5.0]);
+    let table = r#"<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="200" w:type="dxa"/></w:tblCellMar>"#;
+    assert_eq!(margins(table, right), [2.0, 10.0, 0.0, 5.0]);
+    assert_eq!(margins(table, r#"<w:left w:w="0" w:type="dxa"/>"#)[1], 0.0);
+}

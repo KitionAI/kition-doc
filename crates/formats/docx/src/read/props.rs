@@ -483,8 +483,14 @@ impl PropCtx {
 
 /// Margins element (`w:tblCellMar`, `w:tcMar`) → [top, left, bottom, right].
 pub fn margins(e: &El) -> [f32; 4] {
-    let get = |names: &[&str]| names.iter().find_map(|n| e.child(n)).and_then(|c| tw(c, "w:w")).unwrap_or(0.0).clamp(0.0, 1584.0);
-    [get(&["w:top"]), get(&["w:left", "w:start"]), get(&["w:bottom"]), get(&["w:right", "w:end"])]
+    margins_over(e, [0.0; 4])
+}
+
+/// [`margins`], a side the element leaves out being that of `under`.
+fn margins_over(e: &El, under: [f32; 4]) -> [f32; 4] {
+    let get = |names: &[&str], under: f32| names.iter().find_map(|n| e.child(n)).and_then(|c| tw(c, "w:w")).unwrap_or(under).clamp(0.0, 1584.0);
+    let [top, left, bottom, right] = under;
+    [get(&["w:top"], top), get(&["w:left", "w:start"], left), get(&["w:bottom"], bottom), get(&["w:right", "w:end"], right)]
 }
 
 impl PropCtx {
@@ -589,8 +595,9 @@ pub fn trpr(e: &El) -> RowProps {
     r
 }
 
-/// `w:tcPr`; returns the props and whether the cell is a legacy `hMerge` continuation.
-pub fn tcpr(ctx: &PropCtx, e: &El) -> (CellProps, bool) {
+/// `w:tcPr` in a table whose cells have the margins `table`; returns the props and whether the cell
+/// is a legacy `hMerge` continuation.
+pub fn tcpr(ctx: &PropCtx, e: &El, table: [f32; 4]) -> (CellProps, bool) {
     let mut c = CellProps { span: 1, ..Default::default() };
     let mut hcont = false;
     for k in e.els() {
@@ -613,7 +620,7 @@ pub fn tcpr(ctx: &PropCtx, e: &El) -> (CellProps, bool) {
                 (c.shading, c.shading_kept) = ctx.shading(k);
             }
             "w:noWrap" => c.no_wrap = on_off(k),
-            "w:tcMar" => c.insets = Some(margins(k)),
+            "w:tcMar" => c.insets = Some(margins_over(k, table)),
             "w:textDirection" => c.text_direction = TextDirection::from_ooxml(k.attr("w:val").unwrap_or("")),
             "w:vAlign" => {
                 c.vertical_align = match k.attr("w:val") {

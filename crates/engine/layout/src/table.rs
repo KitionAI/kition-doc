@@ -24,8 +24,6 @@ pub struct TableLayout {
     pub rows: Vec<RowLayout>,
 }
 
-const DEFAULT_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
-
 /// The longest line turned text gets when its row height isn't exact (a Letter page's body
 /// height): longer text wraps.
 const TURNED_MAX: f32 = 648.0;
@@ -83,7 +81,7 @@ fn table_style(ctx: &Ctx, t: &Table) -> Option<TableStyleProps> {
 
 /// The table's default cell margins: its own, else its style's, else the defaults.
 fn default_margins(t: &Table, style: Option<&TableStyleProps>) -> [f32; 4] {
-    t.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(DEFAULT_MARGINS)
+    t.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(kition_doc_doc::table::CELL_MARGINS)
 }
 
 /// The most paragraphs [`measure_table_columns`] lays out: a huge table is measured by its first

@@ -10,7 +10,7 @@ use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
-use kition_doc_doc::table::{Cell, MAX_COLS, MAX_ROWS, Row, Table};
+use kition_doc_doc::table::{CELL_MARGINS, Cell, MAX_COLS, MAX_ROWS, Row, Table};
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, para_block};
 
 use super::Reader;
@@ -1530,6 +1530,9 @@ impl Reader<'_> {
                 .map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT))
                 .collect();
         }
+        // A cell that sets only some of its margins has the table's on the other sides.
+        let style = table.props.style.as_deref().and_then(|id| self.doc.styles.table_style(id));
+        let margins = table.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(CELL_MARGINS);
         let mut rows = Vec::new();
         self.collect_rows(t, &mut Vec::new(), &mut rows, 0);
         for (tr, wrap) in rows.into_iter().take(MAX_ROWS) {
@@ -1545,10 +1548,10 @@ impl Reader<'_> {
             for tc in tcs.into_iter().take(MAX_COLS) {
                 let (mut props, hcont) = tc
                     .child("w:tcPr")
-                    .map(|p| tcpr(&self.pc, p))
+                    .map(|p| tcpr(&self.pc, p, margins))
                     .unwrap_or_else(|| (kition_doc_doc::props::CellProps { span: 1, ..Default::default() }, false));
                 if let Some(ch) = tc.child("w:tcPr").and_then(|p| p.child("w:tcPrChange")) {
-                    let old = ch.child("w:tcPr").map(|o| tcpr(&self.pc, o).0).unwrap_or_default();
+                    let old = ch.child("w:tcPr").map(|o| tcpr(&self.pc, o, margins).0).unwrap_or_default();
                     props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
                 }
                 if hcont && let Some(prev) = row.cells.last_mut() {

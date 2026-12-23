@@ -55,6 +55,9 @@ pub struct Table {
     pub wrap: Vec<crate::props::Wrapper>,
 }
 
+/// The cell margins of a table that sets none, nor its style: top, left, bottom, right, points.
+pub const CELL_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
+
 /// Hard limits that keep hostile input from exhausting memory.
 pub const MAX_ROWS: usize = 32_767;
 pub const MAX_COLS: usize = 63;
