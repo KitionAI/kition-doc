@@ -3,7 +3,7 @@
 //! moves whole rows or splits them between lines (`split_row`).
 
 use kition_doc_doc::numbering::Counters;
-use kition_doc_doc::props::{Align, Border, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
+use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
 use kition_doc_doc::styles::{TableStyleParts, TableStyleProps};
 use kition_doc_doc::{Block, Blocks, Paragraph, StoryRef, Table};
 use kition_doc_geom::Rect;
@@ -313,6 +313,41 @@ pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], ava
     let result = layout_table_inner(ctx, story, t, path, avail, depth);
     ctx.grid_pitch = pitch;
     result
+}
+
+/// Which edge of its cell a border is on.
+#[derive(Clone, Copy)]
+enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// The gap between the two lines of a thin and thick border, and the thin line's width, points.
+const THIN_LINE: f32 = 0.75;
+
+/// The lines a cell's border draws along its edge from `a` to `b`: one, or a thick line of the
+/// border's width and a thin one beside it, the first starting on the edge.
+fn edge_rules(edge: Edge, a: (f32, f32), b: (f32, f32), border: Border) -> Vec<Placed> {
+    let thick = border.width.max(THIN_LINE);
+    // The widths from the top (or the left) on: a thin line outside is the lower one of a bottom edge.
+    let widths = match (border.style, edge) {
+        (BorderStyle::ThinThick, Edge::Top | Edge::Left) | (BorderStyle::ThickThin, Edge::Bottom | Edge::Right) => [THIN_LINE, thick],
+        (BorderStyle::ThinThick, _) | (BorderStyle::ThickThin, _) => [thick, THIN_LINE],
+        _ => return vec![Placed::Rule { x0: a.0, y0: a.1, x1: b.0, y1: b.1, border }],
+    };
+    let mut from = 0.0;
+    widths
+        .into_iter()
+        .map(|width| {
+            let d = from + width / 2.0;
+            from += width + THIN_LINE;
+            let (dx, dy) = if matches!(edge, Edge::Top | Edge::Bottom) { (0.0, d) } else { (d, 0.0) };
+            let border = Border { style: BorderStyle::Single, width, ..border.clone() };
+            Placed::Rule { x0: a.0 + dx, y0: a.1 + dy, x1: b.0 + dx, y1: b.1 + dy, border }
+        })
+        .collect()
 }
 
 fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize) -> TableLayout {
@@ -667,17 +702,17 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
             let (x0, x1, y0, y1) = (c.x, c.x + c.w, 0.0, rh);
             let top_vis = c.vmerge != VMerge::Continue;
             if top_vis && let Some(e) = b.top.clone().filter(Border::is_visible) {
-                items.push(Placed::Rule { x0, y0, x1, y1: y0, border: e });
+                items.extend(edge_rules(Edge::Top, (x0, y0), (x1, y0), e));
             }
             let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
             if last_of_merge && let Some(e) = b.bottom.clone().filter(Border::is_visible) {
-                items.push(Placed::Rule { x0, y0: y1, x1, y1, border: e });
+                items.extend(edge_rules(Edge::Bottom, (x0, y1), (x1, y1), e));
             }
             if let Some(e) = b.left.clone().filter(Border::is_visible) {
-                items.push(Placed::Rule { x0, y0, x1: x0, y1, border: e });
+                items.extend(edge_rules(Edge::Left, (x0, y0), (x0, y1), e));
             }
             if let Some(e) = b.right.clone().filter(Border::is_visible) {
-                items.push(Placed::Rule { x0: x1, y0, x1, y1, border: e });
+                items.extend(edge_rules(Edge::Right, (x1, y0), (x1, y1), e));
             }
             items.push(Placed::Cell { rect: Rect::new(c.x, 0.0, c.w, rh), table: kition_doc_doc::Path(path.to_vec()), row: ri, cell: ci, story });
         }

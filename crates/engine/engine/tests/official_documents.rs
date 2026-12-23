@@ -7,6 +7,7 @@ use kition_doc_engine::{
     doc::{
         Block, Document, Table,
         para::{Anchor, InlineObject},
+        props::BorderStyle,
     },
     io,
     layout::{self, DocLayout, Placed},
@@ -337,4 +338,15 @@ fn text_box_direction_stays_when_its_text_changes_and_when_saved() {
     s.run("drawing.text", &json!({ "ids": [id], "text": { "paragraphs": [{ "runs": [{ "text": "四" }] }], "verticalAlign": "center" } })).unwrap();
     assert_eq!(direction(&s.doc), Some(TextDirection::EastAsianVertical));
     assert_eq!(direction(&saved(&s.doc)), Some(TextDirection::EastAsianVertical));
+}
+
+#[test]
+fn two_line_border_is_saved() {
+    let borders = r#"<w:tcBorders><w:top w:val="thinThickSmallGap" w:sz="18"/><w:bottom w:val="thickThinSmallGap" w:sz="18"/></w:tcBorders>"#;
+    let table = format!(
+        r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr>{borders}</w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#
+    );
+    let doc = saved(&open(&table, "", "", [""; 2]));
+    let borders = first_table(&doc).rows[0].cells[0].props.borders.clone().unwrap();
+    assert_eq!((borders.top.unwrap().style, borders.bottom.unwrap().style), (BorderStyle::ThinThick, BorderStyle::ThickThin));
 }

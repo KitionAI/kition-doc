@@ -1047,10 +1047,14 @@ pub enum BorderStyle {
     Wavy,
     /// A double wavy line (`.docx` `doubleWave`), named as the double wavy underline is.
     WavyDouble,
+    /// Two lines, a thin one outside and a thick one inside (`.docx` `thinThickSmallGap`).
+    ThinThick,
+    /// Two lines, a thick one outside and a thin one inside (`.docx` `thickThinSmallGap`).
+    ThickThin,
 }
 
 impl BorderStyle {
-    pub const ALL: [BorderStyle; 10] = [
+    pub const ALL: [BorderStyle; 12] = [
         BorderStyle::None,
         BorderStyle::Single,
         BorderStyle::Double,
@@ -1061,6 +1065,8 @@ impl BorderStyle {
         BorderStyle::DotDash,
         BorderStyle::Wavy,
         BorderStyle::WavyDouble,
+        BorderStyle::ThinThick,
+        BorderStyle::ThickThin,
     ];
     /// Its name, as stored and as commands take it (`dotDash`, `wavy`, `wavyDouble`…).
     pub fn name(self) -> &'static str {
@@ -1075,6 +1081,8 @@ impl BorderStyle {
             BorderStyle::DotDash => "dotDash",
             BorderStyle::Wavy => "wavy",
             BorderStyle::WavyDouble => "wavyDouble",
+            BorderStyle::ThinThick => "thinThick",
+            BorderStyle::ThickThin => "thickThin",
         }
     }
     /// The border style named `name` ([`BorderStyle::name`]).
@@ -1093,6 +1101,8 @@ impl BorderStyle {
             BorderStyle::DotDash => "dotDash",
             BorderStyle::Wavy => "wave",
             BorderStyle::WavyDouble => "doubleWave",
+            BorderStyle::ThinThick => "thinThickSmallGap",
+            BorderStyle::ThickThin => "thickThinSmallGap",
         }
     }
     pub fn from_ooxml(s: &str) -> BorderStyle {
@@ -1106,6 +1116,8 @@ impl BorderStyle {
             "dotDash" | "dotDotDash" => BorderStyle::DotDash,
             "wave" => BorderStyle::Wavy,
             "doubleWave" => BorderStyle::WavyDouble,
+            "thinThickSmallGap" => BorderStyle::ThinThick,
+            "thickThinSmallGap" => BorderStyle::ThickThin,
             _ => BorderStyle::Single,
         }
     }
