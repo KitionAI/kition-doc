@@ -134,9 +134,11 @@ try {
   const before = await bodyText()
   step('a commenter cannot type', /read-only/.test((await agent('text.insert', { text: 'Typed by a commenter' })).error ?? ''))
   step('a commenter cannot undo', /read-only/.test((await agent('edit.undo')).error ?? ''))
-  // An agent names the paragraph its comment goes on, in a commenter's session as in any other.
+  // An agent names the place its comment goes on, in a commenter's session as in any other: the
+  // first paragraph, as comment.anchor answers it.
   const first = (await agent('file.inspect')).result.blocks[0].id
-  const added = await agent('comment.add', { body: 'From a commenter' }, { on: [first] })
+  const { result: anchor } = await agent('comment.anchor', {}, { on: [first] })
+  const added = await agent('comment.add', { body: 'From a commenter', anchor })
   const threads = async () => (await agent('comment.list')).result ?? []
   step('a commenter comments', !added.error && (await threads()).some((thread) => thread.comments[0].body === 'From a commenter'), added.error)
   step('the agent comment inherits the host identity', (await threads()).some((thread) => thread.comments[0].body === 'From a commenter' && thread.comments[0].author === 'dev-commenter'))
