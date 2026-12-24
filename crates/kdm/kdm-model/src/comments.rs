@@ -48,12 +48,12 @@ use std::sync::Arc;
 use kition_doc_doc::para::OBJ;
 use kition_doc_doc::props::CharProps;
 use kition_doc_doc::{Block, Blocks, Comment, Document, InlineObject, Paragraph, Part, PartKind, Path, StoryRef, para_block};
+use kition_kit::kdm::list::sync_list;
 use kition_kit::kdm::{KdmState, ObjectId, Tx};
 use kition_kit::session::write_text;
 use serde_json::{Map, Value, json};
 
 use crate::ids::{BlockIds, Ids, Known, Minter};
-use crate::list::sync_list;
 use crate::refs::{Locals, Objects};
 use crate::text::{TEXT, char_marks, char_props};
 use crate::write::{MAX_DEPTH, same_json};

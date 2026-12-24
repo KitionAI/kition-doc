@@ -65,7 +65,6 @@ pub mod counters;
 mod frames;
 mod ids;
 pub mod kdoc;
-mod list;
 mod pieces;
 mod read;
 mod refs;

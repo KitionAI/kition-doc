@@ -27,6 +27,7 @@ use kition_doc_doc::para::OBJ;
 use kition_doc_doc::table::{Cell, Row};
 use kition_doc_doc::{Block, Document, InlineObject, Paragraph, PartKind, Table};
 use kition_kit::kdm::asset::AssetRef;
+use kition_kit::kdm::list::{align, longest_increasing, sync_list, sync_set};
 use kition_kit::kdm::{ObjectId, TextRun, Tx};
 use kition_kit::session::{BlobSink, diff_text, write_rich_text};
 use serde::Serialize;
@@ -34,7 +35,6 @@ use serde_json::{Map, Value, json};
 
 use crate::comments::{self, Stripped};
 use crate::ids::{BlockIds, CellIds, Ids, PartIds, RowIds, TableIds};
-use crate::list::{align, longest_increasing, sync_list, sync_set};
 use crate::pieces::{Composition, Mark, Piece, anchor, assign, char_len, compose, has_anchor, layout, slice, text_of};
 use crate::refs::{Objects, inline_value, para_meta, wrap_value};
 use crate::text::{INLINE, OBJECT_MARK, ParaText, TEXT, kept_from, merged, para_runs};
@@ -1461,8 +1461,7 @@ pub(crate) fn pair_blocks(before: &[Arc<Block>], after: &[Arc<Block>]) -> Vec<Op
     // 3. Between blocks paired in order, a changed block takes the place of one of its kind.
     let matched: Vec<(usize, usize)> = partner.iter().enumerate().filter_map(|(j, i)| i.map(|i| (j, i))).collect();
     let order: Vec<usize> = matched.iter().map(|(_, i)| *i).collect();
-    let stays: HashSet<usize> = longest_increasing(&order).into_iter().collect();
-    let mut anchors: Vec<(usize, usize)> = matched.into_iter().filter(|(_, i)| stays.contains(i)).collect();
+    let mut anchors: Vec<(usize, usize)> = longest_increasing(&order).into_iter().filter_map(|at| matched.get(at).copied()).collect();
     anchors.push((after.len(), before.len()));
     let mut start = (0usize, 0usize);
     for (j_end, i_end) in anchors {
