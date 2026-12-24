@@ -650,14 +650,17 @@ impl Session {
     /// Snapshot for undo before a change.
     /// Inside a command that already pushed its step (a nested command), nothing: one top-level
     /// command is one undo step.
+    /// Only a person's typing joins the step before it: each insertion of an agent or a host is a
+    /// step of its own.
     pub fn checkpoint(&mut self, label: &str) {
-        if label == "Typing" && self.typing_open {
+        let typing = label == "Typing" && self.by_person();
+        if typing && self.typing_open {
             return;
         }
         if self.depth > 1 && self.run_pushed {
             return;
         }
-        self.typing_open = label == "Typing";
+        self.typing_open = typing;
         let scope = self.undo_scope();
         self.push_step(Undo { label: label.to_string(), doc: self.doc.clone(), sel: self.sel.clone(), steps: Some(0), scope });
         // A new step clears its own history's redo, never the other scope's.
@@ -1130,10 +1133,6 @@ impl Session {
         if self.depth == 0 {
             self.run_pushed = false;
             self.comment_made = None;
-            // Only a person's typing is one undo step: an agent's or a host's command joins none.
-            if !self.by_person() {
-                self.close_typing();
-            }
             // A comment command names threads and comments by their KDM objects' ids
             // (`thread:<id>`, `comment:<id>`): every comment is one before it runs. The anchors
             // of a host's own threads name no comment, and without a KDM state count in the
@@ -1147,9 +1146,6 @@ impl Session {
         let result = self.run_command(id, params);
         self.depth = self.depth.saturating_sub(1);
         if self.depth == 0 {
-            if !self.by_person() {
-                self.close_typing();
-            }
             // Only a command that changed the document can have made a block or comment without
             // its tool id (the document had them all before it).
             if self.stable_ids && self.rev != rev && self.doc.ensure_tool_ids() {

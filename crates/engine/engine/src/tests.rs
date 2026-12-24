@@ -1995,6 +1995,8 @@ fn an_agents_insertions_are_undone_one_by_one() {
     let mut s = s();
     let insert = |s: &mut Session, text: &str, origin: &Origin| s.execute_as("text.insert", &json!({ "text": text }), origin).unwrap();
     insert(&mut s, "a", &person);
+    // A command that changes nothing cuts no typing, whoever runs it: the editor's page reads as a host.
+    s.execute_as("format.state", &json!({}), &Origin::system("page")).unwrap();
     insert(&mut s, "b", &person);
     insert(&mut s, "One", &agent);
     insert(&mut s, "Two", &agent);
