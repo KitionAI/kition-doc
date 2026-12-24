@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A host's steps through the tools (`origin: "system"`) take the parameters and ids `doc_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `paragraph.insert`.
+- The summary of a document says what is in it (`3 pages, 850 words`, or `empty`). It was the size of the picture.
+
 ## 0.2.7
 
 - A style the document has not is refused, naming `style.manage`, which lists the ones it has. `paragraph.set`, `format.set`, a level's `style` in `list.define` and `next` in `style.set` wrote the name into the document, where it means nothing, and `style.add` took Normal for an unknown `basedOn`. A style given by its name (`Heading 1`) is stored by its id.

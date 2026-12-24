@@ -215,8 +215,11 @@ impl DocDocument {
     /// is this with the local person.
     pub fn execute_as(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String> {
         // An agent calls each thing one way (`agent`): the forms it may not use are refused
-        // first, naming the one to write; its ids are the ones the reads answer.
-        let agent = origin.kind == kition_kit::kdm::OriginKind::Agent;
+        // first, naming the one to write; its ids are the ones the reads answer. So does a host's
+        // step through the tools (`origin: "system"`), on a closed document and on an open one;
+        // the editor's own commands have the editor's form alone.
+        let agent = origin.kind == kition_kit::kdm::OriginKind::Agent
+            || crate::agent::allowed(command) && kition_kit::dispatch::takes_listed_form(origin.kind);
         let params = if agent {
             // The kit's own check is an allow-list: an agent runs only what is offered to it.
             crate::agent::refuse_unoffered(command)?;

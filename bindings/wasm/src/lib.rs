@@ -756,6 +756,19 @@ impl KitDocument for DocDocument {
         areas.last().map_or(2.0 * MARGIN + 792.0, |area| area.y + area.h + MARGIN).round() as u32
     }
 
+    /// What is in the document: its pages and words, `empty` with no text and no object in the body.
+    fn summary(&self) -> String {
+        let pages = self.layout().pages.len();
+        let session = self.session.borrow();
+        let blank = session.doc.body.iter().all(|block| block.as_para().is_some_and(|para| para.text.is_empty() && para.objects.is_empty()));
+        if blank {
+            return "empty".to_owned();
+        }
+        let (_, words) = self.listed(&session);
+        let count = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+        format!("{}, {}", count(pages, "page"), count(words, "word"))
+    }
+
     fn revision(&self) -> u64 {
         // The caret moves without changing the document; the overlays follow it either way. A
         // composition shown changes the pages drawn, not the document (`composing`), and so does
@@ -1617,12 +1630,15 @@ pub mod web {
             self.0.can_redo()
         }
 
-        /// `origin` is the KDM's commit form, the JSON array `[kind, principal, label]`.
+        /// `origin` is the KDM's commit form, the JSON array `[kind, principal, label]`; `published`
+        /// says the parameters are in the form the kit's tools list (a host's step from the tools).
         #[wasm_bindgen(js_name = executeAs)]
-        pub fn execute_as(&mut self, command: &str, params: &str, origin: &str) -> Result<String, JsError> {
+        pub fn execute_as(&mut self, command: &str, params: &str, origin: &str, published: Option<bool>) -> Result<String, JsError> {
             let params = kition_kit::parse_params(params).map_err(error)?;
             let origin = origin_of(origin)?;
-            self.0.execute_as(command, params, &origin).map(|value| value.to_string()).map_err(error)
+            kition_kit::dispatch::in_page(origin.kind, published.unwrap_or(false), || self.0.execute_as(command, params, &origin))
+                .map(|value| value.to_string())
+                .map_err(error)
         }
 
         /// The blobs a change needs: none (an empty bundle); pictures are the host's assets.
