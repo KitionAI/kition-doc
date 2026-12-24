@@ -552,9 +552,8 @@ fn stand_ins_name_the_faces_a_missing_family_is_drawn_in() {
 }
 
 /// Hangul takes the Korean face, and nothing else moves to it: every other character keeps the face
-/// it has without it, or none. Until the Korean face is loaded (a web build's first draw) Hangul asks
-/// for it (`wantsFonts`), which no other text does, so a document without Hangul is not laid out
-/// again for it.
+/// it has without it, or none. Until the Korean face is here (it is a file of the page's package)
+/// Hangul asks for it, which no other text does, so a document without Hangul never loads it.
 #[test]
 fn hangul_takes_the_korean_face_and_every_other_character_keeps_its_own() {
     let Some(korean) = crate::korean_fonts().next() else {
@@ -565,37 +564,44 @@ fn hangul_takes_the_korean_face_and_every_other_character_keeps_its_own() {
     let db = FontDb::with_font_dirs(Vec::new());
     db.set_system_fallback(false);
     let latin = db.face("Source Sans 3", "Regular");
-    let drawn = |c: char| db.fallback_for(c, latin.id()).map(|face| face.id());
     // "hangug-eo", the word for the language: a native build has the face from the start.
     let hangul = "\u{D55C}\u{AD6D}\u{C5B4}";
     assert!(hangul.chars().all(|c| db.fallback_for(c, latin.id()).is_some_and(|face| face.named(crate::KOREAN_FALLBACK_FAMILY))));
     let local = db.face(crate::KOREAN_FALLBACK_LOCAL_NAME, "Regular");
     assert!(local.named(crate::KOREAN_FALLBACK_FAMILY), "documents name it in Korean too");
-    assert!(!db.take_wanted());
-
-    // As a web build starts: without it.
+    assert!(db.package_wants().is_empty());
     let characters: Vec<char> = local.chars().into_iter().map(|(c, _)| c).filter(|c| !c.is_control()).collect();
     assert!(characters.contains(&'A') && characters.iter().any(|c| crate::is_hangul(*c)));
-    db.faces.write().unwrap().retain(|face| !face.named(crate::KOREAN_FALLBACK_FAMILY));
+
+    // As the page starts: without it.
+    let db = FontDb::from_package();
+    let latin = db.face("Source Sans 3", "Regular");
+    let file = "NanumGothic-Regular.ttf";
+    let drawn = |c: char| db.fallback_for(c, latin.id()).map(|face| (face.family.clone(), face.style.clone()));
+    // Laid out as text is: with the shapes of the face it gets.
+    let lay_out = |c: char| db.fallback_for(c, latin.id()).map(|face| crate::shape(&face, &c.to_string(), &[], |c| c));
     let others: Vec<char> = characters.iter().copied().filter(|c| !crate::is_hangul(*c)).collect();
     let before: Vec<_> = others.iter().map(|c| drawn(*c)).collect();
     // A Thai letter no face here has either: it is not what the Korean face is for.
     assert!(drawn('\u{0E01}').is_none());
-    assert!(!db.take_wanted(), "only Hangul asks for the Korean face");
-    assert!(drawn('\u{D55C}').is_none(), "the missing-glyph box");
-    assert!(db.take_wanted());
-    assert!(!db.take_wanted(), "asking clears it");
-    assert!(drawn('\u{D55C}').is_none() && db.take_wanted(), "text laid out later asks as well");
+    others.iter().for_each(|c| drop(lay_out(*c)));
+    assert!(!db.package_wants().contains(&file), "only Hangul asks for the Korean face");
+    let held: Vec<&str> = db.package_wants();
+    lay_out('\u{D55C}');
+    assert!(db.package_wants().contains(&file));
+    assert_eq!(db.package_wants().len(), held.len() + 1);
+    lay_out('\u{AD6D}');
+    assert!(db.package_wants().contains(&file), "text laid out later asks as well");
 
     let revision = db.revision();
-    assert_eq!(db.add_font(korean.bytes.to_vec()), 1);
+    assert_eq!(db.add_package_font(file, korean.bytes.to_vec()), 1);
     assert!(db.revision() > revision, "layouts are made again");
     for c in hangul.chars() {
         let face = db.fallback_for(c, latin.id()).unwrap();
         assert!(face.named(crate::KOREAN_FALLBACK_FAMILY) && face.glyph_for(c) != 0, "{c}");
         assert!(face.stands_in_for(c));
     }
-    assert!(!db.take_wanted());
+    assert!(!db.package_wants().contains(&file));
     let after: Vec<_> = others.iter().map(|c| drawn(*c)).collect();
     assert_eq!(after, before);
     let added = db.face(crate::KOREAN_FALLBACK_LOCAL_NAME, "Regular");

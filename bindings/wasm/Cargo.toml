@@ -35,6 +35,8 @@ js-sys = "0.3"
 # document's model names (document id, actors, object ids) from KITION_REPRODUCIBLE_IDS, so every
 # run makes the same model (kition-kdm `reproducible-ids`, never in [dependencies]).
 kition-kit = { workspace = true, features = ["session", "reproducible-ids"] }
+# Fonts made in code, for a host that lends some (tests/lent_fonts.rs).
+kition-fontbook = { workspace = true, features = ["testing"] }
 # The exported files (`file.export`) come back as base64.
 base64 = { workspace = true }
 # The conformance fixture writer (examples/checks.rs) takes parts out of a written package.

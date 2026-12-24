@@ -10,10 +10,11 @@
 mod advances;
 mod fontdb;
 pub mod math;
+pub mod to_come;
 mod ui_fallback;
 pub mod word;
 
-pub use fontdb::{FALLBACK_FAMILY, FaceRef, FontDb, FontFace, base_style, bundled, no_system_fonts, system_font_dirs};
+pub use fontdb::{FALLBACK_FAMILY, FaceRef, FontDb, FontFace, base_style, bundled, fonts_from_package, no_system_fonts, system_font_dirs};
 pub use harfrust::Feature;
 use harfrust::{Direction, ShapeOptions, Tag, UnicodeBuffer};
 pub use kurbo::BezPath;
@@ -74,6 +75,7 @@ pub fn korean_fonts() -> impl Iterator<Item = &'static KitionFont> {
 pub const KOREAN_FALLBACK_FAMILY: &str = "NanumGothic";
 
 /// Its family name in Korean, which documents name it by too.
+#[cfg(test)]
 pub(crate) const KOREAN_FALLBACK_LOCAL_NAME: &str = "\u{b098}\u{b214}\u{ace0}\u{b515}";
 
 /// A character of the Korean script: syllables, letters (jamo) and their half-width, circled and

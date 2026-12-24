@@ -1,5 +1,8 @@
 //! Font database: bundled OFL fonts, user fonts, the installed system fonts (cataloged the first
 //! time a lookup needs them, native only), outline cache.
+//!
+//! In the page the fonts are files of the package, and the host lends its own: neither is here until
+//! a text needs it ([`crate::to_come`]).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -12,15 +15,22 @@ use skrifa::raw::FileRef;
 use skrifa::string::StringId;
 use skrifa::{GlyphId, MetadataProvider};
 
+use crate::to_come::{self, HostFace, Lendable, ToCome, Wants};
+
 /// The family used when a requested family is unknown (the UI sans).
 pub const FALLBACK_FAMILY: &str = "Source Sans 3";
 
-/// The bundled fonts (OFL), as font file bytes. Japanese fonts are not bundled: they come from
-/// the optional kition-fonts build input ([`crate::japanese_document_fonts`]).
+/// The bundled fonts (OFL), as font file bytes: in a web build only the face everything falls back
+/// to, the rest being files of its package ([`to_come::PACKAGE`]). Japanese fonts are not bundled:
+/// they come from the optional kition-fonts build input ([`crate::japanese_document_fonts`]).
 pub fn bundled() -> &'static [&'static [u8]] {
     BUNDLED
 }
 
+#[cfg(target_arch = "wasm32")]
+static BUNDLED: &[&[u8]] = &[include_bytes!("../../../../assets/fonts/SourceSans3-Regular.ttf")];
+
+#[cfg(not(target_arch = "wasm32"))]
 static BUNDLED: &[&[u8]] = &[
     include_bytes!("../../../../assets/fonts/SourceSans3-Regular.ttf"),
     include_bytes!("../../../../assets/fonts/SourceSans3-Semibold.ttf"),
@@ -54,8 +64,9 @@ pub struct FontFace {
     /// Semibold"): the typographic family for Regular, Bold and Italic faces, the family plus the
     /// other style words for the rest. See [`legacy_family`].
     pub legacy_family: String,
-    /// The family's names in other languages ("宋体" for SimSun), for a face the host lent: a
-    /// document names the family by any of them (engine contract E9b). Empty for the others.
+    /// The family's names in other languages ("宋体" for SimSun), for a face the host lent or the
+    /// package holds: a document names the family by any of them (engine contract E9b). Empty for
+    /// the faces compiled in.
     pub aliases: Vec<String>,
     /// usWeightClass-style weight (400 = regular).
     pub weight: f32,
@@ -79,6 +90,10 @@ pub struct FontFace {
     pub instance: Option<harfrust::ShaperInstance>,
     /// Basic Multilingual Plane coverage bitset, built on first use.
     bmp: std::sync::OnceLock<Box<[u64]>>,
+    /// The host lent it: it draws only text that names its family (engine contract E9b).
+    lent: bool,
+    /// Its file is not here yet: what is known of it, and what to do when a text needs it.
+    to_come: Option<ToCome>,
 }
 
 /// A cheap `Copy` handle to a face. Faces are never unloaded, so the handle lives for the rest of
@@ -147,7 +162,34 @@ impl FontFace {
         skrifa::FontRef::from_index(self.data(), self.index).ok()
     }
     pub fn hb(&self) -> Option<harfrust::FontRef<'_>> {
+        self.need_file();
         harfrust::FontRef::from_index(self.data(), self.index).ok()
+    }
+    /// The face's file is about to be read: to shape, measure or draw a text with it. One that is
+    /// still to come is asked for, and the text is laid out again when it is here; until then it
+    /// is the fallback face's shapes and measures.
+    pub fn need_file(&self) {
+        if let Some(to_come) = &self.to_come {
+            to_come.want();
+        }
+    }
+    /// Is only the face's name, style and repertoire known, its file still to come?
+    pub(crate) fn is_to_come(&self) -> bool {
+        self.to_come.is_some()
+    }
+    /// Is it a face the host may lend, of which only the family is known?
+    pub(crate) fn is_of_host_to_come(&self) -> bool {
+        self.to_come.as_ref().is_some_and(ToCome::is_of_host)
+    }
+    /// Whether the host lent it ([`FontDb::add_lent_fonts`]).
+    pub fn is_lent(&self) -> bool {
+        self.lent
+    }
+    /// Whether the font's licence lets a file carry the glyphs it uses (`OS/2` fsType: not the
+    /// restricted licence alone, not "no subsetting", and not bitmap embedding only).
+    pub fn embeddable(&self) -> bool {
+        use skrifa::raw::TableProvider;
+        self.skrifa().and_then(|f| f.os2().ok().map(|os2| os2.fs_type())).is_none_or(|kind| kind & 0x000F != 0x0002 && kind & 0x0300 == 0)
     }
     /// Where in the design space glyphs, metrics and outlines come from.
     pub fn location(&self) -> LocationRef<'_> {
@@ -173,6 +215,9 @@ impl FontFace {
     }
     /// Does the face map `c` to a glyph?
     pub fn covers(&self, c: char) -> bool {
+        if let Some(to_come) = &self.to_come {
+            return to_come.covers(c);
+        }
         let cp = c as u32;
         if cp < 0x1_0000 {
             let bits = self.bmp.get_or_init(|| {
@@ -206,6 +251,7 @@ impl FontFace {
     }
     /// Every mapped character and its glyph id, sorted by code point (the Glyphs panel).
     pub fn chars(&self) -> Vec<(char, u32)> {
+        self.need_file();
         let Some(f) = self.skrifa() else { return vec![] };
         let mut v: Vec<(char, u32)> = f.charmap().mappings().filter_map(|(cp, g)| char::from_u32(cp).map(|c| (c, g.to_u32()))).collect();
         v.sort_unstable_by_key(|x| x.0);
@@ -214,6 +260,7 @@ impl FontFace {
     }
     /// Advance width of glyph `gid` in font units.
     pub fn advance(&self, gid: u32) -> f64 {
+        self.need_file();
         self.skrifa()
             .and_then(|f| f.glyph_metrics(Size::unscaled(), self.location()).advance_width(GlyphId::new(gid)))
             .map(|a| a as f64)
@@ -221,6 +268,7 @@ impl FontFace {
     }
     /// Glyph id for `c` (0 = .notdef).
     pub fn glyph_for(&self, c: char) -> u32 {
+        self.need_file();
         self.skrifa().and_then(|f| f.charmap().map(c)).map(|g| g.to_u32()).unwrap_or(0)
     }
 }
@@ -251,12 +299,14 @@ pub struct FontDb {
     revision: AtomicU64,
     outlines: Mutex<HashMap<(u32, u32), Arc<BezPath>>>,
     /// Fallback faces found per (character, excluded face), valid while the face count is the
-    /// one stored (faces are only ever added). Layout asks once per uncovered character, and the
+    /// one stored and lookups answer as they did ([`FontDb::answers`]). Layout asks once per uncovered character, and the
     /// search sorts every loaded face, so without this text in a script the requested font lacks
     /// (Thai) got slower with every font loaded.
     fallbacks: RwLock<FallbackCache>,
-    /// Text asked for the Korean fallback face since [`FontDb::take_wanted`], and it is not loaded.
-    wanted: AtomicBool,
+    /// The files texts need that are not here ([`crate::to_come`]).
+    wants: Arc<Mutex<Wants>>,
+    /// The fonts are files of the package, given one by one ([`FontDb::from_package`]).
+    from_package: bool,
     #[cfg(not(target_arch = "wasm32"))]
     catalog: RwLock<Vec<CatalogEntry>>,
     /// The folders the system font scan reads (the platform's font folders for [`FontDb::global`]).
@@ -276,8 +326,9 @@ pub struct FontDb {
     /// again, a face is skipped.
     lent: Mutex<std::collections::HashSet<(String, String)>>,
     /// The families the host can lend, with their names in another language when the fonts have
-    /// them: what the font lists offer besides the faces loaded here.
-    lendable: RwLock<Vec<(String, Option<String>)>>,
+    /// them: what the font lists offer besides the faces loaded here, and what a text may be drawn
+    /// in once the host was asked.
+    lendable: RwLock<Lendable>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -346,10 +397,16 @@ fn arabic_block(c: char) -> bool {
 #[derive(Default)]
 struct FallbackCache {
     faces: usize,
+    /// [`FontDb::answers`] when they were found.
+    answers: u64,
     map: HashMap<(char, u32), Option<Arc<FontFace>>>,
 }
 
 const FALLBACK_CACHE_MAX: usize = 20_000;
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 const OUTLINE_CACHE_MAX: usize = 50_000;
@@ -476,6 +533,16 @@ fn mini_font(tables: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
 
 /// Whether this process reads the machine's font folders ([`no_system_fonts`]).
 static SYSTEM_FONTS: AtomicBool = AtomicBool::new(true);
+
+/// Whether this process has its fonts as files of its package ([`fonts_from_package`]).
+static FROM_PACKAGE: AtomicBool = AtomicBool::new(cfg!(target_arch = "wasm32"));
+
+/// From now on, before the first font is looked up, this process has its fonts as the page does:
+/// only the face everything falls back to, the others being files of the package, each asked for
+/// once a text needs it ([`FontDb::package_wants`], engine contract E9c).
+pub fn fonts_from_package() {
+    FROM_PACKAGE.store(true, Ordering::Relaxed);
+}
 
 /// From now on, this process reads no font folder of the machine: only the bundled faces, the
 /// kition-fonts faces built in, and those added ([`FontDb::add_font`]), as in the page. A kit
@@ -638,7 +705,40 @@ fn make_face(bytes: FontBytes, index: u32, family: String, style: String, legacy
         bytes,
         index,
         bmp: std::sync::OnceLock::new(),
+        lent: false,
+        to_come: None,
     })
+}
+
+/// A face known before its file is here: it answers by its names, style and repertoire, and has the
+/// fallback face's bytes until the file comes.
+pub(crate) struct Known {
+    pub family: String,
+    pub style: String,
+    pub legacy_family: String,
+    pub aliases: Vec<String>,
+    pub weight: f32,
+    pub italic: bool,
+}
+
+pub(crate) fn face_to_come(known: Known, to_come: ToCome) -> Option<Arc<FontFace>> {
+    let face = make_face(FontBytes::Static(BUNDLED.first()?), 0, known.family, known.style, known.legacy_family, Vec::new())?;
+    Some(Arc::new(FontFace { aliases: known.aliases, weight: known.weight, italic: known.italic, to_come: Some(to_come), ..face }))
+}
+
+/// The faces of the font file `data` as a host or a package gives them: each answers to its
+/// family's names in every language.
+fn named_faces(data: Vec<u8>, take: impl Fn(u32) -> bool) -> Vec<FontFace> {
+    let data = Arc::new(data);
+    let found = enumerate_faces(&data).into_iter().filter(|f| take(f.index));
+    found
+        .filter_map(|f| {
+            let index = f.index;
+            let face = make_face(FontBytes::Owned(data.clone()), index, f.family, f.style, f.legacy, f.coords)?;
+            let aliases = skrifa::FontRef::from_index(&data, index).map(|font| family_aliases(&font, &face)).unwrap_or_default();
+            Some(FontFace { aliases, ..face })
+        })
+        .collect()
 }
 
 /// A face's family names in every language its name table has, but the ones it is known by.
@@ -670,7 +770,7 @@ fn norm(s: &str) -> String {
 }
 
 /// Weight implied by a style name.
-fn style_weight(style: &str) -> f32 {
+pub(crate) fn style_weight(style: &str) -> f32 {
     let s = norm(style);
     const TABLE: &[(&str, f32)] = &[
         ("extralight", 200.0),
@@ -690,7 +790,7 @@ fn style_weight(style: &str) -> f32 {
     TABLE.iter().find(|(k, _)| s.contains(k)).map(|(_, w)| *w).unwrap_or(400.0)
 }
 
-fn style_italic(style: &str) -> bool {
+pub(crate) fn style_italic(style: &str) -> bool {
     let s = norm(style);
     s.contains("italic") || s.contains("oblique") || s == "it"
 }
@@ -701,9 +801,33 @@ impl FontDb {
     /// Korean ones (both empty without `KITION_FONTS_DIR`), whose system font scan reads
     /// `font_dirs`.
     pub fn with_font_dirs(font_dirs: Vec<std::path::PathBuf>) -> Self {
-        let mut faces = Vec::new();
         let kition_fonts = crate::japanese_document_fonts().into_iter().chain(crate::korean_fonts()).map(|f| f.bytes);
-        for data in BUNDLED.iter().copied().chain(kition_fonts) {
+        Self::holding(Self::compiled_in(BUNDLED.iter().copied().chain(kition_fonts)), font_dirs)
+    }
+
+    /// A database with only the face everything falls back to, and the files of the package
+    /// ([`to_come::PACKAGE`]) to come: a lookup answers as if they were all here, and names the ones
+    /// it needs ([`FontDb::package_wants`]).
+    pub fn from_package() -> Self {
+        let mut db = Self::holding(Self::compiled_in(BUNDLED.first().copied().into_iter()), Vec::new());
+        db.from_package = true;
+        lock(&db.wants).package = kition_fontbook::Package::new(to_come::PACKAGE);
+        let faces = to_come::package_faces(&db.wants);
+        db.faces.write().unwrap_or_else(|e| e.into_inner()).extend(faces);
+        db
+    }
+
+    /// The compiled-in fonts alone, whatever kition-fonts the build has.
+    #[cfg(test)]
+    pub(crate) fn holding_compiled_in() -> Self {
+        let db = Self::holding(Self::compiled_in(BUNDLED.iter().copied()), Vec::new());
+        db.set_system_fallback(false);
+        db
+    }
+
+    fn compiled_in(fonts: impl Iterator<Item = &'static [u8]>) -> Vec<Arc<FontFace>> {
+        let mut faces = Vec::new();
+        for data in fonts {
             for f in enumerate_faces(data) {
                 let index = f.index;
                 if let Some(mut face) = make_face(FontBytes::Static(data), index, f.family, f.style, f.legacy, f.coords) {
@@ -715,12 +839,17 @@ impl FontDb {
                 }
             }
         }
+        faces
+    }
+
+    fn holding(faces: Vec<Arc<FontFace>>, font_dirs: Vec<std::path::PathBuf>) -> Self {
         Self {
             faces: RwLock::new(faces),
             revision: AtomicU64::new(0),
             outlines: Mutex::new(HashMap::new()),
             fallbacks: RwLock::new(FallbackCache::default()),
-            wanted: AtomicBool::new(false),
+            wants: Arc::default(),
+            from_package: false,
             #[cfg(not(target_arch = "wasm32"))]
             catalog: RwLock::new(Vec::new()),
             font_dirs,
@@ -750,10 +879,10 @@ impl FontDb {
 
     /// Process-wide database: the bundled fonts, then the installed system fonts, cataloged the
     /// first time a lookup by family name needs them (or ahead of time by
-    /// [`FontDb::scan_in_background`]).
+    /// [`FontDb::scan_in_background`]). In the page, the files of the package ([`fonts_from_package`]).
     pub fn global() -> &'static FontDb {
         static DB: std::sync::OnceLock<FontDb> = std::sync::OnceLock::new();
-        DB.get_or_init(|| FontDb::with_font_dirs(system_font_dirs()))
+        DB.get_or_init(|| if FROM_PACKAGE.load(Ordering::Relaxed) { FontDb::from_package() } else { FontDb::with_font_dirs(system_font_dirs()) })
     }
 
     fn read_faces(&self) -> std::sync::RwLockReadGuard<'_, Vec<Arc<FontFace>>> {
@@ -817,17 +946,10 @@ impl FontDb {
     /// A lent face comes before a face of the same family and style shipped with the kit, and one
     /// lent before is skipped. Returns how many faces were added.
     pub fn add_lent_fonts(&self, files: Vec<(Vec<u8>, Vec<u32>)>) -> usize {
-        let mut new = Vec::new();
-        for (bytes, indices) in files {
-            let data = Arc::new(bytes);
-            for f in enumerate_faces(&data).into_iter().filter(|f| indices.is_empty() || indices.contains(&f.index)) {
-                let index = f.index;
-                if let Some(mut face) = make_face(FontBytes::Owned(data.clone()), index, f.family, f.style, f.legacy, f.coords) {
-                    face.aliases = skrifa::FontRef::from_index(&data, index).map(|font| family_aliases(&font, &face)).unwrap_or_default();
-                    new.push(Arc::new(face));
-                }
-            }
-        }
+        // The host answered: a text may be drawn in another font of its own.
+        lock(&self.wants).offers = true;
+        let faces = files.into_iter().flat_map(|(bytes, indices)| named_faces(bytes, |index| indices.is_empty() || indices.contains(&index)));
+        let mut new: Vec<Arc<FontFace>> = faces.map(|face| Arc::new(FontFace { lent: true, ..face })).collect();
         let mut lent = self.lent.lock().unwrap_or_else(|e| e.into_inner());
         new.retain(|f| lent.insert((f.family.to_lowercase(), f.style.to_lowercase())));
         if new.is_empty() {
@@ -838,26 +960,124 @@ impl FontDb {
             let mut faces = self.faces.write().unwrap_or_else(|e| e.into_inner());
             faces.splice(0..0, new);
         }
-        self.fallbacks.write().unwrap_or_else(|e| e.into_inner()).map.clear();
-        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.moved();
         added
     }
 
+    /// Lookups answer otherwise from now on.
+    fn moved(&self) {
+        self.fallbacks.write().unwrap_or_else(|e| e.into_inner()).map.clear();
+        self.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
     /// Sets the families the host can lend (engine contract E9b), each with its name in another
-    /// language when the font has one.
+    /// language when the font has one. From then on a text is drawn in the family it names, or the
+    /// first of its stand-ins, that the host has: the face is asked for once a text needs it
+    /// ([`FontDb::ask_host`]).
     pub fn set_lendable(&self, families: Vec<(String, Option<String>)>) {
-        *self.lendable.write().unwrap_or_else(|e| e.into_inner()) = families;
+        let mut lendable = self.lendable.write().unwrap_or_else(|e| e.into_inner());
+        if lendable.families() == families {
+            return;
+        }
+        *lendable = Lendable::new(families);
+        drop(lendable);
+        self.moved();
     }
 
     /// The families the host can lend ([`FontDb::set_lendable`]).
     pub fn lendable(&self) -> Vec<(String, Option<String>)> {
-        self.lendable.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.lendable.read().unwrap_or_else(|e| e.into_inner()).families().to_vec()
     }
 
-    /// Moves whenever faces are added or the installed-font catalog changes: resolution and layout
-    /// caches are valid only while it stays.
+    /// Whether the host told of a family it can lend.
+    pub(crate) fn hosted(&self) -> bool {
+        !self.lendable.read().unwrap_or_else(|e| e.into_inner()).families().is_empty()
+    }
+
+    /// Whether the fonts are files of the package, given one by one ([`FontDb::from_package`]).
+    pub fn is_from_package(&self) -> bool {
+        self.from_package
+    }
+
+    /// Whether a text needs a file that is not here and that nobody was asked for.
+    pub fn wants_more(&self) -> bool {
+        let wants = lock(&self.wants);
+        !wants.host.is_empty() || !wants.package.wanted().is_empty()
+    }
+
+    /// The files of the package texts were laid out with before they were here, in the package's
+    /// order (engine contract E9c). They stay until they come ([`FontDb::add_package_font`]).
+    pub fn package_wants(&self) -> Vec<&'static str> {
+        lock(&self.wants).package.wanted()
+    }
+
+    /// Adds a file of the package, where its faces were expected; empty bytes when it could not be
+    /// read: its text takes the next font. Returns how many faces were added.
+    pub fn add_package_font(&self, file: &str, bytes: Vec<u8>) -> usize {
+        let Some(at) = lock(&self.wants).package.settle(file) else { return 0 };
+        let new: Vec<Arc<FontFace>> = named_faces(bytes, |_| true).into_iter().map(Arc::new).collect();
+        let added = new.len();
+        {
+            let mut faces = self.faces.write().unwrap_or_else(|e| e.into_inner());
+            let is_of_file = |face: &Arc<FontFace>| face.to_come.as_ref().is_some_and(|to_come| to_come.is_file(at));
+            // A file's faces stand together.
+            let start = faces.iter().position(is_of_file).unwrap_or(faces.len());
+            let count = faces.iter().skip(start).take_while(|face| is_of_file(face)).count();
+            faces.splice(start..start + count, new);
+        }
+        self.moved();
+        added
+    }
+
+    /// Lookups may answer with a face the host has not lent yet, if they could not since the last
+    /// [`FontDb::ask_host`].
+    pub fn offer_host_fonts(&self) {
+        if !std::mem::replace(&mut lock(&self.wants).offers, true) {
+            self.moved();
+        }
+    }
+
+    /// The faces to ask the host for: those texts were laid out with before they were here, and
+    /// those asked for before (whoever asks leaves out what was answered). Until the host lends one
+    /// ([`FontDb::add_lent_fonts`]) or is asked again ([`FontDb::offer_host_fonts`]), text is drawn
+    /// in the fonts that are here.
+    pub fn ask_host(&self) -> Vec<HostFace> {
+        let mut wants = lock(&self.wants);
+        let new = std::mem::take(&mut wants.host);
+        let asks = !new.is_empty();
+        if asks {
+            wants.asked.extend(new);
+            wants.offers = false;
+        }
+        let asked = wants.asked.iter().cloned().collect();
+        drop(wants);
+        if asks {
+            self.moved();
+        }
+        asked
+    }
+
+    /// The face the host is to lend for `family` in `style`, when it has the family and was not
+    /// asked for that style of it.
+    fn host_face(&self, family: &str, style: &str) -> Option<Arc<FontFace>> {
+        if to_come::is_for_output() {
+            return None;
+        }
+        let lendable = self.lendable.read().unwrap_or_else(|e| e.into_inner());
+        let (family, local_name) = lendable.find(family)?;
+        let face = HostFace { family: family.clone(), bold: style_weight(style) >= 600.0, italic: style_italic(style) };
+        to_come::host_face(&self.wants, face, local_name.as_deref())
+    }
+
+    /// Moves whenever faces are added, the installed-font catalog changes or a font still to come is
+    /// given up: resolution and layout caches are valid only while it stays.
     pub fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
+    }
+
+    /// What a lookup's answer depends on besides its question: the key of a cache of answers.
+    pub(crate) fn answers(&self) -> u64 {
+        self.revision() << 1 | u64::from(to_come::is_for_output())
     }
 
     /// Add the faces of several font files at once: lookups see all of them or none, never a
@@ -865,19 +1085,7 @@ impl FontDb {
     /// face). Faces already present (same family and style) are skipped. Returns how many were
     /// added.
     fn add_fonts(&self, files: Vec<Vec<u8>>) -> usize {
-        let mut new = Vec::new();
-        for bytes in files {
-            let data = Arc::new(bytes);
-            for f in enumerate_faces(&data) {
-                let index = f.index;
-                if let Some(mut face) = make_face(FontBytes::Owned(data.clone()), index, f.family, f.style, f.legacy, f.coords) {
-                    // An installed face answers to its family's names in other languages too, as a
-                    // lent one does.
-                    face.aliases = skrifa::FontRef::from_index(&data, index).map(|font| family_aliases(&font, &face)).unwrap_or_default();
-                    new.push(Arc::new(face));
-                }
-            }
-        }
+        let new = files.into_iter().flat_map(|bytes| named_faces(bytes, |_| true)).map(Arc::new).collect::<Vec<_>>();
         let mut faces = self.faces.write().unwrap_or_else(|e| e.into_inner());
         let mut added = 0;
         for f in new {
@@ -1006,7 +1214,7 @@ impl FontDb {
             .unwrap_or_else(last_resort_face)
     }
 
-    /// Is `family` available (loaded, or installed on the system)?
+    /// Is `family` available (loaded, installed on the system, or the host's to lend)?
     pub fn has_family(&self, family: &str) -> bool {
         if self.is_loaded(family) {
             return true;
@@ -1015,7 +1223,7 @@ impl FontDb {
         if self.read_catalog().iter().any(|c| c.named(family)) {
             return true;
         }
-        false
+        self.host_face(family, "Regular").is_some()
     }
 
     /// Is a face named `family` (its typographic or legacy family) loaded?
@@ -1026,6 +1234,7 @@ impl FontDb {
     /// A variable font's axes: (tag, name, min, default, max), empty for static fonts.
     pub fn axes(&self, family: &str, style: &str) -> Vec<(String, String, f32, f32, f32)> {
         let face = self.face(family, base_style(style));
+        face.need_file();
         let Some(f) = face.skrifa() else { return vec![] };
         f.axes()
             .iter()
@@ -1041,6 +1250,7 @@ impl FontDb {
     fn instance(&self, family: &str, style: &str) -> Option<Arc<FontFace>> {
         let open = style.find('{')?;
         let base = self.find(family, style[..open].trim())?;
+        base.need_file();
         if base.skrifa().is_none_or(|f| f.axes().is_empty()) {
             return Some(base);
         }
@@ -1059,7 +1269,7 @@ impl FontDb {
             }
         }
         let f = make_face(base.bytes.clone(), base.index, base.family.clone(), style.to_string(), base.legacy_family.clone(), coords)?;
-        let f = Arc::new(f);
+        let f = Arc::new(FontFace { lent: base.lent, ..f });
         self.faces.write().unwrap_or_else(|e| e.into_inner()).push(f.clone());
         self.revision.fetch_add(1, Ordering::AcqRel);
         Some(f)
@@ -1074,6 +1284,10 @@ impl FontDb {
                 }
             }
             return self.instance(family, style);
+        }
+        // The host's own font comes before one of the same name the kit ships.
+        if let Some(face) = self.host_face(family, style) {
+            return Some(face);
         }
         let faces = self.read_faces();
         let mut cands: Vec<&Arc<FontFace>> = faces.iter().filter(|f| f.family.eq_ignore_ascii_case(family)).collect();
@@ -1098,7 +1312,10 @@ impl FontDb {
             .min_by(|a, b| {
                 let sa = (a.weight - tw).abs() + if a.italic != ti { 1000.0 } else { 0.0 };
                 let sb = (b.weight - tw).abs() + if b.italic != ti { 1000.0 } else { 0.0 };
-                sa.total_cmp(&sb)
+                // Lent faces stand in the order the host was asked for them: of two as near, the
+                // lighter one, whichever came first.
+                let lighter = if a.lent && b.lent { a.weight.total_cmp(&b.weight) } else { std::cmp::Ordering::Equal };
+                sa.total_cmp(&sb).then(lighter)
             })
             .map(|f| (*f).clone())
     }
@@ -1112,12 +1329,7 @@ impl FontDb {
     /// [`Self::fallback_for`], preferring a bold and/or italic face of the chosen family (so
     /// bold Persian text in a font without Persian letters stays bold).
     pub fn fallback_styled(&self, c: char, exclude: u32, bold: bool, italic: bool) -> Option<Arc<FontFace>> {
-        let Some(base) = self.cached_fallback(c, exclude) else {
-            if crate::is_hangul(c) {
-                self.want_korean();
-            }
-            return None;
-        };
+        let base = self.cached_fallback(c, exclude)?;
         if !bold && !italic {
             return Some(base);
         }
@@ -1130,25 +1342,14 @@ impl FontDb {
         Some(if styled.family.eq_ignore_ascii_case(&base.family) && styled.covers(c) && styled.id != exclude { styled } else { base })
     }
 
-    /// Whether text laid out since the last call needs the Korean fallback face, which is not loaded
-    /// (Hangul no face has, drawn as missing glyphs, or text in that family); the call clears it. The
-    /// web editor gives the engine that face only then (engine contract E9a, `wantsFonts`): a
-    /// document that does not need it is not laid out again for it.
-    pub fn take_wanted(&self) -> bool {
-        self.wanted.swap(false, Ordering::Relaxed)
-    }
-
-    pub(crate) fn want_korean(&self) {
-        self.wanted.store(true, Ordering::Relaxed);
-    }
-
     /// The fallback search, cached per (character, excluded face) until more faces load or the
     /// font folders are scanned again.
     fn cached_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
-        let n = self.read_faces().len();
+        let now = || (self.read_faces().len(), self.answers());
+        let (n, answers) = now();
         {
             let cache = self.fallbacks.read().unwrap_or_else(|e| e.into_inner());
-            if cache.faces == n
+            if (cache.faces, cache.answers) == (n, answers)
                 && let Some(hit) = cache.map.get(&(c, exclude))
             {
                 return hit.clone();
@@ -1156,29 +1357,44 @@ impl FontDb {
         }
         let found = self.search_fallback(c, exclude);
         // Keyed by the face count after the search (a system fallback may have loaded fonts).
-        let n = self.read_faces().len();
+        let (n, answers) = now();
         let mut cache = self.fallbacks.write().unwrap_or_else(|e| e.into_inner());
-        if cache.faces != n || cache.map.len() >= FALLBACK_CACHE_MAX {
+        if (cache.faces, cache.answers) != (n, answers) || cache.map.len() >= FALLBACK_CACHE_MAX {
             cache.map.clear();
-            cache.faces = n;
+            (cache.faces, cache.answers) = (n, answers);
         }
         cache.map.insert((c, exclude), found.clone());
         found
     }
 
     fn search_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
-        self.loaded_fallback(c, exclude).or_else(|| {
-            #[cfg(not(target_arch = "wasm32"))]
-            if self.system_fallback(c) {
-                return self.loaded_fallback(c, exclude);
-            }
-            None
+        self.loaded_fallback(c, exclude)
+            .or_else(|| {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.system_fallback(c) {
+                    return self.loaded_fallback(c, exclude);
+                }
+                None
+            })
+            .or_else(|| self.host_fallback(c, exclude))
+    }
+
+    /// A font of the host's for a character of a script nothing here has. It is found by its name,
+    /// never among the faces lent for other text: what a document looks like does not depend on what
+    /// another one opened before it was lent.
+    fn host_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
+        if !self.hosted() {
+            return None;
+        }
+        to_come::host_fallbacks(c).iter().find_map(|family| {
+            let face = self.has_family(family).then(|| self.face(family, "Regular"))?;
+            (face.id != exclude && face.named(family) && face.covers(c)).then_some(face)
         })
     }
 
     fn loaded_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
         let faces = self.read_faces();
-        let mut order: Vec<&Arc<FontFace>> = faces.iter().filter(|f| f.id != exclude).collect();
+        let mut order: Vec<&Arc<FontFace>> = faces.iter().filter(|f| f.id != exclude && !f.lent).collect();
         // Right-to-left letters prefer a font made for the script, so a word isn't split across
         // fonts (that breaks Arabic joining).
         let rank = |f: &FontFace| {
@@ -1239,6 +1455,11 @@ impl FontDb {
         let key = (face.id, gid);
         if let Some(p) = self.outlines.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return p.clone();
+        }
+        face.need_file();
+        if gid == 0 && face.is_to_come() {
+            // The fallback face's missing-glyph box, for a character it stands in for a moment.
+            return Arc::default();
         }
         let mut pen = FlipPen(BezPath::new());
         if let Some(f) = face.skrifa()

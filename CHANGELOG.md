@@ -6,6 +6,9 @@
 - The summary of a document says what is in it (`3 pages, 850 words`, or `empty`). It was the size of the picture.
 - Each `text.insert` of an agent or a host is an undo step of its own. Two in a row were one, so an undo took back an earlier, saved insertion with the last, and an agent's text joined the typing of the person before it.
 - A document whose edits since the last save were all undone has nothing to save. A failed `doc_run` no longer loses the agent's undo steps of the calls before it.
+- A document is drawn in the fonts installed on the computer wherever Kition lends them: a family is found by any of its names, such as a Chinese font by its Chinese one, only the face a text uses is read, and a font lent for one document fills in for no other's.
+- The editor reads the fonts a document's text is set in and no others. It loaded all of the kit's, 13.8 MB, for every document.
+- A font whose licence forbids embedding is not written into a PDF. Its text is drawn as outlines and can still be found and copied.
 
 ## 0.2.7
 

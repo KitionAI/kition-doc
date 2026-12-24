@@ -32,7 +32,9 @@ fn korean_text_draws_with_the_kits_own_fonts() {
     let (empty, an, nyeong) = (page(" "), page("\u{C548}"), page("\u{B155}"));
     assert_ne!(an, empty, "the syllable leaves ink");
     assert_ne!(an, nyeong, "each syllable is its own glyph");
-    assert!(!kition_doc_kit::wants_fonts(), "every character has a face");
+    let fonts = kition_doc_fonts::FontDb::global();
+    let latin = fonts.face("Source Sans 3", "Regular").id();
+    assert!("\u{C548}\u{B155}".chars().all(|c| fonts.fallback_for(c, latin).is_some()), "every character has a face");
 }
 
 /// A watermark takes the letters its font lacks from the same faces as the text.
@@ -69,7 +71,7 @@ fn a_face_added_after_a_draw_shows_at_every_zoom() {
     let draw = |doc: &DocDocument| zooms.map(|zoom| doc.render(0.0, 0.0, zoom, 900, 400).unwrap());
     let before = draw(&doc);
     assert!(before == draw(&doc), "nothing changed");
-    assert_eq!(kition_doc_kit::add_font(&bytes), 1);
+    assert_eq!(kition_doc_fonts::FontDb::global().add_font(bytes), 1);
     let after = draw(&doc);
     for (index, zoom) in zooms.iter().enumerate() {
         assert!(before[index] != after[index], "the text is in its own font at {zoom}");

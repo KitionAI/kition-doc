@@ -14,6 +14,7 @@ pub mod display;
 mod eq_field;
 pub mod fields;
 mod fit_text;
+mod fonts_needed;
 pub mod hit;
 mod inline_groups;
 pub mod kinsoku;
@@ -38,6 +39,7 @@ use kition_doc_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
 use kition_doc_geom::{Point, Rect, Spin};
 
 pub use fields::FieldCtx;
+pub use fonts_needed::want_fonts;
 pub use hit::{TableZone, VisualStep};
 pub use para::{LineEnd, ParaLayout};
 pub use shown::{Overflow, Shown};
@@ -1750,7 +1752,7 @@ fn balance_last_page(ctx: &mut Ctx, pb: &mut PageBuilder, first: usize, last: us
 
 /// Lay out the whole document.
 pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> DocLayout {
-    // Faces added since the last layout (a font the host lent, a lazy font) change how text
+    // Faces added since the last layout (a font the host lent, one of the package) change how text
     // measures: its paragraphs are laid out again. Faces a layout loads itself (an installed
     // fallback) count as known once it ends.
     let fonts = kition_doc_fonts::FontDb::global().revision();

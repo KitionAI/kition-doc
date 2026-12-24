@@ -225,7 +225,7 @@ fn is_persian_sans(f: &str) -> bool {
     NAMES.contains(&f) || f.starts_with("iransans") || f.starts_with("iranyekan")
 }
 
-fn style_name(bold: bool, italic: bool) -> &'static str {
+pub(crate) fn style_name(bold: bool, italic: bool) -> &'static str {
     match (bold, italic) {
         (false, false) => "Regular",
         (true, false) => "Bold",
@@ -240,9 +240,9 @@ pub fn resolve(family: &str, bold: bool, italic: bool) -> Resolved {
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let key = (family.to_string(), bold, italic);
     let db = FontDb::global();
-    let revision = db.revision();
-    if let Some((cached_revision, r)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key)
-        && *cached_revision == revision
+    let answers = db.answers();
+    if let Some((cached_answers, r)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key)
+        && *cached_answers == answers
     {
         return *r;
     }
@@ -254,17 +254,13 @@ pub fn resolve(family: &str, bold: bool, italic: bool) -> Resolved {
     };
     let requested = available(family).or_else(|| own_name(family).and_then(available));
     let substituted = requested.is_none();
-    if substituted && [crate::KOREAN_FALLBACK_FAMILY, crate::KOREAN_FALLBACK_LOCAL_NAME].iter().any(|name| name.eq_ignore_ascii_case(family)) {
-        // The kit has this family: the web editor loads it when a text asks for it.
-        db.want_korean();
-    }
     let face = requested
         .or_else(|| substitutes(family).iter().find_map(|name| available(name)))
         .unwrap_or_else(|| db.face(crate::FALLBACK_FAMILY, style_name(bold, italic)));
     let r = Resolved { synth_bold: bold && face.weight < 600.0, synth_italic: italic && !face.italic, substituted, face: FaceRef::of(&face) };
-    // A font may load while resolving. Keeping the revision observed before the lookup
+    // A font may load while resolving. Keeping what held before the lookup
     // makes that entry stale instead of caching a result across a concurrent registration.
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (revision, r));
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (answers, r));
     r
 }
 
@@ -341,8 +337,9 @@ pub fn resolve_east_asian(family: &str, language: Option<&str>, sample: char, bo
 
 /// The families that may stand in for `family` when it is missing (the substitutes Word documents
 /// are drawn with here, and, in the East Asian slot, the Song faces Chinese text falls back to):
-/// what a host is asked to lend besides `family` itself (engine contract E9b), so a document lays
-/// out as it does where those faces are installed. The host lends only what it has.
+/// what a host that does not say which families it can lend is asked for besides `family` itself
+/// (engine contract E9b), so a document lays out as it does where those faces are installed. One
+/// that does is asked only for the first of them it has ([`FontDb::ask_host`]).
 pub fn stand_ins(family: &str, east_asian_slot: bool) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = substitutes(family).to_vec();
     if east_asian_slot || is_east_asian_family(family) {
@@ -358,6 +355,18 @@ pub fn stand_ins(family: &str, east_asian_slot: bool) -> Vec<&'static str> {
 /// installed face that declares an East Asian code page. Choosing such a font for text sets its
 /// East Asian font too.
 pub fn is_east_asian_family(family: &str) -> bool {
+    if is_known_east_asian(family) {
+        return true;
+    }
+    let db = FontDb::global();
+    db.has_family(family) && {
+        let face = db.face(family, "Regular");
+        face.named(family) && face.skrifa().is_some_and(|font| declares_east_asian_code_page(&font))
+    }
+}
+
+/// [`is_east_asian_family`] by the name alone.
+pub(crate) fn is_known_east_asian(family: &str) -> bool {
     let f = family.trim().to_ascii_lowercase();
     if f.chars()
         .any(|c| matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF01..=0xFF60))
@@ -421,14 +430,7 @@ pub fn is_east_asian_family(family: &str) -> bool {
         "yuanti",
         "xingkai",
     ];
-    if NAMES.contains(&f.as_str()) || PREFIXES.iter().any(|p| f.starts_with(p)) {
-        return true;
-    }
-    let db = FontDb::global();
-    db.has_family(family) && {
-        let face = db.face(family, "Regular");
-        face.named(family) && face.skrifa().is_some_and(|font| declares_east_asian_code_page(&font))
-    }
+    NAMES.contains(&f.as_str()) || PREFIXES.iter().any(|p| f.starts_with(p))
 }
 
 /// The family that draws `family` here when it is not that family itself (a missing family's
@@ -633,6 +635,7 @@ pub fn measured_advance(family: &str, c: char) -> Option<f32> {
 
 /// 1.3 times its Windows ascent plus descent with the extra split evenly above and below.
 pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
+    face.need_file();
     static CACHE: OnceLock<Mutex<HashMap<u32, (f64, f64)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(v) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&face.id()) {

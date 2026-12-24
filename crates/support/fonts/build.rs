@@ -56,7 +56,7 @@ fn kition_fonts(dir: &std::path::Path) -> Result<(String, Vec<String>), String> 
             return Err(format!("malformed manifest line: {line}"));
         };
         if wasm {
-            // The web build gets a CJK face at run time through `addFont` instead.
+            // The web build has its fonts as files of its package instead (`to_come::PACKAGE`).
             continue;
         }
         let path = dir.join(file).canonicalize().map_err(|e| format!("{file}: {e}"))?;

@@ -245,6 +245,8 @@ pub struct Session {
     layout: Option<(u64, f32, ViewMode, Arc<DocLayout>, bool)>,
     /// The font database's revision `layout` was made with: faces added since lay it out again.
     layout_fonts: u64,
+    /// The document's text was gone through for the fonts it needs ([`Session::want_fonts`]).
+    fonts_sought: bool,
     /// Picture edits: edited media key → original media key (Reset Picture).
     pub originals: std::collections::HashMap<String, String>,
     /// Last mutating command (Repeat).
@@ -511,6 +513,7 @@ impl Session {
             cache: LayoutCache::new(),
             layout: None,
             layout_fonts: 0,
+            fonts_sought: false,
             originals: Default::default(),
             last_command: None,
             last_command_by_agent: false,
@@ -605,6 +608,18 @@ impl Session {
         self.layout_fonts = kition_doc_fonts::FontDb::global().revision();
         l
     }
+    /// Has the document's text ask for the font files it needs that are not here. The first time that
+    /// takes no layout, which would be done again with them; what is left to ask for then, the layout
+    /// asks for.
+    pub fn want_fonts(&mut self) {
+        if !std::mem::replace(&mut self.fonts_sought, true) && self.layout.is_none() {
+            kition_doc_layout::want_fonts(&self.doc, &self.layout_options());
+            if kition_doc_fonts::FontDb::global().wants_more() {
+                return;
+            }
+        }
+        self.layout();
+    }
     /// What the view lays the document out with.
     fn layout_options(&self) -> LayoutOptions {
         LayoutOptions {
@@ -624,8 +639,12 @@ impl Session {
     }
     /// A layout for output (PDF, images, print): no proofing marks, print view.
     pub fn export_layout(&self) -> Arc<DocLayout> {
+        Self::output_layout(&self.doc)
+    }
+
+    fn output_layout(doc: &Document) -> Arc<DocLayout> {
         let opts = LayoutOptions { view: ViewMode::Print, web_width: 0.0, show_hidden: false, hide_deleted: false, proofing: false };
-        Arc::new(kition_doc_layout::layout(&self.doc, &mut LayoutCache::new(), &opts))
+        Arc::new(kition_doc_fonts::to_come::for_output(|| kition_doc_layout::layout(doc, &mut LayoutCache::new(), &opts)))
     }
 
     /// The document as it prints ([`crate::print::printed`]: page references updated) and its
@@ -633,8 +652,7 @@ impl Session {
     pub fn export_document(&self) -> (std::borrow::Cow<'_, kition_doc_doc::Document>, Arc<DocLayout>) {
         match crate::print::printed(&self.doc) {
             Some(doc) => {
-                let opts = LayoutOptions { view: ViewMode::Print, web_width: 0.0, show_hidden: false, hide_deleted: false, proofing: false };
-                let layout = Arc::new(kition_doc_layout::layout(&doc, &mut LayoutCache::new(), &opts));
+                let layout = Self::output_layout(&doc);
                 (std::borrow::Cow::Owned(doc), layout)
             }
             None => (std::borrow::Cow::Borrowed(&self.doc), self.export_layout()),
@@ -965,6 +983,7 @@ impl Session {
             cache: _,
             layout: _,
             layout_fonts: _,
+            fonts_sought: _,
             originals: _,
             last_command: _,
             last_command_by_agent: _,

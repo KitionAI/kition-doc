@@ -40,18 +40,29 @@ pub fn glyph_bounds(face: &FontFace, gid: u32) -> Option<(f32, f32, f32, f32)> {
 /// The face to set math in: `family` when installed and it has a `MATH` table, else the first
 /// installed substitute that has one, else `family` (or its text substitute) without one.
 pub fn resolve_math(family: &str) -> (FaceRef, Option<Arc<MathTable>>) {
-    static CACHE: OnceLock<Mutex<HashMap<String, (FaceRef, Option<Arc<MathTable>>)>>> = OnceLock::new();
+    type Found = (FaceRef, Option<Arc<MathTable>>);
+    static CACHE: OnceLock<Mutex<HashMap<String, (u64, Found)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(v) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(family) {
+    let db = FontDb::global();
+    // A font lent or installed since may set it.
+    let answers = db.answers();
+    if let Some((cached, v)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(family)
+        && *cached == answers
+    {
         return v.clone();
     }
-    let db = FontDb::global();
     let mut found = None;
     for fam in std::iter::once(family).chain(MATH_SUBSTITUTES.iter().copied()) {
         if !db.has_family(fam) {
             continue;
         }
         let face = db.face(fam, "Regular");
+        if face.is_of_host_to_come() && face.family.eq_ignore_ascii_case(fam) {
+            // Whether it has a table shows once the host lent it: the equation is set again then.
+            face.need_file();
+            found = Some((FaceRef::of(&face), None));
+            break;
+        }
         if face.family.eq_ignore_ascii_case(fam)
             && let Some(t) = table(&face)
         {
@@ -60,7 +71,7 @@ pub fn resolve_math(family: &str) -> (FaceRef, Option<Arc<MathTable>>) {
         }
     }
     let v = found.unwrap_or_else(|| (crate::word::resolve(family, false, false).face, None));
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(family.to_string(), v.clone());
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(family.to_string(), (answers, v.clone()));
     v
 }
 

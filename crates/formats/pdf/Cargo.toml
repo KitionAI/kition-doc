@@ -22,6 +22,7 @@ thiserror = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
+kition-fontbook = { workspace = true, features = ["testing"] }
 hayro-syntax = "0.7.2"
 hayro-interpret = { version = "0.7.0", default-features = false, features = ["embed-fonts"] }
 hayro-cmap = "0.1"

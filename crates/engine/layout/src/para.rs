@@ -566,12 +566,15 @@ impl<'a> Builder<'a> {
         self.shape_with(text, base, rc, kind_override, true);
     }
 
-    /// `para_text`: `text` is paragraph text at `base`, so the paragraph's bidi levels apply
-    /// (false for field results and list labels, which are shaped on their own).
-    fn shape_with(&mut self, text: &str, base: usize, rc: &Arc<ResolvedChar>, kind_override: Option<ClKind>, para_text: bool) {
-        if text.is_empty() {
-            return;
-        }
+    /// The pieces of `text` ([`Builder::shape_with`]) that are each in one face and one format: their
+    /// byte range, format and [`SegKey`]. `use_levels`: the paragraph's bidi levels apply from `base` on.
+    fn segments(
+        &self,
+        text: &str,
+        base: usize,
+        rc: &Arc<ResolvedChar>,
+        use_levels: bool,
+    ) -> Vec<(std::ops::Range<usize>, Arc<ResolvedChar>, SegKey)> {
         // Complex-script characters (Persian, Arabic…) use the run's complex-script font, size,
         // bold and italic.
         let rc_cs: Option<Arc<ResolvedChar>> = text.chars().any(|c| rc.uses_complex(c)).then(|| Arc::new(rc.complex()));
@@ -595,7 +598,6 @@ impl<'a> Builder<'a> {
         });
         let primary = self.requested_font(&rc.font, rc.bold, rc.italic).face;
         let primary_cs = rc_cs.as_ref().map(|r| self.requested_font(&r.font, r.bold, r.italic).face);
-        let use_levels = para_text && !self.levels.is_empty();
         // Split by font coverage (fallback faces), small caps case, script formatting and direction.
         let mut seg_start = 0;
         let mut cur: Option<SegKey> = None;
@@ -657,17 +659,42 @@ impl<'a> Builder<'a> {
         if let Some(p) = cur {
             segs.push((seg_start, text.len(), p));
         }
-        for (a, b, key) in segs {
-            let Some(sub) = text.get(a..b) else { continue };
-            let rc = if key.complex {
-                rc_cs.as_ref().unwrap_or(rc).clone()
-            } else if key.default {
-                rc_default.as_ref().unwrap_or(rc).clone()
-            } else if key.east_asian {
-                rc_ea.as_ref().unwrap_or(rc).clone()
-            } else {
-                rc.clone()
-            };
+        segs.into_iter()
+            .map(|(a, b, key)| {
+                let format = if key.complex {
+                    rc_cs.as_ref()
+                } else if key.default {
+                    rc_default.as_ref()
+                } else if key.east_asian {
+                    rc_ea.as_ref()
+                } else {
+                    None
+                };
+                (a..b, format.unwrap_or(rc).clone(), key)
+            })
+            .collect()
+    }
+
+    /// Asks for the files of the faces `text` is set in that are not here
+    /// ([`kition_doc_fonts::FontFace::need_file`]), without shaping it.
+    fn want_fonts(&mut self, text: &str, rc: &Arc<ResolvedChar>) {
+        for (_, rc, key) in self.segments(text, 0, rc, false) {
+            let style = self.style(&rc, key.face, key.small, key.filler);
+            if let Some(style) = self.styles.get(style as usize) {
+                style.face.need_file();
+            }
+        }
+    }
+
+    /// `para_text`: `text` is paragraph text at `base`, so the paragraph's bidi levels apply
+    /// (false for field results and list labels, which are shaped on their own).
+    fn shape_with(&mut self, text: &str, base: usize, rc: &Arc<ResolvedChar>, kind_override: Option<ClKind>, para_text: bool) {
+        if text.is_empty() {
+            return;
+        }
+        let use_levels = para_text && !self.levels.is_empty();
+        for (piece, rc, key) in self.segments(text, base, rc, use_levels) {
+            let Some(sub) = text.get(piece.clone()) else { continue };
             let rc = &rc;
             let small = key.small;
             let si = self.style(rc, key.face, small, key.filler);
@@ -737,8 +764,8 @@ impl<'a> Builder<'a> {
                 }
                 let adv = if kind == ClKind::Marker { 0.0 } else { adv + rc.spacing };
                 self.clusters.push(Cluster {
-                    start: base + a + gs,
-                    end: base + a + ge,
+                    start: base + piece.start + gs,
+                    end: base + piece.start + ge,
                     adv,
                     kind,
                     style: si,
@@ -993,6 +1020,74 @@ impl crate::eq_field::EqText for EqShaper<'_, '_> {
 /// tracked deletions in the final text. It takes no room, draws nothing and is no place to break.
 pub(crate) fn left_out(rc: &ResolvedChar, show_hidden: bool, hide_deleted: bool) -> bool {
     (rc.hidden && !show_hidden) || (rc.del.is_some() && hide_deleted)
+}
+
+/// A list label's text as it is drawn: a Symbol/Wingdings bullet (U+F0B7…) without that font
+/// installed, or in a face that has no glyph at the private-use code, is the standard character
+/// instead, since a substitute has another glyph, or none, there.
+fn drawn_label(text: &str, rc: &ResolvedChar) -> String {
+    let r = kition_doc_fonts::word::resolve(&rc.font, rc.bold, rc.italic);
+    let drawn = |c| match kition_doc_fonts::word::symbol_font_char(&rc.font, c) {
+        Some(u) if r.substituted || !r.face.covers(c) => u,
+        _ => c,
+    };
+    text.chars().map(drawn).collect()
+}
+
+/// Asks for the font files `p`'s text needs that are not here, as [`layout_para`] would, without
+/// shaping it or breaking it into lines.
+pub(crate) fn want_fonts(p: &Paragraph, env: &ParaEnv) {
+    let doc = env.doc;
+    let table_chr = env.table.map(|t| &t.chr);
+    let resolve = |c: &CharProps| Arc::new(doc.styles.resolve_char_in(p.props.style.as_deref(), table_chr, c));
+    let mut b = Builder {
+        env,
+        styles: Vec::new(),
+        style_index: Default::default(),
+        glyphs: Vec::new(),
+        clusters: Vec::new(),
+        levels: Vec::new(),
+        shown: Vec::new(),
+        ea_spaces: Vec::new(),
+    };
+    b.style(&resolve(&p.mark), None, false, false);
+    if let Some((text, level)) = &env.label {
+        let rc = resolve(&p.mark.clone().overlaid(&level.chr));
+        b.want_fonts(&drawn_label(text, &rc), &rc);
+    }
+    let mut objects = p.objects.iter();
+    for (range, props) in p.run_ranges() {
+        let Some(text) = p.text.get(range) else { continue };
+        let rc = resolve(props);
+        let left_out = left_out(&rc, env.show_hidden, env.hide_deleted);
+        let is_special = |c: char| matches!(c, '\t' | LINE_BREAK | PAGE_BREAK | COLUMN_BREAK | OBJ | '\r');
+        if left_out || text.contains(is_special) {
+            b.style(&rc, None, false, false);
+        }
+        let here = objects.by_ref().take(text.matches(OBJ).count());
+        if left_out {
+            here.for_each(drop);
+            continue;
+        }
+        for piece in text.split(is_special).filter(|piece| !piece.is_empty()) {
+            b.want_fonts(piece, &rc);
+        }
+        for object in here {
+            match object {
+                InlineObject::Field { instr, result, code_fields, .. } => {
+                    b.want_fonts(&field_text_with(instr, code_fields, result, env.fields).0, &rc);
+                }
+                InlineObject::NoteRef { custom, .. } => b.want_fonts(if custom.is_empty() { "1" } else { custom }, &rc),
+                InlineObject::Opaque { text, .. } => b.want_fonts(text, &rc),
+                // Its signs come from several fonts: those its layout finds.
+                InlineObject::Equation { linear, display, math, .. } => {
+                    let props = doc.settings.math.clone().unwrap_or_default();
+                    crate::math::layout_equation_in(&doc.palette(), math, linear, &rc, *display, 1000.0, &props, &mut 0);
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Lay out one paragraph.
@@ -1311,17 +1406,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     let label = env.label.as_ref().map(|(text, lvl)| {
         let lc = p.mark.clone().overlaid(&lvl.chr);
         let rc = resolve(&lc);
-        // A Symbol/Wingdings bullet (U+F0B7…) without that font installed, or in a face that has
-        // no glyph at the private-use code: draw the standard character instead, since a
-        // substitute has another glyph, or none, there.
-        let r = kition_doc_fonts::word::resolve(&rc.font, rc.bold, rc.italic);
-        let text: String = text
-            .chars()
-            .map(|c| match kition_doc_fonts::word::symbol_font_char(&rc.font, c) {
-                Some(u) if r.substituted || !r.face.covers(c) => u,
-                _ => c,
-            })
-            .collect();
+        let text = drawn_label(text, &rc);
         let before_c = b.clusters.len();
         let before_g = b.glyphs.len();
         b.shape_with(&text, 0, &rc, None, false);

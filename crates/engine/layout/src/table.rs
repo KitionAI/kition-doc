@@ -995,6 +995,28 @@ fn region_text(st: &TableStyleProps, (header, total, first_col, last_col, band, 
     CellText { para: st.para.clone(), chr }
 }
 
+/// Calls `visit` with each cell of `t` whose content shows, and the table style's text formatting there.
+pub(crate) fn each_cell(doc: &kition_doc_doc::Document, t: &Table, visit: &mut dyn FnMut(&kition_doc_doc::table::Cell, Option<&CellText>)) {
+    let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
+    let ncols = t.cols().clamp(1, kition_doc_doc::table::MAX_COLS);
+    let mut last: Option<(Region, CellText)> = None;
+    for (ri, row) in t.rows.iter().enumerate() {
+        let mut g = row.props.columns_before;
+        for cell in &row.cells {
+            if let Some(style) = &style {
+                let region = region_of(t, Some(style), ri, g, cell.span(), ncols);
+                if last.as_ref().is_none_or(|(known, _)| *known != region) {
+                    last = Some((region, region_text(style, region)));
+                }
+            }
+            if cell.props.vmerge != VMerge::Continue {
+                visit(cell, last.as_ref().map(|(_, text)| text));
+            }
+            g += cell.span();
+        }
+    }
+}
+
 /// Each column's narrowest and widest content, cell margins included: its longest word and its
 /// longest line. A cell spanning columns shares what they lack between them; nested tables count
 /// with their own. `None` when every cell is empty.

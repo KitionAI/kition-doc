@@ -461,16 +461,16 @@ fn paints_the_backdrop_and_reports_where_the_caret_is() {
 
 #[test]
 fn takes_a_font_for_text_its_own_faces_do_not_cover() {
-    assert_eq!(add_font(b"not a font"), 0);
+    let db = kition_doc_fonts::FontDb::global();
+    assert_eq!(db.add_font(b"not a font".to_vec()), 0);
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts/fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
     let Ok(bytes) = std::fs::read(&fonts) else { return };
     // Idempotent either way: a native build with `KITION_FONTS_DIR` set already embeds this exact
     // face, so `add_font` correctly reports 0 new faces added (deduplicated by family and style);
-    // a web build embeds none, so it reports faces added. Either way, the face resolves afterward.
-    add_font(&bytes);
+    // a build without it reports faces added. Either way, the face resolves afterward.
+    db.add_font(bytes);
     // Other tests in this process may have loaded an installed Chinese face (PingFang SC for a
     // missing Latin family) that the fallback search prefers, so look the added face up by name.
-    let db = kition_doc_fonts::FontDb::global();
     let added = db.face("Droid Sans Fallback", "Regular");
     assert!(added.named("Droid Sans Fallback") && added.covers('极'));
     assert!(db.fallback_for('极', u32::MAX).is_some_and(|face| face.covers('极')));

@@ -518,7 +518,7 @@ features:
     commands: [format.fontName, format.fontSize, format.state, font.list, list.define]
     paths: [web/src/FontBox.tsx, web/src/SizeBox.tsx, web/src/fontSizes.ts, web/src/ribbon/HomeTab.tsx, web/src/dialogs/FontDialog.tsx, web/src/doc.ts, web/src/strings.ts, web/src/app.css, crates/engine/engine/src/cmd/format.rs, crates/support/fonts/src/word.rs, bindings/wasm/src/commands.json, web/tests/hand/chinese.mjs]
     target: "WPS Office"
-    gap: "The web build has one Chinese face (Droid Sans Fallback, from kition-fonts): every Chinese font is drawn in it, which the boxes say. The list rows are not drawn each in its own face, and there is no search or Recently Used. The Font box shows the Chinese font only when the text at the selection is Chinese; a selection of mixed text shows the font of its first character's script."
+    gap: "The kit has one Chinese face (Droid Sans Fallback, from kition-fonts): a Chinese font the host does not lend is drawn in it, which the boxes say. The list rows are not drawn each in its own face, and there is no search or Recently Used. The Font box shows the Chinese font only when the text at the selection is Chinese; a selection of mixed text shows the font of its first character's script."
     cases: [regressions/issue-chinese-fonts-and-sizes, doc.editor.font-and-size-boxes/binding-font-list, doc.editor.font-and-size-boxes/chinese-numbering]
     since: "2026-11-28"
   - id: doc.editor.comment-input
@@ -582,6 +582,7 @@ features:
       - crates/engine/layout/src/para.rs
       - crates/support/fonts/src/word.rs
       - crates/support/fonts/src/fontdb.rs
+      - crates/support/fonts/src/to_come.rs
     gap: Theme script mappings, legacy font charsets, the Times New Roman slot exception and matching reference fonts remain necessary for full fidelity.
     cases:
       - regressions/issue-east-asian-font-selection
@@ -593,6 +594,8 @@ features:
       - regressions/issue-regional-cjk-fallback
       - regressions/issue-east-asian-font-hint
       - regressions/issue-unnamed-east-asian-font
+      - regressions/issue-host-fonts
+      - regressions/issue-package-fonts
     since: "2026-11-17"
   - id: doc.platform.file-parameters
     title: File parameters declare their actual read, write or create access

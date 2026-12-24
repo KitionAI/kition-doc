@@ -35,7 +35,7 @@ struct Band {
 #[derive(Default)]
 pub(crate) struct Bands {
     /// The revision and the zoom (its bits) they were drawn for, and the font database's revision:
-    /// a face added since (a font the host lent, a lazy font) changes them.
+    /// a face added since (a font the host lent, one of the package) changes them.
     key: Option<(u64, u64, u64)>,
     /// By page and band number.
     map: HashMap<(usize, i64), Band>,

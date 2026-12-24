@@ -461,8 +461,10 @@ enum Role {
 }
 
 impl Exporter<'_> {
+    /// The font to write `face`'s text in; `None` for one that krilla cannot write or whose licence
+    /// forbids embedding: its glyphs are drawn as outlines ([`Exporter::is_outlined`]).
     fn font(&mut self, face: &FaceRef) -> Option<Font> {
-        if self.outlined.contains(&face.id()) {
+        if self.is_outlined(face) {
             return None;
         }
         self.fonts
@@ -479,6 +481,28 @@ impl Exporter<'_> {
             })
             .1
             .clone()
+    }
+
+    fn is_outlined(&self, face: &FaceRef) -> bool {
+        self.outlined.contains(&face.id()) || !face.embeddable()
+    }
+
+    /// The text of a font whose licence forbids embedding, invisible over its outlines in a font that
+    /// may be embedded: it is still found and copied. `pieces`: each glyph's pen position and the
+    /// text it draws.
+    fn hidden_text(&mut self, s: &mut Surface, face: &FaceRef, size: f32, pieces: &[((f32, f32), &str)]) {
+        for ((x, y), text) in pieces {
+            let Some(c) = text.chars().find(|c| !c.is_whitespace() && !c.is_control()) else { continue };
+            let stand_in = kition_doc_fonts::FontDb::global().fallback_for(c, face.id()).filter(|stand_in| stand_in.embeddable());
+            let Some(stand_in) = stand_in.map(|stand_in| FaceRef::of(&stand_in)) else { continue };
+            let Some(font) = self.font(&stand_in) else { continue };
+            let gid = stand_in.glyph_for(c);
+            let advance = stand_in.advance(gid) as f32 / stand_in.upem.max(1.0) as f32;
+            let glyph = KrillaGlyph::new(GlyphId::new(gid), advance, 0.0, 0.0, 0.0, 0..text.len(), None);
+            s.set_fill(Some(fill(Rgb(0, 0, 0), 0.0)));
+            s.set_stroke(None);
+            s.draw_glyphs(Point::from_xy(*x, *y), &[glyph], font, text, size, false);
+        }
     }
 
     fn cmap(&mut self, face: &FaceRef) -> Arc<HashMap<u32, char>> {
@@ -1125,7 +1149,7 @@ impl Exporter<'_> {
             glyphs
         };
         let font = self.font(face);
-        if font.is_none() && !self.outlined.contains(&face.id()) {
+        if font.is_none() && !self.is_outlined(face) {
             log::warn!("PDF: font {} {} could not be embedded", face.family, face.style);
             return;
         }
@@ -1136,7 +1160,7 @@ impl Exporter<'_> {
         let upem = face.upem.max(1.0) as f32;
         let kg: Vec<KrillaGlyph> = glyphs
             .iter()
-            .zip(ranges)
+            .zip(ranges.iter().cloned())
             .enumerate()
             .map(|(k, ((g, x, y), r))| {
                 let adv = match glyphs.get(k + 1) {
@@ -1165,6 +1189,17 @@ impl Exporter<'_> {
             None => {
                 if let Some(path) = glyph_outlines(face, size, glyphs) {
                     s.draw_path(&path);
+                }
+                if !face.embeddable() {
+                    // The glyphs of one cluster share their text: it is written once.
+                    let mut pieces: Vec<((f32, f32), &str)> = Vec::new();
+                    let mut last = None;
+                    for ((_, x, y), range) in glyphs.iter().zip(&ranges) {
+                        if last.replace(range) != Some(range) {
+                            pieces.push(((*x, *y), txt.get(range.clone()).unwrap_or_default()));
+                        }
+                    }
+                    self.hidden_text(s, face, size, &pieces);
                 }
             }
         }
@@ -1335,7 +1370,7 @@ impl Exporter<'_> {
                         .collect();
                     s.draw_glyphs(Point::from_xy(x, 0.0), &glyphs, font, text, size, false);
                 }
-                None if self.outlined.contains(&face.id()) => {
+                None if self.is_outlined(face) => {
                     let k = size / upem;
                     let mut at = x;
                     let mut pen = Vec::with_capacity(shaped.len());

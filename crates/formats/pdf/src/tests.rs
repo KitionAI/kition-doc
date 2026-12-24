@@ -567,6 +567,33 @@ fn unsubsettable_font_is_drawn_as_outlines() {
     assert!(paths > 0, "its glyphs are drawn as outlines");
 }
 
+/// A font the host lent whose licence forbids embedding: its glyphs are drawn, and the text is still
+/// found and copied, but the font is not in the file.
+#[test]
+fn a_font_whose_licence_forbids_embedding_is_not_written_into_the_file() {
+    let export_in = |family: &str, fs_type: u16| {
+        let font = kition_fontbook::testing::TestFont::new(family).fs_type(fs_type).build();
+        assert_eq!(kition_doc_fonts::FontDb::global().add_lent_fonts(vec![(font, vec![])]), 1);
+        let mut d = Document::new();
+        d.body = vec![para_block(Paragraph::with_text("Plain words", CharProps { font: Some(family.into()), ..Default::default() }))];
+        export(&d, &PdfOptions { tagged: false, ..Default::default() }).unwrap()
+    };
+    let holds = |bytes: &[u8], name: &str| bytes.windows(name.len()).any(|window| window == name.as_bytes());
+
+    let free = export_in("KitionTestSong", 0);
+    assert!(holds(&free, "KitionTestSong"), "a font that may be embedded is");
+    let (glyphs, paths) = count_glyphs_and_paths(&free);
+    assert!(glyphs > 0 && paths == 0, "{glyphs} glyphs, {paths} paths");
+
+    let restricted = export_in("KitionTestKai", 2);
+    assert!(!holds(&restricted, "KitionTestKai"));
+    let (_, paths) = count_glyphs_and_paths(&restricted);
+    assert!(paths > 0, "its glyphs are drawn as outlines");
+    let text = |bytes: &[u8]| extract_text(bytes).concat().split_whitespace().collect::<String>();
+    assert_eq!(text(&restricted), "Plainwords");
+    assert_eq!(text(&free), "Plainwords");
+}
+
 #[test]
 fn field_results_are_extractable_text() {
     // Test by @LloydNicholson: a REF field's result, not the U+FFFC

@@ -431,7 +431,7 @@ impl DocDocument {
         let layout = self.drawn_layout();
         // The pages as drawn: a composition shown changes them, not the document's revision.
         let revision = self.revision();
-        // Faces added since the pages were drawn (a font the host lent, a lazy font) change them.
+        // Faces added since the pages were drawn (a font the host lent, one of the package) change them.
         let fonts = kition_doc_fonts::FontDb::global().revision();
         if self.cache_fonts.replace(fonts) != fonts {
             self.cache.borrow_mut().clear();
@@ -816,10 +816,36 @@ impl KitDocument for DocDocument {
         Ok(raster::render_area(Frame { rgba: &full, width: w, height: h }, 0, 0, w as i32, h as i32, width, height))
     }
 
-    /// The font families the document's text uses, then the families that stand in for them when
-    /// they are missing (engine contract E9b): what its host is asked to lend. Any face of each: a
-    /// family's bold and italic come with it.
+    /// What the document's host is asked to lend (engine contract E9b): the faces its text is laid
+    /// out with that are not here, each regular or bold, upright or italic, as the text is. They are
+    /// the fonts the document names, or for one nobody has the first of its stand-ins the host has;
+    /// what the host lent decides the next layout, so it is asked again until nothing is missing.
+    /// The families the document names that the host did not list are asked for by that name: it
+    /// may know them by another.
+    ///
+    /// A host that does not say which families it can lend is asked for every font the document
+    /// names and every stand-in, any face of each. In the page the host tells before it is asked
+    /// anything, so until then there is nothing to say.
     fn font_families(&self) -> Vec<kition_kit::fonts::FontUse> {
+        let fonts = kition_doc_fonts::FontDb::global();
+        let lendable = fonts.lendable();
+        if !lendable.is_empty() {
+            fonts.offer_host_fonts();
+            self.session().want_fonts();
+            let needed = fonts.ask_host().into_iter().map(|face| kition_kit::fonts::FontUse {
+                font_family: face.family,
+                weight: Some(if face.bold { 700 } else { 400 }),
+                italic: Some(face.italic),
+            });
+            let listed: std::collections::HashSet<String> =
+                lendable.iter().flat_map(|(family, local_name)| std::iter::once(family).chain(local_name)).map(|name| name.to_lowercase()).collect();
+            let named = kition_doc_engine::cmd::format::used_fonts(&self.session.borrow());
+            let unlisted = named.into_iter().filter(|name| !listed.contains(&name.to_lowercase())).map(kition_kit::fonts::FontUse::family);
+            return needed.chain(unlisted).collect();
+        }
+        if fonts.is_from_package() {
+            return Vec::new();
+        }
         let (latin, east_asian) = kition_doc_engine::cmd::format::used_font_slots(&self.session.borrow());
         let stand_ins: Vec<String> = latin
             .iter()
@@ -843,7 +869,25 @@ impl KitDocument for DocDocument {
         kition_doc_fonts::FontDb::global().add_lent_fonts(files.into_iter().map(|file| (file.bytes, file.indices)).collect())
     }
 
-    /// The families the host can lend: the Font box offers them (`font.list`, group `available`).
+    /// The files of the kit's own `fonts/` folder the document's text needs (engine contract E9c):
+    /// it is laid out as with every one of them here.
+    fn package_fonts(&self) -> Vec<String> {
+        let fonts = kition_doc_fonts::FontDb::global();
+        if !fonts.is_from_package() {
+            return Vec::new();
+        }
+        if fonts.package_wants().is_empty() {
+            self.session().want_fonts();
+        }
+        fonts.package_wants().into_iter().map(str::to_owned).collect()
+    }
+
+    fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
+        kition_doc_fonts::FontDb::global().add_package_font(file, bytes)
+    }
+
+    /// The families the host can lend: the Font box offers them (`font.list`, group `available`),
+    /// and text is drawn in them once they are lent.
     fn set_font_families(families: &[kition_kit::fonts::FontFamilyEntry]) {
         kition_doc_fonts::FontDb::global().set_lendable(families.iter().map(|entry| (entry.font_family.clone(), entry.local_name.clone())).collect());
     }
@@ -1404,19 +1448,6 @@ kition_kit::export_kit_document!(DocDocument as "DocDocument");
 kition_kit::export_comment_members!(__kition_kit_export::WebDocument as "DocDocument");
 kition_kit::export_kit_tools!(DocDocument as "DocDocument");
 
-/// Adds a font file's faces (TTF, OTF, TTC) for text the embedded faces do not cover, such as
-/// Chinese in a web build, which has no system fonts to fall back on. Returns the faces added.
-pub fn add_font(bytes: &[u8]) -> usize {
-    kition_doc_fonts::FontDb::global().add_font(bytes.to_vec())
-}
-
-/// Whether text laid out since the last call needs the Korean face, which the engine does not have
-/// (its Hangul drew as missing glyphs); the call clears it (engine contract E9a: the editor loads
-/// its `lazyFonts` then).
-pub fn wants_fonts() -> bool {
-    kition_doc_fonts::FontDb::global().take_wanted()
-}
-
 impl DocDocument {
     /// Opens the document for commenting only (a commenter of a shared document, the Kit UI
     /// protocol's `document.comments`): the engine refuses every edit of the content (typing,
@@ -1500,19 +1531,6 @@ pub mod web {
     use serde_json::json;
 
     use crate::__kition_kit_export::WebDocument;
-
-    /// Adds a font file's faces for text the embedded faces do not cover; returns how many.
-    #[wasm_bindgen(js_name = addFont, wasm_bindgen = kition_kit::wasm_bindgen)]
-    pub fn add_font(bytes: &[u8]) -> u32 {
-        crate::add_font(bytes) as u32
-    }
-
-    /// Whether text laid out since the last call needs the Korean face, which the engine does not
-    /// have; the call clears it.
-    #[wasm_bindgen(js_name = wantsFonts, wasm_bindgen = kition_kit::wasm_bindgen)]
-    pub fn wants_fonts() -> bool {
-        crate::wants_fonts()
-    }
 
     fn error(message: String) -> JsError {
         JsError::new(&message)

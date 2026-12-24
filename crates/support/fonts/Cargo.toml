@@ -10,9 +10,13 @@ description = "Kition Doc fonts: font database (bundled OFL + system), metrics, 
 workspace = true
 
 [dependencies]
+kition-fontbook = { workspace = true }
 kition-office-core = { workspace = true }
 kurbo = { workspace = true }
 skrifa = { workspace = true }
 harfrust = { workspace = true }
 unicode-bidi = { workspace = true }
 log = { workspace = true }
+
+[dev-dependencies]
+kition-fontbook = { workspace = true, features = ["testing"] }

@@ -16,6 +16,8 @@ kition-office-core = { git = "https://github.com/KitionAI/kition-sdk", rev = "54
 kition-headless = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 kition-kits = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 kition-kit-server = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
+# What the fonts of the package hold, before their files are here (engine contract E9c).
+kition-fontbook = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 kition-kit = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }
 # The shared colour every kit stores (`kdm.Color`).
 kition-kdm = { git = "https://github.com/KitionAI/kition-sdk", rev = "54616e1fa5b48f352e8de40fcd55efb93f49b19e" }

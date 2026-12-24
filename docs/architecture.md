@@ -12,7 +12,7 @@ only depend on crates in lower layers.
 |---|---|---|
 | L0 | `geom` | Units (points, twips, EMU, inches, cm), rectangles, measurement parsing |
 | L1 | `doc` | Document model: stories, paragraphs, runs, tables, sections, styles, numbering, fields, notes, comments, revisions, equations (OMML-shaped math tree, linear/LaTeX input); edit primitives; bidi |
-| L1 | `fonts` | Font database (bundled OFL + system fonts), metrics, outlines, shaping with HarfRust, Word font substitution (`word.rs`: Carlito ↔ Calibri, Caladea ↔ Cambria, Liberation ↔ Arial/Times/Courier), OpenType MATH |
+| L1 | `fonts` | Font database (the kit's OFL fonts, the ones the host lends, system fonts in tests; Fonts, below), metrics, outlines, shaping with HarfRust, Word font substitution (`word.rs`: Carlito ↔ Calibri, Caladea ↔ Cambria, Liberation ↔ Arial/Times/Courier), OpenType MATH |
 | L1 | `metafile` | Windows Metafiles (WMF) and Enhanced Metafiles (EMF) read into a neutral vector model of paths, bitmaps and lines of text |
 | L1 | `proof` | Spelling (public-domain English word list), suggestions, rule-based grammar, hyphenation patterns |
 | L2 | `layout` | Shaping runs, line breaking, tabs, lists, tables (row splitting, floating tables), pagination, headers/footers, notes, floating objects and wrap, math layout, fields, hit testing; produces a display list |
@@ -262,6 +262,37 @@ by revision in `Cargo.toml`: the preset shape outlines, the `KitDrawing 1.0` com
 them and never copies them. Whatever else all three kits hold (equations, smart graphics, charts,
 ink, and later the PDF and picture export) belongs in `kition-office-core` too: it moves there
 rather than staying a copy in one kit.
+
+## Fonts
+
+A text gets the face its font table and Word's substitution rules give it (`word.rs`), out of three
+sources: a font the host lends (engine contract E9b), the kit's own fonts and the metric-compatible
+and Chinese, Japanese and Korean ones of kition-fonts. A lent font comes before one of the same name
+the kit has, and draws only text that names it or a script no font of the kit has: what a document
+looks like does not depend on the ones opened before it.
+
+The page's engine has one font compiled in, Source Sans 3 Regular, which everything falls back to.
+The others are files of the package's `fonts/` folder, read when a text needs them (E9c):
+
+- `to_come.rs` describes each file: the names, style, weight and characters of its faces, written by
+  kition-sdk's `catalogue` example and held to the files by `tests_to_come.rs`. From that the
+  database has a *face to come* for each one, and one for each family the host says it can lend. A
+  lookup finds it as it would the font itself, so the rules in `word.rs` and the layout do not know
+  the difference, and it asks for nothing.
+- What needs the file (shaping, line metrics, an outline, axis settings) notes it as wanted
+  (`FontFace::need_file`). `package_fonts()` and `font_families()` of the kit answer what was noted.
+  When the file is here, the faces to come give way to its own and the pages are laid out again.
+- A document that opens is not laid out twice for that: `layout::want_fonts` first goes through its
+  text and looks each character's face up as the layout does, without shaping or breaking lines.
+- Until then the text takes its room from Source Sans 3 and draws nothing in place of a character
+  that font has not: no box flashes up.
+- Of the host's families only the first stand-in it has is asked for, one face at a time. Between the
+  asking and the answer text is drawn with the fonts that are here: a host may take its time, or
+  lend nothing.
+- Pages for a file or a printer (`for_output`) are laid out with the fonts that are here.
+
+Native builds have every font compiled in. A font whose licence forbids embedding (`OS/2` fsType) is
+not written into a PDF: its text is drawn as outlines, with the text itself hidden behind them.
 
 ## Never crash
 

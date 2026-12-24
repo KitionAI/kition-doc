@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-package-fonts
+feature: doc.layout.east-asian-font
+intent: >-
+  The editor's engine reads the files of its package a document's text is set in and no others (engine
+  contract E9c; it held all of them, 13.8 MB, for every document), and lays the document out as with
+  every font in memory, whichever files came first. They are found before the first layout, so a
+  document is laid out once. A file that cannot be read leaves its text to the
+  next font that would do.
+layer: unit
+source:
+  kind: synthetic
+  from: kition-sdk issue 16
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: package_fonts }
+  - cargo-test: { package: kition-doc-engine, test: fonts_needed }
+  - cargo-test: { package: kition-doc-fonts, filter: the_package_is_described_as_its_files_are }
+  - cargo-test: { package: kition-doc-fonts, filter: the_page_is_built_with_the_whole_package }
+  - cargo-test: { package: kition-doc-fonts, filter: a_lookup_answers_as_with_every_file_here }
+  - cargo-test: { package: kition-doc-fonts, filter: only_what_a_text_is_shaped_with_is_asked_for }
+  - cargo-test: { package: kition-doc-fonts, filter: a_file_that_cannot_be_read_is_done_without }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-24"

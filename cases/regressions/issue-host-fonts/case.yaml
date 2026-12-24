@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-host-fonts
+feature: doc.layout.east-asian-font
+intent: >-
+  A document is laid out with the fonts its host lends (engine contract E9b). Only the face a text
+  uses is asked for, of a missing family's stand-ins the first the host has; a font lent for another
+  document fills in for none here, the order fonts were lent in changes nothing, and a font whose
+  licence forbids embedding is outlines in a PDF, its text still there to find.
+layer: unit
+source:
+  kind: synthetic
+  from: kition-sdk issue 16
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: lent_fonts }
+  - cargo-test: { package: kition-doc-fonts, filter: the_host_is_asked_for_the_one_face_a_text_needs }
+  - cargo-test: { package: kition-doc-fonts, filter: a_lent_face_fills_in_for_no_other_font }
+  - cargo-test: { package: kition-doc-fonts, filter: the_order_faces_were_lent_in_does_not_matter }
+  - cargo-test: { package: kition-doc-fonts, filter: output_waits_for_no_font_of_the_host }
+  - cargo-test: { package: kition-doc-pdf, filter: a_font_whose_licence_forbids_embedding_is_not_written_into_the_file }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-24"
