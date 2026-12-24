@@ -126,7 +126,7 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing
   object or picture is named in the command's `ids`, never in `on`. A command that acts at the
   caret without either is refused: the editor's caret is not yours. `comment.add` takes an `anchor`
-  instead, as `comment.list` or `comment.anchor` answers it (its `ids` are no paragraph ids).
+  instead, whole, as `comment.list` or `comment.anchor` answers it.
 - Paragraphs between two that `on` names are not named, and stay as they are. A command that sets
   formatting (`format.set`, `paragraph.set`) acts on the named ones alone, wherever each is, table
   cells too; one that sets the page (`page.pageSetup`, `page.columns`, `page.borders`) on the

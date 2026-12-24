@@ -449,3 +449,41 @@ fn a_comments_anchor_names_where_it_goes() {
     }
     assert_eq!(doc.execute("comment.list", json!({})).unwrap(), threads);
 }
+
+/// Once the document has a KDM state, a reply names an anchor's paragraphs by the ids an agent reads.
+/// The anchor given back so is the place it came from. It was refused, or its quote was found at its
+/// first occurrence.
+#[test]
+fn an_anchor_given_back_is_the_place_it_came_from() {
+    let mut doc = written(&["Alpha beta.", "Gamma beta.", "Delta beta."]);
+    // A person's comment makes the document's KDM state.
+    doc.execute("select.range", range(&doc, 0, 0, 5)).unwrap();
+    doc.execute("comment.add", json!({ "body": "First" })).unwrap();
+    doc.execute("select.range", range(&doc, 0, 0, 0)).unwrap();
+    let person = doc.editor_state();
+    let as_read = |doc: &DocDocument, reply: &Value| -> Value { serde_json::from_str(&doc.model_reply(&reply.to_string()).unwrap()).unwrap() };
+    let beta_of = |doc: &mut DocDocument, index: usize| {
+        let id = ids(doc)[index].clone();
+        agent(doc, "select.range", json!({ "anchor": { "para": id, "off": 6 }, "focus": { "para": id, "off": 10 } }));
+        let anchor = agent(doc, "comment.anchor", json!({}));
+        doc.restore_editor_state(&person).unwrap();
+        let anchor = as_read(doc, &anchor);
+        assert_eq!((&anchor["ids"], &anchor["quote"]), (&json!([id]), &json!("beta")), "{anchor}");
+        anchor
+    };
+    let second = beta_of(&mut doc, 1);
+    let third = beta_of(&mut doc, 2);
+    let at = |doc: &mut DocDocument, id: &Value| {
+        let threads = agent(doc, "comment.list", json!({}));
+        let thread = threads.as_array().unwrap().iter().find(|thread| thread["id"] == *id).unwrap_or_else(|| panic!("{id}: {threads}")).clone();
+        as_read(doc, &thread)["anchor"].clone()
+    };
+
+    let made = agent(&mut doc, "comment.add", json!({ "body": "Why?", "anchor": second }));
+    let listed = at(&mut doc, &made["id"]);
+    assert_eq!((&listed["ids"], &listed["range"], &listed["quote"]), (&second["ids"], &second["range"], &json!("beta")), "{listed}");
+    agent(&mut doc, "comment.move", json!({ "id": made["id"], "anchor": third }));
+    assert_eq!(at(&mut doc, &made["id"])["ids"], third["ids"], "moved to the third paragraph's");
+    agent(&mut doc, "comment.move", json!({ "id": made["id"], "anchor": listed }));
+    assert_eq!(at(&mut doc, &made["id"])["ids"], second["ids"], "and back, as comment.list answered it");
+}

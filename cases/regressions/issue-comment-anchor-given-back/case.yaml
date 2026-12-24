@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-comment-anchor-given-back
+feature: doc.agent.act
+intent: >-
+  An anchor as comment.anchor or comment.list answers it to an agent, its paragraphs named by the ids
+  the agent reads (para:...), is the place it came from when comment.add or comment.move is given it,
+  though its quote occurs earlier in the document too.
+layer: gate
+source:
+  kind: issue
+  from: An agent's comment.add given comment.anchor's answer was refused in the editor (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: agent_edits, filter: an_anchor_given_back_is_the_place_it_came_from }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-23"

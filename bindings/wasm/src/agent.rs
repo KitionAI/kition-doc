@@ -520,12 +520,14 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
                 return refuse(format!("`{name}` is {value}: name {what} by the id comment.list answers (`{prefix}…`)"));
             }
         }
-        // An anchor's ids are not a paragraph's: with a quote, one it does not know would be left
-        // out and the quote found at its first occurrence, in another paragraph.
-        let ids = params.get("anchor").and_then(|anchor| anchor.get("ids")).and_then(Value::as_array);
+        // An anchor is given back whole, its range with the paragraphs' ids. Without the range it is
+        // one written by hand, and which occurrence of its quote was meant is not said.
+        let anchor = params.get("anchor");
+        let whole = anchor.and_then(|anchor| anchor.get("range")).and_then(|range| range.get("start")).is_some_and(Value::is_u64);
+        let ids = anchor.filter(|_| !whole).and_then(|anchor| anchor.get("ids")).and_then(Value::as_array);
         if let Some(id) = ids.into_iter().flatten().find(|id| id.as_str().is_some_and(|id| id.starts_with("para:"))) {
             return refuse(format!(
-                "`anchor.ids` holds {id}: give `anchor` as comment.anchor or comment.list answers it; a paragraph's id goes in `on`, or in a select.range step before comment.add or comment.anchor"
+                "`anchor.ids` holds {id} and `anchor` has no `range`: give `anchor` whole, as comment.anchor or comment.list answers it; a paragraph's id goes in `on`, or in a select.range step before comment.add or comment.anchor"
             ));
         }
     }

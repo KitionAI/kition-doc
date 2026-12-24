@@ -310,6 +310,16 @@ impl<'s> Flows<'s> {
     }
 }
 
+/// The object `id` names: a paragraph's by the id an agent reads it by (`para:1F3542F4`, as every
+/// reply to one names objects), any other by its own.
+fn object_named(s: &Session, id: &str) -> Option<ObjectId> {
+    if kition_doc_doc::ids::parse_paragraph(id).is_none() {
+        return Some(ObjectId::from_string(id));
+    }
+    let state = s.kdm()?.kdm_state();
+    state.tool_ids().resolve(id, |object| state.exists(object)).ok()
+}
+
 /// Where an anchor's range says it is now: its story, and where the range starts and ends in
 /// that story's flow (`None` for an anchor whose ids name nothing shown here).
 fn expected<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(StoryRef, Option<usize>, Option<usize>)> {
@@ -328,8 +338,8 @@ fn expected<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<
         return Some((story, at, at.map(|i| i.saturating_add(length.unwrap_or(0)))));
     }
     let positions = flows.positions(s)?;
-    let (part, path, chars) = positions.view_position(&ObjectId::from_string(first), start.unwrap_or(0))?;
-    let last = ids.last().and_then(|id| positions.view_position(&ObjectId::from_string(*id), usize::MAX)).map(|(_, path, _)| path);
+    let (part, path, chars) = positions.view_position(&object_named(s, first)?, start.unwrap_or(0))?;
+    let last = ids.last().and_then(|id| positions.view_position(&object_named(s, id)?, usize::MAX)).map(|(_, path, _)| path);
     let story = part.map_or(StoryRef::Body, StoryRef::Part);
     let flow = flows.of(s, story);
     let para = flow.para(&Path(path))?;
