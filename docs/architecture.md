@@ -14,7 +14,7 @@ only depend on crates in lower layers.
 | L1 | `doc` | Document model: stories, paragraphs, runs, tables, sections, styles, numbering, fields, notes, comments, revisions, equations (OMML-shaped math tree, linear/LaTeX input); edit primitives; bidi |
 | L1 | `fonts` | Font database (the kit's OFL fonts, the ones the host lends, system fonts in tests; Fonts, below), metrics, outlines, shaping with HarfRust, Word font substitution (`word.rs`: Carlito ↔ Calibri, Caladea ↔ Cambria, Liberation ↔ Arial/Times/Courier), OpenType MATH |
 | L1 | `metafile` | Windows Metafiles (WMF) and Enhanced Metafiles (EMF) read into a neutral vector model of paths, bitmaps and lines of text |
-| L1 | `proof` | Spelling (public-domain English word list), suggestions, rule-based grammar, hyphenation patterns |
+| L1 | `proof` | Spelling (public-domain English word list), suggestions, rule-based grammar |
 | L2 | `layout` | Shaping runs, line breaking, tabs, lists, tables (row splitting, floating tables), pagination, headers/footers, notes, floating objects and wrap, math layout, fields, hit testing; produces a display list |
 | L2 | `docx` | OOXML WordprocessingML reader and writer (Transitional and Strict namespaces, `.docx/.docm/.dotx/.dotm`), OMML, custom properties, VBA parts preserved |
 | L2 | `docbin` | Word 97-2003 `.doc` reader ([MS-DOC]: FIB, piece table, FKPs, SPRMs, stylesheet, lists, tables, notes, pictures) over a CFB container |

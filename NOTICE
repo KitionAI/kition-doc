@@ -18,8 +18,8 @@ Third-party material
   License 1.1 (below).
 - JetBrains Mono (assets/fonts/JetBrainsMono-Regular.ttf): Copyright 2020 The JetBrains Mono
   Project Authors, SIL Open Font License 1.1 (below).
-- English word list (assets/hyphenation/en-us.dic): from the Moby Hyphenator II list by Grady Ward,
-  public domain; hyphenation patterns trained from it (assets/hyphenation/en-us.pat), CC0-1.0.
+- English word list (compiled in from kition-sdk's kition-hyphenation): from the Moby Hyphenator II
+  list by Grady Ward, public domain.
 
 MIT License (WordCraft)
 

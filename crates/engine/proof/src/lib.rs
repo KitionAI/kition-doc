@@ -1,19 +1,16 @@
 //! Kition Doc proofing.
 //!
-//! - **Spelling** against the public-domain Moby word list (~160k words, the same list that
-//!   drives hyphenation), with inflections (`-s`, `-es`, `-ed`, `-ing`, `-ly`, `'s`…), a user
+//! - **Spelling** against the public-domain Moby word list (~160k words, [`kition_hyphenation`]'s
+//!   dictionary), with inflections (`-s`, `-es`, `-ed`, `-ing`, `-ly`, `'s`…), a user
 //!   dictionary and ignore lists; suggestions by edit distance.
 //! - **Grammar** checks that are cheap and reliable: repeated words, `a`/`an`, capital letter
 //!   after a sentence end, spaces before punctuation, doubled spaces.
-//! - **Hyphenation** ([`hyphen`]): dictionary, Liang patterns, heuristic.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
-
-pub mod dict;
-pub mod hyphen;
-pub mod patterns;
 
 use std::collections::HashSet;
 use std::sync::{OnceLock, RwLock};
+
+use kition_hyphenation::Dictionary;
 
 /// A problem found in text: byte range, kind, message and suggestions.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,7 +124,7 @@ const EXTRA: &[&str] = &[
 ];
 
 fn known_core(w: &str) -> bool {
-    let d = dict::Dictionary::en_us();
+    let d = Dictionary::en_us();
     if d.get(w).is_some() || EXTRA.contains(&w) || COMMON.split(' ').any(|c| c == w) {
         return true;
     }
@@ -215,7 +212,7 @@ pub fn suggest(word: &str, max: usize) -> Vec<String> {
     if n == 0 || n > 40 {
         return Vec::new();
     }
-    let d = dict::Dictionary::en_us();
+    let d = Dictionary::en_us();
     let mut scored: Vec<(usize, i64, String)> = Vec::new();
     let target: Vec<char> = lower.chars().collect();
     for (w, _) in d.iter() {
@@ -426,7 +423,7 @@ mod tests {
 
     #[test]
     fn dictionary_loads() {
-        assert!(dict::Dictionary::en_us().len() > 100_000);
+        assert!(Dictionary::en_us().len() > 100_000);
     }
 
     #[test]
@@ -489,8 +486,8 @@ mod tests {
 
     #[test]
     fn hyphenation() {
-        let l = hyphen::Limits::default();
-        assert!(hyphen::hyphenate_word("hyphenation", &l).matches('-').count() >= 2);
+        let l = kition_hyphenation::Limits::default();
+        assert!(kition_hyphenation::hyphenate_word("hyphenation", &l, kition_hyphenation::Lang::English).matches('-').count() >= 2);
     }
 
     proptest::proptest! {
@@ -499,7 +496,7 @@ mod tests {
             let _ = check_spelling(&s);
             let _ = check_grammar(&s);
             let _ = suggest(&s, 3);
-            let _ = hyphen::hyphen_points(&s, &hyphen::Limits::default());
+            let _ = kition_hyphenation::hyphen_points(&s, &kition_hyphenation::Limits::default(), kition_hyphenation::Lang::English);
         }
     }
 }

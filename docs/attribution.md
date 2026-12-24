@@ -6,10 +6,10 @@ Every non-code asset in this repository (fonts, icons, images, example documents
 
 Generated-in-code art is original and has no file to list: the sample documents (`crates/engine/engine/src/sample.rs`), the table and style previews, and theme colours (`crates/engine/engine/src/cmd/design.rs`).
 
+The English word list spelling is checked with is compiled in from kition-sdk's `kition-hyphenation`: the Moby Hyphenator II list by Grady Ward, public domain.
+
 | Asset | Author | Source | License | Notes |
 |---|---|---|---|---|
-| `assets/hyphenation/en-us.pat` | Upstream contributors (generated) | trained from the Moby list with a Liang patgen | Public Domain (CC0-1.0) | Our own Liang hyphenation patterns (no TeX patterns) |
-| `assets/hyphenation/en-us.dic` | Grady Ward (Moby Hyphenator II word list); converted by upstream contributors | https://www.gutenberg.org/ebooks/3204 (file `mhyph.txt`, SHA-256 `eeb30474c86b8af3469035ec1a0913e35905325ca885290db9dfed9881e230ac`) | Public Domain | ~165k words with break points; drives spelling and hyphenation |
 | `assets/fonts/Inter-Medium.ttf` | Rasmus Andersson / The Inter Project Authors | https://github.com/rsms/inter | OFL-1.1 (`assets/fonts/OFL-Inter.txt`) | Open-source typeface (Latin UI/document font) |
 | `assets/fonts/Inter-Regular.ttf` | Rasmus Andersson / The Inter Project Authors | https://github.com/rsms/inter | OFL-1.1 (`assets/fonts/OFL-Inter.txt`) | Open-source typeface (Latin UI/document font) |
 | `assets/fonts/Inter-SemiBold.ttf` | Rasmus Andersson / The Inter Project Authors | https://github.com/rsms/inter | OFL-1.1 (`assets/fonts/OFL-Inter.txt`) | Open-source typeface (Latin UI/document font) |

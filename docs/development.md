@@ -40,7 +40,7 @@ that was not there before.
 | `kit.json` | The kit manifest (KHP) |
 | `features.yaml`, `cases/` | The feature catalogue and its cases ([quality.md](quality.md)) |
 | `docs/` | Documents: entry documents at the first level, parity documents in `docs/parity/` |
-| `assets/` | Fonts and hyphenation data the engine ships with; `readme/`: the README's pictures |
+| `assets/` | Fonts the engine ships with; `readme/`: the README's pictures |
 | `tools/` | The repository's own tools: `tools/xtask` (`cargo xtask`) |
 
 ## The contract

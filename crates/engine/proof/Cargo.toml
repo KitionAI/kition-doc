@@ -4,14 +4,13 @@ version.workspace = true
 publish = false
 edition.workspace = true
 license.workspace = true
-description = "Kition Doc proofing: spelling (public-domain word list), suggestions, grammar checks, hyphenation"
+description = "Kition Doc proofing: spelling (public-domain word list), suggestions, grammar checks"
 
 [lints]
 workspace = true
 
 [dependencies]
-log = { workspace = true }
-miniz_oxide = "0.8"
+kition-hyphenation = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
