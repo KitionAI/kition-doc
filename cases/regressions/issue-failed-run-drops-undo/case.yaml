@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-failed-run-drops-undo
+feature: doc.agent.act
+intent: >-
+  A failed `doc_run` leaves a saved document as it was, the agent's undo steps too. Each step of an agent
+  or a host is one undo step: two `text.insert` of two calls were one, so taking the failed call's back took
+  the saved one with it, and an agent's text joined the person's typing. A document whose edits since the
+  save were all undone has nothing unsaved; it said it had, and the host read the file again, which lost
+  every undo step.
+layer: gate
+dimension: data-safety
+source: { kind: issue, from: "the kit's own test of a failed run", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: an_agents_insertions_are_undone_one_by_one }
+  - cargo-test: { package: kition-doc-engine, filter: edits_undone_to_the_save_leave_nothing_unsaved }
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: a_failed_run_leaves_the_inspection_as_it_was }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"
+timeout_s: 900

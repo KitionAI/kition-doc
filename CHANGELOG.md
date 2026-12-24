@@ -4,6 +4,8 @@
 
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `doc_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `paragraph.insert`.
 - The summary of a document says what is in it (`3 pages, 850 words`, or `empty`). It was the size of the picture.
+- Each `text.insert` of an agent or a host is an undo step of its own. Two in a row were one, so an undo took back an earlier, saved insertion with the last, and an agent's text joined the typing of the person before it.
+- A document whose edits since the last save were all undone has nothing to save. A failed `doc_run` no longer loses the agent's undo steps of the calls before it.
 
 ## 0.2.7
 

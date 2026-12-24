@@ -1984,6 +1984,79 @@ fn styles_apply_by_name() {
     assert!(s.dirty);
 }
 
+/// Only a person's typing is one step: each `text.insert` of an agent or a host is its own, in one
+/// call or in two, and none joins the person's typing around it. Before, one undo took back an
+/// agent's earlier, saved insertion with the last.
+#[test]
+fn an_agents_insertions_are_undone_one_by_one() {
+    use kdm_model::kition_kit::kdm::{Origin, UndoScope};
+    let text = |s: &Session| s.doc.plain_text(StoryRef::Body).trim_end().to_owned();
+    let (person, agent) = (Origin::person("person:local"), Origin::agent("agent:test"));
+    let mut s = s();
+    let insert = |s: &mut Session, text: &str, origin: &Origin| s.execute_as("text.insert", &json!({ "text": text }), origin).unwrap();
+    insert(&mut s, "a", &person);
+    insert(&mut s, "b", &person);
+    insert(&mut s, "One", &agent);
+    insert(&mut s, "Two", &agent);
+    insert(&mut s, "c", &person);
+    assert_eq!(text(&s), "abOneTwoc");
+    assert!(s.undo_in(UndoScope::Agent));
+    assert_eq!(text(&s), "abOnec");
+    assert!(s.undo_in(UndoScope::Agent));
+    assert_eq!(text(&s), "abc");
+    assert!(s.undo_in(UndoScope::Person));
+    assert_eq!(text(&s), "ab");
+    assert!(s.undo_in(UndoScope::Person));
+    assert_eq!(text(&s), "", "the person's typing is one step");
+}
+
+/// A document whose edits since the save were all undone is what its file holds: nothing is
+/// unsaved. Before, an undo was one more edit, and a host that takes a failed run back with it
+/// closed the document and lost the undo steps before that run.
+#[test]
+fn edits_undone_to_the_save_leave_nothing_unsaved() {
+    for stamped in [false, true] {
+        let mut s = s();
+        s.stamp_edits = stamped;
+        // One undo step each.
+        let insert = |s: &mut Session, text: &str| {
+            run(s, "text.insert", json!({ "text": text }));
+            s.close_typing();
+        };
+        let save = |s: &mut Session| if stamped { s.saved_as_is() } else { s.save_stamped() };
+        insert(&mut s, "One ");
+        save(&mut s);
+        s.file_saved();
+        assert!(!s.dirty);
+        insert(&mut s, "Two ");
+        insert(&mut s, "Three ");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(s.dirty, "one of two edits undone");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(!s.dirty, "as the file has it");
+        run(&mut s, "edit.redo", json!({}));
+        assert!(s.dirty);
+        run(&mut s, "edit.undo", json!({}));
+        run(&mut s, "edit.undo", json!({}));
+        assert!(s.dirty, "the file has the first edit");
+        run(&mut s, "edit.redo", json!({}));
+        assert!(!s.dirty);
+        // A save that did not reach the file changes nothing about what the file holds.
+        insert(&mut s, "Lost ");
+        save(&mut s);
+        insert(&mut s, "Four ");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(s.dirty, "the file never got the last save");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(!s.dirty);
+        // The password is saved too, and no undo takes it back.
+        run(&mut s, "file.encrypt", json!({"password": "hunter2"}));
+        insert(&mut s, "Five ");
+        run(&mut s, "edit.undo", json!({}));
+        assert!(s.dirty, "the file has no password yet");
+    }
+}
+
 #[test]
 fn styles_apply_pane_is_not_an_edit() {
     let mut s = s();

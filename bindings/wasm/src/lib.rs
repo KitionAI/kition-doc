@@ -1173,7 +1173,7 @@ impl KitDocument for DocDocument {
     }
 
     fn mark_saved(&mut self) {
-        self.session().dirty = false;
+        self.session().file_saved();
     }
 }
 

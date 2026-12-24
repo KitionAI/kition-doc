@@ -294,6 +294,9 @@ pub struct Session {
     /// stamp it was written with: a save with nothing new since writes that stamp again, so its
     /// bytes are the same ([`Session::save_stamped`]).
     pub(crate) saved: Option<Document>,
+    /// What the document's file holds ([`Session::file_saved`]): the document last written to it and
+    /// the password it was written with. `None` until a save reached it.
+    on_file: Option<(Document, Option<crate::io::Password>)>,
     /// The undo limit (default 500).
     pub(crate) undo_limit: usize,
     /// How many undo steps were ever pushed (only grows): the KDM state bridge finds the steps a
@@ -451,6 +454,7 @@ impl Session {
         fork.column = self.column.clone();
         fork.column_mode = self.column_mode;
         fork.saved = self.saved.clone();
+        fork.on_file = self.on_file.clone();
         fork.host_files = self.host_files;
         fork.agent_gate = self.agent_gate;
         fork.stable_ids = self.stable_ids;
@@ -530,6 +534,7 @@ impl Session {
             column_mode: false,
             stretches: Vec::new(),
             saved: None,
+            on_file: None,
         };
         session.saved = session.stamped_baseline();
         session
@@ -705,6 +710,24 @@ impl Session {
         }
         self.saved = Some(self.doc.clone());
     }
+    /// The last save ([`Session::stamp_save`], [`Session::save_stamped`], [`Session::saved_as_is`])
+    /// reached the document's file: nothing is unsaved.
+    pub fn file_saved(&mut self) {
+        self.on_file = self.saved.clone().map(|doc| (doc, self.password.clone()));
+        self.dirty = false;
+    }
+    /// After an undo or a redo: a document that is what its file holds, but for the save stamp, has
+    /// nothing to save.
+    fn clean_when_on_file(&mut self) {
+        if let Some((written, password)) = &self.on_file
+            && self.dirty
+            && *password == self.password
+        {
+            let mut doc = self.doc.clone();
+            copy_stamp(&written.properties, &mut doc.properties);
+            self.dirty = doc != *written;
+        }
+    }
     /// The document as a save writes it, stamped like [`Session::stamp_save`], leaving the
     /// document (and its KDM state) as it is: for a front end that keeps the document's KDM state
     /// beside the file (Kition's embedded editor), where saving is not an edit of the shared
@@ -788,10 +811,14 @@ impl Session {
         self.redo_in(self.undo_scope())
     }
     pub fn undo_in(&mut self, scope: UndoScope) -> bool {
-        self.step(false, scope)
+        let done = self.step(false, scope);
+        self.clean_when_on_file();
+        done
     }
     pub fn redo_in(&mut self, scope: UndoScope) -> bool {
-        self.step(true, scope)
+        let done = self.step(true, scope);
+        self.clean_when_on_file();
+        done
     }
     fn step(&mut self, redo: bool, scope: UndoScope) -> bool {
         self.typing_open = false;
@@ -879,6 +906,7 @@ impl Session {
         self.touch();
         self.dirty = false;
         self.saved = self.stamped_baseline();
+        self.on_file = None;
         self.relayout();
     }
 
@@ -968,6 +996,7 @@ impl Session {
             stretches: _,
             // What the last save wrote: not an edit (a document taken back to it saves the same).
             saved: _,
+            on_file: _,
             undo_limit,
             // The KDM state bridge: what `restore` must take back of it is in `kdm`.
             pushed: _,
@@ -1101,6 +1130,10 @@ impl Session {
         if self.depth == 0 {
             self.run_pushed = false;
             self.comment_made = None;
+            // Only a person's typing is one undo step: an agent's or a host's command joins none.
+            if !self.by_person() {
+                self.close_typing();
+            }
             // A comment command names threads and comments by their KDM objects' ids
             // (`thread:<id>`, `comment:<id>`): every comment is one before it runs. The anchors
             // of a host's own threads name no comment, and without a KDM state count in the
@@ -1114,6 +1147,9 @@ impl Session {
         let result = self.run_command(id, params);
         self.depth = self.depth.saturating_sub(1);
         if self.depth == 0 {
+            if !self.by_person() {
+                self.close_typing();
+            }
             // Only a command that changed the document can have made a block or comment without
             // its tool id (the document had them all before it).
             if self.stable_ids && self.rev != rev && self.doc.ensure_tool_ids() {
