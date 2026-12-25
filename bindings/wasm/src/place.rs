@@ -46,8 +46,8 @@ fn positions(command: &str) -> &'static [&'static str] {
 }
 
 /// A position as a command reads it: `{block, off}`, `{story, path, off}`, or
-/// `{para: <id>, off}`, the paragraph by its tool id; `off` counts Unicode scalar values, and the
-/// position answered holds the byte offset the document keeps.
+/// `{para: <id>, off}`, the paragraph by its tool id; `off` counts characters (comment markers are
+/// none), and the position answered holds the byte offset the document keeps.
 pub(crate) fn parse(doc: &Document, value: &Value) -> Option<(Pos, bool)> {
     if let Some(id) = value.get("para").and_then(Value::as_str) {
         let at = paragraph(doc, id)?;
@@ -225,12 +225,9 @@ struct Held {
     hold: Hold,
 }
 
-fn char_index(text: &str, off: usize) -> usize {
-    let mut at = off.min(text.len());
-    while at > 0 && !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    text.get(..at).map_or(0, |prefix| prefix.chars().count())
+/// Byte offset `off` of `p`'s text as the KDM state counts it: a comment's markers are not in it.
+fn char_index(p: &kition_doc_engine::doc::Paragraph, off: usize) -> usize {
+    p.scalar_of_byte(p.clamp(off))
 }
 
 fn hex_id(prefix: char, id: Option<u32>) -> Option<String> {
@@ -402,13 +399,13 @@ impl DocDocument {
                 }
                 return Some(vec![Held { id: range.id.clone(), start: 0, end: 0, hold: Hold::Range }]);
             };
-            let text = doc.para_at(&at).map(|p| p.text.as_str()).unwrap_or_default();
+            let Some(p) = doc.para_at(&at) else { return Some(Vec::new()) };
             if let Some(under) = under {
                 under.objects.push(json!(range.id));
                 place_premises(doc, None, &at, false, &range.id, under);
             }
-            let end = if range.end > text.len() { usize::MAX } else { char_index(text, range.end) };
-            return Some(vec![Held { id: range.id.clone(), start: char_index(text, range.start), end, hold: Hold::Range }]);
+            let end = if range.end > p.len() { usize::MAX } else { char_index(p, range.end) };
+            return Some(vec![Held { id: range.id.clone(), start: char_index(p, range.start), end, hold: Hold::Range }]);
         }
         if !self.context_on.is_empty() && positions(command).is_empty() && matches!(on_family(command), Some(OnFamily::Characters)) {
             return Some(self.context_on.iter().map(|id| Held { id: id.clone(), start: 0, end: 0, hold: Hold::Formats }).collect());
@@ -433,7 +430,7 @@ impl DocDocument {
                         place_premises(doc, None, at, false, id, under);
                     }
                 }
-                let len = at.as_ref().and_then(|at| doc.para_at(at)).map_or(0, |p| p.text.chars().count());
+                let len = at.as_ref().and_then(|at| doc.para_at(at)).map_or(0, |p| p.scalar_len());
                 let hold = if k == last { Hold::LastMarks } else { Hold::Whole };
                 held.push(Held { id: id.clone(), start: len.saturating_sub(1), end: len, hold });
             }
@@ -461,7 +458,7 @@ impl DocDocument {
             }
             // The new text takes the formatting the paragraph's end continues with: the marks of
             // its last character are held, not the others'.
-            let len = p.text.chars().count();
+            let len = p.scalar_len();
             return Some(vec![Held { id, start: len.saturating_sub(1), end: len, hold: Hold::LastMarks }]);
         }
         if command == "paragraph.insert" {
@@ -504,7 +501,7 @@ impl DocDocument {
                 under.premises.push(Premise::on(id.as_str()).fields(["paragraph"]).positions(place));
                 under.premises.push(style_premise(&doc.styles, p.props.style.as_deref().unwrap_or("Normal")));
             }
-            let len = p.text.chars().count();
+            let len = p.scalar_len();
             let hold = if after || len == 0 { Hold::Enter } else { Hold::Range };
             return Some(vec![Held { id, start: 0, end: 0, hold }]);
         }
@@ -577,11 +574,9 @@ impl DocDocument {
             let in_last = path == last.path;
             let by_index = found.iter().filter(|(at, _)| at.path == path).all(|(_, by_index)| *by_index);
             let (start, end, hold) = match (in_first, in_last) {
-                (true, true) => {
-                    (char_index(&p.text, first.off), if last.off > p.len() { usize::MAX } else { char_index(&p.text, last.off) }, Hold::Range)
-                }
-                (false, true) => (0, if last.off > p.len() { usize::MAX } else { char_index(&p.text, last.off) }, Hold::Range),
-                _ => (0, p.text.chars().count(), Hold::Whole),
+                (true, true) => (char_index(p, first.off), if last.off > p.len() { usize::MAX } else { char_index(p, last.off) }, Hold::Range),
+                (false, true) => (0, if last.off > p.len() { usize::MAX } else { char_index(p, last.off) }, Hold::Range),
+                _ => (0, p.scalar_len(), Hold::Whole),
             };
             if let Some(under) = under.as_deref_mut() {
                 under.objects.push(json!(id));

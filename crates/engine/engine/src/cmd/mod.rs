@@ -80,8 +80,8 @@ pub fn registry() -> Registry {
 }
 
 /// Parse a position from JSON (`{"story":"body","path":[0],"off":3}` or `{"block":0,"off":3}`).
-/// `off` counts Unicode scalar values into the paragraph's text; the position answered holds
-/// the byte offset the document keeps.
+/// `off` counts characters into the paragraph's text as reads give it (comment markers are none);
+/// the position answered holds the byte offset the document keeps.
 pub fn parse_pos(doc: &kition_doc_doc::Document, v: &Value) -> Option<Pos> {
     let pos = match serde_json::from_value::<Pos>(v.clone()) {
         Ok(p) => p,
@@ -94,7 +94,8 @@ pub fn parse_pos(doc: &kition_doc_doc::Document, v: &Value) -> Option<Pos> {
     Some(doc.pos_from_scalars(pos))
 }
 
-/// A position as commands and readouts give it: `off` in Unicode scalar values, not bytes.
+/// A position as commands and readouts give it: `off` in characters, not bytes, comment markers
+/// left out.
 pub fn pos_json(doc: &kition_doc_doc::Document, p: &Pos) -> Value {
     serde_json::to_value(doc.pos_to_scalars(p)).unwrap_or(Value::Null)
 }

@@ -90,9 +90,11 @@ fn on_range(doc: &Document, value: &Value) -> Result<(OnRange, Pos), String> {
             "`on` item {value}: `start` {start} and `end` {end} are not a range of paragraph `{id}`, whose text ends at {len}; give 0 <= start <= end <= {len}"
         ));
     }
-    // Offsets count Unicode scalar values; the range keeps the paragraph's byte offsets.
-    let (start, end) = (para.byte_of_scalar(start), para.byte_of_scalar(end));
-    Ok((OnRange { id: id.to_owned(), start, end }, at))
+    // Offsets count characters; the range keeps the paragraph's byte offsets, comment markers at
+    // its ends left outside.
+    let (start, end) = (Pos { off: para.byte_of_scalar(start), ..at.clone() }, Pos { off: para.byte_of_scalar(end), ..at.clone() });
+    let (start, end) = doc.text_range(&start, &end);
+    Ok((OnRange { id: id.to_owned(), start: start.off, end: end.off }, at))
 }
 
 /// Where paragraph `id` (`para:` and eight hex digits) is: its story and path.

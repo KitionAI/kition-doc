@@ -356,6 +356,10 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     s.goal_x = None;
     let Some(unit) = p::str(v, "unit") else {
         apply(s, to, ext);
+        if ext {
+            let (anchor, focus) = s.doc.text_range(&s.sel.anchor, &s.sel.focus);
+            s.sel = Selection { anchor, focus };
+        }
         return sel_result(s);
     };
     let (from, until) = unit_at(s, &to, unit)?;
@@ -369,7 +373,7 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     let pos_of = |name: &str| super::pos_param(s, v, "caret.set", name);
     let start = pos_of("start")?.map(|p| s.doc.clamp(&p)).unwrap_or_else(|| s.sel.anchor.clone());
     let end = pos_of("end")?.map(|p| s.doc.clamp(&p)).unwrap_or_else(|| start.clone());
-    let (start, end) = if start <= end { (start, end) } else { (end, start) };
+    let (start, end) = if start <= end { s.doc.text_range(&start, &end) } else { s.doc.text_range(&end, &start) };
     if start.story != to.story || end.story != to.story {
         return Err(CmdError::Params("`start` and `end` must be in the story of `pos`".into()));
     }
@@ -414,7 +418,8 @@ fn select_all(s: &mut Session, _: &Value) -> CmdResult {
 fn select_range(s: &mut Session, v: &Value) -> CmdResult {
     let a = super::required_pos(s, v, "select.range", "anchor")?;
     let b = super::required_pos(s, v, "select.range", "focus")?;
-    s.sel = Selection { anchor: s.doc.clamp(&a), focus: s.doc.clamp(&b) };
+    let (anchor, focus) = s.doc.text_range(&s.doc.clamp(&a), &s.doc.clamp(&b));
+    s.sel = Selection { anchor, focus };
     sel_result(s)
 }
 
@@ -467,11 +472,12 @@ fn select_text(s: &mut Session, v: &Value) -> CmdResult {
     let story = super::story_param(s, v)?;
     for path in s.doc.para_paths(story) {
         let Some(p) = s.doc.para(story, &path) else { continue };
-        for (i, _) in p.text.match_indices(needle) {
+        let read = p.searched(false);
+        for (i, _) in read.text.match_indices(needle) {
             count += 1;
             if count == n {
-                s.sel =
-                    Selection { anchor: Pos { story, path: path.clone(), off: i }, focus: Pos { story, path: path.clone(), off: i + needle.len() } };
+                let (from, to) = read.place(i, i + needle.len());
+                s.sel = Selection { anchor: Pos { story, path: path.clone(), off: from }, focus: Pos { story, path: path.clone(), off: to } };
                 return sel_result(s);
             }
         }

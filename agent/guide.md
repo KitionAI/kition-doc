@@ -105,10 +105,10 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them in
   `content.paragraphs` (and `details.blocks`), each with its `id`, `index` (its place, for reading
   only), `kind`, `style` and `text`; `details.blocks` also lists a table's `cells` by row, each
-  cell's first paragraph's `id` and `text`. A field (a citation, a page number) and an equation are
-  not characters of the text: the `text` in `details.blocks` leaves them out and `objects` lists
-  them, `[{"off", "kind", "text"}]` with what each shows; `content.paragraphs` has that written
-  into its `text`, so count no offset in it.
+  cell's first paragraph's `id` and `text`. A field (a citation, a page number), an equation, a
+  picture, a drawing and an end of a bookmark are not characters of the text: the `text` in
+  `details.blocks` leaves them out and `objects` lists them, `[{"off", "kind", "text"?}]` with what
+  each shows; `content.paragraphs` has that written into its `text`, so count no offset in it.
 - Every paragraph has a stable **id**, `para:` and eight hex digits (kept in the file), in the
   body, a table cell, a header, footer or note alike. A table has its own, `table:` and eight hex
   digits, which stays when rows are added above. A page is `page:` and its number from 1. A
@@ -120,7 +120,7 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `{"id": "page:2"}`, or a paragraph's or table's id for the page it starts on.
 - A **position** is `{"para": "para:1A2B3C4D", "off": 5}`. `off` counts **characters** (Unicode
   scalar values, not UTF-8 bytes) from 0: `日本語😀` is 4 long; a paragraph's end is its text's length.
-  A field or an equation takes one place, its `off` in `objects`.
+  What `objects` lists takes one place each, its `off` there. A comment takes none.
 - A step acts on its `on`: paragraph ids select those paragraphs whole; one range
   `{"para": "para:…", "start": 0, "end": 5}` selects that text of one paragraph (equal ends are a
   caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing

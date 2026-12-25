@@ -9,6 +9,12 @@
 - A document is drawn in the fonts installed on the computer wherever Kition lends them: a family is found by any of its names, such as a Chinese font by its Chinese one, only the face a text uses is read, and a font lent for one document fills in for no other's.
 - The editor reads the fonts a document's text is set in and no others. It loaded all of the kit's, 13.8 MB, for every document.
 - A font whose licence forbids embedding is not written into a PDF. Its text is drawn as outlines and can still be found and copied.
+- A position in a paragraph with a comment is the one that was read. The two marks that hold a comment's range were counted, so everything after a comment was two characters off: replacing `DEF` in `ABCDEFGHI` by its position, with a comment on `ABC`, gave `ABXYZEFGHI`, and a content control went around the wrong text.
+- `doc_inspect` lists in `objects` everything that takes a place in a paragraph and is not in its `text`: pictures, drawings, note references and the ends of bookmarks too. A position after one was off by one with nothing to say so.
+- `select.text`, Find and Replace find a phrase that a comment or a bookmark starts or ends in. Replacing it, or deleting over one end of a bookmark, keeps the bookmark on what is left.
+- Filling in a content control keeps the comments on its content.
+- `drawing.insert` puts a chart at the place its `frame` gives. It was refused as not laid out.
+- A style made or updated from the text in a content control takes its formatting only. The control went into the style.
 
 ## 0.2.7
 

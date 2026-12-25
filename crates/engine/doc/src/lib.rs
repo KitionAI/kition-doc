@@ -26,6 +26,7 @@ pub mod para;
 pub mod props;
 pub mod resolve;
 pub mod run_marks;
+mod search;
 pub mod section;
 mod stored;
 pub mod styles;
@@ -983,17 +984,36 @@ impl Document {
         i.checked_sub(1).and_then(|j| all.get(j).cloned())
     }
 
-    /// Clamp a position into the document (valid path, char boundary).
-    /// `p` with its offset read as Unicode scalar values (how commands write positions), as the
-    /// byte offset the document keeps. A position naming no paragraph is kept as it is.
+    /// `p` with its offset read in characters (how commands write positions; comment markers are
+    /// none), as the byte offset the document keeps, where a caret stands. A position naming no
+    /// paragraph is kept as it is. Two of them as a range: [`Document::text_range`].
     pub fn pos_from_scalars(&self, p: Pos) -> Pos {
         match self.para_at(&p) {
-            Some(para) => Pos { off: para.byte_of_scalar(p.off), ..p },
+            Some(para) => {
+                let off = para.byte_of_scalar(p.off);
+                Pos { off: if off > para.len() { off } else { para.caret_beside_comments(off) }, ..p }
+            }
             None => p,
         }
     }
 
-    /// `p` with its byte offset counted in Unicode scalar values, as readouts give positions.
+    /// `a` and `b` (in either order) as the ends of the text between them: the comment markers at
+    /// either end are left outside, so what is done to the text is done inside or beside a comment
+    /// and never to one end of it. With no character between them both are where `b` is.
+    pub fn text_range(&self, a: &Pos, b: &Pos) -> (Pos, Pos) {
+        let (first, last) = if a <= b { (a, b) } else { (b, a) };
+        if first.story == last.story
+            && first.path == last.path
+            && self.para_at(first).is_some_and(|p| p.scalar_of_byte(first.off) == p.scalar_of_byte(last.off))
+        {
+            return (b.clone(), b.clone());
+        }
+        let start = Pos { off: self.para_at(first).map_or(first.off, |p| p.after_comment_markers(first.off)), ..first.clone() };
+        let end = Pos { off: self.para_at(last).map_or(last.off, |p| p.before_comment_markers(last.off)), ..last.clone() };
+        if a <= b { (start, end) } else { (end, start) }
+    }
+
+    /// `p` with its byte offset counted in characters, as readouts give positions.
     pub fn pos_to_scalars(&self, p: &Pos) -> Pos {
         match self.para_at(p) {
             Some(para) => Pos { off: para.scalar_of_byte(p.off), ..p.clone() },
@@ -1001,6 +1021,7 @@ impl Document {
         }
     }
 
+    /// Clamp a position into the document (valid path, char boundary).
     pub fn clamp(&self, p: &Pos) -> Pos {
         if let Some(para) = self.para_at(p) {
             return Pos { story: p.story, path: p.path.clone(), off: para.clamp(p.off) };

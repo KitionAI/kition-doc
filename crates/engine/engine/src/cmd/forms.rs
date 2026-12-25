@@ -1174,7 +1174,8 @@ fn picture_in(p: &Paragraph, a: usize, b: usize) -> Option<usize> {
     p.object_offsets().into_iter().find(|off| *off >= a && *off < b && matches!(p.object_at(*off), Some(InlineObject::Image { .. })))
 }
 
-/// Replaces bytes `a..b` of the paragraph at `path` with `content`, keeping its mark.
+/// Replaces bytes `a..b` of the paragraph at `path` with `content`, keeping its mark; answers where
+/// the content ends. A comment on what is replaced is on the content (as when one types over it).
 fn replace_runs(
     doc: &mut Document,
     story: StoryRef,
@@ -1183,7 +1184,7 @@ fn replace_runs(
     id: u32,
     content: &Content,
     placeholder: bool,
-) -> Result<(), CmdError> {
+) -> Result<usize, CmdError> {
     let styled = doc.styles.get("PlaceholderText").is_some();
     let max_w = doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
     let media = match content {
@@ -1193,6 +1194,8 @@ fn replace_runs(
     let p = doc.para_mut(story, path)?;
     let props = text_props(p, a, id, placeholder, styled);
     let mark = p.mark.clone();
+    let (from, to) = (Pos { story, path: path.clone(), off: a }, Pos { story, path: path.clone(), off: b });
+    let mut end = b;
     match (content, media) {
         (Content::Picture { width, height, .. }, Some(key)) => {
             if let Some(off) = picture_in(p, a, b)
@@ -1205,19 +1208,20 @@ fn replace_runs(
                 *crop = kition_doc_doc::drawing::NO_CROP;
             } else {
                 let (w, h) = fitted(*width, *height, None, max_w);
-                p.delete(a, b)?;
-                p.insert_object(a, new_picture(key, w, h), &props)?;
+                let at = doc.delete_range(&from, &to)?;
+                end = doc.insert_object(&at, new_picture(key, w, h), &props)?.off;
             }
         }
         (Content::Text(t), _) => {
-            p.delete(a, b)?;
-            p.insert_text(a, t, &props)?;
+            let at = doc.delete_range(&from, &to)?;
+            end = doc.insert_text(&at, t, &props)?.off;
         }
         (Content::Picture { .. } | Content::Document(_), _) => {}
     }
+    let p = doc.para_mut(story, path)?;
     p.mark = mark;
     p.touch();
-    Ok(())
+    Ok(end)
 }
 
 /// Gives control `change.id` its content and properties: its runs or blocks replaced, the
@@ -1228,7 +1232,9 @@ pub fn apply(doc: &mut Document, change: &Change) -> Result<(), CmdError> {
         return Err(CmdError::Failed("a document is put in its place by form.fill".into()));
     }
     match &c.place {
-        Place::Runs { story, path, start, end } => replace_runs(doc, *story, path, (*start, *end), c.id, &change.content, change.placeholder)?,
+        Place::Runs { story, path, start, end } => {
+            replace_runs(doc, *story, path, (*start, *end), c.id, &change.content, change.placeholder)?;
+        }
         Place::Blocks { story, first, count } => replace_blocks(doc, *story, first, *count, c.id, &change.content, change.placeholder)?,
         Place::Rows { .. } => return Err(CmdError::Failed("a control around rows takes its rows by form.fill".into())),
     }
@@ -1263,7 +1269,18 @@ fn replace_blocks(
         doc.insert_block(story, first, Block::Para(p))?;
         return replace_blocks(doc, story, first, count + 1, id, content, placeholder);
     }
-    // The other blocks go; a section break among them stays, on the last paragraph.
+    // The other blocks go; a section break among them stays, on the last paragraph, and so does what
+    // marks an end of a comment's range or of a bookmark, with the first paragraph's.
+    let (second, last) = (first.with_last(first.last() + 1), first.with_last(first.last() + count.saturating_sub(1)));
+    let inside: Vec<Path> =
+        doc.para_paths(story).into_iter().filter(|p| *p >= second && p.0.get(..last.0.len()).is_some_and(|q| q <= &last.0[..])).collect();
+    if let (Some(from), Some(to)) = (inside.first(), inside.last()) {
+        let to = Pos::new(story, to.clone(), doc.para(story, to).map_or(0, Paragraph::len));
+        for (marker, props) in doc.kept_markers_in(&Pos::new(story, from.clone(), 0), &to) {
+            let at = Pos::new(story, first.clone(), doc.para(story, first).map_or(0, Paragraph::len));
+            doc.insert_object(&at, marker, &props)?;
+        }
+    }
     let mut section = None;
     for k in (1..count).rev() {
         let path = first.with_last(first.last() + k);
@@ -1277,16 +1294,16 @@ fn replace_blocks(
         Content::Picture { .. } | Content::Document(_) => vec![String::new()],
     };
     let line0 = lines.first().cloned().unwrap_or_default();
-    match content {
+    let end = match content {
         Content::Picture { .. } => replace_runs(doc, story, first, (0, len), id, content, placeholder)?,
         Content::Text(_) | Content::Document(_) => replace_runs(doc, story, first, (0, len), id, &Content::Text(line0), placeholder)?,
-    }
+    };
     if section.is_some()
         && let Ok(p) = doc.para_mut(story, first)
     {
         p.section = section;
     }
-    let mut at = Pos::new(story, first.clone(), doc.para(story, first).map_or(0, Paragraph::len));
+    let mut at = Pos::new(story, first.clone(), end);
     let props = doc.para(story, first).map(|p| text_props(p, 0, id, placeholder, false)).unwrap_or_default();
     for line in lines.iter().skip(1) {
         at = doc.split_paragraph(&at)?;

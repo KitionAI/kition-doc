@@ -827,12 +827,8 @@ fn create_style(s: &mut Session, v: &Value) -> CmdResult {
         st.para = para.props.clone();
         st.para.style = None;
         st.para.numbering = None;
-        st.chr = para.props_at(s.sel.focus.off).clone();
+        st.chr = para.props_at(s.sel.focus.off).formatting();
         st.chr.style = None;
-        st.chr.link = None;
-        st.chr.ins = None;
-        st.chr.del = None;
-        st.chr.fmt_change = None;
         st.para = st.para.formatting();
     }
     s.doc.styles.upsert(st);
@@ -894,12 +890,8 @@ fn update_to_match(s: &mut Session, v: &Value) -> CmdResult {
         Some(n) => style_id(s, n)?,
         None => para.props.style.clone().unwrap_or_else(|| "Normal".into()),
     };
-    let mut chr = para.props_at(f.off).clone();
+    let mut chr = para.props_at(f.off).formatting();
     chr.style = None;
-    chr.link = None;
-    chr.ins = None;
-    chr.del = None;
-    chr.fmt_change = None;
     let mut pp = para.props.formatting();
     pp.style = None;
     pp.numbering = None;

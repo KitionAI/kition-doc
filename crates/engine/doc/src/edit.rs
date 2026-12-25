@@ -332,14 +332,15 @@ impl Document {
         crate::paths_of_blocks(blocks, first, last).into_iter().filter(|p| *p >= a.path && *p <= b.path).collect()
     }
 
-    /// The comment range markers in `a..b` (same story), in document order, with their run
-    /// properties.
-    fn comment_markers_in(&self, a: &Pos, b: &Pos) -> Vec<(InlineObject, CharProps)> {
+    /// The markers in `a..b` (same story) that a deletion of its text keeps, in document order, with
+    /// their run properties: those of comments' ranges, and the one end of a bookmark whose other end
+    /// is outside.
+    pub fn kept_markers_in(&self, a: &Pos, b: &Pos) -> Vec<(InlineObject, CharProps)> {
         let paths = if a.path == b.path { vec![a.path.clone()] } else { self.paths_between(a, b) };
         let mut out = Vec::new();
         for path in paths {
             let Some(p) = self.para(a.story, &path) else { continue };
-            if !p.objects.iter().any(InlineObject::is_comment_marker) {
+            if !p.objects.iter().any(|o| o.is_comment_marker() || o.bookmark().is_some()) {
                 continue;
             }
             let from = if path == a.path { a.off } else { 0 };
@@ -347,30 +348,36 @@ impl Document {
             for off in p.object_offsets() {
                 if off >= from
                     && off < to
-                    && let Some(o) = p.object_at(off).filter(|o| o.is_comment_marker())
+                    && let Some(o) = p.object_at(off).filter(|o| o.is_comment_marker() || o.bookmark().is_some())
                 {
                     out.push((o.clone(), p.props_of_char(off).clone()));
                 }
             }
         }
+        let both = |name: &str| out.iter().filter(|(o, _)| o.bookmark() == Some(name)).count() > 1;
+        let whole: Vec<bool> = out.iter().map(|(o, _)| o.bookmark().is_some_and(both)).collect();
+        let mut whole = whole.into_iter();
+        out.retain(|_| !whole.next().unwrap_or(false));
         out
     }
 
     /// Delete `a..b`. Returns the position where the deletion collapsed to. Comment range markers
     /// in it are not deleted with the text: they close up at that position, the starts before it
     /// and the ends after it, so a comment keeps what is left of its range (and text typed there
-    /// goes into it). A comment's text all deleted leaves its two markers side by side.
+    /// goes into it). A comment's text all deleted leaves its two markers side by side. A bookmark
+    /// with one end in it keeps what is left of its range in the same way; one all in it goes.
     pub fn delete_range(&mut self, a: &Pos, b: &Pos) -> Result<Pos> {
         let (a, b) = order(a, b);
         if a == b {
             return Ok(a);
         }
-        let markers = if a.story == b.story { self.comment_markers_in(&a, &b) } else { Vec::new() };
+        let markers = if a.story == b.story { self.kept_markers_in(&a, &b) } else { Vec::new() };
         let mut at = self.delete_text_range(&a, &b)?;
         if markers.is_empty() {
             return Ok(at);
         }
-        let (starts, ends): (Vec<_>, Vec<_>) = markers.into_iter().partition(|(o, _)| matches!(o, InlineObject::CommentStart { .. }));
+        let (starts, ends): (Vec<_>, Vec<_>) =
+            markers.into_iter().partition(|(o, _)| matches!(o, InlineObject::CommentStart { .. } | InlineObject::BookmarkStart { .. }));
         for (o, props) in starts {
             at = self.insert_object(&at, o, &props)?;
         }
@@ -479,9 +486,15 @@ impl Document {
         Ok(())
     }
 
-    /// Copy `a..b` into a fragment (with copies of the text boxes and the comment threads in it).
+    /// Copy `a..b` into a fragment (with copies of the text boxes and the comment threads in it, those
+    /// on the whole of the text too, whose markers stand beside the range).
     pub fn copy_range(&self, a: &Pos, b: &Pos) -> Fragment {
-        let mut blocks = self.copy_blocks(a, b);
+        let (mut a, mut b) = order(a, b);
+        if a != b {
+            a.off = self.para_at(&a).and_then(|p| p.with_comment_ends(Some(a.off), None).0).unwrap_or(a.off);
+            b.off = self.para_at(&b).and_then(|p| p.with_comment_ends(None, Some(b.off)).1).unwrap_or(b.off);
+        }
+        let mut blocks = self.copy_blocks(&a, &b);
         let parts = self.text_box_parts(&blocks);
         let (comments, comment_texts) = self.fragment_comments(&mut blocks);
         Fragment { blocks, parts, comments, comment_texts }

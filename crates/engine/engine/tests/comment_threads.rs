@@ -316,28 +316,6 @@ fn commented_beta() -> Session {
     s
 }
 
-/// Where the `n`-th character of the first paragraph's visible text is (comment markers
-/// skipped), in characters of the paragraph (markers counted), as `caret.set` takes it.
-fn visible(s: &Session, n: usize) -> usize {
-    let p = s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(0)).unwrap_or_else(|| panic!("a paragraph"));
-    let mut seen = 0;
-    let mut k = 0;
-    for (at, c) in p.text.chars().enumerate() {
-        if c == kition_doc_engine::doc::para::OBJ {
-            let marker = p.objects.get(k).is_some_and(|o| o.is_comment_marker());
-            k += 1;
-            if marker {
-                continue;
-            }
-        }
-        if seen == n {
-            return at;
-        }
-        seen += 1;
-    }
-    p.text.chars().count()
-}
-
 fn quotes(s: &mut Session) -> Vec<Value> {
     threads(s).iter().map(|t| t["anchor"]["quote"].clone()).collect()
 }
@@ -359,8 +337,7 @@ fn deleting_a_comments_whole_text_deletes_its_thread_and_undo_brings_it_back() {
 
     // A selection around it, markers and all.
     let mut s = commented_beta();
-    let (from, to) = (visible(&s, 4), visible(&s, 12));
-    select(&mut s, 0, from, to);
+    select(&mut s, 0, 4, 12);
     run(&mut s, "text.delete", json!({}));
     assert!(threads(&mut s).is_empty());
     assert_eq!(s.doc.plain_text(kition_doc_engine::doc::StoryRef::Body), "Alphamma.");
@@ -370,29 +347,24 @@ fn deleting_a_comments_whole_text_deletes_its_thread_and_undo_brings_it_back() {
 fn deleting_part_of_a_comments_text_narrows_its_range() {
     // From before the range into it: the range starts where the deletion did.
     let mut s = commented_beta();
-    let (from, to) = (visible(&s, 3), visible(&s, 8));
-    select(&mut s, 0, from, to);
+    select(&mut s, 0, 3, 8);
     run(&mut s, "text.backspace", json!({}));
     assert_eq!(quotes(&mut s), [json!("ta")]);
     // From inside it past its end.
     let mut s = commented_beta();
-    let (from, to) = (visible(&s, 8), visible(&s, 13));
-    select(&mut s, 0, from, to);
+    select(&mut s, 0, 8, 13);
     run(&mut s, "text.delete", json!({}));
     assert_eq!(quotes(&mut s), [json!("be")]);
     // Backspace just after the range takes its last character; Delete just before it its first.
     let mut s = commented_beta();
-    let after = visible(&s, 10);
-    select(&mut s, 0, after, after);
+    select(&mut s, 0, 10, 10);
     run(&mut s, "text.backspace", json!({}));
-    let before = visible(&s, 6);
-    select(&mut s, 0, before, before);
+    select(&mut s, 0, 6, 6);
     run(&mut s, "text.delete", json!({}));
     assert_eq!(quotes(&mut s), [json!("et")]);
     // Typing over the whole range, markers and all, keeps the comment on what is typed.
     let mut s = commented_beta();
-    let (from, to) = (visible(&s, 6), visible(&s, 10));
-    select(&mut s, 0, from - 1, to + 1);
+    select(&mut s, 0, 5, 11);
     run(&mut s, "text.insert", json!({ "text": "BETA" }));
     assert_eq!(quotes(&mut s), [json!("BETA")]);
 }
@@ -401,8 +373,7 @@ fn deleting_part_of_a_comments_text_narrows_its_range() {
 fn copied_comments_are_new_comments_and_cut_ones_move() {
     // Copy and paste: a second thread, its own comments and ids, the first one unchanged.
     let mut s = commented_beta();
-    let end = visible(&s, 17);
-    select(&mut s, 0, 0, end);
+    select(&mut s, 0, 0, 17);
     run(&mut s, "edit.copy", json!({}));
     run(&mut s, "caret.docEnd", json!({}));
     run(&mut s, "text.newParagraph", json!({}));
@@ -426,8 +397,7 @@ fn copied_comments_are_new_comments_and_cut_ones_move() {
 
     // Cut and paste: the same thread, moved.
     let mut s = commented_beta();
-    let end = visible(&s, 17);
-    select(&mut s, 0, 0, end);
+    select(&mut s, 0, 0, 17);
     run(&mut s, "edit.cut", json!({}));
     assert!(threads(&mut s).is_empty(), "cut, the thread is on the clipboard");
     run(&mut s, "text.insert", json!({ "text": "Before. " }));
@@ -654,7 +624,7 @@ fn mentions_are_checked_listed_replaced_and_kept_in_the_file() {
     assert_eq!(mentions_of(&reread[0], 1), by_name(mentions_of(&listed[0], 1)));
 
     // Copied and pasted, the copy mentions the same people.
-    let end = s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(1)).map_or(0, |p| p.text.chars().count());
+    let end = s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(1)).map_or(0, |p| p.scalar_len());
     select(&mut s, 1, 0, end);
     run(&mut s, "edit.copy", json!({}));
     run(&mut s, "caret.docEnd", json!({}));
@@ -742,9 +712,8 @@ fn a_suggestion_on_text_that_changed_is_not_accepted() {
     let plain = run(&mut s, "comment.add", json!({ "body": "No suggestion", "name": "Ann" }))["id"].clone();
     assert!(s.run("comment.accept", &json!({ "id": plain })).is_err());
     assert!(s.run("comment.reject", &json!({ "id": plain })).is_err());
-    // A suggestion that says what the text already says is refused ("Alpha", after the new
-    // thread's start marker).
-    select(&mut s, 0, 1, 6);
+    // A suggestion that says what the text already says is refused ("Alpha").
+    select(&mut s, 0, 0, 5);
     assert!(s.run("comment.add", &json!({ "body": "x", "name": "Ann", "suggest": { "text": "Alpha" } })).is_err());
 }
 

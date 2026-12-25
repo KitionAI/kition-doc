@@ -787,7 +787,8 @@ fn at(path: &[usize], off: usize) -> Value {
 }
 
 /// A row's position, whose `off` the readers wrote in bytes of the paragraph's text (an
-/// object's anchor three, `end` the largest offset), as commands take it: `off` in characters.
+/// object's anchor three, `end` the largest offset), as commands take it: `off` in characters, of
+/// which a comment's markers are none.
 fn in_characters(doc: &mut DocDocument, pos: &Value) -> Value {
     let Some(off) = pos.get("off").and_then(Value::as_u64).map(|off| off as usize) else { return pos.clone() };
     let path = pos.get("path").cloned().or_else(|| pos.get("block").map(|block| json!([block])));
@@ -796,7 +797,11 @@ fn in_characters(doc: &mut DocDocument, pos: &Value) -> Value {
     let text = read["paragraph"]["text"].as_str().unwrap_or_default().to_owned();
     // Past the end (`end` is written as the largest offset) is the paragraph's end, as it was
     // when the rows were written.
-    let chars = text.char_indices().take_while(|(at, _)| *at < off).count();
+    let before = || text.char_indices().take_while(|(at, _)| *at < off);
+    let objects = before().filter(|(_, c)| *c == kition_doc_doc::para::OBJ).count();
+    let listed = read["paragraph"]["objects"].as_array().into_iter().flatten().take(objects);
+    let markers = listed.filter(|o| matches!(o["kind"].as_str(), Some("commentStart" | "commentEnd"))).count();
+    let chars = before().count() - markers;
     let mut out = pos.clone();
     out["off"] = json!(chars);
     out

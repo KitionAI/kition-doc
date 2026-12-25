@@ -44,9 +44,10 @@ pub fn document(doc: &mut DocDocument) -> Result<Document, String> {
     kdm_model::read_document(&kdm_state, &blobs).map(|(document, _)| document).map_err(|error| error.to_string())
 }
 
-/// The body's top-level paragraphs: block index and text.
+/// The body's top-level paragraphs: block index and text, as a position counts it (a comment's
+/// markers are in the view's text only).
 fn paragraphs(document: &Document) -> Vec<(usize, String)> {
-    document.body.iter().enumerate().filter_map(|(index, block)| block.as_para().map(|para| (index, para.text.clone()))).collect()
+    document.body.iter().enumerate().filter_map(|(index, block)| block.as_para().map(|para| (index, para.without_comment_markers().text))).collect()
 }
 
 /// Character `at` of the paragraphs joined by `\n`, as a body position `{block, off}` (`off` in

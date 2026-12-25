@@ -325,27 +325,16 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
     let mut out = Vec::new();
     for path in s.doc.para_paths(story) {
         let Some(p) = s.doc.para(story, &path) else { continue };
-        // The paragraph as it reads, and its stretches of live text as
-        // (start in `live`, start in the paragraph, length).
-        let mut live = String::new();
-        let mut spans: Vec<(usize, usize, usize)> = Vec::new();
-        for (r, c) in p.run_ranges() {
-            let Some(t) = p.text.get(r.clone()).filter(|_| c.del.is_none()) else { continue };
-            match spans.last_mut() {
-                Some((_, raw, n)) if *raw + *n == r.start => *n += t.len(),
-                _ => spans.push((live.len(), r.start, t.len())),
-            }
-            live.push_str(t);
-        }
-        for (at, raw, n) in spans {
-            for m in re.find_iter(Input::new(&live).range(at..at + n)) {
+        let live = p.searched(true);
+        for stretch in live.stretches() {
+            for m in re.find_iter(Input::new(&live.text).range(stretch)) {
                 if m.is_empty() {
                     continue;
                 }
-                let (a, b) = (raw + m.start().saturating_sub(at), raw + m.end().saturating_sub(at));
-                if !names_objects && live.get(m.start()..m.end()).is_some_and(|t| t.contains('\u{FFFC}')) {
+                if !names_objects && live.text.get(m.start()..m.end()).is_some_and(|t| t.contains('\u{FFFC}')) {
                     continue;
                 }
+                let (a, b) = live.place(m.start(), m.end());
                 out.push((Pos { story, path: path.clone(), off: a }, Pos { story, path: path.clone(), off: b }));
                 if out.len() >= 100_000 {
                     return Ok(out);

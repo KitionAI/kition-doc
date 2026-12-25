@@ -5,7 +5,7 @@
 //! positions travel between people; `kdm-model`'s `caret` maps between the two.
 
 use kition_doc_doc::para::OBJ;
-use kition_doc_doc::{InlineObject, Paragraph, Path, Pos, StoryRef};
+use kition_doc_doc::{Paragraph, Path, Pos, StoryRef};
 use serde_json::{Value, json};
 
 use crate::{CmdResult, CommandSpec, Session};
@@ -32,53 +32,16 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// Whether the inline object a paragraph holds at the `k`-th U+FFFC is a comment anchor, which
-/// the KDM state keeps beside the content and does not count in the text.
-fn is_comment_anchor(p: &Paragraph, k: usize) -> bool {
-    matches!(p.objects.get(k), Some(InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. }))
-}
-
-/// Byte offset `off` of `p`'s text as a KDM state offset: characters before it, comment anchors
-/// left out.
+/// Byte offset `off` of `p`'s text as a KDM state offset, which counts characters as a position
+/// does: comment markers, kept beside the content there, are none.
 pub(crate) fn to_chars(p: &Paragraph, off: usize) -> usize {
-    let mut k = 0usize;
-    let mut n = 0usize;
-    for (at, c) in p.text.char_indices() {
-        if at >= off {
-            break;
-        }
-        if c == OBJ {
-            k += 1;
-            if is_comment_anchor(p, k - 1) {
-                continue;
-            }
-        }
-        n += 1;
-    }
-    n
+    p.scalar_of_byte(off.min(p.text.len()))
 }
 
-/// KDM state offset `chars` of `p`'s text (comment anchors left out) as a byte offset: right after
-/// the `chars`-th counted character, at the end when there are fewer.
+/// KDM state offset `chars` of `p`'s text as a byte offset: right after the `chars`-th counted
+/// character, at the end when there are fewer.
 pub(crate) fn to_bytes(p: &Paragraph, chars: usize) -> usize {
-    if chars == 0 {
-        return 0;
-    }
-    let mut k = 0usize;
-    let mut n = 0usize;
-    for (at, c) in p.text.char_indices() {
-        if c == OBJ {
-            k += 1;
-            if is_comment_anchor(p, k - 1) {
-                continue;
-            }
-        }
-        n += 1;
-        if n == chars {
-            return at + c.len_utf8();
-        }
-    }
-    p.text.len()
+    p.byte_of_scalar(chars).min(p.text.len())
 }
 
 pub(crate) fn part_of(story: StoryRef) -> Option<u32> {
@@ -202,6 +165,8 @@ fn locate(s: &mut Session, v: &Value) -> CmdResult {
 
 #[cfg(test)]
 mod tests {
+    use kition_doc_doc::InlineObject;
+
     use super::*;
 
     fn para(text: &str, objects: Vec<InlineObject>) -> Paragraph {

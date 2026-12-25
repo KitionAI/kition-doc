@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-new-style-in-a-control
+feature: doc.styles.manage
+intent: >-
+  A style made from the text in a content control, or updated to match it, takes the text's
+  formatting and not the control.
+layer: gate
+source:
+  kind: issue
+  from: A style added with the caret in a content control held the control (2026-12-25)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: comment_positions, filter: a_new_style_takes_the_formatting }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-chart-at-a-place
+feature: doc.agent.act
+intent: >-
+  drawing.insert puts a chart at the place its `frame` gives, as it does a shape. It was refused as
+  not laid out, since its place was measured before the pages held it.
+layer: gate
+source:
+  kind: issue
+  from: A chart inserted with x and y was refused (2026-12-25)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: insert_chart_at_a_place }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

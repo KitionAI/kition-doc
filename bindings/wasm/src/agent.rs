@@ -20,6 +20,7 @@
 //! The kit refuses here only what the declaration cannot say: a form of a kept command's
 //! parameters, or a command that is an agent's for some objects and not others.
 
+use kition_doc_engine::doc::drawing::DrawingKind;
 use kition_doc_engine::doc::para::OBJ;
 use kition_doc_engine::doc::{Block, Document, InlineObject, Paragraph, Pos};
 use serde_json::{Map, Value, json};
@@ -860,22 +861,38 @@ pub fn cells_of(table: &kition_doc_engine::doc::Table) -> Value {
     Value::Array(rows)
 }
 
-/// Adds to a listed paragraph, as `objects`, what its `text` leaves out and a reader sees: each
-/// field's last result (a citation, a page number), equation and kept piece of text, with its kind
-/// as the paragraph stores it and its place, `off`, where a position counts it as one character.
+/// Adds to a listed paragraph, as `objects`, what its `text` leaves out and a position counts as one
+/// character: each picture, drawing, field, equation, note reference and end of a bookmark, with its
+/// kind as the paragraph stores it, its place, `off`, and the text it shows (a field's last result).
+/// A comment takes no place.
 pub fn list_objects(listed: &mut Value, p: &Paragraph) {
-    let places = p.text.chars().enumerate().filter(|(_, c)| *c == OBJ).map(|(off, _)| off);
+    let places = p.object_offsets().into_iter().map(|at| p.scalar_of_byte(at));
     let found: Vec<Value> = places
         .zip(&p.objects)
         .filter_map(|(off, object)| {
             let kind = match object {
+                InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. } => return None,
+                InlineObject::Image { .. } => "image",
+                InlineObject::Graphic { .. } => "graphic",
+                InlineObject::Group { .. } => "group",
                 InlineObject::Field { .. } => "field",
+                InlineObject::FieldStart { .. } => "fieldStart",
+                InlineObject::FieldEnd => "fieldEnd",
+                InlineObject::NoteRef { .. } => "noteRef",
+                InlineObject::BookmarkStart { .. } => "bookmarkStart",
+                InlineObject::BookmarkEnd { .. } => "bookmarkEnd",
                 InlineObject::Equation { .. } => "equation",
                 InlineObject::Opaque { .. } => "opaque",
-                _ => return None,
+                InlineObject::Shape { kind: DrawingKind::Shape, .. } => "shape",
+                InlineObject::Shape { kind: DrawingKind::TextBox, .. } => "textBox",
+                InlineObject::Shape { kind: DrawingKind::Ink, .. } => "ink",
             };
+            let mut listed = json!({ "off": off, "kind": kind });
             let text: String = object.plain_text().chars().take(200).collect();
-            (!text.is_empty()).then(|| json!({ "off": off, "kind": kind, "text": text }))
+            if !text.is_empty() {
+                listed["text"] = json!(text);
+            }
+            Some(listed)
         })
         .collect();
     if !found.is_empty() {

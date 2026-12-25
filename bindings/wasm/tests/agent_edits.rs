@@ -322,6 +322,27 @@ fn the_selection_put_back_from_a_header_or_footer_is_no_edit() {
     }
 }
 
+/// All that takes a place in a paragraph is in `objects`, a bookmark's ends too, so a position is
+/// counted from what is read; a comment takes none, and a range in `on` is counted the same way.
+#[test]
+fn the_blocks_give_every_place_a_position_counts() {
+    let mut doc = written(&["ABCDEFGHI"]);
+    let id = ids(&doc)[0].clone();
+    let select = |from: usize, to: usize| json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } });
+    agent(&mut doc, "select.range", select(0, 3));
+    agent(&mut doc, "comment.add", json!({ "body": "Which?" }));
+    assert!(blocks(&doc)[0].get("objects").is_none(), "{}", blocks(&doc)[0]);
+    doc.execute("select.range", select(3, 6)).unwrap();
+    doc.execute("bookmark.insert", json!({ "name": "mark" })).unwrap();
+    assert_eq!(blocks(&doc)[0]["objects"], json!([{ "off": 3, "kind": "bookmarkStart" }, { "off": 7, "kind": "bookmarkEnd" }]));
+    agent(&mut doc, "select.range", select(8, 11));
+    agent(&mut doc, "text.insert", json!({ "text": "xyz" }));
+    assert_eq!(texts(&doc)[0], "ABCDEFxyz");
+    agent(&mut doc, "select.range", select(4, 7));
+    agent(&mut doc, "text.insert", json!({ "text": "-" }));
+    assert_eq!(texts(&doc)[0], "ABC-xyz");
+}
+
 /// The blocks' `text` is a paragraph's own characters. What a reader sees besides is in `objects`,
 /// each with the place it takes in the text, as a position counts it.
 #[test]

@@ -1846,6 +1846,23 @@
     "additionalProperties": true,
     "description": "the fill as drawing.describe reads it: {\"color\": {\"rgb\": \"#1F6F54\"}}, {\"gradient\": {\"stops\": [{\"position\", \"color\"}], \"angle\"?}}, {\"pattern\": {\"preset\", \"fg\", \"bg\"}}, {\"background\": true} or {\"none\": true}"
    },
+   "picture": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "type": "file",
+      "access": "read",
+      "accept": ["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+      "description": "the image file, a path in the workspace"
+     },
+     "description": {
+      "type": "string",
+      "description": "the picture's alternative text"
+     }
+    },
+    "description": "kind picture: the image file to insert"
+   },
    "stroke": {
     "additionalProperties": true,
     "description": "the outline: {color?, width? (pt), dash?} or {none: true}",
@@ -4677,7 +4694,7 @@
   "description": "Inserts a horizontal line paragraph at the caret."
  },
  "image.altText": {
-  "description": "Sets the alternative text of the selected picture."
+  "description": "Sets the alternative text of the selected picture, chart or diagram."
  },
  "image.border": {
   "description": "Sets the line around the selected picture (its stroke): the colour (the shared colour), the width in points, or removes it with null. The picture's pixels are kept.",

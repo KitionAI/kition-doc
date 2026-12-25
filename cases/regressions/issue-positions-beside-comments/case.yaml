@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-positions-beside-comments
+feature: doc.agent.act
+intent: >-
+  A position counts the characters of a paragraph as reads give them, so it means the same place
+  before and after someone comments on the text before it. The view keeps two markers for a
+  comment's range; counted, they moved every position after a comment two characters, and an
+  agent's replacement took the wrong text. A caret or a range beside a comment is beside it, a
+  phrase is found across the end of a comment or a bookmark, and a control filled in keeps the
+  comments on its content.
+layer: gate
+source:
+  kind: issue
+  from: Text replaced by position after a comment lost characters (2026-12-25)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: comment_positions }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

@@ -934,12 +934,13 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     // The panel ran `comment.add` on the selection before its field went, so this collapse comes
     // after it: the caret at the commented text's end, just before the end mark the comment put
-    // there. When the comment is in (one thread more than at the start), the caret steps over it.
+    // there. When the comment is in (one thread more than at the start), the caret set to where it is
+    // goes after the mark (a caret is set beside a comment that ends there, not in it).
     void (async () => {
       await editor.run('select.collapse', { end: true })
       const before = await ended.threads
       const at = (await ownEditor.query<{ focus?: { story?: unknown; path?: number[]; off: number } }>('file.selection'))?.focus
-      if (at && before != null && ((await countThreads(ownEditor.query)) ?? 0) > before) await editor.run('caret.set', { pos: { ...at, off: at.off + 1 } })
+      if (at && before != null && ((await countThreads(ownEditor.query)) ?? 0) > before) await editor.run('caret.set', { pos: at })
     })().catch(() => undefined)
   }
   const decider = useRef(editor)

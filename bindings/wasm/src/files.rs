@@ -176,4 +176,16 @@ mod tests {
         let problems = kition_kit::files::check(&doc.commands(), FILES, NOT_FILES);
         assert!(problems.is_empty(), "{problems:#?}");
     }
+
+    /// An agent names a picture's file by its workspace path (KHP A29), which its host turns into
+    /// the document's; the host knows it by the schema.
+    #[test]
+    fn the_file_of_an_inserted_picture_is_declared() {
+        let doc = crate::DocDocument::create("Untitled.docx", 64, 64).unwrap_or_else(|error| panic!("{error}"));
+        for commands in [doc.commands(), doc.agent_commands()] {
+            let insert = commands.iter().find(|command| command.id == "drawing.insert").and_then(|command| command.schema.as_ref());
+            let path = insert.map(|schema| schema["picture"]["properties"]["path"].clone()).unwrap_or_default();
+            assert!(kition_kit::schema::names_file(&path) && path["access"] == "read", "{path}");
+        }
+    }
 }

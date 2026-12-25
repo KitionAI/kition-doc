@@ -1038,6 +1038,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     if o.kind == dm::ObjectKind::Chart {
         if has_frame && v.get("frame").is_some_and(|f| f.get("x").is_some() || f.get("y").is_some()) {
             after.frame = o.frame;
+            s.touch(); // lay out the chart just put in: its place is measured from there
             write_back(s, "drawing.insert", uid, &before, &after, true)?;
         }
         if let Some(wrap) = wrap {
@@ -2508,5 +2509,19 @@ mod tests {
         let after = obj(&mut s, &id).frame;
         assert!(after.y > before.y + 30.0, "the shape follows its paragraph: {before:?} → {after:?}");
         assert_eq!(after.x, before.x);
+    }
+
+    /// A chart given a place goes there, as a shape does; it was refused as not laid out.
+    #[test]
+    fn insert_chart_at_a_place() {
+        let mut s = session();
+        let frame = json!({ "x": 60, "y": 200, "width": 300, "height": 150 });
+        let id = s.run("drawing.insert", &json!({ "kind": "chart", "chart": { "kind": "column" }, "frame": frame })).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let placed = obj(&mut s, &id).frame;
+        assert!((placed.x - 60.0).abs() < 0.5 && (placed.y - 200.0).abs() < 0.5, "{placed:?}");
+        assert_eq!((placed.width, placed.height), (300.0, 150.0));
     }
 }

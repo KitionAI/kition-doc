@@ -114,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// The length of body paragraph `i` in Unicode scalar values (as positions count), or why there
+/// The length of body paragraph `i` in characters (as positions count), or why there
 /// is none.
 fn para_len(s: &Session, i: usize) -> Result<usize, CmdError> {
     match s.doc.body.get(i).map(|b| &**b) {
@@ -179,8 +179,10 @@ fn para_text(s: &mut Session, v: &Value) -> CmdResult {
     if len > 0 {
         s.run("select.range", &json!({"anchor": {"block": index, "off": 0}, "focus": {"block": index, "off": len}}))?;
         // The paragraph's text is replaced, not typed over: the comments on it go with it, as its
-        // bookmarks and note references do.
-        let (a, b) = s.sel.ordered();
+        // bookmarks and note references do. Their markers may stand at its ends, outside the
+        // selection of its text.
+        let whole = |off| kition_doc_doc::Pos { off, ..s.sel.focus.clone() };
+        let (a, b) = (whole(0), whole(s.doc.para_at(&s.sel.focus).map_or(0, |p| p.len())));
         super::review::delete_comments_within(s, &a, &b)?;
         let len = para_len(s, index)?;
         s.run("select.range", &json!({"anchor": {"block": index, "off": 0}, "focus": {"block": index, "off": len}}))?;
@@ -732,14 +734,18 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
                 let runs: Vec<Value> = p
                     .run_ranges()
                     .filter(|(_, c)| !c.is_empty())
-                    .map(|(r, c)| json!({"start": p.scalar_of_byte(r.start), "end": p.scalar_of_byte(r.end), "props": c}))
+                    .map(|(r, c)| (p.scalar_of_byte(r.start), p.scalar_of_byte(r.end), c))
+                    // A run of comment markers alone is no text.
+                    .filter(|(start, end, _)| start < end)
+                    .map(|(start, end, c)| json!({"start": start, "end": end, "props": c}))
                     .take(50)
                     .collect();
                 if !runs.is_empty() {
                     o["runs"] = json!(runs);
                 }
-                if !p.objects.is_empty() {
-                    o["objects"] = serde_json::to_value(&p.objects).unwrap_or(Value::Null);
+                let objects: Vec<_> = p.objects.iter().filter(|o| !o.is_comment_marker()).collect();
+                if !objects.is_empty() {
+                    o["objects"] = serde_json::to_value(&objects).unwrap_or(Value::Null);
                 }
                 if p.section.is_some() {
                     o["sectionBreak"] = json!(true);
@@ -791,11 +797,12 @@ fn paragraph(s: &mut Session, v: &Value) -> CmdResult {
         )
     })?;
     let resolved = s.doc.styles.resolve_para(&p.props);
-    // Runs are counted in Unicode scalar values, as positions are.
+    // The view's paragraph, comment markers and all (in its `text`, its `objects` and its runs), the
+    // runs counted in characters.
     let mut paragraph = serde_json::to_value(p).unwrap_or(Value::Null);
     if let Some(runs) = paragraph.get_mut("runs").and_then(Value::as_array_mut) {
         for (run, (range, _)) in runs.iter_mut().zip(p.run_ranges()) {
-            run["len"] = json!(p.scalar_of_byte(range.end).saturating_sub(p.scalar_of_byte(range.start)));
+            run["len"] = json!(p.text.get(range).map_or(0, |t| t.chars().count()));
         }
     }
     Ok(json!({"paragraph": paragraph, "resolved": resolved}))

@@ -142,32 +142,12 @@ fn paragraph(doc: &mut DocDocument, story: &Value, path: &[u32]) -> Result<Value
     Ok(run(doc, "file.paragraph", json!({ "path": path, "story": story }))?["paragraph"].clone())
 }
 
-/// Where the `visible`-th character of a paragraph's text is (the comment range markers it holds
-/// skipped), counted as `caret.set` counts (markers included).
-fn raw(doc: &mut DocDocument, story: &Value, path: &[u32], visible: usize) -> Result<usize, String> {
-    let para = paragraph(doc, story, path)?;
-    let text = para["text"].as_str().unwrap_or_default().to_owned();
-    let objects = para["objects"].as_array().cloned().unwrap_or_default();
-    let (mut seen, mut object) = (0, 0);
-    for (i, c) in text.chars().enumerate() {
-        if c == '\u{FFFC}' {
-            let kind = objects.get(object).and_then(|o| o["kind"].as_str()).unwrap_or_default().to_owned();
-            object += 1;
-            if kind == "commentStart" || kind == "commentEnd" {
-                continue;
-            }
-        }
-        if seen == visible {
-            return Ok(i);
-        }
-        seen += 1;
-    }
-    Ok(text.chars().count())
-}
-
-/// The length of a paragraph, as `caret.set` counts.
+/// The length of a paragraph, as `caret.set` counts: the comment range markers it holds are none.
 fn length(doc: &mut DocDocument, story: &Value, path: &[u32]) -> Result<usize, String> {
-    Ok(paragraph(doc, story, path)?["text"].as_str().unwrap_or_default().chars().count())
+    let para = paragraph(doc, story, path)?;
+    let marker = |object: &&Value| matches!(object["kind"].as_str(), Some("commentStart" | "commentEnd"));
+    let markers = para["objects"].as_array().map_or(0, |objects| objects.iter().filter(marker).count());
+    Ok(para["text"].as_str().unwrap_or_default().chars().count() - markers)
 }
 
 fn inspect(doc: &mut DocDocument) -> Result<Value, String> {
@@ -359,8 +339,7 @@ fn text_deleted_whole() -> Result<DocDocument, String> {
 /// Part of a thread's text deleted: its range narrows to "ta".
 fn text_deleted_part() -> Result<DocDocument, String> {
     let (mut doc, _) = commented_beta(&[])?;
-    let (from, to) = (raw(&mut doc, &body(), &[0], 3)?, raw(&mut doc, &body(), &[0], 8)?);
-    select(&mut doc, &body(), &[0], from, to)?;
+    select(&mut doc, &body(), &[0], 3, 8)?;
     run(&mut doc, "text.backspace", json!({}))?;
     Ok(doc)
 }
@@ -392,8 +371,7 @@ fn moved_thread() -> Result<DocDocument, String> {
     let mut doc = written(&["Alpha beta gamma."])?;
     select(&mut doc, &body(), &[0], 6, 10)?;
     let thread = add(&mut doc, "This belongs on gamma.", ANN)?;
-    let (from, to) = (raw(&mut doc, &body(), &[0], 11)?, raw(&mut doc, &body(), &[0], 16)?);
-    select(&mut doc, &body(), &[0], from, to)?;
+    select(&mut doc, &body(), &[0], 11, 16)?;
     let anchor = run(&mut doc, "comment.anchor", json!({}))?;
     run(&mut doc, "comment.move", json!({ "id": thread, "anchor": anchor }))?;
     Ok(doc)

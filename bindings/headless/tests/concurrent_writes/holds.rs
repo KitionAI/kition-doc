@@ -434,3 +434,32 @@ async fn the_editors_commands_are_refused_for_an_agent_naming_the_kept_one() {
     assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused call changes nothing");
     f.close().await;
 }
+
+/// A range in a paragraph someone commented on is held, and written, where the agent read it: the
+/// comment before it moves no offset.
+#[tokio::test]
+async fn a_range_after_a_comment_is_held_where_it_was_read() {
+    for (typed_at, refused) in [(7, true), (14, false)] {
+        let f = Fixture::new(Guard::Premise);
+        let ids = f.blocks().await;
+        f.colleague(&[
+            ("select.range", json!({ "anchor": { "block": 3, "off": 0 }, "focus": { "block": 3, "off": 5 } })),
+            ("comment.add", json!({ "body": "Which?", "name": "Bo" })),
+        ]);
+        let basis = f.basis().await;
+        f.colleague(&type_at(3, typed_at, "Z"));
+        // `seven` of `Delta seven eight`.
+        let steps = json!([super::outside::by_id(&ids[3].0, 6, 11), { "command": "text.insert", "params": { "text": "7" } }]);
+        match f.run(Some(basis), steps).await {
+            Err(error) => {
+                assert!(refused, "{error}");
+                conflict(&error, "changed");
+            }
+            Ok(_) => {
+                assert!(!refused);
+                assert_eq!(f.texts()[3], "Delta 7 eiZght");
+            }
+        }
+        f.close().await;
+    }
+}

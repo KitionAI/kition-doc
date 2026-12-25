@@ -840,13 +840,20 @@ impl InlineObject {
             uid: 0,
         }
     }
-    /// The text this object contributes to plain-text extraction.
     /// A comment's range marker ([`InlineObject::CommentStart`], [`InlineObject::CommentEnd`]).
     /// See also [`Paragraph::only_comment_markers`].
     pub fn is_comment_marker(&self) -> bool {
         matches!(self, InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. })
     }
 
+    /// The name of the bookmark this is the start or the end of.
+    pub fn bookmark(&self) -> Option<&str> {
+        match self {
+            InlineObject::BookmarkStart { name } | InlineObject::BookmarkEnd { name } => Some(name),
+            _ => None,
+        }
+    }
+    /// The text this object contributes to plain-text extraction.
     pub fn plain_text(&self) -> &str {
         match self {
             InlineObject::Field { result, .. } => result,
@@ -963,29 +970,94 @@ impl Paragraph {
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
-    /// The text's length in Unicode scalar values, the unit commands and readouts count positions in.
-    pub fn scalar_len(&self) -> usize {
-        self.text.chars().count()
+    /// The characters a position counts, with their byte offsets: all but the markers of comments'
+    /// ranges, which are in the view's text and not in the document's (KitModel M23), so a
+    /// position is the same before and after someone comments on the text before it.
+    fn counted(&self) -> impl Iterator<Item = (usize, char)> + '_ {
+        let mut k = 0usize;
+        self.text.char_indices().filter(move |(_, c)| {
+            if *c != OBJ {
+                return true;
+            }
+            k += 1;
+            !self.objects.get(k - 1).is_some_and(InlineObject::is_comment_marker)
+        })
     }
-    /// The byte offset of the position `n` Unicode scalar values into the text (how commands
-    /// write a position). Past the end: the text's length plus the scalar values beyond it, so a
-    /// position past the end stays past it.
+    /// The text's length in the unit commands and readouts count positions in: Unicode scalar
+    /// values, an object one, a comment's markers none.
+    pub fn scalar_len(&self) -> usize {
+        self.counted().count()
+    }
+    /// The byte offset of the position `n` characters into the text (how commands write a
+    /// position), right after the `n`-th one: before the comment markers that stand there. Past the
+    /// end: the text's length plus the characters beyond it, so a position past the end stays past it.
     pub fn byte_of_scalar(&self, n: usize) -> usize {
-        match self.text.char_indices().nth(n) {
-            Some((at, _)) => at,
+        let Some(before) = n.checked_sub(1) else { return 0 };
+        match self.counted().nth(before) {
+            Some((at, c)) => at + c.len_utf8(),
             None => self.text.len() + n.saturating_sub(self.scalar_len()),
         }
     }
-    /// The number of Unicode scalar values before byte offset `off` (how readouts give a
-    /// position). An offset inside a character counts that character; past the end: the scalar
-    /// count plus the bytes beyond it.
+    /// The number of characters before byte offset `off` (how readouts give a position). An offset
+    /// inside a character counts that character; past the end: the length plus the bytes beyond it.
     pub fn scalar_of_byte(&self, off: usize) -> usize {
         if off >= self.text.len() {
             return self.scalar_len() + (off - self.text.len());
         }
-        self.text.char_indices().take_while(|(at, _)| *at < off).count()
+        self.counted().take_while(|(at, _)| *at < off).count()
     }
-    /// The text with objects removed or replaced by their text (fields → result).
+    /// The byte offsets the comment markers standing at `off` reach from and to: `off` twice where
+    /// there are none.
+    fn comment_markers_around(&self, off: usize) -> (usize, usize) {
+        let is_marker = |at: usize| self.object_at(at).is_some_and(InlineObject::is_comment_marker);
+        let (mut from, mut to) = (off, off);
+        while from > 0 && is_marker(self.prev_boundary(from)) {
+            from = self.prev_boundary(from);
+        }
+        while to < self.text.len() && is_marker(to) {
+            to = self.next_boundary(to);
+        }
+        (from, to)
+    }
+    /// Where a caret put at `off` stands among the comment markers there: after a comment that ends
+    /// there, before one that starts there, so what is typed is in neither.
+    pub fn caret_beside_comments(&self, off: usize) -> usize {
+        let (from, to) = self.comment_markers_around(off);
+        let end = |at: &usize| (from..to).contains(at) && matches!(self.object_at(*at), Some(InlineObject::CommentEnd { .. }));
+        self.object_offsets().into_iter().rfind(end).map_or(from, |at| self.next_boundary(at))
+    }
+    /// `off` as the start of a range: after the comment markers standing there.
+    pub fn after_comment_markers(&self, off: usize) -> usize {
+        self.comment_markers_around(off).1
+    }
+    /// `off` as the end of a range: before the comment markers standing there.
+    pub fn before_comment_markers(&self, off: usize) -> usize {
+        self.comment_markers_around(off).0
+    }
+    /// `from..to`, a range's ends here, reaching over the markers beside them of the comments on its
+    /// text: the starts of those that begin at `from`, the ends of those that finish at `to`. A
+    /// comment that stands whole beside the range, on no text, is left there.
+    pub(crate) fn with_comment_ends(&self, from: Option<usize>, to: Option<usize>) -> (Option<usize>, Option<usize>) {
+        let markers = |a: usize, b: usize| {
+            let within = self.object_offsets().into_iter().filter(move |at| (a..b).contains(at));
+            within.filter_map(|at| match self.object_at(at) {
+                Some(InlineObject::CommentStart { id }) => Some((at, *id, true)),
+                Some(InlineObject::CommentEnd { id }) => Some((at, *id, false)),
+                _ => None,
+            })
+        };
+        let from = from.map(|off| {
+            let beside: Vec<_> = markers(self.comment_markers_around(off).0, off).collect();
+            let opens = beside.iter().find(|(_, id, start)| *start && !beside.iter().any(|(_, other, start)| other == id && !start));
+            opens.map_or(off, |(at, ..)| *at)
+        });
+        let to = to.map(|off| {
+            let beside: Vec<_> = markers(off, self.comment_markers_around(off).1).collect();
+            let closes = beside.iter().rfind(|(_, id, start)| !start && !beside.iter().any(|(_, other, start)| other == id && *start));
+            closes.map_or(off, |(at, ..)| self.next_boundary(*at))
+        });
+        (from, to)
+    }
     /// Whether `from..to` (byte offsets) holds nothing but comment range markers.
     pub fn only_comment_markers(&self, from: usize, to: usize) -> bool {
         let Some(between) = self.text.get(from..to) else { return false };
@@ -993,6 +1065,20 @@ impl Paragraph {
         between.chars().zip(first..).all(|(c, k)| c == OBJ && self.objects.get(k).is_some_and(InlineObject::is_comment_marker))
     }
 
+    /// The paragraph as the document keeps it, without the markers the view places in it for
+    /// comments (KitModel M23).
+    pub fn without_comment_markers(&self) -> Paragraph {
+        let mut out = self.clone();
+        for at in self.object_offsets().into_iter().rev() {
+            if out.object_at(at).is_some_and(InlineObject::is_comment_marker) {
+                // Both offsets are in the text: nothing to report.
+                let _ = out.delete(at, at + OBJ.len_utf8());
+            }
+        }
+        out
+    }
+
+    /// The text with objects removed or replaced by their text (fields → result).
     pub fn plain_text(&self) -> String {
         let mut out = String::with_capacity(self.text.len());
         let mut k = 0;
