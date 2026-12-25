@@ -1,0 +1,28 @@
+format: 1
+id: doc.references.notes-toc/save-reopen
+feature: doc.references.notes-toc
+intent: >-
+  Footnotes and endnotes with their number formats, a paragraph's table-of-contents level,
+  captions renumbered by updating fields, and a removed table of contents all hold after saving
+  as .docx and opening it again.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: notes_captions_and_contents_levels_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: table_of_contents_removal_survives_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-18"

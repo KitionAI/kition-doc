@@ -1,0 +1,23 @@
+format: 1
+id: doc.edit.find-replace/save-reopen
+feature: doc.edit.find-replace
+intent: >-
+  Text replaced one match at a time and all at once keeps its new words after saving as .docx and
+  opening it again, and finding text in the reopened document answers the same matches.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: found_and_replaced_text_survives_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-18"

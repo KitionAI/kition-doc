@@ -828,6 +828,7 @@ features:
     paths: [crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.file.info/save-reopen]
     since: "2026-11-17"
   - id: doc.text.typing
     title: "Typing, paragraphs, breaks, tabs, deleting and special characters"
@@ -880,6 +881,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.edit.find-replace/save-reopen]
     since: "2026-11-17"
   - id: doc.format.character
     title: "Character formatting: font, size, colour, highlight, effects, case, spacing, scale and position"
@@ -1057,6 +1059,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/fmt_revisions.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.review.track-changes/save-reopen]
     since: "2026-11-17"
   - id: doc.review.proofing
     title: "Spelling and grammar, AutoCorrect, word count, thesaurus, language, restrict editing and Read Aloud"
@@ -1077,6 +1080,7 @@ features:
     paths: [crates/engine/engine/src/cmd/design.rs, crates/engine/engine/src/cmd/tools.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.design.page/save-reopen]
     since: "2026-11-17"
   - id: doc.references.notes-toc
     title: "Table of contents, footnotes, endnotes, captions and field updates"
@@ -1087,7 +1091,7 @@ features:
     paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc]
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen]
     since: "2026-11-17"
   - id: doc.references.citations-index
     title: "Citations, bibliography, tables of figures and authorities, and index"
@@ -1098,6 +1102,7 @@ features:
     paths: [crates/engine/engine/src/cmd/citations.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [doc.references.citations-index/save-reopen]
     since: "2026-11-17"
   - id: doc.mailings.merge
     title: "Mail merge, envelopes and labels"
