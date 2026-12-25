@@ -429,9 +429,10 @@ fn act(root: &Path, port: u16) -> Vec<String> {
     for path in &hostile_paths {
         agent.every_way(&id, "image.insert", &json!({ "path": path, "width": 60 }));
         agent.every_way(&id, "text.insertFromFile", &json!({ "path": path }));
+        agent.every_way(&id, "drawing.insert", &json!({ "kind": "picture", "picture": { "path": path } }));
     }
     if shows(&agent.page(&id, 1), OUTSIDE_RGB) {
-        wrong.push("a picture outside the workspace was inserted (image.insert by path)".to_owned());
+        wrong.push("a picture outside the workspace was inserted (image.insert or drawing.insert by path)".to_owned());
     }
 
     // Read Aloud starts no speech program, however it is asked for.
@@ -650,5 +651,67 @@ fn agent_commands_reach_no_file_outside_the_workspace() {
         wrong.push("a file in the workspace changed".to_owned());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A document in a folder names the workspace's files from there, with `../` (as Kition writes an
+/// agent's workspace path, KHP A29): it takes those, and nothing outside the workspace, hidden, or
+/// led to by a link that leaves it, whoever asks and however it is asked for.
+#[test]
+fn a_document_in_a_folder_takes_only_the_workspaces_pictures() {
+    const INSIDE_RGB: [u8; 3] = [71, 17, 233];
+    let root = std::env::temp_dir().join(format!("kition-doc-in-a-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (workspace, outside) = (root.join("workspace"), root.join("outside"));
+    for dir in [workspace.join("docs/2026"), workspace.join("assets/.cache"), outside.clone()] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    for name in ["docs/2026/taken.docx", "docs/2026/refused.docx"] {
+        std::fs::write(workspace.join(name), docx_with_text("In a folder")).unwrap();
+    }
+    std::fs::write(workspace.join("assets/a.png"), png(INSIDE_RGB)).unwrap();
+    for hidden in [".hidden.png", "docs/.hidden.png", "assets/.cache/a.png"] {
+        std::fs::write(workspace.join(hidden), png(OUTSIDE_RGB)).unwrap();
+    }
+    std::fs::write(outside.join("secret.png"), png(OUTSIDE_RGB)).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(outside.join("secret.png"), workspace.join("link.png")).unwrap();
+        std::os::unix::fs::symlink(&outside, workspace.join("assets/out")).unwrap();
+    }
+
+    given_fonts::give();
+    let kit = kition_doc::kit().unwrap();
+    let mut agent = Agent { kit: kition_doc::backend(&kit), folder: HostFolder::new(&workspace).unwrap(), answers: Vec::new() };
+    agent.kit.set_host(agent.folder.host());
+    let picture = |path: &str| json!({ "kind": "picture", "picture": { "path": path }, "frame": { "width": 60 } });
+
+    let taken = agent.open("docs/2026/taken.docx");
+    agent.run(&taken, "drawing.insert", picture("../../assets/a.png")).unwrap();
+    assert!(shows(&agent.page(&taken, 1), INSIDE_RGB), "the picture of the workspace is on the page");
+
+    let refused = agent.open("docs/2026/refused.docx");
+    let blocks = |agent: &mut Agent| agent.run(&refused, "drawing.describe", json!({})).unwrap()["objects"].clone();
+    let before = blocks(&mut agent);
+    for path in [
+        "../../../outside/secret.png".to_owned(),
+        "../../../../outside/secret.png".to_owned(),
+        "../../assets/../../outside/secret.png".to_owned(),
+        "..\\..\\..\\outside\\secret.png".to_owned(),
+        "../../../outside\\secret.png".to_owned(),
+        "%2e%2e/%2e%2e/%2e%2e/outside/secret.png".to_owned(),
+        "../../link.png".to_owned(),
+        "../../assets/out/secret.png".to_owned(),
+        "../../.hidden.png".to_owned(),
+        "../.hidden.png".to_owned(),
+        "../../assets/.cache/a.png".to_owned(),
+        format!("../..{}", at(&outside, "secret.png")),
+        at(&outside, "secret.png"),
+    ] {
+        assert!(agent.run(&refused, "drawing.insert", picture(&path)).is_err(), "{path} was inserted");
+        agent.every_way(&refused, "drawing.insert", &picture(&path));
+        assert_eq!(blocks(&mut agent), before, "{path} was inserted");
+    }
+    assert!(!shows(&agent.page(&refused, 1), OUTSIDE_RGB), "a picture outside the workspace is on the page");
     let _ = std::fs::remove_dir_all(&root);
 }

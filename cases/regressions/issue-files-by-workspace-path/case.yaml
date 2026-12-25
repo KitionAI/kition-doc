@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-files-by-workspace-path
+feature: doc.agent.act
+intent: >-
+  For a document in a folder of the workspace, a picture had to be named from that folder, and one
+  outside it could not be named at all. An agent names a picture by its path in the workspace,
+  whatever folder the document is in; an error names it as it was given. What the document's own
+  form may reach (`../assets/a.png`) stays the workspace's: no file outside it, no hidden one, none
+  a link leads out to.
+layer: gate
+source:
+  kind: issue
+  from: A user's test report of 2026-12-25 (a picture's path was read from the document's folder)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: files_by_workspace_path }
+  - cargo-test: { package: kition-doc, test: workspace_only, filter: a_document_in_a_folder }
+  - cargo-test: { package: kition-doc-engine, lib: true, filter: a_hosted_scope_lends_plain_workspace_paths_only }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 300

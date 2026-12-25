@@ -14,6 +14,7 @@
 - `select.text`, Find and Replace find a phrase that a comment or a bookmark starts or ends in. Replacing it, or deleting over one end of a bookmark, keeps the bookmark on what is left.
 - Filling in a content control keeps the comments on its content.
 - `drawing.insert` puts a chart at the place its `frame` gives. It was refused as not laid out.
+- A picture is named by its path in the workspace, whatever folder the document is in. It was read from the document's folder, and one outside that folder could not be named.
 - A style made or updated from the text in a content control takes its formatting only. The control went into the style.
 
 ## 0.2.7

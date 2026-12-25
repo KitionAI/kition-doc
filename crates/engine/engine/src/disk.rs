@@ -6,9 +6,11 @@
 //! ([`enter`], from [`crate::Session::run`]), the engine
 //!
 //! - reads a file a command names (a picture, a text file, a document to compare, a mail merge
-//!   data source) only through the host ([`read_lent`]), by a plain path inside the workspace:
-//!   absolute paths, URLs (`file:`, `http:`, …), drives, `..` and hidden names are refused here,
-//!   and the host refuses anything else outside the workspace (a link that leads out);
+//!   data source) only through the host ([`read_lent`]), by a plain path from the document's
+//!   folder, which may start with steps up (`../assets/a.png` for a document in a folder):
+//!   absolute paths, URLs (`file:`, `http:`, …), drives, any other `..` and hidden names are
+//!   refused here, and the host, which knows where the document is, refuses anything else outside
+//!   the workspace (a step up too many, a link that leads out);
 //! - reaches nothing else by path: no read, write, rename, file status or folder ([`read`],
 //!   [`write`], [`metadata`], …), and starts no program ([`need`] before Read Aloud's speech
 //!   program).
@@ -86,28 +88,34 @@ fn denied(path: &Path) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{}: outside this kit's workspace", path.display()))
 }
 
-/// Why `path` may not be lent: it is not a plain path inside the workspace (an absolute path, a
-/// URL or a drive, a hidden name, a step up with `..`, an empty or overlong name). A granted
-/// file's handle passes.
+/// Why `path` may not be lent: it is not a plain path of the workspace (an absolute path, a URL or
+/// a drive, a hidden name, a `..` anywhere but in `../` at the start, an empty or overlong name).
+/// Whether the steps up at the start stay in the workspace is the host's to say: only it knows the
+/// document's folder. A granted file's handle passes.
 pub fn not_lent(path: &str) -> Option<String> {
     const MAX: usize = 4096;
     let refuse = |why: &str| Some(format!("{path}: {why}; name a file in the workspace by its path"));
-    if path.trim().is_empty() || path.len() > MAX || path.contains('\0') {
+    // The steps up at the start; the rest is held to what a path without them is.
+    let mut below = path;
+    while let Some(rest) = below.strip_prefix("../") {
+        below = rest;
+    }
+    if below.trim().is_empty() || path.len() > MAX || path.contains('\0') {
         return refuse("not a file name");
     }
-    if path.starts_with(['/', '\\']) {
+    if below.starts_with(['/', '\\']) {
         return refuse("an absolute path is outside the workspace");
     }
     // `file:`, `http:`, `C:`: a scheme or a drive, never fetched.
-    if let Some((scheme, _)) = path.split_once(':')
+    if let Some((scheme, _)) = below.split_once(':')
         && !scheme.is_empty()
         && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     {
         return refuse("a URL or a drive is not a file of the workspace");
     }
-    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    let parts: Vec<&str> = below.split(['/', '\\']).collect();
     if parts.contains(&"..") {
-        return refuse("a path that steps up with `..` may leave the workspace");
+        return refuse("a path steps up with `../` at its start only");
     }
     if parts.iter().any(|part| part.starts_with('.') && *part != ".") {
         return refuse("hidden files are not lent");
@@ -213,6 +221,9 @@ mod tests {
         assert_eq!(read_lent("./a.png").unwrap(), b"lent");
         assert_eq!(read_lent("fh_123").unwrap(), b"lent");
         assert_eq!(lent_len("a.csv").unwrap(), 4);
+        // Steps up at the start are the host's to judge: it knows the document's folder.
+        assert_eq!(read_lent("../assets/a.png").unwrap(), b"lent");
+        assert_eq!(lent_len("../../a.png").unwrap(), 4);
         for path in [
             "/etc/passwd",
             "\\\\server\\share\\a.png",
@@ -220,10 +231,20 @@ mod tests {
             "file:a.png",
             "http://127.0.0.1:9/a.png",
             "C:\\a.png",
-            "../a.png",
             "sub/../../a.png",
+            "../sub/../../a.png",
+            "./../a.png",
+            "..\\a.png",
+            "../..\\a.png",
+            "..",
+            "../",
+            "../..",
             ".hidden.png",
+            "../.hidden.png",
             "a/.git/config",
+            "../.git/config",
+            "..//etc/passwd",
+            "../file:///etc/passwd",
             "",
             "a\0b",
         ] {
