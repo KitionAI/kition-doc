@@ -1,6 +1,6 @@
 format: 1
 kit: doc
-updated: "2026-12-16"
+updated: "2026-12-25"
 gate_budget_s: 600
 protected: []
 features:
@@ -1087,7 +1087,7 @@ features:
     paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote]
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-ref-over-paragraphs]
     since: "2026-11-17"
   - id: doc.references.citations-index
     title: "Citations, bibliography, tables of figures and authorities, and index"
