@@ -40,7 +40,7 @@ that was not there before.
 | `kit.json` | The kit manifest (KHP) |
 | `features.yaml`, `cases/` | The feature catalogue and its cases ([quality.md](quality.md)) |
 | `docs/` | Documents: entry documents at the first level, parity documents in `docs/parity/` |
-| `assets/` | `fonts/`: the kit's own fonts, a folder for each group; `readme/`: the README's pictures |
+| `assets/` | `readme/`: the README's pictures |
 | `tools/` | The repository's own tools: `tools/xtask` (`cargo xtask`) |
 
 ## The contract
@@ -69,8 +69,8 @@ cd web && pnpm install && pnpm engine && pnpm test:flow
 ```
 
 `pnpm engine` builds `bindings/wasm` into `web/public/engine` and copies the fonts the kit brings into
-`web/public/resources`, from `assets/fonts` and a kition-fonts checkout next to this repository (or the
-one `KITION_FONTS_DIR` names); `bindings/headless/build.rs` puts them beside the executable it builds.
+`web/public/resources`, from a kition-resources checkout next to this repository (or the
+one `KITION_RESOURCES_DIR` names); `bindings/headless/build.rs` puts them beside the executable it builds.
 `kit.json` names their groups (`resources`: `kit` come with the kit, `use` once a document needs them)
 and `resources.lock.json` lists the files with their SHA-256, license and npm package; kition-sdk's
 `tools/resources.mjs lock --kit .` writes it. The packages have the list and not the fonts, which the

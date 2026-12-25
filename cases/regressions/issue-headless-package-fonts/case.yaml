@@ -5,7 +5,7 @@ intent: >-
   `kition-doc` draws text with the fonts the kit brings (KHP A39), as the editor does: files the kit's
   lock lists, which it reads beside itself or in the machine's folder for all kits, with no environment
   variable. It has the one face every engine has compiled in and no other; before, it held thirteen, and
-  a release build all of kition-fonts.
+  a release build all of kition-resources.
 layer: gate
 source:
   kind: synthetic

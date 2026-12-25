@@ -267,7 +267,7 @@ rather than staying a copy in one kit.
 
 A text gets the face its font table and Word's substitution rules give it (`word.rs`), out of three
 sources: a font the host lends (engine contract E9b), the kit's own fonts and the metric-compatible
-and Chinese, Japanese and Korean ones of kition-fonts. A lent font comes before one of the same name
+and Chinese, Japanese and Korean ones of kition-resources. A lent font comes before one of the same name
 the kit has, and draws only text that names it or a script no font of the kit has: what a document
 looks like does not depend on the ones opened before it.
 
@@ -295,7 +295,7 @@ the kit holds one; the host lends each when a text needs it (E9c):
 
 A process with no host to lend them (a test, a tool) has the font compiled in and the installed ones.
 The crates' tests turn on the feature `testing` of `kition-doc-fonts`, in `[dev-dependencies]` only:
-with it the database reads the kit's files out of this repository and its kition-fonts checkout, all
+with it the database reads the kit's files out of this repository and its kition-resources checkout, all
 but the metric-compatible families (their texts are in the default font, Aptos, and their measures are
 those of the face it takes without Carlito). They are read, not compiled in, so no build of the
 executable holds them. `bindings/wasm/tests/package_fonts.rs` and the tests of `bindings/headless` draw

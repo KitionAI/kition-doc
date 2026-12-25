@@ -245,7 +245,7 @@ fn hostile_documents_export() {
 #[test]
 fn a_watermark_in_east_asian_text_is_text_in_the_file() {
     if !["Droid Sans Fallback", "NanumGothic"].iter().all(|family| kition_doc_fonts::FontDb::global().has_family(family)) {
-        eprintln!("skipped: no kition-fonts checkout next to the repository");
+        eprintln!("skipped: no kition-resources checkout next to the repository");
         return;
     }
     for text in ["\u{673a}\u{5bc6}\u{6d4b}\u{8bd5}", "\u{304b}\u{306a}\u{6f22}\u{5b57}", "\u{c548}\u{b155}", "DRAFT \u{673a}\u{5bc6} 2"] {

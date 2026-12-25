@@ -9,7 +9,7 @@ const FAMILY: &str = "Sysfont Sans3";
 
 /// A bundled Source Sans 3 file renamed [`FAMILY`] (as long as the original name).
 fn renamed(file: &str) -> Vec<u8> {
-    let mut data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/fonts").join(file)).unwrap();
+    let mut data = std::fs::read(Path::new(env!("KITION_RESOURCES_DIR")).join("fonts").join(file)).unwrap();
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
     for (from, to) in [(utf16("Source Sans 3"), utf16(FAMILY)), (b"Source Sans 3".to_vec(), FAMILY.as_bytes().to_vec())] {
         let mut i = 0;
@@ -507,7 +507,7 @@ fn lent_fonts_come_first_once_and_move_the_revision() {
     assert!(!db.face(FAMILY, "Regular").style.eq_ignore_ascii_case("Regular"), "the regular face was not lent yet");
 
     // The shipped Source Sans 3 Regular, lent by the host: the lent face answers from now on.
-    let source = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/fonts/source-sans-3/SourceSans3-Regular.ttf")).unwrap();
+    let source = std::fs::read(Path::new(env!("KITION_RESOURCES_DIR")).join("fonts/source-sans-3/SourceSans3-Regular.ttf")).unwrap();
     assert_eq!(db.add_lent_fonts(vec![(source.clone(), vec![]), (regular, vec![])]), 2);
     assert_ne!(db.face("Source Sans 3", "Regular").id(), shipped, "a lent face before the shipped one");
     assert_eq!(db.face(FAMILY, "Regular").style, "Regular");
@@ -568,7 +568,7 @@ fn stand_ins_name_the_faces_a_missing_family_is_drawn_in() {
 fn hangul_takes_the_korean_face_and_every_other_character_keeps_its_own() {
     let file = "nanum-gothic/NanumGothic-Regular.ttf";
     let Some((_, korean)) = crate::repository::fonts().iter().find(|(name, _)| *name == file) else {
-        eprintln!("skipped: no kition-fonts checkout next to the repository");
+        eprintln!("skipped: no kition-resources checkout next to the repository");
         return;
     };
     let db = FontDb::with_font_dirs(Vec::new());

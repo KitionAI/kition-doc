@@ -463,7 +463,8 @@ fn paints_the_backdrop_and_reports_where_the_caret_is() {
 fn takes_a_font_for_text_its_own_faces_do_not_cover() {
     let db = kition_doc_fonts::FontDb::global();
     assert_eq!(db.add_font(b"not a font".to_vec()), 0);
-    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts/fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
+    let fonts =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-resources/fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
     let Ok(bytes) = std::fs::read(&fonts) else { return };
     // Idempotent: the kit's fonts are here in a test, this face among them, so `add_font` correctly
     // reports 0 new faces added (deduplicated by family and style). The face resolves afterward.

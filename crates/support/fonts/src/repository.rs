@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use kition_resources::RepositoryFiles;
 
 /// Every font of the kit but the one compiled in, in the order of [`crate::to_come::PACKAGE`], by its
-/// name there. Without a kition-fonts checkout (`KITION_FONTS_DIR`, or the one beside the repository)
+/// name there. Without a kition-resources checkout (`KITION_RESOURCES_DIR`, or the one beside the repository)
 /// only the kit's own.
 pub(crate) fn fonts() -> &'static [(&'static str, &'static [u8])] {
     static FONTS: OnceLock<Vec<(&'static str, &'static [u8])>> = OnceLock::new();

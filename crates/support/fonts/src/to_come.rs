@@ -19,28 +19,18 @@ use kition_fontbook::{Package, PackagedFont, kition_fonts};
 use crate::FontFace;
 use crate::fontdb::{Known, face_to_come, legacy_family, lock};
 
-/// Kition Doc's own fonts, described (`cargo run -p kition-fontbook --example catalogue` of
-/// kition-sdk writes this over `assets/fonts`). The one compiled in is described with them and is no
-/// file to ask for; the tests hold the descriptions against the files.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) mod own {
-    use kition_fontbook::PackagedFont;
-
-    include!("own_fonts.rs");
-}
-
 /// The fonts the kit brings (`kit.json` `resources`), in the order a character is looked for in them:
 /// the kit's own, Chinese, the metric-compatible stand-ins for Office's fonts, the Japanese faces
 /// Japanese text is drawn in ([`crate::word`]), Korean.
 pub static PACKAGE: &[&PackagedFont] = &[
-    &own::SOURCE_SANS3_SEMIBOLD,
-    &own::SOURCE_SANS3_BOLD,
-    &own::SOURCE_SANS3_IT,
-    &own::SOURCE_SERIF4_REGULAR,
-    &own::SOURCE_SERIF4_IT,
-    &own::SOURCE_SERIF4_SEMIBOLD,
-    &own::SOURCE_SERIF4_BOLD,
-    &own::SOURCE_SERIF4_BOLD_IT,
+    &kition_fonts::SOURCE_SANS3_SEMIBOLD,
+    &kition_fonts::SOURCE_SANS3_BOLD,
+    &kition_fonts::SOURCE_SANS3_IT,
+    &kition_fonts::SOURCE_SERIF4_REGULAR,
+    &kition_fonts::SOURCE_SERIF4_IT,
+    &kition_fonts::SOURCE_SERIF4_SEMIBOLD,
+    &kition_fonts::SOURCE_SERIF4_BOLD,
+    &kition_fonts::SOURCE_SERIF4_BOLD_IT,
     &kition_fonts::INTER_REGULAR,
     &kition_fonts::INTER_MEDIUM,
     &kition_fonts::INTER_SEMI_BOLD,

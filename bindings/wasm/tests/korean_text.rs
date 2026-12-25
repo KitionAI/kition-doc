@@ -31,7 +31,7 @@ fn page(text: &str) -> Vec<u8> {
 #[test]
 fn korean_text_draws_with_the_kits_own_fonts() {
     if !in_memory("NanumGothic") {
-        eprintln!("skipped: no kition-fonts checkout next to the repository");
+        eprintln!("skipped: no kition-resources checkout next to the repository");
         return;
     }
     // Two syllables that differ: missing glyphs would be the same box twice.
@@ -47,7 +47,7 @@ fn korean_text_draws_with_the_kits_own_fonts() {
 #[test]
 fn a_watermark_draws_with_the_kits_own_fonts() {
     if !in_memory("NanumGothic") || !in_memory("Droid Sans Fallback") {
-        eprintln!("skipped: no kition-fonts checkout next to the repository");
+        eprintln!("skipped: no kition-resources checkout next to the repository");
         return;
     }
     let watermark = |text: &str| {
@@ -63,9 +63,9 @@ fn a_watermark_draws_with_the_kits_own_fonts() {
 
 #[test]
 fn a_face_added_after_a_draw_shows_at_every_zoom() {
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts/fonts/caladea/Caladea-Regular.ttf");
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-resources/fonts/caladea/Caladea-Regular.ttf");
     let Ok(bytes) = std::fs::read(&file) else {
-        eprintln!("skipped: no kition-fonts checkout next to the repository");
+        eprintln!("skipped: no kition-resources checkout next to the repository");
         return;
     };
     let mut doc = document("Quarterly report");

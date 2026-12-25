@@ -33,7 +33,7 @@ fn repository_fonts() -> Vec<&'static [u8]> {
     Vec::new()
 }
 
-/// The face (kition-fonts, OFL-1.1) that draws Korean text when the font a document asks for has no
+/// The face (kition-resources, OFL-1.1) that draws Korean text when the font a document asks for has no
 /// Hangul: the Chinese fallback face has almost none. It stands in for Hangul only
 /// ([`FontFace::stands_in_for`]), so any other character keeps the face it has without it.
 pub const KOREAN_FALLBACK_FAMILY: &str = "NanumGothic";
@@ -331,7 +331,7 @@ mod tests {
         let fonts: Vec<_> =
             repository::fonts().iter().filter(|(file, _)| ["biz-", "shippori-", "droid-"].iter().any(|group| file.starts_with(group))).collect();
         if fonts.is_empty() {
-            eprintln!("skipped: no kition-fonts checkout next to the repository");
+            eprintln!("skipped: no kition-resources checkout next to the repository");
             return;
         }
         for (file, data) in fonts {

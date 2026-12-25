@@ -1,3 +1,8 @@
+# The kition-resources checkout next to this repository: the engine's one compiled-in font is read there, and
+# the headless program's build and the tests take the others there. The variable names another one.
+[env]
+KITION_RESOURCES_DIR = { value = "../kition-resources", relative = true }
+
 [alias]
 xtask = "run --package xtask --"
 

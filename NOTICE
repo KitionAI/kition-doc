@@ -10,7 +10,7 @@ Third-party material
 
 - WordCraft interface translation catalogs (web/src/i18n/upstream/): Copyright (c) 2026 ArtCraft
   Team and the WordCraft contributors, MIT License (below).
-- Source Sans 3 (assets/fonts/source-sans-3/): Copyright 2010-2024 Adobe, SIL Open Font License 1.1
+- Source Sans 3: Copyright 2010-2024 Adobe, SIL Open Font License 1.1
   (below). Its regular face is compiled into the engine and the kition-doc executable.
 - English word list (compiled in from kition-sdk's kition-hyphenation): from the Moby Hyphenator II
   list by Grady Ward, public domain.
@@ -20,7 +20,7 @@ resources.lock.json lists them, each with its license file, and the host brings 
 it names.
 
 - The other faces of Source Sans 3, as above.
-- Source Serif 4 (assets/fonts/source-serif-4/): Copyright 2014 - 2023 Adobe, SIL Open Font License 1.1
+- Source Serif 4: Copyright 2014 - 2023 Adobe, SIL Open Font License 1.1
   (below).
 - Inter: Copyright (c) 2016 The Inter Project Authors, SIL Open Font License 1.1 (below).
 - JetBrains Mono: Copyright 2020 The JetBrains Mono Project Authors, SIL Open Font License 1.1 (below).

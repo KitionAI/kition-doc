@@ -714,7 +714,7 @@ const WESTERN_FONTS: &[&str] = &[
 
 /// `font.list`: the fonts the Font box offers, each once in its first group: `document` (used by
 /// the document's text, after its styles resolve), `chinese` and `western` (the common names),
-/// `available` (the families this engine has faces for: kition-fonts' and its own). Each says
+/// `available` (the families this engine has faces for: kition-resources' and its own). Each says
 /// whether it is for East Asian text and, when this engine has no face of that name, the family it
 /// is drawn in (`shown`).
 /// The font families the document's text uses (Latin and East Asian), resolved through the

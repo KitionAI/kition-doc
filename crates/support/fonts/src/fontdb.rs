@@ -26,7 +26,7 @@ pub fn compiled_in() -> &'static [u8] {
     COMPILED_IN
 }
 
-static COMPILED_IN: &[u8] = include_bytes!("../../../../assets/fonts/source-sans-3/SourceSans3-Regular.ttf");
+static COMPILED_IN: &[u8] = include_bytes!(concat!(env!("KITION_RESOURCES_DIR"), "/fonts/source-sans-3/SourceSans3-Regular.ttf"));
 
 #[derive(Clone)]
 enum FontBytes {
