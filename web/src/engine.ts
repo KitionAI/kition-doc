@@ -26,9 +26,6 @@ export function engineManifest(host: HostConnection): KitModuleManifest {
       // that makes the KDM state (`comment.list` too): every comment is one from the start.
       ...(readOnly ? [{ method: 'holdComments', args: [] }] : []),
     ],
-    // The engine names the font files a document's text needs (`scripts/build-engine.sh` puts them
-    // there); the worker reads those and no others.
-    packageFonts: new URL('./fonts/', document.baseURI).href,
     // What a commenter's read-only session runs (kit.json `collaboration.comments.commands`).
     commentCommands: kit.collaboration.comments.commands,
   }

@@ -272,7 +272,7 @@ the kit has, and draws only text that names it or a script no font of the kit ha
 looks like does not depend on the ones opened before it.
 
 The page's engine has one font compiled in, Source Sans 3 Regular, which everything falls back to.
-The others are files of the package's `fonts/` folder, read when a text needs them (E9c):
+The others are files of the package's `resources/fonts/` folder, read when a text needs them (E9c):
 
 - `to_come.rs` describes each file: the names, style, weight and characters of its faces, written by
   kition-sdk's `catalogue` example and held to the files by `tests_to_come.rs`. From that the
@@ -280,7 +280,7 @@ The others are files of the package's `fonts/` folder, read when a text needs th
   lookup finds it as it would the font itself, so the rules in `word.rs` and the layout do not know
   the difference, and it asks for nothing.
 - What needs the file (shaping, line metrics, an outline, axis settings) notes it as wanted
-  (`FontFace::need_file`). `package_fonts()` and `font_families()` of the kit answer what was noted.
+  (`FontFace::need_file`). `package_resources()` and `font_families()` of the kit answer what was noted.
   When the file is here, the faces to come give way to its own and the pages are laid out again.
 - A document that opens is not laid out twice for that: `layout::want_fonts` first goes through its
   text and looks each character's face up as the layout does, without shaping or breaking lines.

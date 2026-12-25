@@ -270,7 +270,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }, [assetContent, docAssets, settleTool])
   // A font given late (src/fonts.ts) lays the document out again: the canvas draws it, and the
   // editor takes the new pages (their count, the caret) from the engine.
-  useEffect(() => doc?.onFonts(() => void settleTool('tool', [], true)), [doc, settleTool])
+  useEffect(() => doc?.onResources(() => void settleTool('tool', [], true)), [doc, settleTool])
   // Select All keeps the view where it is: the caret it leaves at the end of the document does not
   // bring the last page into view, until the person's next key or press.
   const holdView = useRef(false)

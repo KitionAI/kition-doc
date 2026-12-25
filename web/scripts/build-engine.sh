@@ -15,16 +15,16 @@ rm -f "$web/public/engine/.gitignore" "$web/public/engine/package.json"
 # (crates/support/fonts/src/to_come.rs): the editor gives it the file a document's text needs. The
 # kit's own fonts come from the repository, the others from the kition-fonts checkout next to it, or
 # KITION_FONTS_DIR; each with its licence.
-rm -rf "$web/public/fonts"
-mkdir -p "$web/public/fonts"
-cp "$repo"/assets/fonts/*.ttf "$repo"/assets/fonts/OFL-*.txt "$web/public/fonts/"
-rm "$web/public/fonts/SourceSans3-Regular.ttf"
+rm -rf "$web/public/resources/fonts"
+mkdir -p "$web/public/resources/fonts"
+cp "$repo"/assets/fonts/*.ttf "$repo"/assets/fonts/OFL-*.txt "$web/public/resources/fonts/"
+rm "$web/public/resources/fonts/SourceSans3-Regular.ttf"
 shared="${KITION_FONTS_DIR:-$repo/../kition-fonts}/fonts"
 # $1: a font in the checkout; $2: its licence there; $3: the licence's name here; $4: what is lost without it.
 copy() {
   if [ -f "$shared/$1" ]; then
-    cp "$shared/$1" "$web/public/fonts/"
-    cp "$shared/$2" "$web/public/fonts/$3"
+    cp "$shared/$1" "$web/public/resources/fonts/"
+    cp "$shared/$2" "$web/public/resources/fonts/$3"
   else
     echo "warning: no $1 in the kition-fonts checkout at $shared; $4" >&2
   fi

@@ -869,9 +869,9 @@ impl KitDocument for DocDocument {
         kition_doc_fonts::FontDb::global().add_lent_fonts(files.into_iter().map(|file| (file.bytes, file.indices)).collect())
     }
 
-    /// The files of the kit's own `fonts/` folder the document's text needs (engine contract E9c):
+    /// The files of the kit's own `resources/fonts/` folder the document's text needs (engine contract E9c):
     /// it is laid out as with every one of them here.
-    fn package_fonts(&self) -> Vec<String> {
+    fn package_resources(&self) -> Vec<String> {
         let fonts = kition_doc_fonts::FontDb::global();
         if !fonts.is_from_package() {
             return Vec::new();
@@ -879,11 +879,12 @@ impl KitDocument for DocDocument {
         if fonts.package_wants().is_empty() {
             self.session().want_fonts();
         }
-        fonts.package_wants().into_iter().map(str::to_owned).collect()
+        kition_kit::resources::paths(kition_kit::resources::FONTS, fonts.package_wants())
     }
 
-    fn add_package_font(file: &str, bytes: Vec<u8>) -> usize {
-        kition_doc_fonts::FontDb::global().add_package_font(file, bytes)
+    fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
+        kition_kit::resources::file_of(kition_kit::resources::FONTS, path)
+            .is_some_and(|file| kition_doc_fonts::FontDb::global().add_package_font(file, bytes) > 0)
     }
 
     /// The families the host can lend: the Font box offers them (`font.list`, group `available`),

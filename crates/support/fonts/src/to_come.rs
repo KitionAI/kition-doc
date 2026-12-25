@@ -29,7 +29,7 @@ pub(crate) mod own {
     include!("own_fonts.rs");
 }
 
-/// The files of the package's `fonts/` folder, in the order a character is looked for in them: the
+/// The files of the package's `resources/fonts/` folder, in the order a character is looked for in them: the
 /// kit's own fonts, Chinese, the metric-compatible stand-ins for Office's fonts, Korean.
 /// `web/scripts/build-engine.sh` copies them there.
 pub static PACKAGE: &[&PackagedFont] = &[

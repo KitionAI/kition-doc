@@ -10,6 +10,26 @@ use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
 use serde_json::json;
 
+/// The font files a document needs of the kit's package, by name.
+trait FontsWanted {
+    fn fonts_wanted(&self) -> Vec<String>;
+}
+
+impl FontsWanted for DocDocument {
+    fn fonts_wanted(&self) -> Vec<String> {
+        font_files(self.package_resources())
+    }
+}
+
+fn font_files(paths: Vec<String>) -> Vec<String> {
+    paths.iter().map(|path| kition_kit::resources::file_of(kition_kit::resources::FONTS, path).expect("a font of the package").to_owned()).collect()
+}
+
+/// Gives the engine a font file of the kit's package: whether it has something new.
+fn give_font(file: &str, bytes: Vec<u8>) -> bool {
+    DocDocument::add_package_resource(&format!("{}/{file}", kition_kit::resources::FONTS), bytes)
+}
+
 /// The bytes of a file of the package, which `web/scripts/build-engine.sh` copies from the
 /// repository and from its kition-fonts checkout.
 fn read(file: &str) -> Option<Vec<u8>> {
@@ -25,12 +45,12 @@ fn settle(doc: &DocDocument) -> Vec<String> {
     let mut given = Vec::new();
     loop {
         assert!(doc.font_families().is_empty(), "a host that lends no fonts is asked for none");
-        let files = doc.package_fonts();
+        let files = doc.fonts_wanted();
         if files.is_empty() {
             return given;
         }
         for file in files {
-            assert_eq!(DocDocument::add_package_font(&file, read(&file).unwrap()).min(1), 1, "{file}");
+            assert!(give_font(&file, read(&file).unwrap()), "{file}");
             given.push(file);
         }
     }
@@ -102,7 +122,7 @@ fn a_document_loads_the_fonts_its_text_is_set_in_and_looks_as_with_all_of_them()
     let rest: Vec<&str> = PACKAGE.iter().map(|font| font.file).filter(|file| !loaded.iter().any(|name| name == file)).collect();
     assert_eq!(rest.len() + loaded.len(), PACKAGE.len());
     for file in rest {
-        assert!(DocDocument::add_package_font(file, read(file).unwrap()) > 0, "{file}");
+        assert!(give_font(file, read(file).unwrap()), "{file}");
     }
     for (at, doc) in documents.iter().enumerate() {
         assert!(settle(doc).is_empty());
