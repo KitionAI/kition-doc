@@ -13,7 +13,6 @@ export function engineManifest(host: HostConnection): KitModuleManifest {
     base: new URL('./engine/', document.baseURI).href,
     module: 'kition_doc_kit',
     documentClass: 'DocDocument',
-    locked: true,
     // Readers see the printed page, including full-strength headers and footers.
     setup: [
       { method: 'setEditing', args: [!readOnly] },
