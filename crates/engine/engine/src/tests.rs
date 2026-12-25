@@ -1149,6 +1149,139 @@ fn reject_one_paragraph_break_and_rejecting_a_typed_paragraph() {
     assert_eq!(s.doc.para_at(&Pos::body(0, 0)).unwrap().props.style.as_deref(), Some("Heading1"));
 }
 
+/// "First", "Ctl" (a heading inside a content control) and "last".
+fn around_a_control() -> Session {
+    let mut s = s();
+    for (i, text) in ["First", "Ctl", "last"].into_iter().enumerate() {
+        if i > 0 {
+            run(&mut s, "text.newParagraph", json!({}));
+        }
+        run(&mut s, "text.insert", json!({"text": text}));
+    }
+    let p = s.doc.para_mut(StoryRef::Body, &kition_doc_doc::Path::top(1)).unwrap();
+    p.props.style = Some("Heading1".into());
+    p.wrap = vec![kition_doc_doc::props::Wrapper::kept(1, "<w:sdt><w:sdtPr/></w:sdt>")];
+    run(&mut s, "change.track", json!({"value": true}));
+    s
+}
+
+/// The text, style and number of content controls of each paragraph of the body.
+fn paragraphs(s: &Session) -> Vec<(&str, &str, usize)> {
+    s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| (p.text.as_str(), p.props.style.as_deref().unwrap_or(""), p.wrap.len())).collect()
+}
+
+#[test]
+fn a_paragraph_emptied_by_a_change_takes_one_break_and_nothing_else() {
+    let kept = [("First", "", 0), ("Ctl", "Heading1", 1), ("last", "", 0)];
+    // Enter at the end of "First" and type: the inserted mark is "First"'s. Rejecting the text
+    // removed a second paragraph break, and the control with it.
+    for command in ["change.rejectAll", "change.reject"] {
+        let mut s = around_a_control();
+        run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 5}}));
+        run(&mut s, "text.newParagraph", json!({}));
+        run(&mut s, "text.insert", json!({"text": "inserted"}));
+        run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 5}, "focus": {"block": 1, "off": 8}}));
+        run(&mut s, command, json!({}));
+        assert_eq!(paragraphs(&s), kept, "{command}");
+    }
+    // A paragraph typed in front of another: the inserted mark is its own.
+    for text in ["inserted", ""] {
+        let mut s = around_a_control();
+        run(&mut s, "caret.set", json!({"pos": {"block": 1, "off": 0}}));
+        if !text.is_empty() {
+            run(&mut s, "text.insert", json!({"text": text}));
+        }
+        run(&mut s, "text.newParagraph", json!({}));
+        let p = s.doc.para_mut(StoryRef::Body, &kition_doc_doc::Path::top(1)).unwrap();
+        (p.props.style, p.wrap) = (None, Vec::new());
+        run(&mut s, "change.rejectAll", json!({}));
+        assert_eq!(paragraphs(&s), kept, "{text:?}");
+    }
+    // A whole paragraph deleted, then accepted.
+    let mut s = around_a_control();
+    run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 1, "off": 0}}));
+    run(&mut s, "text.delete", json!({}));
+    run(&mut s, "change.acceptAll", json!({}));
+    assert_eq!(paragraphs(&s), kept[1..]);
+    // Only a paragraph's text deleted or inserted: its break stays.
+    let mut s = around_a_control();
+    run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 0}, "focus": {"block": 0, "off": 5}}));
+    run(&mut s, "text.delete", json!({}));
+    run(&mut s, "change.acceptAll", json!({}));
+    assert_eq!(body_texts(&s), ["", "Ctl", "last"]);
+    let mut s = around_a_control();
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 5}}));
+    run(&mut s, "change.track", json!({"value": false}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "change.track", json!({"value": true}));
+    run(&mut s, "text.insert", json!({"text": "new"}));
+    run(&mut s, "change.rejectAll", json!({}));
+    assert_eq!(body_texts(&s), ["First", "", "Ctl", "last"]);
+}
+
+/// The text of a paragraph that typing empties again leaves its paragraph mark as it was: it is
+/// no insertion, and Reject All removes only the breaks that were inserted.
+#[test]
+fn a_paragraph_emptied_by_typing_keeps_its_break() {
+    let kept = [("First", "", 0), ("Ctl", "Heading1", 1), ("last", "", 0)];
+    let enter = |s: &mut Session| {
+        run(s, "caret.set", json!({"pos": {"block": 0, "off": 5}}));
+        run(s, "text.newParagraph", json!({}));
+    };
+    // In the paragraph Enter made, the mark is the one "First" had.
+    for typed in ["teh", "x"] {
+        let mut s = around_a_control();
+        enter(&mut s);
+        run(&mut s, "text.insert", json!({"text": typed}));
+        for _ in typed.chars() {
+            run(&mut s, "text.backspace", json!({}));
+        }
+        run(&mut s, "text.insert", json!({"text": "the"}));
+        run(&mut s, "change.rejectAll", json!({}));
+        assert_eq!(paragraphs(&s), kept, "{typed}");
+    }
+    // An empty paragraph of the document itself.
+    let mut s = around_a_control();
+    run(&mut s, "change.track", json!({"value": false}));
+    enter(&mut s);
+    run(&mut s, "change.track", json!({"value": true}));
+    run(&mut s, "text.insert", json!({"text": "x"}));
+    run(&mut s, "text.backspace", json!({}));
+    assert_eq!(run(&mut s, "change.list", json!({})), json!([]));
+    run(&mut s, "change.rejectAll", json!({}));
+    assert_eq!(body_texts(&s), ["First", "", "Ctl", "last"]);
+}
+
+#[test]
+fn rejecting_enter_on_an_empty_heading_gives_the_heading_back() {
+    for typed in ["", "x"] {
+        let mut s = s();
+        run(&mut s, "paragraph.style", json!({"style": "Heading1"}));
+        run(&mut s, "change.track", json!({"value": true}));
+        run(&mut s, "text.newParagraph", json!({}));
+        if !typed.is_empty() {
+            run(&mut s, "text.insert", json!({"text": typed}));
+        }
+        run(&mut s, "change.rejectAll", json!({}));
+        assert_eq!(paragraphs(&s), [("", "Heading1", 0)], "{typed:?}");
+    }
+}
+
+#[test]
+fn accepting_keeps_a_break_typed_before_a_deleted_one() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "One"}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "text.insert", json!({"text": "Two"}));
+    run(&mut s, "change.track", json!({"value": true}));
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 3}}));
+    run(&mut s, "text.delete", json!({}));
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 3}}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "change.acceptAll", json!({}));
+    assert_eq!(body_texts(&s), ["One", "Two"]);
+}
+
 #[test]
 fn tracked_backspace_and_delete_mark_a_paragraph_break_deleted() {
     let two = || {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Accept All and Reject All remove the paragraph breaks that were inserted or deleted and no others. Reject All joined two paragraphs of the document after a new one was typed with Enter, or after text was typed and removed again, and the paragraph that followed could lose its style and its content control; Accept All removed a break typed just before a deleted one. Enter at the end of a heading records the new paragraph's style change, as Word does, so rejecting gives an empty heading its style back.
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `doc_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `paragraph.insert`.
 - The summary of a document says what is in it (`3 pages, 850 words`, or `empty`). It was the size of the picture.
 - Each `text.insert` of an agent or a host is an undo step of its own. Two in a row were one, so an undo took back an earlier, saved insertion with the last, and an agent's text joined the typing of the person before it.

@@ -611,8 +611,17 @@ fn resolve_para(
     // An inserted paragraph mark that is rejected, or a deleted one that is accepted, goes away:
     // the next paragraph joins this one (the split is undone). The mark at the end of a story
     // or cell can't go, so it just stops being a revision.
-    if ((del.is_some() && accept) || (ins.is_some() && !accept)) && super::join_next_para(s, story, path)? {
-        return Ok(());
+    if (del.is_some() && accept) || (ins.is_some() && !accept) {
+        // With nothing of this paragraph left (nor a section break) its mark takes nothing
+        // along: the next one stays as it was, with its own style and content controls.
+        let gone = s.doc.para(story, path).is_some_and(|p| p.is_empty() && p.section.is_none());
+        let next = s.doc.para(story, &path.with_last(path.last().saturating_add(1))).filter(|_| gone).cloned();
+        if super::join_next_para(s, story, path)? {
+            if let Some(next) = next {
+                *s.doc.para_mut(story, path)? = next;
+            }
+            return Ok(());
+        }
     }
     let para = s.doc.para_mut(story, path)?;
     para.mark.ins = None;
