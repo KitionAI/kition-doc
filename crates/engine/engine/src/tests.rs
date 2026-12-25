@@ -3648,3 +3648,30 @@ fn refusals_say_what_came_and_how_to_write_it() {
     let list = error(&mut s, "list.get", json!({"list": 99}));
     assert!(list.contains("no list 99") && list.contains("list.get"), "{list}");
 }
+
+/// A document of a German Word: "toc 1" has the id `Verzeichnis1`, and the heading another id too.
+#[test]
+fn update_table_knows_the_entries_of_a_localized_word_by_their_style_name() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Alpha"}));
+    run(&mut s, "paragraph.style", json!({"style": "Heading1"}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "text.insert", json!({"text": "body"}));
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 0}}));
+    run(&mut s, "toc.insert", json!({}));
+    for (id, local) in [("TOC1", "Verzeichnis1"), ("TOCHeading", "Inhaltsverzeichnisberschrift")] {
+        s.doc.styles.get_mut(id).unwrap().id = local.into();
+        for i in 0..s.doc.body.len() {
+            if let Ok(p) = s.doc.para_mut(StoryRef::Body, &kition_doc_doc::Path::top(i))
+                && p.props.style.as_deref() == Some(id)
+            {
+                p.props.style = Some(local.into());
+            }
+        }
+    }
+    let styles = |s: &Session| s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.props.style.clone().unwrap_or_default()).collect::<Vec<_>>();
+    let before = (body_texts(&s).len(), styles(&s));
+    assert!(before.1.windows(2).any(|w| w == ["Inhaltsverzeichnisberschrift", "Verzeichnis1"]), "{before:?}");
+    run(&mut s, "toc.update", json!({}));
+    assert_eq!((body_texts(&s).len(), styles(&s)), before);
+}

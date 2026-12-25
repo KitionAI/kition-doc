@@ -1,0 +1,32 @@
+format: 1
+id: regressions/issue-localized-toc
+feature: doc.references.notes-toc
+intent: >-
+  A table of contents of a localized Word, whose "TOC Heading" and "toc 1" styles have other ids
+  (Chinese `TOC`, German `Verzeichnis1`, French `TM1`), is still one field around every entry after
+  the document is saved, and updating it replaces the entries. A field that begins in a paragraph
+  that is no entry stays where it is.
+layer: gate
+source:
+  kind: synthetic
+  from: "The Automatic Table of Contents of Word 16, written by hand with localized style ids"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: a_localized_toc_keeps_the_field_around_every_entry
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: a_toc_field_stays_on_paragraphs_that_are_no_entries
+  - cargo-test:
+      package: kition-doc-engine
+      filter: update_table_knows_the_entries_of_a_localized_word
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

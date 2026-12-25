@@ -600,6 +600,13 @@ pub fn system_font_dirs() -> Vec<std::path::PathBuf> {
     dirs
 }
 
+/// Whether `family` is macOS's last resort font. It has a glyph for every character, a box that
+/// only names the character's script, so it stands in for none.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_placeholder_family(family: &str) -> bool {
+    family.trim().trim_start_matches('.').eq_ignore_ascii_case("LastResort")
+}
+
 /// One face found in a font file.
 struct Found {
     /// Face index within the file.
@@ -1128,6 +1135,9 @@ impl FontDb {
                     continue;
                 }
                 for (family, style, legacy, aliases) in file_faces(&p) {
+                    if is_placeholder_family(&family) {
+                        continue;
+                    }
                     found.push(CatalogEntry { family, style, legacy, aliases, path: p.clone() });
                 }
             }

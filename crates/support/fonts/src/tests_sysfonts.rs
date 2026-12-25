@@ -7,11 +7,17 @@ use crate::word;
 
 const FAMILY: &str = "Sysfont Sans3";
 
-/// A bundled Source Sans 3 file renamed [`FAMILY`] (as long as the original name).
+/// A bundled Source Sans 3 file renamed [`FAMILY`].
 fn renamed(file: &str) -> Vec<u8> {
+    renamed_to(file, FAMILY)
+}
+
+/// A bundled Source Sans 3 file renamed `family`, which is as long as the original name.
+fn renamed_to(file: &str, family: &str) -> Vec<u8> {
+    assert_eq!(family.len(), "Source Sans 3".len());
     let mut data = std::fs::read(Path::new(env!("KITION_RESOURCES_DIR")).join("fonts").join(file)).unwrap();
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
-    for (from, to) in [(utf16("Source Sans 3"), utf16(FAMILY)), (b"Source Sans 3".to_vec(), FAMILY.as_bytes().to_vec())] {
+    for (from, to) in [(utf16("Source Sans 3"), utf16(family)), (b"Source Sans 3".to_vec(), family.as_bytes().to_vec())] {
         let mut i = 0;
         while let Some(at) = data[i..].windows(from.len()).position(|w| w == from) {
             data[i + at..i + at + to.len()].copy_from_slice(&to);
@@ -487,6 +493,22 @@ fn a_rescan_forgets_characters_no_installed_font_covered() {
     std::fs::write(dir.join("Sysfont-Regular.ttf"), covering(&renamed("source-sans-3/SourceSans3-Regular.ttf"), c)).unwrap();
     assert_eq!(db.load_system_fonts(), 1);
     assert_eq!(db.fallback_for(c, latin.id()).map(|f| f.family.clone()).as_deref(), Some(FAMILY));
+}
+
+/// macOS's LastResort.otf has a glyph for every character: a picture of the script it is from. It
+/// is no fallback, or no character would ever be missing.
+#[test]
+fn the_last_resort_font_of_macos_covers_nothing() {
+    let c = '\u{378}';
+    let dir = std::env::temp_dir().join(format!("word-sysfonts-{}-last-resort", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("LastResort.otf"), covering(&renamed_to("source-sans-3/SourceSans3-Regular.ttf", ".LastResort  "), c)).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    let latin = db.face(FALLBACK_FAMILY, "Regular");
+    assert!(db.fallback_for(c, latin.id()).is_none(), "the last resort font stood in for {c:?}");
+    assert!(!db.families().iter().any(|family| is_placeholder_family(family)));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// Engine contract E9b: the faces a host lends are added at once, a collection's face by its

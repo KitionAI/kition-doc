@@ -1,0 +1,24 @@
+format: 1
+id: doc.review.track-changes/save-reopen
+feature: doc.review.track-changes
+intent: >-
+  Track Changes turned on, and the text left by accepting and rejecting tracked changes one at a
+  time and all at once, hold after saving as .docx and opening it again, with no change left to
+  review.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: tracked_changes_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-18"

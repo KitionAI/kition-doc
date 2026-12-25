@@ -500,6 +500,22 @@ impl StyleSheet {
     pub fn find(&self, name_or_id: &str) -> Option<&Style> {
         self.get(name_or_id).or_else(|| self.styles.iter().find(|s| s.name.eq_ignore_ascii_case(name_or_id)))
     }
+    /// Whether style `id` is the table of contents' heading: "TOC Heading", by the id or by the
+    /// name (a localized Word gives it another id; Chinese: `TOC`).
+    pub fn is_toc_heading(&self, id: &str) -> bool {
+        id == "TOCHeading" || self.get(id).is_some_and(|s| s.name.eq_ignore_ascii_case("TOC Heading"))
+    }
+    /// Whether style `id` is a table of contents entry's: an id that starts with "TOC", or a
+    /// style named "TOC 1" to "TOC 9" (German Word's id is `Verzeichnis1`, French `TM1`).
+    pub fn is_toc_entry(&self, id: &str) -> bool {
+        let by_name = |s: &Style| (1..=9).any(|n| s.name.eq_ignore_ascii_case(&format!("TOC {n}")));
+        !self.is_toc_heading(id) && (id.starts_with("TOC") || self.get(id).is_some_and(by_name))
+    }
+    /// The id of the "TOC `level`" style; `TOC1` and so on when no style has that name.
+    pub fn toc_entry_id(&self, level: u8) -> String {
+        let name = format!("TOC {level}");
+        self.styles.iter().find(|s| s.name.eq_ignore_ascii_case(&name)).map_or_else(|| format!("TOC{level}"), |s| s.id.clone())
+    }
     /// The Quick Styles gallery, in priority order.
     pub fn gallery(&self) -> Vec<&Style> {
         let mut v: Vec<&Style> = self.styles.iter().filter(|s| s.quick && !s.hidden && s.kind != StyleKind::Table).collect();

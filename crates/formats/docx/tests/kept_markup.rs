@@ -411,3 +411,56 @@ fn a_comment_reference_keeps_its_run_formatting() {
     let xml = part(&kition_doc_docx::write(&plain).unwrap(), "word/document.xml").unwrap();
     assert!(xml.contains(r#"<w:r><w:commentReference w:id="0"/></w:r>"#), "{xml}");
 }
+
+/// A table of contents as Word's Automatic Table writes it, the field beginning in the first entry
+/// and ending in a paragraph of its own, under a "TOC Heading" whose style has the id `heading`.
+/// The entries' style has the id `entry` and the name `name`.
+fn automatic_toc(heading: &str, entry: &str, name: &str) -> Vec<u8> {
+    let styles = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><w:styles {NS}><w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="{heading}"><w:name w:val="TOC Heading"/></w:style><w:style w:type="paragraph" w:styleId="{entry}"><w:name w:val="{name}"/></w:style></w:styles>"#
+    );
+    let line = |text: &str, begin: &str| format!(r#"<w:p><w:pPr><w:pStyle w:val="{entry}"/></w:pPr>{begin}<w:r><w:t>{text}</w:t></w:r></w:p>"#);
+    let begin = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o "1-3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let body = format!(
+        r#"<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent><w:p><w:pPr><w:pStyle w:val="{heading}"/></w:pPr><w:r><w:t>Contents</w:t></w:r></w:p>{}{}{}<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>Body</w:t></w:r></w:p>"#,
+        line("One", begin),
+        line("Two", ""),
+        line("Three", "")
+    );
+    package(
+        &body,
+        r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#,
+        &[("word/styles.xml", &styles)],
+    )
+}
+
+/// A localized Word gives the TOC's styles other ids; their names stay. Chinese, German, French.
+#[test]
+fn a_localized_toc_keeps_the_field_around_every_entry() {
+    for (heading, entry) in [("TOC", "TOC1"), ("Inhaltsverzeichnisberschrift", "Verzeichnis1"), ("En-ttedetabledesmatires", "TM1")] {
+        let (doc, written) = round_trip(&automatic_toc(heading, entry, "toc 1"));
+        let xml = part(&written, "word/document.xml").unwrap();
+        let at = |s: &str| xml.find(s).unwrap_or_else(|| panic!("{entry}: {s}: {xml}"));
+        let (first, last) = (at(">One<"), at(">Three<"));
+        let (begin, end) = (at(r#"fldCharType="begin""#), at(r#"fldCharType="end""#));
+        assert!(begin < first && end > last && end < at(">Body<"), "{entry}: the field must span the entries: {xml}");
+        assert_eq!(xml.matches(r#"fldCharType="begin""#).count(), 1, "{xml}");
+        // The heading holds the field, as for the TOC Kition Doc inserts; and so it stays.
+        let holder = doc.body[0].as_para().unwrap();
+        assert!(matches!(holder.objects.first(), Some(kition_doc_doc::InlineObject::Field { .. })), "{:?}", holder.objects);
+        let (_, again) = round_trip(&written);
+        let bare = |x: &str| x.replace("<w:pPr></w:pPr>", "");
+        assert_eq!(bare(&part(&again, "word/document.xml").unwrap()), bare(&xml), "{entry}");
+    }
+}
+
+/// Entries the writer does not know as such keep the field: moved to the heading it would be
+/// written empty there, with every entry outside it.
+#[test]
+fn a_toc_field_stays_on_paragraphs_that_are_no_entries() {
+    let (doc, written) = round_trip(&automatic_toc("TOC", "Own", "My Entry"));
+    assert!(doc.body[0].as_para().unwrap().objects.is_empty());
+    let xml = part(&written, "word/document.xml").unwrap();
+    assert!(xml.find(">Contents<").unwrap() < xml.find(r#"fldCharType="begin""#).unwrap(), "{xml}");
+    assert!(xml.find(r#"<w:pStyle w:val="Own"/>"#).unwrap() < xml.find(r#"fldCharType="begin""#).unwrap(), "{xml}");
+}

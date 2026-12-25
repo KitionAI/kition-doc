@@ -4,6 +4,7 @@ use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, InkStroke};
 use kition_doc_doc::para::{Anchor, CodeField, Float, NoteKind, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, PropChange, Wrapper};
 use kition_doc_doc::section::{LineNumberRestart, SectionProps, SectionStart};
+use kition_doc_doc::styles::StyleSheet;
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind, Run};
 
@@ -51,7 +52,7 @@ impl Writer<'_> {
             w.raw("<w:p/>");
             return;
         }
-        let toc = if top { toc_span(bl) } else { None };
+        let toc = if top { toc_span(bl, &self.doc.styles) } else { None };
         // Whether the heading's TOC field was written and still needs its end.
         let mut toc_field_open = false;
         // The content controls and custom XML elements open around the blocks.
@@ -1491,7 +1492,7 @@ fn is_toc(instr: &str) -> bool {
 
 /// The engine's TOC: a paragraph holding an empty `TOC` field, then its TOC-styled entries.
 /// Returns (heading, last entry) so the field can be written spanning the entries.
-fn toc_span(bl: &Blocks) -> Option<(usize, usize)> {
+fn toc_span(bl: &Blocks, styles: &StyleSheet) -> Option<(usize, usize)> {
     let start = bl.iter().position(|b| {
         b.as_para().is_some_and(|p| {
             p.section.is_none()
@@ -1500,9 +1501,7 @@ fn toc_span(bl: &Blocks) -> Option<(usize, usize)> {
     })?;
     let entries = bl[start + 1..]
         .iter()
-        .take_while(|b| {
-            b.as_para().is_some_and(|p| p.section.is_none() && p.props.style.as_deref().is_some_and(|st| st.starts_with("TOC") && st != "TOCHeading"))
-        })
+        .take_while(|b| b.as_para().is_some_and(|p| p.section.is_none() && p.props.style.as_deref().is_some_and(|st| styles.is_toc_entry(st))))
         .count();
     (entries > 0).then_some((start, start + entries))
 }

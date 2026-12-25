@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A table of contents that Word's Automatic Table made in another language stays whole when the document is saved, and Update Table replaces its entries. The styles were known by their ids, which a localized Word chooses (Chinese `TOC` for "TOC Heading", German `Verzeichnis1` and French `TM1` for "toc 1"): after any edit, updating the field listed entries twice.
 - A host's steps through the tools (`origin: "system"`) take the parameters and ids `doc_commands` lists, on a file that is open too, and answer the same ids. The kit read them as its editor's own calls and refused what the guide shows, such as `paragraph.insert`.
 - The summary of a document says what is in it (`3 pages, 850 words`, or `empty`). It was the size of the picture.
 - Each `text.insert` of an agent or a host is an undo step of its own. Two in a row were one, so an undo took back an earlier, saved insertion with the last, and an agent's text joined the typing of the person before it.
@@ -16,6 +17,7 @@
 - `drawing.insert` puts a chart at the place its `frame` gives. It was refused as not laid out.
 - A picture is named by its path in the workspace, whatever folder the document is in. It was read from the document's folder, and one outside that folder could not be named.
 - A style made or updated from the text in a content control takes its formatting only. The control went into the style.
+- On macOS `doc_check` reports a character no font has (`doc.missing-glyph`). The system's LastResort font, which has a placeholder for every character, counted as a font that has it.
 
 ## 0.2.7
 

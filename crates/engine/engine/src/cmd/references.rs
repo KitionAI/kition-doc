@@ -82,7 +82,7 @@ fn headings(s: &Session, levels: u8) -> Vec<Heading> {
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
         let style = p.props.style.as_deref().unwrap_or("Normal");
-        if style.starts_with("TOC") && style != "TOCHeading" {
+        if s.doc.styles.is_toc_entry(style) {
             continue;
         }
         let rp = s.doc.styles.resolve_para(&p.props);
@@ -94,7 +94,7 @@ fn headings(s: &Session, levels: u8) -> Vec<Heading> {
             .and_then(|n| counters.next_label(&s.doc.numbering, n.num, n.level))
             .filter(|(_, level)| level.format != kition_doc_doc::section::NumFormat::Bullet)
             .map(|(label, _)| label);
-        if path.depth() > 0 || style == "TOCHeading" {
+        if path.depth() > 0 || s.doc.styles.is_toc_heading(style) {
             continue;
         }
         if let Some(level) = rp.outline_level
@@ -118,7 +118,7 @@ fn toc_range(s: &Session) -> Option<(usize, usize)> {
     })?;
     let mut end = start;
     while let Some(Block::Para(p)) = s.doc.body.get(end + 1).map(|b| &**b) {
-        if p.props.style.as_deref().is_some_and(|st| st.starts_with("TOC") && st != "TOCHeading") {
+        if p.props.style.as_deref().is_some_and(|st| s.doc.styles.is_toc_entry(st)) {
             end += 1;
         } else {
             break;
@@ -207,7 +207,7 @@ pub fn update_toc(s: &mut Session) -> Result<(), CmdError> {
             let target = Path::top(h.path.last() + if h.path.last() > start { shift } else { 0 });
             let off = leads.get(k).copied().unwrap_or(0);
             let page = l.caret(&Pos { story: StoryRef::Body, path: target, off }).and_then(|c| l.pages.get(c.page)).map(|pg| pg.number).unwrap_or(1);
-            let style = format!("TOC{}", h.level + 1);
+            let style = s.doc.styles.toc_entry_id(h.level + 1);
             let leader = TabStop { pos: width - 0.5, align: TabAlign::Right, leader: TabLeader::Dot };
             // A numbered heading's entry is "number, tab, text": the text
             // starts at a left tab past the entry's indent (22 pt at level 1, 11 pt more a level).

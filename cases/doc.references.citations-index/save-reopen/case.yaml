@@ -1,0 +1,28 @@
+format: 1
+id: doc.references.citations-index/save-reopen
+feature: doc.references.citations-index
+intent: >-
+  Citations restyled by command, a bibliography, and a table of figures, an index and a table of
+  authorities built and updated from captions and marked entries keep their text after saving as
+  .docx and opening it again.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: citations_and_bibliography_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: figure_index_and_authority_tables_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-18"
