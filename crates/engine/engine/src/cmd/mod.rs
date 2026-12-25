@@ -36,7 +36,7 @@ pub mod text;
 pub mod tools;
 pub mod view;
 
-use kition_doc_doc::props::CharProps;
+use kition_doc_doc::props::{CharProps, PropChange};
 use kition_doc_doc::{Pos, Revision, RevisionKind, StoryRef};
 use serde_json::{Value, json};
 
@@ -318,12 +318,15 @@ pub fn split_para(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
     }
     let mark_revs = s.doc.para_at(at).map(|p| (p.mark.ins, p.mark.del)).unwrap_or_default();
     let new = s.doc.split_paragraph(at)?;
+    // The new paragraph's formatting before it took the "next" style.
+    let mut restyled = None;
     if at_end && let Some(st) = style.as_deref() {
         let next = s.doc.styles.get(st).and_then(|x| x.next.clone());
         if let Some(n) = next
             && n != st
         {
             let p = s.doc.para_mut(new.story, &new.path)?;
+            restyled = Some(p.props.formatting());
             p.props.style = Some(n);
             p.props.numbering = None;
             // A heading's character formatting doesn't carry into body text.
@@ -333,12 +336,21 @@ pub fn split_para(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
     if s.doc.settings.track_changes {
         let rid = new_revision(s, RevisionKind::Insert);
         let p = s.doc.para_mut(at.story, &at.path)?;
-        p.mark.ins = Some(rid);
+        // The new break is inserted, and not the one a deletion marked (that one moved on).
+        (p.mark.ins, p.mark.del) = (Some(rid), None);
         // The paragraph after the split ends with the original mark: it keeps that mark's
         // revisions, never those of the text at the split point (which would credit the split
         // to the author who inserted that text).
         let t = s.doc.para_mut(new.story, &new.path)?;
         (t.mark.ins, t.mark.del) = mark_revs;
+        // As Word records it, so that rejecting gives the style back. An earlier tracked change
+        // of the paragraph already holds the formatting to return to.
+        if let Some(old) = restyled
+            && t.props.fmt_change.is_none()
+        {
+            let rid = new_revision(s, RevisionKind::Format);
+            s.doc.para_mut(new.story, &new.path)?.props.fmt_change = PropChange::boxed(rid, old);
+        }
     }
     Ok(new)
 }

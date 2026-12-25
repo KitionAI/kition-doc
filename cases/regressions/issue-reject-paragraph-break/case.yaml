@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-reject-paragraph-break
+feature: doc.review.track-changes
+intent: >-
+  Accepting or rejecting tracked changes removes exactly the paragraph breaks they mark, as Word's
+  Accept All and Reject All do: the paragraphs around an inserted or deleted paragraph are not
+  joined, the one that follows keeps its style and content controls, text typed and removed again
+  leaves a paragraph's break as it was, and rejecting an Enter gives a heading its style back.
+layer: gate
+source:
+  kind: synthetic
+  from: "Word's Reject All and Accept All on the same paragraphs and marks"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: a_paragraph_emptied_by
+  - cargo-test:
+      package: kition-doc-engine
+      filter: rejecting_enter_on_an_empty_heading
+  - cargo-test:
+      package: kition-doc-engine
+      filter: accepting_keeps_a_break_typed_before_a_deleted_one
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

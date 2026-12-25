@@ -1232,7 +1232,11 @@ impl Paragraph {
         if self.runs.is_empty() || a == 0 {
             // Keep the formatting of what's deleted for the mark when emptying.
             if b == self.text.len() {
+                // The mark's tracked insertion or deletion stays its own: the text's says
+                // nothing about the paragraph break.
+                let (ins, del) = (self.mark.ins, self.mark.del);
                 self.mark = self.props_of_char(a).clone();
+                (self.mark.ins, self.mark.del) = (ins, del);
                 // A paragraph mark is no link (a save drops it).
                 self.mark.link = None;
             }
