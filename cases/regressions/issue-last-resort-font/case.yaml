@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-last-resort-font
+feature: doc.layout.font-substitution
+intent: >-
+  On macOS the system's LastResort font, which has a placeholder for every character, stood in for
+  characters no font has, so doc_check reported no missing glyph. It is no fallback face.
+layer: unit
+dimension: function
+source:
+  kind: synthetic
+  from: a code review
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-fonts
+      filter: the_last_resort_font_of_macos_covers_nothing
+  - cargo-test:
+      package: kition-doc-kit
+      filter: a_watermark_with_a_character_no_font_has
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-25"

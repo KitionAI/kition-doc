@@ -6,6 +6,7 @@
 - The summary of a document says what is in it (`3 pages, 850 words`, or `empty`). It was the size of the picture.
 - Each `text.insert` of an agent or a host is an undo step of its own. Two in a row were one, so an undo took back an earlier, saved insertion with the last, and an agent's text joined the typing of the person before it.
 - A document whose edits since the last save were all undone has nothing to save. A failed `doc_run` no longer loses the agent's undo steps of the calls before it.
+- On macOS `doc_check` reports a character no font has (`doc.missing-glyph`). The system's LastResort font, which has a placeholder for every character, counted as a font that has it.
 
 ## 0.2.7
 
