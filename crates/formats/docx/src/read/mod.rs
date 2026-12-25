@@ -202,7 +202,7 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         let mut blocks = Blocks::new();
         r.read_blocks(&mut sc, body, &rels, &mut blocks, 0);
         r.flush_pending(&mut sc, &mut blocks);
-        toc_field_to_heading(&mut blocks);
+        toc_field_to_heading(&mut blocks, &r.doc.styles);
         r.doc.body = blocks;
         if let Some(s) = body.child("w:sectPr") {
             r.doc.last_section = r.read_section(s, &rels);
@@ -443,14 +443,16 @@ pub(crate) fn apply_theme(t: &El, theme: &mut kition_doc_doc::Theme) {
 
 /// Word starts a TOC field in the first entry; the engine keeps it at the end of the TOC heading
 /// (the paragraph holding the field marks where the TOC is). Move it there when one precedes it.
-fn toc_field_to_heading(body: &mut Blocks) {
+/// Only from an entry the writer knows as one: it spans the field over those.
+fn toc_field_to_heading(body: &mut Blocks, styles: &StyleSheet) {
     for i in 1..body.len() {
-        let heading = body[i - 1].as_para().filter(|p| p.props.style.as_deref() == Some("TOCHeading"));
+        let heading = body[i - 1].as_para().filter(|p| p.props.style.as_deref().is_some_and(|st| styles.is_toc_heading(st)));
         let has_toc = |o: &InlineObject| matches!(o, InlineObject::Field { instr, .. } if is_toc(instr));
         if heading.is_none_or(|h| h.objects.iter().any(has_toc)) {
             continue;
         }
-        let Some((field, props)) = body[i].as_para().and_then(|p| match p.object_at(0) {
+        let entry = body[i].as_para().filter(|p| p.props.style.as_deref().is_some_and(|st| styles.is_toc_entry(st)));
+        let Some((field, props)) = entry.and_then(|p| match p.object_at(0) {
             Some(f @ InlineObject::Field { result, .. }) if result.is_empty() && has_toc(f) => Some((f.clone(), p.props_of_char(0).clone())),
             _ => None,
         }) else {
