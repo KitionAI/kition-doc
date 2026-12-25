@@ -21,7 +21,7 @@ const step = (what, ok, detail = '') => {
 const lock = JSON.parse(fs.readFileSync(path.join(web, '../resources.lock.json'), 'utf8'))
 const locked = new Map(lock.files.map((file) => [file.path, file]))
 /** The bytes of a file of the lock: its name in the folder is its content's. */
-const read = (name) => fs.readFileSync(path.join(web, 'public/resources', `${locked.get(name).sha256}${path.extname(name)}`))
+const read = (name) => fs.readFileSync(path.join(web, 'public/resources/fonts', `${locked.get(name).sha256}${path.extname(name)}`))
 const lacks = (names) => names.filter((name) => {
   try {
     return crypto.createHash('sha256').update(read(name)).digest('hex') !== locked.get(name).sha256
@@ -49,7 +49,7 @@ function settle(doc) {
   const given = []
   for (let files = wanted(doc); files.length; files = wanted(doc)) {
     for (const file of files) {
-      if (!(engine.DocDocument.addPackageResource(FONTS + file, new Uint8Array(read(FONTS + file)))) throw new Error(`${file} has no face`)
+      if (!engine.DocDocument.addPackageResource(FONTS + file, new Uint8Array(read(FONTS + file)))) throw new Error(`${file} has no face`)
       given.push(file)
     }
   }
