@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-ref-over-paragraphs
+feature: doc.references.notes-toc
+intent: >-
+  A cross-reference (`REF`) whose result runs over a paragraph mark is still around all of it after
+  the document is saved; it was left with an empty result, and updating it repeated the text.
+layer: gate
+source:
+  kind: synthetic
+  from: "A REF to a bookmark over two paragraphs, as Word 16 writes it, rebuilt by hand"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: a_cross_reference_over_two_paragraphs_keeps_its_field_around_both
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"
