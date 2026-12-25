@@ -244,8 +244,8 @@ fn hostile_documents_export() {
 /// Japanese and Korean are text in the file, not missing glyphs, also mixed with Latin.
 #[test]
 fn a_watermark_in_east_asian_text_is_text_in_the_file() {
-    if kition_doc_fonts::chinese_fonts().next().is_none() || kition_doc_fonts::korean_fonts().next().is_none() {
-        eprintln!("skipped: built without kition-fonts (set KITION_FONTS_DIR to a checkout)");
+    if !["Droid Sans Fallback", "NanumGothic"].iter().all(|family| kition_doc_fonts::FontDb::global().has_family(family)) {
+        eprintln!("skipped: no kition-fonts checkout next to the repository");
         return;
     }
     for text in ["\u{673a}\u{5bc6}\u{6d4b}\u{8bd5}", "\u{304b}\u{306a}\u{6f22}\u{5b57}", "\u{c548}\u{b155}", "DRAFT \u{673a}\u{5bc6} 2"] {
@@ -471,7 +471,7 @@ fn fields_put_their_shown_text_in_the_text_layer() {
 /// Bundled Source Sans 3 renamed to `family`, with glyph `gid` turned into a composite glyph whose
 /// component list is cut off: fonts still parse and shape, but krilla's subsetter rejects it.
 fn unsubsettable_font(family: &str, gid: u16) -> Vec<u8> {
-    let mut f = kition_doc_fonts::bundled()[0].to_vec();
+    let mut f = kition_doc_fonts::compiled_in().to_vec();
     let rename = |f: &mut Vec<u8>, from: &[u8], to: &[u8]| {
         let mut i = 0;
         while i + from.len() <= f.len() {

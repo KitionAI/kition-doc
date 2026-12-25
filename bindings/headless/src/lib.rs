@@ -10,7 +10,8 @@
 //! Its documents reach files only through the host (KHP A29, A45, section 10.6): every document
 //! it makes is hosted (`kition_doc_kit::files::serve_hosted`), so its engine reads a file a
 //! command names only through the host, by its path in the workspace, reaches nothing else by
-//! path, starts no program, and the process reads no font folder of the machine.
+//! path, starts no program, and the process reads no font folder of the machine. Its fonts are files
+//! the kit brings (`resources.lock.json`), asked of the host once a document's text needs one.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 use kition_doc_kit::DocDocument;
@@ -21,9 +22,12 @@ pub const MANIFEST: &str = include_str!("../../../kit.json");
 /// Commands with file parameters an agent may run: none (the host opens, saves and exports).
 const SANDBOXED: &[&str] = &[];
 
-/// The kit as `kit.json` declares it.
+/// The files the kit brings.
+const RESOURCES: &str = include_str!("../../../resources.lock.json");
+
+/// The kit as `kit.json` declares it, with the files it brings.
 pub fn kit() -> Result<KitInfo, String> {
-    KitInfo::from_manifest(MANIFEST, SANDBOXED, kition_doc_kit::context::EDITOR_STATE)
+    KitInfo::from_manifest(MANIFEST, SANDBOXED, kition_doc_kit::context::EDITOR_STATE)?.with_resources(RESOURCES)
 }
 
 /// The backend the executable serves: from now on every document this process makes is hosted.

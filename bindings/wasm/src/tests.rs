@@ -465,9 +465,8 @@ fn takes_a_font_for_text_its_own_faces_do_not_cover() {
     assert_eq!(db.add_font(b"not a font".to_vec()), 0);
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../kition-fonts/fonts/droid-sans-fallback/DroidSansFallbackFull.ttf");
     let Ok(bytes) = std::fs::read(&fonts) else { return };
-    // Idempotent either way: a native build with `KITION_FONTS_DIR` set already embeds this exact
-    // face, so `add_font` correctly reports 0 new faces added (deduplicated by family and style);
-    // a build without it reports faces added. Either way, the face resolves afterward.
+    // Idempotent: the kit's fonts are here in a test, this face among them, so `add_font` correctly
+    // reports 0 new faces added (deduplicated by family and style). The face resolves afterward.
     db.add_font(bytes);
     // Other tests in this process may have loaded an installed Chinese face (PingFang SC for a
     // missing Latin family) that the fallback search prefers, so look the added face up by name.

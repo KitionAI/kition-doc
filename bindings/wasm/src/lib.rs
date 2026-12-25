@@ -39,6 +39,8 @@ mod words;
 
 /// The KDM bridge this engine is built on (its model, for hosts of the headless kit).
 pub use kdm_model;
+/// Has this process draw with the kit's fonts, their files to come, as a page does.
+pub use kition_doc_fonts::fonts_from_package;
 
 use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;

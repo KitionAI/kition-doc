@@ -8,7 +8,9 @@ publish = false
 [dependencies]
 serde_json = { workspace = true }
 kition-doc-engine = { workspace = true }
+kition-doc-fonts = { workspace = true }
 kition-doc-render = { workspace = true }
+kition-resources = { workspace = true }
 
 [lints]
 workspace = true

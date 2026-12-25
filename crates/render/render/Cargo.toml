@@ -21,3 +21,7 @@ log = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 vello_cpu = { workspace = true, features = ["multithreading"] }
+
+[dev-dependencies]
+# The kit's fonts in memory: these tests draw with no host to bring them.
+kition-doc-fonts = { workspace = true, features = ["testing"] }

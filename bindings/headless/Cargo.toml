@@ -16,7 +16,11 @@ kition-headless = { workspace = true }
 kition-kit-server = { workspace = true }
 kition-kit = { workspace = true }
 
+[build-dependencies]
+kition-resources = { workspace = true }
+
 [dev-dependencies]
+kition-resources = { workspace = true }
 # workspace_only.rs: the pictures it plants and reads back, and the Word package it writes.
 image = { workspace = true }
 zip = { workspace = true }

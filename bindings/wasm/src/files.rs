@@ -55,11 +55,12 @@ pub fn refuse_for_agent(command: &str) -> Result<(), String> {
 static SERVED: AtomicBool = AtomicBool::new(false);
 
 /// From now on, every document this process makes is hosted: its host owns every file (KHP A29,
-/// A45, section 10.6), and the process reads no font folder of the machine. `kition-doc` calls it
-/// before it serves anything. (In the page, documents are always hosted.)
+/// A45, section 10.6), and the process draws with the fonts the kit brings and its host lends, never
+/// those of the machine's font folders. `kition-doc` calls it before it serves anything. (In the page,
+/// documents are always hosted.)
 pub fn serve_hosted() {
     SERVED.store(true, Ordering::Relaxed);
-    kition_doc_fonts::no_system_fonts();
+    kition_doc_fonts::fonts_from_package();
 }
 
 /// Whether a host owns every file of the documents this process makes: in the page, and once

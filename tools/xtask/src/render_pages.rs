@@ -9,6 +9,8 @@ use kition_doc_engine::{
         display::{self, DisplayOptions, Draw},
     },
 };
+use kition_doc_fonts::{FontDb, to_come};
+use kition_resources::RepositoryFiles;
 use serde_json::json;
 
 /// The affine map `m` after `n` (x' = a·x + c·y + e, y' = b·x + d·y + f).
@@ -96,6 +98,15 @@ fn page_description(session: &Session, page: &layout::Page, options: &DisplayOpt
         "section": page.section, "text_spans": spans, "footer_spans": footer_spans, "paragraphs": paragraphs})
 }
 
+/// The kit's fonts, before the installed ones: the first document is laid out with them.
+fn kit_fonts() -> Result<(), String> {
+    let files = RepositoryFiles::of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    for font in to_come::PACKAGE {
+        FontDb::global().add_font(files.read(&format!("fonts/{}", font.file))?);
+    }
+    Ok(())
+}
+
 pub fn run(args: &[&str]) -> Result<(), String> {
     let [input, output, limit, scale] = args else {
         return Err("usage: cargo xtask render-pages <input.docx> <output-dir> <page-limit> <scale>".into());
@@ -105,6 +116,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     if !scale.is_finite() || !(0.1..=2.0).contains(&scale) {
         return Err("scale must be between 0.1 and 2".into());
     }
+    kit_fonts()?;
     let bytes = std::fs::read(input).map_err(|e| e.to_string())?;
     let doc = io::open_bytes(input, &bytes)?;
     // As printed: page references show the pages their bookmarks land on.

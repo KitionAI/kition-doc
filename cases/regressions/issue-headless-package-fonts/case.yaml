@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-headless-package-fonts
+feature: doc.layout.east-asian-font
+intent: >-
+  `kition-doc` draws text with the fonts the kit brings (KHP A39), as the editor does: files the kit's
+  lock lists, which it reads beside itself or in the machine's folder for all kits, with no environment
+  variable. It has the one face every engine has compiled in and no other; before, it held thirteen, and
+  a release build all of kition-fonts.
+layer: gate
+source:
+  kind: synthetic
+  from: the move of the fonts out of the executable
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: fonts }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-24"

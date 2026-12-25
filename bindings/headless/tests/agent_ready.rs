@@ -4,6 +4,8 @@
 //! and what a document keeps for itself is closed to agents' property writes.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
+mod given_fonts;
+
 use std::path::Path;
 
 use kition_doc_kit::DocDocument;
@@ -16,7 +18,9 @@ fn repo() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
 }
 
+/// The backend, in a process that has the kit's fonts, as its host would bring them.
 fn backend() -> Headless<DocDocument> {
+    given_fonts::give();
     kition_doc::backend(&kition_doc::kit().unwrap())
 }
 

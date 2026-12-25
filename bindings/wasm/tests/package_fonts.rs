@@ -3,7 +3,7 @@
 //! test: fonts are the process's.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use kition_doc_fonts::to_come::PACKAGE;
 use kition_doc_kit::DocDocument;
@@ -30,13 +30,10 @@ fn give_font(file: &str, bytes: Vec<u8>) -> bool {
     DocDocument::add_package_resource(&format!("{}/{file}", kition_kit::resources::FONTS), bytes)
 }
 
-/// The bytes of a file of the package, which `web/scripts/build-engine.sh` copies from the
-/// repository and from its kition-fonts checkout.
+/// The bytes of a file the kit brings, from the repository or its kition-fonts checkout.
 fn read(file: &str) -> Option<Vec<u8>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fonts = std::env::var_os("KITION_FONTS_DIR").map_or_else(|| root.join("../kition-fonts"), PathBuf::from).join("fonts");
-    let folders = std::fs::read_dir(fonts).into_iter().flatten().flatten().map(|entry| entry.path());
-    std::iter::once(root.join("assets/fonts")).chain(folders).find_map(|folder| std::fs::read(folder.join(file)).ok())
+    let files = kition_resources::RepositoryFiles::of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+    files.read(&format!("{}/{file}", kition_kit::resources::FONTS)).ok()
 }
 
 /// Gives the engine what it asks for until it needs nothing new, as the editor does before it shows
@@ -78,7 +75,7 @@ fn picture(doc: &DocDocument) -> Vec<u8> {
 
 #[test]
 fn a_document_loads_the_fonts_its_text_is_set_in_and_looks_as_with_all_of_them() {
-    if read("Carlito-Regular.ttf").is_none() {
+    if read("carlito/Carlito-Regular.ttf").is_none() {
         eprintln!("skipped: no kition-fonts checkout next to the repository");
         return;
     }
@@ -89,7 +86,7 @@ fn a_document_loads_the_fonts_its_text_is_set_in_and_looks_as_with_all_of_them()
     // Chinese its styles name a font for.
     let mut english = document(&[("Calibri", "Quarterly report"), ("Calibri", "Sales grew by 12% (see the table).")]);
     let mut loaded = settle(&english);
-    assert_eq!(loaded, ["Carlito-Regular.ttf"]);
+    assert_eq!(loaded, ["carlito/Carlito-Regular.ttf"]);
     assert!(size(&loaded) < 3 << 20, "{}", size(&loaded));
     let settled = picture(&english);
     assert!(settled == picture(&english));
@@ -100,19 +97,19 @@ fn a_document_loads_the_fonts_its_text_is_set_in_and_looks_as_with_all_of_them()
     english.execute("text.newParagraph", json!({})).unwrap();
     english.execute("format.bold", json!({ "value": true })).unwrap();
     english.execute("text.insert", json!({ "text": "Costs" })).unwrap();
-    assert_eq!(settle(&english), ["Carlito-Bold.ttf"]);
-    loaded.push("Carlito-Bold.ttf".into());
+    assert_eq!(settle(&english), ["carlito/Carlito-Bold.ttf"]);
+    loaded.push("carlito/Carlito-Bold.ttf".into());
     assert!(settled != picture(&english));
 
     // Chinese brings the Chinese face, Korean the Korean one.
     let chinese = document(&[("宋体", "季度报告：销售增长百分之十二。"), ("Times New Roman", "Report 报告")]);
     let files = settle(&chinese);
-    assert_eq!(files, ["DroidSansFallbackFull.ttf", "Tinos-Regular.ttf"]);
+    assert_eq!(files, ["droid-sans-fallback/DroidSansFallbackFull.ttf", "tinos/Tinos-Regular.ttf"]);
     assert!(size(&files) < 8 << 20, "{}", size(&files));
     loaded.extend(files);
     let korean = document(&[("Calibri", "\u{D55C}\u{AD6D}\u{C5B4}")]);
     let files = settle(&korean);
-    assert_eq!(files, ["NanumGothic-Regular.ttf"]);
+    assert_eq!(files, ["nanum-gothic/NanumGothic-Regular.ttf"]);
     loaded.extend(files);
 
     // Every other font of the package changes nothing on these pages.

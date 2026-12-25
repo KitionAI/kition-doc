@@ -1,0 +1,7 @@
+//! Puts the fonts the kit draws with beside the executable built here, as `resources.lock.json` lists
+//! them: its own from `assets/fonts/`, the others from a kition-fonts checkout, `KITION_FONTS_DIR`, or
+//! `kition-fonts` beside this repository.
+
+fn main() {
+    kition_resources::place_beside_program(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+}

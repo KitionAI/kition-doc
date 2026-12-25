@@ -22,6 +22,8 @@ thiserror = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
+# The kit's fonts in memory: these tests draw with no host to bring them.
+kition-doc-fonts = { workspace = true, features = ["testing"] }
 kition-fontbook = { workspace = true, features = ["testing"] }
 hayro-syntax = "0.7.2"
 hayro-interpret = { version = "0.7.0", default-features = false, features = ["embed-fonts"] }

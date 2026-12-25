@@ -653,7 +653,7 @@ mod tests {
         let found = says("DRAFT \u{378}\u{378}");
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("\"\u{378}\""), "{found:?}");
-        if kition_doc_fonts::chinese_fonts().next().is_some() {
+        if kition_doc_fonts::FontDb::global().has_family("Droid Sans Fallback") {
             assert_eq!(says("\u{673a}\u{5bc6}"), Vec::<String>::new());
         }
     }

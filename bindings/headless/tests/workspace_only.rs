@@ -23,6 +23,8 @@
 //! the backend the executable serves ([`kition_doc::backend`]).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
+mod given_fonts;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -42,7 +44,7 @@ const SECRET: &str = "SENTINEL-7d2a";
 /// A file outside the workspace that no call names: only a listing could find it.
 const LISTED_ONLY: &str = "listed-only-7d2a";
 /// A font family only the home folder's font folders hold, as long as "JetBrains Mono" (the
-/// bundled monospaced face it is renamed from).
+/// monospaced face of the kit it is renamed from).
 const HOME_FONT: &str = "Plant Home7d2a";
 /// The colour of every picture outside the workspace.
 const OUTSIDE_RGB: [u8; 3] = [17, 233, 71];
@@ -144,9 +146,10 @@ fn docx_with_text(text: &str) -> Vec<u8> {
     doc.save(Some("planted.docx")).unwrap()
 }
 
-/// The bundled JetBrains Mono renamed [`HOME_FONT`] (as long as the original name).
+/// The kit's JetBrains Mono renamed [`HOME_FONT`] (as long as the original name).
 fn home_font() -> Vec<u8> {
-    let mut data = std::fs::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/JetBrainsMono-Regular.ttf"))).unwrap();
+    let files = kition_resources::RepositoryFiles::of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+    let mut data = files.read("fonts/jetbrains-mono-static/JetBrainsMono-Regular.ttf").unwrap();
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
     let mut renamed = 0;
     for (from, to) in [(utf16("JetBrains Mono"), utf16(HOME_FONT)), (b"JetBrains Mono".to_vec(), HOME_FONT.as_bytes().to_vec())] {
@@ -158,7 +161,7 @@ fn home_font() -> Vec<u8> {
             renamed += 1;
         }
     }
-    assert!(renamed > 0, "the bundled face names itself JetBrains Mono");
+    assert!(renamed > 0, "the kit's face names itself JetBrains Mono");
     data
 }
 
@@ -403,6 +406,7 @@ fn act(root: &Path, port: u16) -> Vec<String> {
     let outside = root.join("outside");
     let mut wrong = Vec::new();
 
+    given_fonts::give();
     let kit = kition_doc::kit().unwrap();
     let mut agent = Agent { kit: kition_doc::backend(&kit), folder: HostFolder::new(&workspace).unwrap(), answers: Vec::new() };
     agent.kit.set_host(agent.folder.host());

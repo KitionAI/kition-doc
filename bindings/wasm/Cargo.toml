@@ -31,12 +31,16 @@ serde_json = { workspace = true }
 js-sys = "0.3"
 
 [dev-dependencies]
+# The kit's fonts in memory: these tests draw with no host to bring them.
+kition-doc-fonts = { workspace = true, features = ["testing"] }
 # The tests and the example writers (examples/checks.rs, examples/showcase.rs) count the ids a
 # document's model names (document id, actors, object ids) from KITION_REPRODUCIBLE_IDS, so every
 # run makes the same model (kition-kdm `reproducible-ids`, never in [dependencies]).
 kition-kit = { workspace = true, features = ["session", "reproducible-ids"] }
 # Fonts made in code, for a host that lends some (tests/lent_fonts.rs).
 kition-fontbook = { workspace = true, features = ["testing"] }
+# The files the kit brings, where the repository has them (tests/package_fonts.rs).
+kition-resources = { workspace = true }
 # The exported files (`file.export`) come back as base64.
 base64 = { workspace = true }
 # The conformance fixture writer (examples/checks.rs) takes parts out of a written package.

@@ -4,6 +4,8 @@
 //! A12); the kit listed `model.open` but refused it, so its drafts fell back to copies of the file.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod given_fonts;
+
 use std::path::Path;
 
 use kition_doc_kit::DocDocument;
@@ -37,6 +39,7 @@ fn page(kit: &mut Headless<DocDocument>, id: &str) -> Value {
 
 #[test]
 fn a_document_opens_from_its_exported_kdm_state_with_its_media() {
+    given_fonts::give();
     let root = std::env::temp_dir().join(format!("kition-doc-kdm-state-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();

@@ -7,7 +7,7 @@ use skrifa::raw::TableProvider;
 
 /// The bundled Source Sans 3 with its OS/2 code pages and Windows metrics replaced.
 fn patched(code_pages: u32, win: (u16, u16)) -> FontFace {
-    let mut data = BUNDLED[0].to_vec();
+    let mut data = COMPILED_IN.to_vec();
     let count = u16::from_be_bytes([data[4], data[5]]) as usize;
     let os2 = (0..count)
         .map(|i| 12 + i * 16)

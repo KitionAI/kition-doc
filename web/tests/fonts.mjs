@@ -1,15 +1,16 @@
-// The fonts of the package (its `resources/fonts/` folder), with the built engine and no browser:
+// The fonts the kit brings (the files `resources.lock.json` lists, which `pnpm engine` lays out in
+// `public/resources/`), with the built engine and no browser:
 //   node tests/fonts.mjs
 // Every file the engine asks for is there, with its licence; a document asks only for the fonts its
 // text is set in: one without Korean text never for the Korean face, so it is not laid out a second
 // time; Korean text does, and once the engine has it the text draws real glyphs, each syllable its
 // own, not the missing-glyph box. Needs `pnpm engine`. Prints PASS or FAIL per step.
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const web = fileURLToPath(new URL('..', import.meta.url))
-const fonts = path.join(web, 'public/resources/fonts')
 const engineDir = path.join(web, 'public/engine')
 let failed = 0
 const step = (what, ok, detail = '') => {
@@ -17,14 +18,26 @@ const step = (what, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}: ${what}${detail ? ` (${detail})` : ''}`)
 }
 
-const served = fs.existsSync(fonts) ? fs.readdirSync(fonts) : []
-const files = served.filter((file) => file.endsWith('.ttf'))
-step('every font of the package is there', files.length === 28, `${files.length}`)
-step('each with its licence', served.filter((file) => file.endsWith('.txt')).length === 11 && served.includes('nanum-gothic-OFL.txt'))
+const lock = JSON.parse(fs.readFileSync(path.join(web, '../resources.lock.json'), 'utf8'))
+const locked = new Map(lock.files.map((file) => [file.path, file]))
+/** The bytes of a file of the lock: its name in the folder is its content's. */
+const read = (name) => fs.readFileSync(path.join(web, 'public/resources', `${locked.get(name).sha256}${path.extname(name)}`))
+const lacks = (names) => names.filter((name) => {
+  try {
+    return crypto.createHash('sha256').update(read(name)).digest('hex') !== locked.get(name).sha256
+  } catch {
+    return true
+  }
+})
+const files = lock.files.filter((file) => file.license)
+const missing = lacks(files.map((file) => file.path))
+step('every font of the package is there', files.length > 0 && missing.length === 0, missing.join() || `${files.length}`)
+const unlicensed = lacks(files.map((file) => file.license.text))
+step('each with its licence', unlicensed.length === 0, unlicensed.join())
 
 const engine = await import(pathToFileURL(path.join(engineDir, 'kition_doc_kit.js')).href)
 await engine.default({ module_or_path: fs.readFileSync(path.join(engineDir, 'kition_doc_kit_bg.wasm')) })
-/** The font files the engine asks for, by name; the page reads each from its package's `resources/` folder. */
+/** The font files the engine asks for, by name; the page reads each as the lock names it. */
 const FONTS = 'fonts/'
 const names = (paths) => JSON.parse(paths).map((file) => {
   if (!file.startsWith(FONTS)) throw new Error(`${file} is no font`)
@@ -36,7 +49,7 @@ function settle(doc) {
   const given = []
   for (let files = wanted(doc); files.length; files = wanted(doc)) {
     for (const file of files) {
-      if (!(engine.DocDocument.addPackageResource(FONTS + file, new Uint8Array(fs.readFileSync(path.join(fonts, file))))) throw new Error(`${file} has no face`)
+      if (!(engine.DocDocument.addPackageResource(FONTS + file, new Uint8Array(read(FONTS + file)))) throw new Error(`${file} has no face`)
       given.push(file)
     }
   }
@@ -61,13 +74,13 @@ const same = (a, b) => Buffer.compare(a, b) === 0
 
 const english = document('Quarterly report', 'Calibri')
 const latin = settle(english)
-step('a document in English loads the stand-in for its font and no other', latin.join() === 'Carlito-Regular.ttf', latin.join())
+step('a document in English loads the stand-in for its font and no other', latin.join() === 'carlito/Carlito-Regular.ttf', latin.join())
 
 // A Thai letter has no face at all: it asks for nothing the kit has.
-const korean = 'NanumGothic-Regular.ttf'
+const korean = 'nanum-gothic/NanumGothic-Regular.ttf'
 const plain = document('Quarterly report \u4e2d\u6587 \u3042 \u0e01')
 const files2 = settle(plain)
-step('a document with Chinese text loads the Chinese font', files2.includes('DroidSansFallbackFull.ttf'), files2.join())
+step('a document with Chinese text loads the Chinese font', files2.includes('droid-sans-fallback/DroidSansFallbackFull.ttf'), files2.join())
 step('... and not the Korean one', !files2.includes(korean))
 const before = drawn(plain)
 

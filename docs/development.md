@@ -40,7 +40,7 @@ that was not there before.
 | `kit.json` | The kit manifest (KHP) |
 | `features.yaml`, `cases/` | The feature catalogue and its cases ([quality.md](quality.md)) |
 | `docs/` | Documents: entry documents at the first level, parity documents in `docs/parity/` |
-| `assets/` | Fonts the engine ships with; `readme/`: the README's pictures |
+| `assets/` | `fonts/`: the kit's own fonts, a folder for each group; `readme/`: the README's pictures |
 | `tools/` | The repository's own tools: `tools/xtask` (`cargo xtask`) |
 
 ## The contract
@@ -68,8 +68,13 @@ cargo build --release -p kition-doc                    # the headless kit: targe
 cd web && pnpm install && pnpm engine && pnpm test:flow
 ```
 
-`pnpm engine` builds `bindings/wasm` into `web/public/engine` and copies fonts from a
-kition-fonts checkout next to this repository (or the one `KITION_FONTS_DIR` names). `pnpm dev`
+`pnpm engine` builds `bindings/wasm` into `web/public/engine` and copies the fonts the kit brings into
+`web/public/resources`, from `assets/fonts` and a kition-fonts checkout next to this repository (or the
+one `KITION_FONTS_DIR` names); `bindings/headless/build.rs` puts them beside the executable it builds.
+`kit.json` names their groups (`resources`: `kit` come with the kit, `use` once a document needs them)
+and `resources.lock.json` lists the files with their SHA-256, license and npm package; kition-sdk's
+`tools/resources.mjs lock --kit .` writes it. The packages have the list and not the fonts, which the
+host lends. `pnpm dev`
 serves `dev.html`, the editor in a development host; `web/package.json` lists the other browser
 tests (`test:drawing`, `test:chart`, `test:modes`, `test:export`, …).
 
@@ -171,7 +176,7 @@ Each picture stays under 400 KB. The `made-*.png` pictures are copies of kition-
 ## Publish
 
 The kit is published on npm as `@kition/doc` (the editor package: the `doc-ui/` folder with
-the editor, the engine and the fonts) and `@kition/doc-<platform>` (`kit.json` and the headless
+the editor, the engine and the list of the kit's fonts) and `@kition/doc-<platform>` (`kit.json` and the headless
 `kition-doc` executable, for darwin-arm64, darwin-x64, linux-arm64, linux-x64 and win32-x64), as
 kition-sdk's `tools/kit-npm.mjs` names them.
 They are built on GitHub, never on a developer machine: the Package workflow

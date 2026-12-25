@@ -12,6 +12,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+mod given_fonts;
+
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 
@@ -130,6 +132,7 @@ fn dotm() -> Vec<u8> {
 
 #[test]
 fn documents_instantiate_as_templates_by_the_rules() {
+    given_fonts::give();
     let templates = [
         Template::new("letter.dotx", dotx()).comments(1).history(6),
         Template::new("macros.dotm", dotm()).lossy(&["macros_dropped"]),
@@ -150,6 +153,7 @@ fn documents_instantiate_as_templates_by_the_rules() {
 #[test]
 fn a_new_document_has_the_time_and_properties_it_is_given() {
     use kition_kit::template::{InstantiateFormatParams, TemplateProperties};
+    given_fonts::give();
     let params = InstantiateFormatParams {
         instantiates_as: Some("docx".into()),
         now: "2026-12-19T09:30:00Z".into(),

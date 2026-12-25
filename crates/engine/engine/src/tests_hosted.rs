@@ -240,7 +240,6 @@ fn the_engine_reaches_files_and_programs_only_through_its_door() {
         ("engine/engine/src/disk.rs", "fn hosted()"),
         ("engine/engine/src/speech.rs", "crate::disk::need(\"Read Aloud\")"),
         ("support/fonts/src/fontdb.rs", "!SYSTEM_FONTS.load(Ordering::Relaxed)"),
-        ("support/fonts/src/ui_fallback.rs", "crate::system_font_dirs()"),
     ];
     const REACH: &[&str] = &[
         "std::fs::",

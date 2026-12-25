@@ -7,12 +7,12 @@ use kition_doc_fonts::{FontDb, system_font_dirs};
 
 #[test]
 fn a_fresh_session_finds_installed_fonts_by_name() {
-    let bundled = FontDb::with_font_dirs(vec![]).families();
+    let kits = FontDb::with_font_dirs(vec![]).families();
     let probe = FontDb::with_font_dirs(system_font_dirs());
     probe.load_system_fonts();
-    // An installed family that isn't bundled and that loads.
+    // An installed family that isn't the kit's and that loads.
     let installed = probe.families();
-    let Some(family) = installed.iter().filter(|f| !bundled.contains(f)).find(|f| probe.face(f, "Regular").family == **f) else {
+    let Some(family) = installed.iter().filter(|f| !kits.contains(f)).find(|f| probe.face(f, "Regular").family == **f) else {
         eprintln!("no system fonts installed: nothing to check");
         return;
     };

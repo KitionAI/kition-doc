@@ -271,8 +271,10 @@ and Chinese, Japanese and Korean ones of kition-fonts. A lent font comes before 
 the kit has, and draws only text that names it or a script no font of the kit has: what a document
 looks like does not depend on the ones opened before it.
 
-The page's engine has one font compiled in, Source Sans 3 Regular, which everything falls back to.
-The others are files of the package's `resources/fonts/` folder, read when a text needs them (E9c):
+The engine has one font compiled in, Source Sans 3 Regular, which everything falls back to: in a page
+and in the `kition-doc` executable alike. The others are files the kit brings (`kit.json`
+`resources`), which `resources.lock.json` lists with their SHA-256, license and package. No package of
+the kit holds one; the host lends each when a text needs it (E9c):
 
 - `to_come.rs` describes each file: the names, style, weight and characters of its faces, written by
   kition-sdk's `catalogue` example and held to the files by `tests_to_come.rs`. From that the
@@ -291,8 +293,16 @@ The others are files of the package's `resources/fonts/` folder, read when a tex
   lend nothing.
 - Pages for a file or a printer (`for_output`) are laid out with the fonts that are here.
 
-Native builds have every font compiled in. A font whose licence forbids embedding (`OS/2` fsType) is
-not written into a PDF: its text is drawn as outlines, with the text itself hidden behind them.
+A process with no host to lend them (a test, a tool) has the font compiled in and the installed ones.
+The crates' tests turn on the feature `testing` of `kition-doc-fonts`, in `[dev-dependencies]` only:
+with it the database reads the kit's files out of this repository and its kition-fonts checkout, all
+but the metric-compatible families (their texts are in the default font, Aptos, and their measures are
+those of the face it takes without Carlito). They are read, not compiled in, so no build of the
+executable holds them. `bindings/wasm/tests/package_fonts.rs` and the tests of `bindings/headless` draw
+with every font, as the page and the program do.
+
+A font whose licence forbids embedding (`OS/2` fsType) is not written into a PDF: its text is drawn as
+outlines, with the text itself hidden behind them.
 
 ## Never crash
 

@@ -596,6 +596,7 @@ features:
       - regressions/issue-unnamed-east-asian-font
       - regressions/issue-host-fonts
       - regressions/issue-package-fonts
+      - regressions/issue-headless-package-fonts
     since: "2026-11-17"
   - id: doc.platform.file-parameters
     title: File parameters declare their actual read, write or create access

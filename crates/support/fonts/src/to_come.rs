@@ -1,7 +1,7 @@
-//! Fonts that are not here until a text needs them: the files of the kit's own package (engine
-//! contract E9c), and the faces its host lends out of the fonts installed where it runs (E9b).
+//! Fonts that are not here until a text needs them: the files the kit brings (engine contract E9c),
+//! and the faces its host lends out of the fonts installed where it runs (E9b).
 //!
-//! A face to come answers a lookup by what is known of it. For a file of the package that is
+//! A face to come answers a lookup by what is known of it. For a file of the kit that is
 //! everything a lookup asks: its names, its style and the characters it has, so a text gets the
 //! face it would get with every file here, and a document in English loads no Chinese font. Of a
 //! face of the host's only the family is known; it is taken to have the characters a font of its
@@ -29,9 +29,9 @@ pub(crate) mod own {
     include!("own_fonts.rs");
 }
 
-/// The files of the package's `resources/fonts/` folder, in the order a character is looked for in them: the
-/// kit's own fonts, Chinese, the metric-compatible stand-ins for Office's fonts, Korean.
-/// `web/scripts/build-engine.sh` copies them there.
+/// The fonts the kit brings (`kit.json` `resources`), in the order a character is looked for in them:
+/// the kit's own, Chinese, the metric-compatible stand-ins for Office's fonts, the Japanese faces
+/// Japanese text is drawn in ([`crate::word`]), Korean.
 pub static PACKAGE: &[&PackagedFont] = &[
     &own::SOURCE_SANS3_SEMIBOLD,
     &own::SOURCE_SANS3_BOLD,
@@ -41,10 +41,10 @@ pub static PACKAGE: &[&PackagedFont] = &[
     &own::SOURCE_SERIF4_SEMIBOLD,
     &own::SOURCE_SERIF4_BOLD,
     &own::SOURCE_SERIF4_BOLD_IT,
-    &own::INTER_REGULAR,
-    &own::INTER_MEDIUM,
-    &own::INTER_SEMI_BOLD,
-    &own::JET_BRAINS_MONO_REGULAR,
+    &kition_fonts::INTER_REGULAR,
+    &kition_fonts::INTER_MEDIUM,
+    &kition_fonts::INTER_SEMI_BOLD,
+    &kition_fonts::JET_BRAINS_MONO_REGULAR,
     &kition_fonts::DROID_SANS_FALLBACK_FULL,
     &kition_fonts::CARLITO_REGULAR,
     &kition_fonts::CARLITO_BOLD,
@@ -60,6 +60,9 @@ pub static PACKAGE: &[&PackagedFont] = &[
     &kition_fonts::TINOS_BOLD,
     &kition_fonts::TINOS_ITALIC,
     &kition_fonts::COUSINE_REGULAR,
+    &kition_fonts::BIZUD_MINCHO_REGULAR,
+    &kition_fonts::SHIPPORI_MINCHO_REGULAR,
+    &kition_fonts::BIZUDP_GOTHIC_REGULAR,
     &kition_fonts::NANUM_GOTHIC_REGULAR,
 ];
 
@@ -95,7 +98,7 @@ impl Default for Wants {
 
 /// What a face to come is to be read from.
 enum Source {
-    /// A file of the package, by its place in it.
+    /// A file of the kit, by its place in [`PACKAGE`].
     File(usize, &'static PackagedFont),
     Host(HostFace),
 }
@@ -132,13 +135,22 @@ impl ToCome {
         matches!(self.source, Source::Host(_))
     }
 
-    /// Whether it is a face of the package's file at `at`.
+    /// The room, in thousandths of an em, a character of East Asian text takes in the kit's file
+    /// before it is here.
+    pub fn room(&self, c: char) -> Option<u16> {
+        match &self.source {
+            Source::File(_, font) => is_east_asian(u32::from(c)).then(|| font.room_for(u32::from(c))),
+            Source::Host(_) => None,
+        }
+    }
+
+    /// Whether it is a face of the kit's file at `at`.
     pub fn is_file(&self, at: usize) -> bool {
         matches!(self.source, Source::File(file, _) if file == at)
     }
 }
 
-/// The faces of every file of the package, to come, in its order: one for each style a variable font
+/// The faces of every file of the kit, to come, in its order: one for each style a variable font
 /// names.
 pub(crate) fn package_faces(wants: &Arc<Mutex<Wants>>) -> Vec<Arc<FontFace>> {
     let fonts: Vec<(usize, &'static PackagedFont)> = lock(wants).package.fonts().map(|(at, font, _)| (at, font)).collect();

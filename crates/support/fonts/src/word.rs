@@ -86,8 +86,8 @@ fn regional_list(f: &str) -> Option<&'static [&'static str]> {
 /// Helvetica Neue (after the metric-compatible Carlito), and every other missing Latin family
 /// (Cambria, Consolas, Segoe UI, Garamond…) in PingFang SC. Where PingFang SC isn't installed,
 /// open fonts that are metric-compatible or of the same style follow (Caladea ↔ Cambria,
-/// Liberation ↔ Arial / Times New Roman / Courier New), then common system fonts, then our
-/// bundled families.
+/// Liberation ↔ Arial / Times New Roman / Courier New), then common system fonts, then the kit's
+/// own families.
 fn substitutes(family: &str) -> &'static [&'static str] {
     const CALIBRI: &[&str] =
         &["Carlito", "Helvetica Neue", "Times New Roman", "Arial", "Liberation Sans", "Noto Sans", "DejaVu Sans", "Source Sans 3"];
@@ -415,6 +415,9 @@ pub(crate) fn is_known_east_asian(family: &str) -> bool {
         "stzhongsong",
         "stxingkai",
         "droid sans fallback",
+        "biz udmincho",
+        "biz udpgothic",
+        "shippori mincho",
     ];
     const PREFIXES: &[&str] = &[
         "pingfang",
@@ -497,7 +500,16 @@ pub(crate) fn regional_substitute(db: &FontDb, family: &str, sample: char, bold:
 pub(crate) fn east_asian_fallback(db: &FontDb, language: Option<&str>, sample: char, bold: bool, italic: bool) -> Option<Resolved> {
     let language = language.unwrap_or("").to_ascii_lowercase();
     let candidates: &[&str] = if language.starts_with("ja") || matches!(sample as u32, 0x3040..=0x30ff | 0x31f0..=0x31ff) {
-        &["Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Source Han Serif JP", "Hiragino Sans", "Noto Sans CJK JP", "Source Han Sans JP"]
+        &[
+            "Hiragino Mincho ProN",
+            "Yu Mincho",
+            "Noto Serif CJK JP",
+            "Source Han Serif JP",
+            "Hiragino Sans",
+            "Noto Sans CJK JP",
+            "Source Han Sans JP",
+            "BIZ UDMincho",
+        ]
     } else if language.starts_with("ko") || matches!(sample as u32, 0x1100..=0x11ff | 0x3130..=0x318f | 0xac00..=0xd7af) {
         &["Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Source Han Sans KR"]
     } else if language.starts_with("zh-tw") || language.starts_with("zh-hk") || language.contains("hant") {

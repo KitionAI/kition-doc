@@ -95,20 +95,20 @@ fn the_text_is_gone_through_for_the_fonts_its_layout_would_ask_for() {
     layout::want_fonts(&doc, &options);
     let sought = db.package_wants();
     for file in [
-        "SourceSans3-Semibold.ttf",
-        "SourceSerif4-Regular.ttf",
-        "SourceSerif4-It.ttf",
-        "Carlito-Regular.ttf",
-        "Carlito-Bold.ttf",
-        "Caladea-Regular.ttf",
-        "Inter-Regular.ttf",
-        "Tinos-Regular.ttf",
-        "Arimo-Variable.ttf",
-        "DroidSansFallbackFull.ttf",
+        "source-sans-3/SourceSans3-Semibold.ttf",
+        "source-serif-4/SourceSerif4-Regular.ttf",
+        "source-serif-4/SourceSerif4-It.ttf",
+        "carlito/Carlito-Regular.ttf",
+        "carlito/Carlito-Bold.ttf",
+        "caladea/Caladea-Regular.ttf",
+        "inter-static/Inter-Regular.ttf",
+        "tinos/Tinos-Regular.ttf",
+        "arimo/Arimo-Variable.ttf",
+        "droid-sans-fallback/DroidSansFallbackFull.ttf",
     ] {
         assert!(sought.contains(&file), "{file} of {sought:?}");
     }
-    assert!(!sought.contains(&"Caladea-Bold.ttf") && !sought.contains(&"NanumGothic-Regular.ttf"), "{sought:?}");
+    assert!(!sought.contains(&"caladea/Caladea-Bold.ttf") && !sought.contains(&"nanum-gothic/NanumGothic-Regular.ttf"), "{sought:?}");
     layout::layout(&doc, &mut layout::LayoutCache::new(), &options);
     assert_eq!(db.package_wants(), sought, "the layout asks for nothing else");
 

@@ -38,4 +38,6 @@ zeroize = { workspace = true }
 js-sys = "0.3"
 
 [dev-dependencies]
+# The kit's fonts in memory: these tests draw with no host to bring them.
+kition-doc-fonts = { workspace = true, features = ["testing"] }
 zip = { workspace = true }

@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-package-fonts
 feature: doc.layout.east-asian-font
 intent: >-
-  The editor's engine reads the files of its package a document's text is set in and no others (engine
+  The engine reads the files the kit brings that a document's text is set in and no others (engine
   contract E9c; it held all of them, 13.8 MB, for every document), and lays the document out as with
   every font in memory, whichever files came first. They are found before the first layout, so a
   document is laid out once. A file that cannot be read leaves its text to the

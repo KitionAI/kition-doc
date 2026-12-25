@@ -4,13 +4,19 @@ version.workspace = true
 publish = false
 edition.workspace = true
 license.workspace = true
-description = "Kition Doc fonts: font database (bundled OFL + system), metrics, glyph outlines, shaping"
+description = "Kition Doc fonts: font database (the kit's OFL fonts + those of the host), metrics, glyph outlines, shaping"
 
 [lints]
 workspace = true
 
+[features]
+# The kit's fonts in memory from the start, read from its repository (src/repository.rs): for the tests
+# that draw with no host to bring them. Only ever in [dev-dependencies].
+testing = ["dep:kition-resources"]
+
 [dependencies]
 kition-fontbook = { workspace = true }
+kition-resources = { workspace = true, optional = true }
 kition-office-core = { workspace = true }
 kurbo = { workspace = true }
 skrifa = { workspace = true }
@@ -20,3 +26,4 @@ log = { workspace = true }
 
 [dev-dependencies]
 kition-fontbook = { workspace = true, features = ["testing"] }
+kition-resources = { workspace = true }

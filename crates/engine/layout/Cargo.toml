@@ -29,3 +29,7 @@ log = { workspace = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The browser clock (`SystemTime::now()`/`Instant::now()` panic on wasm32).
 js-sys = "0.3"
+
+[dev-dependencies]
+# The kit's fonts in memory: these tests draw with no host to bring them.
+kition-doc-fonts = { workspace = true, features = ["testing"] }

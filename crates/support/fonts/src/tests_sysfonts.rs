@@ -52,8 +52,8 @@ fn font_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("dc-sysfonts-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("Sub")).unwrap();
-    std::fs::write(dir.join("Sysfont-Regular.ttf"), renamed("SourceSans3-Regular.ttf")).unwrap();
-    std::fs::write(dir.join("Sub/Sysfont-Bold.TTF"), renamed("SourceSans3-Bold.ttf")).unwrap();
+    std::fs::write(dir.join("Sysfont-Regular.ttf"), renamed("source-sans-3/SourceSans3-Regular.ttf")).unwrap();
+    std::fs::write(dir.join("Sub/Sysfont-Bold.TTF"), renamed("source-sans-3/SourceSans3-Bold.ttf")).unwrap();
     std::fs::write(dir.join("damaged.ttf"), b"ttcf\0\x01\0\0\xff\xff\xff\xff").unwrap();
     std::fs::write(dir.join("readme.txt"), FAMILY).unwrap();
     dir
@@ -64,8 +64,8 @@ fn has(list: &[String], family: &str) -> bool {
 }
 
 fn synthetic_han_font() -> Vec<u8> {
-    let original = make_face(FontBytes::Static(BUNDLED[0]), 0, FAMILY.into(), "Regular".into(), FAMILY.into(), Vec::new()).unwrap();
-    let mut data = BUNDLED[0].to_vec();
+    let original = make_face(FontBytes::Static(COMPILED_IN), 0, FAMILY.into(), "Regular".into(), FAMILY.into(), Vec::new()).unwrap();
+    let mut data = COMPILED_IN.to_vec();
     // A format-12 cmap maps one Han scalar to an owned outline. No system CJK font is needed.
     let mut cmap = Vec::new();
     for value in [0_u16, 1, 3, 10] {
@@ -105,7 +105,7 @@ fn regional_cjk_fallback_prefers_source_han_to_legacy_faces() {
     }
     // An earlier candidate with no Han coverage must not prevent a regional fallback.
     let latin =
-        make_face(FontBytes::Static(BUNDLED[0]), 0, "Noto Sans CJK SC".into(), "Regular".into(), "Noto Sans CJK SC".into(), Vec::new()).unwrap();
+        make_face(FontBytes::Static(COMPILED_IN), 0, "Noto Sans CJK SC".into(), "Regular".into(), "Noto Sans CJK SC".into(), Vec::new()).unwrap();
     db.faces.write().unwrap().push(Arc::new(latin));
     for (language, expected) in
         [("zh-CN", "Source Han Sans CN"), ("zh-TW", "Source Han Sans TC"), ("ja", "Source Han Sans JP"), ("ko", "Source Han Sans KR")]
@@ -210,7 +210,7 @@ fn late_font_registration_replaces_memoized_word_substitution() {
     let before = word::resolve(FAMILY, false, false);
     assert!(before.substituted);
     let db = FontDb::global();
-    assert_eq!(db.add_font(renamed("SourceSans3-Regular.ttf")), 1);
+    assert_eq!(db.add_font(renamed("source-sans-3/SourceSans3-Regular.ttf")), 1);
     let after = word::resolve(FAMILY, false, false);
     assert!(!after.substituted, "a previously missing font is now registered");
     assert_eq!(after.face.family, FAMILY);
@@ -219,7 +219,7 @@ fn late_font_registration_replaces_memoized_word_substitution() {
 
 #[test]
 fn nondrawable_font_metadata_does_not_claim_usable_coverage() {
-    let mut data = renamed("SourceSans3-Regular.ttf");
+    let mut data = renamed("source-sans-3/SourceSans3-Regular.ttf");
     let count = u16::from_be_bytes([data[4], data[5]]) as usize;
     for i in 0..count {
         let tag = &mut data[12 + i * 16..16 + i * 16];
@@ -270,7 +270,11 @@ fn the_scan_reads_collections_and_loads_fonts_only_when_used() {
     let dir = font_dir("collection");
     std::fs::remove_file(dir.join("Sysfont-Regular.ttf")).unwrap();
     std::fs::remove_file(dir.join("Sub/Sysfont-Bold.TTF")).unwrap();
-    std::fs::write(dir.join("Sysfont.ttc"), collection(&[renamed("SourceSans3-Regular.ttf"), renamed("SourceSans3-Bold.ttf")])).unwrap();
+    std::fs::write(
+        dir.join("Sysfont.ttc"),
+        collection(&[renamed("source-sans-3/SourceSans3-Regular.ttf"), renamed("source-sans-3/SourceSans3-Bold.ttf")]),
+    )
+    .unwrap();
     let db = FontDb::with_font_dirs(vec![dir.clone()]);
     assert_eq!(db.styles(FAMILY), ["Regular", "Bold"]);
     // Cataloged, not loaded.
@@ -368,7 +372,7 @@ fn installed_weights_are_found_by_their_legacy_family_name() {
     // Semibold is not one of Regular, Bold and Italic: the font names it "Sysfont Sans3 Semibold"
     // (name ID 1), the way documents store it.
     let dir = font_dir("legacy");
-    std::fs::write(dir.join("Sysfont-Semibold.ttf"), renamed("SourceSans3-Semibold.ttf")).unwrap();
+    std::fs::write(dir.join("Sysfont-Semibold.ttf"), renamed("source-sans-3/SourceSans3-Semibold.ttf")).unwrap();
     let semibold = format!("{FAMILY} Semibold");
     assert_eq!(file_face_names(&dir.join("Sysfont-Semibold.ttf")), [(FAMILY.to_string(), "Semibold".to_string(), semibold.clone())]);
     let db = || FontDb::with_font_dirs(vec![dir.clone()]);
@@ -414,7 +418,7 @@ fn fallback_cache_is_dropped_when_a_face_loads_by_its_legacy_family_name() {
     // A lookup by a legacy family name ("Sysfont Sans3 Semibold") loads faces,
     // so fallbacks remembered before it are searched again.
     let dir = font_dir("fallback-legacy");
-    std::fs::write(dir.join("Sysfont-Semibold.ttf"), renamed("SourceSans3-Semibold.ttf")).unwrap();
+    std::fs::write(dir.join("Sysfont-Semibold.ttf"), renamed("source-sans-3/SourceSans3-Semibold.ttf")).unwrap();
     let db = FontDb::with_font_dirs(vec![dir]);
     db.set_system_fallback(false);
     let latin = db.face(FALLBACK_FAMILY, "Regular");
@@ -480,7 +484,7 @@ fn a_rescan_forgets_characters_no_installed_font_covered() {
     let db = FontDb::with_font_dirs(vec![dir.clone()]);
     let latin = db.face(FALLBACK_FAMILY, "Regular");
     assert!(db.fallback_for(c, latin.id()).is_none(), "nothing covers {c:?} yet");
-    std::fs::write(dir.join("Sysfont-Regular.ttf"), covering(&renamed("SourceSans3-Regular.ttf"), c)).unwrap();
+    std::fs::write(dir.join("Sysfont-Regular.ttf"), covering(&renamed("source-sans-3/SourceSans3-Regular.ttf"), c)).unwrap();
     assert_eq!(db.load_system_fonts(), 1);
     assert_eq!(db.fallback_for(c, latin.id()).map(|f| f.family.clone()).as_deref(), Some(FAMILY));
 }
@@ -494,8 +498,8 @@ fn lent_fonts_come_first_once_and_move_the_revision() {
     let shipped = db.face("Source Sans 3", "Regular").id();
     let before = db.revision();
 
-    let regular = renamed("SourceSans3-Regular.ttf");
-    let bold = renamed("SourceSans3-Bold.ttf");
+    let regular = renamed("source-sans-3/SourceSans3-Regular.ttf");
+    let bold = renamed("source-sans-3/SourceSans3-Bold.ttf");
     let ttc = collection(&[regular.clone(), bold]);
     assert_eq!(db.add_lent_fonts(vec![(ttc.clone(), vec![1])]), 1, "only the face the host named");
     assert!(db.revision() > before);
@@ -503,7 +507,7 @@ fn lent_fonts_come_first_once_and_move_the_revision() {
     assert!(!db.face(FAMILY, "Regular").style.eq_ignore_ascii_case("Regular"), "the regular face was not lent yet");
 
     // The shipped Source Sans 3 Regular, lent by the host: the lent face answers from now on.
-    let source = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/fonts/SourceSans3-Regular.ttf")).unwrap();
+    let source = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/fonts/source-sans-3/SourceSans3-Regular.ttf")).unwrap();
     assert_eq!(db.add_lent_fonts(vec![(source.clone(), vec![]), (regular, vec![])]), 2);
     assert_ne!(db.face("Source Sans 3", "Regular").id(), shipped, "a lent face before the shipped one");
     assert_eq!(db.face(FAMILY, "Regular").style, "Regular");
@@ -526,9 +530,15 @@ fn lendable_families_are_kept_as_the_host_gave_them() {
 #[test]
 fn a_lent_face_answers_to_its_family_in_another_language() {
     let db = FontDb::with_font_dirs(Vec::new());
-    let mut face =
-        make_face(FontBytes::Owned(Arc::new(renamed("SourceSans3-Regular.ttf"))), 0, FAMILY.into(), "Regular".into(), FAMILY.into(), Vec::new())
-            .unwrap();
+    let mut face = make_face(
+        FontBytes::Owned(Arc::new(renamed("source-sans-3/SourceSans3-Regular.ttf"))),
+        0,
+        FAMILY.into(),
+        "Regular".into(),
+        FAMILY.into(),
+        Vec::new(),
+    )
+    .unwrap();
     face.aliases = vec!["测试宋体".into()];
     db.faces.write().unwrap().insert(0, Arc::new(face));
     assert!(db.has_family("测试宋体"));
@@ -556,15 +566,15 @@ fn stand_ins_name_the_faces_a_missing_family_is_drawn_in() {
 /// Hangul asks for it, which no other text does, so a document without Hangul never loads it.
 #[test]
 fn hangul_takes_the_korean_face_and_every_other_character_keeps_its_own() {
-    let Some(korean) = crate::korean_fonts().next() else {
-        eprintln!("skipped: built without kition-fonts (set KITION_FONTS_DIR to a checkout)");
+    let file = "nanum-gothic/NanumGothic-Regular.ttf";
+    let Some((_, korean)) = crate::repository::fonts().iter().find(|(name, _)| *name == file) else {
+        eprintln!("skipped: no kition-fonts checkout next to the repository");
         return;
     };
-    assert_eq!(korean.family, crate::KOREAN_FALLBACK_FAMILY);
     let db = FontDb::with_font_dirs(Vec::new());
     db.set_system_fallback(false);
     let latin = db.face("Source Sans 3", "Regular");
-    // "hangug-eo", the word for the language: a native build has the face from the start.
+    // "hangug-eo", the word for the language, with every font here from the start.
     let hangul = "\u{D55C}\u{AD6D}\u{C5B4}";
     assert!(hangul.chars().all(|c| db.fallback_for(c, latin.id()).is_some_and(|face| face.named(crate::KOREAN_FALLBACK_FAMILY))));
     let local = db.face(crate::KOREAN_FALLBACK_LOCAL_NAME, "Regular");
@@ -576,7 +586,6 @@ fn hangul_takes_the_korean_face_and_every_other_character_keeps_its_own() {
     // As the page starts: without it.
     let db = FontDb::from_package();
     let latin = db.face("Source Sans 3", "Regular");
-    let file = "NanumGothic-Regular.ttf";
     let drawn = |c: char| db.fallback_for(c, latin.id()).map(|face| (face.family.clone(), face.style.clone()));
     // Laid out as text is: with the shapes of the face it gets.
     let lay_out = |c: char| db.fallback_for(c, latin.id()).map(|face| crate::shape(&face, &c.to_string(), &[], |c| c));
@@ -594,7 +603,7 @@ fn hangul_takes_the_korean_face_and_every_other_character_keeps_its_own() {
     assert!(db.package_wants().contains(&file), "text laid out later asks as well");
 
     let revision = db.revision();
-    assert_eq!(db.add_package_font(file, korean.bytes.to_vec()), 1);
+    assert_eq!(db.add_package_font(file, korean.to_vec()), 1);
     assert!(db.revision() > revision, "layouts are made again");
     for c in hangul.chars() {
         let face = db.fallback_for(c, latin.id()).unwrap();

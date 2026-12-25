@@ -16,6 +16,12 @@ fn document(text: &str) -> DocDocument {
     doc
 }
 
+/// Whether the kit's font `family` was found where the repository has it.
+fn in_memory(family: &str) -> bool {
+    kition_doc_fonts::no_system_fonts();
+    kition_doc_fonts::FontDb::global().has_family(family)
+}
+
 /// The first page of a document saying `text`, as a PNG.
 fn page(text: &str) -> Vec<u8> {
     let answer = document(text).execute("file.export", json!({ "format": "png", "pages": "1", "scale": 1 })).unwrap();
@@ -24,8 +30,8 @@ fn page(text: &str) -> Vec<u8> {
 
 #[test]
 fn korean_text_draws_with_the_kits_own_fonts() {
-    if kition_doc_fonts::korean_fonts().next().is_none() {
-        eprintln!("skipped: built without kition-fonts (set KITION_FONTS_DIR to a checkout)");
+    if !in_memory("NanumGothic") {
+        eprintln!("skipped: no kition-fonts checkout next to the repository");
         return;
     }
     // Two syllables that differ: missing glyphs would be the same box twice.
@@ -40,8 +46,8 @@ fn korean_text_draws_with_the_kits_own_fonts() {
 /// A watermark takes the letters its font lacks from the same faces as the text.
 #[test]
 fn a_watermark_draws_with_the_kits_own_fonts() {
-    if kition_doc_fonts::korean_fonts().next().is_none() || kition_doc_fonts::chinese_fonts().next().is_none() {
-        eprintln!("skipped: built without kition-fonts (set KITION_FONTS_DIR to a checkout)");
+    if !in_memory("NanumGothic") || !in_memory("Droid Sans Fallback") {
+        eprintln!("skipped: no kition-fonts checkout next to the repository");
         return;
     }
     let watermark = |text: &str| {

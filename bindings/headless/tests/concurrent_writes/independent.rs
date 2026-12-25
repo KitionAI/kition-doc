@@ -1771,6 +1771,9 @@ async fn inserting_a_drawing_rests_on_the_id_scan() {
 
 fn floating_endpoints() -> (Vec<u8>, Vec<Value>) {
     let mut doc = document();
+    // Where a connector lands is a matter of line heights: the text is in the face every engine has
+    // compiled in, so this process and the program lay the page out alike.
+    doc.execute("style.set", json!({ "style": "Normal", "marks": { "fontFamily": "Source Sans 3" } })).unwrap();
     let mut ids = Vec::new();
     for block in [1, 2] {
         doc.execute("caret.set", json!({ "pos": { "block": block, "off": 0 } })).unwrap();
