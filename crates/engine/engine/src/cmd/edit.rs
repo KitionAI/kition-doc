@@ -559,10 +559,11 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
     let story = s.sel.focus.story;
     let with = s.find.replace.clone();
     let n = results.len();
+    // Single Replace interprets paragraph and manual breaks as edits, not literal characters.
+    let type_each = s.doc.settings.track_changes || with.contains(['\r', '\u{2029}', '\u{000B}']);
     // Replace from the end so earlier positions stay valid.
     for (a, b) in results.into_iter().rev() {
-        if s.doc.settings.track_changes {
-            // Same path as a single replace, so the change is a reviewable revision.
+        if type_each {
             s.sel = Selection { anchor: a, focus: b };
             super::type_text(s, &with)?;
             continue;

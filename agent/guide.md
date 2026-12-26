@@ -192,8 +192,9 @@ doc_run {"path": "Notice.docx", "preview": true, "steps": [
 - Any other place takes `text.insert` on its paragraph's id; the text has the format of the text it
   replaces, so nothing need be formatted again.
 - Words you were given are found without their place: `edit.replace {"text", "replacement"}` writes
-  over the one match there is, or says where the several are. In a long document this needs no read
-  of the rest.
+  over the one match there is, or says where the several are. With `all: true` every match is
+  replaced. In both forms, `\r` and `\u2029` start a new paragraph and `\u000b` starts a new line
+  in the same paragraph. In a long document this needs no read of the rest.
 - A list that grows takes `table.insertRowBelow {"cells": [["Oak desk", "2"], ["Lamp", "5"]]}` on a cell
   of the row it goes on from: a row for each, looking as that row, with those words in it.
 - What the document does not need goes with `paragraph.delete`, a table with `table.deleteTable` on its id.
