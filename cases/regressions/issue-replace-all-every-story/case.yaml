@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-replace-all-every-story
+feature: doc.edit.find-replace
+intent: >-
+  Replace All with the caret in the text replaces in the whole document: the text, headers, footers,
+  notes and text boxes, tracked or not, as one undo step; comments stay as people wrote them. Its
+  answer counts every replacement. With the caret in a header, footer or note it replaces there, and
+  says that the rest was not searched.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: replace_all
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

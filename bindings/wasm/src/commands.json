@@ -2210,7 +2210,7 @@
   }
  },
  "edit.replace": {
-  "description": "Replaces a text, in what `on` names or in the whole body: the one match there is, or with `all` every one; the new text keeps the formatting of the old. With several matches and no `all`, or with none, nothing is replaced and the error says where they are. Answers how many were replaced and how many remain. (The editor's own button replaces the match a person has selected and goes on to the next.)",
+  "description": "Replaces a text, in what `on` names or in the whole body: the one match there is, or with `all` every one. Without `on`, `all` replaces in the whole document: in the headers, footers, notes and text boxes too, but not in the comments; with the caret in a header, footer, note or text box, in that one. The new text keeps the formatting of the old. With several matches and no `all`, or with none, nothing is replaced and the error says where they are. Answers how many were replaced and how many remain. (The editor's own button replaces the match a person has selected and goes on to the next.)",
   "output": {
    "type": "object",
    "additionalProperties": true,

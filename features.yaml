@@ -886,7 +886,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.edit.find-replace/save-reopen, regressions/issue-replace-says-saved]
+    cases: [doc.edit.find-replace/save-reopen, regressions/issue-replace-says-saved, regressions/issue-replace-all-every-story]
     since: "2026-11-17"
   - id: doc.format.character
     title: "Character formatting: font, size, colour, highlight, effects, case, spacing, scale and position"

@@ -474,10 +474,10 @@ fn replace(s: &mut Session, v: &Value) -> CmdResult {
     if s.undo_scope() != UndoScope::Person {
         return replace_named(s, v);
     }
-    if p::bool(v, "all").unwrap_or(false) {
-        return replace_all(s, v);
-    }
     read_opts(s, v);
+    if p::bool(v, "all").unwrap_or(false) {
+        return replace_every(s);
+    }
     let story = s.sel.focus.story;
     let results = search(s, story)?;
     let (a, b) = s.sel.ordered();
@@ -497,10 +497,14 @@ fn replace(s: &mut Session, v: &Value) -> CmdResult {
 
 /// `edit.replace` for an agent, which has no match selected to go on from: the one match there is, or
 /// with `all` every one, in what the step's `on` names ([`Session::act_on_named`]) or, without it, in
-/// the story. Without a match, or with several and no `all`, nothing is replaced and the error says
-/// where they are.
+/// the story (`all`: [`replace_every`]). Without a match, or with several and no `all`, nothing is
+/// replaced and the error says where they are.
 fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
     read_opts(s, v);
+    let all = p::bool(v, "all").unwrap_or(false);
+    if all && !s.named {
+        return replace_every(s);
+    }
     let story = s.sel.focus.story;
     let mut results = search(s, story)?;
     let place = if s.named {
@@ -512,7 +516,6 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
     } else {
         "this header, footer or note"
     };
-    let all = p::bool(v, "all").unwrap_or(false);
     let text = s.find.query.clone();
     if results.is_empty() && !all {
         return Err(CmdError::Failed(format!(
@@ -551,14 +554,25 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
     replace_matches(s, results)
 }
 
-fn replace_all(s: &mut Session, v: &Value) -> CmdResult {
-    read_opts(s, v);
+/// Replaces every match of the search. From the text, in the whole document: its notes, headers,
+/// footers and text boxes as well, but not the comments, which are what people said of it. From one
+/// of those, in that one.
+fn replace_every(s: &mut Session) -> CmdResult {
     let story = s.sel.focus.story;
-    let results = search(s, story)?;
+    // The caret's story last, so the caret ends in it.
+    let mut stories = Vec::new();
+    if story == StoryRef::Body {
+        stories.extend(s.doc.parts.iter().filter(|(_, part)| part.kind != kition_doc_doc::PartKind::Comment).map(|(id, _)| StoryRef::Part(*id)));
+    }
+    stories.push(story);
+    let mut results = Vec::new();
+    for other in stories.iter().rev() {
+        results.extend(search(s, *other)?);
+    }
     replace_matches(s, results)
 }
 
-/// Replaces `results`, matches of the search in one story, in order.
+/// Replaces `results`, matches of the search, those of each story in order.
 fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
     let story = s.sel.focus.story;
     let with = s.find.replace.clone();
@@ -577,7 +591,10 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
         s.doc.insert_text(&a, &with, &props)?;
         super::dress_drop_cap(s, &a, letter)?;
     }
-    s.status = format!("All done. We made {n} replacements.");
+    s.status = match story {
+        StoryRef::Body => format!("All done. We made {n} replacements."),
+        StoryRef::Part(_) => format!("All done. We made {n} replacements in this part; the rest of the document was not searched."),
+    };
     s.find.results = search(s, story)?;
     s.find.current = 0;
     let mut answer = found(s, false);

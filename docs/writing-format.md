@@ -248,7 +248,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `replacement` string, read by the command beside its listed parameters
   - `text` string, required, What to find.
   - `wholeWord` boolean
-- `edit.replace` (writes): Replaces the selected match of a text and selects the next one, or with `all` every match in the story; answers how many matches remain, which one is selected and how many were replaced.
+- `edit.replace` (writes): Replaces a text, in what `on` names or in the whole body: the one match there is, or with `all` every one. Without `on`, `all` replaces in the whole document: in the headers, footers, notes and text boxes too, but not in the comments; with the caret in a header, footer, note or text box, in that one. The new text keeps the formatting of the old. With several matches and no `all`, or with none, nothing is replaced and the error says where they are. Answers how many were replaced and how many remain. (The editor's own button replaces the match a person has selected and goes on to the next.)
   - `all` boolean, Every match, at once.
   - `matchCase` boolean
   - `regex` boolean
