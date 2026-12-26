@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-whole-word-alternatives
+feature: doc.edit.find-replace
+intent: >-
+  Find, Advanced Find and Replace All apply both word boundaries to every alternative of a
+  regular expression. Searching for cat|dog as whole words must leave catalog and hotdog alone.
+layer: gate
+source:
+  kind: issue
+  from: "A whole-word search with alternatives in a paragraph"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: whole_word_find_and_replace_bound_every_alternative
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

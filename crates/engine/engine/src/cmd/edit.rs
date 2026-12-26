@@ -308,7 +308,7 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
         return Ok(Vec::new());
     }
     let pat = if f.regex { f.query.clone() } else { regex::escape(&f.query) };
-    let pat = if f.whole_word { format!(r"\b{pat}\b") } else { pat };
+    let pat = if f.whole_word { format!(r"\b(?:{pat})\b") } else { pat };
     let re = meta::Regex::builder()
         .syntax(syntax::Config::new().case_insensitive(!f.match_case))
         .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Whole-word searches now check both ends of every alternative in a regular expression.
+  Replace All for `cat|dog` used to change `catalog` and `hotdog` too.
+
 ## 0.2.2026122601
 
 - A table of contents that Word's Automatic Table made in another language stays whole when the document is saved, and Update Table replaces its entries. The styles were known by their ids, which a localized Word chooses (Chinese `TOC` for "TOC Heading", German `Verzeichnis1` and French `TM1` for "toc 1"): after any edit, updating the field listed entries twice.
