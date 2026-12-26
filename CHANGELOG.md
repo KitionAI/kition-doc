@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `citation.style` and the updates of fields reach the citations another office program made, and leave one that names several sources or leaves a part out as it is. Their language became part of the pages. A bibliography source given without a `kind` gets one, and `kind` takes only the words listed for it.
 - A watermark has the same size, place and strength on the screen, in a picture of the page and in a PDF, which drew it larger and darker. A blank page before a section that starts on an odd or even page has none, as it has no header.
 - A floating table stands where its document puts it: the place given is its first cell's text's. In documents of Word 2013 and later it stood a cell margin (5.4 pt) too far right, and further when it was moved below another floating table; one set to the left stood too far right in every document.
 - A document is saved with the password `file.encrypt` set, and opens only with it. It was saved without one and said to be encrypted. A `.kdoc`, which has no place for a password, refuses one. The editor does not ask for a password yet: such a file opens in the office programs that do.
