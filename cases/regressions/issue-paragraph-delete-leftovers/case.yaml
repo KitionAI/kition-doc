@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-paragraph-delete-leftovers
+feature: doc.text.typing
+intent: >-
+  A deleted paragraph leaves nothing behind: one its author put in while tracking goes with the
+  break Enter made, one above a table goes also when a comment or a bookmark starts in it, and
+  what is left of a comment is the text it was on that stays, with no end of it in the next
+  paragraph.
+layer: gate
+source:
+  kind: issue
+  from: "reading the code of paragraph.delete (2026-12-25)"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: paragraph_delete }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

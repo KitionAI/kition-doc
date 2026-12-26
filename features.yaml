@@ -843,7 +843,7 @@ features:
     paths: [crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/tests_typing.rs, crates/engine/engine/src/cmd/column.rs]
     target: "Word"
     gap: "Save and reopen as .docx is proven by command for typing, tabs, line breaks, new paragraphs and page breaks. In the editor, typing, Enter, Backspace, Delete, Tab, lists and a page of text typed with real keys and saved are checked by web/tests/hand/first-ten-minutes.mjs (s03, s11, s12, s15, s17) and timed-task.mjs, which reads the saved file back. A person's Tab at a paragraph's start, Backspace after a table and Backspace after a picture follow the hand rules while the commands keep their own behaviour (docs/parity/hand-parity.md). Non-breaking spaces and hyphens, column breaks and file.setText are covered by engine tests only."
-    cases: [doc.text.typing/save-reopen, doc.text.typing/delete-paragraphs]
+    cases: [doc.text.typing/save-reopen, doc.text.typing/delete-paragraphs, regressions/issue-paragraph-delete-leftovers]
     since: "2026-11-17"
   - id: doc.caret.navigation
     title: "Caret movement by character, word, line, paragraph, page and document"

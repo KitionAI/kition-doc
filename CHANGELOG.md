@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `paragraph.delete` leaves nothing behind. With changes tracked, a paragraph its author had just put in stayed as an empty one marked deleted; the first paragraph above a table stayed empty when a comment or a bookmark started in it; a comment that ended in the paragraph ended at the start of the next one. What is left of a comment is the text it was on that stays.
 - Tracked formatting changes are found by the paragraph and not by its place. When a command took one paragraph out and put another in, those between them were compared with their neighbours, so Reject All could give a heading the level of the next one or make it Normal.
 - `footnote.insert` and `endnote.insert` put the note's reference after the selected text, for a person as for an agent. They deleted the text the note was about.
 - The named fields of a template made by another office suite (`wpsCustomData:docfieldStart`) are kept when the document is saved, listed by `form.listFields` and filled by name with `form.fill`. They were lost on the first save.

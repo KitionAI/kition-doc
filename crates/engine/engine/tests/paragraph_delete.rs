@@ -142,3 +142,109 @@ fn accepting_a_deletion_leaves_the_next_paragraph_its_formatting() {
     s.run("change.rejectAll", &json!({})).unwrap();
     assert_eq!((s.doc.body.len(), s.doc.body[0].as_para().unwrap().props.style.as_deref()), (1, Some("Heading1")));
 }
+
+/// The text, properties and paragraph mark of each paragraph of the body.
+fn paragraphs(s: &Session) -> Vec<(String, kition_doc_doc::ParaProps, kition_doc_doc::CharProps)> {
+    s.doc.body.iter().map(|b| b.as_para().unwrap()).map(|p| (p.text.clone(), p.props.clone(), p.mark.clone())).collect()
+}
+
+/// `paragraph.delete` with the caret in the paragraph at `block`.
+fn delete_at(s: &mut Session, block: usize) {
+    s.run("caret.set", &json!({ "pos": { "block": block, "off": 0 } })).unwrap();
+    s.run("paragraph.delete", &json!({})).unwrap();
+}
+
+/// A paragraph its author put in while tracking and deletes again was never there: the break Enter
+/// made is in the paragraph before it, and goes with it.
+#[test]
+fn tracked_a_paragraph_of_ones_own_goes_and_leaves_no_trace() {
+    for (place, first, count) in
+        [(json!({ "after": 0 }), 1, 1), (json!({ "after": 1 }), 2, 1), (json!({ "before": 0 }), 0, 1), (json!({ "after": 0 }), 1, 3)]
+    {
+        let mut s = session("One\nTwo");
+        s.run("caret.set", &json!({ "pos": { "block": 0, "off": 0 } })).unwrap();
+        s.run("paragraph.set", &json!({ "props": { "align": "center" } })).unwrap();
+        s.run("change.track", &json!({ "value": true })).unwrap();
+        let before = paragraphs(&s);
+        for text in ["C", "B", "A"].into_iter().skip(3 - count) {
+            let mut params = place.clone();
+            params["text"] = json!(text);
+            s.run("paragraph.insert", &params).unwrap();
+        }
+        assert_eq!(s.doc.body.len(), 2 + count);
+        delete(&mut s, first, first + count - 1);
+        assert_eq!(paragraphs(&s), before, "{place}, {count}");
+        assert_eq!(s.run("change.list", &json!({})).unwrap(), json!([]));
+    }
+    // Another author's stays, marked deleted.
+    let mut s = session("One\nTwo");
+    s.run("change.track", &json!({ "value": true })).unwrap();
+    s.run("paragraph.insert", &json!({ "after": 0, "text": "New" })).unwrap();
+    s.author = "Ana".into();
+    delete(&mut s, 1, 1);
+    assert_eq!(text(&s), "One\nNew\nTwo");
+}
+
+/// Selects from `from` to `to`, each a block and a character, and comments on it.
+fn comment(s: &mut Session, from: (usize, usize), to: (usize, usize)) {
+    let at = |(block, off): (usize, usize)| json!({ "block": block, "off": off });
+    s.run("select.range", &json!({ "anchor": at(from), "focus": at(to) })).unwrap();
+    s.run("comment.add", &json!({ "body": "Check" })).unwrap();
+}
+
+/// The text of each paragraph with `[` and `]` where a comment or a bookmark starts and ends.
+fn marked(s: &Session) -> Vec<String> {
+    use kition_doc_doc::InlineObject as O;
+    let shown = |p: &kition_doc_doc::Paragraph| -> String {
+        let shown = |(at, c): (usize, char)| match p.object_at(at) {
+            Some(O::CommentStart { .. } | O::BookmarkStart { .. }) => '[',
+            Some(O::CommentEnd { .. } | O::BookmarkEnd { .. }) => ']',
+            _ => c,
+        };
+        p.text.char_indices().map(shown).collect()
+    };
+    s.doc.para_paths(StoryRef::Body).iter().filter_map(|path| s.doc.para(StoryRef::Body, path)).map(shown).collect()
+}
+
+/// What is left of a comment is the text it was on that stays: an end in a deleted paragraph goes to the
+/// end of the text before, a start to the start of the text after.
+#[test]
+fn a_comment_stays_on_the_text_that_is_left() {
+    let mut s = session("One\nTwo\nThree\nFour");
+    comment(&mut s, (0, 1), (1, 2));
+    delete_at(&mut s, 1);
+    assert_eq!(marked(&s), ["O[ne]", "Three", "Four"]);
+    comment(&mut s, (1, 2), (2, 2));
+    delete_at(&mut s, 1);
+    assert_eq!(marked(&s), ["O[ne]", "[Fo]ur"]);
+    delete_at(&mut s, 1);
+    assert_eq!(marked(&s), ["O[ne]"], "a comment with no text left goes");
+    // One comment ends and another starts in the paragraph that goes.
+    let mut s = session("One\nTwo\nThree");
+    comment(&mut s, (0, 0), (1, 1));
+    comment(&mut s, (1, 2), (2, 5));
+    delete_at(&mut s, 1);
+    assert_eq!(marked(&s), ["[One]", "[Three]"]);
+}
+
+/// The first paragraph goes from above a table with a comment or a bookmark that starts in it: that goes
+/// on from the table's first cell.
+#[test]
+fn a_paragraph_above_a_table_goes_with_an_end_in_it() {
+    use kition_doc_doc::{CharProps, InlineObject, Pos};
+    for bookmark in [false, true] {
+        let mut s = session("Above\nBelow");
+        table(&mut s, 1);
+        assert_eq!(kinds(&s), "pTp");
+        if bookmark {
+            let name = || "place".to_owned();
+            s.doc.insert_object(&Pos::body(0, 2), InlineObject::BookmarkStart { name: name() }, &CharProps::default()).unwrap();
+            s.doc.insert_object(&Pos::body(2, 3), InlineObject::BookmarkEnd { name: name() }, &CharProps::default()).unwrap();
+        } else {
+            comment(&mut s, (0, 2), (2, 3));
+        }
+        delete_at(&mut s, 0);
+        assert_eq!((kinds(&s).as_str(), marked(&s)), ("Tp", vec!["[".into(), String::new(), "Bel]ow".into()]), "bookmark {bookmark}");
+        assert_eq!(s.doc.comments.len(), usize::from(!bookmark), "the comment is kept");
+    }
+}
