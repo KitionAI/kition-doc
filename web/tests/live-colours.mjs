@@ -197,6 +197,12 @@ try {
   await e.page.mouse.down()
   try {
     await e.page.mouse.move(to.x, to.y, { steps: 4 })
+    // The canvas hands the engine one move at a time: the last step may still be on its way.
+    const reached = async () => {
+      const { anchor, caret } = await e.read('presence.caret')
+      return Boolean(anchor) && caret.offset === 7
+    }
+    assert(await e.until(reached), 'the drag reaches the seventh character')
     const selection = await e.read('presence.caret')
     assert(selection.anchor)
     await receive(1)
