@@ -769,8 +769,8 @@ fn layout_box(
                     // A floating table stands at its own position and takes no room; the text
                     // after it wraps around it.
                     Some(f) => {
-                        let legacy = if ctx.doc.settings.compat_mode < 15 { table::first_cell_left_margin(ctx, t) } else { 0.0 };
-                        let (r, area) = box_float_table_rect(frame, width, y, &tl, &f, legacy, &float_tables);
+                        let outset = float_table_outset(ctx, t, &f);
+                        let (r, area) = box_float_table_rect(frame, width, y, &tl, &f, outset, &float_tables);
                         excl.push((area, para::Clear::Beside));
                         float_tables.push(area);
                         (r.x, r.y)
@@ -809,14 +809,15 @@ struct BoxLayout {
 
 /// Where floating table `tl` goes in a box `width` wide whose next paragraph starts at `y`, and
 /// the area text keeps clear of. Positions relative to the page or its margins need the box's
-/// `frame`; without one (a table cell) they're relative to the box.
+/// `frame`; without one (a table cell) they're relative to the box. `outset`:
+/// [`float_table_outset`].
 fn box_float_table_rect(
     frame: Option<PageFrame>,
     width: f32,
     y: f32,
     tl: &table::TableLayout,
     f: &TableFloat,
-    legacy: f32,
+    outset: f32,
     float_tables: &[Rect],
 ) -> (Rect, Rect) {
     let h = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
@@ -841,25 +842,32 @@ fn box_float_table_rect(
     };
     // Nor is there an area to align in: the table starts where the text is.
     let v_align = if frame.is_none() && matches!(f.v_rel, Anchor::Page | Anchor::Margin) { None } else { f.v_align };
-    let x = align_in(h_area, f.x, w, f.h_align) - if f.h_align.is_none() { legacy } else { 0.0 };
-    let r = clear_of_float_tables(Rect::new(x, align_in(v_area, y_off, h, v_align), w, h), f, legacy, h_area.0, float_tables);
+    let x = align_in(h_area, f.x, w, f.h_align) - outset;
+    let r = clear_of_float_tables(Rect::new(x, align_in(v_area, y_off, h, v_align), w, h), f, float_tables);
     let [dl, dt, dr, db] = f.dist_from_text();
     (r, r.inset(-dl, -dt, -dr, -db))
 }
 
+/// How far a floating table's edge stands left of where `w:tblpPr` puts it: its first cell's left
+/// margin, as the place an offset gives is the cell's text's, not the edge's. So it is at the left
+/// side of the text; a table set to the left of the page, centred or at a right side stands there
+/// itself.
+fn float_table_outset(ctx: &Ctx, t: &kition_doc_doc::Table, f: &TableFloat) -> f32 {
+    match f.h_align {
+        None => table::first_cell_left_margin(ctx, t),
+        Some(FloatAlign::Start) if f.h_rel != Anchor::Page => table::first_cell_left_margin(ctx, t),
+        Some(_) => 0.0,
+    }
+}
+
 /// Floating table `f` at `r`, moved below the floating tables in its way when it may not
-/// overlap them. In compatibility mode 15 one placed by an offset keeps its distance from the text's
-/// left edge (`text_left`).
-fn clear_of_float_tables(mut r: Rect, f: &TableFloat, legacy: f32, text_left: f32, others: &[Rect]) -> Rect {
+/// overlap them.
+fn clear_of_float_tables(mut r: Rect, f: &TableFloat, others: &[Rect]) -> Rect {
     let [dl, dt, dr, db] = f.dist_from_text();
-    let keeps_text_distance = legacy == 0.0 && f.h_align.is_none() && f.x >= 0.0 && matches!(f.h_rel, Anchor::Margin | Anchor::Column);
     for _ in 0..64 {
         let area = r.inset(-dl, -dt, -dr, -db);
         let Some(below) = others.iter().filter(|o| !f.overlap && o.intersects(&area)).map(|o| o.bottom()).reduce(f32::max) else { break };
         r.y = below + dt;
-        if keeps_text_distance {
-            r.x = r.x.max(text_left + dl);
-        }
     }
     r
 }
@@ -3179,23 +3187,21 @@ fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &kition_doc_doc::Table, b
     let width = pb.col_w();
     let mut tl = table::layout_table(ctx, StoryRef::Body, t, &[block as u32], width, 1);
     if let Some(f) = t.props.float.filter(|_| !pb.web) {
-        // Before compatibility mode 15 an offset places the first cell's text,
-        // so the edge sits a cell margin further out.
-        let legacy = if ctx.doc.settings.compat_mode < 15 { table::first_cell_left_margin(ctx, t) } else { 0.0 };
+        let outset = float_table_outset(ctx, t, &f);
         let h: f32 = tl.rows.iter().map(|r| r.height).sum();
-        if h <= pb.bottom - pb.top + 0.01 && place_floating_table(pb, &tl, &f, legacy) {
+        if h <= pb.bottom - pb.top + 0.01 && place_floating_table(pb, &tl, &f, outset) {
             return;
         }
         // Too tall for the rest of the page below its anchor: it starts where its offset puts
         // it and carries the rows that don't fit to the next page's top, still floating, the
         // text after it starting there and wrapping around them.
         if h <= pb.bottom - pb.top + 0.01 && f.v_rel == Anchor::Paragraph && f.v_align.is_none() && f.y.is_finite() {
-            split_floating_table(pb, &tl, &f, legacy, block, body_top);
+            split_floating_table(pb, &tl, &f, outset, block, body_top);
             return;
         }
         // Too tall for a page: it runs across pages like a table in the text, from its
         // own left edge.
-        tl.x = float_table_x(pb, tl.width, &f, legacy) - pb.col_x();
+        tl.x = float_table_x(pb, tl.width, &f, outset) - pb.col_x();
     }
     // A table in the text flow starts below the floating objects in its way.
     below_floats(pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width);
@@ -3307,21 +3313,20 @@ fn row_notes(ctx: &mut Ctx, pb: &PageBuilder, t: &kition_doc_doc::Table, ri: usi
 /// Place floating table `tl` (`w:tblpPr`): at its own position, which takes no room in the text
 /// flow; the text after it wraps around it. `false`: one positioned from its anchor runs past
 /// the page's foot, and is left to run on in the text flow.
-fn place_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &TableFloat, legacy: f32) -> bool {
+fn place_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &TableFloat, outset: f32) -> bool {
     let h: f32 = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
     let w = tl.width.clamp(1.0, 100_000.0);
     let [dl, dt, dr, db] = f.dist_from_text();
     {
         let s = pb.sect;
-        let h_area = float_table_h_area(pb, f);
         // The text a table anchored to it stands in: where the next paragraph starts.
         let v_area = match f.v_rel {
             Anchor::Page => (0.0, s.page_height),
             Anchor::Margin => (s.margin_top, s.text_height()),
             _ => (pb.y, 0.0),
         };
-        let x = float_table_x(pb, w, f, legacy);
-        let r = clear_of_float_tables(Rect::new(x, align_in(v_area, f.y, h, f.v_align), w, h), f, legacy, h_area.0, &pb.float_tables);
+        let x = float_table_x(pb, w, f, outset);
+        let r = clear_of_float_tables(Rect::new(x, align_in(v_area, f.y, h, f.v_align), w, h), f, &pb.float_tables);
         if r.bottom() > pb.bottom + 0.01 && !pb.at_top() && f.v_rel == Anchor::Paragraph {
             return false;
         }
@@ -3346,10 +3351,10 @@ fn place_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &Table
 /// Place floating table `tl` positioned from its anchor that runs past the page's foot: the rows
 /// that fit where its offset puts it, the rest at the next page's top, both floating (text wraps
 /// around them); the text after it continues on the next page.
-fn split_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &TableFloat, legacy: f32, block: usize, body_top: f32) {
+fn split_floating_table(pb: &mut PageBuilder, tl: &table::TableLayout, f: &TableFloat, outset: f32, block: usize, body_top: f32) {
     let [dl, dt, dr, db] = f.dist_from_text();
     let w = tl.width.clamp(1.0, 100_000.0);
-    let x = float_table_x(pb, w, f, legacy);
+    let x = float_table_x(pb, w, f, outset);
     let top = pb.y + f.y.clamp(0.0, (pb.bottom - pb.y).max(0.0));
     let fits = tl.rows.iter().scan(top, |y, row| {
         *y += row.height;
@@ -3393,11 +3398,9 @@ fn float_table_h_area(pb: &PageBuilder, f: &TableFloat) -> (f32, f32) {
     }
 }
 
-/// A floating table's left edge on the page (`legacy`: the first cell's left margin before Word
-/// 2013 layout, when an offset places the cell's text).
-fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, legacy: f32) -> f32 {
-    let x = align_in(float_table_h_area(pb, f), f.x, w, f.h_align);
-    if f.h_align.is_none() { x - legacy } else { x }
+/// A floating table's left edge on the page (`outset`: [`float_table_outset`]).
+fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, outset: f32) -> f32 {
+    align_in(float_table_h_area(pb, f), f.x, w, f.h_align) - outset
 }
 
 /// Move `pb.y` below the floating objects in the way of something spanning `x0..x1` that

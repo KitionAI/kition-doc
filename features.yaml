@@ -128,8 +128,8 @@ features:
     priority: P1
     status: partial
     paths: [crates/engine/layout/src/table.rs]
-    gap: A first cell without a left margin should start its text half a border further in, which isn't done; floating tables keep the compatibility-mode rule. An autofit table wider than its room, a table that names no cell margins anywhere and the row heights beside a border of several lines inside a table are not reference-checked.
-    cases: [doc.layout.table-position/tables-page, regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-autofit-shared-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins, regressions/issue-line-ends, regressions/issue-flat-rule-ends, regressions/issue-row-top-margin, regressions/issue-two-line-border-room, regressions/issue-exact-last-row-border]
+    gap: A first cell without a left margin should start its text half a border further in, which isn't done; a floating table centred, at the right side or at the left of the page is not reference-checked. An autofit table wider than its room, a table that names no cell margins anywhere and the row heights beside a border of several lines inside a table are not reference-checked.
+    cases: [doc.layout.table-position/tables-page, regressions/issue-table-edge, regressions/issue-autofit-room, regressions/issue-autofit-shared-room, regressions/issue-table-double-border, regressions/issue-table-room, regressions/issue-row-skipped-columns, regressions/issue-two-line-border, regressions/issue-low-exact-row, regressions/issue-left-out-cell-margins, regressions/issue-line-ends, regressions/issue-flat-rule-ends, regressions/issue-row-top-margin, regressions/issue-two-line-border-room, regressions/issue-exact-last-row-border, regressions/issue-floating-table-offset]
     since: "2026-11-17"
   - id: doc.layout.table-row-split
     title: A table row split across pages keeps the first line of every cell on the first page, or moves on whole
