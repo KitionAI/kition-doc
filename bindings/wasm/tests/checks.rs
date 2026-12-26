@@ -44,6 +44,34 @@ fn the_basic_fixture_is_clean() {
     assert_eq!(found, Vec::<String>::new());
 }
 
+/// A blank last page is reported with the empty paragraphs that make it, and deleting those, as the
+/// message and the fix say, takes the page away. The ones that fit under the text are not among them.
+#[test]
+fn a_blank_last_page_names_the_paragraphs_to_delete() {
+    let bytes = std::fs::read(repo().join("conformance/check-blank-page.docx")).unwrap();
+    let mut doc = DocDocument::open("check-blank-page.docx", &bytes).unwrap();
+    let pages = |doc: &mut DocDocument| doc.execute("file.inspect", serde_json::json!({})).unwrap()["pages"].as_u64().unwrap();
+    assert_eq!(pages(&mut doc), 2);
+    let ids: Vec<String> =
+        doc.inspect().unwrap()["blocks"].as_array().unwrap().iter().map(|block| block["id"].as_str().unwrap().to_owned()).collect();
+    let found = doc.check();
+    let blank = found.iter().find(|d| d.code == "doc.blank-page").unwrap_or_else(|| panic!("{found:?}"));
+    let named: Vec<&String> = ids.iter().filter(|id| blank.message.contains(id.as_str())).collect();
+    assert!(!named.is_empty() && named.len() < ids.len() - 1, "{}", blank.message);
+    assert_eq!(named, ids[ids.len() - named.len()..].iter().collect::<Vec<_>>(), "the last ones");
+    assert_eq!(blank.target.object_id.as_ref().unwrap().text(), *named[0]);
+    assert_eq!(blank.target.part.as_deref(), Some("page:2"));
+    let fix = blank.fix.as_ref().unwrap();
+    doc.execute(
+        "select.range",
+        serde_json::json!({ "anchor": { "para": named[0], "off": 0 }, "focus": { "para": named[named.len() - 1], "off": 0 } }),
+    )
+    .unwrap();
+    doc.execute(&fix.command, serde_json::json!({})).unwrap();
+    assert_eq!(pages(&mut doc), 1);
+    assert!(doc.check().iter().all(|d| d.code != "doc.blank-page"));
+}
+
 /// Every target `doc_check` reports on a fixture, as it gives it.
 fn targets(fixture: &str) -> (DocDocument, Vec<(String, Value)>) {
     let bytes = std::fs::read(repo().join("conformance").join(fixture)).unwrap();

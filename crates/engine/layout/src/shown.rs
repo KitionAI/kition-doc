@@ -1,12 +1,13 @@
 //! What of a document its pages show, read from the finished layout: where one object lies on its
-//! page ([`DocLayout::area_of`], for a picture of that object alone), and what does not fit
-//! ([`DocLayout::overflows`], for the document's check).
+//! page ([`DocLayout::area_of`], for a picture of that object alone), what does not fit
+//! ([`DocLayout::overflows`]) and the empty paragraphs that make a blank last page
+//! ([`DocLayout::blank_end`]), both for the document's check.
 
 use std::collections::{HashMap, HashSet};
 
-use kition_doc_doc::para::Wrap;
+use kition_doc_doc::para::{COLUMN_BREAK, InlineObject, OBJ, PAGE_BREAK, Paragraph, Wrap};
 use kition_doc_doc::props::{HeightRule, VMerge};
-use kition_doc_doc::{Document, PartKind, Path, StoryRef};
+use kition_doc_doc::{Block, Document, PartKind, Path, StoryRef};
 use kition_doc_geom::Rect;
 
 use crate::para::{Line, ParaLayout};
@@ -163,6 +164,64 @@ impl DocLayout {
         }
         found.list
     }
+
+    /// The first of the blank pages the document ends in (from 0), and the empty body paragraphs
+    /// that make them, which found no room on the page before. A blank page has nothing but empty
+    /// lines between its header and its footer. `None` when the last page shows something, and when
+    /// the document asks for the page: a page or column break, or a section that starts there.
+    pub fn blank_end(&self, doc: &Document) -> Option<(usize, Vec<Path>)> {
+        let first = self.pages.iter().rposition(|page| !page.items.iter().all(|item| shows_nothing(doc, item)))? + 1;
+        let mut paths: Vec<Path> = Vec::new();
+        for item in self.pages.get(first..)?.iter().flat_map(|page| &page.items) {
+            let Placed::Lines { path, para, .. } = item else { continue };
+            if para.rp.page_break_before {
+                return None;
+            }
+            if paths.last() != Some(path) {
+                paths.push(path.clone());
+            }
+        }
+        // Every block from the first of them to the document's end, each on its own.
+        let start = paths.first()?.last();
+        if paths.iter().enumerate().any(|(i, path)| *path != Path::top(start + i)) || start + paths.len() != doc.body.len() {
+            return None;
+        }
+        let before = &**doc.body.get(start.checked_sub(1)?)?;
+        let asked = |p: &Paragraph| p.section.is_some() || p.text.chars().rev().take_while(|c| *c == OBJ || c.is_whitespace()).any(is_break);
+        let asked_for = matches!(before, Block::Para(p) if asked(p)) || paths.iter().any(|path| doc.para(StoryRef::Body, path).is_none_or(asked));
+        (!asked_for).then_some((first, paths))
+    }
+}
+
+fn is_break(c: char) -> bool {
+    matches!(c, PAGE_BREAK | COLUMN_BREAK)
+}
+
+/// Whether `item` is a line around the page or between its columns, or lines of a body paragraph
+/// that shows nothing: no text, number, object, border or shading, only the places of bookmarks and
+/// comments.
+fn shows_nothing(doc: &Document, item: &Placed) -> bool {
+    let (path, para) = match item {
+        // A paragraph's own border is told by the paragraph.
+        Placed::Rule { .. } => return true,
+        Placed::Lines { story: StoryRef::Body, path, para, .. } => (path, para),
+        _ => return false,
+    };
+    para.label.is_none()
+        && para.rp.borders.is_none()
+        && para.rp.shading.is_none()
+        && doc.para(StoryRef::Body, path).is_some_and(|p| {
+            p.text.chars().all(|c| c == OBJ || c.is_whitespace())
+                && p.objects.iter().all(|object| {
+                    matches!(
+                        object,
+                        InlineObject::BookmarkStart { .. }
+                            | InlineObject::BookmarkEnd { .. }
+                            | InlineObject::CommentStart { .. }
+                            | InlineObject::CommentEnd { .. }
+                    )
+                })
+        })
 }
 
 #[derive(Default)]

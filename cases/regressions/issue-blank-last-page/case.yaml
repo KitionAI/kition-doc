@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-blank-last-page
+feature: doc.agent.recover
+intent: >-
+  doc_check reports a blank last page that only empty paragraphs make (`doc.blank-page`), with the
+  ids of the paragraphs to delete; a page a page break, a section or a page break before asks for
+  is not reported, nor one with a table, a line or text on it.
+layer: gate
+source:
+  kind: issue
+  from: "an agent filling a template left a blank page at its end"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, filter: blank_end }
+  - cargo-test: { package: kition-doc-kit, test: checks, filter: a_blank_last_page_names_the_paragraphs_to_delete }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

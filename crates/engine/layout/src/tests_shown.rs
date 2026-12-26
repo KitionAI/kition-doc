@@ -68,3 +68,61 @@ fn a_row_a_page_cuts_is_split_and_rows_between_pages_are_not() {
     t.rows[0].cells[0].blocks = (0..10).map(|_| para_block(paragraph("Line"))).collect();
     assert_eq!(overflows(&document(vec![Block::Table(t), after()])), [Overflow::SplitRow(StoryRef::Body, Path(vec![0, 0, 0]))]);
 }
+
+/// The pages of 6 lines [`document`] makes: `n` lines of text, then what `end` adds.
+fn blank_end(n: usize, end: Vec<Block>) -> Option<(usize, Vec<Path>)> {
+    let mut blocks: Vec<Block> = (0..n).map(|_| Block::Para(paragraph("Line"))).collect();
+    blocks.extend(end);
+    let doc = document(blocks);
+    layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default()).blank_end(&doc)
+}
+
+/// Empty paragraphs with no room left on the page of the text make a page of nothing.
+#[test]
+fn empty_paragraphs_past_the_last_page_of_text_are_its_blank_end() {
+    let empty = || Block::Para(paragraph(""));
+    let tops = |blocks: std::ops::Range<usize>| blocks.map(Path::top).collect::<Vec<_>>();
+    // Two fit under the text; those past them are the page.
+    assert_eq!(blank_end(4, (0..5).map(|_| empty()).collect()), Some((1, tops(6..9))));
+    assert_eq!(blank_end(6, vec![empty()]), Some((1, tops(6..7))));
+    // Two pages of them.
+    assert_eq!(blank_end(6, (0..8).map(|_| empty()).collect()), Some((1, tops(6..14))));
+    // The place of a bookmark shows nothing.
+    let mut marked = paragraph("");
+    marked.insert_object(0, InlineObject::BookmarkStart { name: "end".into() }, &Default::default()).unwrap();
+    assert_eq!(blank_end(6, vec![Block::Para(marked)]), Some((1, tops(6..7))));
+    // The one a table is followed by, too tall for what is left under it.
+    let mut tall = paragraph("");
+    tall.props.line_spacing = Some(LineSpacing::Exactly(60.0));
+    assert_eq!(blank_end(0, vec![Block::Table(table(5, "Row")), Block::Para(tall)]), Some((1, tops(1..2))));
+}
+
+#[test]
+fn a_last_page_with_something_on_it_or_asked_for_is_no_blank_end() {
+    let empty = || Block::Para(paragraph(""));
+    // They fit; there is text on the last page; the whole document is empty.
+    assert_eq!(blank_end(4, vec![empty(), empty()]), None);
+    assert_eq!(blank_end(6, vec![empty(), Block::Para(paragraph("End"))]), None);
+    assert_eq!(blank_end(0, vec![empty()]), None);
+    assert_eq!(blank_end(0, (0..9).map(|_| empty()).collect()), None);
+    // A table, however empty, and a paragraph drawn as a line.
+    assert_eq!(blank_end(6, vec![Block::Table(table(1, "")), empty()]), None);
+    let mut line = paragraph("");
+    line.props.borders = Some(kition_doc_doc::props::Borders { bottom: Some(Border::single(1.0)), ..Default::default() });
+    assert_eq!(blank_end(6, vec![Block::Para(line)]), None);
+    // A page break before it, in it or in its formatting, and a section that starts on the page.
+    let broken = |text: &str| {
+        let mut p = paragraph(text);
+        p.insert_text(p.len(), &kition_doc_doc::para::PAGE_BREAK.to_string(), &Default::default()).unwrap();
+        Block::Para(p)
+    };
+    assert_eq!(blank_end(2, vec![broken("Line"), empty()]), None);
+    assert_eq!(blank_end(2, vec![broken(""), empty()]), None);
+    assert_eq!(blank_end(2, vec![broken("Line")]), None);
+    let mut own_page = paragraph("");
+    own_page.props.page_break_before = Some(true);
+    assert_eq!(blank_end(2, vec![Block::Para(own_page)]), None);
+    let mut section_end = paragraph("Line");
+    section_end.section = Some(Box::new(document(Vec::new()).last_section));
+    assert_eq!(blank_end(2, vec![Block::Para(section_end), empty()]), None);
+}
