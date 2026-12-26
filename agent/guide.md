@@ -209,7 +209,8 @@ one form (text a string, boolean `true`/`false`, choice an item's `value`, date 
 image `{"asset": "kition-asset:<sha256>", "mime": "image/png"}`). The answer says what happened to
 each key: `entered`, `unmatched` (no field of that name), `omitted`, `requiredEmpty` (always
 empty: a content control is never required) and `rejected` with the reason. Controls that share a
-name are one field and all take the value. A read-only field is refused (`locked`); a locked one
+name are one field and all take the value. Of a field and one inside it, give a value for one: the
+outer one's takes the place of all in it. A read-only field is refused (`locked`); a locked one
 (cannot be deleted) is still filled. `form.reset` puts the placeholders back. Make and change
 fields with `form.addField` (around the selection), `form.setProps`, `form.deleteField` (the
 control and its content) and `form.removeField` (the control only). `file.restrictEditing {"mode":

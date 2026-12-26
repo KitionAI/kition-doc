@@ -801,7 +801,7 @@ features:
     commands: [form.listFields, form.fill, form.reset, form.addField, form.setProps, form.deleteField, form.removeField]
     paths: [crates/engine/engine/src/cmd/forms.rs, crates/engine/engine/src/session.rs, crates/engine/engine/tests/form_fields.rs, crates/engine/engine/tests/form_rows.rs, crates/formats/docx/src/control.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, bindings/wasm/src/commands.json]
     gap: "The editor has no panel to fill fields or make them yet (the commands only); a date shows its month and day names in English whatever the control's language; a field's placeholder is the kit's own text, not the building block the file names; a repeating section inside another section's item is copied with that item and not filled on its own, and a picture or document field inside an item is not filled; a document put in a control brings its body only (not its sections, headers, footers or footnotes), and a style whose id the document already has keeps the document's definition, as pasting does; a document field in a header or footer, or inside a paragraph, is not offered."
-    cases: [doc.forms.fields/fill-receipt, doc.forms.fields/restrict-to-fields, doc.forms.fields/rows-and-letterhead, doc.forms.fields/template-fields]
+    cases: [doc.forms.fields/fill-receipt, doc.forms.fields/restrict-to-fields, doc.forms.fields/rows-and-letterhead, doc.forms.fields/template-fields, regressions/issue-fill-nested-fields]
     since: "2026-12-19"
   - id: doc.assets
     title: "Pictures and package parts kept verbatim are references to the host's assets (kition-asset:<sha256>): changes carry no bytes, the editor keeps the bytes in the host's store and hands the engine those it shows"
