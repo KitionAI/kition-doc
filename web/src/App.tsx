@@ -771,6 +771,8 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (readOnly) {
       if (keyMatches('Cmd+V', event)) return true
+      // Nothing here takes Backspace, and WebKit then leaves the document: back a page, forward with Shift.
+      if (event.key === 'Backspace' && !event.metaKey && !event.ctrlKey && !event.altKey) return true
       // The engine's text tool normally extends movement with Shift. Use the same
       // navigation commands and platform shortcuts while the editing tool is inactive.
       if (event.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(event.key)) {

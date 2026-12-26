@@ -209,6 +209,31 @@ await segments('viewer', [
     await e.page.keyboard.press('ControlOrMeta+=')
     await e.kit.getByText('This document is view only', { exact: true }).waitFor()
   }],
+  ['backspace', async (e) => {
+    await fixture(e)
+    // A page to go back to, and whether the browser went there.
+    await e.page.evaluate(() => {
+      window.wentBack = false
+      window.addEventListener('popstate', () => { window.wentBack = true })
+      window.history.pushState({}, '')
+    })
+    const from = await point(e, [0], 6)
+    await e.page.mouse.click(from.x, from.y)
+    await e.page.keyboard.press('ControlOrMeta+a')
+    assert.ok(await e.until(async () => (await e.selection()).text === TEXT))
+    await e.page.keyboard.press('Backspace')
+    await e.page.keyboard.press('Shift+Backspace')
+    await e.wait(500)
+    assert.equal(await e.page.evaluate(() => window.wentBack), false, 'Backspace stays in the document')
+    assert.equal((await e.ask('file.text')).text, TEXT)
+    // Whether the browser goes back is its own setting, so the key itself is asked too: taken.
+    for (const shiftKey of [false, true]) {
+      assert.ok(await e.kit.getByTestId('kit-text-sink').evaluate((el, shiftKey) =>
+        !el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', shiftKey, bubbles: true, cancelable: true })), shiftKey), 'the key is taken')
+    }
+    await e.page.evaluate(() => window.history.back())
+    assert.ok(await e.until(() => e.page.evaluate(() => window.wentBack)), 'the page there was to go back to')
+  }],
   ['agent-read', async (e) => {
     const tail = 'The shipment arrives on Friday.'
     const long = 'Reading the document. '.repeat(12) + tail
