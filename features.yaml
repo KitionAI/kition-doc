@@ -831,8 +831,8 @@ features:
     commands: [file.encrypt, file.properties, file.options, file.setAuthor, file.accessibility, file.removeHiddenContent, file.protect, file.compatibility, file.share]
     paths: [crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/lib.rs]
     target: "Word"
-    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.file.info/save-reopen]
+    gap: Engine tests run these commands, but no case shows them working in the editor. A document saved with a password opens only with it, and the editor does not ask for one yet.
+    cases: [doc.file.info/save-reopen, regressions/issue-password-on-save]
     since: "2026-11-17"
   - id: doc.text.typing
     title: "Typing, paragraphs, breaks, tabs, deleting and special characters"

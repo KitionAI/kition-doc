@@ -674,6 +674,8 @@ impl KitDocument for DocDocument {
             let mut session = files::session(kition_doc_engine::doc::Document::new());
             session.open_snapshot(&file.content, kition_doc_engine::MemoryBlobs::default()).map_err(|error| error.to_string())?;
             session.dirty = false;
+            // Its format, which takes no password (`file.encrypt`).
+            session.path = Some(name.into());
             return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
         }
         let (doc, unread) = kition_doc_engine::io::open_bytes_noting(name, bytes)?;
@@ -755,6 +757,9 @@ impl KitDocument for DocDocument {
     fn create(name: &str, _width: u32, _height: u32) -> Result<Self, String> {
         let mut session = files::session(kition_doc_engine::doc::Document::new());
         session.dirty = false;
+        if is_kdoc(name) {
+            session.path = Some(name.into());
+        }
         Ok(Self::from_session(session).named(name))
     }
 
@@ -1205,7 +1210,8 @@ impl KitDocument for DocDocument {
 
     /// The document as `.docx`, or in the format `name`'s extension asks for. A
     /// save stamps the file it writes (modified time, revision) when the document changed since
-    /// it was last saved or opened; saving with nothing new writes the same bytes again. The
+    /// it was last saved or opened; saving with nothing new writes the same bytes again (with a
+    /// password, the same document: each save encrypts it anew). The
     /// stamp goes into the bytes only, never the document or its KDM state: saving is not an edit
     /// of a shared document, and the KDM state a host stores beside the file reopens with it as
     /// the same version.
@@ -1225,6 +1231,8 @@ impl KitDocument for DocDocument {
         let extension = |name: &str| std::path::Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
         if let Some(file) = &self.checkpoint_file
             && extension(name) == extension(&file.name)
+            // Those bytes are a file without a password: one set since is a change to write.
+            && self.session.borrow().password.is_none()
             && self.session().version().is_ok_and(|version| version == file.version)
         {
             self.session().wrote_state();
@@ -1259,7 +1267,10 @@ impl KitDocument for DocDocument {
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
         // A Word package carries no Kition identity (document-data A1).
         let doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
-        kition_doc_engine::io::save_bytes(name, &doc)
+        // With the password `file.encrypt` set, a Word package opens only with it.
+        let session = self.session.borrow();
+        let password = session.password.as_ref().map(kition_doc_engine::io::Password::as_str);
+        kition_doc_engine::io::save_bytes_with(name, &doc, password)
     }
 
     fn mark_saved(&mut self) {
