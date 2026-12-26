@@ -230,8 +230,10 @@ Two kinds of field only documents have. A repeating section (`kind` `repeatingSe
 objects, one per item, and its `fields` are the fields inside an item. `form.fill {"values":
 {"goods": [{"item": "Chair", "price": "40.00"}, {"item": "Desk", "price": "120.00"}]}}` makes one
 item per object (copies of the first item) and fills each; `[]` leaves one empty item. A field
-inside an item answers in the receipt as `goods[1].price`. A building block control (`kind`
-`documentPart`, `valueKind` `document`) takes another `.docx`, such as a letterhead: give it `{"asset":
+inside an item answers in the receipt as `goods[1].price`. A section is refused (`locked`) when an
+item after the first has a read-only field with a value of its own, which would go: `rejected` names
+it too. A building block control (`kind` `documentPart`, `valueKind` `document`) takes another
+`.docx`, such as a letterhead: give it `{"asset":
 "kition-asset:<sha256>", "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}`
 and that document's body takes the control's place with its styles, lists and pictures (not its
 sections, headers or footers). `form.addField {"kind": "documentPart"}` makes one around the

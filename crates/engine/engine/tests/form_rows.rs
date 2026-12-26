@@ -519,3 +519,64 @@ fn an_item_keeps_a_read_only_field_inside_a_field() {
     assert_eq!(r["rejected"], json!([{ "name": "parties[1].clause", "reason": "locked" }]), "{r}");
     assert_eq!(body_text(&mut s).lines().take(2).collect::<Vec<_>>(), ["Between us and Ada", "Between us and Ada"]);
 }
+
+/// A repeating section `parties` with these items, from control `id` on: around paragraphs, or
+/// around the rows of a table.
+fn parties(id: u32, items: &[String], rows: bool) -> String {
+    let items = items.iter().enumerate().map(|(k, content)| {
+        let content = if rows { format!("<w:tr>{}</w:tr>", cell(content, 6000)) } else { content.clone() };
+        let item = id + 1 + k as u32;
+        format!("<w:sdt><w:sdtPr><w:id w:val=\"{item}\"/><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>")
+    });
+    let section = format!(
+        "<w:sdt><w:sdtPr><w:tag w:val=\"parties\"/><w:id w:val=\"{id}\"/><w15:repeatingSection/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>",
+        items.collect::<String>()
+    );
+    if rows { format!("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"6000\"/></w:tblGrid>{section}</w:tbl>") } else { section }
+}
+
+/// The items are made anew as copies of the first, so a read-only value only a later one has would
+/// go or be written over: the section is refused with the field's name, and stays as it is.
+#[test]
+fn a_section_keeps_the_items_that_hold_read_only_values_of_their_own() {
+    let line = |id: u32, name: &str| {
+        let party = text_field("party", id).replace("<w:showingPlcHdr/>", "<w:lock w:val=\"contentLocked\"/>").replace("Enter text here.", name);
+        format!("<w:p>{party}{}</w:p>", text_field("note", id + 1).replace("<w:showingPlcHdr/>", "").replace("Enter text here.", ", buyer"))
+    };
+    for rows in [false, true] {
+        let mut s = session_of(&[parties(340, &[line(350, "Ada"), line(360, "Grace")], rows), p("End")].concat());
+        let text = body_text(&mut s);
+        assert!(text.contains("Ada, buyer") && text.contains("Grace, buyer"), "{text}");
+        for given in [json!([{}, {}]), json!([{ "note": ", seller" }]), json!([])] {
+            let r = run(&mut s, "form.fill", json!({ "values": { "parties": given } }));
+            let refused = json!([{ "name": "parties[1].party", "reason": "locked" }, { "name": "parties", "reason": "locked" }]);
+            assert_eq!((&r["entered"], &r["rejected"]), (&json!([]), &refused), "{given}");
+        }
+        assert_eq!(run(&mut s, "form.reset", json!({}))["fields"], json!([]));
+        let error = s.run("form.reset", &json!({ "fields": ["parties"] })).unwrap_err().to_string();
+        assert!(error.contains("\"parties[1].party\" is locked"), "{error}");
+        assert_eq!(body_text(&mut s), text, "rows {rows}");
+
+        // The first item's value is in every new one: nothing goes.
+        let mut s = session_of(&[parties(340, &[line(350, "Ada"), line(360, "Ada")], rows), p("End")].concat());
+        let r = run(&mut s, "form.fill", json!({ "values": { "parties": [{ "note": ", seller" }, {}, {}] } }));
+        assert_eq!((&r["entered"], &r["rejected"]), (&json!(["parties"]), &json!([])), "{r}");
+        let text = body_text(&mut s);
+        assert_eq!((text.matches("Ada").count(), text.matches("Ada, seller").count()), (3, 1), "{text}");
+        assert_eq!(run(&mut s, "form.reset", json!({}))["fields"], json!(["parties"]));
+        assert_eq!(body_text(&mut s).matches("Ada").count(), 1);
+    }
+}
+
+/// Read-only text around a field is the same in every item, whatever is filled in there.
+#[test]
+fn items_with_read_only_text_around_a_field_are_filled_again() {
+    let open = "<w:tag w:val=\"clause\"/>";
+    let closed = clause(350).replace(open, &format!("{open}<w:lock w:val=\"contentLocked\"/>"));
+    let mut s = session_of(&[parties(340, &[closed], false), p("End")].concat());
+    run(&mut s, "form.fill", json!({ "values": { "parties": [{ "party": "Ada" }, { "party": "Grace" }] } }));
+    assert_eq!(body_text(&mut s).lines().take(2).collect::<Vec<_>>(), ["Between us and Ada", "Between us and Grace"]);
+    let r = run(&mut s, "form.fill", json!({ "values": { "parties": [{ "party": "Lin" }] } }));
+    assert_eq!(r["entered"], json!(["parties"]), "{r}");
+    assert_eq!(body_text(&mut s), "Between us and Lin\nEnd");
+}

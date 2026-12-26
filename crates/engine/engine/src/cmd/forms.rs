@@ -9,7 +9,8 @@
 //!   per item, each the fields inside the item by name (`fields` lists them). `form.fill` makes
 //!   one copy of the first item per object, fills the fields inside each copy and takes away the
 //!   other items; an empty list leaves one item with its fields empty. A field inside an item is
-//!   named in the receipt as `<section>[<index>].<field>`.
+//!   named in the receipt as `<section>[<index>].<field>`. A section with a later item whose
+//!   read-only field has a value of its own is refused, naming that field: the value would go.
 //! - A building block control (`w:docPartObj`, kind `documentPart`) around paragraphs is a field
 //!   of value kind `document`: `form.fill` takes a `kdm.AssetRef` to a `.docx` and puts that
 //!   document's body in the control's place (letterhead insertion), with the styles, lists and
@@ -611,6 +612,54 @@ fn field_inside<'a>(all: &'a [Control], outer: &'a Control) -> Option<&'a Contro
     inside(all, outer).find(|c| c.field().is_some() || is_section(all, c) || c.control.read_only)
 }
 
+/// What read-only control `c`, one of `all`, shows that nobody may change: its text and pictures,
+/// without those of the fields in it a person may fill in.
+fn fixed_content(doc: &Document, all: &[Control], c: &Control) -> String {
+    let open: Vec<&Place> = inside(all, c).filter(|c| editable(c)).map(|c| &c.place).collect();
+    let (story, mut paths) = match &c.place {
+        Place::Runs { story, path, .. } => (*story, vec![path.clone()]),
+        Place::Blocks { story, .. } | Place::Rows { story, .. } => (*story, doc.para_paths(*story)),
+    };
+    let spot = |path: &Path, start: usize, end: usize| Place::Runs { story, path: path.clone(), start, end };
+    if !matches!(c.place, Place::Runs { .. }) {
+        paths.retain(|path| c.place.contains(&spot(path, 0, 0)));
+    }
+    let mut out = String::new();
+    for (path, p) in paths.iter().filter_map(|path| Some((path, doc.para(story, path)?))) {
+        for (range, props) in p.run_ranges() {
+            let run = spot(path, range.start, range.end);
+            if props.del.is_some() || !c.place.contains(&run) || open.iter().any(|field| field.contains(&run)) {
+                continue;
+            }
+            for (at, ch) in p.text.get(range.clone()).unwrap_or_default().char_indices() {
+                match p.object_at(range.start + at) {
+                    Some(InlineObject::Image { media, .. }) => out.push_str(media),
+                    Some(_) => {}
+                    None => out.push(ch),
+                }
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// What making the items of repeating section `section` (field `name`) anew would take away, as
+/// `name[index].field`: a read-only control in an item after the first with a value of its own.
+/// Every new item is a copy of the first, so what the first says too stays.
+fn value_lost(doc: &Document, all: &[Control], section: &Control, name: &str) -> Option<String> {
+    let items = items_of(all, section);
+    let (first, later) = items.split_first()?;
+    let has_value = |c: &&Control| c.control.read_only && !c.control.showing_placeholder;
+    let says = |c: &Control| (c.name().map(str::to_owned), fixed_content(doc, all, c));
+    let kept: Vec<(Option<String>, String)> = inside(all, first).filter(has_value).map(says).collect();
+    later.iter().enumerate().find_map(|(k, item)| {
+        let (field, _) = inside(all, item).filter(has_value).map(says).find(|value| !value.1.trim().is_empty() && !kept.contains(value))?;
+        let field = field.map(|field| format!(".{field}")).unwrap_or_default();
+        Some(format!("{name}[{}]{field}", k + 1))
+    })
+}
+
 /// Whether control `c` shows no value: its placeholder, or a check box not checked.
 fn shows_no_value(c: &Control) -> bool {
     c.control.showing_placeholder || (c.control.kind == ControlKind::Checkbox && !c.control.checked)
@@ -910,7 +959,8 @@ fn reset_change(c: &Control) -> Change {
 /// What repeating section `section` (field `name`) does with `v`, a list of objects: one item
 /// per object, its fields filled by name; a field an object does not give is left empty. An
 /// empty list leaves one item, every field empty. A field inside an item that is not taken goes
-/// in the receipt as `name[index].field` (the other values are still written).
+/// in the receipt as `name[index].field` (the other values are still written). One whose value
+/// would go with its item ([`value_lost`]) goes there too, and the section is refused.
 fn rows_job(s: &Session, all: &[Control], section: &Control, name: &str, v: &Value, receipt: &mut Receipt) -> Result<Job, Rejection> {
     if section.control.read_only {
         return Err(Rejection::Locked);
@@ -918,6 +968,10 @@ fn rows_job(s: &Session, all: &[Control], section: &Control, name: &str, v: &Val
     let Value::Array(list) = v else { return Err(Rejection::WrongKind) };
     let objects: Vec<&serde_json::Map<String, Value>> = list.iter().map(Value::as_object).collect::<Option<_>>().ok_or(Rejection::WrongKind)?;
     let template = items_of(all, section).into_iter().next().ok_or(Rejection::NoValue)?;
+    if let Some(field) = value_lost(&s.doc, all, section, name) {
+        receipt.rejected.push((field, Rejection::Locked));
+        return Err(Rejection::Locked);
+    }
     let inner = item_fields(all, &template);
     let none = serde_json::Map::new();
     let objects = if objects.is_empty() { vec![&none] } else { objects };
@@ -1892,7 +1946,8 @@ fn fill(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// `form.reset { fields? }`: the fields (all, or those named) back to no value. One around other
-/// fields keeps its own text, and named alone it is refused: emptying it would take those away.
+/// fields keeps its own text, and named alone it is refused: emptying it would take those away. So
+/// does a repeating section with an item whose read-only value would go ([`value_lost`]).
 fn reset(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "form.reset";
     let all = fields(&s.doc);
@@ -1915,9 +1970,17 @@ fn reset(s: &mut Session, v: &Value) -> CmdResult {
         for c in &f.controls {
             if c.control.kind == ControlKind::RepeatingSection {
                 // One item, its fields empty.
-                let mut ignored = Receipt::default();
-                if let Ok(job) = rows_job(s, &every, c, &f.name, &json!([]), &mut ignored) {
+                let mut refused = Receipt::default();
+                if let Ok(job) = rows_job(s, &every, c, &f.name, &json!([]), &mut refused) {
                     jobs.push(job);
+                } else if names.is_some()
+                    && let Some((field, reason)) = refused.rejected.first()
+                {
+                    return Err(CmdError::Failed(format!(
+                        "{CMD}: the field {:?} keeps its items: {field:?} is {} (read-only), and its value would go with its item",
+                        f.name,
+                        reason.word()
+                    )));
                 }
             } else {
                 jobs.push(Job::Field(reset_change(c)));
