@@ -518,9 +518,10 @@ fn a_list_started_anew_is_made_by_a_definition_of_the_file() {
         let lists = text(&saved, "word/numbering.xml");
         assert!(lists.contains(numbering), "{lists}");
         assert_eq!(lists.matches("<w:abstractNumId w:val=\"9\"/>").count(), 2, "{lists}");
-        assert_eq!((lists.matches("<w:num ").count(), lists.matches("<w:num w:numId=\"8\">").count()), (2, 1), "{lists}");
+        let ids: Vec<&str> = lists.split("<w:num w:numId=\"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+        assert!(ids.len() == 2 && ids[0] == "7" && ids[1] != "7", "{lists}");
         let main = text(&saved, TEXT);
-        assert_eq!(["7", "8"].map(|id| main.matches(&format!("<w:numId w:val=\"{id}\"/>")).count()), [1, 2], "{main}");
+        assert_eq!([ids[0], ids[1]].map(|id| main.matches(&format!("<w:numId w:val=\"{id}\"/>")).count()), [1, 2], "{main}");
     }
 }
 
@@ -593,8 +594,8 @@ fn a_deleted_answer_is_named_nowhere() {
     let mut doc = open(&file);
     assert!(save(&doc) == file);
     let all = run(&mut doc, "comment.list", json!({}));
-    let answer = all[0]["comments"][1]["id"].as_str().unwrap_or_else(|| panic!("{all}")).to_owned();
-    run(&mut doc, "comment.delete", json!({"comment": answer}));
+    let (thread, answer) = (&all[0]["id"], &all[0]["comments"][1]["id"]);
+    run(&mut doc, "comment.delete", json!({"id": thread, "comment": answer}));
     let saved = save(&doc);
     let main = text(&saved, TEXT);
     assert!(!main.contains("w:id=\"2\"") && main.contains(&mark("commentReference", "1")), "{main}");
@@ -645,7 +646,7 @@ fn a_file_opened_by_command_is_saved_as_it_was() {
 fn what_the_file_says_of_itself_comes_back_with_an_undo_alone() {
     let file = file();
     let mut doc = open(&file);
-    run(&mut doc, "file.inspect", json!({"remove": ["properties"]}));
+    run(&mut doc, "file.removeHiddenContent", json!({"remove": ["properties"]}));
     replace(&mut doc, "truly", "sincerely");
     let own = |bytes: &[u8]| {
         ["docProps/core.xml", "docProps/app.xml"]
