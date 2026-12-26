@@ -19,6 +19,21 @@
 - Fitted text and two lines in one are written in the place the standard gives them among a text's properties.
 - A paragraph's own indent holds in other office programs where its style indents in characters: the saved file says that the paragraph's characters are none. The lines of a thesis cover that turn their style's indent off were indented by seven characters after a save.
 - An agent is told to use `doc_create` with `from` for a copy and `doc_export` for a PDF. `file.saveCopy` and `file.print` answered it the whole file as text, 420,000 characters and more.
+- A change to a `.kdoc` undone after a save is something to save. The document counted as saved, so closing it left the undone change in the file.
+- A `.docx` keeps what it says that Kition does not edit: a form field's data, phonetic guides, emphasis marks and text effects, a linked picture's address, a link's tip, the ranges some people may edit, another file's content, note options and embedded fonts. They were lost on the first save, without a word.
+- A damaged `.docx` opens with the text it has: the editor says once what it could not read, and the document's summary names the parts to an agent. It is refused, naming the part, only when a part it shows cannot be read (its text, or the styles, lists, notes, comments and headers it uses); such a part was skipped and then saved away.
+- Deleting or inserting a column leaves the neighbouring cells alone in a table whose rows leave out columns at their ends.
+- Accepting a suggested change keeps the picture that stands beside its text.
+- Convert Text to Table refuses text of more columns than a table takes, before anything changes. It dropped what was past column 63.
+- Pasting a page whose one picture cannot be had is refused, and the selected text stays. It was deleted with nothing in its place.
+- With Track Changes on, a row deleted or inserted is a tracked change to accept or reject, and so are the tracked rows and cells of a `.docx`. A deleted row went at once, and an inserted one had no mark.
+- Text deleted with Track Changes on is left out where the page does not show it: in what is copied with No Markup, in the numbers a table formula adds, and in the page numbers a PDF's contents and references show.
+- Replace All with the caret in the text replaces in the headers, footers, notes and text boxes the document shows too, as one undo step, and counts them all; an agent's `edit.replace` with `all` and no `on` does the same. It replaced in the body alone and said "All done". Comments stay as people wrote them.
+- A copy, an export and a print wait for the pictures still on their way, and are refused, naming the pages, while one is missing. They went out with an empty frame in its place.
+- Saving is never held back by a picture: a save waits 20 seconds at most, then writes the document and says how many pictures the file lacks and on which pages, to an agent in the document's summary. The next save tries again.
+- A text file in GB 18030 (GBK, GB2312), Big5 or Shift JIS, and a web page declaring one, open with their text. They opened as Western European letters, and a save wrote those.
+- Read Aloud is off in the editor, which has nothing to speak with: it stopped as it started. The editor's page is titled Doc.
+- A photo takes a third less memory while it is decoded for the page.
 
 ## 0.2.2026122601
 
