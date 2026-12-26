@@ -555,14 +555,15 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// Replaces every match of the search. From the text, in the whole document: its notes, headers,
-/// footers and text boxes as well, but not the comments, which are what people said of it. From one
-/// of those, in that one.
+/// footers and text boxes as well, but not the comments, which are what people said of it, nor what
+/// nothing shows any more. From one of those, in that one.
 fn replace_every(s: &mut Session) -> CmdResult {
     let story = s.sel.focus.story;
     // The caret's story last, so the caret ends in it.
     let mut stories = Vec::new();
     if story == StoryRef::Body {
-        stories.extend(s.doc.parts.iter().filter(|(_, part)| part.kind != kition_doc_doc::PartKind::Comment).map(|(id, _)| StoryRef::Part(*id)));
+        let comment = |id: &u32| s.doc.parts.get(id).is_some_and(|part| part.kind == kition_doc_doc::PartKind::Comment);
+        stories.extend(s.doc.shown_stories().into_iter().filter(|other| matches!(other, StoryRef::Part(id) if !comment(id))));
     }
     stories.push(story);
     let mut results = Vec::new();

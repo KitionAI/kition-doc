@@ -4,8 +4,9 @@ feature: doc.edit.find-replace
 intent: >-
   Replace All with the caret in the text replaces in the whole document: the text, headers, footers,
   notes and text boxes, tracked or not, as one undo step; comments stay as people wrote them. Its
-  answer counts every replacement. With the caret in a header, footer or note it replaces there, and
-  says that the rest was not searched.
+  answer counts every replacement. What the document no longer shows (the footer of a section that
+  went, a deleted text box, a note without its mark) is neither changed nor counted. With the caret
+  in a header, footer or note it replaces there, and says that the rest was not searched.
 layer: gate
 source:
   kind: synthetic

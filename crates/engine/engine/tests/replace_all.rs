@@ -1,7 +1,8 @@
 //! Replace All from the text changes the whole document; from a header, footer or note, that one.
 
 use kition_doc_engine::Session;
-use kition_doc_engine::doc::{Document, PartKind, Path, Pos, StoryRef, para_block};
+use kition_doc_engine::doc::para::NoteKind;
+use kition_doc_engine::doc::{Document, InlineObject, PartKind, Path, Pos, StoryRef, para_block};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, v: Value) -> Value {
@@ -13,7 +14,10 @@ fn report() -> (Session, StoryRef, StoryRef) {
     let mut d = Document::from_text("In 2025 and 2025.\nLast");
     let text = |t: &str| vec![para_block(kition_doc_engine::doc::Paragraph::with_text(t, Default::default()))];
     let footer = d.add_part(PartKind::Footer, text("Report 2025"));
+    d.last_section.footers.default = Some(footer);
     let note = d.add_part(PartKind::Footnote, text("Since 2025"));
+    let mark = InlineObject::NoteRef { kind: NoteKind::Footnote, id: note, custom: String::new() };
+    d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().insert_object(4, mark, &Default::default()).unwrap();
     let mut s = Session::new(d);
     s.sel = kition_doc_engine::Selection { anchor: Pos::body(1, 0), focus: Pos::body(1, 4) };
     run(&mut s, "comment.add", json!({ "body": "Why 2025?", "name": "Ada" }));
@@ -37,6 +41,25 @@ fn from_the_text_every_story_but_the_comments() {
             assert_eq!(s.doc.plain_text(story), want, "tracking {tracking}");
         }
         assert!(run(&mut s, "comment.list", json!({})).to_string().contains("Why 2025?"), "what a person said stays");
+    }
+}
+
+/// What the document does not show any more (the footer of a section that went, a deleted text box,
+/// a note without its mark) is neither changed nor counted: nobody can see what was replaced there.
+#[test]
+fn not_in_what_nothing_shows() {
+    for tracking in [false, true] {
+        let (mut s, ..) = report();
+        let text = |t: &str| vec![para_block(kition_doc_engine::doc::Paragraph::with_text(t, Default::default()))];
+        let gone = [PartKind::Header, PartKind::Footer, PartKind::TextBox, PartKind::Footnote, PartKind::Endnote]
+            .map(|kind| StoryRef::Part(s.doc.add_part(kind, text("Old 2025"))));
+        run(&mut s, "change.track", json!({ "value": tracking }));
+        s.sel = kition_doc_engine::Selection::caret(Pos::body(1, 2));
+        let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
+        assert_eq!(answer["replaced"], json!(4), "tracking {tracking}: {answer}");
+        for story in gone {
+            assert!(!s.doc.plain_text(story).contains("2026"), "tracking {tracking}: {:?}", s.doc.plain_text(story));
+        }
     }
 }
 

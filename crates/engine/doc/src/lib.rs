@@ -1145,19 +1145,42 @@ impl Document {
         before - self.parts.len()
     }
 
+    /// The stories the document shows: the body, the headers and footers its sections name (those of
+    /// a first or an even page too), the comments, and the text boxes and notes these lead to,
+    /// nested ones too. What stays in [`Document::parts`] without a place (the footer of a section
+    /// that went, a deleted text box or note, which undo brings back) is not among them.
+    pub fn shown_stories(&self) -> Vec<StoryRef> {
+        let named: std::collections::BTreeSet<u32> = self
+            .sections()
+            .into_iter()
+            .flat_map(|(_, section)| [section.headers, section.footers])
+            .flat_map(|set| [set.default, set.first, set.even])
+            .flatten()
+            .collect();
+        let roots = std::iter::once(StoryRef::Body)
+            .chain(
+                self.parts
+                    .iter()
+                    .filter(|(id, part)| match part.kind {
+                        PartKind::Header | PartKind::Footer => named.contains(id),
+                        PartKind::Comment => true,
+                        PartKind::TextBox | PartKind::Footnote | PartKind::Endnote => false,
+                    })
+                    .map(|(id, _)| StoryRef::Part(*id)),
+            )
+            .collect();
+        self.reachable(roots, &|o| match o {
+            InlineObject::NoteRef { id, .. } => vec![(*id, &[PartKind::Footnote, PartKind::Endnote][..])],
+            o => o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect(),
+        })
+    }
+
     /// The keys in [`Document::media`] of the pictures the document shows, those in groups, charts
     /// and diagrams included. A picture deleted or replaced stays in `media` (undo brings it back)
     /// and is not among them.
     pub fn shown_media(&self) -> std::collections::BTreeSet<&str> {
-        let hangs = |k: PartKind| matches!(k, PartKind::TextBox | PartKind::Footnote | PartKind::Endnote);
-        let roots =
-            std::iter::once(StoryRef::Body).chain(self.parts.iter().filter(|(_, p)| !hangs(p.kind)).map(|(id, _)| StoryRef::Part(*id))).collect();
-        let live = self.reachable(roots, &|o| match o {
-            InlineObject::NoteRef { id, .. } => vec![(*id, &[PartKind::Footnote, PartKind::Endnote][..])],
-            o => o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect(),
-        });
         let mut out = std::collections::BTreeSet::new();
-        for block in live.into_iter().flat_map(|story| self.story(story).into_iter().flatten()) {
+        for block in self.shown_stories().into_iter().flat_map(|story| self.story(story).into_iter().flatten()) {
             edit::each_para(block, 0, &mut |p| {
                 for object in &p.objects {
                     object.pictures(&mut |key| {
