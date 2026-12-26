@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-tracked-rows
+feature: doc.review.track-changes
+intent: >-
+  A row deleted while changes are tracked is marked deleted with its text, takes no place with No
+  Markup, and is one change to accept (the row goes) or reject (the row and its text stay); a row
+  inserted while tracking is one change as well; so are the tracked rows and cells of a .docx,
+  whether settled all at once, at the caret or in a selection.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: tracked_rows
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

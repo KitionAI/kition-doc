@@ -18,8 +18,10 @@ pub fn save(ext: &str, doc: &Document) -> Option<Result<Vec<u8>, String>> {
         return Some(kition_doc_docx::write_as(doc, flavor).map_err(|e| e.to_string()));
     }
     match ext {
-        "png" => Some(render_png(crate::print::printed(doc).as_ref().unwrap_or(doc), 0, 2.0)),
-        "pdf" => Some(kition_doc_pdf::export(crate::print::printed(doc).as_ref().unwrap_or(doc), &Default::default()).map_err(|e| e.to_string())),
+        "png" => Some(render_png(crate::print::printed(doc, false).as_ref().unwrap_or(doc), 0, 2.0)),
+        "pdf" => {
+            Some(kition_doc_pdf::export(crate::print::printed(doc, true).as_ref().unwrap_or(doc), &Default::default()).map_err(|e| e.to_string()))
+        }
         other => kition_doc_formats::export(other, doc),
     }
 }

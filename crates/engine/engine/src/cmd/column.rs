@@ -168,6 +168,7 @@ fn copy(s: &mut Session, segs: &[(Pos, Pos)]) -> CmdResult {
     for (a, b) in segs {
         let (a, b) = (s.doc.clamp(a), s.doc.clamp(b));
         let frag = if a.path == b.path && a.story == b.story && a != b { s.doc.copy_range(&a, &b) } else { Fragment::default() };
+        let frag = if s.hides_deletions() { frag.without_deletions() } else { frag };
         // Text boxes in a row keep their stories (keyed by this document's part ids).
         parts.extend(frag.parts);
         let mut para = frag
@@ -179,7 +180,7 @@ fn copy(s: &mut Session, segs: &[(Pos, Pos)]) -> CmdResult {
             })
             .unwrap_or_else(|| Paragraph::with_text("", CharProps::default()));
         para.section = None;
-        rows.push(row_text(s, &a, &b));
+        rows.push(if s.hides_deletions() { para.plain_text() } else { row_text(s, &a, &b) });
         blocks.push(Block::Para(para));
     }
     s.clipboard_text = rows.join("\n");

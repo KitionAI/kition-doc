@@ -91,8 +91,12 @@ impl Default for PdfOptions {
 /// Lay out `doc` and write it as PDF. Without markup the layout is the final text: tracked
 /// deletions are left out, as in a "No Markup" view.
 pub fn export(doc: &Document, opts: &PdfOptions) -> Result<Vec<u8>, PdfError> {
-    let lay = layout(doc, &mut LayoutCache::new(), &LayoutOptions { hide_deleted: !opts.include_markup, ..Default::default() });
-    export_layout(doc, &lay, opts)
+    export_layout(doc, &lay_out(doc, opts), opts)
+}
+
+/// The layout [`export`] writes `doc` in.
+pub fn lay_out(doc: &Document, opts: &PdfOptions) -> DocLayout {
+    layout(doc, &mut LayoutCache::new(), &LayoutOptions { hide_deleted: !opts.include_markup, ..Default::default() })
 }
 
 /// Write an existing layout of `doc` as PDF.

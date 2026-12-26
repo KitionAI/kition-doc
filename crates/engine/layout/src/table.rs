@@ -471,6 +471,12 @@ fn layout_table_inner(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], a
     for (ri, row) in t.rows.iter().enumerate() {
         let mut g = row.props.columns_before;
         let mut cells = Vec::with_capacity(row.cells.len());
+        // A deleted row is not in the document without markup, as deleted text is not.
+        if ctx.opts.hide_deleted && row.wrap.iter().any(|w| w.kind() == kition_doc_doc::WrapperKind::Deleted) {
+            heights.push(0.0);
+            rows.push(cells);
+            continue;
+        }
         let mut rh = 0.0f32;
         // The tallest cell margins plus border bands in the row.
         let mut row_insets = 0.0f32;

@@ -120,7 +120,7 @@ pub fn run(args: &[&str]) -> Result<(), String> {
     let bytes = std::fs::read(input).map_err(|e| e.to_string())?;
     let doc = io::open_bytes(input, &bytes)?;
     // As printed: page references show the pages their bookmarks land on.
-    let doc = kition_doc_engine::print::printed(&doc).unwrap_or(doc);
+    let doc = kition_doc_engine::print::printed(&doc, false).unwrap_or(doc);
     let session = Session::new(doc);
     let layout = session.export_layout();
     // External page exports show header/footer colors at full opacity.

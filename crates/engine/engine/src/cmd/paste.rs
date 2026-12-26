@@ -152,6 +152,8 @@ pub fn insert(s: &mut Session, frag: Fragment) -> Result<(), CmdError> {
 pub fn insert_at(s: &mut Session, at: &Pos, mut frag: Fragment) -> Result<Pos, CmdError> {
     if s.doc.settings.track_changes {
         let rid = super::new_revision(s, kition_doc_doc::RevisionKind::Insert);
+        // What was deleted where it was copied is not inserted here.
+        frag = frag.without_deletions();
         for b in &mut frag.blocks {
             each_para(b, 0, &mut |p| {
                 for r in &mut p.runs {

@@ -822,7 +822,7 @@ features:
     target: "Word"
     gap: File › Export… (the editor frame's export dialog) writes PDF and PNG through the host (regressions/issue-export-through-host); Print… runs through the host's print (`file.print` answers the PDF) and has no editor case, and no case reopens an exported file.
     since: "2026-11-17"
-    cases: [regressions/issue-export-bytes, regressions/issue-export-through-host, regressions/issue-agent-export-handoff]
+    cases: [regressions/issue-export-bytes, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions]
   - id: doc.file.info
     title: "Properties, info, options, user name, encryption, protection, accessibility, inspection, compatibility and sharing"
     dimension: [function, security]
@@ -875,7 +875,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/session.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: "In the editor Cmd+C, X and V through the system clipboard (text, HTML with its formatting, pictures), the paste options button and Keep Text Only, Cmd+Shift+C and V, the format painter once and held, and undo and redo by key and button are checked by web/tests/hand/clipboard.mjs, floating.mjs, cursors.mjs, keys.mjs and first-ten-minutes.mjs (s12, s19, s21); WebKit gives a test no clipboard, so there only copying inside the document is checked. Not yet: the Office clipboard pane by hand, Match Current Formatting gives Keep Text Only's result (its declared behaviour), Paste Special has no window of its own, and copying between real applications is for a person to confirm."
-    cases: [regressions/issue-paste-of-nothing-keeps-selection]
+    cases: [regressions/issue-paste-of-nothing-keeps-selection, regressions/issue-copy-without-markup]
     since: "2026-11-17"
   - id: doc.edit.find-replace
     title: "Find, advanced find and replace"
@@ -951,7 +951,7 @@ features:
     paths: [crates/engine/engine/src/cmd/table.rs, crates/engine/engine/src/cmd/table_style.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/table_draw.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/layout/src/table.rs]
     target: "Word"
     gap: "Save and reopen as .docx is proven by command for inserting a table, typing in cells, inserting rows and columns, and cell formatting. In the editor, the row's table grid, Tab through the cells, a block of cells by dragging, a row from the margin, a column border dragged, Merge, and Insert Rows Below from the right-click menu are checked with real input by web/tests/hand/first-ten-minutes.mjs (s22-s24), table-select.mjs and table-resize.mjs, and a filled table is saved and read back by timed-task.mjs. Not by hand yet: Shift+Tab does not select the previous cell's text (text.backTab is declared caret only), drawing a table, moving a table by its handle, the + buttons; sorting and formulas are the commands' parameter forms."
-    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least, regressions/issue-new-row-look, regressions/issue-delete-column-uneven-rows, regressions/issue-text-too-big-for-a-table]
+    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least, regressions/issue-new-row-look, regressions/issue-delete-column-uneven-rows, regressions/issue-text-too-big-for-a-table, regressions/issue-formula-leaves-deleted-digits-out]
     since: "2026-11-17"
   - id: doc.insert.objects
     title: "Insert pages, tables, pictures, shapes, text boxes, links, bookmarks, fields, symbols, art text, charts, objects and Quick Parts"
@@ -1063,8 +1063,8 @@ features:
     commands: [change.track, change.acceptAll, change.rejectAll, change.accept, change.reject, change.next, change.previous, change.markup, change.options, change.list, file.compare, file.combine, change.showMarkup]
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/fmt_revisions.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/files.rs]
     target: "Word"
-    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.review.track-changes/save-reopen]
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. Columns inserted or deleted, single cells deleted and tables inserted while changes are tracked are made at once, not as tracked changes; accepting a selected block of rows acts on the first one only.
+    cases: [doc.review.track-changes/save-reopen, regressions/issue-tracked-rows]
     since: "2026-11-17"
   - id: doc.review.proofing
     title: "Spelling and grammar, AutoCorrect, word count, thesaurus, language, restrict editing and Read Aloud"

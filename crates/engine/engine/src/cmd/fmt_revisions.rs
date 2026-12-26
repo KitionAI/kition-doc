@@ -13,7 +13,7 @@ use std::sync::Arc;
 use kition_doc_doc::props::{CellProps, CharProps, ParaProps, PropChange, RowProps, TableProps};
 use kition_doc_doc::section::SectionProps;
 use kition_doc_doc::table::{Cell, Row, Table};
-use kition_doc_doc::{Block, Blocks, Document, Paragraph, Revision, RevisionKind};
+use kition_doc_doc::{Block, Blocks, Document, Paragraph, Revision, RevisionKind, para_block};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -273,11 +273,12 @@ pub fn resolve_para(p: &mut ParaProps, accept: bool) {
 }
 
 /// Accept or reject every table, row, cell and section change in `blocks` (paragraph changes
-/// are resolved with their text).
+/// are resolved with their text). A table whose rows all go is gone.
 pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }
+    let mut emptied = false;
     for b in blocks.iter_mut() {
         let needs = match &**b {
             Block::Para(p) => p.section.as_ref().is_some_and(|s| s.fmt_change.is_some()),
@@ -295,6 +296,8 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
             }
             Block::Table(t) => {
                 resolve_table(t, accept);
+                t.rows.retain_mut(|r| r.settle(accept));
+                emptied |= t.rows.is_empty();
                 for r in &mut t.rows {
                     resolve_row(r, accept);
                     for c in &mut r.cells {
@@ -303,6 +306,12 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
                     }
                 }
             }
+        }
+    }
+    if emptied {
+        blocks.retain(|b| b.as_table().is_none_or(|t| !t.rows.is_empty()));
+        if blocks.last().is_none_or(|b| b.as_table().is_some()) {
+            blocks.push(para_block(Paragraph::new()));
         }
     }
 }

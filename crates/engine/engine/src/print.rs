@@ -10,8 +10,9 @@ use kition_doc_layout::{LayoutCache, LayoutOptions, ViewMode};
 
 /// `doc` with its body's page references (`PAGEREF`, unlocked, without `\p`) showing the page
 /// their bookmark lands on, numbered as that page's section numbers its pages; `None` when every
-/// one already does (or there are none).
-pub fn printed(doc: &Document) -> Option<Document> {
+/// one already does (or there are none). `hide_deleted` as the layout it prints in has it: text
+/// deleted as a tracked change takes no place in a PDF, and the pages are those of that layout.
+pub fn printed(doc: &Document, hide_deleted: bool) -> Option<Document> {
     let references = |doc: &Document| {
         let mut found = Vec::new();
         for path in doc.para_paths(StoryRef::Body) {
@@ -32,7 +33,7 @@ pub fn printed(doc: &Document) -> Option<Document> {
     if found.is_empty() {
         return None;
     }
-    let opts = LayoutOptions { view: ViewMode::Print, web_width: 0.0, show_hidden: false, hide_deleted: false, proofing: false };
+    let opts = LayoutOptions { view: ViewMode::Print, web_width: 0.0, show_hidden: false, hide_deleted, proofing: false };
     let layout = kition_doc_layout::layout(doc, &mut LayoutCache::new(), &opts);
     let sections = doc.sections();
     let mut pages: HashMap<String, String> = HashMap::new();
@@ -78,7 +79,7 @@ mod tests {
         let heading = doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
         heading.props.page_break_before = Some(true);
         heading.insert_object(0, InlineObject::BookmarkStart { name: "_Toc1".into() }, &Default::default()).unwrap();
-        let printed = printed(&doc).expect("the reference changes");
+        let printed = printed(&doc, false).expect("the reference changes");
         let results: Vec<_> = printed
             .para(StoryRef::Body, &Path::top(0))
             .unwrap()
@@ -90,6 +91,6 @@ mod tests {
             })
             .collect();
         assert_eq!(results, ["2", "1"], "the locked reference keeps its saved page");
-        assert!(super::printed(&printed).is_none(), "nothing left to update");
+        assert!(super::printed(&printed, false).is_none(), "nothing left to update");
     }
 }

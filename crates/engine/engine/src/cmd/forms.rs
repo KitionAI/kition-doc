@@ -1570,7 +1570,7 @@ fn set_props(command: &str, v: &Value, cc: &mut ContentControl) -> Result<(), Cm
 }
 
 /// The largest wrapper id in the document.
-fn last_wrapper_id(doc: &Document) -> u32 {
+pub(super) fn last_wrapper_id(doc: &Document) -> u32 {
     fn walk(blocks: &Blocks, top: &mut u32, depth: usize) {
         for b in blocks {
             match &**b {

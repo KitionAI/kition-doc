@@ -89,8 +89,9 @@ pub fn cell_number(text: &str) -> Option<f64> {
     Some(if negative != minus { -value } else { value })
 }
 
+/// The text of `cell` as it reads: without what is deleted as a tracked change.
 fn cell_text(cell: &Cell) -> String {
-    cell.blocks.iter().filter_map(|b| b.as_para().map(|p| p.plain_text())).collect::<Vec<_>>().join("\n")
+    cell.blocks.iter().filter_map(|b| b.as_para().map(|p| p.final_text())).collect::<Vec<_>>().join("\n")
 }
 
 struct Parser<'a> {

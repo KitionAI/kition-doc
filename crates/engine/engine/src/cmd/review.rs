@@ -2,7 +2,7 @@
 
 use kdm_model::kition_kit::comments::{COMMENT, Caller, Role, THREAD, comment_id, thread_id};
 use kition_doc_doc::para::InlineObject;
-use kition_doc_doc::{Comment, Paragraph, PartKind, Pos, StoryRef, para_block};
+use kition_doc_doc::{Block, Comment, Paragraph, PartKind, Pos, RevisionKind, StoryRef, para_block};
 use serde_json::{Value, json};
 
 use super::{fmt_revisions, now_iso, pos_json, sel_result};
@@ -655,6 +655,104 @@ fn resolve_cell(s: &mut Session, story: StoryRef, path: &kition_doc_doc::Path, a
     Ok(true)
 }
 
+/// A row (or one cell of it) that was inserted, deleted or merged, a tracked change.
+struct TrackedRow {
+    /// The table's place, the row in it and, when only a cell of the row is tracked, that cell.
+    table: kition_doc_doc::Path,
+    row: usize,
+    cell: Option<usize>,
+    kind: &'static str,
+    /// Its first and last paragraph.
+    first: kition_doc_doc::Path,
+    last: kition_doc_doc::Path,
+}
+
+impl TrackedRow {
+    /// The row, else the cell, of the table around `path` that is tracked; of the innermost table
+    /// that has one.
+    fn at(s: &Session, story: StoryRef, path: &kition_doc_doc::Path) -> Option<TrackedRow> {
+        let mut at = path.clone();
+        while let Some((table, row, cell)) = at.cell() {
+            let found = s.doc.table(story, &table).and_then(|t| t.rows.get(row));
+            let of_row = found.and_then(|r| r.tracked()).map(|w| (w, None));
+            if let Some((wrapper, cell)) = of_row.or_else(|| Some((found?.cells.get(cell)?.tracked()?, Some(cell)))) {
+                let kind = match wrapper.element() {
+                    "w:ins" | "w:cellIns" => "insert",
+                    "w:del" | "w:cellDel" => "delete",
+                    _ => "format",
+                };
+                let mut around = table.0.clone();
+                around.push(row as u32);
+                around.extend(cell.map(|c| c as u32));
+                let (first, last) = (edge(s, story, around.clone(), true)?, edge(s, story, around, false)?);
+                return Some(TrackedRow { table, row, cell, kind, first, last });
+            }
+            at = table;
+        }
+        None
+    }
+
+    /// Whether accepting (or rejecting) removes it.
+    fn goes(&self, accept: bool) -> bool {
+        self.kind == if accept { "delete" } else { "insert" }
+    }
+
+    /// The range from its first to its last character.
+    fn range(&self, s: &Session, story: StoryRef) -> (Pos, Pos) {
+        let end = s.doc.para(story, &self.last).map_or(0, |p| p.len());
+        (Pos { story, path: self.first.clone(), off: 0 }, Pos { story, path: self.last.clone(), off: end })
+    }
+
+    /// Its text inserted or deleted with it is plain text again.
+    fn settle_text(&self, s: &mut Session, story: StoryRef) -> Result<(), CmdError> {
+        let (a, b) = self.range(s, story);
+        let inserted = self.kind == "insert";
+        for path in s.doc.paths_between(&a, &b) {
+            let para = s.doc.para_mut(story, &path)?;
+            let mark = if inserted { &mut para.mark.ins } else { &mut para.mark.del };
+            *mark = None;
+            let len = para.len();
+            para.format(0, len, &|c| *(if inserted { &mut c.ins } else { &mut c.del }) = None)?;
+            para.touch();
+        }
+        Ok(())
+    }
+
+    /// Its revision: whose change it is, and when.
+    fn revision(&self, s: &Session, story: StoryRef) -> Option<u32> {
+        let row = s.doc.table(story, &self.table)?.rows.get(self.row)?;
+        let wrapper = match self.cell {
+            Some(c) => row.cells.get(c)?.tracked()?,
+            None => row.tracked()?,
+        };
+        let kind = match self.kind {
+            "insert" => RevisionKind::Insert,
+            "delete" => RevisionKind::Delete,
+            _ => RevisionKind::Format,
+        };
+        let (author, date) = (wrapper.attr("w:author").unwrap_or_default(), wrapper.attr("w:date").unwrap_or_default());
+        s.doc.revisions.iter().position(|r| r.kind == kind && r.author == author && r.date == date).map(|i| i as u32)
+    }
+
+    /// Accepts or rejects it: it goes, or stays as any other. A table's last row takes the table
+    /// with it.
+    fn settle(&self, s: &mut Session, story: StoryRef, accept: bool) -> Result<(), CmdError> {
+        let t = s.doc.table_mut(story, &self.table)?;
+        let Some(row) = t.rows.get_mut(self.row) else { return Ok(()) };
+        let stays = match self.cell {
+            Some(c) => row.settle_cell(c, accept) || !row.cells.is_empty(),
+            None => row.settle(accept),
+        };
+        if !stays {
+            t.rows.remove(self.row);
+            if t.rows.is_empty() {
+                s.doc.remove_block(story, &self.table)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A tracked change, for navigation and the Reviewing Pane: its range, kind (`insert`,
 /// `delete`, `format`), revision, and for a formatting change the properties it set.
 struct Change {
@@ -708,7 +806,7 @@ fn resolve_all(s: &mut Session, accept: bool) -> CmdResult {
 
 /// Whether Accept/Reject at this caret falls through to body-wide change navigation.
 pub fn resolve_navigates(s: &Session, a: &Pos, b: &Pos) -> bool {
-    if a != b {
+    if a != b || TrackedRow::at(s, a.story, &a.path).is_some() {
         return false;
     }
     if let Some(p) = s.doc.para_at(a)
@@ -729,6 +827,17 @@ fn resolve_sel(s: &mut Session, accept: bool) -> CmdResult {
     let (a, b) = s.sel.ordered();
     if resolve_navigates(s, &a, &b) {
         return nav_change(s, 1);
+    }
+    // A caret in a row or cell inserted, deleted or merged: the row or cell, with its text.
+    if a == b
+        && let Some(row) = TrackedRow::at(s, a.story, &a.path)
+    {
+        if !row.goes(accept) {
+            row.settle_text(s, a.story)?;
+        }
+        row.settle(s, a.story, accept)?;
+        s.sel = Selection::caret(s.doc.clamp(&a));
+        return sel_result(s);
     }
     // A caret right before a tracked paragraph mark (and no tracked text around it): that mark.
     let mut caret_mark = None;
@@ -765,7 +874,9 @@ fn resolve_sel(s: &mut Session, accept: bool) -> CmdResult {
     } else {
         (a, b)
     };
-    for path in s.doc.paths_between(&a, &b).into_iter().rev() {
+    let paths = s.doc.paths_between(&a, &b);
+    let rows = if ranged { selected_rows(s, a.story, &paths, (&a, &b), accept) } else { Vec::new() };
+    for path in paths.into_iter().rev() {
         let len = s.doc.para(a.story, &path).map(|p| p.len()).unwrap_or(0);
         let from = if path == a.path { a.off } else { 0 };
         let to = if path == b.path { b.off } else { len };
@@ -776,10 +887,68 @@ fn resolve_sel(s: &mut Session, accept: bool) -> CmdResult {
         if ranged {
             resolve_cell(s, a.story, &path, accept)?;
         }
+        // What follows a row is settled by now: taking the row away moves nothing still to come.
+        for (_, row) in rows.iter().filter(|(first, _)| *first == path) {
+            row.settle(s, a.story, accept)?;
+        }
     }
     s.sel = Selection::caret(a);
     s.clamp_selection();
     sel_result(s)
+}
+
+/// The first (or last) paragraph of the row or cell at `at`.
+fn edge(s: &Session, story: StoryRef, mut at: Vec<u32>, first: bool) -> Option<kition_doc_doc::Path> {
+    let end = |len: usize| if first { Some(0) } else { len.checked_sub(1) };
+    loop {
+        // A row's path names its table and itself, a cell's its cell too; then come the cell's blocks.
+        let row = at.len() % 3 == 2;
+        let table = kition_doc_doc::Path(at.get(..at.len().checked_sub(if row { 1 } else { 2 })?)?.to_vec());
+        let cells = &s.doc.table(story, &table)?.rows.get(*at.get(table.0.len())? as usize)?.cells;
+        if row {
+            at.push(end(cells.len())? as u32);
+        }
+        let blocks = &cells.get(*at.last()? as usize)?.blocks;
+        let i = end(blocks.len())?;
+        at.push(i as u32);
+        match &**blocks.get(i)? {
+            Block::Para(_) => return Some(kition_doc_doc::Path(at)),
+            Block::Table(t) => at.push(end(t.rows.len())? as u32),
+        }
+    }
+}
+
+/// Whether revision `rev` is the same kind of change by the same author as `of`.
+fn same_change(s: &Session, rev: Option<u32>, of: u32) -> bool {
+    let get = |i: u32| s.doc.revisions.get(i as usize);
+    rev.and_then(get).zip(get(of)).is_some_and(|(a, b)| a.kind == b.kind && a.author == b.author)
+}
+
+/// The tracked rows and cells the selection's paragraphs `paths` are in, each with the first of
+/// them, the inner ones first. One that goes must be selected whole, or its unselected text would go
+/// too; one that stays does so when any of its text does.
+fn selected_rows(
+    s: &Session,
+    story: StoryRef,
+    paths: &[kition_doc_doc::Path],
+    (a, b): (&Pos, &Pos),
+    accept: bool,
+) -> Vec<(kition_doc_doc::Path, TrackedRow)> {
+    let mut out: Vec<(kition_doc_doc::Path, TrackedRow)> = Vec::new();
+    for path in paths {
+        let mut at = path.clone();
+        while let Some(row) = TrackedRow::at(s, story, &at) {
+            at = row.table.clone();
+            if out.iter().any(|(_, r)| (&r.table, r.row, r.cell) == (&row.table, row.row, row.cell)) {
+                continue;
+            }
+            let (first, last) = row.range(s, story);
+            if !row.goes(accept) || (*a <= first && *b >= last) {
+                out.push((path.clone(), row));
+            }
+        }
+    }
+    out
 }
 
 fn story_changes(s: &Session, story: StoryRef) -> Vec<Change> {
@@ -787,6 +956,14 @@ fn story_changes(s: &Session, story: StoryRef) -> Vec<Change> {
     let mk = |path: &kition_doc_doc::Path, off| Pos { story, path: path.clone(), off };
     for path in s.doc.para_paths(story) {
         let Some(p) = s.doc.para(story, &path) else { continue };
+        // A row or cell inserted, deleted or merged is one change with its text.
+        let row = path.cell().and_then(|_| TrackedRow::at(s, story, &path));
+        let of_row = row.as_ref().and_then(|row| row.revision(s, story));
+        if let Some(row) = row.as_ref().filter(|row| row.first == path) {
+            let (a, b) = row.range(s, story);
+            out.push(Change { a, b, kind: row.kind, rev: of_row, props: Vec::new() });
+        }
+        let with_row = |rev: Option<u32>| rev.is_some() && of_row.is_some_and(|r| same_change(s, rev, r));
         // A table's, row's and cell's changes sit at the start of the cell's first paragraph.
         if path.last() == 0
             && let Some((tp, r, c)) = path.cell()
@@ -814,7 +991,7 @@ fn story_changes(s: &Session, story: StoryRef) -> Vec<Change> {
             } else {
                 ""
             };
-            if !kind.is_empty() {
+            if !kind.is_empty() && !with_row(c.ins.or(c.del)) {
                 out.push(Change { a: mk(&path, r.start), b: mk(&path, r.end), kind, rev: c.ins.or(c.del), props: Vec::new() });
             }
             let Some(ch) = &c.fmt_change else { continue };
@@ -832,7 +1009,7 @@ fn story_changes(s: &Session, story: StoryRef) -> Vec<Change> {
             let end = mk(&path, p.len());
             out.push(Change::format(end.clone(), end, ch.rev, fmt_revisions::char_diff(&p.mark)));
         }
-        out.extend(mark_change(s, story, &path));
+        out.extend(mark_change(s, story, &path).filter(|m| !with_row(m.rev)));
         if let Some(ch) = p.section.as_ref().and_then(|x| x.fmt_change.as_ref().map(|ch| (ch.rev, x))) {
             let end = mk(&path, p.len());
             out.push(Change::format(end.clone(), end, ch.0, fmt_revisions::section_diff(ch.1)));

@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::props::{CellProps, RowProps, TableProps, VMerge};
-use crate::{Blocks, Paragraph, para_block};
+use crate::props::{CellProps, RowProps, TableProps, VMerge, Wrapper, WrapperKind};
+use crate::{Block, Blocks, Paragraph, para_block};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Cell {
@@ -29,6 +29,42 @@ impl Cell {
         let first = self.blocks.iter().find_map(|b| b.as_para()).map_or_else(Paragraph::new, Paragraph::emptied);
         Cell { props: CellProps { fmt_change: None, ..self.props.clone() }, blocks: vec![para_block(first)] }
     }
+
+    /// The cell's tracked insertion, deletion or merge ([`WrapperKind::Cell`]), kept with its first block.
+    pub fn tracked(&self) -> Option<&Wrapper> {
+        let wrap = match self.blocks.first().map(|b| &**b) {
+            Some(Block::Para(p)) => &p.wrap,
+            Some(Block::Table(t)) => &t.wrap,
+            None => return None,
+        };
+        wrap.iter().find(|w| w.kind() == WrapperKind::Cell)
+    }
+
+    /// Accepts or rejects the cell's tracked insertion, deletion or merge: false when the cell goes
+    /// (a deletion accepted, an insertion rejected), its content with it.
+    fn settle(&mut self, accept: bool) -> bool {
+        let Some(tracked) = self.tracked() else { return true };
+        let merge = |name: &str| {
+            let value = tracked.attr(name)?;
+            Some(if value.starts_with("rest") { VMerge::Restart } else { VMerge::Continue })
+        };
+        match tracked.element() {
+            "w:cellIns" if !accept => return false,
+            "w:cellDel" if accept => return false,
+            // Merged over rows as it now is, or as it was.
+            "w:cellMerge" => {
+                let to = if accept { merge("w:vMerge").unwrap_or(self.props.vmerge) } else { merge("w:vMergeOrig").unwrap_or(VMerge::None) };
+                self.props.vmerge = to;
+            }
+            _ => {}
+        }
+        match self.blocks.first_mut().map(std::sync::Arc::make_mut) {
+            Some(Block::Para(p)) => p.wrap.retain(|w| w.kind() != WrapperKind::Cell),
+            Some(Block::Table(t)) => t.wrap.retain(|w| w.kind() != WrapperKind::Cell),
+            None => {}
+        }
+        true
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -41,6 +77,47 @@ pub struct Row {
     /// wrapper are in one element (a repeating section and its items).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wrap: Vec<crate::props::Wrapper>,
+}
+
+impl Row {
+    /// The row's tracked insertion or deletion ([`WrapperKind::Inserted`],
+    /// [`WrapperKind::Deleted`]), the deletion first.
+    pub fn tracked(&self) -> Option<&Wrapper> {
+        let of = |kind| self.wrap.iter().find(move |w| w.kind() == kind);
+        of(WrapperKind::Deleted).or_else(|| of(WrapperKind::Inserted))
+    }
+
+    /// Whether the row or one of its cells was inserted, deleted or merged, a tracked change.
+    pub fn is_tracked(&self) -> bool {
+        self.tracked().is_some() || self.cells.iter().any(|c| c.tracked().is_some())
+    }
+
+    /// Accepts or rejects the tracked insertion, deletion or merge of the row and its cells: false
+    /// when the row goes.
+    pub fn settle(&mut self, accept: bool) -> bool {
+        let goes = if accept { WrapperKind::Deleted } else { WrapperKind::Inserted };
+        if self.wrap.iter().any(|w| w.kind() == goes) {
+            return false;
+        }
+        self.wrap.retain(|w| !matches!(w.kind(), WrapperKind::Inserted | WrapperKind::Deleted));
+        for i in (0..self.cells.len()).rev() {
+            self.settle_cell(i, accept);
+        }
+        !self.cells.is_empty()
+    }
+
+    /// Accepts or rejects the tracked insertion, deletion or merge of cell `i`: false when the cell
+    /// goes. The row then ends that many columns earlier.
+    pub fn settle_cell(&mut self, i: usize, accept: bool) -> bool {
+        let Some(cell) = self.cells.get_mut(i) else { return true };
+        let span = cell.span();
+        if cell.settle(accept) {
+            return true;
+        }
+        self.cells.remove(i);
+        self.props.columns_after += span;
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -145,7 +222,9 @@ impl Table {
         if self.rows.len() >= MAX_ROWS {
             return;
         }
-        let mut row = Row { props: src.props.clone(), cells: Vec::with_capacity(src.cells.len()), wrap: src.wrap.clone() };
+        // In the elements around it (a repeating section), not inserted or deleted as it was.
+        let wrap = src.wrap.iter().filter(|w| w.kind() == WrapperKind::Element).cloned().collect();
+        let mut row = Row { props: src.props.clone(), cells: Vec::with_capacity(src.cells.len()), wrap };
         row.props.header = false;
         // The new row is another row: it gets an id of its own (`Document::ensure_para_ids`), and
         // the row it copies keeps its id and its cells', above or below it.

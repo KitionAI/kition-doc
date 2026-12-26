@@ -69,6 +69,12 @@ fn remap_markers(blocks: &mut [Block], map: &BTreeMap<u32, u32>) {
 }
 
 impl Fragment {
+    /// The fragment without what is deleted in it as a tracked change (text, paragraph breaks, table
+    /// rows and cells): as it reads with those deletions accepted.
+    pub fn without_deletions(mut self) -> Fragment {
+        self.blocks = drop_deleted(self.blocks, 0);
+        self
+    }
     pub fn plain_text(&self) -> String {
         let mut d = Document::new();
         d.body = self.blocks.iter().cloned().map(Arc::new).collect();
@@ -81,6 +87,46 @@ impl Fragment {
             ..Default::default()
         }
     }
+}
+
+/// `blocks` without their tracked deletions ([`Fragment::without_deletions`]).
+fn drop_deleted(blocks: Vec<Block>, depth: usize) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::with_capacity(blocks.len());
+    // Whether the paragraph before lost its break: this one goes on in it.
+    let mut joins = false;
+    for block in blocks {
+        match block {
+            Block::Para(mut p) => {
+                for r in p.deleted_ranges().into_iter().rev() {
+                    // Whole runs: always at character boundaries.
+                    let _ = p.delete(r.start, r.end);
+                }
+                let broken = p.mark.del.take().is_some();
+                match out.last_mut() {
+                    Some(Block::Para(before)) if joins => before.append(p),
+                    _ => out.push(Block::Para(p)),
+                }
+                joins = broken;
+            }
+            Block::Table(mut t) if depth < 16 => {
+                joins = false;
+                t.rows.retain(|r| r.tracked().is_none_or(|w| w.kind() != crate::WrapperKind::Deleted));
+                for row in &mut t.rows {
+                    row.cells.retain(|c| c.tracked().is_none_or(|w| w.element() != "w:cellDel"));
+                    for cell in &mut row.cells {
+                        let blocks = std::mem::take(&mut cell.blocks).into_iter().map(|b| Arc::try_unwrap(b).unwrap_or_else(|b| (*b).clone()));
+                        cell.blocks = drop_deleted(blocks.collect(), depth + 1).into_iter().map(Arc::new).collect();
+                    }
+                }
+                t.rows.retain(|r| !r.cells.is_empty());
+                if !t.rows.is_empty() {
+                    out.push(Block::Table(t));
+                }
+            }
+            table => out.push(table),
+        }
+    }
+    out
 }
 
 /// Drops every paragraph and row id of `block` that `in_use` holds.

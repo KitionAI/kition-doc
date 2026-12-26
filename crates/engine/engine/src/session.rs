@@ -627,13 +627,17 @@ impl Session {
         }
         self.layout();
     }
+    /// Whether the view leaves tracked deletions out of the page (No Markup).
+    pub(crate) fn hides_deletions(&self) -> bool {
+        !self.view.show_markup || self.prefs.markup.hides_deletions()
+    }
     /// What the view lays the document out with.
     fn layout_options(&self) -> LayoutOptions {
         LayoutOptions {
             view: self.view.mode,
             web_width: self.view.web_width,
             show_hidden: self.view.marks,
-            hide_deleted: !self.view.show_markup || self.prefs.markup.hides_deletions(),
+            hide_deleted: self.hides_deletions(),
             proofing: self.view.proofing,
         }
     }
@@ -657,7 +661,7 @@ impl Session {
     /// The document as it prints ([`crate::print::printed`]: page references updated) and its
     /// print layout.
     pub fn export_document(&self) -> (std::borrow::Cow<'_, kition_doc_doc::Document>, Arc<DocLayout>) {
-        match crate::print::printed(&self.doc) {
+        match crate::print::printed(&self.doc, false) {
             Some(doc) => {
                 let layout = Self::output_layout(&doc);
                 (std::borrow::Cow::Owned(doc), layout)

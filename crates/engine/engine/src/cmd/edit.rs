@@ -102,7 +102,11 @@ fn copy(s: &mut Session, _: &Value) -> CmdResult {
     if a == b {
         return Ok(json!({"text": ""}));
     }
-    let f = s.doc.copy_range(&a, &b);
+    let mut f = s.doc.copy_range(&a, &b);
+    if s.hides_deletions() {
+        // What the page does not show is not copied from it.
+        f = f.without_deletions();
+    }
     s.clipboard_text = f.plain_text();
     s.clip_history.push(&f, &s.clipboard_text);
     // The copy as HTML too, for the system clipboard (other applications keep its formatting);

@@ -2,7 +2,7 @@
 
 use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, TextDirection, VAlign};
 use kition_doc_doc::table::{MAX_COLS, MAX_ROWS};
-use kition_doc_doc::{Block, Paragraph, Path, Pos, StoryRef, Table, para_block};
+use kition_doc_doc::{Block, Paragraph, Path, Pos, RevisionKind, StoryRef, Table, Wrapper, WrapperKind, para_block};
 use serde_json::{Value, json};
 
 use super::sel_result;
@@ -672,6 +672,61 @@ fn fix_caret(s: &mut Session, tp: &Path, r: usize, c: usize) -> CmdResult {
     sel_result(s)
 }
 
+/// The mark of a row the author now inserts (or deletes) with Track Changes on.
+fn row_mark(s: &mut Session, inserted: bool) -> Wrapper {
+    let rev = super::new_revision(s, if inserted { RevisionKind::Insert } else { RevisionKind::Delete });
+    let id = super::forms::last_wrapper_id(&s.doc).saturating_add(1);
+    let date = s.doc.revisions.get(rev as usize).map(|r| r.date.clone()).unwrap_or_default();
+    Wrapper::revision(id, inserted, &s.author, &date)
+}
+
+/// Inserts `n` rows like row `like` at `at`; with Track Changes on they are tracked insertions.
+pub(super) fn insert_rows(s: &mut Session, story: StoryRef, tp: &Path, at: usize, like: usize, n: usize) -> Result<(), CmdError> {
+    let mark = if s.doc.settings.track_changes { Some(row_mark(s, true)) } else { None };
+    let t = s.doc.table_mut(story, tp)?;
+    for _ in 0..n {
+        let before = t.rows.len();
+        t.insert_row(at, like);
+        if t.rows.len() > before
+            && let Some(row) = t.rows.get_mut(at.min(before))
+        {
+            row.wrap.extend(mark.clone());
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the rows `rows` of the table at `tp`, and the table when none is left. With Track Changes
+/// on a row stays, marked deleted with its text, unless the author inserted it: as with text, that
+/// one goes at once.
+pub(super) fn delete_rows(s: &mut Session, story: StoryRef, tp: &Path, rows: impl DoubleEndedIterator<Item = usize>) -> Result<(), CmdError> {
+    let tracking = s.doc.settings.track_changes;
+    for r in rows.rev() {
+        let Some(row) = s.doc.table(story, tp).and_then(|t| t.rows.get(r)) else { continue };
+        let own = |w: &Wrapper| w.kind() == WrapperKind::Inserted && w.attr("w:author").as_deref() == Some(s.author.as_str());
+        if tracking && !row.wrap.iter().any(own) {
+            let (deleted, cells) = (row.wrap.iter().any(|w| w.kind() == WrapperKind::Deleted), row.cells.len());
+            for c in 0..cells {
+                if let Some((a, b)) = super::cells::cell_ends(&s.doc, story, tp, r, c) {
+                    super::track_delete(s, &a, &b)?;
+                }
+            }
+            if !deleted {
+                let mark = row_mark(s, false);
+                if let Some(row) = s.doc.table_mut(story, tp)?.rows.get_mut(r) {
+                    row.wrap.push(mark);
+                }
+            }
+            continue;
+        }
+        s.doc.table_mut(story, tp)?.delete_row(r);
+    }
+    if s.doc.table(story, tp).is_some_and(|t| t.rows.is_empty()) {
+        s.doc.remove_block(story, tp)?;
+    }
+    Ok(())
+}
+
 const NEW_ROWS: &str = r#"{"cells"?: [[string]]}"#;
 const NEW_ROWS_FORM: &str =
     r#"`cells` is the new rows' texts, a row of strings for each, a string for each cell: [["Desk", "120.00"], ["Lamp", "35.50"]]"#;
@@ -707,10 +762,7 @@ fn row(s: &mut Session, command: &str, v: &Value) -> CmdResult {
     if let Some((i, j, _)) = each().find(|(_, j, text)| !text.is_empty() && table.joins_merge(at, r, *j)) {
         return Err(wrong(format!("`cells[{i}][{j}]` is part of the merged cell above it: write its words there and \"\" here")));
     }
-    let t = s.doc.table_mut(story, &tp)?;
-    for _ in 0..n {
-        t.insert_row(at, r);
-    }
+    insert_rows(s, story, &tp, at, r, n)?;
     for (i, row) in texts.iter().enumerate() {
         for (j, text) in row.iter().enumerate().filter(|(_, text)| !text.is_empty()) {
             let mut path = tp.0.clone();
@@ -752,14 +804,7 @@ fn col(s: &mut Session, right: bool) -> CmdResult {
 fn del_row(s: &mut Session, _: &Value) -> CmdResult {
     let (tp, r, _) = cell(s)?;
     let rows: std::collections::BTreeSet<usize> = selected_cells(s).into_iter().map(|x| x.0).collect();
-    let story = s.sel.focus.story;
-    let t = s.doc.table_mut(story, &tp)?;
-    if rows.len() >= t.rows.len() {
-        return del_table(s, &Value::Null);
-    }
-    for rr in rows.iter().rev() {
-        t.delete_row(*rr);
-    }
+    delete_rows(s, s.sel.focus.story, &tp, rows.into_iter())?;
     fix_caret(s, &tp, r, 0)
 }
 
@@ -782,7 +827,8 @@ fn del_col(s: &mut Session, _: &Value) -> CmdResult {
 fn del_table(s: &mut Session, _: &Value) -> CmdResult {
     let (tp, _, _) = cell(s)?;
     let story = s.sel.focus.story;
-    s.doc.remove_block(story, &tp)?;
+    let rows = s.doc.table(story, &tp).map_or(0, |t| t.rows.len());
+    delete_rows(s, story, &tp, 0..rows)?;
     s.sel = Selection::caret(s.doc.clamp(&Pos { story, path: tp, off: 0 }));
     sel_result(s)
 }

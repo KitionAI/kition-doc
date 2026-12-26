@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-formula-leaves-deleted-digits-out
+feature: doc.tables.edit
+intent: >-
+  A table formula counts the numbers as they are with the tracked changes accepted: digits deleted
+  while tracking are not part of a cell's number.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: deleted_text
+      filter: a_total_leaves_deleted_digits_out
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

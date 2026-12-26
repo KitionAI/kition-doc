@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-copy-without-markup
+feature: doc.edit.clipboard
+intent: >-
+  With No Markup, copying text or table cells leaves out what was deleted while tracking, which the
+  page does not show; a paste while tracking brings none of it back.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: deleted_text
+      filter: copying
+  - cargo-test:
+      package: kition-doc-engine
+      test: deleted_text
+      filter: a_tracked_paste_does_not_bring_deleted_text_back
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

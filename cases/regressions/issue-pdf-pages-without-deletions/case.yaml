@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-pdf-pages-without-deletions
+feature: doc.file.export-print
+intent: >-
+  The page numbers a PDF's contents and references show are those of the PDF's own pages, which
+  leave out text deleted while tracking.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: deleted_text
+      filter: a_printed_reference_names_the_page_without_the_deleted_text
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

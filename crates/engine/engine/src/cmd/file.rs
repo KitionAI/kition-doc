@@ -461,18 +461,22 @@ pub fn page_range(text: &str, count: usize) -> Result<Vec<usize>, CmdError> {
     Ok(out)
 }
 
-/// The document as PDF, every page or the pages `pages` names.
-fn pdf_bytes(s: &mut Session, pages: Option<&str>) -> Result<Vec<u8>, CmdError> {
-    let pages = match pages {
-        Some(range) => {
-            let count = s.export_document().1.pages.len();
-            Some(page_range(range, count)?)
+/// The document as PDF, every page or the pages `pages` names, `copies` times over.
+fn pdf_bytes(s: &mut Session, pages: Option<&str>, copies: usize) -> Result<Vec<u8>, CmdError> {
+    let printed = crate::print::printed(&s.doc, true);
+    let doc = printed.as_ref().unwrap_or(&s.doc);
+    let mut opts = kition_doc_pdf::PdfOptions::default();
+    // The page numbers asked for, and those the contents show, are the PDF's own.
+    let layout = kition_doc_pdf::lay_out(doc, &opts);
+    let once = pages.map(|range| page_range(range, layout.pages.len())).transpose()?;
+    opts.pages = match once {
+        None if copies == 1 => None,
+        once => {
+            let once = once.unwrap_or_else(|| (0..layout.pages.len()).collect());
+            Some((0..copies).flat_map(|_| once.iter().copied()).collect())
         }
-        None => None,
     };
-    let doc = crate::print::printed(&s.doc);
-    let opts = kition_doc_pdf::PdfOptions { pages, ..Default::default() };
-    kition_doc_pdf::export(doc.as_ref().unwrap_or(&s.doc), &opts).map_err(|e| CmdError::Failed(format!("PDF: {e}")))
+    kition_doc_pdf::export_layout(doc, &layout, &opts).map_err(|e| CmdError::Failed(format!("PDF: {e}")))
 }
 
 /// One page, or only the part of it that shows `only` (the whole page when nothing of that is on
@@ -544,7 +548,7 @@ fn export_file(s: &mut Session, v: &Value) -> CmdResult {
             if v.get("scale").is_some_and(|scale| !scale.is_null()) {
                 return Err(CmdError::Params("`scale` applies to png, not pdf".into()));
             }
-            let bytes = pdf_bytes(s, pages)?;
+            let bytes = pdf_bytes(s, pages, 1)?;
             file_answer("pdf", "application/pdf", bytes)
         }
         "png" => {
@@ -580,19 +584,7 @@ fn print_file(s: &mut Session, v: &Value) -> CmdResult {
         None => 1,
     };
     let pages = p::str(v, "pages").filter(|pages| !pages.trim().is_empty()).map(str::to_owned);
-    let bytes = if copies > 1 {
-        let count = s.export_document().1.pages.len();
-        let once = match &pages {
-            Some(range) => page_range(range, count)?,
-            None => (0..count).collect(),
-        };
-        let indexes: Vec<usize> = (0..copies).flat_map(|_| once.iter().copied()).collect();
-        let doc = crate::print::printed(&s.doc);
-        kition_doc_pdf::export(doc.as_ref().unwrap_or(&s.doc), &kition_doc_pdf::PdfOptions { pages: Some(indexes), ..Default::default() })
-            .map_err(|e| CmdError::Failed(format!("PDF: {e}")))?
-    } else {
-        pdf_bytes(s, pages.as_deref())?
-    };
+    let bytes = pdf_bytes(s, pages.as_deref(), copies as usize)?;
     file_answer("pdf", "application/pdf", bytes)
 }
 

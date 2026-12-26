@@ -296,7 +296,8 @@ fn cell_in(table: &Path, pos: &Pos) -> Option<(Path, usize, usize)> {
 
 /// Delete the block's table (Delete on the whole table).
 fn remove_table(s: &mut Session, block: &CellBlock) -> CmdResult {
-    s.doc.remove_block(block.story, &block.table)?;
+    let rows = s.doc.table(block.story, &block.table).map_or(0, |t| t.rows.len());
+    super::table::delete_rows(s, block.story, &block.table, 0..rows)?;
     s.sel = Selection::caret(s.doc.clamp(&Pos { story: block.story, path: block.table.clone(), off: 0 }));
     s.goal_x = None;
     s.pending = None;
@@ -333,6 +334,16 @@ fn copy(s: &mut Session, block: &CellBlock) -> CmdResult {
     }
     sub.props.width = None;
     sub.props.width_pct = None;
+    if s.hides_deletions() {
+        let shown = Fragment { blocks: vec![Block::Table(sub.clone())], ..Default::default() }.without_deletions();
+        match shown.blocks.into_iter().next() {
+            Some(Block::Table(t)) => sub = t,
+            _ => sub.rows.clear(),
+        }
+    }
+    if sub.rows.is_empty() {
+        return Ok(json!({"text": ""}));
+    }
     let rows: Vec<String> = sub
         .rows
         .iter()
