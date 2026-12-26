@@ -1247,6 +1247,82 @@ impl Paragraph {
         }
     }
 
+    /// The formatting text put in the place of `range` takes: that of the first character there
+    /// that shows. Text outside a link, on the baseline and not in a symbol font goes first; a
+    /// blank, deleted or hidden text and an object (a field, a note's mark, a picture, a
+    /// bookmark) give theirs to nothing that replaces them. The new text stays in the link and in
+    /// the controls all of `range` is in, and in no other. `None` when nothing in `range` shows.
+    pub fn props_of_replaced(&self, range: std::ops::Range<usize>) -> Option<CharProps> {
+        const SYMBOLS: [&str; 6] = ["Symbol", "Wingdings", "Wingdings 2", "Wingdings 3", "Webdings", "Marlett"];
+        let texts: Vec<(&str, &CharProps)> = self
+            .run_ranges()
+            .filter_map(|(run, props)| Some((self.text.get(run.start.max(range.start)..run.end.min(range.end))?, props)))
+            .filter(|(text, props)| props.del.is_none() && text.contains(|c| c != OBJ))
+            .collect();
+        let shown =
+            || texts.iter().filter(|(text, c)| c.hidden != Some(true) && text.contains(|c: char| c != OBJ && !c.is_whitespace())).map(|(_, c)| *c);
+        let symbol = |c: &CharProps| c.font.as_deref().is_some_and(|font| SYMBOLS.iter().any(|s| s.eq_ignore_ascii_case(font)));
+        let plain = |c: &&CharProps| c.link.is_none() && c.vert_align.is_none() && !symbol(c);
+        let mut props = shown().find(plain).or_else(|| shown().next())?.clone();
+        if props.link.is_some() && texts.iter().any(|(_, c)| c.link != props.link) {
+            props.link = None;
+            if props.style.as_deref() == Some("Hyperlink") {
+                props.style = None;
+            }
+        }
+        if props.style.as_deref() == Some("PlaceholderText") {
+            props.style = None;
+        }
+        let around = |wrapper: &crate::Wrapper| texts.iter().all(|(_, c)| c.sdt.iter().any(|w| w.id == wrapper.id));
+        let controls = props.sdt.len();
+        props.sdt.retain(around);
+        if props.sdt.len() < controls {
+            props.control = None;
+        }
+        Some(props)
+    }
+
+    /// What changes when `text` takes the place of `range`: the part of `range` to replace and the
+    /// part of `text` to put there. The runs `range` starts and ends with stay, objects in them
+    /// too, when `text` starts and ends with their words, so a label keeps its bold and only what
+    /// follows it is written anew. A run whose words go on in `text` (`3` in `30 days`) changes.
+    pub fn changed_by(&self, range: std::ops::Range<usize>, text: &str) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+        // Characters of one word: scripts written without spaces have none.
+        let joined = |at: usize| {
+            let word = |c: char| c.is_alphanumeric() && u32::from(c) < 0x2E80;
+            let (before, after) = text.split_at_checked(at).unwrap_or_default();
+            before.chars().next_back().is_some_and(word) && after.chars().next().is_some_and(word)
+        };
+        let runs: Vec<(std::ops::Range<usize>, String)> = self
+            .run_ranges()
+            .filter_map(|(run, props)| {
+                let part = run.start.max(range.start)..run.end.min(range.end);
+                let words: String = self.text.get(part.clone())?.chars().filter(|c| *c != OBJ).collect();
+                (props.del.is_none() && !words.is_empty()).then_some((part, words))
+            })
+            .collect();
+        let (mut old, mut new) = (range.clone(), 0..text.len());
+        let mut first = 0;
+        for (part, words) in &runs {
+            let to = new.start + words.len();
+            if !text.get(new.clone()).is_some_and(|rest| rest.starts_with(words.as_str())) || joined(to) {
+                break;
+            }
+            (old.start, new.start, first) = (part.end, to, first + 1);
+        }
+        for (part, words) in runs.get(first..).unwrap_or_default().iter().rev() {
+            if !text.get(new.clone()).is_some_and(|rest| rest.ends_with(words.as_str())) || joined(new.end - words.len()) {
+                break;
+            }
+            (old.end, new.end, first) = (part.start, new.end - words.len(), first + 1);
+        }
+        // Every word stays: so does what stands between them.
+        if first == runs.len() && new.is_empty() && !runs.is_empty() {
+            old.end = old.start;
+        }
+        (old, new)
+    }
+
     /// Formatting of the character starting at `off`.
     pub fn props_of_char(&self, off: usize) -> &CharProps {
         let mut start = 0;
@@ -1786,6 +1862,75 @@ mod tests {
         p.delete(6 + obj, p.len()).unwrap();
         let props = p.props_of_text(6);
         assert_eq!((props.size, props.sdt.len()), (Some(8.0), 1));
+    }
+
+    /// Text in the place of other text looks as the first of it that shows did: never as a blank,
+    /// a note's mark, a link or deleted text beside it.
+    #[test]
+    fn replaced_text_gives_its_formatting() {
+        let sized = |size: f32| CharProps { size: Some(size), ..Default::default() };
+        let of = |p: &Paragraph, range: std::ops::Range<usize>| p.props_of_replaced(range).and_then(|c| c.size);
+        // Blanks before a date, a note's mark after it.
+        let mut p = Paragraph::with_text("   ", sized(9.0));
+        p.insert_text(3, "date", &sized(16.0)).unwrap();
+        p.insert_object(7, InlineObject::BookmarkStart { name: "a".into() }, &sized(5.0)).unwrap();
+        assert_eq!((of(&p, 0..p.len()), of(&p, 0..3), of(&p, 7..p.len())), (Some(16.0), None, None));
+        // Text beside a link, a link alone; deleted and hidden text.
+        let link = CharProps { link: Some("https://example.com".into()), ..sized(11.0) };
+        let mut p = Paragraph::with_text("site", link);
+        assert_eq!(of(&p, 0..4), Some(11.0));
+        assert!(p.props_of_replaced(0..4).is_some_and(|c| c.link.is_some()), "in the link still");
+        p.insert_text(4, " ", &sized(12.0)).unwrap();
+        assert_eq!(p.props_of_replaced(0..p.len()).map(|c| (c.link, c.size)), Some((None, Some(11.0))), "more than the link");
+        p.insert_text(5, "is ours", &sized(12.0)).unwrap();
+        assert_eq!(of(&p, 0..p.len()), Some(12.0));
+        // A box to tick in a symbol font, a raised number: not what the words look like.
+        let mut p = Paragraph::with_text("o", CharProps { font: Some("Wingdings".into()), ..sized(10.0) });
+        p.insert_text(1, "2", &CharProps { vert_align: Some(crate::props::VertAlign::Superscript), ..sized(9.0) }).unwrap();
+        assert_eq!(of(&p, 0..p.len()), Some(10.0), "nothing else there");
+        p.insert_text(2, " I agree", &sized(12.0)).unwrap();
+        assert_eq!(of(&p, 0..p.len()), Some(12.0));
+        // A control only a part of the text is in ends with that text.
+        let held = CharProps { sdt: vec![crate::Wrapper::kept(7, "")], style: Some("PlaceholderText".into()), ..sized(15.0) };
+        let mut p = Paragraph::with_text("Enter a name", held);
+        let inside = p.props_of_replaced(0..5).unwrap();
+        assert_eq!((inside.sdt.len(), inside.style, inside.size), (1, None, Some(15.0)));
+        p.insert_text(12, " here", &sized(12.0)).unwrap();
+        assert!(p.props_of_replaced(0..p.len()).unwrap().sdt.is_empty());
+        let mut p = Paragraph::with_text("old", CharProps { del: Some(0), ..sized(7.0) });
+        p.insert_text(3, "secret", &CharProps { hidden: Some(true), ..sized(8.0) }).unwrap();
+        p.insert_text(9, "new", &sized(14.0)).unwrap();
+        assert_eq!(of(&p, 0..p.len()), Some(14.0));
+    }
+
+    /// Only what changes is written: the runs at both ends whose words stay are left as they are.
+    #[test]
+    fn a_new_text_changes_the_runs_whose_words_change() {
+        let mut p = Paragraph::with_text("Contact: ", bold());
+        p.insert_text(9, "Ann Lee", &CharProps::default()).unwrap();
+        p.insert_text(16, " (head)", &bold()).unwrap();
+        let all = 0..p.len();
+        assert_eq!(p.changed_by(all.clone(), "Contact: Bo Ray (head)"), (9..16, 9..15));
+        assert_eq!(p.changed_by(all.clone(), "Contact: Bo Ray"), (9..23, 9..15));
+        assert_eq!(p.changed_by(all.clone(), "Phone: 12"), (0..23, 0..9));
+        assert_eq!(p.changed_by(all.clone(), "Contact: Ann Lee (head)"), (23..23, 23..23));
+        assert_eq!(p.changed_by(all.clone(), ""), (0..23, 0..0));
+        // Written over a part of it.
+        assert_eq!(p.changed_by(9..23, "Bo (head)"), (9..16, 0..2));
+        // A number that goes on is another number; in Chinese every character is a word.
+        let mut p = Paragraph::with_text("3", bold());
+        p.insert_text(1, " on track", &CharProps::default()).unwrap();
+        assert_eq!(p.changed_by(0..10, "30 done"), (0..10, 0..7));
+        assert_eq!(p.changed_by(0..10, "3 done"), (1..10, 1..6));
+        let mut p = Paragraph::with_text("\u{59D3}\u{540D}", bold());
+        p.insert_text(6, "\u{738B}", &CharProps::default()).unwrap();
+        assert_eq!(p.changed_by(0..9, "\u{59D3}\u{540D}\u{674E}"), (6..9, 6..9));
+        // An object among words that stay stays with them; words that stay whole change nothing.
+        let mut p = Paragraph::with_text("A", CharProps::default());
+        p.insert_object(1, InlineObject::BookmarkStart { name: "a".into() }, &CharProps::default()).unwrap();
+        p.insert_text(p.len(), "B", &CharProps::default()).unwrap();
+        p.insert_object(p.len(), InlineObject::BookmarkEnd { name: "a".into() }, &bold()).unwrap();
+        assert!(p.changed_by(0..p.len(), "AB").0.is_empty());
     }
 
     #[test]

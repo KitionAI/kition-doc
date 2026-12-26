@@ -1114,12 +1114,17 @@ fn takes_nothing(s: &Session, v: &Value) -> bool {
     values_param(v).map_or(true, |values| plan(s, values).0.is_empty())
 }
 
-/// The character formatting new text in control `id` takes: what its first character has, in
-/// the controls around it up to `id` (none inside it; none at all in a control around
+/// The character formatting new text in control `id`, now at `range`, takes: what its first
+/// character that shows has ([`Paragraph::props_of_replaced`]), in the controls around it up to `id` (none inside it; none at all in a control around
 /// paragraphs, whose paragraphs carry it), with the placeholder's style while it shows its
 /// placeholder and without it otherwise.
-fn text_props(p: &Paragraph, off: usize, id: u32, placeholder: bool, doc_has_placeholder_style: bool) -> CharProps {
-    let mut props = if off < p.len() { p.props_of_text(off) } else { p.props_at(off).clone() };
+fn text_props(p: &Paragraph, range: std::ops::Range<usize>, id: u32, placeholder: bool, doc_has_placeholder_style: bool) -> CharProps {
+    let off = range.start;
+    let mut props = match p.props_of_replaced(range) {
+        Some(props) => props,
+        None if off < p.len() => p.props_of_text(off),
+        None => p.props_at(off).clone(),
+    };
     match props.sdt.iter().position(|w| w.id == id) {
         Some(at) => props.sdt.truncate(at + 1),
         None => {
@@ -1203,7 +1208,7 @@ fn replace_runs(
         Content::Text(_) | Content::Document(_) => None,
     };
     let p = doc.para_mut(story, path)?;
-    let props = text_props(p, a, id, placeholder, styled);
+    let props = text_props(p, a..b, id, placeholder, styled);
     let mark = p.mark.clone();
     let (from, to) = (Pos { story, path: path.clone(), off: a }, Pos { story, path: path.clone(), off: b });
     let mut end = b;
@@ -1342,7 +1347,7 @@ fn replace_blocks(
         p.section = section;
     }
     let mut at = Pos::new(story, first.clone(), end);
-    let props = doc.para(story, first).map(|p| text_props(p, 0, id, placeholder, false)).unwrap_or_default();
+    let props = doc.para(story, first).map(|p| text_props(p, 0..p.len(), id, placeholder, false)).unwrap_or_default();
     for line in lines.iter().skip(1) {
         at = doc.split_paragraph(&at)?;
         at = doc.insert_text(&at, line, &props)?;

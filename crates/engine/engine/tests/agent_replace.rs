@@ -91,3 +91,29 @@ fn a_person_s_replace_still_goes_from_match_to_match() {
     assert_eq!((&second["replaced"], &second["current"]), (&json!(1), &json!(1)));
     assert_eq!(text(&s), "fox dog cat");
 }
+
+/// `regressions/issue-replaced-text-format`: a paragraph given new words by its id keeps the runs
+/// whose words stay, and the new words look as the ones they replace, not as the end of the
+/// paragraph (a note's mark, a small remark).
+#[test]
+fn new_words_look_as_the_words_they_replace() {
+    let mut s = session("Contact: Ann Lee 1\nBody");
+    let styled = |s: &mut Session, start: usize, end: usize, props: Value| {
+        select(s, 0, start, end);
+        s.run("format.set", &json!({ "props": props })).unwrap();
+    };
+    styled(&mut s, 0, 9, json!({ "bold": true }));
+    styled(&mut s, 9, 16, json!({ "fontSize": 16 }));
+    styled(&mut s, 16, 18, json!({ "fontSize": 6 }));
+    let write = |s: &mut Session, text: &str| {
+        let end = s.doc.body[0].as_para().unwrap().scalar_len();
+        select(s, 0, 0, end);
+        s.execute_as("text.insert", &json!({ "text": text }), &Origin::agent("agent:test")).unwrap();
+        s.doc.body[0].as_para().unwrap().runs.iter().map(|r| (r.len, r.props.bold, r.props.size)).collect::<Vec<_>>()
+    };
+    assert_eq!(write(&mut s, "Contact: Bo Ray"), [(9, Some(true), None), (6, None, Some(16.0))]);
+    assert_eq!(text(&s), "Contact: Bo Ray\nBody");
+    // Nothing of the old words: the look of the first of them.
+    assert_eq!(write(&mut s, "Phone 12"), [(8, Some(true), None)]);
+    assert_eq!(text(&s), "Phone 12\nBody");
+}

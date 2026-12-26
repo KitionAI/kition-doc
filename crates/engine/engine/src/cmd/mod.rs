@@ -261,9 +261,48 @@ pub(crate) fn track_delete(s: &mut Session, a: &Pos, b: &Pos) -> Result<Pos, Cmd
     Ok(a.clone())
 }
 
-/// Insert typed text at the caret (replacing the selection), with pending formatting and track changes.
+/// The formatting `text` written in the place of `a..b` takes: that of the text it replaces
+/// ([`kition_doc_doc::Paragraph::props_of_replaced`]), else what typing there would get.
+pub fn replacing_props(s: &Session, a: &Pos, b: &Pos) -> CharProps {
+    let replaced = s.doc.paths_between(a, b).into_iter().find_map(|path| {
+        let p = s.doc.para(a.story, &path)?;
+        let from = if path == a.path { a.off } else { 0 };
+        let to = if path == b.path { b.off } else { p.len() };
+        p.props_of_replaced(from..to)
+    });
+    replaced
+        .or_else(|| s.doc.para_at(a).map(|p| if a.off < p.len() { p.props_of_text(a.off) } else { p.continuing_props(a.off) }))
+        .unwrap_or_default()
+}
+
+/// Insert typed text at the caret (replacing the selection), with pending formatting and track
+/// changes. Text an agent gives for a stretch of one paragraph leaves the runs at its ends whose
+/// words stay as they are ([`kition_doc_doc::Paragraph::changed_by`]).
 pub fn type_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
-    let mut props = s.typing_props();
+    let (a, b) = s.sel.ordered();
+    if a != b
+        && a.path == b.path
+        && !s.by_person()
+        && !text.contains(['\r', '\u{2029}'])
+        && let Some(p) = s.doc.para_at(&a)
+    {
+        let given = text.replace('\u{000B}', "\n");
+        let (old, new) = p.changed_by(a.off..b.off, &given);
+        let after = b.off - old.end;
+        if old != (a.off..b.off) {
+            s.sel = crate::Selection { anchor: Pos { off: old.start, ..a.clone() }, focus: Pos { off: old.end, ..a } };
+            write_text(s, given.get(new).unwrap_or_default())?;
+            s.sel = crate::Selection::caret(Pos { off: s.sel.focus.off + after, ..s.sel.focus.clone() });
+            return Ok(());
+        }
+    }
+    write_text(s, text)
+}
+
+fn write_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
+    let (a, b) = s.sel.ordered();
+    // Formatting a person chose before typing goes first.
+    let mut props = if a == b || s.pending.is_some() { s.typing_props() } else { replacing_props(s, &a, &b) };
     delete_selection(s)?;
     // Typed text is new: never deleted, and not a formatting change of the text around it.
     props.fmt_change = None;

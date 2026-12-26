@@ -567,7 +567,7 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
             super::type_text(s, &with)?;
             continue;
         }
-        let props = s.doc.para_at(&a).map(|p| p.props_of_char(a.off).clone()).unwrap_or_default();
+        let props = super::replacing_props(s, &a, &b);
         s.doc.delete_range(&a, &b)?;
         s.doc.insert_text(&a, &with, &props)?;
     }

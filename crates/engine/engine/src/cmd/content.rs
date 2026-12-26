@@ -1,6 +1,6 @@
 //! What an agent reads of a document to write in it, in one answer (`content` of `file.inspect`,
 //! which `doc_inspect` gives): every paragraph with its id, text and formatting, those of every table
-//! cell, header and footer too, the page, and the named fields.
+//! cell, header and footer too, the page, the named fields, and what a protected document takes.
 //!
 //! Formatting is what is in effect (the styles, then what the paragraph and its text set), listed
 //! once in `formats` and named from there: `paragraph` in the members `paragraph.set` takes and
@@ -275,6 +275,10 @@ pub fn content(doc: &Document) -> Value {
     let fields = super::forms::brief(doc);
     if !fields.is_empty() {
         out.insert("fields".into(), json!(fields));
+    }
+    // What a protected document takes: its fields (`forms`), comments, tracked changes, or nothing.
+    if let Some(mode) = &doc.settings.protection {
+        out.insert("protection".into(), json!(mode));
     }
     // The page as `page.section` answers it and `page.pageSetup` takes it, the last section's.
     out.insert("page".into(), page(doc));

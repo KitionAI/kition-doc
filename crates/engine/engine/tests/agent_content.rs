@@ -51,6 +51,15 @@ fn a_paragraph_is_listed_with_the_formatting_in_effect() {
     assert_eq!(p[0].get("runs"), None);
 }
 
+/// A protected document says what it takes, in the word of `file.restrictEditing`: a form its fields.
+#[test]
+fn a_protected_document_says_what_it_takes() {
+    let mut s = session(TITLE);
+    assert_eq!(content(&mut s).get("protection"), None);
+    run(&mut s, "file.restrictEditing", json!({ "mode": "forms" }));
+    assert_eq!(content(&mut s)["protection"], "forms");
+}
+
 /// A bookmark has no text and no formatting to list: the paragraph's format is its text's.
 #[test]
 fn a_bookmark_is_no_run_of_its_own() {

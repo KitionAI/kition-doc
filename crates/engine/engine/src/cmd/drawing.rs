@@ -762,7 +762,7 @@ fn story_blocks(
         // is a definition its paragraphs name, not a bullet a paragraph holds.
         let unset = [
             ("text.bullet", p.bullet.as_ref().is_some_and(|bullet| *bullet != dm::Bullet::None)),
-            ("text.level", p.level > 0),
+            ("text.level", p.level.is_some_and(|level| level > 0)),
             ("text.bulletColor", p.bullet_color.is_some()),
             ("text.bulletSize", p.bullet_size.is_some()),
         ];

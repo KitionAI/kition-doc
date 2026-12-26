@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-replaced-text-format
+feature: doc.format.character
+intent: >-
+  New words take the formatting of the words they replace, and the runs of a paragraph whose words
+  stay are left as they are. A paragraph written anew took the look of its end: a note's mark, a
+  link or a small remark there made the whole paragraph look so, and a field that starts with
+  blanks gave the date written in it the blanks' font.
+layer: gate
+source: { kind: probe, from: "100 documents whose every paragraph was written anew, compared run by run", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-doc, filter: replaced_text_gives_its_formatting }
+  - cargo-test: { package: kition-doc-doc, filter: a_new_text_changes_the_runs_whose_words_change }
+  - cargo-test: { package: kition-doc-engine, test: agent_replace }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"
