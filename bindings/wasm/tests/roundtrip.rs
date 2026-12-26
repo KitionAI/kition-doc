@@ -668,3 +668,58 @@ fn figure_index_and_authority_tables_survive_save_and_reopen() {
     assert!(texts(&mut doc).iter().any(|text| text == "Offices, 1"), "{:?}", texts(&mut doc));
     assert_survives_save_and_reopen(&mut doc);
 }
+
+/// `file.encrypt`'s password is the file's: saved with nothing else changed, the document opens
+/// only with it; another password takes its place; and with none again the file opens as before,
+/// though it was opened with its KDM state and those bytes were kept to be written again.
+#[test]
+fn the_password_of_a_document_is_the_password_of_its_file() {
+    use kition_doc_engine::io::{needs_password, open_bytes_with, wrong_password};
+
+    let mut doc = new_document();
+    exec(&mut doc, "text.insert", json!({ "text": "Kept to ourselves." }));
+    let plain = doc.save(Some(NAME)).unwrap();
+    let (snapshot, blobs) = (doc.snapshot().unwrap(), doc.blobs().unwrap());
+    let mut doc = DocDocument::open_with_kdm_state(NAME, &plain, &snapshot, &blobs).unwrap();
+    assert_eq!(doc.save(Some(NAME)).unwrap(), plain, "nothing new: the same file");
+
+    let mut save = |password: Value| {
+        exec(&mut doc, "file.encrypt", json!({ "password": password }));
+        assert!(doc.dirty(), "a password is something to save");
+        let bytes = doc.save(Some(NAME)).unwrap();
+        doc.mark_saved();
+        bytes
+    };
+    let opened = |bytes: &[u8], password: Option<&str>| {
+        open_bytes_with(NAME, bytes, password).map(|(doc, _)| doc.plain_text(kition_doc_engine::doc::StoryRef::Body))
+    };
+
+    let first = save(json!("tide"));
+    assert_eq!(opened(&first, Some("tide")).unwrap().trim(), "Kept to ourselves.");
+    assert!(needs_password(&opened(&first, None).unwrap_err()));
+
+    let second = save(json!("ebb"));
+    assert_eq!(opened(&second, Some("ebb")).unwrap().trim(), "Kept to ourselves.");
+    assert!(wrong_password(&opened(&second, Some("tide")).unwrap_err()));
+    assert!(needs_password(&opened(&second, None).unwrap_err()));
+
+    let none = save(Value::Null);
+    assert_eq!(opened(&none, None).unwrap().trim(), "Kept to ourselves.");
+}
+
+/// A `.kdoc` has no place for a password: `file.encrypt` says so instead of answering `encrypted`,
+/// for a new one and for one opened, alone or with its KDM state. Removing a password is no error.
+#[test]
+fn a_format_without_a_password_refuses_one() {
+    let mut new = DocDocument::create("Notes.kdoc", 0, 0).unwrap();
+    exec(&mut new, "text.insert", json!({ "text": "Open to all." }));
+    let bytes = new.save(Some("Notes.kdoc")).unwrap();
+    let opened = DocDocument::open("Notes.kdoc", &bytes).unwrap();
+    let stored = DocDocument::open_with_kdm_state("Notes.kdoc", &bytes, &new.snapshot().unwrap(), &new.blobs().unwrap()).unwrap();
+    for mut doc in [new, opened, stored] {
+        let refused = doc.execute("file.encrypt", json!({ "password": "tide" })).unwrap_err();
+        assert!(refused.contains(".kdoc") && refused.contains(".docx"), "{refused}");
+        assert_eq!(exec(&mut doc, "file.properties", json!({}))["encrypted"], false);
+        assert_eq!(exec(&mut doc, "file.encrypt", json!({ "password": null }))["encrypted"], false);
+    }
+}

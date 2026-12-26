@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-password-on-save
+feature: doc.file.info
+intent: >-
+  file.encrypt said a document was encrypted and the save wrote it without the password. A
+  document saved with a password opens only with it, also when nothing else changed; another
+  password takes its place, and with none the file opens again without one. A format that has no
+  place for a password refuses it.
+layer: gate
+source:
+  kind: issue
+  from: "the author of a pull request, who set a password, saved and opened the file without it"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: roundtrip, filter: password }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

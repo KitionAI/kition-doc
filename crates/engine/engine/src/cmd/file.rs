@@ -394,6 +394,13 @@ fn encrypt(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(pw)) if pw.is_empty() => None,
         Some(Value::String(pw)) => {
             kition_doc_docx::check_password(pw).map_err(|e| CmdError::Params(e.to_string()))?;
+            // Never a document said to be encrypted whose file has no place for a password.
+            let ext = s.path.as_ref().and_then(|path| path.extension()).map(|ext| ext.to_string_lossy().to_ascii_lowercase());
+            if let Some(ext) = ext.filter(|ext| !crate::io::is_word_package(ext)) {
+                return Err(CmdError::Disabled(format!(
+                    "a .{ext} file takes no password: only Word documents (.docx, .docm, .dotx, .dotm) can be saved with one"
+                )));
+            }
             Some(crate::io::Password::new(pw))
         }
         _ => return Err(CmdError::Params("`password` must be a string, or null to remove the password".into())),

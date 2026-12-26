@@ -220,6 +220,10 @@ fields with `form.addField` (around the selection), `form.setProps`, `form.delet
 control and its content) and `form.removeField` (the control only). `file.restrictEditing {"mode":
 "forms"}` lets a person change only the fields' content (the file's document protection).
 
+`file.encrypt {"password": "…"}` saves a `.docx` so that it opens only with the password (`null`
+takes it away). Kition Doc does not ask for a password yet: once closed, the file opens in the office
+programs that do, not here and not for you. Say so before you set one.
+
 Two kinds of field only documents have. A repeating section (`kind` `repeatingSection`, `valueKind`
 `rows`) repeats table rows or paragraphs, such as a contract's goods list: its `value` is a list of
 objects, one per item, and its `fields` are the fields inside an item. `form.fill {"values":

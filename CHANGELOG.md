@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A document is saved with the password `file.encrypt` set, and opens only with it. It was saved without one and said to be encrypted. A `.kdoc`, which has no place for a password, refuses one. The editor does not ask for a password yet: such a file opens in the office programs that do.
 - Backspace in a document opened to read stays in the document. WebKit could go back a page and leave it.
 - `drawing.text` makes lists in a text box: a paragraph's `bullet`, a character or a number, with its `level`, `bulletColor` and `bulletSize`, which `drawing.describe` reads. An agent sets a line's arrowheads, cap and join (`stroke`'s `head`, `tail`, `cap` and `join`). It was refused both.
 - `doc_check` reports a blank last page that only empty paragraphs make (`doc.blank-page`) and names the paragraphs to delete. A page that a page break or a section asks for is not reported.
