@@ -1662,9 +1662,38 @@ fn line_draws(doc: &Document, text: &str, line: &LineStyle, place: impl FnOnce(f
     out
 }
 
-/// The watermark's text cut by the face that draws it (letters its font lacks in a fallback face, as
-/// body text takes them), each part shaped: what the screen, a picture of the page and a PDF draw.
-pub fn watermark_text(doc: &Document, watermark: &kition_doc_doc::Watermark) -> Vec<(FaceRef, String, Vec<kition_doc_fonts::ShapedGlyph>)> {
+/// The document's watermark as it is drawn on a page.
+#[derive(Clone, Debug)]
+pub struct WatermarkDraw {
+    /// Its text cut by the face that draws it, each part shaped.
+    pub parts: Vec<(FaceRef, String, Vec<kition_doc_fonts::ShapedGlyph>)>,
+    /// From the text set one point high, its first letter's pen at the origin and y down, to the
+    /// page: the ink fills the watermark's box in the middle of the text area.
+    pub place: kurbo::Affine,
+    pub color: Rgb,
+    pub alpha: f32,
+}
+
+/// The watermark on `page`: what the screen, a picture of the page and a PDF draw, and where a
+/// `.docx` file puts it. `None` without one, with no letter to draw, or on a blank page inserted
+/// before a section, which shows no header either.
+pub fn watermark(doc: &Document, page: &Page) -> Option<WatermarkDraw> {
+    let watermark = doc.settings.watermark.as_ref().filter(|_| !page.blank)?;
+    let parts = watermark_text(doc, watermark);
+    let ink = watermark_ink(&parts)?;
+    // A page of a view without pages is as long as its text: the watermark is at its top.
+    let area = Rect { h: page.body.h.min(2000.0), ..page.body };
+    let (w, h) = watermark.frame(area.w, area.h);
+    let turn = if watermark.diagonal { f64::from(kition_doc_doc::Watermark::TURN).to_radians() } else { 0.0 };
+    let place = kurbo::Affine::translate((f64::from(area.x + area.w / 2.0), f64::from(area.y + area.h / 2.0)))
+        * kurbo::Affine::rotate(turn)
+        * kurbo::Affine::scale_non_uniform(f64::from(w) / ink.width(), f64::from(h) / ink.height())
+        * kurbo::Affine::translate(-ink.center().to_vec2());
+    Some(WatermarkDraw { parts, place, color: doc.palette().or(&watermark.color, Rgb(0xC0, 0xC0, 0xC0)), alpha: watermark.opacity() })
+}
+
+/// The watermark's text, letters its font lacks in a fallback face, as body text takes them.
+fn watermark_text(doc: &Document, watermark: &kition_doc_doc::Watermark) -> Vec<(FaceRef, String, Vec<kition_doc_fonts::ShapedGlyph>)> {
     let font = &watermark.font;
     let primary = kition_doc_fonts::word::resolve_with_charset(font, doc.settings.font_charset(font), false, false).face;
     let text: String = watermark.text.chars().take(200).collect();
@@ -1675,6 +1704,26 @@ pub fn watermark_text(doc: &Document, watermark: &kition_doc_doc::Watermark) -> 
             Some((face, part.to_owned(), kition_doc_fonts::shape(&face, part, &[], |c| c)))
         })
         .collect()
+}
+
+/// The bounds of the letters' ink, the text set one point high.
+fn watermark_ink(parts: &[(FaceRef, String, Vec<kition_doc_fonts::ShapedGlyph>)]) -> Option<kurbo::Rect> {
+    let db = kition_doc_fonts::FontDb::global();
+    let mut ink: Option<kurbo::Rect> = None;
+    let mut x = 0.0;
+    for (face, _, glyphs) in parts {
+        let k = 1.0 / face.upem.max(1.0);
+        for g in glyphs {
+            let outline = db.outline(face, g.gid);
+            if !outline.elements().is_empty() {
+                let at = kurbo::Affine::translate((x + f64::from(g.x_offset) * k, -f64::from(g.y_offset) * k)) * kurbo::Affine::scale(k);
+                let bounds = at.transform_rect_bbox(kurbo::Shape::bounding_box(&*outline));
+                ink = Some(ink.map_or(bounds, |all| all.union(bounds)));
+            }
+            x += f64::from(g.x_advance) * k;
+        }
+    }
+    ink.filter(|b| b.is_finite() && b.width() > 0.0 && b.height() > 0.0)
 }
 
 /// The lines of text of a metafile picture (an EMF's text records) drawn in `rect` with `crop`, in

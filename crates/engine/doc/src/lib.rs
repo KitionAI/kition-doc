@@ -658,6 +658,35 @@ impl Default for Watermark {
     }
 }
 
+impl Watermark {
+    /// How far a diagonal watermark is turned, in degrees clockwise.
+    pub const TURN: f32 = 315.0;
+
+    /// The box the text is stretched to fill, width and height in points, in a text area of
+    /// `area_w` by `area_h`: as wide as fits, a diagonal one with its corners on the area's sides.
+    /// It goes by the number of characters and not by a font's widths, so that a document's file
+    /// and its pages say the same.
+    pub fn frame(&self, area_w: f32, area_h: f32) -> (f32, f32) {
+        // A letter is a third as wide as the box is high, an East Asian character as wide as it
+        // is high; the box is never higher than wide.
+        let units: f32 = self.text.trim().chars().map(|c| if is_wide(c) { 3.0 } else { 1.0 }).sum();
+        let ratio = 3.0 / units.max(3.0);
+        let (area_w, area_h) = (area_w.max(1.0), area_h.max(1.0));
+        let width = if self.diagonal { area_w.min(area_h) * std::f32::consts::SQRT_2 / (1.0 + ratio) } else { area_w.min(area_h / ratio) };
+        (width, width * ratio)
+    }
+
+    /// How much of the watermark's colour covers what is under it.
+    pub fn opacity(&self) -> f32 {
+        if self.semitransparent { 0.5 } else { 1.0 }
+    }
+}
+
+/// A character as wide as it is high: Chinese, Japanese and Korean, and the full-width forms.
+fn is_wide(c: char) -> bool {
+    matches!(u32::from(c), 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
+}
+
 pub use kition_kdm::color::SchemeSlot;
 pub use kition_office_core::stored::{ColorMap, DocProps, PropValue, Theme};
 

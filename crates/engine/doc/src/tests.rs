@@ -20,6 +20,25 @@ fn word_count() {
     assert_eq!(count_words("ひらがなとカタカナ"), 9);
 }
 
+/// A watermark's box spans the text area, whatever its text: turned, its corners are on the area's
+/// sides; level, it is as wide as the area and never higher.
+#[test]
+fn a_watermark_spans_the_text_area() {
+    let area = SectionProps::default();
+    let (w, h) = (area.text_width(), area.text_height());
+    for (text, ratio) in [("DRAFT", 0.6), ("CONFIDENTIAL", 0.25), ("\u{673a}\u{5bc6}", 0.5), ("No", 1.0), ("", 1.0)] {
+        let turned = Watermark { text: text.into(), ..Default::default() }.frame(w, h);
+        assert!((turned.1 / turned.0 - ratio).abs() < 0.001, "{text}: {turned:?}");
+        assert!(((turned.0 + turned.1) / std::f32::consts::SQRT_2 - w).abs() < 0.01, "{text}: {turned:?}");
+        let level = Watermark { text: text.into(), diagonal: false, ..Default::default() };
+        assert_eq!(level.frame(w, h), (w, w * ratio), "{text}");
+        // On a wide page with little height, the height is what fits.
+        let low = level.frame(w, 100.0);
+        assert!((low.1 - 100.0).abs() < 0.01 && low.0 < w, "{text}: {low:?}");
+    }
+    assert_eq!((Watermark::default().opacity(), Watermark { semitransparent: false, ..Default::default() }.opacity()), (0.5, 1.0));
+}
+
 #[test]
 fn sections_and_section_mut() {
     let mut d = Document::from_text("a\nb\nc");
