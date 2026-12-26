@@ -19,6 +19,7 @@ mod read;
 mod settings;
 mod theme_fonts;
 mod units;
+mod watermark;
 mod write;
 mod xml;
 

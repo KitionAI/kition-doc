@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-watermark-in-docx
+feature: doc.design.page
+intent: >-
+  A watermark is saved in a .docx as the art text office programs keep one in, in every header the
+  pages show, and is the document's watermark again when the file is opened, to change or to take
+  out. The headers hold nothing of it then. A watermark another program made stays the art text of
+  its headers.
+layer: gate
+source:
+  kind: issue
+  from: "A document given a watermark, saved as .docx and opened again"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: watermark }
+  - cargo-test: { package: kition-doc-kit, test: roundtrip, filter: a_watermark_survives_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

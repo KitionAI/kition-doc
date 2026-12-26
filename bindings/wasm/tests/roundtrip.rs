@@ -522,6 +522,22 @@ fn themes_style_sets_and_page_background_survive_save_and_reopen() {
 }
 
 #[test]
+fn a_watermark_survives_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Annual review", "Body text of the review."]);
+    exec(&mut doc, "page.watermark", json!({ "text": "CONFIDENTIAL", "color": { "rgb": "#C00000" }, "diagonal": false }));
+    let mut reopened = assert_reads_survive_save_and_reopen(&mut doc, &[("file.compatibility", json!({}), "")], &["/settings/watermark"]);
+    assert_eq!(model(&reopened)["settings"]["watermark"]["text"], json!("CONFIDENTIAL"));
+    assert_survives_save_and_reopen(&mut doc);
+    // It is the document's again, and goes as it came.
+    exec(&mut reopened, "page.watermark", json!({ "remove": true }));
+    let mut gone = DocDocument::open(NAME, &reopened.save(Some(NAME)).unwrap()).unwrap();
+    assert_eq!(model(&gone)["settings"].get("watermark"), None);
+    let parts = exec(&mut gone, "file.inspect", json!({}))["parts"].clone();
+    assert!(parts.as_array().is_none_or(Vec::is_empty), "no header is left behind: {parts}");
+}
+
+#[test]
 fn tracked_changes_survive_save_and_reopen() {
     let mut doc = new_document();
     write_paragraphs(&mut doc, &["Alpha beta gamma delta", "Second line stays"]);

@@ -222,6 +222,8 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     } else {
         doc
     };
+    let marked = crate::watermark::in_headers(doc);
+    let doc = marked.as_ref().unwrap_or(doc);
     let kept_styles = kept_styles(doc);
     let mut wr = Writer {
         eq_number: 0,

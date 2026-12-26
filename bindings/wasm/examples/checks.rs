@@ -272,7 +272,7 @@ fn main() -> Result<(), String> {
         let bytes = std::fs::read(Path::new(&dir).join("basic.docx")).map_err(|error| format!("basic.docx: {error}"))?;
         return as_kdoc(Path::new(&dir), "basic.docx", &bytes, "basic.kdoc");
     }
-    // A watermark is kept in the kit's own format, not in a `.docx`.
+    // The watermark's fixture is a file of the kit's own format.
     let glyph = "check-missing-glyph.kdoc";
     if only.is_empty() || only.iter().any(|wanted| wanted == glyph) {
         use kition_kit::KitDocument;
