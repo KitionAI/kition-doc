@@ -17,6 +17,7 @@ mod marks;
 mod package;
 mod read;
 mod settings;
+mod sources;
 mod theme_fonts;
 mod units;
 mod watermark;

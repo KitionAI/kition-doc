@@ -290,6 +290,7 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<(Document, Vec<String>), Docx
     // Notes nothing refers to are never shown, and a save would not write them.
     doc.prune_notes();
     doc.ensure_nonempty();
+    crate::sources::read(&mut doc);
     crate::watermark::take(&mut doc);
     plain_stacking(&mut doc);
     Ok((doc, unread))

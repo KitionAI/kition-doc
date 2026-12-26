@@ -52,6 +52,7 @@ pub const OTHER_NAMESPACES: &[(&str, &str)] = &[
     ("ep", "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"),
     ("op", "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"),
     ("vt", "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"),
+    ("b", crate::sources::NAMESPACE),
     ("w16cid", "http://schemas.microsoft.com/office/word/2016/wordml/cid"),
     ("w16cex", "http://schemas.microsoft.com/office/word/2018/wordml/cex"),
     (crate::doc_field::PREFIX, crate::doc_field::NAMESPACE),
@@ -65,6 +66,7 @@ const STRICT: &[(&str, &str)] = &[
     ("a", "http://purl.oclc.org/ooxml/drawingml/main"),
     ("pic", "http://purl.oclc.org/ooxml/drawingml/picture"),
     ("m", "http://purl.oclc.org/ooxml/officeDocument/math"),
+    ("b", "http://purl.oclc.org/ooxml/officeDocument/bibliography"),
 ];
 
 fn prefix_for(uri: &[u8]) -> &'static str {

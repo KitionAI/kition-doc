@@ -588,27 +588,29 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         .iter()
         .filter_map(|(cid, pid)| doc.comments.get(cid).filter(|c| !c.mentions.is_empty() || c.suggest.is_some()).map(|c| (pid.as_str(), c)))
         .collect();
+    let mut own: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     if !extras.is_empty() {
-        let n =
-            (1u32..).find(|n| !wr.embeds.is_taken(&format!("customXml/item{n}.xml")) && !wr.embeds.is_taken(&format!("customXml/itemProps{n}.xml")));
-        if let Some(n) = n {
-            let mut item_rels = PartRels::default();
-            item_rels.add(crate::doc_id::CUSTOM_XML_PROPS, &format!("itemProps{n}.xml"), false);
-            let item = format!("customXml/item{n}.xml");
-            if !item_rels.is_empty() {
-                entries.push((format!("customXml/_rels/item{n}.xml.rels"), item_rels.xml()));
-            }
-            entries.push((item.clone(), crate::doc_id::part_xml(&extras)));
-            push_part(
-                &mut entries,
-                &mut overrides,
-                &format!("customXml/itemProps{n}.xml"),
-                crate::doc_id::props_xml(),
-                crate::doc_id::CT_ITEM_PROPS,
-                PartRels::default(),
-            );
-            rels.add(crate::doc_id::CUSTOM_XML, &crate::package::relative("word/document.xml", &item), false);
+        own.push((crate::doc_id::part_xml(&extras), crate::doc_id::props_xml()));
+    }
+    // The bibliography's sources, when they are not as the file had them: in its own part, else in a new one.
+    if let Some((kept, bytes)) = crate::sources::part(doc) {
+        match wr.embeds.parts.iter_mut().find(|(name, ..)| kept.as_deref() == Some(name.as_str())) {
+            Some((_, old, ..)) => *old = bytes,
+            None => own.push((bytes, crate::sources::props_xml())),
         }
+    }
+    let free =
+        (1u32..).filter(|n| !wr.embeds.is_taken(&format!("customXml/item{n}.xml")) && !wr.embeds.is_taken(&format!("customXml/itemProps{n}.xml")));
+    for (n, (part, props)) in free.zip(own) {
+        let mut item_rels = PartRels::default();
+        item_rels.add(crate::doc_id::CUSTOM_XML_PROPS, &format!("itemProps{n}.xml"), false);
+        let item = format!("customXml/item{n}.xml");
+        if !item_rels.is_empty() {
+            entries.push((format!("customXml/_rels/item{n}.xml.rels"), item_rels.xml()));
+        }
+        entries.push((item.clone(), part));
+        push_part(&mut entries, &mut overrides, &format!("customXml/itemProps{n}.xml"), props, crate::doc_id::CT_ITEM_PROPS, PartRels::default());
+        rels.add(crate::doc_id::CUSTOM_XML, &crate::package::relative("word/document.xml", &item), false);
     }
 
     // Parts of charts, diagrams and OLE objects kept from a file, as the objects written need them.

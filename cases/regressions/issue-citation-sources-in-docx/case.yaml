@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-citation-sources-in-docx
+feature: doc.references.citations-index
+intent: >-
+  The bibliography's sources are saved in a .docx where office programs keep them, and read from
+  the files those wrote, so that citations can be made, updated and given another style after the
+  document is opened again. A file's own list stays as it is while its sources do, and what Kition
+  Doc does not show of a source stays when another part of it changes.
+layer: gate
+source:
+  kind: issue
+  from: "A document with citations, saved as .docx and opened again"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: citation_sources }
+  - cargo-test: { package: kition-doc-docx, lib: true, filter: "sources::tests" }
+  - cargo-test: { package: kition-doc-kit, test: roundtrip, filter: bibliography_sources_survive_save_and_reopen }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

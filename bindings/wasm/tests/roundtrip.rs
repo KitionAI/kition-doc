@@ -647,6 +647,22 @@ fn citations_and_bibliography_survive_save_and_reopen() {
 }
 
 #[test]
+fn bibliography_sources_survive_save_and_reopen() {
+    let mut doc = new_document();
+    write_paragraphs(&mut doc, &["Teams share offices", "Closing"]);
+    caret_at_end(&mut doc, 0);
+    let chen = json!({ "tag": "Chen2021", "kind": "book", "author": "Chen, Mei", "title": "Shared Spaces", "year": "2021", "publisher": "Harbor Books", "city": "Portland" });
+    exec(&mut doc, "citation.insert", json!({ "source": chen }));
+    exec(&mut doc, "citation.sources", json!({ "add": { "author": "Rivera, Alex", "title": "Open Plans", "year": "2019", "journal": "Offices" } }));
+    let mut reopened = assert_reads_survive_save_and_reopen(&mut doc, &[("citation.sources", json!({}), "")], &["/sources"]);
+    // The commands that need the sources work on the opened file.
+    exec(&mut reopened, "citation.style", json!({ "style": "mla" }));
+    caret_at_end(&mut reopened, 1);
+    exec(&mut reopened, "citation.insert", json!({ "tag": "Rivera2019" }));
+    assert_eq!(texts(&mut reopened), ["Teams share offices(Chen)", "Closing(Rivera)"]);
+}
+
+#[test]
 fn figure_index_and_authority_tables_survive_save_and_reopen() {
     let mut doc = new_document();
     write_paragraphs(&mut doc, &["Teams share offices. Smith v. Jones decided it.", "Closing"]);

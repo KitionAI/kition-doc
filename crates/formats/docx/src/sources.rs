@@ -1,0 +1,278 @@
+//! The bibliography's sources in a `.docx` file: a custom XML part, `b:Sources` (ECMA-376 Part 1,
+//! section 22.6), where office programs keep what a document's `CITATION` fields name.
+//!
+//! The part a file has is kept as it is while the document has the same sources. When they
+//! changed, only what changed in them is written anew ([`part`]): a source says more than Kition
+//! shows (editors, an edition, the day a page was read), and that stays.
+
+use kition_doc_doc::{Document, Source};
+
+use crate::doc_id::CUSTOM_XML;
+use crate::package::{KEPT_PARTS, rel_is};
+use crate::xml::{self, El, Node, esc};
+
+/// The bibliography's namespace, `b` in this crate's names.
+pub(crate) const NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography";
+/// The `ds:itemID` of a part made here.
+const ITEM_ID: &str = "{0D5E3A71-52C4-4B0F-8E29-6B697469736F}";
+
+/// The elements that hold each text of a source ([`texts`]), the usual one first.
+const ELEMENTS: [&[&str]; 8] = [
+    &["b:Title", "b:InternetSiteTitle"],
+    &["b:Year"],
+    &["b:Publisher", "b:Institution", "b:ProductionCompany"],
+    &["b:City"],
+    &["b:JournalName", "b:PeriodicalTitle"],
+    &["b:Volume"],
+    &["b:Pages"],
+    &["b:URL"],
+];
+
+fn texts(s: &mut Source) -> [&mut String; 8] {
+    [&mut s.title, &mut s.year, &mut s.publisher, &mut s.city, &mut s.journal, &mut s.volume, &mut s.pages, &mut s.url]
+}
+
+/// The document's sources as the file has them.
+pub(crate) fn read(doc: &mut Document) {
+    if let Some((_, root)) = kept(doc) {
+        doc.sources = sources(&root);
+    }
+}
+
+/// The part to write when the document's sources are not the ones its file had: the name of the
+/// file's part to put it in, if it has one, and its bytes.
+pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
+    let (name, root) = match kept(doc) {
+        Some((name, root)) => (Some(name), root),
+        None => (None, El { name: "b:Sources".into(), ..Default::default() }),
+    };
+    if sources(&root) == doc.sources {
+        return None;
+    }
+    let mut old: Vec<&El> = root.els().filter(|e| e.name == "b:Source").collect();
+    let mut out = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{}<b:Sources"#, "\n");
+    for (name, value) in root.attrs.iter().filter(|(name, _)| !name.contains(':')) {
+        out.push_str(&format!(r#" {name}="{}""#, esc(value)));
+    }
+    out.push_str(&format!(r#" xmlns:b="{NAMESPACE}" xmlns="{NAMESPACE}">"#));
+    for source in &doc.sources {
+        let at = old.iter().position(|e| text(e, &["b:Tag"]) == source.tag);
+        let element = match at {
+            Some(at) => old.remove(at).clone(),
+            None => El {
+                name: "b:Source".into(),
+                kids: vec![Node::El(leaf("b:Tag", &source.tag)), Node::El(leaf("b:SourceType", type_of(source)))],
+                ..Default::default()
+            },
+        };
+        out.push_str(&with(element, source).to_xml());
+    }
+    // One no citation can name: nothing took it out.
+    for element in old.into_iter().filter(|e| source(e).is_none()) {
+        out.push_str(&element.to_xml());
+    }
+    out.push_str("</b:Sources>");
+    Some((name, out.into_bytes()))
+}
+
+/// The properties part of a part made here.
+pub(crate) fn props_xml() -> Vec<u8> {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>{}<ds:datastoreItem ds:itemID="{ITEM_ID}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#,
+        "\n"
+    )
+    .into_bytes()
+}
+
+/// The file's part that holds sources, among those kept as it had them, and its name.
+fn kept(doc: &Document) -> Option<(String, El)> {
+    let parts = doc.passthrough.get(KEPT_PARTS)?;
+    String::from_utf8_lossy(parts).lines().find_map(|line| {
+        let mut fields = line.split('\t').skip(1);
+        let (kind, part) = (fields.next()?, fields.next()?);
+        let root = xml::parse(doc.passthrough.get(part).filter(|_| rel_is(kind, CUSTOM_XML))?).ok()?;
+        (root.name == "b:Sources").then(|| (part.to_owned(), root))
+    })
+}
+
+fn sources(root: &El) -> Vec<Source> {
+    root.els().filter(|e| e.name == "b:Source").filter_map(source).collect()
+}
+
+/// A source as Kition has it; `None` for one without a tag.
+fn source(e: &El) -> Option<Source> {
+    let tag = text(e, &["b:Tag"]);
+    if tag.is_empty() {
+        return None;
+    }
+    let mut out = Source { tag, kind: kind_of(&text(e, &["b:SourceType"])).into(), author: author(e), ..Default::default() };
+    for (names, value) in ELEMENTS.iter().zip(texts(&mut out)) {
+        *value = text(e, names);
+    }
+    Some(out)
+}
+
+/// The text of the first of `names` that has some.
+fn text(e: &El, names: &[&str]) -> String {
+    names.iter().filter_map(|name| e.child(name)).map(|c| c.text().trim().to_owned()).find(|t| !t.is_empty()).unwrap_or_default()
+}
+
+fn leaf(name: &str, text: &str) -> El {
+    El { name: name.into(), kids: vec![Node::Text(text.into())], ..Default::default() }
+}
+
+/// `e` saying what `source` does; what it says already stays as it is written.
+fn with(mut e: El, source: &Source) -> El {
+    let Some(mut was) = self::source(&e) else { return e };
+    if was.kind != source.kind {
+        set(&mut e, &["b:SourceType"], type_of(source));
+    }
+    if was.author != source.author {
+        set_author(&mut e, &source.author);
+    }
+    for ((names, was), is) in ELEMENTS.iter().zip(texts(&mut was)).zip(texts(&mut source.clone())) {
+        if *was != *is {
+            set(&mut e, names, is);
+        }
+    }
+    e
+}
+
+/// Puts `value` where [`text`] finds it; takes the elements out for none.
+fn set(e: &mut El, names: &[&str], value: &str) {
+    if value.is_empty() {
+        e.kids.retain(|kid| !matches!(kid, Node::El(c) if names.contains(&c.name.as_str())));
+        return;
+    }
+    let shown = names.iter().find(|name| e.child(name).is_some_and(|c| !c.text().trim().is_empty())).or(names.first());
+    let Some(name) = shown else { return };
+    let new = leaf(name, value);
+    let old = e.kids.iter_mut().find_map(|kid| match kid {
+        Node::El(c) if c.name == *name => Some(c),
+        _ => None,
+    });
+    match old {
+        Some(old) => *old = new,
+        None => e.kids.push(Node::El(new)),
+    }
+}
+
+/// The authors, `Last, First; Last, First`: persons, or the name of an organisation.
+fn author(e: &El) -> String {
+    let Some(role) = e.child("b:Author").and_then(|roles| roles.child("b:Author").or_else(|| roles.els().next())) else { return String::new() };
+    let Some(names) = role.child("b:NameList") else { return text(role, &["b:Corporate"]) };
+    let person = |p: &El| {
+        let first = [text(p, &["b:First"]), text(p, &["b:Middle"])].join(" ");
+        [text(p, &["b:Last"]).as_str(), first.trim()].iter().filter(|name| !name.is_empty()).copied().collect::<Vec<_>>().join(", ")
+    };
+    names.els().filter(|e| e.name == "b:Person").map(person).filter(|name| !name.is_empty()).collect::<Vec<_>>().join("; ")
+}
+
+/// Writes the authors anew. Who edited or translated the work stays.
+fn set_author(e: &mut El, authors: &str) {
+    let people = authors.split(';').map(str::trim).filter(|name| !name.is_empty()).map(|name| {
+        let (last, first) = name.split_once(',').unwrap_or((name, ""));
+        let names = [("b:Last", last.trim()), ("b:First", first.trim())];
+        let kids = names.into_iter().filter(|(_, name)| !name.is_empty()).map(|(tag, name)| Node::El(leaf(tag, name))).collect();
+        Node::El(El { name: "b:Person".into(), kids, ..Default::default() })
+    });
+    let people: Vec<Node> = people.collect();
+    let at = e.kids.iter().position(|kid| matches!(kid, Node::El(c) if c.name == "b:Author"));
+    let mut roles = match at.map(|at| e.kids.remove(at)) {
+        Some(Node::El(roles)) => roles,
+        _ => El { name: "b:Author".into(), ..Default::default() },
+    };
+    // The role `author` reads: the author's, or the only one there is (a film's director).
+    let role = roles.child("b:Author").or_else(|| roles.els().next()).map_or_else(|| "b:Author".to_owned(), |role| role.name.clone());
+    roles.kids.retain(|kid| !matches!(kid, Node::El(c) if c.name == role));
+    if !people.is_empty() {
+        let names = El { name: "b:NameList".into(), kids: people, ..Default::default() };
+        roles.kids.insert(0, Node::El(El { name: role, kids: vec![Node::El(names)], ..Default::default() }));
+    }
+    if roles.els().next().is_some() {
+        e.kids.insert(at.unwrap_or(e.kids.len()), Node::El(roles));
+    }
+}
+
+/// The kind of source a file's type is.
+fn kind_of(source_type: &str) -> &'static str {
+    match source_type {
+        "Book" | "BookSection" => "book",
+        "JournalArticle" | "ArticleInAPeriodical" => "article",
+        "InternetSite" | "DocumentFromInternetSite" | "ElectronicSource" => "website",
+        "Report" => "report",
+        "Film" => "film",
+        _ => "other",
+    }
+}
+
+/// The type a file gives a source.
+fn type_of(source: &Source) -> &'static str {
+    let kind = if source.kind.is_empty() { source.likely_kind() } else { source.kind.as_str() };
+    match kind {
+        "book" => "Book",
+        "article" => "JournalArticle",
+        "website" => "InternetSite",
+        "report" => "Report",
+        "film" => "Film",
+        _ => "Misc",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(xml: &str) -> El {
+        xml::parse(format!(r#"<b:Source xmlns:b="{NAMESPACE}">{xml}</b:Source>"#).as_bytes()).unwrap()
+    }
+
+    /// Every text of a source is read from what it was written to, new or changed or taken out.
+    #[test]
+    fn a_source_reads_back_as_it_was_written() {
+        let full = Source {
+            tag: "Chen2021".into(),
+            kind: "article".into(),
+            author: "Chen, Mei; van der Berg, Jan; Harbor Commission".into(),
+            title: "Shared <Spaces> & Places".into(),
+            year: "2021".into(),
+            publisher: "Harbor Books".into(),
+            city: "Portland".into(),
+            journal: "Cities".into(),
+            volume: "12".into(),
+            pages: "4-9".into(),
+            url: "https://example.com/a?b=1&c=2".into(),
+        };
+        let bare = Source { tag: "Chen2021".into(), kind: "book".into(), ..Default::default() };
+        let element = |s: &Source| with(parsed(&format!("<b:Tag>{}</b:Tag><b:SourceType>Misc</b:SourceType>", s.tag)), s);
+        for (from, to) in [(&bare, &full), (&full, &bare), (&full, &full)] {
+            assert_eq!(source(&element(from)).as_ref(), Some(from));
+            assert_eq!(source(&with(element(from), to)).as_ref(), Some(to));
+        }
+    }
+
+    /// A change of one text leaves everything else a source says, also what Kition does not show.
+    #[test]
+    fn a_change_leaves_the_rest_of_a_source() {
+        let old = parsed(concat!(
+            "<b:Tag>Riv19</b:Tag><b:SourceType>BookSection</b:SourceType><b:Guid>{1}</b:Guid>",
+            "<b:Author><b:Author><b:NameList><b:Person><b:Last>Rivera</b:Last><b:Middle>B.</b:Middle><b:First>Alex</b:First></b:Person></b:NameList></b:Author>",
+            "<b:Editor><b:NameList><b:Person><b:Last>Okoro</b:Last></b:Person></b:NameList></b:Editor></b:Author>",
+            "<b:Title>Harbors</b:Title><b:Edition>2</b:Edition>"
+        ));
+        let read = source(&old).unwrap();
+        assert_eq!((read.kind.as_str(), read.author.as_str(), read.title.as_str()), ("book", "Rivera, Alex B.", "Harbors"));
+        assert_eq!(with(old.clone(), &read), old, "nothing changed");
+        let titled = with(old.clone(), &Source { title: "Ports".into(), ..read.clone() });
+        assert_eq!(titled.to_xml(), old.to_xml().replace("Harbors", "Ports"));
+        let named = with(old.clone(), &Source { author: "Rivera, Ana".into(), ..read }).to_xml();
+        assert!(named.contains("<b:First>Ana</b:First>") && named.contains("Okoro") && !named.contains("Alex"), "{named}");
+        // An organisation, and a film's director.
+        let who = |xml: &str| source(&parsed(&format!("<b:Tag>T</b:Tag><b:Author>{xml}</b:Author>"))).unwrap().author;
+        assert_eq!(who("<b:Author><b:Corporate>Harbor Commission</b:Corporate></b:Author>"), "Harbor Commission");
+        assert_eq!(
+            who("<b:Director><b:NameList><b:Person><b:Last>Sato</b:Last><b:First>Yu</b:First></b:Person></b:NameList></b:Director>"),
+            "Sato, Yu"
+        );
+    }
+}
