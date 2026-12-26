@@ -1265,10 +1265,9 @@ fn settings_core_theme_round_trip() {
     assert_eq!(r.settings, d.settings);
     assert_eq!(r.theme, d.theme);
     assert_eq!(r.properties, d.properties);
-    // Watermarks aren't stored in DOCX by this crate (yet).
     let mut w = d.clone();
     w.settings.watermark = Some(Watermark::default());
-    assert_eq!(rt(&w).settings.watermark, None);
+    assert_eq!(rt(&w).settings.watermark, w.settings.watermark);
 }
 
 #[test]
