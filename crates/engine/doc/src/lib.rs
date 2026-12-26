@@ -1481,10 +1481,11 @@ impl Document {
     /// tools name it by, written into the file on save). In story order (the body, then each part
     /// by id; inside a table each row before its cells), the first holder of a valid id keeps it;
     /// a paragraph or row without one, or repeating an earlier one (the second half of a split, a
-    /// paste, a copy), gets a fresh id. A fresh id is derived from the item's place and text and
-    /// probed upward past every id in use, so the same document always gets the same ids and two
-    /// writers adding different paragraphs rarely pick the same one. Answers whether it changed
-    /// anything.
+    /// paste, a copy), gets a fresh id. A fresh id is derived from the item's place in its story and
+    /// its text and probed upward past every id in use, so the same document always gets the same ids
+    /// and two writers adding different paragraphs rarely pick the same one. A header, note or comment
+    /// is known by its kind and its place among those of its kind, so a paragraph more in the text
+    /// gives none in them another id. Answers whether it changed anything.
     pub fn ensure_para_ids(&mut self) -> bool {
         let paragraphs = self.ensure_paragraph_and_row_ids();
         let tables = self.ensure_table_ids();
@@ -1687,10 +1688,15 @@ impl Document {
         // Every id in use anywhere is taken; `seen` follows story order for first-keeps.
         let mut used: HashSet<u32> = held;
         let mut seen = HashSet::new();
-        let mut counter = 0usize;
-        let mut changed = fix(&mut self.body, 0, 0, &mut seen, &mut used, &mut counter);
-        for (id, part) in self.parts.iter_mut() {
-            changed |= fix(&mut part.blocks, 0, u64::from(*id) + 1, &mut seen, &mut used, &mut counter);
+        let mut changed = fix(&mut self.body, 0, 0, &mut seen, &mut used, &mut 0);
+        let mut of_kind = [0u64; 6];
+        for part in self.parts.values_mut() {
+            let kind = part.kind as usize;
+            let place = of_kind.get_mut(kind).map_or(0, |count| {
+                *count += 1;
+                *count
+            });
+            changed |= fix(&mut part.blocks, 0, ((kind as u64 + 1) << 32) | place, &mut seen, &mut used, &mut 0);
         }
         changed
     }

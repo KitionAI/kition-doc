@@ -245,11 +245,17 @@ fn one_changed(saved: &[u8]) -> String {
     without_ids(&main)
 }
 
-/// The comments of a file, as its part of them has them.
-fn remarks_of(file: &[u8]) -> String {
-    let part = text(file, REMARKS);
+/// The comments of the file `before` are in the part of the comments of `after` as they were, but for
+/// the ids of their paragraphs, by which what stands beside the comments names them. That part.
+fn remarks_beside(before: &[u8], after: &[u8]) -> String {
+    let part = text(before, REMARKS);
     let (from, to) = (part.find("<w:comment ").unwrap(), part.find("</w:comments>").unwrap());
-    part[from..to].to_owned()
+    let remarks = text(after, REMARKS);
+    let is = without_ids(&remarks);
+    for one in part[from..to].split_inclusive("</w:comment>") {
+        assert_eq!(is.matches(one).count(), 1, "{one}: {remarks}");
+    }
+    remarks
 }
 
 /// The letter's text with each of `pieces` in place of the paragraph it stands for.
@@ -295,8 +301,8 @@ fn with_its_stored_state_it_is_the_file_too() {
     let doc = DocDocument::open_with_kdm_state_keeping(NAME, &file, &first.snapshot().unwrap(), &first.blobs().unwrap(), true).unwrap();
     let saved = save(&doc);
     comment_added(&file, &saved);
-    let remarks = text(&saved, REMARKS);
-    assert!(remarks.contains("Too low") && remarks.contains(&remarks_of(&file)), "{remarks}");
+    let remarks = remarks_beside(&file, &saved);
+    assert!(remarks.contains("Too low"), "{remarks}");
 }
 
 #[test]
@@ -366,13 +372,17 @@ fn a_new_comment_takes_a_number_of_its_own_and_the_other_stays() {
     run(&mut doc, "comment.add", json!({"body": "Too low", "name": "Ada"}));
     let saved = save(&doc);
     comment_added(&file, &saved);
-    let remarks = text(&saved, REMARKS);
-    assert!(remarks.contains(&remarks_of(&file)) && remarks.contains("Too low"), "{remarks}");
+    let remarks = remarks_beside(&file, &saved);
+    assert!(remarks.contains("Too low"), "{remarks}");
     let main = text(&saved, MAIN);
     assert!(main.contains(ASKED) && main.contains(TITLE) && main.contains(PICTURE) && main.contains(CLOSE), "{main}");
     assert_eq!(["4", "9"].map(|id| remarks.matches(&format!("<w:comment w:id=\"{id}\"")).count()), [1, 1], "{remarks}");
     let read = run(&mut open(&saved), "comment.list", json!({})).to_string();
     assert!(read.contains("Which wall?") && read.contains("Too low"), "{read}");
+    // When it was written stands beside the comments, by the id of its paragraph.
+    let (ids, times) = (text(&saved, "word/commentsIds.xml"), text(&saved, "word/commentsExtensible.xml"));
+    let paragraph = remarks.split("w14:paraId=\"").nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+    assert!(ids.contains(paragraph) && times.contains("w16cex:dateUtc=\""), "{ids} {times}");
 }
 
 #[test]
@@ -498,7 +508,7 @@ fn a_list_started_anew_is_made_by_a_definition_of_the_file() {
         <w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr></w:lvl></w:abstractNum>\
         <w:num w:numId=\"7\"><w:abstractNumId w:val=\"9\"/></w:num>";
     let file = small(&(item("One") + &item("Two") + &item("Three")), &[("numbering", numbering)], &[]);
-    let first = open(&file);
+    let mut first = open(&file);
     let stored = DocDocument::open_with_kdm_state_keeping(NAME, &file, &first.snapshot().unwrap(), &first.blobs().unwrap(), true).unwrap();
     for mut doc in [first, stored] {
         assert!(save(&doc) == file);

@@ -142,7 +142,7 @@ pub(crate) fn all_para_ids(doc: &Document) -> HashSet<u32> {
     out.into_iter().filter(|id| *id != 0).collect()
 }
 
-/// `doc` with none of the ids `gone`.
+/// `doc` with none of the ids `gone`, for its comments either.
 pub(crate) fn without_para_ids(doc: &Document, gone: &HashSet<u32>) -> Document {
     fn clear(blocks: &mut Blocks, gone: &HashSet<u32>, depth: usize) {
         for block in blocks.iter_mut() {
@@ -167,6 +167,13 @@ pub(crate) fn without_para_ids(doc: &Document, gone: &HashSet<u32>) -> Document 
     let mut doc = doc.clone();
     clear(&mut doc.body, gone, 0);
     doc.parts.values_mut().for_each(|part| clear(&mut part.blocks, gone, 0));
+    let of_comment = |id: &str| u32::from_str_radix(id, 16).is_ok_and(|id| gone.contains(&id));
+    let unmarked: Vec<u32> = doc.comments.iter().filter(|(_, comment)| of_comment(&comment.para_id)).map(|(id, _)| *id).collect();
+    for id in unmarked {
+        if let Some(comment) = doc.comments.get_mut(&id) {
+            comment.para_id = String::new();
+        }
+    }
     doc
 }
 

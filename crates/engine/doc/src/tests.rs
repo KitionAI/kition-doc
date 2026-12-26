@@ -337,3 +337,25 @@ fn custom_props_set_get_remove() {
     assert!(!d.remove_custom_prop("other"));
     assert_eq!(d.custom_props().len(), 1);
 }
+
+/// A paragraph of a note without an id is known by its place in the note: a paragraph more in the
+/// text, or a comment before it, gives it no other id.
+#[test]
+fn an_id_goes_by_the_place_in_a_story_and_not_by_what_else_there_is() {
+    let words = |text: &str| vec![para_block(Paragraph::with_text(text, props::CharProps::default()))];
+    let id = |text: &str, remarks: usize, notes: usize| {
+        let mut d = Document::from_text(text);
+        for _ in 0..remarks {
+            d.add_part(PartKind::Comment, words("Which wall?"));
+        }
+        let mut note = 0;
+        for _ in 0..notes {
+            note = d.add_part(PartKind::Footnote, words("Weather permitting"));
+        }
+        d.ensure_para_ids();
+        d.parts[&note].blocks[0].as_para().unwrap().props.para_id.unwrap()
+    };
+    let first = id("One", 0, 1);
+    assert_eq!((id("One\nTwo", 0, 1), id("One", 2, 1)), (first, first));
+    assert_ne!(id("One", 0, 2), first, "another note with the same words");
+}

@@ -10,7 +10,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use kition_doc_doc::{Document, PartKind};
+use kition_doc_doc::{Comment, Document, PartKind};
 use kition_office_core::original::{self, File, Limits, Parts, Rules, free_name};
 
 use crate::names::{Names, all_para_ids, para_ids, without_para_ids};
@@ -72,7 +72,8 @@ pub fn write_over<K>(
     // Both writings are of the file's kind: the main part says of itself which it is.
     let kind = base.names.flavor;
     let beside = theirs.beside(flavor.macros());
-    let threads = beside.threads || now.doc.comments.values().any(|comment| comment.parent.is_some() || comment.resolved);
+    let says_more = |comment: &Comment| comment.parent.is_some() || comment.resolved || !comment.date_utc.is_empty();
+    let threads = beside.threads || now.doc.comments.values().any(says_more);
     let [was, is] = KeptStyles::of_both(&known, now.doc);
     let as_read = Beside { macros: kind.macros(), ids: false, ..beside };
     let before = theirs.placed(written(&known, kind, as_read, base.names, &was), base.names);
@@ -87,7 +88,7 @@ pub fn write_over<K>(
     if !own_properties && kind == flavor && before.parts.alike(&after.parts) {
         return Ok((file.bytes.to_vec(), Some(now.names.clone())));
     }
-    let mut own = theirs.unmarked_comments(&before, &after, &names);
+    let mut own = theirs.unmarked_comments(&before, &after, &names, &given.new);
     if own_properties {
         own.extend(["core", "app", "custom"].map(|of| format!("docprops/{of}.xml")));
     }
@@ -132,35 +133,66 @@ struct Given {
     left: HashSet<u32>,
 }
 
-/// A paragraph without an id gets one from its place and its text. As long as that is the one it has
-/// in the open document, nothing is written for it into a file that has no ids.
+/// A paragraph without an id gets one from its place and its text ([`Document::ensure_para_ids`]). As
+/// long as that is the one it has in the open document, nothing is written for it into a file that has
+/// no ids.
 fn given(now: &Document, base: Named<'_>) -> Given {
-    let body = |doc: &Document| {
-        let mut out = Vec::new();
-        para_ids(&doc.body, 0, &mut out);
-        out
-    };
     let mut given = Given { new: HashSet::new(), left: all_para_ids(base.doc).difference(&base.names.paragraphs).copied().collect() };
+    // The headers count by their place among the headers, the notes among the notes: where one came
+    // or went, that of the others may be another. What stands beside the comments names their
+    // paragraphs, so once anything is new there these have to say their ids.
+    let of_kind = |doc: &Document, kind| doc.parts.iter().filter(|(_, part)| part.kind == kind).map(|(id, _)| *id).collect::<Vec<_>>();
+    let kinds = [PartKind::Header, PartKind::Footer, PartKind::Footnote, PartKind::Endnote, PartKind::Comment, PartKind::TextBox];
+    for kind in kinds.into_iter().filter(|_| !given.left.is_empty()) {
+        let is = of_kind(now, kind);
+        if is != of_kind(base.doc, kind) || (kind == PartKind::Comment && now.comments != base.doc.comments) {
+            let mut ids = Vec::new();
+            is.iter().filter_map(|part| now.parts.get(part)).for_each(|part| para_ids(&part.blocks, 0, &mut ids));
+            given.said(ids);
+        }
+    }
     if given.left.is_empty() {
         return given;
     }
-    let is = body(now);
+    // The ids a reader gives those that are left, by the ones they have. A document may count its
+    // parts another way than who reads the file does: there both sides are off by the same.
+    let read = |doc: &Document, left: &HashSet<u32>| {
+        let mut read = without_para_ids(doc, left);
+        read.ensure_para_ids();
+        let ids = |doc: &Document| {
+            let mut out = [Vec::new(), Vec::new()];
+            para_ids(&doc.body, 0, &mut out[0]);
+            doc.parts.values().for_each(|part| para_ids(&part.blocks, 0, &mut out[1]));
+            out
+        };
+        let pairs = |(is, read): (Vec<u32>, Vec<u32>)| is.into_iter().zip(read).filter(|(is, _)| left.contains(is)).collect::<Vec<_>>();
+        let [body, parts] = ids(doc);
+        let [read_body, read_parts] = ids(&read);
+        (pairs((body, read_body)), pairs((parts, read_parts)))
+    };
+    let mut in_parts = Vec::new();
+    base.doc.parts.values().for_each(|part| para_ids(&part.blocks, 0, &mut in_parts));
+    let was: HashMap<u32, u32> =
+        if in_parts.iter().any(|id| given.left.contains(id)) { read(base.doc, &given.left).1.into_iter().collect() } else { HashMap::new() };
     // One that is said may take the place of another that was given.
     for _ in 0..4 {
-        let mut read = without_para_ids(now, &given.left);
-        read.ensure_para_ids();
-        let other = is.iter().zip(body(&read)).filter(|(is, read)| *is != read).map(|(is, _)| *is);
-        let other: Vec<u32> = other.filter(|id| given.left.contains(id)).collect();
-        if other.is_empty() {
+        let (body, parts) = read(now, &given.left);
+        let others = body.into_iter().filter(|(is, read)| is != read).chain(parts.into_iter().filter(|(is, read)| was.get(is) != Some(read)));
+        let others: Vec<u32> = others.map(|(is, _)| is).collect();
+        if others.is_empty() {
             return given;
         }
-        for id in other {
-            given.left.remove(&id);
-            given.new.insert(id);
-        }
+        given.said(others);
     }
     given.new.extend(given.left.drain());
     given
+}
+
+impl Given {
+    /// The file has to say those of `ids` it does not.
+    fn said(&mut self, ids: Vec<u32>) {
+        self.new.extend(ids.into_iter().filter(|id| self.left.remove(id)));
+    }
 }
 
 /// The file a document is written over.
@@ -294,7 +326,7 @@ impl Theirs {
     /// The part with the comments, where it must be Kition's own: who answers whom and what is
     /// resolved is said beside it of the comments by the ids of their paragraphs, which the file's
     /// does not have for all of them.
-    fn unmarked_comments(&self, before: &Placed, now: &Placed, names: &Names) -> BTreeSet<String> {
+    fn unmarked_comments(&self, before: &Placed, now: &Placed, names: &Names, said: &HashSet<u32>) -> BTreeSet<String> {
         let Some(name) = self.single(rt::COMMENTS) else { return BTreeSet::new() };
         let beside = [rt::COMMENTS_EX, rt::COMMENTS_IDS].map(|kind| {
             let written = SINGLE.iter().find(|(of, _)| *of == kind).map(|(_, name)| *name).unwrap_or_default();
@@ -302,7 +334,8 @@ impl Theirs {
         });
         let differs = beside.iter().chain(&now.mentions).any(|name| before.parts.get(name) != now.parts.get(name));
         let theirs = self.parts.get(name).map(|bytes| String::from_utf8_lossy(bytes)).unwrap_or_default();
-        let unmarked = |(comment, paragraph): &(u32, String)| names.comments.contains_key(comment) && !theirs.contains(paragraph.as_str());
+        let marked = |paragraph: &str| u32::from_str_radix(paragraph, 16).is_ok_and(|id| said.contains(&id)) || theirs.contains(paragraph);
+        let unmarked = |(comment, paragraph): &(u32, String)| names.comments.contains_key(comment) && !marked(paragraph);
         if differs && now.comments.iter().any(unmarked) { BTreeSet::from([name.to_ascii_lowercase()]) } else { BTreeSet::new() }
     }
 }
