@@ -301,6 +301,11 @@ those of the face it takes without Carlito). They are read, not compiled in, so 
 executable holds them. `bindings/wasm/tests/package_fonts.rs` and the tests of `bindings/headless` draw
 with every font, as the page and the program do.
 
+Tests that depend on a particular font being absent or on fixed text measurements hold a
+`kition_doc_fonts::repository_fonts_only()` guard. While it is held, lookups on that test's
+thread use the kit's fonts without the machine's installed faces. Other tests keep their own
+view of the installed fonts.
+
 A font whose licence forbids embedding (`OS/2` fsType) is not written into a PDF: its text is drawn as
 outlines, with the text itself hidden behind them.
 

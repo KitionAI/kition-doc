@@ -15,9 +15,9 @@ mod repository;
 pub mod to_come;
 pub mod word;
 
-#[cfg(any(test, feature = "testing"))]
-pub use fontdb::no_system_fonts;
 pub use fontdb::{FALLBACK_FAMILY, FaceRef, FontDb, FontFace, base_style, compiled_in, fonts_from_package, system_font_dirs};
+#[cfg(any(test, feature = "testing"))]
+pub use fontdb::{no_system_fonts, repository_fonts_only};
 pub use harfrust::Feature;
 use harfrust::{Direction, ShapeOptions, Tag, UnicodeBuffer};
 pub use kurbo::BezPath;

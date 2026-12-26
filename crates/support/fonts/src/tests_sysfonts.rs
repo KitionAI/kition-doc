@@ -212,6 +212,20 @@ fn font_charset_selects_a_regional_face_without_replacing_available_fonts() {
 }
 
 #[test]
+fn repository_fonts_are_local_to_the_test() {
+    let name = "Local Sans 31";
+    let db = FontDb::global();
+    assert_eq!(db.add_font(renamed_to("source-sans-3/SourceSans3-Regular.ttf", name)), 1);
+    assert!(!word::resolve(name, false, false).substituted);
+    {
+        let _fonts = repository_fonts_only();
+        assert!(word::resolve(name, false, false).substituted);
+        std::thread::spawn(move || assert!(!word::resolve(name, false, false).substituted)).join().unwrap();
+    }
+    assert!(!word::resolve(name, false, false).substituted);
+}
+
+#[test]
 fn late_font_registration_replaces_memoized_word_substitution() {
     let before = word::resolve(FAMILY, false, false);
     assert!(before.substituted);
