@@ -298,6 +298,10 @@ fn drawing_sample(ty: &str, member: &str) -> Value {
         ("stroke" | "fill", "color") | ("run", "color") => color(),
         ("stroke", "width") => json!(2),
         ("stroke", "dash") => json!("dash"),
+        ("stroke", "cap") => json!("round"),
+        ("stroke", "join") => json!("bevel"),
+        ("stroke", "head") => json!({ "kind": "triangle" }),
+        ("stroke", "tail") => json!({ "kind": "arrow", "width": "large" }),
         ("stroke" | "fill", "none") | ("fill", "background") => json!(true),
         ("fill", "gradient") => {
             json!({ "stops": [{ "position": 0, "color": color() }, { "position": 1, "color": { "theme": "accent1" } }], "angle": 45 })
@@ -352,10 +356,6 @@ const NOT_IN_A_DOCUMENT: &[(&str, &str)] = &[
     ("text", "textDirection"),
     ("text", "columns"),
     ("text", "columnSpacing"),
-    ("paragraph", "bullet"),
-    ("paragraph", "level"),
-    ("paragraph", "bulletColor"),
-    ("paragraph", "bulletSize"),
     ("run", "stroke"),
     ("run", "effects"),
     ("effects", "bevel"),
@@ -394,6 +394,10 @@ async fn a_drawing_objects_types_take_the_members_they_list_and_no_other() {
                 if paragraph.get("runs").is_none() {
                     paragraph["runs"] = json!([{ "text": "c" }]);
                 }
+                // A list's level, colour and size go with its bullet.
+                if ["level", "bulletColor", "bulletSize"].iter().any(|member| paragraph.get(member).is_some()) {
+                    paragraph["bullet"] = json!({ "kind": "numbered", "scheme": "arabicPeriod" });
+                }
                 ("drawing.text", json!({ "ids": ids, "text": { "paragraphs": [paragraph] } }))
             }
             _ => {
@@ -431,7 +435,7 @@ async fn a_drawing_objects_types_take_the_members_they_list_and_no_other() {
         ("run", line(&text_types, "office.Run")),
     ];
     assert_eq!(listed[1].1, names(&["background", "color", "gradient", "none", "pattern"]), "a fill's forms");
-    assert_eq!(listed[2].1, names(&["color", "dash", "none", "width"]), "a stroke's members");
+    assert_eq!(listed[2].1, names(&["cap", "color", "dash", "head", "join", "none", "tail", "width"]), "a stroke's members");
     for (ty, members) in &listed {
         assert!(members.len() >= 4, "{ty}: {members:?}");
         for member in members.iter().filter(|member| !matches!((*ty, member.as_str()), ("paragraph", "runs") | ("run", "text"))) {
@@ -460,16 +464,9 @@ async fn a_drawing_objects_types_take_the_members_they_list_and_no_other() {
         assert!(refused.contains("zzz") || refused.contains("a fill is {color}") || refused.contains("`text` is the text object"), "{ty}: {refused}");
     }
     // What a stored stroke holds besides and the command does not write.
-    for (member, value) in [
-        ("cap", json!("round")),
-        ("join", json!("bevel")),
-        ("head", json!({ "kind": "triangle" })),
-        ("tail", json!({ "kind": "arrow" })),
-        ("compound", json!("double")),
-        ("miterLimit", json!(8)),
-        ("penAlign", json!("inside")),
-        ("fill", json!({ "color": color() })),
-    ] {
+    for (member, value) in
+        [("compound", json!("double")), ("miterLimit", json!(8)), ("penAlign", json!("inside")), ("fill", json!({ "color": color() }))]
+    {
         for command in ["drawing.format", "drawing.insert"] {
             let mut params = json!({ "stroke": one(member, value.clone()) });
             if command == "drawing.format" {
