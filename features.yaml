@@ -1130,6 +1130,7 @@ features:
     paths: [crates/engine/engine/src/cmd/objects.rs, bindings/wasm/src/check.rs, bindings/wasm/src/files.rs, crates/render/render/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [regressions/issue-large-photo-memory]
     since: "2026-11-17"
   - id: doc.arrange.objects
     title: "Rotate, wrap, position, order, align, group and nudge objects"

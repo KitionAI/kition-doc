@@ -195,17 +195,35 @@ fn vectors() -> &'static Mutex<MediaCache<Option<Arc<Vector>>>> {
     C.get_or_init(|| Mutex::new(MediaCache { map: HashMap::new(), bytes: 0 }))
 }
 
-/// Decode an encoded image to a premultiplied pixmap.
+/// Decode an encoded image to a premultiplied pixmap. A photo is in memory as decoded and as the
+/// pixmap, never a third time: in a page, memory the engine is not given ends it.
 pub fn decode_pixmap(bytes: &[u8]) -> Option<Pixmap> {
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
-    let (w, h) = img.dimensions();
-    premul_pixmap(w, h, img.as_raw())
+    // The size first: a picture no pixmap can hold is not decoded to find that out.
+    if image_size(bytes).is_some_and(|(w, h)| !fits_pixmap(w, h)) {
+        return None;
+    }
+    match image::load_from_memory(bytes).ok()? {
+        image::DynamicImage::ImageRgb8(img) => {
+            let (w, h) = img.dimensions();
+            let opaque = |p: &[u8; 3]| vello_cpu::color::PremulRgba8 { r: p[0], g: p[1], b: p[2], a: 255 };
+            fits_pixmap(w, h).then(|| Pixmap::from_parts(img.as_raw().as_chunks::<3>().0.iter().map(opaque).collect(), w as u16, h as u16))
+        }
+        img => {
+            let img = img.into_rgba8();
+            premul_pixmap(img.width(), img.height(), img.as_raw())
+        }
+    }
+}
+
+/// Whether a pixmap can be `w` × `h`: not empty, nor longer than its sides count.
+fn fits_pixmap(w: u32, h: u32) -> bool {
+    w > 0 && h > 0 && w <= u16::MAX as u32 && h <= u16::MAX as u32
 }
 
 /// A premultiplied pixmap from straight RGBA8 rows. None for empty, oversized or mis-sized input
 /// (the pixmap constructor asserts the length).
 fn premul_pixmap(w: u32, h: u32, rgba: &[u8]) -> Option<Pixmap> {
-    if w == 0 || h == 0 || w > u16::MAX as u32 || h > u16::MAX as u32 {
+    if !fits_pixmap(w, h) {
         return None;
     }
     if rgba.len() != (w as usize * h as usize).saturating_mul(4) {
@@ -354,7 +372,7 @@ fn adjusted_pixmap_for(doc: &Document, key: &str, adjust: &PictureAdjust) -> Opt
         return v;
     }
     let pm = image::load_from_memory(bytes).ok().and_then(|img| {
-        let mut img = img.to_rgba8();
+        let mut img = img.into_rgba8();
         kition_doc_doc::drawing::apply_adjust(adjust, &mut img);
         let (w, h) = img.dimensions();
         premul_pixmap(w, h, img.as_raw()).map(Arc::new)

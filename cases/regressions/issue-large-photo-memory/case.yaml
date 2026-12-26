@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-large-photo-memory
+feature: doc.pictures.edit
+intent: >-
+  A photo decoded for the page is in memory as decoded and as the page's own pixels only, with the
+  pixels the file has: a large one leaves the engine in a browser room for the document.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: large_photo
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"
