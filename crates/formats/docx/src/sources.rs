@@ -177,7 +177,8 @@ fn author(e: &El) -> String {
     names.els().filter(|e| e.name == "b:Person").map(person).filter(|name| !name.is_empty()).collect::<Vec<_>>().join("; ")
 }
 
-/// Writes the authors anew. Who edited or translated the work stays.
+/// Writes the authors anew. Who edited or translated the work stays. Without an author, one more who
+/// made it (the director beside a writer) stays too: an empty author says that he is not the author.
 fn set_author(e: &mut El, authors: &str) {
     let people = authors.split(';').map(str::trim).filter(|name| !name.is_empty()).map(|name| {
         let (last, first) = name.split_once(',').unwrap_or((name, ""));
@@ -197,6 +198,8 @@ fn set_author(e: &mut El, authors: &str) {
     if !people.is_empty() {
         let names = El { name: "b:NameList".into(), kids: people, ..Default::default() };
         roles.kids.insert(0, Node::El(El { name: role, kids: vec![Node::El(names)], ..Default::default() }));
+    } else if maker(&roles).is_some() {
+        roles.kids.insert(0, Node::El(El { name: "b:Author".into(), ..Default::default() }));
     }
     if roles.els().next().is_some() {
         e.kids.insert(at.unwrap_or(e.kids.len()), Node::El(roles));
@@ -309,5 +312,25 @@ mod tests {
             film.contains("<b:Director><b:NameList><b:Person><b:Last>Ito</b:Last>") && film.contains("Okoro") && !film.contains("Sato"),
             "{film}"
         );
+    }
+
+    /// A source whose author is taken out has none, also when others made the work too: they stay, and
+    /// none of them becomes the author. One given later is the author.
+    #[test]
+    fn a_source_without_its_author_has_no_other() {
+        let role = |name: &str, last: &str| format!("<b:{name}><b:NameList><b:Person><b:Last>{last}</b:Last></b:Person></b:NameList></b:{name}>");
+        let given = |e: &El, author: &str| with(e.clone(), &Source { author: author.into(), ..source(e).unwrap() });
+        for (first, others) in [("Author", ["Director", "Performer"]), ("Director", ["Writer", "Artist"]), ("Composer", ["Performer", "Editor"])] {
+            let roles = [role(first, "Rivera"), role(others[0], "Sato"), role(others[1], "Okoro")].concat();
+            let made = parsed(&format!("<b:Tag>T</b:Tag><b:Author>{roles}</b:Author>"));
+            assert_eq!(source(&made).unwrap().author, "Rivera", "{first}");
+            let cleared = given(&made, "");
+            let saved = cleared.to_xml();
+            assert_eq!(source(&cleared).unwrap().author, "", "{saved}");
+            assert!(saved.contains("Sato") && saved.contains("Okoro") && !saved.contains("Rivera"), "{saved}");
+            let named = given(&cleared, "Lind");
+            assert_eq!(source(&named).unwrap().author, "Lind", "{}", named.to_xml());
+            assert!(named.to_xml().contains("Sato") && named.to_xml().contains("Okoro"), "{}", named.to_xml());
+        }
     }
 }

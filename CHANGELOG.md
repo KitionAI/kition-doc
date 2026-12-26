@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The sources of a bibliography are saved in a `.docx`, where other office programs keep them, and read from files those made. They were lost on the first save, so a citation could not be updated or take another style after that. A source with an editor and no author is one without an author, and giving it one keeps the editor.
+- The sources of a bibliography are saved in a `.docx`, where other office programs keep them, and read from files those made. They were lost on the first save, so a citation could not be updated or take another style after that. A source with an editor and no author is one without an author, and giving it one keeps the editor. One whose author is taken out stays without one, also when it names a director or a performer.
 - A watermark is saved in a `.docx`: as art text in every header, where other office programs show it. When Kition opens the file it is the document's watermark again, which `page.watermark` changes or removes. It was lost on the first save.
 - `citation.style` and the updates of fields reach the citations another office program made, in footnotes, headers and text boxes as in the text, and leave one that names several sources or leaves a part out, or that is locked, as it is. A bibliography lists the sources cited in the notes too. Their language became part of the pages. A bibliography source given without a `kind` gets one, and `kind` takes only the words listed for it.
 - A watermark has the same size, place and strength on the screen, in a picture of the page and in a PDF, which drew it larger and darker. A blank page before a section that starts on an odd or even page has none, as it has no header.

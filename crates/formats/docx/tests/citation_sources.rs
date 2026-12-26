@@ -15,6 +15,10 @@ const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/rela
 
 /// A file with a citation and its source, as an office program writes them.
 fn file() -> Vec<u8> {
+    file_with(SOURCES)
+}
+
+fn file_with(sources: &str) -> Vec<u8> {
     let body = concat!(
         r#"<w:p><w:r><w:t xml:space="preserve">Teams share. </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
         r#"<w:r><w:instrText xml:space="preserve"> CITATION Che21 \p 12 \l 1033 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
@@ -33,7 +37,7 @@ fn file() -> Vec<u8> {
             "word/_rels/document.xml.rels",
             format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/customXml" Target="../customXml/item1.xml"/></Relationships>"#),
         ),
-        ("customXml/item1.xml", SOURCES.to_owned()),
+        ("customXml/item1.xml", sources.to_owned()),
         ("customXml/itemProps1.xml", PROPS.to_owned()),
         (
             "customXml/_rels/item1.xml.rels",
@@ -111,6 +115,19 @@ fn changed_sources_are_written_in_the_files_part() {
     // All taken out: the list is empty, and stays so.
     d.sources.clear();
     assert!(kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap().sources.is_empty());
+}
+
+/// A source whose author is taken out has none after it is saved and opened, though it names a director.
+#[test]
+fn a_source_without_its_author_has_none_when_it_is_opened_again() {
+    let authors = "</b:NameList></b:Author></b:Author>";
+    let director = "</b:NameList></b:Author><b:Director><b:NameList><b:Person><b:Last>Sato</b:Last></b:Person></b:NameList></b:Director></b:Author>";
+    let mut d = kition_doc_docx::read(&file_with(&SOURCES.replace(authors, director))).unwrap();
+    assert_eq!(d.sources[0].author, "Chen, Mei; Rivera, Alex");
+    d.sources[0].author.clear();
+    let bytes = kition_doc_docx::write(&d).unwrap();
+    assert!(items(&bytes)[0].1.contains("Sato"), "{}", items(&bytes)[0].1);
+    assert_eq!(kition_doc_docx::read(&bytes).unwrap().sources, d.sources);
 }
 
 /// Sources given in Kition make a part of their own, beside Kition's own for comments.

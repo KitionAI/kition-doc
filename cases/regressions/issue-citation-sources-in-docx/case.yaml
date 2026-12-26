@@ -6,7 +6,7 @@ intent: >-
   the files those wrote, so that citations can be made, updated and given another style after the
   document is opened again. A file's own list stays as it is while its sources do, and what Kition
   Doc does not show of a source stays when another part of it changes, its editor when it is given
-  an author.
+  an author. One whose author is taken out has none, though it names a director.
 layer: gate
 source:
   kind: issue
