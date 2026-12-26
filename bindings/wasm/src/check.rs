@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kition_doc_doc::para::{InlineObject, OBJ, Paragraph};
+use kition_doc_doc::props::Wrapper;
 use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, Document, PartKind, Path, Pos, StoryRef};
 use kition_doc_engine::layout::{DocLayout, Overflow};
@@ -340,7 +341,14 @@ impl Walk<'_> {
         };
         // A document ends in a paragraph: one stays after its last table, however small.
         let after_table = first.last().checked_sub(1).and_then(|i| self.doc.body.get(i)).is_some_and(|block| matches!(&**block, Block::Table(_)));
+        let holds_more = self.holds_more(&paths);
         let way = match (after_table, paths.len()) {
+            (_, 1) if holds_more => {
+                "A bookmark, a comment or a content control in it would go with it: give it a line spacing of 1 point, with no space before or after it."
+            }
+            _ if holds_more => {
+                "A bookmark, a comment or a content control in them would go with them: give each a line spacing of 1 point, with no space before or after it."
+            }
             (false, 1) => "Delete it.",
             (false, _) => "Delete them.",
             (true, 1) => "It has to follow the table: give it a line spacing of 1 point, with no space before or after it.",
@@ -350,8 +358,33 @@ impl Walk<'_> {
         self.found.push(
             Diagnostic::new("doc.blank-page", Severity::Warning, format!("The document ends in {pages} only {paragraphs}{named}. {way}"))
                 .on(target)
-                .fix(if after_table { "paragraph.set" } else { "paragraph.delete" }, None),
+                .fix(if after_table || holds_more { "paragraph.set" } else { "paragraph.delete" }, None),
         );
+    }
+
+    /// Whether more than empty lines goes when the body paragraphs at `paths`, the document's last,
+    /// are deleted: a content control, or a bookmark or a comment that is in them from end to end
+    /// (`paragraph.delete` keeps one that reaches past them). Not the place of the last edit,
+    /// `_GoBack`, which nobody made.
+    fn holds_more(&self, paths: &[Path]) -> bool {
+        let paragraphs: Vec<&Paragraph> = paths.iter().filter_map(|path| self.doc.para(StoryRef::Body, path)).collect();
+        // A control that starts before them stays.
+        let before = paths.first().and_then(|path| self.doc.body.get(path.last().checked_sub(1)?));
+        let around: &[Wrapper] = match before.map(|block| &**block) {
+            Some(Block::Para(p)) => p.wrap.as_slice(),
+            Some(Block::Table(t)) => t.wrap.as_slice(),
+            None => &[],
+        };
+        let control = |wrappers: &[Wrapper]| wrappers.iter().any(|w| w.content_control.is_some() && !around.iter().any(|a| a.id == w.id));
+        let objects = || paragraphs.iter().flat_map(|p| &p.objects);
+        paragraphs.iter().any(|p| control(&p.wrap) || control(&p.mark.sdt) || p.runs.iter().any(|run| control(&run.props.sdt)))
+            || objects().any(|start| match start {
+                InlineObject::BookmarkStart { name } if name != "_GoBack" => {
+                    objects().any(|end| matches!(end, InlineObject::BookmarkEnd { name: ended } if ended == name))
+                }
+                InlineObject::CommentStart { id } => objects().any(|end| matches!(end, InlineObject::CommentEnd { id: ended } if ended == id)),
+                _ => false,
+            })
     }
 
     /// What does not fit its page or its cell; a text box is found where it is met ([`Walk::object`]).
@@ -748,6 +781,67 @@ mod tests {
         table.rows[1].props.columns_after = 0;
         doc.body = vec![Arc::new(Block::Table(table)), para("")];
         assert!(found(&doc)[0].message.contains("spans 3 of the table's 4 columns"), "{:?}", found(&doc));
+    }
+
+    /// The paragraphs of a blank last page are not to be deleted when something in them would go too:
+    /// a whole bookmark or comment, a content control. One that starts before them stays.
+    #[test]
+    fn a_blank_page_whose_paragraphs_hold_more() {
+        use kition_doc_doc::props::{ContentControl, LineSpacing};
+        use kition_doc_engine::layout::{LayoutCache, LayoutOptions, layout};
+        // Six lines of 20 points fill the page; two empty paragraphs follow.
+        let blank = |change: &dyn Fn(&mut [Paragraph])| -> Diagnostic {
+            let mut lines: Vec<Paragraph> = (0..8).map(|i| Paragraph::with_text(if i < 6 { "Text" } else { "" }, CharProps::default())).collect();
+            for p in &mut lines {
+                p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
+                (p.props.space_before, p.props.space_after, p.props.widow_control) = (Some(0.0), Some(0.0), Some(false));
+            }
+            change(&mut lines);
+            let mut doc = Document::new();
+            doc.last_section.page_height = 140.0;
+            (doc.last_section.margin_top, doc.last_section.margin_bottom) = (10.0, 10.0);
+            doc.body = lines.into_iter().map(|p| Arc::new(Block::Para(p))).collect();
+            let laid = layout(&doc, &mut LayoutCache::new(), &LayoutOptions::default());
+            let found = check(&doc, Some(&laid));
+            found.iter().find(|d| d.code == "doc.blank-page").cloned().unwrap_or_else(|| panic!("{found:?}"))
+        };
+        let put = |p: &mut Paragraph, object: InlineObject| p.insert_object(p.len(), object, &CharProps::default()).unwrap();
+        let bookmark = |name: &str| (InlineObject::BookmarkStart { name: name.into() }, InlineObject::BookmarkEnd { name: name.into() });
+        let fix = |found: &Diagnostic| found.fix.as_ref().unwrap().command.clone();
+        let control = Wrapper { id: 1, xml: "<w:sdt/>".into(), content_control: Some(Box::new(ContentControl::default())) };
+
+        for found in [
+            blank(&|lines| {
+                let (start, end) = bookmark("total");
+                put(&mut lines[6], start);
+                put(&mut lines[7], end);
+            }),
+            blank(&|lines| {
+                put(&mut lines[7], InlineObject::CommentStart { id: 4 });
+                put(&mut lines[7], InlineObject::CommentEnd { id: 4 });
+            }),
+            blank(&|lines| lines[6].wrap = vec![control.clone()]),
+        ] {
+            assert!(found.message.contains("would go with them") && !found.message.contains("Delete"), "{}", found.message);
+            assert_eq!(fix(&found), "paragraph.set");
+        }
+        for found in [
+            blank(&|_| ()),
+            blank(&|lines| {
+                let (start, end) = bookmark("all");
+                put(&mut lines[0], start);
+                put(&mut lines[7], end);
+            }),
+            blank(&|lines| {
+                let (start, end) = bookmark("_GoBack");
+                put(&mut lines[7], start);
+                put(&mut lines[7], end);
+            }),
+            blank(&|lines| lines.iter_mut().skip(5).for_each(|p| p.wrap = vec![control.clone()])),
+        ] {
+            assert!(found.message.ends_with("Delete them."), "{}", found.message);
+            assert_eq!(fix(&found), "paragraph.delete");
+        }
     }
 
     /// Indents wider than the text area: 640 points where 640 twentieths (32 points) were meant.

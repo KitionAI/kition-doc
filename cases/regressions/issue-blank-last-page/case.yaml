@@ -4,7 +4,8 @@ feature: doc.agent.recover
 intent: >-
   doc_check reports a blank last page that only empty paragraphs make (`doc.blank-page`), with the
   ids of the paragraphs to delete; a page a page break, a section or a page break before asks for
-  is not reported, nor one with a table, a line or text on it.
+  is not reported, nor one with a table, a line or text on it. Where a bookmark, a comment or a
+  content control would go with them, it says to make them small and not to delete them.
 layer: gate
 source:
   kind: issue
@@ -14,6 +15,7 @@ input: []
 steps:
   - cargo-test: { package: kition-doc-layout, filter: blank_end }
   - cargo-test: { package: kition-doc-kit, test: checks, filter: a_blank_last_page_names_the_paragraphs_to_delete }
+  - cargo-test: { package: kition-doc-kit, lib: true, filter: a_blank_page_whose_paragraphs_hold_more }
 expected:
   - actual: out:exit
     compare: exit

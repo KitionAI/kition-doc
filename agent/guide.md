@@ -424,7 +424,8 @@ only when it is what the person asked for. Every code the kit reports is on the
 - `doc.split-row` (info): a page break cuts a table row in two. `table.properties` with
   `{"row": {"allowSplit": false}}` keeps it whole.
 - `doc.blank-page` (warning): the document ends in a page with nothing on it but empty paragraphs,
-  often a template's. The message names them: take them away with `paragraph.delete`.
+  often a template's. The message names them: take them away with `paragraph.delete`, or make them
+  small with `paragraph.set` where it says that something would go with them.
 - `doc.tracked-changes` (info): if `settings.trackChanges` is on, your edits become tracked
   revisions, and this code reports them. Its `fix`
   [`change.acceptAll`](/kits/doc/commands/change.acceptAll/) accepts every revision, so run it only
