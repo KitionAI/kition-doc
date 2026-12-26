@@ -899,7 +899,7 @@ impl Writer<'_> {
                 for (i, e) in els.iter().enumerate() {
                     match e.name.as_str() {
                         "w:instrText" => run(w, &|w| w.leaf(tag, &[("xml:space", "preserve")], &e.text())),
-                        "w:t" => run(w, &|w| w.leaf(if del { "w:delText" } else { "w:t" }, &[("xml:space", "preserve")], &e.text())),
+                        "w:t" => run(w, &|w| w.words(if del { "w:delText" } else { "w:t" }, &e.text())),
                         _ if i == 0 => begin(w, &e.els().map(crate::xml::El::to_xml).collect::<String>()),
                         _ => run(w, &|w| w.raw(&e.to_xml())),
                     }

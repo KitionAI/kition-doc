@@ -169,7 +169,7 @@ fn guided() -> String {
 fn a_phonetic_guide_stays_over_its_text() {
     let (doc, xml) = body(&guided());
     let ruby = format!(
-        r#"<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:ruby>{GUIDE}<w:rubyBase><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">東京</w:t></w:r></w:rubyBase></w:ruby></w:r>"#
+        r#"<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:ruby>{GUIDE}<w:rubyBase><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>東京</w:t></w:r></w:rubyBase></w:ruby></w:r>"#
     );
     has(&xml, &ruby);
     assert_eq!(doc.body[0].as_para().unwrap().text, "a東京b");
@@ -182,10 +182,7 @@ fn a_phonetic_guide_stays_over_its_text() {
     let props = p.continuing_props(inside);
     p.insert_text(inside, "・", &props).unwrap();
     let xml = part(&kition_doc_docx::write(&edited).unwrap(), "word/document.xml");
-    has(
-        &xml,
-        r#"<w:t xml:space="preserve">東・京</w:t></w:r></w:rubyBase></w:ruby></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">!</w:t></w:r>"#,
-    );
+    has(&xml, r#"<w:t>東・京</w:t></w:r></w:rubyBase></w:ruby></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>!</w:t></w:r>"#);
     // A deleted base, tracked: the guide goes with it.
     let tracked = guided()
         .replace(
@@ -196,7 +193,7 @@ fn a_phonetic_guide_stays_over_its_text() {
         .replace("<w:t>東京</w:t>", "<w:delText>東京</w:delText>");
     let (_, xml) = body(&tracked);
     has(&xml, r#"w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:ruby>"#);
-    has(&xml, r#"<w:delText xml:space="preserve">東京</w:delText></w:r></w:rubyBase></w:ruby></w:r></w:del>"#);
+    has(&xml, r#"<w:delText>東京</w:delText></w:r></w:rubyBase></w:ruby></w:r></w:del>"#);
     assert_eq!(xml.matches("<w:del ").count(), 1, "{xml}");
 }
 
@@ -273,8 +270,8 @@ fn the_ranges_people_may_edit_stay() {
     let (doc, xml) = body(
         r#"<w:p><w:permStart w:id="11" w:edGrp="everyone"/><w:r><w:t>open</w:t></w:r><w:permEnd w:id="11"/></w:p><w:permStart w:id="12" w:ed="a@example.org"/><w:p><w:r><w:t>hers</w:t></w:r></w:p><w:permEnd w:id="12"/><w:p/>"#,
     );
-    has(&xml, r#"<w:permStart w:id="11" w:edGrp="everyone"/><w:r><w:t xml:space="preserve">open</w:t></w:r><w:permEnd w:id="11"/>"#);
-    has(&xml, r#"<w:permStart w:id="12" w:ed="a@example.org"/><w:r><w:t xml:space="preserve">hers</w:t></w:r>"#);
+    has(&xml, r#"<w:permStart w:id="11" w:edGrp="everyone"/><w:r><w:t>open</w:t></w:r><w:permEnd w:id="11"/>"#);
+    has(&xml, r#"<w:permStart w:id="12" w:ed="a@example.org"/><w:r><w:t>hers</w:t></w:r>"#);
     has(&xml, r#"<w:permEnd w:id="12"/>"#);
     assert!(doc.body[0].as_para().unwrap().objects.iter().all(InlineObject::is_marker));
     // An end that lost its start is not written.
