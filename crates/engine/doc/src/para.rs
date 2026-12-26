@@ -775,6 +775,25 @@ impl InlineObject {
             })
             .collect()
     }
+    /// The media key of each picture the object shows: its own, and those of its members.
+    pub(crate) fn pictures<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+        match self {
+            InlineObject::Image { media, .. } => f(media),
+            InlineObject::Graphic { graphic, .. } => {
+                for item in &graphic.items {
+                    if let crate::graphic::GraphicItem::Image { media, .. } = item {
+                        f(media);
+                    }
+                }
+            }
+            InlineObject::Group { children, .. } => {
+                for child in children {
+                    child.obj.pictures(f);
+                }
+            }
+            _ => {}
+        }
+    }
     /// Zero-width markers don't take part in layout.
     pub fn is_marker(&self) -> bool {
         matches!(

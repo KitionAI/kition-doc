@@ -12,6 +12,11 @@
  * - The engine lays out and draws pictures itself, so it is handed the bytes of those it shows and
  *   lacks (a collaborator's picture, a document opened from its content), read from the host
  *   (`wantedAssets`, then `addAsset`; not an edit).
+ * - A `.kdoc` only names its pictures, so it is written once the host holds the bytes of every one
+ *   the document has ([`storedFirst`], [`DocAssets.keepAll`]); when the host does not take one, the
+ *   file is not written and the person is told ([`PicturesNotStored`]).
+ * - What holds the pictures themselves (a `.docx`, a PDF, a print) waits for those the document
+ *   lacks ([`waitsForAssets`]); the engine refuses it while one is still missing.
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
@@ -40,6 +45,14 @@ export class PicturesUnavailable extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'PicturesUnavailable'
+  }
+}
+
+/** A `.kdoc` not written because the host did not take a picture it names; its message is the person's notice. */
+export class PicturesNotStored extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PicturesNotStored'
   }
 }
 
@@ -75,6 +88,7 @@ export class DocAssets {
   private readonly kept = new Set<string>()
   private running: Promise<boolean> | null = null
   private again = false
+  private lacks = false
   private readonly store: AssetStore
   private readonly engine: AssetEngine
 
@@ -103,6 +117,22 @@ export class DocAssets {
     return this.running
   }
 
+  /** Whether the engine may lack assets it shows: a hand-over runs, or the last one could not get them all. */
+  get waiting(): boolean {
+    return this.running !== null || this.lacks
+  }
+
+  /**
+   * Hands every asset over, both ways, and answers how many of the document's are not in the host's
+   * store after it: `here` the document holds and the host did not take, `lost` neither holds.
+   */
+  async keepAll(): Promise<{ here: number; lost: number }> {
+    await this.sync()
+    const named = await this.engine.assets()
+    const lost = await this.engine.wanted()
+    return { here: named.filter(({ ref }) => !this.kept.has(ref)).length, lost: lost.length }
+  }
+
   /** Marks `ref` as kept in the host's store already (a picture kept before it was inserted). */
   keptAlready(ref: string): void {
     this.kept.add(ref)
@@ -117,12 +147,61 @@ export class DocAssets {
       if ((await this.store.put(bytes, mime).catch(() => null)) === ref) this.kept.add(ref)
     }
     let took = false
+    this.lacks = false
     for (const ref of await this.engine.wanted().catch(() => [] as string[])) {
       const asset = await this.store.get(ref).catch(() => null)
-      if (!asset) continue
+      if (!asset) {
+        this.lacks = true
+        continue
+      }
       this.kept.add(ref)
       if (await this.engine.give(ref, new Uint8Array(asset.bytes)).catch(() => false)) took = true
     }
     return took
+  }
+}
+
+/** Whether `path` is Kition Doc's own format, which names its pictures and holds none. */
+function namesItsPictures(path: string) {
+  return path.toLowerCase().endsWith('.kdoc')
+}
+
+type Write = (path: string, bytes: Uint8Array, expected?: string | null) => Promise<string | null | void>
+
+/**
+ * `files` writing a `.kdoc` only once the host holds the bytes of every picture and kept part the
+ * document has. `stored` answers how many it did not take (`null`: no document is open), and
+ * `refusal` says so to the person. The document's own missing pictures (`lost`) do not stop its
+ * save: the file named them before, and what the person wrote is saved.
+ */
+export function storedFirst<F extends { write: Write }>(files: F, stored: () => Promise<{ here: number }> | null, refusal: (count: number) => string): F {
+  const write: Write = async (path, bytes, expected) => {
+    if (namesItsPictures(path)) {
+      const { here } = (await stored()) ?? { here: 0 }
+      if (here > 0) throw new PicturesNotStored(refusal(here))
+    }
+    return files.write(path, bytes, expected)
+  }
+  return { ...files, write }
+}
+
+/**
+ * Before a new `.kdoc` is written from the document (Save as Kition Document): the host holds every
+ * picture and kept part it will name. One nobody holds (`lost`) stops it as well: the new file
+ * would name what is nowhere.
+ */
+export async function storedForCopy(assets: Pick<DocAssets, 'keepAll'>, refusal: (count: number) => string): Promise<void> {
+  const { here, lost } = await assets.keepAll()
+  if (here + lost > 0) throw new PicturesNotStored(refusal(here + lost))
+}
+
+/** The commands whose answer holds the document's pictures: a file, or the pages to print. */
+const HOLDS_PICTURES = new Set(['file.export', 'file.print', 'file.saveCopy'])
+
+/** `run` waiting for the assets the document lacks (`load`) before a command that writes them out. */
+export function waitsForAssets<A extends unknown[], R>(run: (command: string, ...rest: A) => Promise<R>, load: () => Promise<unknown>) {
+  return async (command: string, ...rest: A): Promise<R> => {
+    if (HOLDS_PICTURES.has(command)) await load()
+    return run(command, ...rest)
   }
 }

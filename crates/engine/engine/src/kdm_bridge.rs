@@ -272,6 +272,26 @@ impl Session {
         self.kdm().map(DocSession::missing_assets).unwrap_or_default()
     }
 
+    /// Refuses a file that would go out with empty pictures: the document names pictures whose
+    /// bytes are not here ([`Session::wanted_assets`]). `parts`: the file also carries the package
+    /// parts the document keeps verbatim (a Word file; a PDF shows none of them).
+    pub fn has_its_pictures(&self, parts: bool) -> Result<(), CmdError> {
+        if self.wanted_assets().is_empty() {
+            return Ok(());
+        }
+        // A picture no longer in the text (undo keeps it) is in no file either.
+        let pictures = self.doc.shown_media().into_iter().filter(|key| self.doc.media.get(*key).is_some_and(|bytes| bytes.is_empty())).count();
+        let kept = if parts { self.doc.passthrough.values().filter(|bytes| bytes.is_empty()).count() } else { 0 };
+        let missing = match (pictures, kept) {
+            (0, 0) => return Ok(()),
+            (0, 1) => "1 part of this document could not be loaded, so no file was written: the file would lack it".to_owned(),
+            (0, n) => format!("{n} parts of this document could not be loaded, so no file was written: the file would lack them"),
+            (1, _) => "1 picture of this document could not be loaded, so no file was written: the file would lack it".to_owned(),
+            (n, _) => format!("{n} pictures of this document could not be loaded, so no file was written: the file would lack them"),
+        };
+        Err(CmdError::Failed(missing))
+    }
+
     /// Imports a collaborator's (or stored) changes (their blobs added first,
     /// [`Session::add_blobs`]). Local edits not written yet are written first. The document
     /// follows the KDM state and the selection follows its paragraphs; a view that could not be

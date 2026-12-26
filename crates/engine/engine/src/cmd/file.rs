@@ -528,6 +528,7 @@ fn save_copy(s: &mut Session, v: &Value) -> CmdResult {
     if v.get("path").is_some_and(|path| !path.is_null()) {
         return Err(crate::disk::refusal("Saving a copy by its path"));
     }
+    s.has_its_pictures(true)?;
     let bytes =
         crate::io::save_bytes_with("document.docx", &s.doc, s.password.as_ref().map(crate::io::Password::as_str)).map_err(CmdError::Failed)?;
     file_answer("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes)
@@ -543,6 +544,7 @@ fn export_file(s: &mut Session, v: &Value) -> CmdResult {
     }
     let format = p::req_str(v, "format")?.to_ascii_lowercase();
     let pages = p::str(v, "pages").filter(|pages| !pages.trim().is_empty());
+    s.has_its_pictures(false)?;
     match format.as_str() {
         "pdf" => {
             if v.get("scale").is_some_and(|scale| !scale.is_null()) {
@@ -584,6 +586,7 @@ fn print_file(s: &mut Session, v: &Value) -> CmdResult {
         None => 1,
     };
     let pages = p::str(v, "pages").filter(|pages| !pages.trim().is_empty()).map(str::to_owned);
+    s.has_its_pictures(false)?;
     let bytes = pdf_bytes(s, pages.as_deref(), copies as usize)?;
     file_answer("pdf", "application/pdf", bytes)
 }

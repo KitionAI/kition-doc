@@ -1,0 +1,94 @@
+//! A document that names pictures whose bytes are not here (`wantedAssets`: a `.kdoc` just opened,
+//! a collaborator's picture on its way, one the host cannot give back) goes out as no file that
+//! holds pictures: an export with empty pictures looks done and is not.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use kition_doc_kit::DocDocument;
+use kition_kit::KitDocument;
+use serde_json::{Value, json};
+
+/// A PNG of one opaque pixel of the given shade.
+fn png(shade: u8) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([shade, 0, 0, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn base64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn run(doc: &mut DocDocument, id: &str, params: Value) -> Value {
+    doc.execute(id, params).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+/// A `.kdoc` with two pictures, opened with neither, and their references and bytes.
+fn without_its_pictures() -> (DocDocument, Vec<(String, Vec<u8>)>) {
+    let mut doc = DocDocument::create("Report.docx", 0, 0).unwrap();
+    run(&mut doc, "text.insert", json!({ "text": "Two pictures: " }));
+    let pictures = [png(10), png(200)];
+    for picture in &pictures {
+        run(&mut doc, "image.insert", json!({ "data": base64(picture) }));
+        // An inserted picture is selected: the next goes after it, not in its place.
+        run(&mut doc, "caret.docEnd", json!({}));
+    }
+    let kdoc = doc.save(Some("Report.kdoc")).unwrap();
+    let held = pictures.into_iter().map(|bytes| (format!("kition-asset:{}", kition_kit::session::sha256_hex(&bytes)), bytes)).collect();
+    (DocDocument::open("Report.kdoc", &kdoc).unwrap(), held)
+}
+
+#[test]
+fn no_export_goes_out_with_empty_pictures() {
+    let (mut doc, held) = without_its_pictures();
+    let exports: [(&str, Value); 4] = [
+        ("file.export", json!({ "format": "pdf" })),
+        ("file.export", json!({ "format": "png" })),
+        ("file.print", json!({})),
+        ("file.saveCopy", json!({})),
+    ];
+    let waiting = |doc: &mut DocDocument, says: &str| {
+        for (id, params) in &exports {
+            let refused = doc.execute(id, params.clone()).err().unwrap_or_else(|| panic!("{id} {params} wrote a file"));
+            assert!(refused.contains(says) && refused.contains("no file was written"), "{id}: {refused}");
+        }
+        for name in ["Report.docx", "Report.odt", "Report.rtf", "Report.html"] {
+            let refused = doc.save(Some(name)).err().unwrap_or_else(|| panic!("{name} was written"));
+            assert!(refused.contains(says), "{name}: {refused}");
+        }
+    };
+    waiting(&mut doc, "2 pictures of this document");
+    // The document's own file names the pictures as it did, and plain text shows none.
+    doc.save(Some("Report.kdoc")).unwrap();
+    doc.save(Some("Report.txt")).unwrap();
+
+    assert!(doc.add_asset(&held[0].0, &held[0].1).unwrap());
+    waiting(&mut doc, "1 picture of this document");
+    assert!(doc.add_asset(&held[1].0, &held[1].1).unwrap());
+    for (id, params) in &exports {
+        assert!(run(&mut doc, id, params.clone())["bytes"].as_u64().unwrap() > 0, "{id}");
+    }
+    let back = kition_doc_kit::kdm_model::decode("Report.docx", &doc.save(Some("Report.docx")).unwrap()).unwrap();
+    let mut media: Vec<Vec<u8>> = back.media.values().map(|bytes| bytes.to_vec()).collect();
+    media.sort();
+    let mut whole: Vec<Vec<u8>> = held.into_iter().map(|(_, bytes)| bytes).collect();
+    whole.sort();
+    assert_eq!(media, whole, "both pictures are in the file");
+}
+
+/// A picture that cannot be had is no dead end: deleted, the document exports.
+#[test]
+fn a_document_exports_once_the_missing_picture_is_deleted() {
+    let (mut doc, held) = without_its_pictures();
+    assert!(doc.add_asset(&held[0].0, &held[0].1).unwrap());
+    assert!(doc.save(Some("Report.docx")).is_err());
+    // The second picture is the last thing in the document.
+    run(&mut doc, "caret.docEnd", json!({}));
+    run(&mut doc, "text.backspace", json!({}));
+    doc.save(Some("Report.docx")).unwrap();
+    run(&mut doc, "file.export", json!({ "format": "pdf" }));
+    // Undone, the picture is in the document again, and its bytes are not.
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(doc.save(Some("Report.docx")).is_err());
+}

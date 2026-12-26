@@ -37,7 +37,7 @@ import { CATALOGS } from './strings'
 import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
-import { DocAssets, type AssetStore } from './assets'
+import { DocAssets, storedForCopy, waitsForAssets, type AssetStore } from './assets'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -223,16 +223,16 @@ const ASSET_REST_MS = 250
 
 const ZOOM_CONTROL: ZoomControlOptions = { presets: [2, 1, 0.75], min: MIN_ZOOM, max: MAX_ZOOM, step: 'tens', testIds: { out: 'doc-zoom-out', in: 'doc-zoom-in' }, commands: 'frame' }
 
-export function App({ host, phrase }: { host: HostConnection; phrase: Phrases }) {
+/** `openAssets`: where the open document's assets are found by what writes its file (main.tsx). */
+export function App({ host, phrase, openAssets }: { host: HostConnection; phrase: Phrases; openAssets: { current: DocAssets | null } }) {
   const t = useMemo(() => createKitStrings(CATALOGS, host.init.locale), [host])
   // A commenter's session stays read-only: kit-editor runs only the manifest's comment commands, and
   // the engine writes comments and refuses every other edit itself (`setCommentOnly`).
   const readOnly = host.readOnly === true
   const commenter = commenting(host)
   const engine = useMemo(() => engineManifest(host), [host])
-  const session = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }), t)
-  const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
-  const { doc, change, state } = session
+  const leased = useDocLeases(host, useKitSession(host, engine, describe, { agentLeaseScope }), t)
+  const { doc, change, state } = leased
   // The document's pictures and kept parts in the host's asset store (assets.ts): kept there once,
   // and the engine handed the bytes of those it shows and lacks, at open and after every change.
   const assetStore = useMemo<AssetStore>(
@@ -251,15 +251,28 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
         : null,
     [assetStore, doc],
   )
-  const settleTool = session.tool
+  openAssets.current = docAssets
+  const settleTool = leased.tool
+  // Bytes handed over change what the pages show: the editor takes the engine's new state.
+  const loadAssets = useCallback(async () => {
+    if (await docAssets?.sync()) await settleTool('tool', [], true)
+  }, [docAssets, settleTool])
+  // A file or a print that holds the pictures waits for those the document lacks.
+  const { run: runNow, save: saveNow } = leased
+  const run = useMemo(() => waitsForAssets(runNow, loadAssets), [loadAssets, runNow])
+  const save = useCallback<typeof saveNow>(async (options) => {
+    if (docAssets?.waiting) await loadAssets()
+    return saveNow(options)
+  }, [docAssets, loadAssets, saveNow])
+  const session = { ...leased, run, save }
+  const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   // The KDM state's version (an edit, a peer's batch): the assets are what the KDM state names. A click
   // or a selection move changes the revision but not this. Without a KDM state the file holds its
   // own bytes, and they are kept once the KDM state is made (a save that stores it, a shared edit).
   const assetContent = doc?.info.kdmState?.join(',') ?? 'none'
   useEffect(() => {
     if (!docAssets) return undefined
-    // Bytes handed over change what the pages show: the editor takes the engine's new state.
-    const sync = () => void docAssets.sync().then((took) => took && settleTool('tool', [], true))
+    const sync = () => void loadAssets()
     // At once for the document as it opens; after an edit, once the typing rests.
     if (assetContent === 'none') {
       sync()
@@ -267,7 +280,7 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
     }
     const rest = window.setTimeout(sync, ASSET_REST_MS)
     return () => window.clearTimeout(rest)
-  }, [assetContent, docAssets, settleTool])
+  }, [assetContent, docAssets, loadAssets])
   // A font given late (src/fonts.ts) lays the document out again: the canvas draws it, and the
   // editor takes the new pages (their count, the caret) from the engine.
   useEffect(() => doc?.onResources(() => void settleTool('tool', [], true)), [doc, settleTool])
@@ -673,9 +686,12 @@ export function App({ host, phrase }: { host: HostConnection; phrase: Phrases })
   }
   /** Writes the document in `extension`'s format beside it, through the host, and says where. */
   const writeCopy = async (extension: string): Promise<string | null> => {
-    if (!doc) return null
+    if (!doc || !docAssets) return null
     try {
       const { path, name } = host.init.document
+      // The copy holds the pictures, or names them (.kdoc) for a host that holds them all.
+      await loadAssets()
+      if (extension === 'kdoc') await storedForCopy(docAssets, (count) => t('picturesNotStored', { count }))
       const bytes = await doc.invoke<Uint8Array>('bytesAs', `document.${extension}`)
       const written = await host.exportFile(exportPath(path, name, extension), bytes)
       toast('success', t('copyWritten', { name: written.slice(written.lastIndexOf('/') + 1) }))

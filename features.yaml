@@ -809,8 +809,8 @@ features:
     priority: P0
     status: partial
     paths: [crates/kdm/kdm-model/src/write.rs, crates/kdm/kdm-model/src/read.rs, bindings/wasm/src/collab.rs, web/src/assets.ts, web/src/ribbon/InsertTab.tsx]
-    gap: The headless kit cannot read assets from the host yet (kition-headless has no asset.get), so a document opened headless from its content saves a .docx without the pictures it lacks; a pasted or dropped picture is kept in the host after it is inserted, and is not refused where the host keeps no assets.
-    cases: [doc.assets/no-bytes-in-batches]
+    gap: The headless kit cannot read assets from the host yet (kition-headless has no asset.get), so a document opened headless from its content cannot be exported or saved as a .docx while it lacks its pictures (refused, saying how many), and a .kdoc saved headless names the pictures of the document it was made from without storing them; a pasted or dropped picture is kept in the host after it is inserted, and where the host keeps no assets it is the save of the .kdoc that is refused.
+    cases: [doc.assets/no-bytes-in-batches, regressions/issue-export-waits-for-pictures]
     since: "2026-12-03"
   - id: doc.file.export-print
     title: "Export to PDF and PNG, and print"

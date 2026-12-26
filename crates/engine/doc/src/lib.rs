@@ -1145,6 +1145,30 @@ impl Document {
         before - self.parts.len()
     }
 
+    /// The keys in [`Document::media`] of the pictures the document shows, those in groups, charts
+    /// and diagrams included. A picture deleted or replaced stays in `media` (undo brings it back)
+    /// and is not among them.
+    pub fn shown_media(&self) -> std::collections::BTreeSet<&str> {
+        let hangs = |k: PartKind| matches!(k, PartKind::TextBox | PartKind::Footnote | PartKind::Endnote);
+        let roots =
+            std::iter::once(StoryRef::Body).chain(self.parts.iter().filter(|(_, p)| !hangs(p.kind)).map(|(id, _)| StoryRef::Part(*id))).collect();
+        let live = self.reachable(roots, &|o| match o {
+            InlineObject::NoteRef { id, .. } => vec![(*id, &[PartKind::Footnote, PartKind::Endnote][..])],
+            o => o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect(),
+        });
+        let mut out = std::collections::BTreeSet::new();
+        for block in live.into_iter().flat_map(|story| self.story(story).into_iter().flatten()) {
+            edit::each_para(block, 0, &mut |p| {
+                for object in &p.objects {
+                    object.pictures(&mut |key| {
+                        out.insert(key);
+                    });
+                }
+            });
+        }
+        out
+    }
+
     /// Every inline object in reading order: the body's, with each text box's objects where the
     /// box is (nested boxes too, within a [`BoxBudget`]).
     pub fn objects_in_reading_order(&self, f: &mut dyn FnMut(&InlineObject)) {

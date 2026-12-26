@@ -3,6 +3,7 @@ import { connectHost, createKitStrings, loadPhrases } from '@kition/sdk/editor'
 import '@kition/sdk/editor/styles.css'
 import './app.css'
 import { App } from './App'
+import { storedFirst, type DocAssets } from './assets'
 import { CATALOGS } from './strings'
 import manifest from '../../kit.json'
 import { registerFileMenuIcons } from './commandIcons'
@@ -36,6 +37,11 @@ void connectHost({
   window.clearTimeout(alone)
   const phrase = await loadPhrases(PHRASES, host.init.locale)
   registerFileMenuIcons(phrase)
+  // Every write of the document's file goes through `host.files` (Save, the autosave, an agent's,
+  // the host's own): a .kdoc is written once the host holds its pictures (assets.ts).
+  const t = createKitStrings(CATALOGS, host.init.locale)
+  const openAssets: { current: DocAssets | null } = { current: null }
+  host.files = storedFirst(host.files, () => openAssets.current?.keepAll() ?? null, (count) => t('picturesNotStored', { count }))
   // No StrictMode: its doubled effects would open the document twice, in two engine workers.
-  root.render(<App host={host} phrase={phrase} />)
+  root.render(<App host={host} phrase={phrase} openAssets={openAssets} />)
 })

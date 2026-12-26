@@ -1219,6 +1219,11 @@ impl KitDocument for DocDocument {
             session.wrote_state();
             return Ok(bytes);
         }
+        // Another format holds the pictures themselves: without their bytes there is no such file.
+        // Plain text holds none, and only a Word package the parts kept verbatim.
+        if extension(name) != "txt" {
+            self.session().has_its_pictures(kition_doc_engine::io::can_encrypt(name)).map_err(|error| error.to_string())?;
+        }
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
         // A Word package carries no Kition identity (document-data A1).

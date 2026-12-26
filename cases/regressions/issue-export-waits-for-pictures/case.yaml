@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-export-waits-for-pictures
+feature: doc.assets
+intent: >-
+  A document that names pictures whose bytes are not here is exported, printed or saved as a .docx
+  only once it has them: the editor waits for those the host can give, and the engine refuses the
+  file while one is missing, saying how many. A .kdoc is written only once the host holds every
+  picture and kept part it names; when the host does not take one, nothing is written and the person
+  is told.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: pictures_not_here
+  - exec:
+      cmd: [node, --test, web/src/assets.test.mjs]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-25"
