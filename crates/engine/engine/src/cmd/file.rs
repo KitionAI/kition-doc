@@ -366,13 +366,15 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
         return sel_result(s);
     };
     let password = p::str(v, "password");
-    let (doc, encrypted) = if let Some(data) = p::str(v, "data") {
+    let crate::io::Opening { doc, unread, encrypted, file } = if let Some(data) = p::str(v, "data") {
         let bytes = super::insert::base64_decode(data).ok_or_else(|| super::insert::not_base64("file.open", data))?;
-        crate::io::open_bytes_with(path, &bytes, password).map_err(CmdError::Failed)?
+        crate::io::open_file(path, &bytes, password).map_err(CmdError::Failed)?
     } else {
-        crate::io::open_path_with(std::path::Path::new(path), password).map_err(CmdError::Failed)?
+        crate::io::open_path_file(std::path::Path::new(path), password).map_err(CmdError::Failed)?
     };
     s.set_document(doc);
+    s.unread_parts = unread;
+    s.read_from(file.numbered_as(s.doc.clone()));
     s.path = Some(path.into());
     // A document opened with a password is saved with it again.
     if encrypted {
@@ -431,9 +433,9 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
         s.password = Some(crate::io::Password::new(pw));
     }
     s.stamp_save();
-    let password = s.password.as_ref().map(crate::io::Password::as_str);
-    crate::io::save_path_with(&path, &s.doc, password).map_err(CmdError::Failed)?;
-    let encrypted = password.is_some() && crate::io::can_encrypt(&path.to_string_lossy());
+    let bytes = s.file_bytes(&path.to_string_lossy(), &s.doc).map_err(CmdError::Failed)?;
+    crate::io::write_path(&path, &bytes).map_err(CmdError::Failed)?;
+    let encrypted = s.password.is_some() && crate::io::can_encrypt(&path.to_string_lossy());
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if ["docx", "docm", "dotx", "dotm", "odt", "rtf", "json"].contains(&ext.as_str()) {
         s.path = Some(path.clone());
@@ -573,8 +575,7 @@ fn save_copy(s: &mut Session, v: &Value) -> CmdResult {
         return Err(crate::disk::refusal("Saving a copy by its path"));
     }
     s.has_its_pictures(true)?;
-    let bytes =
-        crate::io::save_bytes_with("document.docx", &s.doc, s.password.as_ref().map(crate::io::Password::as_str)).map_err(CmdError::Failed)?;
+    let bytes = s.file_bytes("document.docx", &s.doc).map_err(CmdError::Failed)?;
     file_answer("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes)
 }
 

@@ -22,13 +22,14 @@ use kition_doc_doc::section::NumFormat;
 use kition_doc_doc::styles::{Style, StyleKind, StyleSheet, TableStyleParts};
 use kition_doc_doc::{Block, Blocks, Comment, Document, InlineObject, PartKind, Revision, RevisionKind, StoryRef};
 
-use crate::DocxError;
+use crate::names::Names;
 use crate::package::{
     ContentTypes, EMBEDDED_PARTS, EmbeddedManifest, FONT_TABLE_PART, LATENT_STYLES, MAX_VBA_RELATED, PEOPLE_PART, Package, Rels, SECTION_KEPT,
     SETTINGS_KEPT, STYLES_KEPT, THEME_PART, VBA_PROJECT_PART, VBA_RELATED, rel_is, rels_part, rt,
 };
 use crate::units::{flag, int, on_off, tw, u32_of};
 use crate::xml::El;
+use crate::{DocxError, Flavor};
 pub(crate) use props::PropCtx;
 use story::StoryCtx;
 
@@ -101,8 +102,9 @@ pub fn read(bytes: &[u8]) -> Result<Document, DocxError> {
     crate::read_with_password(bytes, None)
 }
 
-/// [`crate::read_noting`] for bytes known not to be an encrypted package.
-pub(crate) fn read_package(bytes: &[u8]) -> Result<(Document, Vec<String>), DocxError> {
+/// [`crate::read_noting`] for bytes known not to be an encrypted package, with what the file calls
+/// the things of the document.
+pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names), DocxError> {
     let pkg = Package::open(bytes)?;
     let root_rels = pkg.rels("");
     let main = root_rels.by_type(rt::OFFICE_DOC).filter(|r| !r.external).map(|r| r.target.clone()).unwrap_or_else(|| "word/document.xml".to_string());
@@ -280,6 +282,16 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<(Document, Vec<String>), Docx
     // Every other part the package or the document relates to, as the file had it.
     let skip: Vec<String> = own.into_iter().map(|(part, _)| part).collect();
     r.keep_unknown_parts(&root_rels, &rels, &skip);
+    let by_part = |numbers: &HashMap<i64, u32>| numbers.iter().map(|(number, part)| (*part, *number)).collect();
+    let names = Names {
+        flavor: ContentTypes::read(&pkg).of(&main).and_then(Flavor::of_content_type).unwrap_or_default(),
+        stories: r.hf_by_path.iter().map(|(path, part)| (*part, path.clone())).collect(),
+        notes: [by_part(&r.footnotes), by_part(&r.endnotes)],
+        comments: r.comment_map.iter().map(|(number, id)| (*id, number.clone())).collect(),
+        normal: r.pc.alias.iter().find(|(_, is)| *is == "Normal").map(|(id, _)| id.clone()),
+        mentions: skip.into_iter().next(),
+        ..Names::default()
+    };
     if !r.embedded.parts.is_empty() {
         let manifest = r.embedded.to_bytes();
         r.doc.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(manifest));
@@ -293,7 +305,8 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<(Document, Vec<String>), Docx
     crate::sources::read(&mut doc);
     crate::watermark::take(&mut doc);
     plain_stacking(&mut doc);
-    Ok((doc, unread))
+    let names = Names { paragraphs: crate::names::all_para_ids(&doc), ..names };
+    Ok((doc, unread, names))
 }
 
 /// A reply whose range is its thread's (its start beside the start of the comment that opens the

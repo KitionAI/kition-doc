@@ -771,6 +771,7 @@ fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
                 let title = s.doc.properties.title.clone();
                 s.doc.properties = Default::default();
                 s.doc.properties.title = title;
+                s.opened.take_properties_out();
             }
             "hidden" => {
                 for path in s.doc.para_paths(StoryRef::Body) {

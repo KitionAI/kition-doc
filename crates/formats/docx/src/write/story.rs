@@ -520,7 +520,7 @@ impl Writer<'_> {
                 if self.doc.comments.contains_key(id) {
                     let followers = self.comment_followers.get(id).cloned().unwrap_or_default();
                     for c in std::iter::once(*id).chain(followers) {
-                        w.empty("w:commentRangeStart", &[("w:id", &c.to_string())]);
+                        w.empty("w:commentRangeStart", &[("w:id", &self.comment_number(c))]);
                     }
                 }
             }
@@ -528,7 +528,7 @@ impl Writer<'_> {
                 if self.doc.comments.contains_key(id) {
                     let followers = self.comment_followers.get(id).cloned().unwrap_or_default();
                     for c in std::iter::once(*id).chain(followers) {
-                        let s = c.to_string();
+                        let s = self.comment_number(c);
                         w.empty("w:commentRangeEnd", &[("w:id", &s)]);
                         w.open("w:r", &[]);
                         // The reference run's own formatting (Word's is its comment reference style).

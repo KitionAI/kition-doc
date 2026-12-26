@@ -151,10 +151,24 @@ comment's or tracked change's date read from a `.docx` is kept as the file wrote
 
 ### `.docx`
 
-A `.docx` is read into the model and written again from the model on every save: the writer
-makes the main document, styles, numbering, settings, theme, font table, notes, comments, headers,
+A `.docx` is read into the model and written from the model on every save, over the file it was
+read from (the next point): the writer makes the main document, styles, numbering, settings, theme, font table, notes, comments, headers,
 footers and the package's properties. What it does not make is kept as the file had it:
 
+- **Saved over its file**: a `.docx` opened is kept in memory (`crates/engine/engine/src/opened.rs`),
+  and a save writes what nobody changed as that file has it (kition-sdk
+  `kition_office_core::original`; `crates/formats/docx/src/over.rs`). The kit writes the package
+  twice, for the document as the file was read and as it is. A part that is the same in both is the
+  file's, byte for byte, with its relationships; in one that changed, only what differs between the
+  two writings is the kit's, and every other paragraph, run and property, with what the reader does
+  not know, is the file's (`kition_office_core::merge`, with what the elements are in `grammar.rs`).
+  With nothing changed the saved file is the file. This holds because the kit calls the things of a
+  document what the file calls them (`Names`: its parts, the numbers of its notes and comments, its
+  default style), and gives new ones names and numbers that nothing in the file has. The ids Kition
+  gives paragraphs are written into a file without them only where a reader would give another. The
+  file is the one saved last once the host says it was written (`mark_saved`), and the one read last
+  when it is read again. It is no part of the document or its KDM state. A document made from a
+  template takes its text and styles the same way, and nothing the file says of itself.
 - Every other part the package or the main document relates to (custom XML data and its properties
   part, a glossary of building blocks, web settings, a thumbnail, add-in parts...) is kept in
   `Document::passthrough` with the parts it reaches, its content type and its relationships

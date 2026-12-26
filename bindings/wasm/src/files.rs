@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use kition_doc_engine::Session;
 use kition_doc_engine::disk::HostFiles;
 use kition_doc_engine::doc::Document;
+use kition_doc_engine::opened::Opened;
 use kition_kit::files::FileParam;
 
 /// Every file or folder parameter of the kit's commands.
@@ -82,21 +83,22 @@ const HOST_FILES: HostFiles = HostFiles { size: kition_kit::host::size, read: ki
 /// file lacks) is dropped, and what the writer adds (an
 /// empty note for a note reference whose note the file lacks, ids for paragraphs without one)
 /// is there, so the document in memory is the one its next save holds and a reread of that save
-/// finds nothing the agent was not told. Kept as it was when the round trip fails.
-pub(crate) fn as_saved(name: &str, mut doc: Document) -> Document {
+/// finds nothing the agent was not told. Kept as it was when the round trip fails. With `file`, the
+/// file it was read from, for the document it answers.
+pub(crate) fn as_saved(name: &str, mut doc: Document, mut file: Opened) -> (Document, Opened) {
     let docx = name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("docx"));
     if !served() || !docx {
-        return doc;
+        return (doc, file);
     }
     doc.ensure_tool_ids();
     // Twice: what the first save adds (an empty note) reads back as the writer then keeps it.
     for _ in 0..2 {
-        match kition_doc_engine::io::save_bytes(name, &doc).and_then(|bytes| kition_doc_engine::io::open_bytes(name, &bytes)) {
-            Ok(saved) => doc = saved,
+        match file.reread(&doc) {
+            Ok(saved) => (doc, file) = saved,
             Err(_) => break,
         }
     }
-    doc
+    (doc, file)
 }
 
 /// The engine session of a document the kit makes: for the host when [`hosted`], and keeping the

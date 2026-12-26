@@ -15,7 +15,7 @@ const MAX_KEPT: usize = 1 << 20;
 
 /// `CT_Settings` in schema order (local names; `mathPr` is `m:mathPr`). Extensions in other
 /// namespaces (`w14:docId`, `w15:docId`…) come after all of these.
-const ORDER: &[&str] = &[
+pub(crate) const ORDER: &[&str] = &[
     "writeProtection",
     "view",
     "zoom",

@@ -341,24 +341,15 @@ impl Package {
 
     /// Relationships of `part` (from [`rels_part`]).
     pub fn rels(&self, part: &str) -> Rels {
-        let (dir, _) = split_dir(part);
         let path = rels_part(part);
-        let mut rels = Rels::default();
-        let root = match self.xml(&path) {
-            Ok(Some(root)) => root,
-            Ok(None) => return rels,
+        match self.xml(&path) {
+            Ok(Some(root)) => Rels::of(&root, part),
+            Ok(None) => Rels::default(),
             Err(e) => {
                 log::warn!("docx: ignoring unreadable relationships {path}: {e}");
-                return rels;
+                Rels::default()
             }
-        };
-        for r in root.els().filter(|e| e.local() == "Relationship") {
-            let (Some(id), Some(target)) = (r.attr("Id"), r.attr("Target")) else { continue };
-            let external = r.attr("TargetMode").is_some_and(|m| m.eq_ignore_ascii_case("External"));
-            let resolved = if external { target.to_string() } else { resolve(dir, target) };
-            rels.list.push(Rel { id: id.to_string(), kind: r.attr("Type").unwrap_or("").to_string(), target: resolved, external });
         }
-        rels
     }
 }
 
@@ -414,6 +405,19 @@ pub struct Rels {
 }
 
 impl Rels {
+    /// Those `root`, a part with relationships, gives the part `part`.
+    pub fn of(root: &El, part: &str) -> Rels {
+        let (dir, _) = split_dir(part);
+        let mut rels = Rels::default();
+        for r in root.els().filter(|e| e.local() == "Relationship") {
+            let (Some(id), Some(target)) = (r.attr("Id"), r.attr("Target")) else { continue };
+            let external = r.attr("TargetMode").is_some_and(|m| m.eq_ignore_ascii_case("External"));
+            let resolved = if external { target.to_string() } else { resolve(dir, target) };
+            rels.list.push(Rel { id: id.to_string(), kind: r.attr("Type").unwrap_or("").to_string(), target: resolved, external });
+        }
+        rels
+    }
+
     pub fn by_id(&self, id: &str) -> Option<&Rel> {
         self.list.iter().find(|r| r.id == id)
     }

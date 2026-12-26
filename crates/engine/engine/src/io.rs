@@ -2,6 +2,8 @@
 
 use kition_doc_doc::Document;
 
+use crate::opened::Opened;
+
 /// Formats Kition Doc opens.
 pub const OPEN_EXTS: &[&str] = &[
     "docx",
@@ -82,15 +84,31 @@ pub fn open_bytes(name: &str, bytes: &[u8]) -> Result<Document, String> {
     open_bytes_with(name, bytes, None).map(|(doc, _)| doc)
 }
 
-/// [`open_bytes`], with the names of the parts of a Word package that could not be read and are not
-/// in the document ([`kition_doc_docx::read_noting`]).
-pub fn open_bytes_noting(name: &str, bytes: &[u8]) -> Result<(Document, Vec<String>), String> {
+/// A file as it was opened.
+#[derive(Clone, Debug, Default)]
+pub struct Opening {
+    pub doc: Document,
+    /// The names of the parts of a Word package that could not be read and are not in the document
+    /// ([`kition_doc_docx::read_noting`]).
+    pub unread: Vec<String>,
+    /// It was encrypted with a password.
+    pub encrypted: bool,
+    /// The file, for a save to go over ([`Opened::write`]).
+    pub file: Opened,
+}
+
+/// [`open_bytes_with`], with what a save needs of the file.
+pub fn open_file(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Opening, String> {
     if !is_word_package(&ext_of(name)) {
-        return open_bytes(name, bytes).map(|doc| (doc, Vec::new()));
+        return open_bytes_with(name, bytes, password).map(|(doc, encrypted)| Opening { doc, encrypted, ..Opening::default() });
     }
-    let (mut doc, unread) = kition_doc_docx::read_noting(bytes, None).map_err(|e| e.to_string())?;
+    let encrypted = kition_doc_docx::is_encrypted(bytes);
+    let package =
+        if encrypted { std::borrow::Cow::Owned(kition_doc_docx::decrypt(bytes, password).map_err(|e| e.to_string())?) } else { bytes.into() };
+    let (mut doc, unread, names) = kition_doc_docx::read_named(&package).map_err(|e| e.to_string())?;
     doc.ensure_nonempty();
-    Ok((doc, unread))
+    let file = Opened::read(&package, names, doc.clone());
+    Ok(Opening { doc, unread, encrypted, file })
 }
 
 /// [`open_bytes`] for a file that may be password-protected: a Word document encrypted with a
@@ -132,7 +150,11 @@ pub fn save_bytes(name: &str, doc: &Document) -> Result<Vec<u8>, String> {
 /// [`save_bytes`], encrypted with `password` when there is one and the format is a Word package
 /// (other formats are copies and are written as they are).
 pub fn save_bytes_with(name: &str, doc: &Document, password: Option<&str>) -> Result<Vec<u8>, String> {
-    let bytes = save_bytes(name, doc)?;
+    with_password(name, save_bytes(name, doc)?, password)
+}
+
+/// `bytes`, the file `name` names, encrypted with `password` as [`save_bytes_with`] does.
+pub(crate) fn with_password(name: &str, bytes: Vec<u8>, password: Option<&str>) -> Result<Vec<u8>, String> {
     match password {
         Some(pw) if can_encrypt(name) => kition_doc_docx::encrypt(&bytes, pw).map_err(|e| e.to_string()),
         _ => Ok(bytes),
@@ -146,15 +168,20 @@ pub fn open_path(path: &std::path::Path) -> Result<Document, String> {
 /// [`open_path`] for a file that may be password-protected (see [`open_bytes_with`]). A hosted
 /// session reads it through its host, by its path in the workspace, and an HTML page's pictures
 /// are not read then ([`crate::disk`]).
-#[cfg(not(target_arch = "wasm32"))]
 pub fn open_path_with(path: &std::path::Path, password: Option<&str>) -> Result<(Document, bool), String> {
+    open_path_file(path, password).map(|opening| (opening.doc, opening.encrypted))
+}
+
+/// [`open_path_with`], with what a save needs of the file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open_path_file(path: &std::path::Path, password: Option<&str>) -> Result<Opening, String> {
     let name = path.to_string_lossy();
     if crate::disk::hosted() {
         if crate::disk::lent_len(&name)? > 2 << 30 {
             return Err(format!("{name}: file is larger than 2 GB"));
         }
         let bytes = crate::disk::read_lent(&name)?;
-        return open_bytes_with(&name, &bytes, password);
+        return open_file(&name, &bytes, password);
     }
     let meta = crate::disk::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if meta.len() > 2 << 30 {
@@ -166,9 +193,9 @@ pub fn open_path_with(path: &std::path::Path, password: Option<&str>) -> Result<
         let images = LocalImages::new(path.parent().unwrap_or(std::path::Path::new("")));
         let mut doc = kition_doc_formats::html::import_with(&kition_doc_formats::html::decode(&bytes), &|src| images.load(src));
         doc.ensure_nonempty();
-        return Ok((doc, false));
+        return Ok(Opening { doc, ..Opening::default() });
     }
-    open_bytes_with(&name, &bytes, password)
+    open_file(&name, &bytes, password)
 }
 
 /// The pictures an HTML file names by a path relative to its folder.
@@ -275,7 +302,7 @@ fn read_regular_file(path: &std::path::Path, limit: u64) -> Option<Vec<u8>> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn open_path_with(path: &std::path::Path, _password: Option<&str>) -> Result<(Document, bool), String> {
+pub fn open_path_file(path: &std::path::Path, _password: Option<&str>) -> Result<Opening, String> {
     Err(format!("{}: files are opened through the browser on the web", path.display()))
 }
 
@@ -284,20 +311,24 @@ pub fn save_path(path: &std::path::Path, doc: &Document) -> Result<(), String> {
 }
 
 /// [`save_path`], encrypted with `password` as [`save_bytes_with`] does.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn save_path_with(path: &std::path::Path, doc: &Document, password: Option<&str>) -> Result<(), String> {
-    let bytes = save_bytes_with(&path.to_string_lossy(), doc, password)?;
+    write_path(path, &save_bytes_with(&path.to_string_lossy(), doc, password)?)
+}
+
+/// Writes `bytes` as the file at `path`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_path(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     // Write atomically: temp file next to the target, then rename.
     // A hosted session writes no file by path: the host saves and exports (refused before the
     // temporary file is made).
     crate::disk::need("Saving to a file by its path").map_err(|e| e.to_string())?;
     let tmp = path.with_extension(format!("{}.tmp", ext_of(&path.to_string_lossy())));
-    crate::disk::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    crate::disk::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
     crate::disk::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn save_path_with(path: &std::path::Path, _doc: &Document, _password: Option<&str>) -> Result<(), String> {
+pub(crate) fn write_path(path: &std::path::Path, _bytes: &[u8]) -> Result<(), String> {
     Err(format!("{}: files are saved through the browser on the web", path.display()))
 }
 

@@ -13,7 +13,10 @@ mod custom;
 mod doc_field;
 mod doc_id;
 mod font_table;
+mod grammar;
 mod marks;
+mod names;
+mod over;
 mod package;
 mod read;
 mod settings;
@@ -25,6 +28,8 @@ mod write;
 mod xml;
 
 pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt, encrypt, encrypt_with_spin_count, is_encrypted};
+pub use names::Names;
+pub use over::{Named, reread, write_over};
 pub use package::{KeptPart, PEOPLE_PART, kept_part_info};
 pub use read::{chart_edited, chart_part, chart_part_items, read, stored_chart};
 pub use write::{write, write_as};
@@ -53,11 +58,15 @@ pub fn read_with_password(bytes: &[u8], password: Option<&str>) -> Result<kition
 /// what they should be. A document whose own text, or what its text names (its headers, notes,
 /// comments, lists, styles), cannot be read does not open ([`DocxError::Unreadable`]).
 pub fn read_noting(bytes: &[u8], password: Option<&str>) -> Result<(kition_doc_doc::Document, Vec<String>), DocxError> {
-    if is_encrypted(bytes) {
-        let package = zeroize::Zeroizing::new(decrypt(bytes, password)?);
-        return read::read_package(&package);
-    }
-    read::read_package(bytes)
+    let read = if is_encrypted(bytes) { read_named(&zeroize::Zeroizing::new(decrypt(bytes, password)?)) } else { read_named(bytes) };
+    read.map(|(doc, unread, _)| (doc, unread))
+}
+
+/// [`read_noting`] for a package that is not encrypted (one that is gives
+/// [`DocxError::PasswordRequired`]), with what the file calls the things of the document
+/// ([`write_over`]).
+pub fn read_named(package: &[u8]) -> Result<(kition_doc_doc::Document, Vec<String>, Names), DocxError> {
+    if is_encrypted(package) { Err(DocxError::PasswordRequired) } else { read::read_named(package) }
 }
 
 /// Which kind of WordprocessingML package to write. The main part's content type differs per
@@ -95,6 +104,12 @@ impl Flavor {
             Flavor::Template => "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
             Flavor::MacroTemplate => "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
         }
+    }
+
+    /// The flavour whose main document part is of this content type.
+    fn of_content_type(content_type: &str) -> Option<Flavor> {
+        let all = [Flavor::Document, Flavor::MacroDocument, Flavor::Template, Flavor::MacroTemplate];
+        all.into_iter().find(|flavor| flavor.main_content_type().eq_ignore_ascii_case(content_type))
     }
 
     /// Can this package hold macros?

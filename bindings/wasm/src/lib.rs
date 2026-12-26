@@ -47,6 +47,7 @@ use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use kition_doc_engine::io::Opening;
 use kition_doc_engine::layout::DocLayout;
 use kition_doc_engine::{Selection, Session};
 use kition_kit::raster::{self, Frame};
@@ -678,9 +679,11 @@ impl KitDocument for DocDocument {
             session.path = Some(name.into());
             return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
         }
-        let (doc, unread) = kition_doc_engine::io::open_bytes_noting(name, bytes)?;
-        let mut session = files::session(files::as_saved(name, doc));
+        let Opening { doc, unread, file, .. } = kition_doc_engine::io::open_file(name, bytes, None)?;
+        let (doc, file) = files::as_saved(name, doc, file);
+        let mut session = files::session(doc);
         session.unread_parts = unread;
+        session.read_from(file.numbered_as(session.doc.clone()));
         Ok(Self::from_session(session).named(name))
     }
 
@@ -1143,6 +1146,10 @@ impl KitDocument for DocDocument {
         let mut state = fresh.editor_state();
         let after = fresh.session.borrow().doc.clone();
         self.session().reread_document(&after).map_err(|error| error.to_string())?;
+        // What is saved next goes over the new file.
+        let read = self.session.borrow().doc.clone();
+        let opened = fresh.session.borrow().opened.numbered_as(read);
+        self.session().read_from(opened);
         // The retained KDM state follows text edits before the caret as well as paragraph moves.
         state["positions"] = Self::state_of(&self.session.borrow())["positions"].clone();
         self.restore_selection_state(&state)?;
@@ -1268,9 +1275,7 @@ impl KitDocument for DocDocument {
         // A Word package carries no Kition identity (document-data A1).
         let doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
         // With the password `file.encrypt` set, a Word package opens only with it.
-        let session = self.session.borrow();
-        let password = session.password.as_ref().map(kition_doc_engine::io::Password::as_str);
-        kition_doc_engine::io::save_bytes_with(name, &doc, password)
+        self.session.borrow().file_bytes(name, &doc)
     }
 
     fn mark_saved(&mut self) {

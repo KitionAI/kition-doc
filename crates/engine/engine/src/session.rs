@@ -207,8 +207,10 @@ pub struct Session {
     pub body_return: Option<Pos>,
     pub path: Option<std::path::PathBuf>,
     /// The parts of the file the document was opened from that could not be read and are not in it,
-    /// by name (a damaged file; [`crate::io::open_bytes_noting`]).
+    /// by name (a damaged file; [`crate::io::open_file`]).
     pub unread_parts: Vec<String>,
+    /// The Word file the document was read from or last written to, which a save goes over.
+    pub opened: crate::opened::Opened,
     pub dirty: bool,
     pub clipboard: Option<Arc<Fragment>>,
     /// Plain text mirror of the clipboard (for the system clipboard).
@@ -465,6 +467,7 @@ impl Session {
         fork.saved = self.saved.clone();
         fork.written = self.written.clone();
         fork.on_file = self.on_file.clone();
+        fork.opened = self.opened.clone();
         fork.host_files = self.host_files;
         fork.agent_gate = self.agent_gate;
         fork.stable_ids = self.stable_ids;
@@ -542,6 +545,7 @@ impl Session {
             read_aloud: Default::default(),
             password: None,
             unread_parts: Vec::new(),
+            opened: Default::default(),
             column: None,
             column_mode: false,
             stretches: Vec::new(),
@@ -751,7 +755,15 @@ impl Session {
     /// [`Session::wrote_state`]) reached the document's file: nothing is unsaved.
     pub fn file_saved(&mut self) {
         self.on_file = self.written.clone().or_else(|| self.saved.clone()).map(|doc| (doc, self.password.clone()));
+        self.opened.saved();
         self.dirty = false;
+    }
+    /// `doc`, the document as a save writes it ([`Session::save_stamped`]), as the file `name` names:
+    /// a Word package over the one it was read from, so that what nobody changed is as it was there,
+    /// and with the document's password.
+    pub fn file_bytes(&self, name: &str, doc: &Document) -> Result<Vec<u8>, String> {
+        let bytes = self.opened.write(doc, name)?.map_or_else(|| crate::io::save_bytes(name, doc), Ok)?;
+        crate::io::with_password(name, bytes, self.password.as_ref().map(crate::io::Password::as_str))
     }
     /// A save wrote the document as its KDM state holds it (a `.kdoc`, which has no save stamp).
     pub fn wrote_state(&mut self) {
@@ -788,17 +800,27 @@ impl Session {
         self.doc.clone()
     }
     /// `doc` with the stamp of the last save when nothing but the stamp differs from what that
-    /// save wrote, else with a new stamp (on the last save's: its created time and revision).
+    /// save wrote, or with the file's when it is what the file holds (a change that was undone);
+    /// else with a new stamp (on the last save's: its created time and revision).
     fn stamp_of(&self, doc: &Document) -> Document {
         let mut doc = doc.clone();
-        if let Some(saved) = &self.saved {
-            copy_stamp(&saved.properties, &mut doc.properties);
-            if doc == *saved {
+        let file = self.opened.reads();
+        for known in file.iter().chain(&self.saved) {
+            copy_stamp(&known.properties, &mut doc.properties);
+            if doc == *known {
                 return doc;
             }
         }
         stamp_core(&mut doc.properties, &self.author);
         doc
+    }
+    /// The document was read from `file`: saved with nothing new, it is that file, also one that
+    /// says nothing of when it was saved.
+    pub fn read_from(&mut self, file: crate::opened::Opened) {
+        self.opened = file;
+        if self.opened.reads().is_some() {
+            self.saved = Some(self.doc.clone());
+        }
     }
     /// Close an open typing group (caret moved, other command).
     pub fn close_typing(&mut self) {
@@ -940,6 +962,7 @@ impl Session {
         self.doc.assign_object_ids();
         self.password = None;
         self.unread_parts.clear();
+        self.opened = Default::default();
         self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
         self.pending = None;
         self.body_return = None;
@@ -988,6 +1011,7 @@ impl Session {
             path: _,
             // Of the file opened, like its path.
             unread_parts: _,
+            opened: _,
             dirty,
             clipboard: _,
             clipboard_text: _,

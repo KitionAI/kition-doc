@@ -1,0 +1,28 @@
+format: 1
+id: doc.file.docx/unchanged-content
+feature: doc.file.docx
+intent: >-
+  A .docx another program wrote, whose parts, relationships, styles, notes and comments have names and
+  numbers of their own, and which holds an attribute, an element, a comment, a setting, a property and
+  a part Kition Doc does not know, is opened and saved. With nothing changed, or a change undone, the
+  saved file is the file byte for byte. With a word changed, in a paragraph or a table cell, that
+  paragraph alone differs in the main part and every other part is the file's; so for a paragraph put
+  in. A new comment takes a number of its own and leaves the one there is, a changed style leaves the
+  text and the other styles, and saved as a template the content is the same. The same holds for a
+  second change after a save.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/unchanged_parts.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: unchanged_parts
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-26"

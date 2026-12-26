@@ -32,6 +32,7 @@ use kdm_model::kition_kit::kdm::{ObjectId, Origin, OriginKind, UndoScope, Versio
 use kdm_model::kition_kit::session::{Damage, MemoryBlobs};
 use kition_doc_doc::{Block, Document, Path, Pos, StoryRef};
 
+use crate::opened::Opened;
 use crate::session::Undo;
 use crate::{CmdError, Session};
 
@@ -538,11 +539,11 @@ impl Session {
         blobs: MemoryBlobs,
         file_unchanged: bool,
     ) -> Result<bool, CmdError> {
-        let (loaded, unread) = if file.is_empty() {
-            (None, Vec::new())
+        let (loaded, unread, names) = if file.is_empty() {
+            (None, Vec::new(), None)
         } else {
-            let (doc, unread) = kdm_model::decode_noting(name, file).map_err(kdm_error)?;
-            (Some(doc), unread)
+            let decoded = kdm_model::decode_noting(name, file).map_err(kdm_error)?;
+            (Some(decoded.doc), decoded.unread, decoded.names)
         };
         // The file brings the bytes of the assets its KDM state names (its pictures and kept parts).
         let mut blobs = blobs;
@@ -554,9 +555,16 @@ impl Session {
         let mut kdm = DocSession::open_snapshot(snapshot, blobs).map_err(kdm_error)?;
         let file_core = loaded.as_ref().map(|doc| doc.properties.clone());
         let mut is_file = true;
+        let opened = loaded.as_ref().zip(names).map(|(doc, names)| Opened::read(file, names, doc.clone())).unwrap_or_default();
         if let Some(doc) = loaded {
             let mut unstamped = doc.clone();
             crate::session::copy_stamp(&kdm.document().properties, &mut unstamped.properties);
+            // As the file alone opens: what has no id in it has the one its place there gives it, and
+            // a KDM state, which numbers comments its own way, was made with those.
+            if self.stable_ids {
+                unstamped.ensure_nonempty();
+                unstamped.ensure_tool_ids();
+            }
             if !kdm.holds(&unstamped).map_err(kdm_error)? && !same_file_projection(name, kdm.document(), &doc, file)? {
                 if file_unchanged {
                     is_file = false;
@@ -573,10 +581,13 @@ impl Session {
         self.attach(kdm);
         self.unread_parts = unread;
         // The file's save stamp is the last save's: saving with nothing new writes it again.
-        if let Some(core) = file_core.filter(|core| !core.modified.is_empty()) {
+        if let Some(core) = file_core {
             let mut saved = self.doc.clone();
             crate::session::copy_stamp(&core, &mut saved.properties);
-            self.saved = Some(saved);
+            self.opened = if is_file { opened.numbered_as(saved.clone()) } else { opened.beside(self.doc.clone()) };
+            if !core.modified.is_empty() || self.opened.reads().is_some() {
+                self.saved = Some(saved);
+            }
         }
         Ok(is_file)
     }

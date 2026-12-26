@@ -1,0 +1,383 @@
+//! Writing a document over the file it was read from: what nobody changed is as the file has it.
+//!
+//! The package is written twice, from the document as it was read and from the document as it is.
+//! A part that is the same in both is the file's, with what Kition does not read of it; one that
+//! changed keeps what nobody changed in it ([`kition_office_core::original`]). For that the two
+//! writings call things what the file calls them: their parts, the numbers of their notes and
+//! comments and their default style ([`Names`]). New things get names and numbers that nothing in
+//! the file has, whether Kition reads it or not.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use kition_doc_doc::{Document, PartKind};
+use kition_office_core::original::{self, File, Limits, Parts, Rules, free_name};
+
+use crate::names::{Names, all_para_ids, para_ids, without_para_ids};
+use crate::package::{FONT_TABLE_PART, MAX_ENTRIES, MAX_TOTAL, PEOPLE_PART, Rels, THEME_PART, VBA_PROJECT_PART, rel_is, rels_part, rt, zip_entries};
+use crate::write::{Beside, KeptStyles, Written, write_as, written};
+use crate::{DocxError, Flavor};
+
+const UNPACKED: Limits = Limits { total: MAX_TOTAL, parts: MAX_ENTRIES };
+
+/// What is wrong once anything changed: the small picture shows the first page.
+const NEVER: &[&str] = &["thumbnail"];
+/// What only a document with macros has.
+const MACROS: &[&str] = &["vbaProject", "vbaProjectSignature", "wordVbaData", "keyMapCustomizations", "attachedToolbars"];
+
+const MAIN: &str = "word/document.xml";
+const COMMENTS: &str = "word/comments.xml";
+/// The parts there is one of, by the relationship of the main part to it, and what the writer calls
+/// them.
+const SINGLE: &[(&str, &str)] = &[
+    (rt::STYLES, "word/styles.xml"),
+    (rt::NUMBERING, "word/numbering.xml"),
+    (rt::SETTINGS, "word/settings.xml"),
+    (rt::THEME, THEME_PART),
+    (rt::FONT_TABLE, FONT_TABLE_PART),
+    (rt::FOOTNOTES, "word/footnotes.xml"),
+    (rt::ENDNOTES, "word/endnotes.xml"),
+    (rt::COMMENTS, COMMENTS),
+    (rt::COMMENTS_EX, "word/commentsExtended.xml"),
+    (rt::COMMENTS_IDS, "word/commentsIds.xml"),
+    (rt::COMMENTS_EXTENSIBLE, "word/commentsExtensible.xml"),
+    (rt::PEOPLE, PEOPLE_PART),
+    (rt::VBA_PROJECT, VBA_PROJECT_PART),
+];
+
+/// A document, and what the file it goes into calls its things.
+#[derive(Clone, Copy, Debug)]
+pub struct Named<'a> {
+    pub doc: &'a Document,
+    pub names: &'a Names,
+}
+
+/// `now` as a package of the kind `flavor`, over the one it was read from: `file`, which reads as
+/// `base`. `own_properties`: what the file says of itself (its properties) is `now`'s alone, for a
+/// new document made from it, and for one whose properties were taken out. With the package, the
+/// names of the new file; none where the file is of a form that cannot be written over, and the
+/// document was written alone.
+pub fn write_over<K>(
+    now: Named<'_>,
+    base: Named<'_>,
+    file: &File<K>,
+    flavor: Flavor,
+    own_properties: bool,
+) -> Result<(Vec<u8>, Option<Names>), DocxError> {
+    let alone = || write_as(now.doc, flavor).map(|bytes| (bytes, None));
+    let Some(theirs) = Parts::unpack(&file.bytes, UNPACKED).ok().and_then(Theirs::of) else { return alone() };
+    let names = theirs.names_of(now, base);
+    let given = given(now.doc, base);
+    let known = if given.new.is_empty() { Cow::Borrowed(base.doc) } else { Cow::Owned(without_para_ids(base.doc, &given.new)) };
+    // Both writings are of the file's kind: the main part says of itself which it is.
+    let kind = base.names.flavor;
+    let beside = theirs.beside(kind.macros() && flavor.macros());
+    let threads = beside.threads || now.doc.comments.values().any(|comment| comment.parent.is_some() || comment.resolved);
+    let [was, is] = KeptStyles::of_both(&known, now.doc);
+    let before = theirs.placed(written(&known, kind, Beside { macros: kind.macros(), ids: false, ..beside }, base.names, &was), base.names);
+    let after = theirs.placed(written(now.doc, kind, Beside { threads, ..beside }, &names, &is), &names);
+    let (Some(before), Some(after)) = (before, after) else { return alone() };
+    if !own_properties && kind == flavor && before.parts.alike(&after.parts) {
+        return Ok((file.bytes.to_vec(), Some(now.names.clone())));
+    }
+    let mut own = theirs.unmarked_comments(&before, &after, &names);
+    if own_properties {
+        own.extend(["core", "app", "custom"].map(|of| format!("docprops/{of}.xml")));
+    }
+    let never = [NEVER, if flavor.macros() { &[] } else { MACROS }].concat();
+    let rules = Rules { never: &never, own: &own, grammar: crate::grammar::of };
+    let mut parts = original::over(&theirs.parts, &before.parts, &after.parts, &rules);
+    if kind != flavor && !parts.set_type(&theirs.main, flavor.main_content_type()) {
+        return alone();
+    }
+    let is_there = |name: &String| parts.get(name).is_some();
+    let next = Names {
+        flavor,
+        stories: after.stories.into_iter().filter(|(_, name)| is_there(name)).collect(),
+        mentions: after.mentions.filter(is_there),
+        taken: BTreeSet::new(),
+        paragraphs: all_para_ids(now.doc).difference(&given.left).copied().collect(),
+        ..after.names
+    };
+    let bytes = parts.pack().map_err(|e| DocxError::Zip(e.to_string()))?;
+    Ok((bytes, Some(next)))
+}
+
+/// `now` as a file of it reads, written and read back once, with the names the file it was read from
+/// has for its things.
+pub fn reread(now: Named<'_>) -> Result<(Document, Names), DocxError> {
+    let beside = Beside { macros: now.names.flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true };
+    let written = written(now.doc, now.names.flavor, beside, now.names, &KeptStyles::of(now.doc));
+    let (doc, _, read) = crate::read::read_named(&zip_entries(&written.entries)?)?;
+    let called = |name: &str| written.stories.iter().find(|(_, own)| own == name).and_then(|(id, _)| now.names.stories.get(id)).cloned();
+    let stories = read.stories.iter().filter_map(|(id, name)| Some((*id, called(name)?))).collect();
+    let theirs = now.names.clone();
+    let names = Names { stories, notes: read.notes, comments: read.comments, ..theirs };
+    Ok((doc, names))
+}
+
+/// The ids of paragraphs and rows Kition gave the open document, which its file does not have.
+struct Given {
+    /// Those the new file has to say: another document would be given others.
+    new: HashSet<u32>,
+    /// The others: who reads the file gives its paragraphs the same.
+    left: HashSet<u32>,
+}
+
+/// A paragraph without an id gets one from its place and its text. As long as that is the one it has
+/// in the open document, nothing is written for it into a file that has no ids.
+fn given(now: &Document, base: Named<'_>) -> Given {
+    let body = |doc: &Document| {
+        let mut out = Vec::new();
+        para_ids(&doc.body, 0, &mut out);
+        out
+    };
+    let mut given = Given { new: HashSet::new(), left: all_para_ids(base.doc).difference(&base.names.paragraphs).copied().collect() };
+    if given.left.is_empty() {
+        return given;
+    }
+    let is = body(now);
+    // One that is said may take the place of another that was given.
+    for _ in 0..4 {
+        let mut read = without_para_ids(now, &given.left);
+        read.ensure_para_ids();
+        let other = is.iter().zip(body(&read)).filter(|(is, read)| *is != read).map(|(is, _)| *is);
+        let other: Vec<u32> = other.filter(|id| given.left.contains(id)).collect();
+        if other.is_empty() {
+            return given;
+        }
+        for id in other {
+            given.left.remove(&id);
+            given.new.insert(id);
+        }
+    }
+    given.new.extend(given.left.drain());
+    given
+}
+
+/// The file a document is written over.
+struct Theirs {
+    parts: Parts,
+    main: String,
+    /// What its main part leads to.
+    leads: Rels,
+}
+
+/// One writing of the document, under the names the file has.
+struct Placed {
+    parts: Parts,
+    stories: BTreeMap<u32, String>,
+    mentions: Option<String>,
+    names: Names,
+    comments: Vec<(u32, String)>,
+}
+
+impl Theirs {
+    fn of(parts: Parts) -> Option<Theirs> {
+        let main = leads(&parts, "").by_type(rt::OFFICE_DOC).filter(|lead| !lead.external)?.target.clone();
+        let main = parts.spelled(&main)?.to_owned();
+        let leads = leads(&parts, &main);
+        Some(Theirs { parts, main, leads })
+    }
+
+    /// What the file calls the things of `now`, without the names of what went: a new header or
+    /// comment may have the number of one that is there no more.
+    fn names_of(&self, now: Named<'_>, base: Named<'_>) -> Names {
+        let mut names = now.names.clone();
+        let footer = |name: &str| self.leads.list.iter().any(|lead| rel_is(&lead.kind, rt::FOOTER) && lead.target.eq_ignore_ascii_case(name));
+        names.stories.retain(|id, name| now.doc.parts.get(id).is_some_and(|part| (part.kind == PartKind::Footer) == footer(name)));
+        let durable = |doc: &Document, id: &u32| doc.comments.get(id).map(|comment| comment.durable_id.clone()).filter(|id| !id.is_empty());
+        let was: HashMap<&String, String> = base.names.comments.iter().filter_map(|(id, number)| Some((number, durable(base.doc, id)?))).collect();
+        names.comments.retain(|id, number| durable(now.doc, id).is_none_or(|is| was.get(&*number).is_none_or(|was| *was == is)));
+        names.taken = base.names.comments.values().cloned().collect();
+        names
+    }
+
+    /// The part of the file with this relationship to its main part.
+    fn single(&self, kind: &str) -> Option<&str> {
+        self.leads.by_type(kind).filter(|lead| !lead.external).and_then(|lead| self.parts.spelled(&lead.target))
+    }
+
+    /// What the writer goes by for this file.
+    fn beside(&self, macros: bool) -> Beside {
+        let xml = || self.parts.names().filter(|name| name.ends_with(".xml")).filter_map(|name| self.parts.get(name));
+        let last = |attribute: &str| last_before_a_gap(xml().flat_map(|bytes| numbers(bytes, attribute)).collect());
+        Beside {
+            macros,
+            last_change: last(" w:id=\""),
+            last_drawing: last(" id=\""),
+            notes: [rt::FOOTNOTES, rt::ENDNOTES].map(|kind| self.single(kind).is_some()),
+            threads: self.single(rt::COMMENTS_EX).is_some(),
+            ids: true,
+        }
+    }
+
+    /// The parts of `written` called what the file calls them; a new one takes a name nothing in the
+    /// file has. `None` where that cannot be.
+    fn placed(&self, written: Written, names: &Names) -> Option<Placed> {
+        let mut parts = Parts::default();
+        for (name, bytes) in written.entries {
+            let bytes = if written.kept.contains(&name) { bytes } else { with_normal(bytes, &name, names.normal.as_deref()) };
+            parts.put(&name, bytes);
+        }
+        // What each is called now, and the file's parts that are given.
+        let mut called: BTreeMap<String, String> = BTreeMap::new();
+        let mut given: BTreeSet<String> = BTreeSet::new();
+        let mut give = |was: &str, is: &str| {
+            if parts.get(was).is_some() && given.insert(is.to_ascii_lowercase()) {
+                called.insert(was.to_owned(), is.to_owned());
+            }
+        };
+        give(MAIN, &self.main);
+        for (kind, name) in SINGLE {
+            if let Some(is) = self.single(kind) {
+                give(name, is);
+            }
+        }
+        for (story, name) in &written.stories {
+            if let Some(is) = names.stories.get(story).and_then(|is| self.parts.spelled(is)) {
+                give(name, is);
+            }
+        }
+        if let (Some(name), Some(is)) = (&written.mentions, names.mentions.as_ref().and_then(|is| self.parts.spelled(is))) {
+            give(name, is);
+            if let (Some(name), Some(is)) = (props_of(&parts, name), props_of(&self.parts, is)) {
+                give(&name, &is);
+            }
+        }
+        // The others: the file's of the same bytes, whatever that calls it.
+        let mut of_length: HashMap<usize, Vec<&str>> = HashMap::new();
+        for name in self.parts.names().filter(|name| !of_package(name)) {
+            of_length.entry(self.parts.get(name).map_or(0, |bytes| bytes.len())).or_default().push(name);
+        }
+        for name in parts.names().filter(|name| !of_package(name)).map(str::to_owned).collect::<Vec<_>>() {
+            if called.contains_key(&name) {
+                continue;
+            }
+            let bytes = parts.get(&name)?;
+            let free = |is: &str| !given.contains(&is.to_ascii_lowercase());
+            let same = self.parts.get(&name).is_some_and(|theirs| theirs == bytes || written.kept.contains(&name));
+            let is = if same && free(&name) {
+                name.clone()
+            } else if let Some(is) =
+                of_length.get(&bytes.len()).and_then(|names| names.iter().find(|is| free(is) && self.parts.get(is) == Some(bytes)))
+            {
+                (*is).to_owned()
+            } else {
+                free_name(&name, |is| self.parts.get(is).is_none() && free(is))
+            };
+            given.insert(is.to_ascii_lowercase());
+            called.insert(name, is);
+        }
+        let is = |name: &str| called.get(name).cloned().unwrap_or_else(|| name.to_owned());
+        Some(Placed {
+            stories: written.stories.iter().map(|(story, name)| (*story, is(name))).collect(),
+            mentions: written.mentions.as_deref().map(is),
+            parts: parts.renamed(&called)?,
+            names: written.names,
+            comments: written.comments,
+        })
+    }
+
+    /// The part with the comments, where it must be Kition's own: who answers whom and what is
+    /// resolved is said beside it of the comments by the ids of their paragraphs, which the file's
+    /// does not have for all of them.
+    fn unmarked_comments(&self, before: &Placed, now: &Placed, names: &Names) -> BTreeSet<String> {
+        let Some(name) = self.single(rt::COMMENTS) else { return BTreeSet::new() };
+        let beside = [rt::COMMENTS_EX, rt::COMMENTS_IDS].map(|kind| {
+            let written = SINGLE.iter().find(|(of, _)| *of == kind).map(|(_, name)| *name).unwrap_or_default();
+            self.single(kind).unwrap_or(written).to_owned()
+        });
+        let differs = beside.iter().chain(&now.mentions).any(|name| before.parts.get(name) != now.parts.get(name));
+        let theirs = self.parts.get(name).map(|bytes| String::from_utf8_lossy(bytes)).unwrap_or_default();
+        let unmarked = |(comment, paragraph): &(u32, String)| names.comments.contains_key(comment) && !theirs.contains(paragraph.as_str());
+        if differs && now.comments.iter().any(unmarked) { BTreeSet::from([name.to_ascii_lowercase()]) } else { BTreeSet::new() }
+    }
+}
+
+/// Whether a part belongs to the package and not to the document: its properties, its records.
+fn of_package(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".rels") || name == "[content_types].xml" || name.starts_with("docprops/")
+}
+
+/// The part with the properties of a part with custom XML.
+fn props_of(parts: &Parts, name: &str) -> Option<String> {
+    let props = leads(parts, name).by_type(crate::doc_id::CUSTOM_XML_PROPS).filter(|lead| !lead.external)?.target.clone();
+    parts.spelled(&props).map(str::to_owned)
+}
+
+/// What the part `name` leads to; the package itself where that is empty.
+fn leads(parts: &Parts, name: &str) -> Rels {
+    let root = parts.get(&rels_part(name)).and_then(|bytes| crate::xml::parse(bytes).ok());
+    root.map(|root| Rels::of(&root, name)).unwrap_or_default()
+}
+
+/// The part `name` as written, with the file's id of the default paragraph style where the writer
+/// says `Normal`.
+fn with_normal(bytes: Vec<u8>, name: &str, normal: Option<&str>) -> Vec<u8> {
+    let Some(normal) = normal.filter(|_| name.starts_with("word/") && name.ends_with(".xml")) else { return bytes };
+    let Ok(text) = std::str::from_utf8(&bytes) else { return bytes };
+    let id = crate::xml::esc(normal);
+    let mut out = Cow::Borrowed(text);
+    for (before, after) in [
+        ("<w:pStyle w:val=\"", "\"/>"),
+        ("<w:basedOn w:val=\"", "\"/>"),
+        ("<w:next w:val=\"", "\"/>"),
+        ("<w:link w:val=\"", "\"/>"),
+        (" w:styleId=\"", "\""),
+    ] {
+        let ours = format!("{before}Normal{after}");
+        if out.contains(&ours) {
+            out = Cow::Owned(out.replace(&ours, &format!("{before}{id}{after}")));
+        }
+    }
+    match out {
+        Cow::Borrowed(_) => bytes,
+        Cow::Owned(text) => text.into_bytes(),
+    }
+}
+
+/// The numbers a part gives in `attribute`, which is written with the quote its value begins with.
+fn numbers<'a>(bytes: &'a [u8], attribute: &'a str) -> impl Iterator<Item = u32> + 'a {
+    let text = std::str::from_utf8(bytes).unwrap_or_default();
+    text.match_indices(attribute).filter_map(move |(at, _)| {
+        let value = text.get(at + attribute.len()..)?;
+        value.get(..value.find('"').filter(|end| *end <= 10)?)?.parse().ok()
+    })
+}
+
+/// The number after which a million are free: the highest in nearly every file, and where a program
+/// gave numbers at random the lowest that leaves such a gap.
+fn last_before_a_gap(numbers: BTreeSet<u32>) -> u32 {
+    const GAP: u32 = 1_000_000;
+    let mut last = 0;
+    for number in numbers {
+        if number.saturating_sub(last) > GAP {
+            break;
+        }
+        last = number;
+    }
+    last
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_numbers_follow_those_of_the_file() {
+        let text = br#"<w:p w:id="7"/><w:ins w:id="12" w:author="4"/><x id="900000000"/><x w:id="-1"/><x id="rId4"/>"#;
+        assert_eq!(last_before_a_gap(numbers(text, " w:id=\"").collect()), 12);
+        assert_eq!(last_before_a_gap(numbers(text, " id=\"").collect()), 0, "far below one given at random");
+        assert_eq!(last_before_a_gap(BTreeSet::new()), 0);
+    }
+
+    #[test]
+    fn the_default_style_is_called_what_the_file_calls_it() {
+        let part = br#"<w:pStyle w:val="Normal"/><w:style w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:t>"Normal"</w:t>"#.to_vec();
+        let is = String::from_utf8(with_normal(part.clone(), "word/styles.xml", Some("a"))).unwrap();
+        assert_eq!(is, r#"<w:pStyle w:val="a"/><w:style w:styleId="a"><w:name w:val="Normal"/></w:style><w:t>"Normal"</w:t>"#);
+        assert_eq!(with_normal(part.clone(), "word/styles.xml", None), part);
+    }
+}

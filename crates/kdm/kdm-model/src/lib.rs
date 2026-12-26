@@ -83,7 +83,7 @@ use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Sche
 use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel};
 
 pub use caret::Positions;
-pub use compare::normalize;
+pub use compare::{Pairs, normalize, pairs};
 pub use ids::{BlockIds, CellIds, Ids, Known, PartIds, RowIds, TableIds};
 pub use read::{Missing, read_document, read_document_known};
 pub use session::DocSession;
@@ -142,24 +142,37 @@ fn ext_of(name: &str) -> String {
 /// engine's JSON, plain text, or any other format the engine opens (Markdown, HTML, RTF, ODT,
 /// LaTeX), by `name`'s extension. List ids are made unique (a KDM state names each list once).
 pub fn decode(name: &str, bytes: &[u8]) -> Result<Document> {
-    decode_noting(name, bytes).map(|(doc, _)| doc)
+    decode_noting(name, bytes).map(|decoded| decoded.doc)
 }
 
-/// [`decode`], with the names of the parts of a Word package that could not be read and are not in
-/// the document ([`kition_doc_docx::read_noting`]).
-pub fn decode_noting(name: &str, bytes: &[u8]) -> Result<(Document, Vec<String>)> {
+/// What a file reads as ([`decode_noting`]).
+#[derive(Clone, Debug, Default)]
+pub struct Decoded {
+    pub doc: Document,
+    /// The names of the parts of a Word package that could not be read and are not in the document
+    /// ([`kition_doc_docx::read_noting`]).
+    pub unread: Vec<String>,
+    /// What a Word package calls the things of the document.
+    pub names: Option<kition_doc_docx::Names>,
+}
+
+/// [`decode`], with what it says of the file.
+pub fn decode_noting(name: &str, bytes: &[u8]) -> Result<Decoded> {
     let ext = ext_of(name);
-    let mut unread = Vec::new();
+    let (mut unread, mut names) = (Vec::new(), None);
     // Kition Doc's own file: the document its content holds (pictures read as empty until the
     // editor hands their bytes over).
     if ext == "kdoc" || kdoc::is_kdoc(bytes) {
         let kdm_state = kdoc::open(bytes, ActorId::random())?;
-        return read_document(&kdm_state, &kition_kit::session::MemoryBlobs::default()).map(|(doc, _)| (doc, unread)).map_err(kit_err);
+        return read_document(&kdm_state, &kition_kit::session::MemoryBlobs::default())
+            .map(|(doc, _)| Decoded { doc, ..Decoded::default() })
+            .map_err(kit_err);
     }
     let package = matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm") || (bytes.starts_with(b"PK\x03\x04") && ext != "odt");
     let mut doc = if package || kition_doc_docx::is_encrypted(bytes) {
-        let (doc, not_read) = kition_doc_docx::read_noting(bytes, None).map_err(kit_err)?;
-        unread = not_read;
+        // One that needs a password is refused.
+        let (doc, not_read, theirs) = kition_doc_docx::read_named(bytes).map_err(kit_err)?;
+        (unread, names) = (not_read, Some(theirs));
         doc
     } else {
         match ext.as_str() {
@@ -174,7 +187,7 @@ pub fn decode_noting(name: &str, bytes: &[u8]) -> Result<(Document, Vec<String>)
     };
     doc.ensure_nonempty();
     dedupe_nums(&mut doc);
-    Ok((doc, unread))
+    Ok(Decoded { doc, unread, names })
 }
 
 /// Whether the file [`decode`] reads from `name` and `bytes` has a place for comments: Kition

@@ -14,6 +14,7 @@ use kition_doc_doc::numbering::{Level, LevelSuffix};
 use kition_doc_doc::styles::{Style, StyleKind};
 use kition_doc_doc::{Block, Blocks, Document, PartKind};
 
+use crate::names::Names;
 use crate::package::{
     FONT_TABLE_PART, LATENT_STYLES, MAX_VBA_RELATED, PEOPLE_PART, SECTION_KEPT, SETTINGS_KEPT, STYLES_KEPT, THEME_PART, VBA_PROJECT_PART,
     VBA_RELATED, WRITTEN_RELS, rel_is, rt, zip_entries,
@@ -76,6 +77,8 @@ pub(crate) struct Writer<'d> {
     /// Media key → file name under `word/media/`.
     media_files: BTreeMap<String, String>,
     bookmarks: HashMap<String, u32>,
+    /// The id of the first bookmark.
+    first_bookmark: u32,
     next_rev_id: u32,
     docpr: u32,
     /// Shapes' ids in the document, which their drawings take as ids: other drawings skip them.
@@ -84,6 +87,8 @@ pub(crate) struct Writer<'d> {
     /// Note part id → file note id, in first-reference order.
     footnotes: Vec<u32>,
     endnotes: Vec<u32>,
+    /// The numbers of the notes and the comments.
+    names: Names,
     /// Notes (is footnote, part id) referenced with a custom mark: their text starts with the
     /// mark itself, not with the note's number.
     custom_marked: HashSet<(bool, u32)>,
@@ -207,11 +212,54 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
 
 /// Write a package of the given flavour (`.docx`, `.docm`, `.dotx`, `.dotm`).
 pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
-    props::with_palette(doc.palette(), || write_package(doc, flavor))
+    let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true };
+    zip_entries(&written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries)
 }
 
-/// [`write_as`], with the document's theme colours in place for its colours.
-fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
+/// What the writer goes by beside the document: what the file it is written over has. With nothing
+/// but `macros` and `threads` it is a package of its own.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Beside {
+    /// The macro project is written.
+    pub(crate) macros: bool,
+    /// Tracked changes and bookmarks get ids after this one.
+    pub(crate) last_change: u32,
+    /// Drawings get ids after this one.
+    pub(crate) last_drawing: u32,
+    /// The parts with the footnotes and with the endnotes are there anyhow, for the lines above the
+    /// notes: only the text's notes are written, also where there are none.
+    pub(crate) notes: [bool; 2],
+    /// Comments get the parts that say which is an answer, which is resolved and when it was written.
+    pub(crate) threads: bool,
+    /// In a document whose paragraphs have ids, one without an id gets one.
+    pub(crate) ids: bool,
+}
+
+/// The parts of a package, and which of them hold what.
+pub(crate) struct Written {
+    /// Name and bytes of each part, with the parts' relationships and content types.
+    pub(crate) entries: Vec<(String, Vec<u8>)>,
+    /// The part each header and footer is in.
+    pub(crate) stories: Vec<(u32, String)>,
+    /// The numbers of the notes and the comments.
+    pub(crate) names: Names,
+    /// The `w14:paraId` of the last paragraph of each comment.
+    pub(crate) comments: Vec<(u32, String)>,
+    /// The part with what comments mention and suggest.
+    pub(crate) mentions: Option<String>,
+    /// The parts carried along from a file under the names they have there: charts and what they
+    /// are drawn from, the macro project's, those the document has no place for.
+    pub(crate) kept: HashSet<String>,
+}
+
+/// The parts of a package of the given flavour, with the numbers `names` gives notes and comments and
+/// the styles that are written as a file had them.
+pub(crate) fn written(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept: &KeptStyles) -> Written {
+    props::with_palette(doc.palette(), || write_package(doc, flavor, beside, names, kept))
+}
+
+/// [`written`], with the document's theme colours in place for its colours.
+fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept_styles: &KeptStyles) -> Written {
     // A range field must be whole in the file: drop markers that lost their partner in editing.
     let balanced;
     let doc = if doc.has_unbalanced_field_ranges() {
@@ -224,18 +272,21 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     };
     let marked = crate::watermark::in_headers(doc);
     let doc = marked.as_ref().unwrap_or(doc);
-    let kept_styles = kept_styles(doc);
+    let mut names = names.clone();
+    names.number_comments(doc);
     let mut wr = Writer {
         eq_number: 0,
         doc,
         media_files: BTreeMap::new(),
         bookmarks: HashMap::new(),
-        next_rev_id: 0,
-        docpr: 0,
+        first_bookmark: if beside.last_change == 0 { 0 } else { beside.last_change.saturating_add(1) },
+        next_rev_id: beside.last_change,
+        docpr: beside.last_drawing,
         shape_ids: doc.numbered().into_iter().filter_map(|(_, o)| o.tool_uid().filter(|u| *u > 0)).collect(),
         z: STACK_BASE,
         footnotes: Vec::new(),
         endnotes: Vec::new(),
+        names,
         custom_marked: HashSet::new(),
         hf: Vec::new(),
         para_ids: HashMap::new(),
@@ -253,7 +304,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         boxes: kition_doc_doc::BoxBudget::default(),
         embeds: embed::EmbedWriter::new(doc),
         comment_followers: comment_followers(doc),
-        char_indents: char_indents(doc, &kept_styles),
+        char_indents: char_indents(doc, kept_styles),
         permissions: permission_ranges(doc),
         permissions_written: HashSet::new(),
         rev_held: false,
@@ -268,6 +319,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     // those stay unique, fresh ones otherwise.
     let mut comment_paras: Vec<(u32, String)> = Vec::new();
     wr.ids = ParaIds::of(doc);
+    wr.ids.fresh &= beside.ids;
     {
         let mut kept: HashMap<u32, u32> = HashMap::new();
         for (cid, c) in &doc.comments {
@@ -341,16 +393,16 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     }
 
     // Notes (references were collected from the body and headers).
-    for foot in [true, false] {
+    for (foot, theirs) in [true, false].into_iter().zip(beside.notes) {
         let ids = if foot { wr.footnotes.clone() } else { wr.endnotes.clone() };
-        if ids.is_empty() {
+        if ids.is_empty() && !theirs {
             continue;
         }
         let (root, tag, file) = if foot { ("w:footnotes", "w:footnote", "footnotes.xml") } else { ("w:endnotes", "w:endnote", "endnotes.xml") };
         let mut prels = PartRels::default();
         let mut w = W::new();
         w.open(root, &ns_refs);
-        for (id, kind) in [("-1", "separator"), ("0", "continuationSeparator")] {
+        for (id, kind) in [("-1", "separator"), ("0", "continuationSeparator")].into_iter().filter(|_| !theirs) {
             w.open(tag, &[("w:type", kind), ("w:id", id)]);
             w.open("w:p", &[]);
             w.open("w:pPr", &[]);
@@ -365,7 +417,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         let mut k = 0;
         while let Some(pid) = (if foot { &wr.footnotes } else { &wr.endnotes }).get(k).copied() {
             k += 1;
-            let nid = k.to_string();
+            let nid = wr.names.note(pid, foot).to_string();
             w.open(tag, &[("w:id", &nid)]);
             let blocks: Blocks = doc.parts.get(&pid).map(|p| p.blocks.clone()).unwrap_or_default();
             wr.note_blocks(&mut w, &blocks, &mut prels, foot, pid);
@@ -390,7 +442,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         let mut w = W::new();
         w.open("w:comments", &ns_refs);
         for (cid, c) in &doc.comments {
-            let id = cid.to_string();
+            let id = wr.comment_number(*cid);
             let mut a = vec![("w:id", id.as_str()), ("w:author", c.author.as_str())];
             if !c.date.is_empty() {
                 a.push(("w:date", c.date.as_str()));
@@ -406,7 +458,8 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         w.close("w:comments");
         rels.add(rt::COMMENTS, "comments.xml", false);
         push_part(&mut entries, &mut overrides, "word/comments.xml", w.into_bytes(), &format!("{CT_WML}comments+xml"), prels);
-
+    }
+    if !doc.comments.is_empty() && beside.threads {
         let mut w = W::new();
         w.open(
             "w15:commentsEx",
@@ -508,7 +561,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
             &mut entries,
             &mut overrides,
             "word/styles.xml",
-            styles_xml(doc, &kept_styles, &wr.char_indents),
+            styles_xml(doc, &kept_styles.markup, &wr.char_indents),
             &format!("{CT_WML}styles+xml"),
             PartRels::default(),
         );
@@ -522,7 +575,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         &mut entries,
         &mut overrides,
         "word/settings.xml",
-        settings_xml(doc, !wr.footnotes.is_empty(), !wr.endnotes.is_empty()),
+        settings_xml(doc, !wr.footnotes.is_empty() && !beside.notes[0], !wr.endnotes.is_empty() && !beside.notes[1]),
         &format!("{CT_WML}settings+xml"),
         PartRels::default(),
     );
@@ -601,10 +654,14 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     }
     let free =
         (1u32..).filter(|n| !wr.embeds.is_taken(&format!("customXml/item{n}.xml")) && !wr.embeds.is_taken(&format!("customXml/itemProps{n}.xml")));
+    let mut mentions = None;
     for (n, (part, props)) in free.zip(own) {
         let mut item_rels = PartRels::default();
         item_rels.add(crate::doc_id::CUSTOM_XML_PROPS, &format!("itemProps{n}.xml"), false);
         let item = format!("customXml/item{n}.xml");
+        if !extras.is_empty() {
+            mentions.get_or_insert_with(|| item.clone());
+        }
         if !item_rels.is_empty() {
             entries.push((format!("customXml/_rels/item{n}.xml.rels"), item_rels.xml()));
         }
@@ -614,14 +671,16 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     }
 
     // Parts of charts, diagrams and OLE objects kept from a file, as the objects written need them.
+    let mut kept = HashSet::new();
     for (name, bytes, ct, prels) in std::mem::take(&mut wr.embeds.parts) {
+        kept.insert(name.clone());
         push_part(&mut entries, &mut overrides, &name, bytes, &ct, prels);
     }
 
     // The macro project and the parts it relates to (VBA data, signatures…), verbatim. A
     // macro-free package can't hold them (Word drops them too).
     if let Some(vba) = doc.passthrough.get(VBA_PROJECT_PART).filter(|b| !b.is_empty()) {
-        if flavor.macros() {
+        if beside.macros {
             let mut vba_rels = PartRels::default();
             let manifest = doc.passthrough.get(VBA_RELATED).map(|m| String::from_utf8_lossy(m).into_owned()).unwrap_or_default();
             let mut written: Vec<String> = Vec::new();
@@ -645,6 +704,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
                 if !ours {
                     push_part(&mut entries, &mut overrides, path, bytes.to_vec(), ct, PartRels::default());
                     written.push(path.to_string());
+                    kept.insert(path.to_string());
                 }
             }
             rels.add(rt::VBA_PROJECT, "vbaProject.bin", false);
@@ -695,7 +755,8 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     w.close("Types");
     entries.insert(0, ("[Content_Types].xml".into(), w.into_bytes()));
 
-    zip_entries(&entries)
+    let stories = wr.hf.iter().map(|(part, file, _)| (*part, format!("word/{file}"))).collect();
+    Written { entries, stories, names: wr.names, comments: comment_paras, mentions, kept }
 }
 
 /// The people part (`w15:people`, [MS-DOCX]): the file's, as it was, with a `w15:person` for each
@@ -916,20 +977,20 @@ impl Writer<'_> {
     }
 
     fn bookmark_id(&mut self, name: &str) -> String {
-        let n = self.bookmarks.len() as u32;
+        let n = self.first_bookmark.saturating_add(self.bookmarks.len() as u32);
         self.bookmarks.entry(name.to_string()).or_insert(n).to_string()
     }
 
     fn note_id(&mut self, part: u32, foot: bool) -> String {
         let list = if foot { &mut self.footnotes } else { &mut self.endnotes };
-        let idx = match list.iter().position(|p| *p == part) {
-            Some(i) => i,
-            None => {
-                list.push(part);
-                list.len() - 1
-            }
-        };
-        (idx + 1).to_string()
+        if !list.contains(&part) {
+            list.push(part);
+        }
+        self.names.note(part, foot).to_string()
+    }
+
+    fn comment_number(&self, id: u32) -> String {
+        self.names.comments.get(&id).cloned().unwrap_or_else(|| id.to_string())
     }
 
     fn hf_rel(&mut self, part: u32, footer: bool, rels: &mut PartRels) -> Option<String> {
@@ -1081,6 +1142,46 @@ fn file_style_name(name: &str) -> String {
     name.to_string()
 }
 
+/// The styles a file has, as they are written there.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct KeptStyles {
+    /// The markup of those that are written so, by the style's id.
+    markup: HashMap<String, El>,
+    /// Those the writer writes itself and which are merged with the file's: what that says of
+    /// indents holds.
+    beside: HashMap<String, El>,
+}
+
+impl KeptStyles {
+    /// For `doc` in a package of its own.
+    pub(crate) fn of(doc: &Document) -> Self {
+        KeptStyles { markup: kept_styles(doc), beside: HashMap::new() }
+    }
+
+    /// For a document as it was read and as it is, whose two writings are compared: a style that
+    /// changed is written by the same hand in both.
+    pub(crate) fn of_both(base: &Document, now: &Document) -> [Self; 2] {
+        let [mut was, mut is] = [base, now].map(Self::of);
+        let find = |doc: &Document, id: &str| doc.styles.styles.iter().find(|style| style.id == id).map(|style| style.para.clone());
+        let indents = |para: &kition_doc_doc::props::ParaProps| [para.indent_left, para.indent_right, para.indent_first];
+        let changed: Vec<String> = was.markup.keys().filter(|id| !is.markup.contains_key(*id)).cloned().collect();
+        for id in changed {
+            let Some(there) = find(now, &id) else { continue };
+            let Some(markup) = was.markup.remove(&id) else { continue };
+            if find(base, &id).is_some_and(|para| indents(&para) == indents(&there)) {
+                is.beside.insert(id.clone(), markup.clone());
+            }
+            was.beside.insert(id, markup);
+        }
+        is.markup.retain(|id, _| was.markup.contains_key(id) || find(base, id).is_none());
+        [was, is]
+    }
+
+    fn get(&self, id: &str) -> Option<&El> {
+        self.markup.get(id).or_else(|| self.beside.get(id))
+    }
+}
+
 /// The file's own markup of each style the writer would still write the same, by the style's id.
 fn kept_styles(doc: &Document) -> HashMap<String, El> {
     let kept = doc.passthrough.get(STYLES_KEPT).map(|b| crate::package::kept_records(b)).unwrap_or_default();
@@ -1097,7 +1198,7 @@ fn kept_styles(doc: &Document) -> HashMap<String, El> {
 /// The styles that indent in characters as the file will have them, each with the sides, its own or
 /// those of a style it is based on. Only the markup kept from a file says characters: a style the
 /// writer writes has its indents in twips.
-fn char_indents(doc: &Document, kept: &HashMap<String, El>) -> HashMap<String, props::CharIndents> {
+fn char_indents(doc: &Document, kept: &KeptStyles) -> HashMap<String, props::CharIndents> {
     // What a style says of a side itself: `Some(false)` where it turns the characters off.
     let of_file = |e: &El, names: [&str; 2]| {
         let ind = e.child("w:pPr")?.child("w:ind")?;

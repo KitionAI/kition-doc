@@ -2,12 +2,12 @@
 //! ids are local to each view (minted by every read, never replicated), so two views of the same
 //! content — a round trip, or two KDM states that converged — need not share them.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use kition_doc_doc::numbering::{AbstractNum, Numbering};
 use kition_doc_doc::table::{Cell, Row};
-use kition_doc_doc::{Block, Blocks, Document, InlineObject, Paragraph, Part, SectionProps, Table};
+use kition_doc_doc::{Block, Blocks, Document, InlineObject, Paragraph, Part, PartKind, SectionProps, Table};
 use serde_json::Value;
 
 use crate::KdmResult;
@@ -26,6 +26,42 @@ pub fn normalize(doc: &Document) -> Document {
     renumbered(doc).unwrap_or_else(|_| doc.clone())
 }
 
+/// Which part and which comment of a second view each of a first one is ([`pairs`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pairs {
+    pub parts: BTreeMap<u32, u32>,
+    pub comments: BTreeMap<u32, u32>,
+}
+
+/// Which header, footer and note of `b` each of `a` is, two views of one document that number them
+/// each its own way: of each kind the first in reading order is the first. And which comment, of
+/// those that say the same: one of the two may have others beside. `None` where they do not hold as
+/// many headers, footers and notes.
+pub fn pairs(a: &Document, b: &Document) -> Option<Pairs> {
+    let (there, here) = (Order::of(a), Order::of(b));
+    let mut out = Pairs::default();
+    for kind in [PartKind::Header, PartKind::Footer, PartKind::Footnote, PartKind::Endnote] {
+        let of = |order: &Order<'_>| -> Vec<u32> {
+            order.parts.iter().copied().filter(|id| order.doc.parts.get(id).is_some_and(|part| part.kind == kind)).collect()
+        };
+        let (one, other) = (of(&there), of(&here));
+        if one.len() != other.len() {
+            return None;
+        }
+        out.parts.extend(one.into_iter().zip(other));
+    }
+    let mut left: HashMap<String, VecDeque<u32>> = HashMap::new();
+    for id in &here.comments {
+        left.entry(comment_key(b, *id)).or_default().push_back(*id);
+    }
+    for id in &there.comments {
+        if let Some(own) = left.get_mut(&comment_key(a, *id)).and_then(VecDeque::pop_front) {
+            out.comments.insert(*id, own);
+        }
+    }
+    Some(out)
+}
+
 struct Order<'d> {
     doc: &'d Document,
     parts: Vec<u32>,
@@ -34,7 +70,37 @@ struct Order<'d> {
     seen_comments: HashSet<u32>,
 }
 
-impl Order<'_> {
+impl<'d> Order<'d> {
+    /// The parts and the comments of `doc` in reading order (see [`normalize`]).
+    fn of(doc: &'d Document) -> Self {
+        let mut order = Order { doc, parts: Vec::new(), comments: Vec::new(), seen_parts: HashSet::new(), seen_comments: HashSet::new() };
+        order.blocks(&doc.body, 0);
+        order.section(&doc.last_section, 0);
+        let mut rest: Vec<(String, u32)> =
+            doc.comments.keys().filter(|id| !order.seen_comments.contains(id)).map(|id| (comment_key(doc, *id), *id)).collect();
+        rest.sort();
+        for (_, id) in rest {
+            // Roots first: a reply is reached from its parent.
+            let root = doc.comments.get(&id).and_then(|c| c.parent).is_none_or(|p| !doc.comments.contains_key(&p));
+            if root {
+                order.comment(id, 0);
+            }
+        }
+        let mut rest: Vec<(String, u32)> =
+            doc.comments.keys().filter(|id| !order.seen_comments.contains(id)).map(|id| (comment_key(doc, *id), *id)).collect();
+        rest.sort();
+        for (_, id) in rest {
+            order.comment(id, 0);
+        }
+        let mut rest: Vec<(String, u32)> =
+            doc.parts.iter().filter(|(id, _)| !order.seen_parts.contains(id)).map(|(id, p)| (part_key(p), *id)).collect();
+        rest.sort();
+        for (_, id) in rest {
+            order.part(id, 0);
+        }
+        order
+    }
+
     fn blocks(&mut self, blocks: &Blocks, depth: usize) {
         if depth > MAX_DEPTH {
             return;
@@ -133,31 +199,7 @@ fn part_key(part: &Part) -> String {
 }
 
 fn renumbered(doc: &Document) -> KdmResult<Document> {
-    let mut order = Order { doc, parts: Vec::new(), comments: Vec::new(), seen_parts: HashSet::new(), seen_comments: HashSet::new() };
-    order.blocks(&doc.body, 0);
-    order.section(&doc.last_section, 0);
-    let mut rest: Vec<(String, u32)> =
-        doc.comments.keys().filter(|id| !order.seen_comments.contains(id)).map(|id| (comment_key(doc, *id), *id)).collect();
-    rest.sort();
-    for (_, id) in rest {
-        // Roots first: a reply is reached from its parent.
-        let root = doc.comments.get(&id).and_then(|c| c.parent).is_none_or(|p| !doc.comments.contains_key(&p));
-        if root {
-            order.comment(id, 0);
-        }
-    }
-    let mut rest: Vec<(String, u32)> =
-        doc.comments.keys().filter(|id| !order.seen_comments.contains(id)).map(|id| (comment_key(doc, *id), *id)).collect();
-    rest.sort();
-    for (_, id) in rest {
-        order.comment(id, 0);
-    }
-    let mut rest: Vec<(String, u32)> = doc.parts.iter().filter(|(id, _)| !order.seen_parts.contains(id)).map(|(id, p)| (part_key(p), *id)).collect();
-    rest.sort();
-    for (_, id) in rest {
-        order.part(id, 0);
-    }
-
+    let order = Order::of(doc);
     let number =
         |list: &[u32]| -> HashMap<u32, u32> { list.iter().enumerate().map(|(i, id)| (*id, u32::try_from(i + 1).unwrap_or(u32::MAX))).collect() };
     let parts = number(&order.parts);

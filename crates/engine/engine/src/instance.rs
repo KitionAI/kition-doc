@@ -17,7 +17,7 @@
 //!
 //! A pure function: no file, no clock, no host.
 
-use crate::io::{open_bytes, save_bytes};
+use crate::io::open_file;
 
 /// What the new document is asked to be.
 #[derive(Clone, Copy, Debug, Default)]
@@ -54,7 +54,8 @@ pub fn word_instance(bytes: &[u8], from: &str, to: &str, ask: Ask<'_>) -> Result
     let (Some(_), Some(written)) = (kition_doc_docx::Flavor::from_ext(from), kition_doc_docx::Flavor::from_ext(to)) else {
         return Err(format!("{from} to {to}: only Word packages are made into Word documents here"));
     };
-    let mut doc = open_bytes(&format!("document.{from}"), bytes)?;
+    let opening = open_file(&format!("document.{from}"), bytes, None)?;
+    let mut doc = opening.doc;
     let macros_dropped = kition_doc_docx::has_macros(&doc) && !written.macros();
     let comments_dropped = if ask.keep_comments { 0 } else { doc.remove_all_comments() };
     let properties = &mut doc.properties;
@@ -70,7 +71,7 @@ pub fn word_instance(bytes: &[u8], from: &str, to: &str, ask: Ask<'_>) -> Result
     if let Some(title) = ask.title {
         properties.title = title.to_owned();
     }
-    let bytes = save_bytes(&format!("document.{to}"), &doc)?;
+    let bytes = opening.file.new_from(&doc, &format!("document.{to}"))?;
     Ok(Instance { bytes, macros_dropped, author: ask.author.is_some(), title: ask.title.is_some(), comments_dropped })
 }
 
@@ -79,6 +80,7 @@ mod tests {
     use kition_doc_doc::Document;
 
     use super::*;
+    use crate::io::save_bytes;
 
     const NOW: &str = "2026-12-19T09:30:00Z";
 

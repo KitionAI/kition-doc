@@ -14,6 +14,7 @@ pub mod io;
 mod io_ext;
 pub mod kdm_bridge;
 pub mod math_gallery;
+pub mod opened;
 pub mod print;
 pub mod sample;
 mod session;
