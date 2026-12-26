@@ -4,8 +4,8 @@ feature: doc.file.info
 intent: >-
   file.encrypt said a document was encrypted and the save wrote it without the password. A
   document saved with a password opens only with it, also when nothing else changed; another
-  password takes its place, and with none the file opens again without one. A format that has no
-  place for a password refuses it.
+  password takes its place, and with none the file opens again without one. One set while a save
+  is on its way is still to save. A format that has no place for a password refuses it.
 layer: gate
 source:
   kind: issue

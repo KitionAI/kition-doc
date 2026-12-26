@@ -739,6 +739,29 @@ fn the_password_of_a_document_is_the_password_of_its_file() {
     assert_eq!(opened(&none, None).unwrap().trim(), "Kept to ourselves.");
 }
 
+/// A save on its way when the password changes is a save with the password before: the host takes
+/// one for the document's when the revision is still the one it saved, and it is not. The same
+/// password again changes nothing.
+#[test]
+fn a_password_set_while_a_save_is_on_its_way_is_still_to_save() {
+    let mut doc = new_document();
+    exec(&mut doc, "text.insert", json!({ "text": "Kept to ourselves." }));
+    for password in [json!("tide"), json!("ebb"), Value::Null] {
+        let saving = doc.revision();
+        doc.save(Some(NAME)).unwrap();
+        exec(&mut doc, "file.encrypt", json!({ "password": password }));
+        assert_ne!(doc.revision(), saving, "{password}: the save does not hold it");
+        assert!(doc.dirty());
+
+        let saving = doc.revision();
+        doc.save(Some(NAME)).unwrap();
+        exec(&mut doc, "file.encrypt", json!({ "password": password }));
+        assert_eq!(doc.revision(), saving, "{password}: nothing new");
+        doc.mark_saved();
+        assert!(!doc.dirty());
+    }
+}
+
 /// A `.kdoc` has no place for a password: `file.encrypt` says so instead of answering `encrypted`,
 /// for a new one and for one opened, alone or with its KDM state. Removing a password is no error.
 #[test]

@@ -409,7 +409,9 @@ fn encrypt(s: &mut Session, v: &Value) -> CmdResult {
     };
     if password != s.password {
         s.password = password;
-        s.dirty = true;
+        // The document as it is now is on no file: a save on its way was made with the password
+        // before, so that it arrived is not taken for a save of this.
+        s.touch();
     }
     Ok(json!({"encrypted": s.password.is_some()}))
 }
