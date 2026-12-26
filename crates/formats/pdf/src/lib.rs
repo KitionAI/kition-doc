@@ -621,10 +621,8 @@ impl Exporter<'_> {
                 s.set_fill(None);
             });
         }
-        if let Some(wm) = self.doc.settings.watermark.clone()
-            && !wm.text.trim().is_empty()
-        {
-            self.tagged(s, Role::Artifact(ArtifactType::Watermark), None, |me, s| me.watermark(s, &wm, w, h));
+        if let Some(watermark) = kition_doc_layout::display::watermark(self.doc, page) {
+            self.tagged(s, Role::Artifact(ArtifactType::Watermark), None, |me, s| me.watermark(s, &watermark));
         }
         let dopts = DisplayOptions {
             marks: false,
@@ -1327,27 +1325,16 @@ impl Exporter<'_> {
         Some(o)
     }
 
-    fn watermark(&mut self, s: &mut Surface, wm: &kition_doc_doc::Watermark, w: f32, h: f32) {
-        let parts = kition_doc_layout::display::watermark_text(self.doc, wm);
-        // The width in ems: each part's in its own face's units.
+    fn watermark(&mut self, s: &mut Surface, watermark: &kition_doc_layout::display::WatermarkDraw) {
         let advance = |shaped: &[kition_doc_fonts::ShapedGlyph]| shaped.iter().map(|g| g.x_advance as f32).sum::<f32>();
-        let raw_w: f32 = parts.iter().map(|(face, _, shaped)| advance(shaped) / face.upem.max(1.0) as f32).sum();
-        if raw_w <= 0.0 || !raw_w.is_finite() {
-            return;
-        }
-        let hh = h.min(2000.0);
-        let diag = if wm.diagonal { (w * w + hh * hh).sqrt() } else { w };
-        let size = (diag * 0.7 / raw_w).min(300.0);
-        let angle = if wm.diagonal { -(hh / w.max(1.0)).atan() } else { 0.0 };
-        let (c, sn) = (angle.cos(), angle.sin());
-        let (dx, dy) = (-raw_w * size / 2.0, size * 0.35);
-        let (cx, cy) = (w / 2.0, hh / 2.0);
-        s.push_transform(&Transform::from_row(c, sn, -sn, c, c * dx - sn * dy + cx, sn * dx + c * dy + cy));
+        // Set at a usual size, not at one point, whose numbers would be rounded in the file.
+        let size = 100.0;
+        let [a, b, c, d, e, f] = (watermark.place * kurbo::Affine::scale(1.0 / f64::from(size))).as_coeffs().map(|v| v as f32);
+        s.push_transform(&Transform::from_row(a, b, c, d, e, f));
         s.set_stroke(None);
-        let ink = self.doc.palette().or(&wm.color, kition_doc_doc::Rgb(0xC0, 0xC0, 0xC0));
-        s.set_fill(Some(fill(ink, if wm.semitransparent { 0.5 } else { 1.0 })));
+        s.set_fill(Some(fill(watermark.color, watermark.alpha)));
         let mut x = 0.0;
-        for (face, text, shaped) in &parts {
+        for (face, text, shaped) in &watermark.parts {
             let upem = face.upem.max(1.0) as f32;
             match self.font(face) {
                 Some(font) => {

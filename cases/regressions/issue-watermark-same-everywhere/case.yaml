@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-watermark-same-everywhere
+feature: doc.design.page
+intent: >-
+  A watermark is drawn the same on the screen, in a picture of the page and in a PDF: its letters
+  fill one box in the middle of the text area, turned 45 degrees or as wide as the text, and half
+  of what is under it shows through a semitransparent one. The screen and pictures drew it smaller
+  and fainter than a PDF did.
+layer: gate
+source:
+  kind: issue
+  from: "A watermark compared in the editor, a picture of its page and the exported PDF"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-doc, lib: true, filter: a_watermark_spans_the_text_area }
+  - cargo-test: { package: kition-doc-render, lib: true, filter: a_watermark_fills_its_box_in_the_text_area }
+  - cargo-test: { package: kition-doc-pdf, lib: true, filter: a_watermark_is_in_a_pdf_as_on_the_screen }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

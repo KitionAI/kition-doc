@@ -458,8 +458,8 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     }
     let items = page_display(doc, page, &opts.display);
     let visible = view.inverse().transform_rect_bbox(kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64)).inflate(40.0, 40.0);
-    if let Some(wm) = &doc.settings.watermark {
-        draw_watermark(&mut ctx, view, page, doc, wm, pal.or(&wm.color, kition_doc_doc::Rgb(0xC0, 0xC0, 0xC0)), opts);
+    if let Some(watermark) = kition_doc_layout::display::watermark(doc, page) {
+        draw_watermark(&mut ctx, view, &watermark, opts);
     }
     for it in &items {
         draw(&mut ctx, doc, it, view, &visible, opts);
@@ -473,37 +473,18 @@ pub fn render_region(doc: &Document, page: &Page, w: u32, h: u32, view: Affine, 
     Rendered { width: w16 as u32, height: h16 as u32, pixels }
 }
 
-fn draw_watermark(
-    ctx: &mut RenderContext,
-    view: Affine,
-    page: &Page,
-    doc: &Document,
-    wm: &kition_doc_doc::Watermark,
-    ink: kition_doc_doc::Rgb,
-    opts: &RenderOptions,
-) {
-    let parts = kition_doc_layout::display::watermark_text(doc, wm);
-    // The width in ems: each part's in its own face's units.
-    let raw_w: f64 = parts.iter().map(|(face, _, glyphs)| glyphs.iter().map(|g| g.x_advance as f64).sum::<f64>() / face.upem.max(1.0)).sum();
-    if raw_w <= 0.0 {
-        return;
-    }
-    let diag = if wm.diagonal { ((page.w as f64).powi(2) + (page.h.min(2000.0) as f64).powi(2)).sqrt() } else { page.w as f64 };
-    let size = (diag * 0.5 / raw_w).min(200.0);
-    let angle = if wm.diagonal { -((page.h.min(2000.0) as f64) / page.w.max(1.0) as f64).atan() } else { 0.0 };
-    let base = Affine::translate((page.w as f64 / 2.0, page.h.min(2000.0) as f64 / 2.0))
-        * Affine::rotate(angle)
-        * Affine::translate((-raw_w * size / 2.0, size * 0.35));
-    ctx.set_paint(color(opts.ink(ink), if wm.semitransparent { 0.35 } else { 0.8 }));
+fn draw_watermark(ctx: &mut RenderContext, view: Affine, watermark: &kition_doc_layout::display::WatermarkDraw, opts: &RenderOptions) {
+    ctx.set_paint(color(opts.ink(watermark.color), watermark.alpha));
     let db = FontDb::global();
     let mut x = 0.0;
-    for (face, _, glyphs) in &parts {
-        let k = size / face.upem.max(1.0);
+    for (face, _, glyphs) in &watermark.parts {
+        let k = 1.0 / face.upem.max(1.0);
         for g in glyphs {
             let o = db.outline(face, g.gid);
-            ctx.set_transform(view * base * Affine::translate((x, 0.0)) * Affine::scale(k));
+            let at = Affine::translate((x + f64::from(g.x_offset) * k, -f64::from(g.y_offset) * k));
+            ctx.set_transform(view * watermark.place * at * Affine::scale(k));
             ctx.fill_path(&o);
-            x += g.x_advance as f64 * k;
+            x += f64::from(g.x_advance) * k;
         }
     }
 }
@@ -1007,6 +988,30 @@ mod tests {
         assert!(dark > 30, "dark {dark}");
         assert_eq!(img.pixel(5, 5), [255, 255, 255, 255]);
         assert!(!img.to_png().is_empty());
+    }
+
+    /// A watermark fills its box in the middle of the text area, turned or level, and what is
+    /// under it shows through as the watermark says.
+    #[test]
+    fn a_watermark_fills_its_box_in_the_text_area() {
+        for (diagonal, semitransparent, shade) in [(true, true, 224u8), (false, true, 224), (false, false, 192)] {
+            let mut d = Document::new();
+            // Letters with ink in every corner of their box.
+            let watermark = kition_doc_doc::Watermark { text: "HHHHH".into(), diagonal, semitransparent, ..Default::default() };
+            let (w, h) = watermark.frame(468.0, 648.0);
+            d.settings.watermark = Some(watermark);
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+            let inked = |x: u32, y: u32| img.pixel(x, y)[0] < 245;
+            let columns: Vec<u32> = (0..img.width).filter(|x| (0..img.height).any(|y| inked(*x, y))).collect();
+            let rows: Vec<u32> = (0..img.height).filter(|y| (0..img.width).any(|x| inked(x, *y))).collect();
+            let (half_w, half_h) = if diagonal { ((w + h) / 8f32.sqrt(), (w + h) / 8f32.sqrt()) } else { (w / 2.0, h / 2.0) };
+            let found = [columns[0], columns[columns.len() - 1], rows[0], rows[rows.len() - 1]].map(|v| v as f32);
+            let wanted = [306.0 - half_w, 306.0 + half_w, 396.0 - half_h, 396.0 + half_h];
+            assert!(found.iter().zip(wanted).all(|(f, w)| (f - w).abs() < 3.0), "diagonal {diagonal}: {found:?}, not {wanted:?}");
+            let darkest = (0..img.width).flat_map(|x| (0..img.height).map(move |y| (x, y))).map(|(x, y)| img.pixel(x, y)[0]).min().unwrap();
+            assert!(darkest.abs_diff(shade) <= 1, "diagonal {diagonal}: {darkest}, not {shade}");
+        }
     }
 
     /// A thick rule ends where it is said to end: nothing is painted past its ends.
