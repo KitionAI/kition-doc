@@ -452,6 +452,12 @@ impl Reader<'_> {
         }
         match k.name.as_str() {
             "w:r" => self.read_run(sc, pb, k, rels, ctx, depth),
+            // A drawing some programs put in the paragraph itself, read as in a run of its own.
+            "w:drawing" | "w:pict" | "w:object" => {
+                let props = self.run_props_none(ctx);
+                pb.in_run = false;
+                self.read_run_child(sc, pb, k, &props, rels, &mut None, depth + 1);
+            }
             "w:hyperlink" => {
                 let mut c = ctx.clone();
                 let url = k.attr("r:id").and_then(|id| rels.by_id(id)).map(|r| r.target.clone());

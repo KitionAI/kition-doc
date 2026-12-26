@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The named fields of a template made by another office suite (`wpsCustomData:docfieldStart`) are kept when the document is saved, listed by `form.listFields` and filled by name with `form.fill`. They were lost on the first save.
-- `doc_inspect` answers in one call what an agent needs to write: in `content`, every paragraph with its id, text and the formatting in effect, every table cell's paragraphs, the headers and footers, the page, the named fields and what a protected document takes (`protection`). `details.blocks` is gone.
+- `doc_inspect` answers in one call what an agent needs to write: in `content`, every paragraph with its id, text and the formatting in effect, every table cell's paragraphs, the headers and footers, the page, the named fields and what a protected document takes (`protection`). A long document answers its first 40,000 bytes and says how to read the rest. `details.blocks` and `details.pages` are gone.
 - `paragraph.delete` takes the paragraphs a step's `on` names away whole. `text.delete` leaves an empty one.
 - An agent's `edit.replace` replaces the one match there is, or says that there is none or where the several are. It answered success and saved with nothing replaced.
 - A step's `on` takes a table's id: all its cells' paragraphs for a command that formats, the table for one that acts on it.
@@ -11,6 +11,7 @@
 - A paragraph whose text is deleted keeps the text's formatting for what is written next. After a bookmark or a field's start it became plain.
 - Text written beside a bookmark, or in a field that starts with one, takes the formatting of the text there. It took the bookmark's, which has none, so a template's red letterhead came out black and small.
 - New words look as the words they replace, and what stays of a paragraph keeps its look: writing a paragraph anew with `text.insert` leaves a bold label bold, and the rest takes the look of the text it replaces. It took the look of the paragraph's end, so a footnote's mark there made all of it small and raised. Under a drop cap the first letter stays the large one and the rest looks as the text did.
+- A drawing that another program put in a paragraph outside its runs is shown and kept. It was lost on the first save, with the text in it.
 - Accepting a tracked deletion of a whole paragraph leaves the paragraph after it its own formatting. It took the deleted one's, so the text under a deleted heading became a heading.
 - `doc_check` reports indents that leave a line no room (`doc.wide-indent`), and no longer reports a table row that leaves out columns at its ends, or a font as missing that its file describes.
 

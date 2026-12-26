@@ -5,7 +5,7 @@
 //! Formatting is what is in effect (the styles, then what the paragraph and its text set), listed
 //! once in `formats` and named from there: `paragraph` in the members `paragraph.set` takes and
 //! `text` in those `format.set` takes, so it is written back as it is read. A member left out is at
-//! its default.
+//! its default: a block without a `kind` is a paragraph, one without a `style` has the document's own.
 
 use std::collections::HashMap;
 
@@ -17,7 +17,7 @@ use kition_doc_doc::table::Table;
 use kition_doc_doc::{Block, Blocks, Document, InlineObject, Paragraph, PartKind, ids};
 use serde_json::{Map, Value, json};
 
-/// The blocks listed, as `file.inspect` lists them.
+/// The blocks of a cell, a header or a footer listed.
 const MAX_BLOCKS: usize = 2000;
 /// Tables inside tables listed.
 const MAX_DEPTH: usize = 4;
@@ -138,8 +138,9 @@ fn paragraph(p: &Paragraph, formats: &mut Formats<'_>) -> Map<String, Value> {
     if let Some(id) = p.props.para_id {
         out.insert("id".into(), json!(ids::paragraph(id)));
     }
-    out.insert("kind".into(), json!("paragraph"));
-    out.insert("style".into(), json!(p.props.style.as_deref().unwrap_or("Normal")));
+    if let Some(style) = p.props.style.as_deref().filter(|style| *style != "Normal") {
+        out.insert("style".into(), json!(style));
+    }
     out.insert("text".into(), json!(p.text.chars().filter(|c| *c != OBJ).collect::<String>()));
     let objects = objects(p);
     if !objects.is_empty() {
@@ -223,15 +224,18 @@ fn table(t: &Table, formats: &mut Formats<'_>, depth: usize) -> Map<String, Valu
         out.insert("id".into(), json!(ids::table(id)));
     }
     out.insert("kind".into(), json!("table"));
-    out.insert("style".into(), json!(t.props.style));
+    if let Some(style) = &t.props.style {
+        out.insert("style".into(), json!(style));
+    }
     out.insert("columnWidths".into(), json!(t.grid));
     out.insert("rows".into(), json!(rows));
     out
 }
 
 fn blocks(list: &Blocks, formats: &mut Formats<'_>, depth: usize) -> Vec<Value> {
+    // Of the body all: the host cuts it, and answers any part of it that is asked for.
     list.iter()
-        .take(MAX_BLOCKS)
+        .take(if depth == 0 { usize::MAX } else { MAX_BLOCKS })
         .enumerate()
         .filter_map(|(i, b)| {
             let mut o = match &**b {

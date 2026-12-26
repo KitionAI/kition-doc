@@ -34,7 +34,9 @@ fn a_paragraph_is_listed_with_the_formatting_in_effect() {
     let mut s = session(&[TITLE, two, TITLE].concat());
     let c = content(&mut s);
     let p = &c["paragraphs"];
-    assert_eq!((p[0]["index"].as_u64(), p[0]["text"].as_str(), p[0]["style"].as_str()), (Some(0), Some("Title"), Some("Normal")));
+    assert_eq!((p[0]["index"].as_u64(), p[0]["text"].as_str()), (Some(0), Some("Title")));
+    // What says nothing of its own is left out: it is a paragraph, in the document's own style.
+    assert_eq!((p[0].get("kind"), p[0].get("style")), (None, None));
     assert!(p[0]["id"].as_str().unwrap().starts_with("para:"));
     // Two paragraphs that look the same name one format.
     assert_eq!(p[0]["format"], p[2]["format"]);
@@ -49,6 +51,16 @@ fn a_paragraph_is_listed_with_the_formatting_in_effect() {
     assert_eq!(at, [(0, 6), (6, 10)]);
     assert_eq!(c["formats"][runs[1]["format"].as_str().unwrap()]["text"]["bold"], true);
     assert_eq!(p[0].get("runs"), None);
+}
+
+/// All of a long document is listed: the host answers its first part, and any other one asked for.
+#[test]
+fn every_paragraph_of_a_long_document_is_listed() {
+    let mut s = session(&TITLE.repeat(2_500));
+    let c = content(&mut s);
+    let p = c["paragraphs"].as_array().unwrap();
+    assert_eq!((p.len(), &c["total"], &p[2_499]["index"]), (2_500, &json!(2_500), &json!(2_499)));
+    assert_eq!(c["formats"].as_object().unwrap().len(), 1);
 }
 
 /// A protected document says what it takes, in the word of `file.restrictEditing`: a form its fields.

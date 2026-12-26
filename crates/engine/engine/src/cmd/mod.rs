@@ -288,15 +288,7 @@ fn dress_drop_cap(s: &mut Session, at: &Pos, look: Option<CharProps>) -> Result<
     let p = s.doc.para_mut(at.story, &at.path)?;
     if let Some(letter) = p.drop_cap_letter() {
         p.format(letter.start, letter.end, &|c| {
-            *c = CharProps {
-                link: c.link.clone(),
-                sdt: c.sdt.clone(),
-                control: c.control,
-                ins: None,
-                del: None,
-                fmt_change: None,
-                ..look.clone()
-            }
+            *c = CharProps { link: c.link.clone(), sdt: c.sdt.clone(), control: c.control, ins: None, del: None, fmt_change: None, ..look.clone() }
         })?;
     }
     Ok(())

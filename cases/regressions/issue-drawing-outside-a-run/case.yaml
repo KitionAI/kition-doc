@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-drawing-outside-a-run
+feature: doc.file.docx
+intent: >-
+  A drawing that another program put in a paragraph itself, not in one of its runs, is read and
+  written back whole: a group of boxes with every box and its text. It was left out when the file was
+  read, so the first save lost it, whatever was edited.
+layer: gate
+dimension: data-safety
+source: { kind: probe, from: "a model's own comparison of a document before and after one edit", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, filter: a_drawing_outside_a_run_is_kept }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

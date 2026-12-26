@@ -1615,6 +1615,28 @@ fn vml_drawings_kition_doc_does_not_model_are_kept() {
     assert_eq!(again.body, d.body);
 }
 
+/// Some programs put a drawing in the paragraph itself, not in a run. It is one all the same: a group
+/// of boxes is read, and saved with every box and its text.
+#[test]
+fn a_drawing_outside_a_run_is_kept() {
+    let rect = |id: &str, text: &str| {
+        let story = format!(r#"<v:textbox><w:txbxContent><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:txbxContent></v:textbox>"#);
+        format!(r#"<v:rect id="{id}" style="position:absolute;left:0;top:60;width:2800;height:240" filled="f" stroked="f">{story}</v:rect>"#)
+    };
+    let shapes = [rect("s1", "First"), rect("s2", "Second"), r#"<v:line id="s3" from="0,0" to="100,0"/>"#.to_owned()].concat();
+    let pict = format!(
+        r#"<w:pict><v:group id="g1" style="position:absolute;width:380pt;height:130pt" coordorigin="0,0" coordsize="6000,2040">{shapes}</v:group></w:pict>"#
+    );
+    let d = read_body(&format!(r#"<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p>{pict}</w:p>"#));
+    assert_eq!(paras(&d)[1].objects.len(), 1, "{:?}", paras(&d)[1].objects);
+    let out = kition_doc_docx::write(&d).unwrap();
+    let xml = package_part(&out, "word/document.xml").unwrap();
+    for kept in [r#"<v:group id="g1""#, r#"<v:rect id="s1""#, r#"<v:rect id="s2""#, r#"<v:line id="s3""#, "First", "Second"] {
+        assert_eq!(xml.matches(kept).count(), 1, "{kept} in {xml}");
+    }
+    assert_eq!(kition_doc_docx::read(&out).unwrap().body, d.body);
+}
+
 #[test]
 fn a_vml_text_box_with_an_empty_picture_is_read() {
     // Writers give text boxes an empty `v:imagedata`; it names no picture, so the box is a box.

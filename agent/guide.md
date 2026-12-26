@@ -79,7 +79,7 @@ The kit's prefix is `doc`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `doc_inspect` | The document as JSON (`content`: each paragraph with its id, text and format, each table's cells, the headers and footers, the page, the named fields; the pages and the word count), with a preview |
+| `doc_inspect` | The document as JSON (`content`: each paragraph with its id, text and format, each table's cells, the headers and footers, the page, the named fields; `summary`: how many pages and words), with a preview |
 | `doc_query` | Reads objects of the document's object model by id, or by following fields from the root |
 | `doc_commands` | Finds commands by keywords, each with its parameter schema |
 | `doc_run` | Runs a list of command steps |
@@ -111,10 +111,11 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 ## Names and coordinates
 
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them in
-  `content.paragraphs`, each with its `id`, `index` (its place, for reading only), `kind`, `style`,
-  `text` and `format`, the name in `content.formats` of the formatting in effect, its style's
-  included, in the members `paragraph.set` and `format.set` take; `runs` gives the stretches with
-  another one. A table lists `rows[].cells[].paragraphs` in the same form; `content.headers` and
+  `content.paragraphs`, each with its `id`, `index` (its place, for reading only), `text` and
+  `format`, the name in `content.formats` of the formatting in effect, its style's included, in the
+  members `paragraph.set` and `format.set` take; `runs` gives the stretches with another one. A
+  paragraph without a `style` has the document's own, `Normal`. A table has `"kind": "table"` and
+  lists `rows[].cells[].paragraphs` in the same form; `content.headers` and
   `content.footers` too. A field (a citation, a page number), an equation, a picture, a drawing and an
   end of a bookmark are not characters of the text: `text` leaves them out and `objects` lists them,
   `[{"off", "kind", "text"?}]` with what each shows.
@@ -221,8 +222,8 @@ selected paragraphs.
 
 ## Workflow
 
-1. `doc_inspect` the document: blocks with their ids and texts, the pages, the word count, and a
-   preview.
+1. `doc_inspect` the document: blocks with their ids, texts and formats, how many pages and words,
+   and a preview.
 2. Find the command: `doc_commands {"query": "insert table"}` (two or three specific words). Use
    the exact id it returns and follow its parameter schema; never guess a command id.
 3. Run small batches with `doc_run {"steps": [...]}`. A run saves when it succeeds; a failing step
