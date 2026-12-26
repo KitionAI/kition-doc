@@ -433,6 +433,60 @@ fn a_text_boxs_lists_read_as_written() {
     assert_eq!(lists(&s).len(), 7, "a refused text changes nothing");
 }
 
+/// A list's mark has the size its own text asks for: neighbours marked alike over text of different
+/// sizes have one count, text made larger or smaller keeps its number, and a `.docx` keeps it all.
+#[test]
+fn a_lists_marks_follow_the_size_of_their_text() {
+    let number = json!({ "kind": "numbered", "scheme": "arabicPeriod", "startAt": 3 });
+    let dash = json!({ "kind": "character", "character": "\u{2013}" });
+    let marks = [&number, &number, &number, &number, &dash, &dash];
+    let paragraph = |bullet: &Value, size: f64| json!({ "bullet": bullet, "bulletSize": 0.5, "runs": [{ "text": "item", "fontSize": size }] });
+    let mut sizes = [20.0, 10.0, 20.0, 10.0, 20.0, 10.0];
+    let given: Vec<Value> = marks.iter().zip(sizes).map(|(bullet, size)| paragraph(bullet, size)).collect();
+
+    let mut s = session();
+    let boxed = json!({ "kind": "textBox", "frame": { "width": 300, "height": 400 }, "text": { "paragraphs": given } });
+    let id = run(&mut s, "drawing.insert", boxed)["id"].clone();
+    let read = |s: &mut Session| run(s, "drawing.describe", json!({ "ids": [id] }))["objects"][0]["text"]["paragraphs"].as_array().unwrap().clone();
+    let holds = |s: &mut Session, sizes: &[f64], when: &str| {
+        for (i, (read, size)) in read(s).iter().zip(sizes).enumerate() {
+            let is = (&read["bullet"], read["bulletSize"].as_f64(), read["runs"][0]["fontSize"].as_f64());
+            assert_eq!(is, (marks[i], Some(0.5), Some(*size)), "{when}, paragraph {i}: {read}");
+        }
+        let pages = s.layout().pages.clone();
+        let label = |item: &kition_doc_engine::layout::Placed| match item {
+            kition_doc_engine::layout::Placed::Lines { story: StoryRef::Part(_), para, l0: 0, .. } => {
+                para.label.as_ref().map(|label| label.text.clone())
+            }
+            _ => None,
+        };
+        let shown: Vec<String> = pages.iter().flat_map(|page| &page.items).filter_map(label).collect();
+        assert_eq!(shown, ["3.", "4.", "5.", "6.", "\u{2013}", "\u{2013}"], "{when}");
+    };
+    let reopened = |s: &Session| {
+        let bytes = kition_doc_engine::io::save_bytes("a.docx", &s.doc).unwrap();
+        Session::new(kition_doc_engine::io::open_bytes("a.docx", &bytes).unwrap())
+    };
+    holds(&mut s, &sizes, "written");
+    holds(&mut reopened(&s), &sizes, "saved");
+
+    // The first of the list, one in it, and a bullet.
+    for (i, size) in [(0, 10.0), (2, 36.0), (5, 24.0)] {
+        let mut changed = read(&mut s);
+        changed[i]["runs"][0]["fontSize"] = json!(size);
+        sizes[i] = size;
+        run(&mut s, "drawing.text", json!({ "ids": [id], "text": { "paragraphs": changed } }));
+        holds(&mut s, &sizes, &format!("paragraph {i} of {size} points"));
+        holds(&mut reopened(&s), &sizes, &format!("paragraph {i} of {size} points, saved"));
+    }
+
+    // Written back as it is read, each stays in the list it is in.
+    let lists = |s: &Session| s.doc.numbering.nums.len();
+    let (there, same) = (lists(&s), read(&mut s));
+    run(&mut s, "drawing.text", json!({ "ids": [id], "text": { "paragraphs": same } }));
+    assert_eq!(lists(&s), there);
+}
+
 /// A line's arrowheads, cap and join are written as `drawing.describe` reads them and saved in a
 /// `.docx`; they were dropped without a word. One not given stays as it is.
 #[test]

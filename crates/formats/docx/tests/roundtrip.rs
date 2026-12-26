@@ -1532,6 +1532,26 @@ fn list_level_overrides_round_trip() {
     assert_eq!(c.next_label(&back.numbering, restart, 1).unwrap().0, "1.01");
 }
 
+/// A list with a level of its own and no start of its own counts on with the others of its definition,
+/// and still does when the file is opened again.
+#[test]
+fn a_list_with_its_own_level_counts_with_its_definition() {
+    use kition_doc_doc::numbering::Counters;
+    let mut d = Document::new();
+    let num = d.numbering.add_list(ListKind::Numbered);
+    d.numbering.abstracts[0].levels[0].start = 3;
+    let mut own = d.numbering.level(num, 0).unwrap().clone();
+    own.chr.size = Some(8.0);
+    let small = d.numbering.with_level(num, 0, own).unwrap();
+    let back = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+    for numbering in [&d.numbering, &back.numbering] {
+        assert_eq!(numbering.level(small, 0).map(|level| (level.start, level.chr.size)), Some((3, Some(8.0))));
+        let mut counters = Counters::default();
+        let shown = [num, small, num, small].map(|num| counters.next_label(numbering, num, 0).unwrap().0);
+        assert_eq!(shown, ["3.", "4.", "5.", "6."]);
+    }
+}
+
 /// Ink strokes and freeform shapes are written as DrawingML custom geometry (`a:custGeom`,
 /// `a:moveTo`/`a:lnTo`) in floating drawings and read back with their points, pen and opacity.
 #[test]

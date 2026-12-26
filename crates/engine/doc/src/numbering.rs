@@ -247,6 +247,17 @@ impl Numbering {
         self.nums.push(Num { id: nid, abstract_id: aid, ..Default::default() });
         nid
     }
+    /// A new `num` that counts with an existing list and has a level of its own.
+    pub fn with_level(&mut self, num: u32, level: u8, own: Level) -> Option<u32> {
+        let list = self.num(num)?;
+        let mut level_overrides = list.level_overrides.clone();
+        level_overrides.retain(|(l, _)| *l != level);
+        level_overrides.push((level, own));
+        let abstract_id = list.abstract_id;
+        let id = self.nums.iter().map(|n| n.id + 1).max().unwrap_or(1).max(1);
+        self.nums.push(Num { id, abstract_id, level_overrides, ..Default::default() });
+        Some(id)
+    }
     /// A new `num` that restarts numbering of an existing list.
     pub fn restart(&mut self, num: u32) -> Option<u32> {
         let a = self.num(num)?.abstract_id;

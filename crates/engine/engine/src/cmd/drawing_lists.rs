@@ -157,6 +157,16 @@ enum List {
     New(usize),
 }
 
+/// A list to define.
+struct Made {
+    /// The list it counts with. A document's list gives the size of its mark in points, so a
+    /// paragraph marked as the one before it over text of another size is in a list of its own, and
+    /// its number is still the next. `None` for a list that counts alone.
+    with: Option<List>,
+    /// What each level a paragraph is on looks like.
+    levels: [Option<(Mark, Level)>; LEVELS],
+}
+
 /// The lists a drawing's new paragraphs are in, found one paragraph after another. A paragraph said
 /// to be marked as it was stays in its list. One marked as the list before it goes on with that
 /// list, as do its deeper levels; anything else starts a list, and so does a list after a paragraph
@@ -165,10 +175,9 @@ pub(super) struct Lists {
     before: Vec<Option<(Mark, u32)>>,
     /// The list that goes on at each level.
     open: [Option<List>; LEVELS],
-    /// The lists to define: what each level a paragraph is on looks like.
-    new: Vec<[Option<(Mark, Level)>; LEVELS]>,
-    /// The paragraphs in a list: which, and its level.
-    placed: Vec<(usize, List, u8)>,
+    new: Vec<Made>,
+    /// The paragraphs in a list: which list, and how the paragraph is marked.
+    placed: Vec<(usize, List, Mark)>,
 }
 
 impl Lists {
@@ -188,43 +197,93 @@ impl Lists {
         };
         let level = mark.definition(text_size(&doc.styles, para))?;
         let at = usize::from(mark.level);
-        let same = self.before.get(i).and_then(Option::as_ref).filter(|(was, _)| *was == mark).map(|(_, num)| List::Held(*num));
-        // The list open at this level, or the nearest one above.
-        let goes_on = || self.open.iter().take(at + 1).rev().flatten().next().copied().filter(|list| self.takes(doc, *list, &mark, &level));
-        let list = match same.or_else(goes_on) {
-            Some(list) => list,
-            None => {
-                self.new.push(Default::default());
-                List::New(self.new.len() - 1)
-            }
-        };
+        let list = self.find(doc, i, &mark, &level).unwrap_or_else(|| self.define_later(None));
         if let List::New(k) = list
-            && let Some(slot) = self.new.get_mut(k).and_then(|levels| levels.get_mut(at))
+            && let Some(slot) = self.new.get_mut(k).and_then(|made| made.levels.get_mut(at))
         {
-            slot.get_or_insert((mark, level));
+            slot.get_or_insert_with(|| (mark.clone(), level));
         }
         for (depth, open) in self.open.iter_mut().enumerate().skip(at) {
             *open = (depth == at).then_some(list);
         }
-        self.placed.push((i, list, at as u8));
+        self.placed.push((i, list, mark));
         Ok(())
     }
 
-    /// Whether `list` marks a paragraph as `mark` asks, defined as `level`; a new list's level no
-    /// paragraph is on yet can be made to.
-    fn takes(&self, doc: &Document, list: List, mark: &Mark, level: &Level) -> bool {
+    /// The list paragraph `i` goes on in; `None` when it starts one.
+    fn find(&mut self, doc: &Document, i: usize, mark: &Mark, level: &Level) -> Option<List> {
+        // The list open at this level, or the nearest one above.
+        let open = self.open.iter().take(usize::from(mark.level) + 1).rev().flatten().next().copied();
+        let Some(num) = self.before.get(i).and_then(Option::as_ref).filter(|(was, _)| was == mark).map(|(_, num)| *num) else {
+            let list = open?;
+            return self.goes_on(doc, list, mark, level, self.marked_alike(doc, list, mark));
+        };
+        // It is marked as it was, and stays in its list while that has the size its text asks for.
+        let its_own = doc.numbering.level(num, mark.level).is_some_and(|def| same_size(def, level)).then_some(List::Held(num));
+        // Whether a paragraph in another list has a number before this one's. A list with a start of
+        // its own counts from there.
+        let starts = doc.numbering.num(num).is_some_and(|num| num.start_overrides.iter().any(|(level, _)| *level == mark.level));
+        let counted = |list: List| if starts { list == List::Held(num) } else { self.count_together(doc, list, List::Held(num)) };
+        if !self.before.iter().take(i).flatten().any(|(_, num)| counted(List::Held(*num))) {
+            return its_own;
+        }
+        if self.placed.iter().any(|(_, list, _)| counted(*list)) {
+            return its_own.or_else(|| self.goes_on(doc, List::Held(num), mark, level, true));
+        }
+        // The paragraphs before it left that list: it follows them when they are still marked alike.
+        open.filter(|list| self.marked_alike(doc, *list, mark)).and_then(|list| self.goes_on(doc, list, mark, level, true)).or(its_own)
+    }
+
+    /// The list that counts with `list` and looks as `level`: one there is, or, for a paragraph marked
+    /// `alike`, one to define.
+    fn goes_on(&mut self, doc: &Document, list: List, mark: &Mark, level: &Level, alike: bool) -> Option<List> {
+        let counted = self.placed.iter().rev().map(|(_, other, _)| *other).filter(|other| self.count_together(doc, *other, list));
+        let there = std::iter::once(list).chain(counted).find(|list| self.looks(doc, *list, mark, level));
+        there.or_else(|| alike.then(|| self.define_later(Some(self.counted_by(list)))))
+    }
+
+    /// Whether the last paragraph on this level that counts with `list` is marked so.
+    fn marked_alike(&self, doc: &Document, list: List, mark: &Mark) -> bool {
+        let on_level = |(_, other, m): &&(usize, List, Mark)| m.level == mark.level && self.count_together(doc, *other, list);
+        self.placed.iter().rev().find(on_level).is_some_and(|(_, _, last)| last == mark)
+    }
+
+    fn define_later(&mut self, with: Option<List>) -> List {
+        self.new.push(Made { with, levels: Default::default() });
+        List::New(self.new.len() - 1)
+    }
+
+    /// The list `list` counts with; itself when it counts alone.
+    fn counted_by(&self, list: List) -> List {
         match list {
-            List::New(k) => self
-                .new
-                .get(k)
-                .and_then(|levels| levels.get(usize::from(mark.level)))
-                .is_some_and(|slot| slot.as_ref().is_none_or(|(has, _)| has == mark)),
+            List::New(k) => self.new.get(k).and_then(|made| made.with).unwrap_or(list),
+            List::Held(_) => list,
+        }
+    }
+
+    /// Whether a paragraph in one list is counted in the other: lists of one definition are.
+    fn count_together(&self, doc: &Document, a: List, b: List) -> bool {
+        match (self.counted_by(a), self.counted_by(b)) {
+            (List::Held(a), List::Held(b)) => {
+                let definition = |num: u32| doc.numbering.num(num).map(|num| num.abstract_id);
+                a == b || definition(a).is_some_and(|id| definition(b) == Some(id))
+            }
+            (a, b) => a == b,
+        }
+    }
+
+    /// Whether `list` marks a paragraph as `mark` asks, defined as `level`; the level of a list that
+    /// counts alone can be made to while no paragraph is on it.
+    fn looks(&self, doc: &Document, list: List, mark: &Mark, level: &Level) -> bool {
+        match list {
+            List::New(k) => self.new.get(k).is_some_and(|made| match made.levels.get(usize::from(mark.level)).and_then(Option::as_ref) {
+                Some((has, def)) => has.bullet == mark.bullet && def.chr.color == level.chr.color && same_size(def, level),
+                None => made.with.is_none(),
+            }),
             List::Held(num) => doc.numbering.level(num, mark.level).is_some_and(|def| {
-                let size = |level: &Level| level.chr.size.unwrap_or_default();
                 bullet_of(&doc.numbering, NumRef { num, level: mark.level }, def).as_ref() == Some(&mark.bullet)
                     && def.chr.color == level.chr.color
-                    && def.chr.size.is_some() == level.chr.size.is_some()
-                    && (size(def) - size(level)).abs() <= 0.25
+                    && same_size(def, level)
             }),
         }
     }
@@ -232,19 +291,31 @@ impl Lists {
     /// Defines the new lists in `numbering` and answers the paragraphs that are in a list, each by
     /// its index.
     pub fn define(self, numbering: &mut Numbering) -> Vec<(usize, NumRef)> {
-        let made: Vec<u32> = self
-            .new
-            .into_iter()
-            .map(|marked| {
-                let numbered = marked.iter().flatten().next().is_some_and(|(mark, _)| matches!(mark.bullet, Bullet::AutoNum { .. }));
-                let rest = levels_for(if numbered { ListKind::Numbered } else { ListKind::Bullet });
-                numbering.list_of(marked.into_iter().zip(rest).map(|(marked, rest)| marked.map_or(rest, |(_, level)| level)).collect())
-            })
-            .collect();
-        let num = |list: List| match list {
+        let mut made: Vec<u32> = Vec::new();
+        let num = |made: &[u32], list: List| match list {
             List::Held(num) => Some(num),
             List::New(k) => made.get(k).copied(),
         };
-        self.placed.into_iter().filter_map(|(i, list, level)| Some((i, NumRef { num: num(list)?, level }))).collect()
+        // One that counts with another comes after it.
+        for Made { with, levels } in self.new {
+            let own = with.and_then(|list| {
+                let (at, (_, level)) = levels.iter().enumerate().find_map(|(at, level)| Some((at, level.as_ref()?)))?;
+                numbering.with_level(num(&made, list)?, at as u8, level.clone())
+            });
+            made.push(own.unwrap_or_else(|| {
+                let numbered = levels.iter().flatten().next().is_some_and(|(mark, _)| matches!(mark.bullet, Bullet::AutoNum { .. }));
+                let rest = levels_for(if numbered { ListKind::Numbered } else { ListKind::Bullet });
+                numbering.list_of(levels.into_iter().zip(rest).map(|(marked, rest)| marked.map_or(rest, |(_, level)| level)).collect())
+            }));
+        }
+        self.placed.into_iter().filter_map(|(i, list, mark)| Some((i, NumRef { num: num(&made, list)?, level: mark.level }))).collect()
+    }
+}
+
+/// Whether two levels' marks have one size: a file keeps it in half points.
+fn same_size(a: &Level, b: &Level) -> bool {
+    match (a.chr.size, b.chr.size) {
+        (Some(a), Some(b)) => (a - b).abs() <= 0.25,
+        (a, b) => a == b,
     }
 }

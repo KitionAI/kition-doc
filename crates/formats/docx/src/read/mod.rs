@@ -1008,7 +1008,13 @@ impl Reader<'_> {
                 }
                 // A whole level definition replaces the abstract list's for this list.
                 if let Some(l) = o.child("w:lvl") {
-                    level_overrides.push((lvl, self.level(l, lvl as usize)));
+                    let mut own = self.level(l, lvl as usize);
+                    // One with no start of its own counts from its definition's.
+                    let of = abstracts.iter().find(|a: &&AbstractNum| a.id == abs).and_then(|a| a.levels.get(lvl as usize));
+                    if let Some(of) = of.filter(|_| l.child("w:start").is_none()) {
+                        own.start = of.start;
+                    }
+                    level_overrides.push((lvl, own));
                 }
             }
             nums.push(Num { id, abstract_id: abs, start_overrides, level_overrides });

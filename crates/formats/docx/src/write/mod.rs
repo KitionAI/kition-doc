@@ -1318,7 +1318,7 @@ fn numbering_xml(doc: &Document) -> Vec<u8> {
             w.val("w:name", n);
         }
         for (i, l) in a.levels.iter().take(9).enumerate() {
-            write_level(&mut w, i, l);
+            write_level(&mut w, i, l, true);
         }
         w.close("w:abstractNum");
     }
@@ -1336,7 +1336,9 @@ fn numbering_xml(doc: &Document) -> Vec<u8> {
                 w.val("w:startOverride", &start.to_string());
             }
             if let Some(level) = level {
-                write_level(&mut w, lvl as usize, level);
+                // A start of its own would count anew: without one the list goes on with the others
+                // of its definition.
+                write_level(&mut w, lvl as usize, level, start.is_some());
             }
             w.close("w:lvlOverride");
         }
@@ -1347,9 +1349,11 @@ fn numbering_xml(doc: &Document) -> Vec<u8> {
 }
 
 /// One `w:lvl` (list level `i`).
-fn write_level(w: &mut W, i: usize, l: &Level) {
+fn write_level(w: &mut W, i: usize, l: &Level, start: bool) {
     w.open("w:lvl", &[("w:ilvl", &i.to_string())]);
-    w.val("w:start", &l.start.to_string());
+    if start {
+        w.val("w:start", &l.start.to_string());
+    }
     w.val("w:numFmt", l.format.ooxml());
     if !l.restart {
         w.val("w:lvlRestart", "0");
