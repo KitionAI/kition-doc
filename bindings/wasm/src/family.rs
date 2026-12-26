@@ -518,6 +518,16 @@ pub(crate) fn new_unlinked_list(command: &str, params: &Value) -> bool {
             .is_some_and(|levels| levels.iter().all(|level| level.get("style").is_none_or(Value::is_null)))
 }
 
+/// Whether a drawing's text is given with a paragraph in a list.
+fn drawing_list(command: &str, params: &Value) -> bool {
+    matches!(command, "drawing.insert" | "drawing.text")
+        && params
+            .get("text")
+            .and_then(|text| text.get("paragraphs"))
+            .and_then(Value::as_array)
+            .is_some_and(|paragraphs| paragraphs.iter().any(|p| p.get("bullet").is_some()))
+}
+
 /// The tool ids of every paragraph in every story.
 fn every_paragraph(doc: &Document) -> Vec<String> {
     let stories = std::iter::once(StoryRef::Body)
@@ -1602,6 +1612,10 @@ impl DocDocument {
             .collect();
         if !others.is_empty() {
             under.premises.push(Premise::on(ROOT).fields(others).positions(Vec::<String>::new()));
+        }
+        // A list in a drawing's text goes on with one the document has, or is one more of them.
+        if drawing_list(command, params) {
+            under.premises.push(Premise::on(ROOT).fields(["lists", "numbering"]).positions(Vec::<String>::new()));
         }
         if command == "file.removeHiddenContent" {
             comment_premises(&session, command, params, under);

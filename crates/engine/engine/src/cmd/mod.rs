@@ -9,6 +9,7 @@ pub mod content;
 pub mod design;
 pub mod draw;
 pub mod drawing;
+mod drawing_lists;
 pub mod edit;
 pub mod equation;
 pub mod family;

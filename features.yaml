@@ -1147,8 +1147,8 @@ features:
     commands: [drawing.insert, drawing.delete, drawing.transform, drawing.format, drawing.text, drawing.reconnect, drawing.connect, drawing.group, drawing.ungroup, drawing.arrange, drawing.chart, drawing.ink, drawing.erase]
     paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs]
     target: "Word"
-    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A line's arrowheads are read, set and saved, but not drawn. An agent sets neither them nor a list in a text box.
-    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends]
+    gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A line's arrowheads are read, set and saved, but not drawn.
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"

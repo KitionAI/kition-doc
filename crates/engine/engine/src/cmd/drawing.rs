@@ -13,13 +13,14 @@
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::graphic::{Graphic, GraphicKind, TextFrame, VerticalAlign};
 use kition_doc_doc::para::{Float, InlineObject, Wrap};
-use kition_doc_doc::{Block, CharProps, Paragraph, PartKind, Pos, Rgb, StoryRef, para_block};
+use kition_doc_doc::{Block, CharProps, Document, Paragraph, PartKind, Pos, Rgb, StoryRef, para_block};
 use kition_office_core::Xfrm;
 use kition_office_core::chart::{ChartSpec, codec};
 use kition_office_core::model::{self as dm, DrawingObject};
 use kition_office_core::ops::{DrawingError, DrawingOp};
 use serde_json::{Value, json};
 
+use super::drawing_lists::Lists;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -556,8 +557,8 @@ fn connect(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({ "id": id_of(uid) }))
 }
 
-/// A text box's story as the shared description's text (DR8): its paragraphs' alignment, indents
-/// and spacing and their runs' font, size, weight, slant, underline and colour.
+/// A text box's story as the shared description's text (DR8): its paragraphs' alignment, indents,
+/// spacing and lists and their runs' font, size, weight, slant, underline and colour.
 fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Paragraph> {
     use kition_doc_doc::props::{LineSpacing, ThemeFont};
     use kition_office_core::stored::{Align, ParaProps, Paragraph, Run, RunProps, Spacing, Underline};
@@ -603,6 +604,9 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
             kition_doc_doc::props::Align::Justify => Align::Justify,
         });
         let own = &p.props;
+        let mark = super::drawing_lists::Mark::of(&s.doc, p);
+        let level = mark.as_ref().map_or(0, |mark| mark.level);
+        let (bullet, bullet_color, bullet_size) = mark.map_or((None, None, None), |mark| (Some(mark.bullet), mark.color, mark.size));
         let props = ParaProps {
             align,
             align_last: own.align_last,
@@ -618,9 +622,12 @@ fn story_paragraphs(s: &Session, id: u32) -> Vec<kition_office_core::stored::Par
             }),
             space_before: described_gap(own.space_before, own.space_before_lines, own.space_before_auto),
             space_after: described_gap(own.space_after, own.space_after_lines, own.space_after_auto),
+            bullet,
+            bullet_color,
+            bullet_size,
             ..ParaProps::default()
         };
-        paragraphs.push(Paragraph { props, runs, ..Paragraph::default() });
+        paragraphs.push(Paragraph { props, level, runs, ..Paragraph::default() });
     }
     paragraphs
 }
@@ -663,14 +670,13 @@ fn run_font(
     Ok(((!font.is_empty()).then(|| font.clone()), Some(theme_font)))
 }
 
-/// The shared description's text as a text box's story: a paragraph per paragraph, a run per run;
-/// a theme font is the font `theme` gives it.
-fn story_blocks(
-    t: &dm::TextBody,
-    theme: &kition_office_core::stored::Theme,
-    styles: &kition_doc_doc::styles::StyleSheet,
-) -> Result<kition_doc_doc::Blocks, DrawingError> {
+/// The shared description's text as the text box story `story` of `doc`: a paragraph per
+/// paragraph, a run per run, and the lists the paragraphs are in; a theme font is the font the
+/// document's theme gives it.
+fn story_blocks(t: &dm::TextBody, doc: &Document, story: Option<u32>) -> Result<(kition_doc_doc::Blocks, Lists), DrawingError> {
     use kition_doc_doc::props::ThemeFonts;
+    let (theme, styles) = (&doc.theme, &doc.styles);
+    let mut lists = Lists::after(doc, story);
     if t.text_direction.is_some() || t.columns.is_some_and(|n| n > 1) || t.column_spacing.is_some() {
         return Err(DrawingError::unsupported(
             if t.text_direction.is_some() { "text.textDirection" } else { "text.columns" },
@@ -758,27 +764,14 @@ fn story_blocks(
         para.props.justify_by = p.justify_by;
         para.props.bidi = p.right_to_left;
         indents_and_spacing(p, styles, &mut para.props)?;
-        // What this command does not set is refused by name, not taken and lost: a document's list
-        // is a definition its paragraphs name, not a bullet a paragraph holds.
-        let unset = [
-            ("text.bullet", p.bullet.as_ref().is_some_and(|bullet| *bullet != dm::Bullet::None)),
-            ("text.level", p.level.is_some_and(|level| level > 0)),
-            ("text.bulletColor", p.bullet_color.is_some()),
-            ("text.bulletSize", p.bullet_size.is_some()),
-        ];
-        if let Some((member, _)) = unset.iter().find(|(_, given)| *given) {
-            return Err(DrawingError::unsupported(
-                member,
-                "a text box's paragraph takes its runs, align, alignLast, justifyBy, rightToLeft, its indents and its spacing, not a list: a person makes one in the editor, with the caret in the text box",
-            ));
-        }
+        lists.place(doc, blocks.len(), p, &para)?;
         para.normalize();
         blocks.push(para_block(para));
     }
     if blocks.is_empty() {
         blocks.push(para_block(Paragraph::new()));
     }
-    Ok(blocks)
+    Ok((blocks, lists))
 }
 
 /// The largest indent or space a paragraph takes, points (22 inches), and in lines.
@@ -1260,7 +1253,11 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
         })
     };
     let text = match (&after.text, unbent(&after.text) != unbent(&before.text)) {
-        (Some(t), true) => Some(story_blocks(t, &s.doc.theme, &s.doc.styles).map_err(|e| fail(cmd, e))?),
+        (Some(t), true) => {
+            let shape = s.doc.find_shape(uid).and_then(|pos| s.doc.para_at(&pos)?.object_at(pos.off));
+            let story = if let Some(InlineObject::Shape { story, .. }) = shape { *story } else { None };
+            Some(story_blocks(t, &s.doc, story).map_err(|e| fail(cmd, e))?)
+        }
         _ => None,
     };
     let warp_of = |t: &Option<dm::TextBody>| t.as_ref().and_then(|t| t.warp.clone());
@@ -1319,7 +1316,12 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
     let (pos, _) = find(s, cmd, uid)?;
     // Text into the shape's story (a story made for it when it has none).
     let mut first_text = false;
-    if let Some(mut text) = text {
+    if let Some((mut text, lists)) = text {
+        for (i, list) in lists.define(&mut s.doc.numbering) {
+            if let Some(Block::Para(p)) = text.get_mut(i).map(std::sync::Arc::make_mut) {
+                p.props.numbering = Some(list);
+            }
+        }
         let story = match s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)) {
             Some(InlineObject::Shape { story: Some(id), .. }) => *id,
             shape => {

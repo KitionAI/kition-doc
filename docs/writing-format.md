@@ -147,7 +147,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `page` integer, read by the command beside its listed parameters
   - `picture` object, {path, description?} (an image file of the workspace, for a picture); an image file of the workspace, for a picture
   - `placement` object, the page's id, from 1
-  - `stroke` object, the outline: {color?, width? (pt), dash?} or {none: true}
+  - `stroke` object, the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)
   - `text` json
   - `warp` object, read by the command beside its listed parameters
 - `drawing.delete` (writes): Deletes drawing objects by their ids from drawing.describe.
@@ -167,8 +167,8 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `ids` string[], the objects by the ids drawing.describe lists, such as ["shape:1"]
   - `picture` object, a picture's alternative text: {"description": "…"}
   - `placement` object, where it sits and how text wraps around it, as drawing.describe reads it: {"kind", "page", "wrap"}
-  - `stroke` object, the outline: {color?, width? (pt), dash?} or {none: true}
-- `drawing.text` (writes): Replaces the text of the drawing objects in `ids`, as plain text or as formatted paragraphs (the text object drawing.describe reads).
+  - `stroke` object, the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)
+- `drawing.text` (writes): Replaces the text of the drawing objects in `ids`, as plain text or as formatted paragraphs (the text object drawing.describe reads), lists too: a paragraph's `bullet` and `level`.
   - `ids` string[], the shapes or text boxes, by the ids drawing.describe lists, such as ["shape:1"]
   - `text` json, string | {"paragraphs", "verticalAlign"?, "insets"?, …}
   - `warp` json

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `drawing.text` makes lists in a text box: a paragraph's `bullet`, a character or a number, with its `level`, `bulletColor` and `bulletSize`, which `drawing.describe` reads. An agent sets a line's arrowheads, cap and join (`stroke`'s `head`, `tail`, `cap` and `join`). It was refused both.
 - `doc_check` reports a blank last page that only empty paragraphs make (`doc.blank-page`) and names the paragraphs to delete. A page that a page break or a section asks for is not reported.
 - `form.fill` with values for a field and one inside it names the two and says to give a value for one. It said that a content control was not in the document any more. `form.reset` empties the field inside and keeps the text around it, and rows whose items have such fields are filled.
 - `paragraph.delete` leaves nothing behind. With changes tracked, a paragraph its author had just put in stayed as an empty one marked deleted; the first paragraph above a table stayed empty when a comment or a bookmark started in it; a comment that ended in the paragraph ended at the start of the next one. What is left of a comment is the text it was on that stays.

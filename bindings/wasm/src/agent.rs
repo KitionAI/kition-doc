@@ -589,7 +589,11 @@ fn drawing_members(command: &str, params: &Value) -> Result<(), String> {
         return Ok(());
     }
     let taken: [(&str, &[&str], &str); 2] = [
-        ("stroke", &["none", "color", "width", "dash"], "{\"color\", \"width\", \"dash\"} or {\"none\": true}"),
+        (
+            "stroke",
+            &["none", "color", "width", "dash", "cap", "join", "head", "tail"],
+            "{\"color\", \"width\", \"dash\", \"cap\", \"join\", \"head\", \"tail\"} or {\"none\": true}",
+        ),
         // `paths`, custom geometry, is refused with its own reason where the geometry is applied.
         ("geometry", &["preset", "adjust", "paths"], "{\"preset\", \"adjust\"}"),
     ];

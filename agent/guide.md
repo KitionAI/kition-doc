@@ -150,9 +150,13 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `edit.pasteSpecial` write over the paragraphs `on` names, `table.formula` over the cell's text.
 - A paragraph's text is split into **runs** with the same formatting; you never address runs.
 - A text box's text belongs to its drawing object: write it whole with `drawing.text`. Its
-  paragraphs take `align`, their indents and their spacing, not lists: a list there is a person's,
-  made in the editor. `drawing.describe` does not show it, and `drawing.text` writes plain
-  paragraphs in its place.
+  paragraphs take `align`, their indents, their spacing and lists: `bullet`, a character
+  (`{"kind": "character", "character": "•"}`) or a number (`{"kind": "numbered", "scheme":
+  "arabicPeriod"}`), with `level`, `bulletColor` and `bulletSize`. Write back the `bullet` you read
+  in each paragraph that stays in its list. A list whose numbers have no `scheme` (`1.1`, `一、`) is
+  read without a `bullet` and written as plain paragraphs.
+- A line's arrowheads are its stroke's `head` and `tail`: `{"kind": "triangle"}`. The file keeps
+  them; Doc and its previews do not draw them yet.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
 ## Comments: mentions and suggestions
