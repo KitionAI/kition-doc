@@ -164,18 +164,21 @@ pub fn unescape(s: &str) -> String {
     out
 }
 
-/// Decode HTML bytes: BOM, then a `charset` in the first 2 KB, else UTF-8 with a Windows-1252
-/// fallback.
+/// Decode HTML bytes: BOM, then a `charset` in the first 2 KB, else as a text file. A page saved as
+/// UTF-8 whose old `charset` stayed is UTF-8: a character of three bytes tells it.
 pub fn decode(b: &[u8]) -> String {
     if b.starts_with(&[0xFF, 0xFE]) || b.starts_with(&[0xFE, 0xFF]) || b.starts_with(&[0xEF, 0xBB, 0xBF]) {
         return crate::txt::decode(b);
     }
-    let head = String::from_utf8_lossy(b.get(..b.len().min(2048)).unwrap_or(b)).to_ascii_lowercase();
-    let latin = head.contains("charset=windows-1252") || head.contains("charset=iso-8859-1") || head.contains("charset=\"windows-1252\"");
-    if !latin && let Ok(s) = std::str::from_utf8(b) {
-        return s.to_string();
+    let declared = crate::charset::declared(b);
+    match (std::str::from_utf8(b), declared) {
+        (Ok(s), Some(encoding)) if !encoding.is_single_byte() && !s.is_ascii() && s.chars().all(|c| c < '\u{800}') => {
+            crate::charset::decode_as(b, encoding)
+        }
+        (Ok(s), _) => s.to_string(),
+        (Err(_), Some(encoding)) => crate::charset::decode_as(b, encoding),
+        (Err(_), None) => crate::txt::decode(b),
     }
-    crate::txt::decode(b)
 }
 
 // ---------------------------------------------------------------------------------------------

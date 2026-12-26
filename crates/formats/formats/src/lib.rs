@@ -8,6 +8,7 @@
 //! depth-limited and sizes are capped.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod charset;
 pub mod html;
 pub mod latex;
 pub mod markdown;

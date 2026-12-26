@@ -1,4 +1,5 @@
-//! Plain text: UTF-8 (with or without BOM), UTF-16 LE/BE (BOM or sniffed), else Windows-1252.
+//! Plain text: UTF-8 (with or without BOM), UTF-16 LE/BE (BOM or sniffed), else GB 18030, Big5 or
+//! Shift JIS where it reads as one of them ([`crate::charset`]), else Windows-1252.
 //! Export writes UTF-8 with CRLF line ends; list paragraphs get their label and a tab, table
 //! cells are separated by tabs.
 
@@ -13,8 +14,8 @@ fn utf16(b: &[u8], le: bool) -> String {
     String::from_utf16_lossy(&units)
 }
 
-/// Decode text bytes: BOMs first, then UTF-16 without BOM (by its zero bytes), UTF-8, and
-/// Windows-1252 as the last resort.
+/// Decode text bytes: BOMs first, then UTF-16 without BOM (by its zero bytes), UTF-8, the East
+/// Asian encodings, and Windows-1252 as the last resort.
 pub fn decode(b: &[u8]) -> String {
     if let Some(rest) = b.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(rest).into_owned();
@@ -39,7 +40,7 @@ pub fn decode(b: &[u8]) -> String {
     }
     match std::str::from_utf8(b) {
         Ok(s) => s.to_string(),
-        Err(_) => b.iter().map(|c| cp1252(*c)).collect(),
+        Err(_) => crate::charset::decode(b),
     }
 }
 

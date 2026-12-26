@@ -15,6 +15,7 @@ kition-office-core = { workspace = true }
 kition-kdm = { workspace = true }
 kition-doc-geom = { workspace = true }
 image = { workspace = true }
+encoding_rs = { workspace = true }
 quick-xml = { workspace = true }
 zip = { workspace = true }
 log = { workspace = true }

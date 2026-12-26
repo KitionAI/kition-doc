@@ -773,7 +773,7 @@ features:
     paths: [bindings/wasm/src/lib.rs, bindings/wasm/src/files.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/tests/source_date_epoch.rs]
     target: "Word"
     gap: DOCX round trips are tested at the format level (crates/formats/docx/tests); no case reopens a whole document through the commands.
-    cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes]
+    cases: [regressions/issue-1, regressions/issue-save-unchanged-same-bytes, regressions/issue-text-encodings]
     since: "2026-11-17"
   - id: doc.file.kdoc
     title: "The .kdoc file, Kition Doc's own format: a ZIP of mimetype, meta.json (docId) and content.json (the KDM content), pictures as asset references, for an explicit choice and Kition One (new documents are .docx); Save as Kition Document beside a .docx and Export › Word Document beside a .kdoc"

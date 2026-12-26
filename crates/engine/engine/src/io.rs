@@ -290,19 +290,7 @@ pub fn save_path_with(path: &std::path::Path, _doc: &Document, _password: Option
     Err(format!("{}: files are saved through the browser on the web", path.display()))
 }
 
-/// UTF-8 (with or without BOM), UTF-16 with BOM, else Latin-1.
+/// The text of a file that does not say its encoding (a `.txt`, a mail merge's list).
 pub fn decode_text(b: &[u8]) -> String {
-    if let Some(rest) = b.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8_lossy(rest).into_owned();
-    }
-    if b.len() >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
-        let le = b[0] == 0xFF;
-        let units: Vec<u16> =
-            b[2..].as_chunks::<2>().0.iter().map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
-        return String::from_utf16_lossy(&units);
-    }
-    match std::str::from_utf8(b) {
-        Ok(s) => s.to_string(),
-        Err(_) => b.iter().map(|c| *c as char).collect(),
-    }
+    kition_doc_formats::txt::decode(b)
 }

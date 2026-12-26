@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-text-encodings
+feature: doc.file.documents
+intent: >-
+  Text files and web pages in GB 18030 (GBK, GB2312), Big5 and Shift JIS open as the text they hold:
+  a page by the charset it declares, a text file by its bytes. Text of Western European Windows
+  opens as before, its accented words and curly quotes included.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-formats
+      filter: charset
+  - cargo-test:
+      package: kition-doc-formats
+      test: encodings
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"
