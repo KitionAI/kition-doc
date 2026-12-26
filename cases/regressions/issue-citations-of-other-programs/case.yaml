@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-citations-of-other-programs
+feature: doc.references.citations-index
+intent: >-
+  A new citation style reaches the citations another office program made, whose codes name a
+  language or put the pages in quotation marks, and leaves one that says more than a source and
+  its pages as it was. A bibliography source has a kind, given or by what it has.
+layer: gate
+source:
+  kind: issue
+  from: "A document with citations of another office program given a new citation style"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, lib: true, filter: citations_of_other_programs_take_the_style }
+  - cargo-test: { package: kition-doc-engine, lib: true, filter: a_source_has_a_kind }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

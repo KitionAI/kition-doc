@@ -1106,7 +1106,7 @@ features:
     paths: [crates/engine/engine/src/cmd/citations.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.references.citations-index/save-reopen]
+    cases: [doc.references.citations-index/save-reopen, regressions/issue-citations-of-other-programs]
     since: "2026-11-17"
   - id: doc.mailings.merge
     title: "Mail merge, envelopes and labels"

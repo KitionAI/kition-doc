@@ -431,7 +431,7 @@ pub struct Revision {
 pub struct Source {
     /// Unique tag cited by CITATION fields.
     pub tag: String,
-    /// book, article, website, report, film, other
+    /// What it is, one of [`Source::KINDS`].
     pub kind: String,
     /// "Last, First; Last, First"
     pub author: String,
@@ -443,6 +443,23 @@ pub struct Source {
     pub volume: String,
     pub pages: String,
     pub url: String,
+}
+
+impl Source {
+    /// The words `kind` takes.
+    pub const KINDS: [&str; 6] = ["book", "article", "website", "report", "film", "other"];
+
+    /// The kind of a source given without one: what is in a journal is an article, what has an
+    /// address and no publisher a website, and the rest a book.
+    pub fn likely_kind(&self) -> &'static str {
+        if !self.journal.is_empty() {
+            "article"
+        } else if !self.url.is_empty() && self.publisher.is_empty() {
+            "website"
+        } else {
+            "book"
+        }
+    }
 }
 
 /// A custom document property as a `.docx` types it (`docProps/custom.xml`), kept to write the

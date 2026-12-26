@@ -216,6 +216,11 @@ pub fn entry(src: &Source, style: &str, n: usize) -> String {
 fn sources(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(a) = v.get("add") {
         let mut src: Source = serde_json::from_value(a.clone()).map_err(|e| CmdError::Params(e.to_string()))?;
+        if src.kind.is_empty() {
+            src.kind = src.likely_kind().into();
+        } else if !Source::KINDS.contains(&src.kind.as_str()) {
+            return Err(CmdError::Params(format!("a source's `kind` is one of {}; got `{}`", Source::KINDS.join(", "), src.kind)));
+        }
         if src.tag.is_empty() {
             let base: String = authors(&src.author)
                 .first()
@@ -253,7 +258,11 @@ fn citation(s: &mut Session, v: &Value) -> CmdResult {
     let props = s.typing_props();
     // A citation says where the selected text is from: the text stays, the citation after it.
     let at = super::after_selection(s);
-    let instr = if pages.is_empty() { format!("CITATION {tag}") } else { format!("CITATION {tag} \\p {pages}") };
+    let instr = match pages.as_str() {
+        "" => format!("CITATION {tag}"),
+        words if words.contains(' ') => format!("CITATION {tag} \\p \"{}\"", words.replace('"', "")),
+        word => format!("CITATION {tag} \\p {word}"),
+    };
     let end = s.doc.insert_object(
         &at,
         InlineObject::Field { instr, result: cite(&src, &s.bib_style, n, &pages), locked: false, code_runs: Vec::new(), code_fields: Vec::new() },
@@ -261,6 +270,30 @@ fn citation(s: &mut Session, v: &Value) -> CmdResult {
     )?;
     s.sel = Selection::caret(end);
     Ok(json!({"tag": tag}))
+}
+
+/// The source's tag and the pages a citation's code names. `None` for a code that says what
+/// Kition does not write (several sources in one citation, a part left out): its result stays.
+fn cited(instr: &str) -> Option<(String, String)> {
+    let mut words = instr.split_whitespace().peekable();
+    if words.next()? != "CITATION" {
+        return None;
+    }
+    let tag = words.next()?.to_string();
+    let mut pages = String::new();
+    while let Some(switch) = words.next() {
+        let mut value = Vec::new();
+        while let Some(word) = words.next_if(|word| !word.starts_with('\\')) {
+            value.push(word);
+        }
+        match switch {
+            // The language of the citation.
+            "\\l" => {}
+            "\\p" => pages = value.join(" ").trim_matches('"').to_string(),
+            _ => return None,
+        }
+    }
+    Some((tag, pages))
 }
 
 /// Refresh CITATION results and generated lists.
@@ -273,10 +306,8 @@ pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
             .iter()
             .enumerate()
             .filter_map(|(k, o)| match o {
-                InlineObject::Field { instr, .. } if instr.trim_start().starts_with("CITATION") => {
-                    let mut it = instr.split_whitespace().skip(1);
-                    let tag = it.next()?.to_string();
-                    let pages = instr.split("\\p").nth(1).map(|x| x.trim().to_string()).unwrap_or_default();
+                InlineObject::Field { instr, .. } => {
+                    let (tag, pages) = cited(instr)?;
                     let n = s.doc.sources.iter().position(|x| x.tag == tag)? + 1;
                     let src = s.doc.sources.get(n - 1)?;
                     Some((k, cite(src, &style, n, &pages)))
@@ -616,6 +647,54 @@ mod tests {
         let out = s.run("citation.style", &json!({"style": "ieee"})).unwrap();
         assert_eq!(out, json!({"style": "ieee"}));
         assert!(s.doc.plain_text(StoryRef::Body).contains("[1]"));
+    }
+
+    /// A source has a kind, given or by what it has, and the words for it are listed.
+    #[test]
+    fn a_source_has_a_kind() {
+        let mut s = Session::new(kition_doc_doc::Document::new());
+        for (tag, more, kind) in [
+            ("A", json!({"journal": "Cities"}), "article"),
+            ("B", json!({"url": "https://example.com"}), "website"),
+            ("C", json!({"url": "https://example.com", "publisher": "Harbor Books"}), "book"),
+            ("D", json!({}), "book"),
+            ("E", json!({"kind": "film"}), "film"),
+        ] {
+            let mut source = more;
+            source["tag"] = json!(tag);
+            let list = s.run("citation.sources", &json!({ "add": source })).unwrap();
+            assert_eq!(list.as_array().unwrap().last().unwrap()["kind"], kind, "{tag}");
+        }
+        let err = s.run("citation.sources", &json!({"add": {"tag": "F", "kind": "Book"}})).unwrap_err().to_string();
+        assert!(err.contains("book, article, website, report, film, other") && err.contains("`Book`"), "{err}");
+        assert_eq!(s.doc.sources.len(), 5);
+    }
+
+    /// A citation another office program made takes the new style with its pages, and one that says
+    /// more than a source and its pages stays as it is.
+    #[test]
+    fn citations_of_other_programs_take_the_style() {
+        let mut s = Session::new(kition_doc_doc::Document::from_text("Text "));
+        s.run("citation.sources", &json!({"add": {"tag": "Riv21", "author": "Rivera, Alex", "title": "T", "year": "2021"}})).unwrap();
+        s.run("caret.docEnd", &json!({})).unwrap();
+        for code in ["CITATION Riv21 \\l 1033", "CITATION Riv21 \\p \"4, 9\" \\l 1033", "CITATION Riv21 \\l 1033 \\m Che20"] {
+            let (_, at) = s.sel.ordered();
+            let field = InlineObject::Field {
+                instr: code.into(),
+                result: "(as it was)".into(),
+                locked: false,
+                code_runs: Vec::new(),
+                code_fields: Vec::new(),
+            };
+            let end = s.doc.insert_object(&at, field, &CharProps::default()).unwrap();
+            s.sel = Selection::caret(end);
+        }
+        s.run("citation.style", &json!({"style": "chicago"})).unwrap();
+        let shown: Vec<String> = fields(&s).into_iter().map(|(_, result)| result).collect();
+        assert_eq!(shown, ["(Rivera 2021)", "(Rivera 2021, 4, 9)", "(as it was)"]);
+        // Kition's own code with pages in several words is one an office program reads.
+        s.run("citation.insert", &json!({"tag": "Riv21", "pages": "4, 9"})).unwrap();
+        assert_eq!(fields(&s).pop().unwrap(), ("CITATION Riv21 \\p \"4, 9\"".to_string(), "(Rivera 2021, 4, 9)".to_string()));
     }
 
     #[test]

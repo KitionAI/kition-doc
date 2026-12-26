@@ -1151,6 +1151,15 @@
       "type": "string"
      },
      "kind": {
+      "description": "what it is; without one an article for a source with a `journal`, a website for one with a `url` and no `publisher`, else a book",
+      "enum": [
+       "book",
+       "article",
+       "website",
+       "report",
+       "film",
+       "other"
+      ],
       "type": "string"
      },
      "publisher": {
@@ -1193,6 +1202,15 @@
       "type": "string"
      },
      "kind": {
+      "description": "what it is; without one an article for a source with a `journal`, a website for one with a `url` and no `publisher`, else a book",
+      "enum": [
+       "book",
+       "article",
+       "website",
+       "report",
+       "film",
+       "other"
+      ],
       "type": "string"
      },
      "publisher": {
