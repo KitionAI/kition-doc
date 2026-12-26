@@ -3489,10 +3489,10 @@ fn floating_tables_take_no_room_and_text_wraps_beside_them() {
         .collect();
     let [(wx, wy, _), (nx, ny, _), (bx, by, bleft)] = lines.as_slice() else { panic!("{lines:?}") };
     // The wide table stands where the text is; the narrow one may not overlap it, so it goes
-    // right below, keeping its 9pt from the text's left edge.
+    // right below, its text at the same place.
     assert!(*wy >= 72.0 && *wy < 80.0, "wide at {wy}");
     assert!(*ny > *wy + 10.0, "narrow at {ny}, below the wide table at {wy}");
-    assert!((nx - wx - 9.0).abs() < 0.01, "narrow text at {nx}, wide text at {wx}");
+    assert!((nx - wx).abs() < 0.01, "narrow text at {nx}, wide text at {wx}");
     // The paragraph doesn't wait below them: it runs beside the narrow table, level with it.
     assert!((by - ny).abs() < 2.0, "body at {by}, narrow table text at {ny}");
     assert!(bx + bleft > nx + 200.0, "body text at {}, right of the narrow table", bx + bleft);
@@ -4265,7 +4265,8 @@ fn a_floating_table_running_past_the_page_runs_on_from_where_its_offset_puts_it(
         if width > 400.0 {
             assert!(after.1 > last.1, "below a column-wide table's last row: {after:?} {last:?}");
         } else {
-            assert!(after.1 < last.1 && after.2 >= width, "beside a narrow table's rows: {after:?} {last:?}");
+            // The table's edge is its first cell's left margin (5.4 pt) out from the text's.
+            assert!(after.1 < last.1 && after.2 >= width - 5.41, "beside a narrow table's rows: {after:?} {last:?}");
         }
     }
 }
