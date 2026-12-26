@@ -528,6 +528,25 @@ fn mini_font(tables: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
 /// Whether this process reads the machine's font folders (`no_system_fonts`).
 static SYSTEM_FONTS: AtomicBool = AtomicBool::new(true);
 
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    static REPOSITORY_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Use just the kit's test fonts on this thread until the guard is dropped.
+/// The process-wide database may already have loaded faces from the machine.
+#[cfg(any(test, feature = "testing"))]
+#[must_use]
+pub fn repository_fonts_only() -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REPOSITORY_ONLY.set(self.0);
+        }
+    }
+    Restore(REPOSITORY_ONLY.replace(true))
+}
+
 /// Whether this process draws with the files the kit brings ([`fonts_from_package`]).
 static FROM_PACKAGE: AtomicBool = AtomicBool::new(cfg!(target_arch = "wasm32"));
 
@@ -858,6 +877,11 @@ impl FontDb {
     /// process that did not say so (a test, a tool), [`FontDb::with_font_dirs`] over the installed system fonts, cataloged the
     /// first time a lookup by family name needs them (or ahead of time by [`FontDb::scan_in_background`]).
     pub fn global() -> &'static FontDb {
+        #[cfg(any(test, feature = "testing"))]
+        if REPOSITORY_ONLY.get() {
+            static FIXTURE: std::sync::OnceLock<FontDb> = std::sync::OnceLock::new();
+            return FIXTURE.get_or_init(|| FontDb::with_font_dirs(Vec::new()));
+        }
         static DB: std::sync::OnceLock<FontDb> = std::sync::OnceLock::new();
         DB.get_or_init(|| if FROM_PACKAGE.load(Ordering::Relaxed) { FontDb::from_package() } else { FontDb::with_font_dirs(system_font_dirs()) })
     }
@@ -1056,7 +1080,11 @@ impl FontDb {
 
     /// What a lookup's answer depends on besides its question: the key of a cache of answers.
     pub(crate) fn answers(&self) -> u64 {
-        self.revision() << 1 | u64::from(to_come::is_for_output())
+        let revision = self.revision();
+        // Resolution caches are shared even when a test selects a different database.
+        #[cfg(any(test, feature = "testing"))]
+        let revision = revision << 1 | u64::from(REPOSITORY_ONLY.get());
+        revision << 1 | u64::from(to_come::is_for_output())
     }
 
     /// Add the faces of several font files at once: lookups see all of them or none, never a

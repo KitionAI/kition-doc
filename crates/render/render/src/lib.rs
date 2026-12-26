@@ -1035,6 +1035,7 @@ mod tests {
     /// cell, not across it.
     #[test]
     fn turned_cell_text_is_painted_turned() {
+        let _fonts = kition_doc_fonts::repository_fonts_only();
         use kition_doc_doc::props::TextDirection;
         let ink = |dir: TextDirection| {
             let mut d = Document::from_text("before\nafter");

@@ -2949,6 +2949,7 @@ fn justified_lines(text: &str, compat_mode: u32, align: Align) -> (usize, Vec<f3
 
 #[test]
 fn justified_lines_shrink_spaces_in_compatibility_mode_15() {
+    let _fonts = kition_doc_fonts::repository_fonts_only();
     let text = "We tie the spend to a pipe and to the books, so it is in an ad hoc view of all of it. ".repeat(40);
     let (modern, ends) = justified_lines(&text, 15, Align::Justify);
     let (legacy, legacy_ends) = justified_lines(&text, 14, Align::Justify);

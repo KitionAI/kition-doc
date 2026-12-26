@@ -1766,12 +1766,13 @@ fn tab_at_the_start_of_a_paragraph_indents_its_first_line() {
 }
 
 /// The Font box's list and names: `font.list` has the common
-/// Chinese names (East Asian, each with the family that draws it here, since no face is named
-/// 宋体), the document's fonts and the faces on hand; a Chinese font sets the Chinese text's font
+/// Chinese names (East Asian, each with the family that draws it here, since the kit has no face
+/// named 宋体), the document's fonts and the faces on hand; a Chinese font sets the Chinese text's font
 /// too, a Western one leaves it; `format.state` says the text is Chinese and which font the box
 /// shows, with the face that draws it.
 #[test]
 fn the_font_box_lists_fonts_and_says_what_draws_them() {
+    let _fonts = kition_doc_fonts::repository_fonts_only();
     let mut doc = DocDocument::create("Fonts.docx", 0, 0).unwrap();
     KitTools::text(&mut doc, "我们一起去公园散步。", 1.0).unwrap();
     let list = doc.execute("font.list", json!({})).unwrap();

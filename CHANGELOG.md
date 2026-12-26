@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Four tests of font substitution, line spacing and rotated text now use the kit's fonts
+  independently of the fonts installed on the machine. The editor's font selection is unchanged.
+
 ## 0.2.2026122601
 
 - A table of contents that Word's Automatic Table made in another language stays whole when the document is saved, and Update Table replaces its entries. The styles were known by their ids, which a localized Word chooses (Chinese `TOC` for "TOC Heading", German `Verzeichnis1` and French `TM1` for "toc 1"): after any edit, updating the field listed entries twice.
