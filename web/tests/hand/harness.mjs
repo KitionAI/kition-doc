@@ -352,10 +352,7 @@ export async function open({ which = process.argv[2] ?? 'chromium', query = 'loc
     await browser.close().catch(() => undefined)
     await server.close().catch(() => undefined)
   }
-  /** The key that opens the find bar on Replace: Ctrl+H, which a Mac does not have; there it is Cmd+Option+F. */
-  const replaceKey = () => frame().evaluate(() => (/Mac/.test(navigator.platform) ? 'Meta+Alt+KeyF' : 'Control+h'))
-
-  return { which, page, kit, frame, wait, until, ribbon, agent, ask, details, read, setup, selection, paragraphs, paragraph, zoom, surface, view, caretDrawn, dashedDrawn, underDrawn, toScreen, cursor, caretRect, caretInView, textPoint, pathPoint, fillsDrawn, circlesDrawn, pagesOf, active, clipboardText, openFile, replaceKey, errors, close }
+  return { which, page, kit, frame, wait, until, ribbon, agent, ask, details, read, setup, selection, paragraphs, paragraph, zoom, surface, view, caretDrawn, dashedDrawn, underDrawn, toScreen, cursor, caretRect, caretInView, textPoint, pathPoint, fillsDrawn, circlesDrawn, pagesOf, active, clipboardText, openFile, errors, close }
 }
 
 /**
