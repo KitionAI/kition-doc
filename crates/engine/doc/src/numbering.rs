@@ -227,8 +227,22 @@ impl Numbering {
     }
     /// Create a new list of `kind`; returns the `num` id.
     pub fn add_list(&mut self, kind: ListKind) -> u32 {
+        self.add_levels(levels_for(kind))
+    }
+    /// The `num` id of a list with these levels: a new one, or, when they are all bullets, which
+    /// count nothing, one there is.
+    pub fn list_of(&mut self, levels: Vec<Level>) -> u32 {
+        let same = |n: &&Num| {
+            n.start_overrides.is_empty()
+                && n.level_overrides.is_empty()
+                && self.abstract_of(n.id).is_some_and(|a| a.name.is_none() && a.levels == levels)
+        };
+        let there = self.nums.iter().find(same).map(|n| n.id).filter(|_| levels.iter().all(|level| level.format == NumFormat::Bullet));
+        there.unwrap_or_else(|| self.add_levels(levels))
+    }
+    fn add_levels(&mut self, levels: Vec<Level>) -> u32 {
         let aid = self.abstracts.iter().map(|a| a.id + 1).max().unwrap_or(0);
-        self.abstracts.push(AbstractNum { id: aid, name: None, levels: levels_for(kind) });
+        self.abstracts.push(AbstractNum { id: aid, name: None, levels });
         let nid = self.nums.iter().map(|n| n.id + 1).max().unwrap_or(1).max(1);
         self.nums.push(Num { id: nid, abstract_id: aid, ..Default::default() });
         nid

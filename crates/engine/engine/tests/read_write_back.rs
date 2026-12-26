@@ -350,6 +350,89 @@ fn a_text_boxs_paragraphs_take_the_list_commands() {
     assert_eq!(lists(&Session::new(kition_doc_engine::io::open_bytes("a.docx", &bytes).unwrap())), made, "as the file keeps them");
 }
 
+/// `drawing.text` writes a list in a text box as `drawing.describe` reads it: a bullet or a number,
+/// its level, its colour and its size against the text's. A `.docx` keeps it. Paragraphs marked
+/// alike are one list, which goes on past its deeper levels and ends at a paragraph in none.
+#[test]
+fn a_text_boxs_lists_read_as_written() {
+    const MEMBERS: [&str; 4] = ["bullet", "level", "bulletColor", "bulletSize"];
+    let mut s = session();
+    let boxed = json!({ "kind": "textBox", "frame": { "width": 300, "height": 300 }, "text": { "paragraphs": [{ "runs": [{ "text": "a" }] }] } });
+    let id = run(&mut s, "drawing.insert", boxed)["id"].clone();
+    let first =
+        json!({ "bullet": { "kind": "numbered", "scheme": "arabicPeriod", "startAt": 3 }, "bulletColor": { "rgb": "#1E3A8A" }, "bulletSize": 0.5 });
+    let dash = json!({ "bullet": { "kind": "character", "character": "\u{2013}" }, "level": 1 });
+    let roman = json!({ "bullet": { "kind": "numbered", "scheme": "upperRomanParenRight" } });
+    let marks = [first.clone(), dash, first, json!({}), roman.clone(), roman];
+    let paragraph = |mark: &Value, text: &str| {
+        let mut paragraph = mark.clone();
+        paragraph["runs"] = json!([{ "text": text, "fontSize": 20 }]);
+        paragraph
+    };
+    let given: Vec<Value> = marks.iter().map(|mark| paragraph(mark, "item")).collect();
+    let write = |s: &mut Session, paragraphs: &[Value]| run(s, "drawing.text", json!({ "ids": [id], "text": { "paragraphs": paragraphs } }));
+    let read = |s: &mut Session| run(s, "drawing.describe", json!({ "ids": [id] }))["objects"][0]["text"]["paragraphs"].as_array().unwrap().clone();
+    let lists = |s: &Session| -> Vec<_> {
+        let story = *s.doc.parts.keys().next().unwrap();
+        s.doc.parts[&story].blocks.iter().map(|block| block.as_para().unwrap().props.numbering.map(|n| (n.num, n.level))).collect()
+    };
+    let as_written = |s: &mut Session| {
+        for (i, (read, mark)) in read(s).iter().zip(&marks).enumerate() {
+            for member in MEMBERS {
+                assert_eq!(read[member], mark[member], "{member} of paragraph {i}: {read}");
+            }
+        }
+    };
+    write(&mut s, &given);
+    as_written(&mut s);
+    let made = lists(&s);
+    let (Some((first, 0)), Some((roman, 0))) = (made[0], made[4]) else { panic!("{made:?}") };
+    assert_eq!(made, [Some((first, 0)), Some((first, 1)), Some((first, 0)), None, Some((roman, 0)), Some((roman, 0))]);
+    assert_ne!(first, roman);
+    // The numbers the box shows.
+    let shown: Vec<String> = s
+        .layout()
+        .pages
+        .iter()
+        .flat_map(|page| &page.items)
+        .filter_map(|item| match item {
+            kition_doc_engine::layout::Placed::Lines { story: StoryRef::Part(_), para, l0: 0, .. } => {
+                para.label.as_ref().map(|label| label.text.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, ["3.", "\u{2013}", "4.", "I)", "II)"]);
+
+    // Read, changed and written back: each stays in its list, and what is added goes on with it.
+    let mut changed = read(&mut s);
+    changed[2]["runs"][0]["text"] = json!("changed");
+    changed.push(changed[5].clone());
+    write(&mut s, &changed);
+    assert_eq!(lists(&s), [&made[..], &[Some((roman, 0))]].concat());
+
+    let bytes = kition_doc_engine::io::save_bytes("a.docx", &s.doc).unwrap();
+    let mut saved = Session::new(kition_doc_engine::io::open_bytes("a.docx", &bytes).unwrap());
+    as_written(&mut saved);
+
+    // `none` takes a paragraph out of its list, whatever else it was read with.
+    changed[0]["bullet"] = json!({ "kind": "none" });
+    write(&mut s, &changed);
+    assert_eq!(lists(&s)[..2], [None, made[1]]);
+
+    for (mark, said) in [
+        (json!({ "level": 1 }), "bullet"),
+        (json!({ "bulletColor": { "rgb": "#1E3A8A" } }), "bullet"),
+        (json!({ "bullet": { "kind": "picture", "media": "m" } }), "not a picture"),
+        (json!({ "bullet": { "kind": "character", "character": "ab" } }), "one visible character"),
+        (json!({ "bullet": { "kind": "numbered", "scheme": "hebrewAlphabetMinus" } }), "arabicPeriod"),
+    ] {
+        let refused = s.run("drawing.text", &json!({ "ids": [id], "text": { "paragraphs": [paragraph(&mark, "d")] } })).unwrap_err().to_string();
+        assert!(refused.contains(said), "{mark}: {refused}");
+    }
+    assert_eq!(lists(&s).len(), 7, "a refused text changes nothing");
+}
+
 /// A line's arrowheads, cap and join are written as `drawing.describe` reads them and saved in a
 /// `.docx`; they were dropped without a word. One not given stays as it is.
 #[test]

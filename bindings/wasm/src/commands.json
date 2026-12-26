@@ -1811,7 +1811,7 @@
    },
    "stroke": {
     "additionalProperties": true,
-    "description": "the outline: {color?, width? (pt), dash?} or {none: true}",
+    "description": "the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)",
     "type": "object"
    },
    "ids": {
@@ -1865,7 +1865,7 @@
    },
    "stroke": {
     "additionalProperties": true,
-    "description": "the outline: {color?, width? (pt), dash?} or {none: true}",
+    "description": "the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)",
     "type": "object"
    }
   }
@@ -1887,7 +1887,7 @@
   }
  },
  "drawing.text": {
-  "description": "Replaces the text of the drawing objects in `ids`, as plain text or as formatted paragraphs (the text object drawing.describe reads).",
+  "description": "Replaces the text of the drawing objects in `ids`, as plain text or as formatted paragraphs (the text object drawing.describe reads), lists too: a paragraph's `bullet` and `level`.",
   "params": {
    "ids": {
     "type": "array",

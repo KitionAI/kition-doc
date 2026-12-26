@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-text-box-lists-and-arrows
+feature: doc.drawing.objects
+intent: >-
+  drawing.text writes a list in a text box, a bullet or a number with its level, colour and size,
+  as drawing.describe reads it, and a .docx keeps it; an agent sets a line's arrowheads, cap and
+  join. Both were refused.
+layer: gate
+source:
+  kind: issue
+  from: "an agent could not make a list in a text box or put an arrowhead on a line"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: read_write_back, filter: a_text_boxs_lists_read_as_written }
+  - cargo-test: { package: kition-doc, test: one_way, filter: a_drawing_objects_types_take_the_members_they_list_and_no_other }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
