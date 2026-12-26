@@ -1,0 +1,17 @@
+format: 1
+id: doc.agent.act/fill-template-example
+feature: doc.agent.act
+intent: >-
+  The guide's template example runs as written on a template that has its fields and
+  paragraphs: one read and one run make the document, in the template's formatting, with
+  nothing of its sample text left.
+layer: gate
+dimension: ai
+source: { kind: synthetic, from: "agent/guide.md", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: one_way, filter: the_template_example_runs_as_written }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

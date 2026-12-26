@@ -48,6 +48,20 @@ fn document_grid_metadata_survives_the_kdm_state() {
     assert_eq!(read.last_section.grid, document.last_section.grid);
 }
 
+/// The shapes a file's fonts declare are in its kept font table, not among the stored settings: a
+/// stored document has them again, so its fonts are substituted as the file's are.
+#[test]
+fn a_file_s_font_shapes_come_back_from_its_font_table() {
+    const FONTS: &str = r#"<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:font w:name="Georgia"><w:panose1 w:val="02040502050405020303"/></w:font></w:fonts>"#;
+    let mut document = Document::from_text("Fonts");
+    document.passthrough.insert("word/fontTable.xml".into(), Arc::new(FONTS.as_bytes().to_vec()));
+    document.settings.font_panoses = kition_doc_docx::font_panoses(&document);
+    assert!(document.settings.font_panoses.as_ref().is_some_and(|found| found.contains_key("Georgia")), "{:?}", document.settings.font_panoses);
+    assert_eq!(round_trip(&document).settings.font_panoses, document.settings.font_panoses);
+    let settings = serde_json::to_value(&document.settings).unwrap_or_else(|error| panic!("{error}"));
+    assert!(settings.get("fontPanoses").is_none(), "{settings}");
+}
+
 #[test]
 fn rich_document_round_trips() {
     let doc = rich();

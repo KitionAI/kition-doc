@@ -694,7 +694,6 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
     let root = review::thread_root(session, id);
     // `comment.delete` without a `comment` deletes the whole thread its `id` is in.
     let id = if command == "comment.delete" && params.get("comment").is_none() { root } else { id };
-    let members: Vec<u32> = comments.keys().copied().filter(|c| review::thread_root(session, *c) == root).collect();
     let comment = |id: u32, fields: &[&str], under: &mut Under| {
         if let Some(tool) = comments.contains_key(&id).then(|| review::comment_tool_id(session, id)).flatten() {
             under.premises.push(Premise::on(tool.as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
@@ -755,14 +754,9 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
                 }
             }
         }
-        // The whole thread: its comments, each with its text and parent.
         "comment.delete" if id == root => {
             thread(&["comments"], under);
-            for id in &members {
-                if let Some(tool) = review::comment_tool_id(session, *id) {
-                    under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
-                }
-            }
+            thread_comments(session, root, under);
         }
         // A reply, and the replies that answer it (they answer its parent from now on); Delete
         // reads its replies' parents, not its own.
@@ -778,6 +772,49 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
             }
         }
         _ => {}
+    }
+}
+
+/// The premises on a thread's comments when the whole thread goes: each with its text and parent.
+fn thread_comments(session: &kition_doc_engine::Session, root: u32, under: &mut Under) {
+    use kition_doc_engine::cmd::review;
+    for id in session.doc.comments.keys().filter(|c| review::thread_root(session, **c) == root) {
+        if let Some(tool) = review::comment_tool_id(session, *id) {
+            under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
+        }
+    }
+}
+
+/// The premises of deleting the paragraphs `paths` whole: each with all it has, and the threads whose
+/// text is theirs, which go with it.
+fn deleted_paragraphs(session: &kition_doc_engine::Session, story: StoryRef, paths: &[kition_doc_engine::doc::Path], under: &mut Under) {
+    use kition_doc_engine::{cmd::review, doc::InlineObject};
+    let doc = &session.doc;
+    let (mut starts, mut ends) = (Vec::new(), Vec::new());
+    for path in paths {
+        let at = kition_doc_engine::doc::Pos::new(story, path.clone(), 0);
+        let Some(p) = doc.para_at(&at) else { continue };
+        if let Some(id) = p.props.para_id {
+            under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(id).as_str()).positions(Vec::<String>::new()));
+        }
+        hold_paragraph(doc, &at, &["~objects"], under);
+        for off in p.object_offsets() {
+            match p.object_at(off) {
+                Some(InlineObject::CommentStart { id }) => starts.push(*id),
+                Some(InlineObject::CommentEnd { id }) => ends.push(*id),
+                _ => {}
+            }
+        }
+    }
+    for id in starts.into_iter().filter(|id| ends.contains(id)) {
+        let root = review::thread_root(session, id);
+        if let Some(tool) = review::thread_tool_id(session, root) {
+            under.premises.push(Premise::on(tool.as_str()).positions(Vec::<String>::new()));
+        }
+        thread_comments(session, root, under);
+        if let Some(v) = anchored_in(doc, id) {
+            under.premises.push(Premise::on(kition_doc_doc::ids::paragraph(v).as_str()).fields(["~comments"]).positions(Vec::<String>::new()));
+        }
     }
 }
 
@@ -1358,6 +1395,26 @@ impl DocDocument {
                 }
                 if let Some(Block::Para(_)) = doc.block(a.story, &path) {
                     hold_paragraph(doc, &kition_doc_engine::doc::Pos::new(a.story, path, 0), &["~objects"], under);
+                }
+            }
+        }
+        if command == "paragraph.delete" {
+            // The paragraphs go whole, with what is in them; those around them decide whether one
+            // stays and take a section break over.
+            deleted_paragraphs(&session, a.story, &doc.paths_between(&a, &b), under);
+            for (path, step) in [(&a.path, -1), (&b.path, 1)] {
+                let Some(index) = path.last().checked_add_signed(step) else { continue };
+                let at = kition_doc_engine::doc::Pos::new(a.story, path.with_last(index), 0);
+                match doc.block(at.story, &at.path) {
+                    Some(Block::Para(_)) => hold_paragraph(doc, &at, &["kind", "paragraph.section"], under),
+                    Some(Block::Table(t)) => {
+                        if let Some(id) = t.id {
+                            under
+                                .premises
+                                .push(Premise::on(kition_doc_doc::ids::table(id).as_str()).fields(["kind"]).positions(Vec::<String>::new()));
+                        }
+                    }
+                    None => {}
                 }
             }
         }

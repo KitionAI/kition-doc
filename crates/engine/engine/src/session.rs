@@ -292,6 +292,8 @@ pub struct Session {
     pub column_mode: bool,
     /// The stretches of whole paragraphs the next command acts on ([`Session::act_on_each`]).
     pub(crate) stretches: Vec<(Pos, Pos)>,
+    /// The next command's selection is what its step names ([`Session::act_on_named`]).
+    pub(crate) named: bool,
     /// The document as last saved (or as opened, when its file has a save stamp), with the save
     /// stamp it was written with: a save with nothing new since writes that stamp again, so its
     /// bytes are the same ([`Session::save_stamped`]).
@@ -536,6 +538,7 @@ impl Session {
             column: None,
             column_mode: false,
             stretches: Vec::new(),
+            named: false,
             saved: None,
             on_file: None,
         };
@@ -1016,6 +1019,7 @@ impl Session {
             column_mode: _,
             // What the next command acts on besides the selection: used up as it starts.
             stretches: _,
+            named: _,
             // What the last save wrote: not an edit (a document taken back to it saves the same).
             saved: _,
             on_file: _,
@@ -1192,6 +1196,13 @@ impl Session {
     /// commands it runs act on the selection as ever. None: the selection.
     pub fn act_on_each(&mut self, stretches: Vec<(Pos, Pos)>) {
         self.stretches = stretches;
+    }
+
+    /// Whether the selection is what the next command's step names (its `on`), so a command that
+    /// looks through the text looks there and nowhere else; a selection an earlier step left is where
+    /// it starts and no limit.
+    pub fn act_on_named(&mut self, named: bool) {
+        self.named = named;
     }
 
     fn run_command(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {

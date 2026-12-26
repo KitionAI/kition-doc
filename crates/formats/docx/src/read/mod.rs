@@ -222,9 +222,8 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         && let Some(b) = pkg.get(&f).filter(|b| !b.is_empty() && !b.windows(5).any(|w| w == b"r:id="))
     {
         r.doc.settings.font_charsets = Some(crate::font_table::read(b));
-        let panoses = crate::font_table::read_panoses(b);
-        r.doc.settings.font_panoses = (!panoses.is_empty()).then_some(panoses);
         r.doc.passthrough.insert(FONT_TABLE_PART.into(), Arc::new(b.to_vec()));
+        r.doc.settings.font_panoses = crate::font_panoses(&r.doc);
     }
     // A macro project and every part it relates to (VBA data, signatures…) ride along as opaque
     // bytes, never parsed or run, so a .docm/.dotm saved again carries exactly what the file had.

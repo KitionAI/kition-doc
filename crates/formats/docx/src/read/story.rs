@@ -284,7 +284,9 @@ impl Reader<'_> {
                 }
                 "w:smartTag" | "w:ins" | "w:moveTo" => self.read_blocks(sc, e, rels, out, depth + 1),
                 "mc:AlternateContent" => {
-                    if let Some(c) = children_of_choice(e) {
+                    if let Some(o) = crate::doc_field::mark(e) {
+                        sc.pending.push(o);
+                    } else if let Some(c) = children_of_choice(e) {
                         self.read_blocks(sc, c, rels, out, depth + 1);
                     }
                 }
@@ -298,8 +300,14 @@ impl Reader<'_> {
         }
     }
 
-    /// Markers left over at the end of a story go to its last paragraph.
+    /// At the end of a story (or a table cell): markers left over go to its last paragraph, and
+    /// the template fields around several paragraphs are made.
     pub fn flush_pending(&mut self, sc: &mut StoryCtx, out: &mut Blocks) {
+        self.put_pending(sc, out);
+        crate::doc_field::around_blocks(out, &mut self.next_wrapper);
+    }
+
+    fn put_pending(&mut self, sc: &mut StoryCtx, out: &mut Blocks) {
         if sc.pending.is_empty() {
             return;
         }
@@ -393,6 +401,7 @@ impl Reader<'_> {
         para.runs = pb.runs;
         para.objects = pb.objects;
         para.normalize();
+        crate::doc_field::in_paragraph(&mut para, &mut self.next_wrapper);
         para
     }
 
@@ -514,7 +523,10 @@ impl Reader<'_> {
                 }
             }
             "mc:AlternateContent" => {
-                if let Some(c) = children_of_choice(k) {
+                if let Some(o) = crate::doc_field::mark(k) {
+                    let props = self.run_props_none(ctx);
+                    pb.push_obj(o, &props);
+                } else if let Some(c) = children_of_choice(k) {
                     self.read_inline_children(sc, pb, c, rels, ctx, depth + 1);
                 }
             }

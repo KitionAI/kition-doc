@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The named fields of a template made by another office suite (`wpsCustomData:docfieldStart`) are kept when the document is saved, listed by `form.listFields` and filled by name with `form.fill`. They were lost on the first save.
+- `doc_inspect` answers in one call what an agent needs to write: in `content`, every paragraph with its id, text and the formatting in effect, every table cell's paragraphs, the headers and footers, the page and the named fields. `details.blocks` is gone.
+- `paragraph.delete` takes the paragraphs a step's `on` names away whole. `text.delete` leaves an empty one.
+- An agent's `edit.replace` replaces the one match there is, or says that there is none or where the several are. It answered success and saved with nothing replaced.
+- A step's `on` takes a table's id: all its cells' paragraphs for a command that formats, the table for one that acts on it.
+- `doc_commands` lists the members of `paragraph.set` and `format.set` with their types, units and choices.
+- A paragraph whose text is deleted keeps the text's formatting for what is written next. After a bookmark or a field's start it became plain.
+- Accepting a tracked deletion of a whole paragraph leaves the paragraph after it its own formatting. It took the deleted one's, so the text under a deleted heading became a heading.
+- `doc_check` reports indents that leave a line no room (`doc.wide-indent`), and no longer reports a table row that leaves out columns at its ends, or a font as missing that its file describes.
+
 ## 0.2.2026122601
 
 - A table of contents that Word's Automatic Table made in another language stays whole when the document is saved, and Update Table replaces its entries. The styles were known by their ids, which a localized Word chooses (Chinese `TOC` for "TOC Heading", German `Verzeichnis1` and French `TM1` for "toc 1"): after any edit, updating the field listed entries twice.

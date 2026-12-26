@@ -632,6 +632,12 @@ pub enum InlineObject {
     },
 }
 
+/// What stands in a named field that has no content, so the field keeps its place in the paragraph:
+/// an object that shows and writes nothing.
+pub fn empty_place() -> InlineObject {
+    InlineObject::Opaque { format: "docx".into(), xml: String::new(), text: String::new() }
+}
+
 /// One member of an [`InlineObject::Group`]: a picture or shape (its own `w`, `h` and story), at
 /// `x`, `y` in the group's coordinate space. Its `float` is unused.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1318,7 +1324,11 @@ impl Paragraph {
         if self.runs.is_empty() || a == 0 {
             // Keep the formatting of what's deleted for the mark when emptying.
             if b == self.text.len() {
-                self.mark = self.props_of_char(a).clone();
+                // That is the text's: a bookmark or another object before it has none of its own,
+                // and a paragraph of objects alone leaves the mark as it was.
+                if let Some(first) = self.text.get(a..b).and_then(|cut| cut.char_indices().find(|(_, c)| *c != OBJ)).map(|(at, _)| a + at) {
+                    self.mark = self.props_of_char(first).clone();
+                }
                 // A paragraph mark is no link (a save drops it).
                 self.mark.link = None;
             }
@@ -1655,6 +1665,25 @@ mod tests {
         assert_eq!(p.runs.len(), 2);
         assert_eq!(p.runs[0].len, 3);
         assert!(p.insert_text(100, "x", &bold()).is_err());
+    }
+
+    /// The mark of an emptied paragraph has the formatting of its text, which a bookmark before the
+    /// text has none of; a paragraph of objects alone leaves its mark as it was.
+    #[test]
+    fn an_emptied_paragraph_s_mark_has_its_text_s_formatting() {
+        let red = CharProps { size: Some(41.0), font: Some("Georgia".into()), ..Default::default() };
+        let mark = CharProps { size: Some(16.0), ..Default::default() };
+        let mut p = Paragraph::with_text("Title", red.clone());
+        p.mark = mark.clone();
+        p.insert_object(0, InlineObject::BookmarkStart { name: "head".into() }, &CharProps::default()).unwrap();
+        p.delete(0, p.len()).unwrap();
+        assert_eq!((p.mark.size, p.mark.font.as_deref()), (Some(41.0), Some("Georgia")));
+
+        let mut p = Paragraph::with_text("", mark.clone());
+        p.mark = mark;
+        p.insert_object(0, InlineObject::BookmarkStart { name: "head".into() }, &CharProps::default()).unwrap();
+        p.delete(0, p.len()).unwrap();
+        assert_eq!(p.mark.size, Some(16.0));
     }
 
     #[test]

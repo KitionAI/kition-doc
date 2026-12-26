@@ -366,6 +366,7 @@ fn per_cell(s: &mut Session, run: fn(&mut Session, &Value) -> CmdResult, v: &Val
             return Err(e);
         }
     }
-    s.sel = sel;
+    // A command that takes text or paragraphs away leaves fewer places to select.
+    s.sel = Selection { anchor: s.doc.clamp(&sel.anchor), focus: s.doc.clamp(&sel.focus) };
     sel_result(s)
 }

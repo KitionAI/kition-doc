@@ -465,7 +465,11 @@ fn step(s: &mut Session, dir: i64) -> CmdResult {
 }
 
 /// `edit.replace`: replaces the selected match and goes on to the next (with `all`, every match).
+/// An agent's replaces what it names ([`replace_named`]).
 fn replace(s: &mut Session, v: &Value) -> CmdResult {
+    if s.undo_scope() != UndoScope::Person {
+        return replace_named(s, v);
+    }
     if p::bool(v, "all").unwrap_or(false) {
         return replace_all(s, v);
     }
@@ -487,10 +491,72 @@ fn replace(s: &mut Session, v: &Value) -> CmdResult {
     Ok(answer)
 }
 
+/// `edit.replace` for an agent, which has no match selected to go on from: the one match there is, or
+/// with `all` every one, in what the step's `on` names ([`Session::act_on_named`]) or, without it, in
+/// the story. Without a match, or with several and no `all`, nothing is replaced and the error says
+/// where they are.
+fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
+    read_opts(s, v);
+    let story = s.sel.focus.story;
+    let mut results = search(s, story)?;
+    let place = if s.named {
+        let (a, b) = s.sel.ordered();
+        results.retain(|(x, y)| *x >= a && *y <= b);
+        "what `on` names"
+    } else if story == StoryRef::Body {
+        "the body"
+    } else {
+        "this header, footer or note"
+    };
+    let all = p::bool(v, "all").unwrap_or(false);
+    let text = s.find.query.clone();
+    if results.is_empty() && !all {
+        return Err(CmdError::Failed(format!(
+            "edit.replace: {text:?} is not in {place}; the text is as doc_inspect reads it, and a header's, footer's or note's is found with one of its paragraphs in `on`"
+        )));
+    }
+    if results.len() > 1 && !all {
+        const SHOWN: usize = 10;
+        let places: Vec<String> = results
+            .iter()
+            .take(SHOWN)
+            .filter_map(|(x, y)| {
+                let para = s.doc.para_at(x)?;
+                let id = kition_doc_doc::ids::paragraph(para.props.para_id?);
+                Some(format!("{{\"para\": \"{id}\", \"start\": {}, \"end\": {}}}", para.scalar_of_byte(x.off), para.scalar_of_byte(y.off)))
+            })
+            .collect();
+        let more = if results.len() > places.len() { ", …" } else { "" };
+        return Err(CmdError::Failed(format!(
+            "edit.replace: {text:?} is {} times in {place}: {}{more}. Give the one you mean as the step's `on`, or `all: true` for every one",
+            results.len(),
+            places.join(", ")
+        )));
+    }
+    if !all && let Some((a, b)) = results.pop() {
+        // As the match a person has selected is replaced: a line break makes a paragraph.
+        s.sel = Selection { anchor: a, focus: b };
+        let with = s.find.replace.clone();
+        super::type_text(s, &with)?;
+        s.find.results = search(s, story)?;
+        s.find.current = 0;
+        let mut answer = found(s, false);
+        answer["replaced"] = json!(1);
+        return Ok(answer);
+    }
+    replace_matches(s, results)
+}
+
 fn replace_all(s: &mut Session, v: &Value) -> CmdResult {
     read_opts(s, v);
     let story = s.sel.focus.story;
     let results = search(s, story)?;
+    replace_matches(s, results)
+}
+
+/// Replaces `results`, matches of the search in one story, in order.
+fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
+    let story = s.sel.focus.story;
     let with = s.find.replace.clone();
     let n = results.len();
     // Replace from the end so earlier positions stay valid.

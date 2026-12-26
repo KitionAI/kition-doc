@@ -20,7 +20,6 @@
 //! The kit refuses here only what the declaration cannot say: a form of a kept command's
 //! parameters, or a command that is an agent's for some objects and not others.
 
-use kition_doc_engine::doc::drawing::DrawingKind;
 use kition_doc_engine::doc::para::OBJ;
 use kition_doc_engine::doc::{Block, Document, InlineObject, Paragraph, Pos};
 use serde_json::{Map, Value, json};
@@ -235,6 +234,7 @@ pub const OFFERED: &[&str] = &[
     "paragraph.bullets",
     "paragraph.defineBullet",
     "paragraph.defineNumber",
+    "paragraph.delete",
     "paragraph.dialog",
     "paragraph.insert",
     "paragraph.listLevel",
@@ -378,7 +378,7 @@ pub fn refuse_unoffered(command: &str) -> Result<(), String> {
 
 /// Where an agent reads a paragraph's id.
 const WHERE_PARAGRAPH_IDS: &str =
-    "doc_inspect lists every paragraph's id in details.blocks[].id (a table's cells in details.blocks[].cells), and receipts name paragraphs by it";
+    "doc_inspect lists every paragraph's id in content.paragraphs[].id (a table's in its rows' cells), and receipts name paragraphs by it";
 
 /// How a position is written.
 const POSITION: &str = r#"{"para": "para:1A2B3C4D", "off": 5}"#;
@@ -861,40 +861,10 @@ pub fn cells_of(table: &kition_doc_engine::doc::Table) -> Value {
     Value::Array(rows)
 }
 
-/// Adds to a listed paragraph, as `objects`, what its `text` leaves out and a position counts as one
-/// character: each picture, drawing, field, equation, note reference and end of a bookmark, with its
-/// kind as the paragraph stores it, its place, `off`, and the text it shows (a field's last result).
-/// A comment takes no place.
+/// Adds to a listed paragraph, as `objects`, what its `text` leaves out
+/// ([`kition_doc_engine::cmd::content::objects`]).
 pub fn list_objects(listed: &mut Value, p: &Paragraph) {
-    let places = p.object_offsets().into_iter().map(|at| p.scalar_of_byte(at));
-    let found: Vec<Value> = places
-        .zip(&p.objects)
-        .filter_map(|(off, object)| {
-            let kind = match object {
-                InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. } => return None,
-                InlineObject::Image { .. } => "image",
-                InlineObject::Graphic { .. } => "graphic",
-                InlineObject::Group { .. } => "group",
-                InlineObject::Field { .. } => "field",
-                InlineObject::FieldStart { .. } => "fieldStart",
-                InlineObject::FieldEnd => "fieldEnd",
-                InlineObject::NoteRef { .. } => "noteRef",
-                InlineObject::BookmarkStart { .. } => "bookmarkStart",
-                InlineObject::BookmarkEnd { .. } => "bookmarkEnd",
-                InlineObject::Equation { .. } => "equation",
-                InlineObject::Opaque { .. } => "opaque",
-                InlineObject::Shape { kind: DrawingKind::Shape, .. } => "shape",
-                InlineObject::Shape { kind: DrawingKind::TextBox, .. } => "textBox",
-                InlineObject::Shape { kind: DrawingKind::Ink, .. } => "ink",
-            };
-            let mut listed = json!({ "off": off, "kind": kind });
-            let text: String = object.plain_text().chars().take(200).collect();
-            if !text.is_empty() {
-                listed["text"] = json!(text);
-            }
-            Some(listed)
-        })
-        .collect();
+    let found = kition_doc_engine::cmd::content::objects(p);
     if !found.is_empty() {
         listed["objects"] = Value::Array(found);
     }

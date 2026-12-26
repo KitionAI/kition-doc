@@ -2,7 +2,7 @@
 //! Standard 2.0 A21): pictures whose image the document lacks, internal links and field
 //! references to bookmarks that do not exist, fields whose result is an error, note references
 //! without their note, headings with no text, table rows that do not fill the table's grid,
-//! pictures without alternative text, fonts drawn with a substitute, a watermark with characters
+//! indents that leave a line no room, pictures without alternative text, fonts drawn with a substitute, a watermark with characters
 //! no font has, tracked changes left in the document, and what does not fit where it is (KHP A40):
 //! text past its text box or its exact-height row, objects and table columns off the page, and rows
 //! a page break cuts. A target names its paragraph by the id an agent names it by (`para:` and eight hex
@@ -10,7 +10,7 @@
 //! id (`"5"`, as `image.*` and `drawing.*` take it), and, in the body, the page; a fix names them so.
 //!
 //! Codes: `doc.missing-media`, `doc.broken-link`, `doc.broken-reference`, `doc.field-error`,
-//! `doc.missing-note`, `doc.empty-heading`, `doc.ragged-table`, `doc.missing-alt-text`,
+//! `doc.missing-note`, `doc.empty-heading`, `doc.ragged-table`, `doc.wide-indent`, `doc.missing-alt-text`,
 //! `doc.font-substituted`, `doc.missing-glyph`, `doc.tracked-changes`, `doc.text-overflow`,
 //! `doc.off-page`, `doc.split-row`, and `doc.truncated` when a code is found more
 //! often than [`PER_CODE`] times.
@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kition_doc_doc::para::{InlineObject, OBJ, Paragraph};
 use kition_doc_doc::table::Table;
-use kition_doc_doc::{Block, Blocks, Document, Path, Pos, StoryRef};
+use kition_doc_doc::{Block, Blocks, Document, PartKind, Path, Pos, StoryRef};
 use kition_doc_engine::layout::{DocLayout, Overflow};
 use kition_kit::diagnostics::{Diagnostic, ObjectRef, Severity, Target};
 
@@ -170,7 +170,8 @@ impl Walk<'_> {
     fn table(&mut self, story: StoryRef, path: &[u32], table: &Table) {
         let cols = table.grid.len();
         for (r, row) in table.rows.iter().enumerate() {
-            let filled: usize = row.cells.iter().map(|cell| cell.span()).sum();
+            // A row may leave out columns at its ends (`w:gridBefore`, `w:gridAfter`).
+            let filled = row.props.columns_before + row.cells.iter().map(|cell| cell.span()).sum::<usize>() + row.props.columns_after;
             if cols > 0 && filled != cols {
                 let target = self.target(story, &Path(path.to_vec()));
                 self.found.push(
@@ -206,6 +207,8 @@ impl Walk<'_> {
                 .on(target),
             );
         }
+
+        self.wide_indent(story, &path, p);
 
         let mut tracked = false;
         let mut start = 0;
@@ -245,6 +248,75 @@ impl Walk<'_> {
             let Some(object) = p.objects.get(k) else { break };
             self.object(story, &path, off, object);
         }
+    }
+
+    /// Indents as wide as the column the paragraph is in: its first line, or every line, has no room
+    /// and its text goes past the edge or one character a line.
+    fn wide_indent(&mut self, story: StoryRef, path: &Path, p: &Paragraph) {
+        if !has_content(p) {
+            return;
+        }
+        let props = self.doc.styles.effective_para(&p.props, None);
+        let (left, right) = (props.indent_left.unwrap_or(0.0), props.indent_right.unwrap_or(0.0));
+        let first = props.indent_first.unwrap_or(0.0).max(0.0);
+        if left + first + right <= 0.0 {
+            return;
+        }
+        let Some(width) = self.column_width(story, path) else { return };
+        if left + first + right < width {
+            return;
+        }
+        let target = self.target(story, path);
+        let points = |v: f32| (f64::from(v) * 10.0).round() / 10.0;
+        let given: Vec<String> = [("indentLeft", left), ("indentFirstLine", first), ("indentRight", right)]
+            .into_iter()
+            .filter(|(_, value)| *value > 0.0)
+            .map(|(name, value)| format!("{name} {}", points(value)))
+            .collect();
+        self.found.push(
+            Diagnostic::new(
+                "doc.wide-indent",
+                Severity::Warning,
+                format!(
+                    "A paragraph's indents ({}) leave no room for its text: the column it is in is {} points wide, and indents are points.",
+                    given.join(", "),
+                    points(width)
+                ),
+            )
+            .on(target)
+            .fix("paragraph.set", None),
+        );
+    }
+
+    /// The width of the column the paragraph at `path` is in, points: its cell's, or its section's.
+    /// None in a text box, whose width is its object's.
+    fn column_width(&self, story: StoryRef, path: &Path) -> Option<f32> {
+        if let Some((table, r, c)) = path.cell() {
+            let table = self.doc.table(story, &table)?;
+            let from = table.grid_col(r, c);
+            let cell = table.rows.get(r)?.cells.get(c)?;
+            let width: f32 = table.grid.iter().skip(from).take(cell.span()).sum();
+            return (width > 0.0).then_some(width);
+        }
+        let section = match story {
+            StoryRef::Body => {
+                let block = path.0.first().copied()? as usize;
+                self.doc.sections().into_iter().find(|(end, _)| block <= *end).map(|(_, section)| section.clone())?
+            }
+            StoryRef::Part(id) => {
+                if self.doc.parts.get(&id)?.kind == PartKind::TextBox {
+                    return None;
+                }
+                self.doc.last_section.clone()
+            }
+        };
+        let columns = &section.columns;
+        let count = columns.count.max(1) as f32;
+        Some(if columns.widths.is_empty() {
+            (section.text_width() - columns.space * (count - 1.0)) / count
+        } else {
+            columns.widths.iter().map(|(width, _)| *width).fold(f32::MAX, f32::min)
+        })
     }
 
     /// What does not fit its page or its cell; a text box is found where it is met ([`Walk::object`]).
@@ -626,6 +698,44 @@ mod tests {
         let found = found(&doc);
         assert_eq!(found.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(), ["doc.ragged-table"]);
         assert!(found[0].message.contains("Row 2"));
+    }
+
+    /// A row that leaves out columns at its ends, as a file's own letterhead table does, fills the
+    /// grid with them.
+    #[test]
+    fn table_rows_that_leave_columns_out_at_their_ends() {
+        let mut doc = Document::new();
+        let mut table = Table::new(2, 4, 300.0);
+        table.rows[1].cells.truncate(2);
+        (table.rows[1].props.columns_before, table.rows[1].props.columns_after) = (1, 1);
+        doc.body = vec![Arc::new(Block::Table(table.clone())), para("")];
+        assert_eq!(codes(&doc), Vec::<String>::new());
+        table.rows[1].props.columns_after = 0;
+        doc.body = vec![Arc::new(Block::Table(table)), para("")];
+        assert!(found(&doc)[0].message.contains("spans 3 of the table's 4 columns"), "{:?}", found(&doc));
+    }
+
+    /// Indents wider than the text area: 640 points where 640 twentieths (32 points) were meant.
+    #[test]
+    fn indents_that_leave_no_room() {
+        let mut doc = Document::new();
+        let indented = |first: f32| {
+            let mut p = Paragraph::with_text("Body text", CharProps::default());
+            p.props.indent_first = Some(first);
+            Arc::new(Block::Para(p))
+        };
+        doc.body = vec![indented(32.0), indented(640.0)];
+        let wide = found(&doc);
+        assert_eq!(wide.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(), ["doc.wide-indent"]);
+        assert!(wide[0].message.contains("indentFirstLine 640") && wide[0].message.contains("468 points wide"), "{}", wide[0].message);
+        assert_eq!(wide[0].fix.as_ref().map(|f| f.command.as_str()), Some("paragraph.set"));
+        // In a cell its own width counts.
+        let mut table = Table::new(1, 3, 300.0);
+        table.rows[0].cells[1].blocks = vec![indented(120.0)];
+        table.rows[0].cells[2].blocks = vec![indented(32.0)];
+        doc.body = vec![Arc::new(Block::Table(table)), para("")];
+        let cell = found(&doc);
+        assert!(cell.len() == 1 && cell[0].message.contains("100 points wide"), "{cell:?}");
     }
 
     #[test]

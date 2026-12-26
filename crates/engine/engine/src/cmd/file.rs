@@ -1,6 +1,6 @@
 //! File tab (Backstage): new, open, save, export, print, properties; document inspection.
 
-use kition_doc_doc::{Block, Document, StoryRef};
+use kition_doc_doc::{Block, Document, Path, Pos, StoryRef};
 use kition_doc_layout::Shown;
 use serde_json::{Value, json};
 
@@ -111,6 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"after"?: n, "before"?: n, "text": string}  (n: a paragraph's index, as file.inspect lists it)"#),
         CommandSpec::new("paragraph.text", "Set Paragraph Text", "Agents", para_text)
             .params(r#"{"index": n, "text": string}  (the paragraph's text replaced, its style kept)"#),
+        CommandSpec::new("paragraph.delete", "Delete Paragraph", "Agents", para_delete),
     ]
 }
 
@@ -197,6 +198,123 @@ fn para_text(s: &mut Session, v: &Value) -> CmdResult {
         s.run("text.insert", &json!({"text": text, "raw": true}))?;
     }
     sel_result(s)
+}
+
+/// `paragraph.delete`: the paragraphs the selection is in, whole: their text, what is anchored in
+/// them and the paragraphs themselves, where `text.delete` leaves an emptied one. The paragraphs
+/// around them keep their formatting. One emptied paragraph stays where the document has to have
+/// one: all a story or a cell has, after its last table, and between two tables. A table is not
+/// deleted: the paragraphs selected in its cells are.
+fn para_delete(s: &mut Session, _: &Value) -> CmdResult {
+    let (a, b) = s.sel.ordered();
+    let mut paths = s.doc.paths_between(&a, &b);
+    // A selection that ends where a paragraph starts has none of its text (`select.paragraph` ends
+    // so): that paragraph is not selected. An empty one is, as its start is its end.
+    if a.path != b.path && b.off == 0 && s.doc.para_at(&b).is_some_and(|p| !p.is_empty()) {
+        paths.pop();
+    }
+    let Some(first) = paths.first().cloned() else { return Err(CmdError::Failed("paragraph.delete: no paragraph is selected".into())) };
+    // Stretches of neighbours in one container, from the last one back: what is before stays put.
+    let mut stretches: Vec<(Path, Path)> = Vec::new();
+    for path in paths {
+        match stretches.last_mut() {
+            Some((_, last)) if last.with_last(last.last().saturating_add(1)) == path => *last = path,
+            _ => stretches.push((path.clone(), path)),
+        }
+    }
+    for (from, to) in stretches.iter().rev() {
+        if s.doc.settings.track_changes {
+            for i in (from.last()..=to.last()).rev() {
+                mark_deleted(s, a.story, &from.with_last(i))?;
+            }
+        } else {
+            delete_stretch(s, a.story, from, to)?;
+        }
+    }
+    s.pending = None;
+    s.goal_x = None;
+    s.sel = crate::Selection::caret(s.doc.clamp(&Pos { story: a.story, path: first, off: 0 }));
+    sel_result(s)
+}
+
+/// Marks the paragraph at `path` deleted, its text and its mark; one whose text and mark this author
+/// put in while tracking is taken out.
+fn mark_deleted(s: &mut Session, story: StoryRef, path: &Path) -> Result<(), CmdError> {
+    let Some(p) = s.doc.para(story, path) else { return Ok(()) };
+    let own = |props: &kition_doc_doc::CharProps| {
+        props.ins.and_then(|i| s.doc.revisions.get(i as usize)).is_some_and(|revision| revision.author == s.author)
+    };
+    if own(&p.mark) && p.run_ranges().all(|(_, props)| own(props)) {
+        return delete_stretch(s, story, path, path);
+    }
+    let end = Pos { story, path: path.clone(), off: p.len() };
+    super::track_delete(s, &Pos { off: 0, ..end.clone() }, &end)?;
+    if super::has_next_para(s, story, path) {
+        let revision = super::new_revision(s, kition_doc_doc::RevisionKind::Delete);
+        let p = s.doc.para_mut(story, path)?;
+        if p.mark.del.is_none() {
+            p.mark.del = Some(revision);
+            p.touch();
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the paragraphs `from` to `to`, neighbours in one container (see [`para_delete`]).
+fn delete_stretch(s: &mut Session, story: StoryRef, from: &Path, to: &Path) -> Result<(), CmdError> {
+    let at = |path: &Path, off: usize| Pos { story, path: path.clone(), off };
+    for i in from.last()..=to.last() {
+        let path = from.with_last(i);
+        let len = s.doc.para(story, &path).map_or(0, |p| p.len());
+        super::review::delete_comments_within(s, &at(&path, 0), &at(&path, len))?;
+    }
+    let before = from.last().checked_sub(1).map(|i| from.with_last(i));
+    let after = to.with_last(to.last().saturating_add(1));
+    let is_para = |s: &Session, path: &Path| matches!(s.doc.block(story, path), Some(Block::Para(_)));
+    let para_before = before.clone().filter(|path| is_para(s, path));
+    // The first section break among them ends the section of what is before them. That section goes
+    // on to the paragraph before; with none, or one that ends a section itself, nothing is left of it.
+    let section =
+        (from.last()..=to.last()).find_map(|i| s.doc.para(story, &from.with_last(i)).and_then(|p| p.section.clone())).filter(|_| before.is_some());
+    // Two tables with no paragraph between them are one table, and a story or a cell ends in a
+    // paragraph.
+    let needed = para_before.is_none() && !is_para(s, &after) && (before.is_some() || s.doc.block(story, &after).is_none());
+    let after_a_table = before.is_some() && para_before.is_none();
+    if needed || (section.is_some() && after_a_table) {
+        let len = s.doc.para(story, to).map_or(0, |p| p.len());
+        s.doc.delete_range(&at(from, 0), &at(to, len))?;
+        s.doc.para_mut(story, from)?.section = section;
+        return Ok(());
+    }
+    if let (Some(section), Some(path)) = (section, &para_before) {
+        let p = s.doc.para_mut(story, path)?;
+        if p.section.is_none() {
+            p.section = Some(section);
+            p.touch();
+        }
+    }
+    if let Some(next) = s.doc.para(story, &after).cloned() {
+        // The next paragraph's text takes the first one's place, with its own formatting.
+        s.doc.delete_range(&at(from, 0), &at(&after, 0))?;
+        let p = s.doc.para_mut(story, from)?;
+        (p.props, p.mark, p.section, p.wrap) = (next.props, next.mark, next.section, next.wrap);
+        p.touch();
+        return Ok(());
+    }
+    let len = s.doc.para(story, to).map_or(0, |p| p.len());
+    let end = s.doc.delete_range(&at(from, 0), &at(to, len))?;
+    // The one end of a comment or a bookmark that began before them goes to the end of what is left.
+    let left = s.doc.para(story, from).map_or(0, |p| p.len());
+    if left > 0 {
+        let Some(path) = &para_before else { return Ok(()) };
+        let markers = s.doc.kept_markers_in(&end, &at(from, left));
+        let mut to = at(path, s.doc.para(story, path).map_or(0, |p| p.len()));
+        for (marker, props) in markers {
+            to = s.doc.insert_object(&to, marker, &props)?;
+        }
+    }
+    s.doc.remove_block(story, from)?;
+    Ok(())
 }
 
 /// `file.new`: a blank document in place of the open one. A document from another file is the
@@ -775,6 +893,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
         s.doc.parts.iter().map(|(id, p)| json!({"id": id, "kind": p.kind, "text": s.doc.plain_text(StoryRef::Part(*id))})).collect();
     Ok(json!({
         "blocks": blocks,
+        "content": super::content::content(&s.doc),
         "parts": parts,
         "selection": {"anchor": pos_json(&s.doc, &s.sel.anchor), "focus": pos_json(&s.doc, &s.sel.focus), "text": s.selected_text()},
         "pages": l.pages.len(),

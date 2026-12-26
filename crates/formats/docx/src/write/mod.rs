@@ -100,6 +100,11 @@ pub(crate) struct Writer<'d> {
     toc_begin_here: bool,
     /// Close the open TOC field at the end of the paragraph being written.
     toc_end_here: bool,
+    /// The template fields' marks ([`crate::doc_field`]): their numbers, and those that go at the
+    /// start and at the end of the next paragraph's content.
+    field_marks: crate::doc_field::Marks,
+    field_starts: String,
+    field_ends: String,
     /// Media keys actually referenced by a written drawing.
     used_media: std::collections::BTreeSet<String>,
     /// Bounds writing text boxes inside text boxes (as layout shows them).
@@ -200,6 +205,9 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         toc_field: None,
         toc_begin_here: false,
         toc_end_here: false,
+        field_marks: crate::doc_field::Marks::of(doc),
+        field_starts: String::new(),
+        field_ends: String::new(),
         used_media: Default::default(),
         boxes: kition_doc_doc::BoxBudget::default(),
         embeds: embed::EmbedWriter::new(doc),
@@ -240,7 +248,8 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
 
     // Body.
     let mut w = W::new();
-    let ns = xml::body_ns();
+    let mut ns = xml::body_ns();
+    ns.extend(wr.field_marks.declaration());
     let ns_refs: Vec<(&str, &str)> = ns.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.open("w:document", &ns_refs);
     if let Some(c) = &doc.settings.page_color {

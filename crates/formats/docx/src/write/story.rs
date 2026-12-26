@@ -58,7 +58,10 @@ impl Writer<'_> {
         // The content controls and custom XML elements open around the blocks.
         let mut open = OpenWrappers::default();
         for (i, b) in bl.iter().enumerate() {
-            open.follow(w, block_wrap(b));
+            open.follow_blocks(w, block_wrap(b), self);
+            if matches!(**b, Block::Para(_)) {
+                self.field_ends = open.fields_ending(bl.get(i + 1).map_or(&[], |b| block_wrap(b)));
+            }
             if let Some((start, end)) = toc {
                 if i == start {
                     w.raw(TOC_SDT_OPEN);
@@ -85,12 +88,16 @@ impl Writer<'_> {
         let wrapped_table_last = bl.last().is_some_and(|b| matches!(**b, Block::Table(_)) && !block_wrap(b).is_empty());
         if wrapped_table_last {
             // The paragraph a story must end with goes outside the table's wrapper.
-            open.follow(w, &[]);
+            open.follow_blocks(w, &[], self);
         }
         if bl.last().is_none_or(|b| matches!(**b, Block::Table(_))) {
-            w.raw("<w:p/>");
+            // It has the end marks of the template fields the table ends.
+            match std::mem::take(&mut self.field_starts) {
+                marks if marks.is_empty() => w.raw("<w:p/>"),
+                marks => w.raw(&format!("<w:p>{marks}</w:p>")),
+            }
         }
-        open.follow(w, &[]);
+        open.follow_blocks(w, &[], self);
     }
 
     fn para(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize) {
@@ -104,7 +111,9 @@ impl Writer<'_> {
             if let Some(mut tail) = tail {
                 head.props.drop_cap = Some(lines);
                 head.section = None;
+                let ends = std::mem::take(&mut self.field_ends);
                 self.para_inner(w, &head, rels, false, depth, true);
+                self.field_ends = ends;
                 tail.props.drop_cap = None;
                 tail.props.drop_cap_space = None;
                 tail.section = p.section.clone();
@@ -196,7 +205,10 @@ impl Writer<'_> {
             self.rev_close(w, &props);
         }
         let toc_end = std::mem::take(&mut self.toc_end_here);
+        let (starts, ends) = (std::mem::take(&mut self.field_starts), std::mem::take(&mut self.field_ends));
+        w.raw(&starts);
         self.para_content(w, p, rels, depth);
+        w.raw(&ends);
         if toc_end {
             w.raw(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
         }
@@ -255,7 +267,7 @@ impl Writer<'_> {
                     w.close("w:hyperlink");
                     open_link = None;
                 }
-                open_sdt.follow(w, &props.sdt);
+                open_sdt.follow(w, &props.sdt, &mut self.field_marks);
             }
             // Hyperlink grouping.
             if props.link != open_link {
@@ -311,7 +323,7 @@ impl Writer<'_> {
         if open_link.is_some() {
             w.close("w:hyperlink");
         }
-        open_sdt.follow(w, &[]);
+        open_sdt.follow(w, &[], &mut self.field_marks);
     }
 
     fn rev_kind(&self, idx: Option<u32>) -> Option<RevisionKind> {
@@ -653,6 +665,10 @@ impl Writer<'_> {
                 self.rev_close(w, props);
             }
             InlineObject::Opaque { format, xml, text } => {
+                if let Some(mark) = crate::doc_field::written(o) {
+                    w.raw(&mark);
+                    return;
+                }
                 let kept = if format == "docx" { crate::xml::parse(xml.as_bytes()).ok() } else { None };
                 if let Some(run) = kept.as_ref().filter(|e| e.name == "w:r") {
                     // A kept run (a VML drawing): with the formatting and revision of its place.
@@ -1148,7 +1164,7 @@ impl Writer<'_> {
         // The content controls open around the rows (a repeating section and its items).
         let mut open = OpenWrappers::default();
         for r in rows {
-            open.follow(w, &r.wrap);
+            open.follow(w, &r.wrap, &mut self.field_marks);
             match self.take_row_id(r) {
                 Some(id) => w.open("w:tr", &[("w14:paraId", &id), ("w14:textId", "77777777")]),
                 None => w.open("w:tr", &[]),
@@ -1167,7 +1183,7 @@ impl Writer<'_> {
             }
             w.close("w:tr");
         }
-        open.follow(w, &[]);
+        open.follow(w, &[], &mut self.field_marks);
         w.close("w:tbl");
     }
 
@@ -1406,35 +1422,63 @@ fn block_wrap(b: &Block) -> &[Wrapper] {
     }
 }
 
-/// The kept wrappers open at a point of the markup, outermost first: each with the markup that
-/// closes it.
+/// A kept wrapper open at a point of the markup, with what closes it. A template field
+/// ([`crate::doc_field`]) is closed by its end mark, which goes in a paragraph.
+struct OpenWrapper {
+    id: u32,
+    close: String,
+    field: bool,
+}
+
+/// The kept wrappers open at a point of the markup, outermost first.
 #[derive(Default)]
-struct OpenWrappers(Vec<(u32, &'static str)>);
+struct OpenWrappers(Vec<OpenWrapper>);
 
 impl OpenWrappers {
     /// Whether exactly `want` is open.
     fn same(&self, want: &[Wrapper]) -> bool {
-        self.0.len() == want.len() && self.0.iter().zip(want).all(|((id, _), w)| *id == w.id)
+        self.0.len() == want.len() && self.0.iter().zip(want).all(|(o, w)| o.id == w.id)
     }
 
-    /// Closes the open wrappers `want` does not continue and opens the rest of `want`.
-    fn follow(&mut self, w: &mut W, want: &[Wrapper]) {
-        let keep = self.0.iter().zip(want).take_while(|((id, _), wr)| *id == wr.id).count();
+    /// Closes the open wrappers `want` does not continue and opens the rest of `want`, around runs
+    /// or rows.
+    fn follow(&mut self, w: &mut W, want: &[Wrapper], marks: &mut crate::doc_field::Marks) {
+        self.go(w, want, marks, None);
+    }
+
+    /// The same around blocks: a template field's marks wait for the next paragraph, whose content
+    /// they start (`Writer::field_starts`).
+    fn follow_blocks(&mut self, w: &mut W, want: &[Wrapper], wr: &mut Writer<'_>) {
+        self.go(w, want, &mut wr.field_marks, Some(&mut wr.field_starts));
+    }
+
+    fn go(&mut self, w: &mut W, want: &[Wrapper], marks: &mut crate::doc_field::Marks, mut waiting: Option<&mut String>) {
+        let keep = self.0.iter().zip(want).take_while(|(o, wr)| o.id == wr.id).count();
+        let mut put = |field: bool, markup: &str| match waiting.as_deref_mut().filter(|_| field) {
+            Some(waiting) => waiting.push_str(markup),
+            None => w.raw(markup),
+        };
         while self.0.len() > keep {
-            if let Some((_, close)) = self.0.pop() {
-                w.raw(close);
+            if let Some(o) = self.0.pop() {
+                put(o.field, &o.close);
             }
         }
         for wr in want.iter().skip(keep) {
-            // A wrapper that no longer reads is left out (its content is still written).
-            if let Some((open, close)) = wrapper_markup(wr) {
-                w.raw(&open);
-                self.0.push((wr.id, close));
-            } else {
-                // Nothing to close, but its place is held so the ones inside it still match.
-                self.0.push((wr.id, ""));
-            }
+            let field = wr.is_template_field();
+            // A wrapper that no longer reads is left out (its content is still written): nothing to
+            // close, but its place is held so the ones inside it still match.
+            let markup = if field { marks.markup(wr) } else { wrapper_markup(wr).map(|(open, close)| (open, close.to_owned())) };
+            let (open, close) = markup.unwrap_or_default();
+            put(field, &open);
+            self.0.push(OpenWrapper { id: wr.id, close, field });
         }
+    }
+
+    /// The end marks of the open template fields that `next`, the wrappers around the next block, does
+    /// not go on with, for the end of the paragraph about to be written; they are closed with it.
+    fn fields_ending(&mut self, next: &[Wrapper]) -> String {
+        let keep = self.0.iter().zip(next).take_while(|(o, wr)| o.id == wr.id).count();
+        self.0.iter_mut().skip(keep).rev().filter(|o| o.field).map(|o| std::mem::take(&mut o.close)).collect()
     }
 }
 

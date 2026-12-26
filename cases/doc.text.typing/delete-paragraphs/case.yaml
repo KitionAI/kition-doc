@@ -1,0 +1,18 @@
+format: 1
+id: doc.text.typing/delete-paragraphs
+feature: doc.text.typing
+intent: >-
+  `paragraph.delete` takes the paragraphs `on` names away whole: none stays behind empty,
+  those around them keep their own formatting and ids, and what the document needs stays (a
+  paragraph in a cell, between two tables, the section break of the text before). While
+  changes are tracked they are marked deleted.
+layer: gate
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: paragraph_delete }
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: the_named_paragraphs_are_deleted_whole_and_no_other }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

@@ -42,6 +42,12 @@
     "fixture": "check-ragged-table.docx"
   },
   {
+    "code": "doc.wide-indent",
+    "severity": "warning",
+    "summary": "A paragraph's indents are as wide as the column it is in, so its text has no room.",
+    "fixture": "check-wide-indent.docx"
+  },
+  {
     "code": "doc.text-overflow",
     "severity": "warning",
     "summary": "Text does not fit its text box, so the lines past the box's bottom edge are cut off or do not show, or a table cell's text runs past its exact-height row.",

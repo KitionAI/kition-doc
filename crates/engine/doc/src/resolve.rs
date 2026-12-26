@@ -327,6 +327,12 @@ impl StyleSheet {
     /// document defaults (Table Grid's single spacing beats the defaults' 8 pt after), but any
     /// property the paragraph style chain sets, Normal included, beats the table style.
     pub fn resolve_para_in(&self, p: &ParaProps, table: Option<&ParaProps>) -> ResolvedPara {
+        ResolvedPara::from(&self.effective_para(p, table), p.style.as_deref().unwrap_or("Normal"))
+    }
+
+    /// The paragraph formatting in effect, in the members a paragraph sets: as
+    /// [`Self::resolve_para_in`], but what nothing sets is left out.
+    pub fn effective_para(&self, p: &ParaProps, table: Option<&ParaProps>) -> ParaProps {
         let style = p.style.clone().unwrap_or_else(|| "Normal".into());
         let mut defaults = self.default_para.clone();
         if let Some(t) = table {
@@ -340,7 +346,7 @@ impl StyleSheet {
             direct.tabs = Some(merged);
         }
         base.overlay(&direct);
-        ResolvedPara::from(&base, &style)
+        base
     }
 
     /// Resolve character formatting for a run in a paragraph of style `para_style`.
@@ -353,6 +359,12 @@ impl StyleSheet {
     /// paragraph is in. Order: document defaults, the table style, the paragraph style chain, the
     /// character style chain, direct formatting (ECMA-376 §17.7.2).
     pub fn resolve_char_in(&self, para_style: Option<&str>, table: Option<&CharProps>, c: &CharProps) -> ResolvedChar {
+        ResolvedChar::from(&self.effective_char(para_style, table, c))
+    }
+
+    /// The character formatting in effect, in the members a run sets: as [`Self::resolve_char_in`],
+    /// but what nothing sets is left out.
+    pub fn effective_char(&self, para_style: Option<&str>, table: Option<&CharProps>, c: &CharProps) -> CharProps {
         let mut defaults = self.default_chr.clone();
         if let Some(t) = table {
             defaults.overlay(&CharProps { style: None, ..t.clone() });
@@ -368,7 +380,7 @@ impl StyleSheet {
         let mut direct = c.clone();
         direct.style = None;
         cp.overlay(&direct);
-        ResolvedChar::from(&cp)
+        cp
     }
 }
 

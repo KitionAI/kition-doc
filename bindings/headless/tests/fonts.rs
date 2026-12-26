@@ -26,7 +26,7 @@ async fn call(kits: &KitManager, tool: &str, input: Value) -> Value {
 async fn exported(kits: &KitManager, dir: &Path, name: &str, text: &str) -> Vec<u8> {
     let (document, picture) = (format!("{name}.docx"), format!("{name}.png"));
     call(kits, "doc_create", json!({ "path": document })).await;
-    let first = call(kits, "doc_inspect", json!({ "path": document })).await["details"]["blocks"][0]["id"].clone();
+    let first = call(kits, "doc_inspect", json!({ "path": document })).await["content"]["paragraphs"][0]["id"].clone();
     let step = json!({ "command": "text.insert", "params": { "text": text }, "on": [{ "para": first, "start": 0, "end": 0 }] });
     call(kits, "doc_run", json!({ "path": document, "steps": [step] })).await;
     call(kits, "doc_export", json!({ "path": document, "to": picture })).await;

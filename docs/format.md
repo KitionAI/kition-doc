@@ -148,7 +148,7 @@ or writes them:
 | `colorKept`, `shadingKept` (run marks, paragraph, table and cell properties, borders) and a table style's `fillsKept` | the file's own value of a theme colour, written back while the colour still resolves to the colour it resolved to when read |
 | `strikethroughKept`, `capsKept`, `highlightKept` (run marks) | the strike toggles, the capitals toggles (both on is `caps: "all"`) and a highlight turned off, where the shared `strikethrough`, `caps` and `highlight` do not give them back |
 | `textEffects` (run mark) | the run's `w14:` text effects, as their XML |
-| `sdt`, `control` (run marks), `Block.wrap`, `Row.wrap`, `wrap` of whole paragraphs and tables | content controls and custom XML elements around runs, blocks and table rows, and the room their marks take; a content control's own properties are its `contentControl`, the rest of its markup is `xml` |
+| `sdt`, `control` (run marks), `Block.wrap`, `Row.wrap`, `wrap` of whole paragraphs and tables | content controls, custom XML elements and a template's named fields (`wpsCustomData:docfieldStart` to `docfieldEnd`) around runs, blocks and table rows, and the room their marks take; a content control's or named field's own properties are its `contentControl`, the rest of its markup is `xml` |
 | `Document.passthrough` | package parts the kit does not read (embedded objects, custom XML, ...), each an asset reference with its relationships; read-only |
 | `ole` (pictures), `vml` (shapes), `graphic.source` (charts and diagrams) | the embedded object, the VML and the chart or diagram parts the file gave, with their relationships |
 | `opaque` inline objects | markup the kit does not edit, with the text it shows |

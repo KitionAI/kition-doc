@@ -1,0 +1,17 @@
+format: 1
+id: doc.agent.act/table-in-on
+feature: doc.agent.act
+intent: >-
+  A table's id in `on` stands for the paragraphs of all its cells to a command that formats
+  them, and for the table to one that acts on a table; another command refuses it and says
+  where its paragraphs are listed.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: on_paragraphs, filter: a_table_named_is_all_its_cells }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

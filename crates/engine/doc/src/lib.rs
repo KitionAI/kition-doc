@@ -531,9 +531,9 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_charsets: Option<BTreeMap<String, u8>>,
     /// Font-table PANOSE classifications (`w:panose1`: ten bytes as twenty hex digits), used with
-    /// the character sets when a declared family is unavailable. Read from the table, which keeps
-    /// them itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// the character sets when a declared family is unavailable. Derived from the font table kept
+    /// among the document's parts, which is what is stored (`kition_doc_docx::font_panoses`).
+    #[serde(skip)]
     pub font_panoses: Option<BTreeMap<String, String>>,
 }
 

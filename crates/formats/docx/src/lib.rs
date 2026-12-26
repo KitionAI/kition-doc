@@ -10,6 +10,7 @@
 mod control;
 mod crypt;
 mod custom;
+mod doc_field;
 mod doc_id;
 mod font_table;
 mod package;
@@ -24,6 +25,13 @@ pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt,
 pub use package::{KeptPart, PEOPLE_PART, kept_part_info};
 pub use read::{chart_edited, chart_part, chart_part_items, read, stored_chart};
 pub use write::{write, write_as};
+
+/// The PANOSE classification each font of `doc`'s kept font table declares
+/// (`Settings::font_panoses`): the table keeps them, so a stored document is given them back here.
+pub fn font_panoses(doc: &kition_doc_doc::Document) -> Option<std::collections::BTreeMap<String, String>> {
+    let found = font_table::read_panoses(doc.passthrough.get(package::FONT_TABLE_PART)?);
+    (!found.is_empty()).then_some(found)
+}
 
 /// What [`DocxError::PasswordRequired`] says.
 pub const PASSWORD_REQUIRED: &str = "this document is protected with a password";

@@ -151,6 +151,7 @@ pub(crate) fn read_with(
             doc.passthrough.insert(key, bytes);
         }
     }
+    doc.settings.font_panoses = kition_doc_docx::font_panoses(&doc);
     for (key, object) in media {
         let bytes = r.bytes(kdm_state.get(&object, "asset")?, &key)?;
         doc.media.insert(key.clone(), bytes);

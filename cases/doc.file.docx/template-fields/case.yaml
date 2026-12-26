@@ -1,0 +1,18 @@
+format: 1
+id: doc.file.docx/template-fields
+feature: doc.file.docx
+intent: >-
+  The named fields of a template made by another office suite (`wpsCustomData:docfieldStart`
+  and `docfieldEnd`) are read as content controls with their names and written back as the
+  file had them, around the same content, so a document made from the template still has its
+  fields; marks that are no pair stay where they were.
+layer: gate
+dimension: conversion
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: template_fields }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

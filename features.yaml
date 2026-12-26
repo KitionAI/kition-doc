@@ -692,7 +692,7 @@ features:
     status: has
     commands: [format.state, list.get, style.inspect, view.state, equation.get, file.inspect, file.text, file.paragraph, file.selection, file.layout, drawing.describe, ink.state, readAloud.status]
     requirements: [AX13]
-    cases: [doc.agent.observe/title-line, regressions/issue-summary-is-a-size]
+    cases: [doc.agent.observe/title-line, regressions/issue-summary-is-a-size, doc.agent.observe/whole-template]
     since: "2026-11-17"
   - id: doc.agent.act
     title: An agent formats words inside a paragraph
@@ -700,7 +700,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [doc.agent.act/bold-words, doc.agent.act/start-example, doc.agent.act/written-forms, regressions/issue-param-types, regressions/issue-kept-members-agent, regressions/issue-on-paragraphs-between, regressions/issue-insert-keeps-text, regressions/issue-insert-autocorrects-previous, regressions/issue-page-number-keeps-text, regressions/issue-citation-keeps-selection, regressions/issue-lists-set-not-toggled, regressions/issue-footer-selection-put-back, regressions/issue-page-setup-sections-between, regressions/issue-unknown-style-refused, regressions/issue-list-unknown-kind, regressions/issue-comment-anchor-is-a-place, regressions/issue-comment-anchor-given-back, regressions/issue-host-steps-refused, regressions/issue-failed-run-drops-undo, regressions/issue-positions-beside-comments, regressions/issue-chart-at-a-place, regressions/issue-files-by-workspace-path]
+    cases: [doc.agent.act/bold-words, doc.agent.act/start-example, doc.agent.act/written-forms, regressions/issue-param-types, regressions/issue-kept-members-agent, regressions/issue-on-paragraphs-between, regressions/issue-insert-keeps-text, regressions/issue-insert-autocorrects-previous, regressions/issue-page-number-keeps-text, regressions/issue-citation-keeps-selection, regressions/issue-lists-set-not-toggled, regressions/issue-footer-selection-put-back, regressions/issue-page-setup-sections-between, regressions/issue-unknown-style-refused, regressions/issue-list-unknown-kind, regressions/issue-comment-anchor-is-a-place, regressions/issue-comment-anchor-given-back, regressions/issue-host-steps-refused, regressions/issue-failed-run-drops-undo, regressions/issue-positions-beside-comments, regressions/issue-chart-at-a-place, regressions/issue-files-by-workspace-path, doc.agent.act/fill-template-example, doc.agent.act/listed-members, doc.agent.act/table-in-on]
     since: "2026-11-17"
   - id: doc.agent.recover
     title: An agent fixes what the check reports
@@ -708,7 +708,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [doc.agent.recover/empty-heading, regressions/issue-unknown-params, regressions/issue-strict-params]
+    cases: [doc.agent.recover/empty-heading, regressions/issue-unknown-params, regressions/issue-strict-params, regressions/issue-check-letterhead-table]
     since: "2026-11-17"
   - id: doc.agent.draft
     title: An agent works in a draft over a conversation
@@ -789,9 +789,9 @@ features:
     dimension: [conversion, data-safety]
     priority: P0
     status: has
-    paths: [crates/formats/docx/src/doc_id.rs, bindings/headless/src/lib.rs, crates/formats/docx/src/read/embed.rs, crates/formats/docx/src/write/embed.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/doc/src/props.rs, crates/kdm/kdm-model/src/refs.rs, crates/formats/docx/src/control.rs]
+    paths: [crates/formats/docx/src/doc_id.rs, bindings/headless/src/lib.rs, crates/formats/docx/src/read/embed.rs, crates/formats/docx/src/write/embed.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/doc/src/props.rs, crates/kdm/kdm-model/src/refs.rs, crates/formats/docx/src/control.rs, crates/formats/docx/src/doc_field.rs]
     gap: Content controls are read into the model (name, label, kind, lock, placeholder, list items, date and date format, check box state) and written back, and are the document's form fields (doc.forms.fields); a wrapper is kept around the paragraphs, tables, table rows and runs it held, not around table cells; the parts headers and footers relate to without a writer of their own are not kept. A chart's members that the drawing description does not name (an axis's format, a title's or legend's format, the chart and plot areas, data points and their formats, label formats, whether a stacked line or area is stacked to 100%, further trendlines and error bars) are read, stored, shown and kept in the file while the chart is not edited, but a change to one of them made in Kition is not written to the .docx, because the chart part is written by patching the part as read for the described members only; a writer of the whole chart part from the stored chart is planned after launch.
-    cases: [doc.file.docx/keeps-unknown-parts, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved]
+    cases: [doc.file.docx/keeps-unknown-parts, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved, doc.file.docx/template-fields]
     since: "2026-12-03"
   - id: doc.forms.fields
     title: "A document's content controls are its form fields: form.listFields reads each by name with its kind, value kind and value; form.fill fills them by exact name in one undo step and answers the receipt (entered, unmatched, omitted, requiredEmpty, rejected with its reason); controls of one name are linked; a repeating section takes rows (one item per object: a goods list) and a building block control takes another .docx (letterhead insertion); form.reset, form.addField, form.setProps, form.deleteField and form.removeField; restricted to filling in forms, only the fields' content changes"
@@ -801,7 +801,7 @@ features:
     commands: [form.listFields, form.fill, form.reset, form.addField, form.setProps, form.deleteField, form.removeField]
     paths: [crates/engine/engine/src/cmd/forms.rs, crates/engine/engine/src/session.rs, crates/engine/engine/tests/form_fields.rs, crates/engine/engine/tests/form_rows.rs, crates/formats/docx/src/control.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, bindings/wasm/src/commands.json]
     gap: "The editor has no panel to fill fields or make them yet (the commands only); a date shows its month and day names in English whatever the control's language; a field's placeholder is the kit's own text, not the building block the file names; a repeating section inside another section's item is copied with that item and not filled on its own, and a picture or document field inside an item is not filled; a document put in a control brings its body only (not its sections, headers, footers or footnotes), and a style whose id the document already has keeps the document's definition, as pasting does; a document field in a header or footer, or inside a paragraph, is not offered."
-    cases: [doc.forms.fields/fill-receipt, doc.forms.fields/restrict-to-fields, doc.forms.fields/rows-and-letterhead]
+    cases: [doc.forms.fields/fill-receipt, doc.forms.fields/restrict-to-fields, doc.forms.fields/rows-and-letterhead, doc.forms.fields/template-fields]
     since: "2026-12-19"
   - id: doc.assets
     title: "Pictures and package parts kept verbatim are references to the host's assets (kition-asset:<sha256>): changes carry no bytes, the editor keeps the bytes in the host's store and hands the engine those it shows"
@@ -839,11 +839,11 @@ features:
     dimension: [function]
     priority: P0
     status: has
-    commands: [text.insert, text.newParagraph, text.lineBreak, text.pageBreak, text.columnBreak, text.tab, text.backTab, text.backspace, text.delete, text.deleteWordBack, text.deleteWordForward, text.nbsp, text.nbHyphen, text.optionalHyphen, file.setText, paragraph.insert, paragraph.text]
+    commands: [text.insert, text.newParagraph, text.lineBreak, text.pageBreak, text.columnBreak, text.tab, text.backTab, text.backspace, text.delete, text.deleteWordBack, text.deleteWordForward, text.nbsp, text.nbHyphen, text.optionalHyphen, file.setText, paragraph.insert, paragraph.delete, paragraph.text]
     paths: [crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/tests_typing.rs, crates/engine/engine/src/cmd/column.rs]
     target: "Word"
     gap: "Save and reopen as .docx is proven by command for typing, tabs, line breaks, new paragraphs and page breaks. In the editor, typing, Enter, Backspace, Delete, Tab, lists and a page of text typed with real keys and saved are checked by web/tests/hand/first-ten-minutes.mjs (s03, s11, s12, s15, s17) and timed-task.mjs, which reads the saved file back. A person's Tab at a paragraph's start, Backspace after a table and Backspace after a picture follow the hand rules while the commands keep their own behaviour (docs/parity/hand-parity.md). Non-breaking spaces and hyphens, column breaks and file.setText are covered by engine tests only."
-    cases: [doc.text.typing/save-reopen]
+    cases: [doc.text.typing/save-reopen, doc.text.typing/delete-paragraphs]
     since: "2026-11-17"
   - id: doc.caret.navigation
     title: "Caret movement by character, word, line, paragraph, page and document"
@@ -885,7 +885,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.edit.find-replace/save-reopen]
+    cases: [doc.edit.find-replace/save-reopen, regressions/issue-replace-says-saved]
     since: "2026-11-17"
   - id: doc.format.character
     title: "Character formatting: font, size, colour, highlight, effects, case, spacing, scale and position"
@@ -896,7 +896,7 @@ features:
     paths: [crates/engine/engine/src/cmd/format.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/tests_bidi.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for bold, italic, underline, strikethrough, size, font, highlight, superscript and colour; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone]
+    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font]
     since: "2026-11-17"
   - id: doc.format.paragraph
     title: "Paragraph alignment, direction, indents, spacing, shading, borders, sort, pagination, tabs and outline level"

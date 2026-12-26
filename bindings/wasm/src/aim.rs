@@ -11,6 +11,12 @@
 //! typing does. The named paragraphs only say where: it acts at the end of the last one, and their
 //! text stays. Typing and pasting (`text.insert`, `edit.paste`, `edit.pasteSpecial`) replace them,
 //! and a range in `on` is the text to replace.
+//!
+//! A table's id in `on` names every paragraph of its cells, for the commands that act on the whole
+//! table ([`WHOLE_TABLE`]) or on the formatting in it ([`IN_A_TABLE`], [`EACH`]). Any other command
+//! is refused: it would write into the first cell, or empty the cells one by one.
+//!
+//! `paragraph.delete` takes paragraphs away whole, so a range of one is refused: `text.delete` does that.
 use kition_doc_engine::Selection;
 use kition_doc_engine::cmd::cells;
 use kition_doc_engine::doc::{Document, Paragraph, Path, Pos, StoryRef, ids};
@@ -18,7 +24,7 @@ use serde_json::Value;
 
 use crate::DocDocument;
 
-/// The paragraphs a step's `on` names whole.
+/// The paragraphs a step's `on` names whole, those of the tables it names among them.
 #[derive(Clone, Debug)]
 pub(crate) struct NamedParagraphs {
     /// The selection they make: from the first one's start to the last one's end.
@@ -29,9 +35,11 @@ pub(crate) struct NamedParagraphs {
     between: Vec<String>,
     /// The paragraphs themselves, in document order.
     paragraphs: Vec<Pos>,
+    /// The ids of the tables named.
+    tables: Vec<String>,
 }
 
-/// The commands that set the same on every paragraph and character they act on, wherever each is:
+/// The commands that do the same to every paragraph and character they act on, wherever each is:
 /// they run on each run of the named paragraphs.
 const EACH: &[&str] = &[
     "format.set",
@@ -39,6 +47,7 @@ const EACH: &[&str] = &[
     "format.resetChar",
     "format.changeCase",
     "paragraph.set",
+    "paragraph.delete",
     "horizontalLine.insert",
     "toc.addText",
     "spelling.language",
@@ -64,6 +73,10 @@ const SECTIONS: &[&str] = &[
 /// The commands that act on the whole table the selection is in, whichever of its cells are named.
 const WHOLE_TABLE: &[&str] =
     &["table.autofit", "table.deleteTable", "table.distributeColumns", "table.distributeRows", "table.look", "table.style", "table.toText"];
+
+/// The commands that set the formatting of the cells they act on: of every cell of a table named.
+const IN_A_TABLE: &[&str] =
+    &["table.borders", "table.cellAlign", "table.properties", "table.shading", "table.textDirection", "format.state", "paragraph.dialog"];
 
 /// The commands that put something new where the caret is.
 const INSERTS: &[&str] = &[
@@ -102,9 +115,9 @@ const INSERTS: &[&str] = &[
 const SHOWN: usize = 3;
 
 impl NamedParagraphs {
-    /// The paragraphs `named` (of one story, in document order, each once) and the selection of
-    /// them. None when there are none.
-    pub(crate) fn new(doc: &Document, named: &[Pos]) -> Option<Self> {
+    /// The paragraphs `named` (of one story, in document order, each once), those of `tables` among
+    /// them, and the selection of them. None when there are none.
+    pub(crate) fn new(doc: &Document, named: &[Pos], tables: Vec<String>) -> Option<Self> {
         let (first, last) = (named.first()?, named.last()?);
         let selection = Selection { anchor: first.clone(), focus: Pos { off: doc.para_at(last).map_or(0, Paragraph::len), ..last.clone() } };
         let block = cells::of(doc, &selection);
@@ -120,7 +133,7 @@ impl NamedParagraphs {
             .map(|path| doc.para(first.story, path).and_then(|p| p.props.para_id).map(ids::paragraph).unwrap_or_default())
             .collect();
         if between.is_empty() {
-            return Some(Self { runs: vec![(first.clone(), last.clone())], selection, between, paragraphs: named.to_vec() });
+            return Some(Self { runs: vec![(first.clone(), last.clone())], selection, between, paragraphs: named.to_vec(), tables });
         }
         let mut runs: Vec<(Pos, Pos)> = Vec::new();
         for at in named {
@@ -129,7 +142,7 @@ impl NamedParagraphs {
                 None => runs.push((at.clone(), at.clone())),
             }
         }
-        Some(Self { selection, runs, between, paragraphs: named.to_vec() })
+        Some(Self { selection, runs, between, paragraphs: named.to_vec(), tables })
     }
 
     /// The named paragraphs of the body by the section they are in: the first and the last of each.
@@ -184,7 +197,25 @@ impl DocDocument {
     pub(crate) fn aim(&mut self, command: &str, params: &Value) -> Result<(), String> {
         let mut session = self.session.borrow_mut();
         session.act_on_each(Vec::new());
+        let named = self.context_selection.as_ref() == Some(&session.sel);
+        session.act_on_named(named);
+        if command == "paragraph.delete"
+            && let Some(range) = &self.context_range
+        {
+            return Err(format!(
+                "invalid_params: paragraph.delete deletes paragraphs whole, and `on` gives a range of `{0}`: name the paragraph by its id (`\"on\": [\"{0}\"]`), or delete the range with text.delete",
+                range.id
+            ));
+        }
         let Some(named) = self.context_paragraphs.as_ref().filter(|named| named.selection == session.sel) else { return Ok(()) };
+        if let Some(table) = named.tables.first()
+            && crate::agent::needs_place(command, params)
+            && (command == "paragraph.delete" || ![WHOLE_TABLE, IN_A_TABLE, EACH].iter().any(|commands| commands.contains(&command)))
+        {
+            return Err(format!(
+                "invalid_params: {command}: `on` names a table (`{table}`), and this command acts on paragraphs: give those of the cells it is for, as doc_inspect with `target: {{\"id\": \"{table}\"}}` lists them (table.deleteTable deletes a table)"
+            ));
+        }
         if inserts(command, params, named) {
             let end = session.sel.focus.clone();
             session.sel = Selection::caret(end);

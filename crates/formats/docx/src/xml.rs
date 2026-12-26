@@ -54,6 +54,7 @@ const OTHER_NAMESPACES: &[(&str, &str)] = &[
     ("vt", "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"),
     ("w16cid", "http://schemas.microsoft.com/office/word/2016/wordml/cid"),
     ("w16cex", "http://schemas.microsoft.com/office/word/2018/wordml/cex"),
+    (crate::doc_field::PREFIX, crate::doc_field::NAMESPACE),
 ];
 
 /// ISO/IEC 29500 Strict namespaces map onto the transitional prefixes.

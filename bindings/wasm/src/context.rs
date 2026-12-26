@@ -87,7 +87,7 @@ fn on_range(doc: &Document, value: &Value) -> Result<(OnRange, Pos), String> {
     let len = para.scalar_len();
     if start > end || end > len {
         return Err(format!(
-            "`on` item {value}: `start` {start} and `end` {end} are not a range of paragraph `{id}`, whose text ends at {len}; give 0 <= start <= end <= {len}"
+            "`on` item {value}: `start` {start} and `end` {end} are not a range of paragraph `{id}`, whose text ends at {len}; give 0 <= start <= end <= {len}, or the id alone for the whole paragraph (`\"on\": [\"{id}\"]`)"
         ));
     }
     // Offsets count characters; the range keeps the paragraph's byte offsets, comment markers at
@@ -107,6 +107,31 @@ pub(crate) fn paragraph(doc: &Document, id: &str) -> Option<Pos> {
             if doc.para_at(&pos).is_some_and(|p| p.props.para_id == Some(want)) {
                 return Some(pos);
             }
+        }
+    }
+    None
+}
+
+/// The paragraphs of table `id` (`table:` and eight hex digits), of every cell of it and of the
+/// tables in them, in document order. None when the document has no such table.
+fn paragraphs_of_table(doc: &Document, id: &str) -> Option<Vec<Pos>> {
+    let want = ids::parse_table(id)?;
+    let stories = std::iter::once(StoryRef::Body).chain(doc.parts.keys().map(|k| StoryRef::Part(*k)));
+    for story in stories {
+        // A paragraph's path in a table is the table's, a row, a cell and a block.
+        let within = |path: &kition_doc_engine::doc::Path| {
+            let mut inner = path.clone();
+            while let Some((table, _, _)) = inner.cell() {
+                if doc.table(story, &table).is_some_and(|table| table.id == Some(want)) {
+                    return true;
+                }
+                inner = table;
+            }
+            false
+        };
+        let found: Vec<Pos> = doc.para_paths(story).into_iter().filter(within).map(|path| Pos::new(story, path, 0)).collect();
+        if !found.is_empty() {
+            return Some(found);
         }
     }
     None
@@ -213,6 +238,7 @@ impl DocDocument {
         self.context_range = None;
         self.context_named = false;
         self.context_paragraphs = None;
+        self.context_selection = None;
         self.selection_active = selection_active;
         if !self.planning {
             // Both set only in an agent's own state, which lasts one call: a state put back after a
@@ -290,6 +316,7 @@ impl DocDocument {
         self.context_range = None;
         self.context_named = false;
         self.context_paragraphs = None;
+        self.context_selection = None;
         if let Some((pos, page)) = part {
             let mut session = self.session();
             session.page_hint = page;
@@ -318,6 +345,7 @@ impl DocDocument {
             self.context_named = true;
             let selection = Selection { anchor: Pos { off: range.start, ..at.clone() }, focus: Pos { off: range.end, ..at } };
             self.context_range = Some(range);
+            self.context_selection = Some(selection.clone());
             let mut session = self.session();
             session.math = None;
             session.column = None;
@@ -327,11 +355,21 @@ impl DocDocument {
             return Ok(());
         }
         let mut paragraphs: Vec<Pos> = Vec::new();
+        let mut tables: Vec<String> = Vec::new();
         for id in &context.on {
             if let Some(text) = id.as_str()
                 && let Some(pos) = paragraph(&doc, text)
             {
                 paragraphs.push(pos);
+                continue;
+            }
+            // A table is all its cells' paragraphs, for the commands that act on a table whole or
+            // on the formatting in it (`aim`).
+            if let Some(text) = id.as_str()
+                && let Some(cells) = paragraphs_of_table(&doc, text)
+            {
+                paragraphs.extend(cells);
+                tables.push(text.to_owned());
                 continue;
             }
             // A drawing object, a picture or an equation is named in the command's own `ids`
@@ -344,10 +382,12 @@ impl DocDocument {
                 ));
             }
             return Err(format!(
-                "invalid_params: `{id}` names no paragraph (its id as doc_inspect lists it, `para:` and eight hex digits) and no range of a paragraph ({RANGE_FORM})"
+                "invalid_params: `{id}` names no paragraph (its id as doc_inspect lists it, `para:` and eight hex digits), no table (`table:` and eight hex digits) and no range of a paragraph ({RANGE_FORM})"
             ));
         }
-        self.context_on = context.on.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+        paragraphs.sort();
+        paragraphs.dedup();
+        self.context_on = paragraphs.iter().filter_map(|pos| doc.para_at(pos)?.props.para_id).map(ids::paragraph).collect();
         self.context_named = true;
         let mut session = self.session();
         // A step naming what it acts on is in no editing mode: not typing in an equation, no
@@ -355,15 +395,14 @@ impl DocDocument {
         session.math = None;
         session.column = None;
         session.column_mode = false;
-        paragraphs.sort();
-        paragraphs.dedup();
         if paragraphs.first().map(|first| first.story) != paragraphs.last().map(|last| last.story) {
             return Err("invalid_params: `on` names paragraphs of different stories; give one story per step".into());
         }
-        let Some(named) = NamedParagraphs::new(&doc, &paragraphs) else { return Ok(()) };
+        let Some(named) = NamedParagraphs::new(&doc, &paragraphs, tables) else { return Ok(()) };
         session.sel = named.selection.clone();
         session.also_selected.clear();
         drop(session);
+        self.context_selection = Some(named.selection.clone());
         self.context_paragraphs = Some(named);
         Ok(())
     }

@@ -1,0 +1,97 @@
+//! What an agent reads with a document holds all it needs to write in it
+//! (`doc.agent.observe/whole-template`): the `content` of `file.inspect` lists every paragraph with its
+//! id and the formatting in effect, every table cell's paragraphs, the headers and footers, the
+//! page and the named fields, and the formatting it names is what `paragraph.set` and `format.set`
+//! take.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use kition_doc_engine::Session;
+use serde_json::{Value, json};
+
+#[path = "../../../formats/docx/tests/sources/template_fields.rs"]
+mod sources;
+
+fn run(s: &mut Session, id: &str, params: Value) -> Value {
+    s.run(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
+}
+
+fn content(s: &mut Session) -> Value {
+    run(s, "file.inspect", json!({ "text": true }))["content"].clone()
+}
+
+fn session(body: &str) -> Session {
+    let mut doc = kition_doc_docx::read(&sources::docx(body)).unwrap();
+    doc.ensure_para_ids();
+    Session::new(doc)
+}
+
+const TITLE: &str = r#"<w:p><w:pPr><w:spacing w:line="560" w:lineRule="exact"/><w:ind w:firstLine="640"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="SimSun"/><w:b/><w:sz w:val="44"/></w:rPr><w:t>Title</w:t></w:r></w:p>"#;
+
+#[test]
+fn a_paragraph_is_listed_with_the_formatting_in_effect() {
+    let two = r#"<w:p><w:r><w:t xml:space="preserve">plain </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t></w:r></w:p>"#;
+    let mut s = session(&[TITLE, two, TITLE].concat());
+    let c = content(&mut s);
+    let p = &c["paragraphs"];
+    assert_eq!((p[0]["index"].as_u64(), p[0]["text"].as_str(), p[0]["style"].as_str()), (Some(0), Some("Title"), Some("Normal")));
+    assert!(p[0]["id"].as_str().unwrap().starts_with("para:"));
+    // Two paragraphs that look the same name one format.
+    assert_eq!(p[0]["format"], p[2]["format"]);
+    let format = &c["formats"][p[0]["format"].as_str().unwrap()];
+    assert_eq!(format["paragraph"], json!({ "align": "center", "indentFirstLine": 32.0, "lineSpacing": { "points": 28.0 } }));
+    let text = &format["text"];
+    assert_eq!((&text["fontFamily"], &text["fontFamilyEastAsian"]), (&json!("Arial"), &json!("SimSun")));
+    assert_eq!((&text["fontSize"], &text["bold"], text.get("italic")), (&json!(22.0), &json!(true), None));
+    // A text formatted in parts lists them.
+    let runs = p[1]["runs"].as_array().unwrap();
+    let at: Vec<(u64, u64)> = runs.iter().map(|r| (r["start"].as_u64().unwrap(), r["end"].as_u64().unwrap())).collect();
+    assert_eq!(at, [(0, 6), (6, 10)]);
+    assert_eq!(c["formats"][runs[1]["format"].as_str().unwrap()]["text"]["bold"], true);
+    assert_eq!(p[0].get("runs"), None);
+}
+
+#[test]
+fn a_format_is_written_back_as_it_is_read() {
+    let mut s = session(&[TITLE, &sources::p(&sources::run("Other"))].concat());
+    let c = content(&mut s);
+    let format = c["formats"][c["paragraphs"][0]["format"].as_str().unwrap()].clone();
+    run(&mut s, "select.range", json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 5 } }));
+    run(&mut s, "paragraph.set", json!({ "props": format["paragraph"] }));
+    run(&mut s, "format.set", json!({ "props": format["text"] }));
+    let c = content(&mut s);
+    assert_eq!(c["paragraphs"][1]["format"], c["paragraphs"][0]["format"], "{c}");
+}
+
+#[test]
+fn a_table_is_listed_with_every_paragraph_of_every_cell() {
+    let cell = |content: &str| format!(r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr>{content}</w:tc>"#);
+    let two = [sources::p(&sources::run("One")), sources::p(&sources::run("Two"))].concat();
+    let table = format!(
+        r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="600"/></w:trPr>{}</w:tr></w:tbl>"#,
+        cell(&two)
+    );
+    let mut s = session(&[table, sources::p("")].concat());
+    let c = content(&mut s);
+    let t = &c["paragraphs"][0];
+    assert_eq!((t["kind"].as_str(), &t["columnWidths"], &t["rows"][0]["height"]), (Some("table"), &json!([50.0, 100.0]), &json!(30.0)));
+    let cell = &t["rows"][0]["cells"][0];
+    assert_eq!(cell["columnSpan"], 2);
+    let texts: Vec<&str> = cell["paragraphs"].as_array().unwrap().iter().map(|p| p["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["One", "Two"]);
+    assert!(cell["paragraphs"].as_array().unwrap().iter().all(|p| p["id"].as_str().unwrap().starts_with("para:") && p["format"].is_string()));
+}
+
+#[test]
+fn the_page_and_the_named_fields_are_listed() {
+    let mut s = session(&sources::body());
+    let c = content(&mut s);
+    assert_eq!(c["fields"][0], json!({ "name": "title", "valueKind": "text", "value": "Title here" }));
+    assert_eq!(c["fields"][4]["readOnly"], true);
+    assert_eq!(c["page"]["pageSize"], json!({ "width": 595.3, "height": 841.9 }));
+    assert_eq!(c["page"]["margins"]["top"], 72.0);
+    // It is written back as it is read.
+    run(&mut s, "page.pageSetup", json!({ "section": c["page"] }));
+    assert_eq!(content(&mut s)["page"], c["page"]);
+    assert_eq!(c.get("headers"), None);
+}

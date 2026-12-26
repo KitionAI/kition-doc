@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-check-letterhead-table
+feature: doc.agent.recover
+intent: >-
+  `doc_check` reports what is wrong and not what a file has by design: a table row that
+  leaves out columns at its ends fills its grid with them (`doc.ragged-table`), and a font
+  is known missing by the shapes the file's own font table gives, in a stored document too.
+  Indents wider than the text area, which leave a line no room, are reported
+  (`doc.wide-indent`).
+layer: gate
+dimension: ai
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, filter: table_rows_that_leave_columns_out_at_their_ends }
+  - cargo-test: { package: kition-doc-kit, filter: indents_that_leave_no_room }
+  - cargo-test: { package: kdm-model, test: roundtrip, filter: a_file_s_font_shapes_come_back_from_its_font_table }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

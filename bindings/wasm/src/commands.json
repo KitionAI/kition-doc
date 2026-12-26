@@ -2210,7 +2210,7 @@
   }
  },
  "edit.replace": {
-  "description": "Replaces the selected match of a text and selects the next one, or with `all` every match in the story; answers how many matches remain, which one is selected and how many were replaced.",
+  "description": "Replaces a text, in what `on` names or in the whole body: the one match there is, or with `all` every one; the new text keeps the formatting of the old. With several matches and no `all`, or with none, nothing is replaced and the error says where they are. Answers how many were replaced and how many remain. (The editor's own button replaces the match a person has selected and goes on to the next.)",
   "output": {
    "type": "object",
    "additionalProperties": true,
@@ -4381,7 +4381,89 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, underline, color…); style is the id of a style the document has, as style.manage lists it; colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"}, color also {\"auto\": true})",
+    "description": "the character members to set; one left out stays as it is. The other members are those format.state answers in `props` (language, shading, border, kerningFrom…)",
+    "properties": {
+     "baseline": {
+      "description": "0.3 superscript, -0.25 subscript, 0 neither",
+      "type": "number"
+     },
+     "bold": {
+      "type": "boolean"
+     },
+     "caps": {
+      "enum": [
+       "none",
+       "small",
+       "all"
+      ],
+      "type": "string"
+     },
+     "color": {
+      "additionalProperties": true,
+      "description": "the text; also {\"auto\": true}: the shared colour, {\"rgb\": \"#C00000\"} or {\"theme\": \"accent1\"}",
+      "type": "object"
+     },
+     "fontFamily": {
+      "description": "the font of Latin text",
+      "type": "string"
+     },
+     "fontFamilyEastAsian": {
+      "description": "the font of Chinese, Japanese and Korean text",
+      "type": "string"
+     },
+     "fontSize": {
+      "description": "points",
+      "type": "number"
+     },
+     "highlight": {
+      "additionalProperties": true,
+      "description": "the marker behind the text, one of the 16 highlighter colours: {\"rgb\": \"#FFFF00\"} yellow, #00FF00 green, #00FFFF turquoise, #FF00FF pink, #FF0000 red, #0000FF blue, #C0C0C0 grey…; for any other colour use `shading`",
+      "type": "object"
+     },
+     "italic": {
+      "type": "boolean"
+     },
+     "position": {
+      "description": "raised from the baseline, points; negative lowers",
+      "type": "number"
+     },
+     "scale": {
+      "description": "the characters' width as a fraction (1 is unchanged)",
+      "type": "number"
+     },
+     "spacing": {
+      "description": "added between characters, points; negative takes away",
+      "type": "number"
+     },
+     "strikethrough": {
+      "enum": [
+       "none",
+       "single",
+       "double"
+      ],
+      "type": "string"
+     },
+     "style": {
+      "description": "the id of a character style the document has, as style.manage lists it",
+      "type": "string"
+     },
+     "underline": {
+      "enum": [
+       "none",
+       "single",
+       "words",
+       "double",
+       "thick",
+       "dotted",
+       "dashed",
+       "dotDash",
+       "dotDotDash",
+       "wavy",
+       "wavyDouble"
+      ],
+      "type": "string"
+     }
+    },
     "type": "object"
    }
   }
@@ -5853,6 +5935,9 @@
  "paragraph.defineNumber": {
   "description": "Defines a number format (decimal, Roman, letters), number text and start, and applies it to the selected list."
  },
+ "paragraph.delete": {
+  "description": "Deletes the paragraphs a step's `on` names, whole: their text and the paragraphs themselves (text.delete leaves an emptied one). One emptied paragraph stays where the document needs one: the only one of a cell, the one after its last table, the one between two tables."
+ },
  "paragraph.dialog": {
   "description": "Answers a paragraph's formatting as the Paragraph dialog shows it: the caret's paragraph, or the one at path. props holds the paragraph's own settings, in the form paragraph.set takes back unchanged; effective holds them over its style, as laid out (read only).",
   "output": {
@@ -6040,7 +6125,89 @@
   "params": {
    "props": {
     "additionalProperties": true,
-    "description": "paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); style is the id of a style the document has, as style.manage lists it; colours (shading, border colours) are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
+    "description": "the paragraph members to set; one left out stays as it is. Lengths are points (1 cm is 28.35). The other members are those paragraph.dialog answers in `props` (tabs, borders, shading, numbering, eastAsianLineBreak…); colours are the shared colour ({\"rgb\": \"#C00000\"}, {\"theme\": \"accent1\"})",
+    "properties": {
+     "align": {
+      "description": "the alignment; with justify, alignLast and justifyBy go along (every line spread by character, the last one too: {\"align\": \"justify\", \"alignLast\": \"justify\", \"justifyBy\": \"character\"})",
+      "enum": [
+       "left",
+       "center",
+       "right",
+       "justify"
+      ],
+      "type": "string"
+     },
+     "indentFirstLine": {
+      "description": "the first line, on top of indentLeft, points (two characters of a 16-point font: 32); negative hangs it",
+      "type": "number"
+     },
+     "indentLeft": {
+      "description": "every line, from the left edge of the text area, points",
+      "type": "number"
+     },
+     "indentRight": {
+      "description": "every line, from the right edge of the text area, points",
+      "type": "number"
+     },
+     "keepLinesTogether": {
+      "description": "not split over two pages",
+      "type": "boolean"
+     },
+     "keepWithNext": {
+      "description": "on one page with the paragraph after it",
+      "type": "boolean"
+     },
+     "lineSpacing": {
+      "description": "a number of lines (1 is single), {\"points\": 28} (exactly 28 pt) or {\"atLeast\": 28}",
+      "oneOf": [
+       {
+        "type": "number"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "points": {
+          "type": "number"
+         }
+        },
+        "type": "object"
+       },
+       {
+        "additionalProperties": false,
+        "properties": {
+         "atLeast": {
+          "type": "number"
+         }
+        },
+        "type": "object"
+       }
+      ]
+     },
+     "outlineLevel": {
+      "description": "1 to 9, 0 for body text",
+      "type": "number"
+     },
+     "pageBreakBefore": {
+      "description": "starts a page",
+      "type": "boolean"
+     },
+     "spaceAfter": {
+      "description": "points",
+      "type": "number"
+     },
+     "spaceBefore": {
+      "description": "points",
+      "type": "number"
+     },
+     "style": {
+      "description": "the id of a paragraph style the document has, as style.manage lists it (Heading1)",
+      "type": "string"
+     },
+     "widowControl": {
+      "description": "no single line of it alone on a page",
+      "type": "boolean"
+     }
+    },
     "type": "object"
    }
   }
@@ -7720,7 +7887,7 @@
   "description": "Deletes a custom table style; default: the current table's style."
  },
  "table.deleteTable": {
-  "description": "Deletes the whole table at the caret."
+  "description": "Deletes the whole table a step's `on` names (`table:…`), or the one at the caret."
  },
  "table.distributeColumns": {
   "description": "Gives the selected table columns equal widths."
@@ -9060,7 +9227,7 @@
   "description": "Inserts a column break at the caret so the following text starts in the next column."
  },
  "text.delete": {
-  "description": "Deletes the selection, or the character after the caret (Delete)."
+  "description": "Deletes the selection, or the character after the caret (Delete). The paragraphs a step's `on` names are emptied into one that stays; paragraph.delete takes them away."
  },
  "text.deleteWordBack": {
   "description": "Deletes from the caret back to the start of the previous word."

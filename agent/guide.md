@@ -17,10 +17,11 @@ paragraphs and styles `paragraph.set`, shapes, charts and pictures `drawing.*`. 
 
 ### The loop
 
-1. `doc_create`, then `doc_inspect`: `content.paragraphs[].id` names each paragraph.
+1. `doc_create`, then one `doc_inspect`: its `content` has every paragraph's `id`, `text` and format
+   (`formats[format]`), the tables' cells, headers, footers, `page` and named `fields`.
 2. `doc_run` with the last `revision` as `basis`. A step acts on its `on`: paragraph ids (whole
    paragraphs) or one range `{"para", "start", "end"}` (equal ends are a caret). An object goes in
-   the command's own `ids`. `"as": "x"` names an answer; later steps write `"$x"`.
+   `ids`. `"as": "x"` names an answer; later steps write `"$x"`.
 3. Look: `doc_inspect {"preview": true}`; one page: `"target": {"id": "page:2"}`;
    one object: `"target": {"objectId": "shape:3"}`.
 4. `doc_check`, then fix what it names.
@@ -43,6 +44,12 @@ doc_run {"path": "Report.docx", "steps": [
 
 `para:1F3542F4` stands for the id `doc_inspect` gave you.
 
+### A template
+
+`doc_create {"path", "from"}`, one `doc_inspect`, then the whole document in one `doc_run`: what
+`content.fields` lists with `form.fill {"values"}` (`""` where one does not apply), the rest with
+`text.insert` on its paragraph's id, what is not needed with `paragraph.delete`. Look for sample text left.
+
 ### When something is wrong
 
 | You see | Do |
@@ -56,14 +63,15 @@ doc_run {"path": "Report.docx", "steps": [
 | `` `text` holds a line break `` | `paragraph.insert`, or `page.break {"kind": "textWrapping"}` |
 | `a colour is an object` | `{"rgb": "#C00000"}`, `{"theme": "accent1"}` |
 | `` `style` is the name `` | the id: `Heading1` |
+| `alsoWrong` | correct those steps too |
 | `conflict` | read `others`; retry with the new `revision` |
+<!-- /agent-start -->
 
-### What the checks ask
+## What the checks ask
 
 - Headings use heading styles and have text.
 - Links, references and fields point at bookmarks and notes that exist.
 - Table rows fill their grid; pictures and charts have alternative text.
-<!-- /agent-start -->
 
 ## Tools
 
@@ -71,7 +79,7 @@ The kit's prefix is `doc`. Its tools are:
 
 | Tool | Does |
 |---|---|
-| `doc_inspect` | The document as JSON (`details.blocks`: each paragraph and table with its id, style and text, a table's cells; the pages and the word count), with a preview |
+| `doc_inspect` | The document as JSON (`content`: each paragraph with its id, text and format, each table's cells, the headers and footers, the page, the named fields; the pages and the word count), with a preview |
 | `doc_query` | Reads objects of the document's object model by id, or by following fields from the root |
 | `doc_commands` | Finds commands by keywords, each with its parameter schema |
 | `doc_run` | Runs a list of command steps |
@@ -103,12 +111,13 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 ## Names and coordinates
 
 - The **body** is a list of **blocks**: paragraphs and tables. `doc_inspect` lists them in
-  `content.paragraphs` (and `details.blocks`), each with its `id`, `index` (its place, for reading
-  only), `kind`, `style` and `text`; `details.blocks` also lists a table's `cells` by row, each
-  cell's first paragraph's `id` and `text`. A field (a citation, a page number), an equation, a
-  picture, a drawing and an end of a bookmark are not characters of the text: the `text` in
-  `details.blocks` leaves them out and `objects` lists them, `[{"off", "kind", "text"?}]` with what
-  each shows; `content.paragraphs` has that written into its `text`, so count no offset in it.
+  `content.paragraphs`, each with its `id`, `index` (its place, for reading only), `kind`, `style`,
+  `text` and `format`, the name in `content.formats` of the formatting in effect, its style's
+  included, in the members `paragraph.set` and `format.set` take; `runs` gives the stretches with
+  another one. A table lists `rows[].cells[].paragraphs` in the same form; `content.headers` and
+  `content.footers` too. A field (a citation, a page number), an equation, a picture, a drawing and an
+  end of a bookmark are not characters of the text: `text` leaves them out and `objects` lists them,
+  `[{"off", "kind", "text"?}]` with what each shows.
 - Every paragraph has a stable **id**, `para:` and eight hex digits (kept in the file), in the
   body, a table cell, a header, footer or note alike. A table has its own, `table:` and eight hex
   digits, which stays when rows are added above. A page is `page:` and its number from 1. A
@@ -164,6 +173,25 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
 
 ## Fields: fill in a template
 
+```json
+doc_create {"path": "Notice.docx", "from": "Template.docx"}
+doc_inspect {"path": "Notice.docx"}
+doc_run {"path": "Notice.docx", "preview": true, "steps": [
+  {"command": "form.fill", "params": {"values": {"title": "Notice of a drill", "body": "First paragraph.\nSecond paragraph.", "urgency": ""}}},
+  {"command": "text.insert", "on": ["para:438EC925"], "params": {"text": "Office of Records, 25 December 2026"}},
+  {"command": "paragraph.delete", "on": ["para:488EBA44"]}
+]}
+```
+
+- What `content.fields` lists is filled by its name; `""` empties one that does not apply (a
+  template's sample secrecy or urgency mark is no text of yours). A content control emptied shows its
+  placeholder: when nothing goes there, take its paragraph away.
+- Any other place takes `text.insert` on its paragraph's id; the text has the format of the text it
+  replaces, so nothing need be formatted again.
+- What the document does not need goes with `paragraph.delete`, a table with `table.deleteTable` on its id.
+- When the run fails, nothing was written: correct the step it names and those in `alsoWrong`, and
+  send the same call again. Then look at the preview for sample text left over.
+
 A document's fields are its content controls that have a name (the control's tag).
 `form.listFields` lists them: `name`, `label`, `kind` (`text`, `checkbox`, `comboBox`, `listBox`,
 `date`, `image`), `valueKind` and the `value` in it, `readOnly`, `locked`, and a list's `options`
@@ -206,7 +234,7 @@ selected paragraphs.
 
 | To | Use |
 |---|---|
-| Write or replace text | `text.insert {"text"}` on a range (on a paragraph's id: all its text); delete with `text.delete` |
+| Write or replace text | `text.insert {"text"}` on a range (on a paragraph's id: all its text); empty with `text.delete`; take whole paragraphs away with `paragraph.delete` |
 | Add a paragraph | `paragraph.insert {"after": "para:…", "text"}` (answers the new id); split one at the caret with `text.newParagraph` |
 | Character formatting | `format.set {"props"}` with the members `format.state` reads in `props` (`bold`, `italic`, `underline`, `strikethrough` and `caps` as words, `fontFamily`, `fontSize`, `color`, `highlight`, …) |
 | Paragraph formatting and style | `paragraph.set {"props"}` with the members `paragraph.dialog` reads in `props` (`style`, `align`, `indentLeft`, `spaceBefore`, `lineSpacing`, `keepWithNext`, …) |

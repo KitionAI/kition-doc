@@ -1,0 +1,18 @@
+format: 1
+id: doc.agent.observe/whole-template
+feature: doc.agent.observe
+intent: >-
+  One `doc_inspect` answers all an agent needs to write in the document: every paragraph
+  with its id and the formatting in effect, every table cell's paragraphs, the headers and
+  footers, the page and the named fields. The formatting is in the members `paragraph.set`
+  and `format.set` take. Without it an agent read the same document five to eight times
+  before its first edit.
+layer: gate
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: agent_content }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

@@ -9,7 +9,7 @@
 //!
 //! | Family | Commands |
 //! |---|---|
-//! | `paragraph` | `paragraph.*` and the four alignments `format.alignLeft`, `format.alignCenter`, `format.alignRight`, `format.justify` |
+//! | `paragraph` | the other `paragraph.*` and the four alignments `format.alignLeft`, `format.alignCenter`, `format.alignRight`, `format.justify` |
 //! | `format` | the other `format.*` (character formatting) |
 //! | `insert` | what puts one thing at the caret: `page.insertBreak`, `page.insertBlank`, `page.insertCover`, `table.insert`, `image.insert`, `shape.insert`, `equation.insert`, `text.insertFromFile`, `field.insert`, `field.insertDateTime`, `field.insertDocProperty`, and `artText.*`, `autoText.*`, `bookmark.*`, `chart.*`, `crossReference.*`, `dropCap.*`, `footer.*`, `header.*`, `horizontalLine.*`, `link.*`, `object.*`, `pageNumber.*`, `quickPart.*`, `signatureLine.*`, `spreadsheet.*`, `symbol.*`, `textBox.*` |
 //! | `section` | the other `page.*` (margins, size, columns, breaks, line numbers) |
@@ -21,6 +21,7 @@
 //! | `file` | the other `file.*` (open, save, export, print, properties, protection) |
 //! | `select` | `select.*` and `edit.selectAll` |
 //! | `tools` | `autocorrect.*` |
+//! | `text` | `text.*` and `paragraph.delete`, which takes the text away with its paragraph |
 //! | any other | the namespace itself (`edit`, `text`, `table`, `style`, `image`, `ink`, `mailMerge`, `headerFooter`, `equation`, `shape`, …) |
 
 /// The family of command `id` (see the module docs). An id no command has answers its namespace.
@@ -29,6 +30,7 @@ pub fn family(id: &str) -> &str {
     match id {
         "format.alignLeft" | "format.alignCenter" | "format.alignRight" | "format.justify" => "paragraph",
         "edit.selectAll" => "select",
+        "paragraph.delete" => "text",
         "page.insertBreak"
         | "page.insertBlank"
         | "page.insertCover"
@@ -75,6 +77,7 @@ mod tests {
             ("format.bold", "format"),
             ("format.justify", "paragraph"),
             ("paragraph.indent", "paragraph"),
+            ("paragraph.delete", "text"),
             ("page.insertBreak", "insert"),
             ("page.margins", "section"),
             ("page.color", "design"),

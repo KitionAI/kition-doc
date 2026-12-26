@@ -1,0 +1,18 @@
+format: 1
+id: doc.forms.fields/template-fields
+feature: doc.forms.fields
+intent: >-
+  A template's named fields are listed by `form.listFields` and filled by name with
+  `form.fill` in the formatting that is there: lines in a field of whole paragraphs become
+  paragraphs, a field emptied keeps its place and shows nothing, and the saved file still
+  has every field.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: template_fields }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

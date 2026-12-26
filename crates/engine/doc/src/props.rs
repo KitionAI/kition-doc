@@ -496,8 +496,9 @@ impl ControlMarks {
     }
 }
 
-/// A wrapper a file had around paragraphs, tables or runs: a content control (`w:sdt`) or a custom
-/// XML element (`w:customXml`), written back around the same content. `id` tells one wrapper from
+/// A wrapper a file had around paragraphs, tables or runs: a content control (`w:sdt`), a custom
+/// XML element (`w:customXml`) or a template's named field
+/// ([`Wrapper::is_template_field`]), written back around the same content. `id` tells one wrapper from
 /// the next (two controls side by side with the same properties stay two); `xml` is the wrapper
 /// element with the properties the model does not hold and without its content (no
 /// `w:sdtContent`; of a `w:customXml`, only its `w:customXmlPr`). A content control's own
@@ -517,6 +518,13 @@ impl Wrapper {
     /// kept as markup only).
     pub fn kept(id: u32, xml: impl Into<String>) -> Wrapper {
         Wrapper { id, xml: xml.into(), content_control: None }
+    }
+
+    /// Whether it is a template's named field, a content control whose `xml` is the field's start
+    /// mark (`wpsCustomData:docfieldStart`): it has a name and may be read-only, and nothing else a
+    /// `w:sdt` has; without a value it is empty, with no placeholder.
+    pub fn is_template_field(&self) -> bool {
+        self.xml.starts_with("<wpsCustomData:docfieldStart")
     }
 }
 

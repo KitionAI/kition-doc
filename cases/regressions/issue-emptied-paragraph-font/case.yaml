@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-emptied-paragraph-font
+feature: doc.format.character
+intent: >-
+  A paragraph whose text is deleted keeps that text's formatting on its mark, so the text
+  written next has it. A bookmark or a field's start before the text gave the mark its own,
+  plain formatting, and a red 41-point heading came back black and small.
+layer: gate
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-doc, filter: an_emptied_paragraph_s_mark_has_its_text_s_formatting }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

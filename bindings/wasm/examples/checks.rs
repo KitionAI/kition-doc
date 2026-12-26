@@ -131,6 +131,10 @@ fn fixtures() -> Vec<(&'static str, Document)> {
     table.rows[1].cells.pop();
     let ragged_table = document(vec![para("A table whose second row is short."), Arc::new(Block::Table(table))]);
 
+    let mut indented = Paragraph::with_text("A first line indented past the edge of the page.", props());
+    indented.props.indent_first = Some(640.0);
+    let wide_indent = document(vec![para("Kept text."), Arc::new(Block::Para(indented))]);
+
     let substituted = CharProps { font: Some("No Such Font Family 42".into()), ..CharProps::default() };
     let font_substituted = document(vec![Arc::new(Block::Para(Paragraph::with_text("Set in a font this machine lacks.", substituted)))]);
 
@@ -190,6 +194,7 @@ fn fixtures() -> Vec<(&'static str, Document)> {
         ("check-missing-alt-text.docx", missing_alt),
         ("check-missing-note.docx", missing_note),
         ("check-ragged-table.docx", ragged_table),
+        ("check-wide-indent.docx", wide_indent),
         ("check-font-substituted.docx", font_substituted),
         ("check-tracked-changes.docx", tracked_changes),
         ("check-truncated.docx", truncated),

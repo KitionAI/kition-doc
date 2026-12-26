@@ -126,6 +126,8 @@ pub struct DocDocument {
     /// the paragraph, as a step after `select.range` does.
     context_range: Option<context::OnRange>,
     context_named: bool,
+    /// The selection a step's `on` made: what the command acts on is named while it is this one.
+    context_selection: Option<kition_doc_engine::Selection>,
     /// The paragraphs a step's `on` selected whole, for the command to act on them alone (`aim`).
     context_paragraphs: Option<aim::NamedParagraphs>,
     /// What the guard's questions about one run's steps found so far (see [`place::Pass`]).
@@ -266,6 +268,7 @@ impl DocDocument {
             context_on: Vec::new(),
             context_range: None,
             context_named: false,
+            context_selection: None,
             context_paragraphs: None,
             own_clipboard: own_clipboard::OwnClipboard::default(),
             agent_selected: std::cell::Cell::new(false),

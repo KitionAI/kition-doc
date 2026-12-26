@@ -79,7 +79,7 @@ impl Workspace {
     /// The body's paragraphs and tables, as `doc_inspect` lists them.
     async fn blocks(&self) -> Vec<Value> {
         let read = self.ok("doc_inspect", json!({ "path": self.file() })).await;
-        read["details"]["blocks"].as_array().unwrap_or_else(|| panic!("the blocks: {read}")).clone()
+        read["content"]["paragraphs"].as_array().unwrap_or_else(|| panic!("the blocks: {read}")).clone()
     }
 
     async fn close(self) {
@@ -182,8 +182,8 @@ async fn a_format_on_two_cells_leaves_the_other_cells() {
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     let blocks = ws.blocks().await;
-    let cells = &blocks.iter().find(|block| block["id"] == table["id"]).unwrap()["cells"];
-    let id = |r: usize, c: usize| cells[r][c]["id"].clone();
+    let rows = &blocks.iter().find(|block| block["id"] == table["id"]).unwrap()["rows"];
+    let id = |r: usize, c: usize| rows[r]["cells"][c]["paragraphs"][0]["id"].clone();
     ws.run("format.set", json!({ "props": { "italic": true } }), json!([id(0, 1), id(1, 0)])).await.unwrap();
     for (r, c, italic) in [(0, 0, false), (0, 1, true), (1, 0, true), (1, 1, false)] {
         let state = ws.run("format.state", json!({}), json!([id(r, c)])).await.unwrap();
@@ -227,6 +227,55 @@ async fn a_command_that_would_take_the_paragraphs_between_is_refused() {
     ws.close().await;
 }
 
+/// `paragraph.delete` takes the paragraphs `on` names away whole, one between them stays, and the
+/// ids of the others are as they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_named_paragraphs_are_deleted_whole_and_no_other() {
+    let ws = Workspace::new().await;
+    let before = ws.blocks().await;
+    ws.run("paragraph.delete", json!({}), json!([before[2]["id"], before[0]["id"]])).await.unwrap();
+    let after = ws.blocks().await;
+    assert_eq!(texts(&after), [TEXTS[1], TEXTS[3]]);
+    assert_eq!([&after[0]["id"], &after[1]["id"]], [&before[1]["id"], &before[3]["id"]]);
+    // Part of a paragraph is `text.delete`'s.
+    let refused = ws.run("paragraph.delete", json!({}), json!([{ "para": after[0]["id"], "start": 0, "end": 2 }])).await.unwrap_err();
+    assert!(refused.contains("text.delete"), "{refused}");
+    assert_eq!(ws.blocks().await, after);
+    ws.close().await;
+}
+
+/// A table named in `on` stands for the paragraphs of all its cells to a command that formats
+/// them, and for itself to one that acts on a table; a command that acts on paragraphs otherwise
+/// refuses it, saying how its paragraphs are found.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_named_is_all_its_cells() {
+    let ws = Workspace::new().await;
+    let last = ws.blocks().await[3]["id"].clone();
+    let cells = json!([["a", "b"], ["c", "d"]]);
+    let table = ws.run("table.insert", json!({ "cells": cells }), json!([{ "para": last, "start": 10, "end": 10 }])).await.unwrap()["id"].clone();
+    ws.run("format.set", json!({ "props": { "italic": true } }), json!([table])).await.unwrap();
+    ws.run("paragraph.set", json!({ "props": { "align": "center" } }), json!([table])).await.unwrap();
+    let blocks = ws.blocks().await;
+    let rows = blocks.iter().find(|block| block["id"] == table).unwrap()["rows"].clone();
+    for (r, c) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let on = json!([rows[r]["cells"][c]["paragraphs"][0]["id"]]);
+        let state = ws.run("format.state", json!({}), on.clone()).await.unwrap();
+        assert_eq!(state["props"]["italic"], true, "cell {r}, {c}: {state}");
+        let props = ws.run("paragraph.dialog", json!({}), on).await.unwrap()["props"].clone();
+        assert_eq!(props["align"], "center", "cell {r}, {c}: {props}");
+    }
+    let state = ws.run("format.state", json!({}), json!([blocks[0]["id"]])).await.unwrap();
+    assert_ne!(state["props"]["italic"], true, "a paragraph outside the table: {state}");
+    for command in ["text.insert", "paragraph.delete"] {
+        let params = if command == "text.insert" { json!({ "text": "x" }) } else { json!({}) };
+        let refused = ws.run(command, params, json!([table])).await.unwrap_err();
+        assert!(refused.contains("names a table") && refused.contains("doc_inspect"), "{command}: {refused}");
+    }
+    ws.run("table.deleteTable", json!({}), json!([table])).await.unwrap();
+    assert_eq!(texts(&ws.blocks().await)[..4], TEXTS);
+    ws.close().await;
+}
+
 /// `table.insert` on a paragraph with text puts the table after it; the text stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_table_goes_after_the_paragraph_it_is_inserted_on() {
@@ -236,7 +285,7 @@ async fn a_table_goes_after_the_paragraph_it_is_inserted_on() {
     let blocks = ws.blocks().await;
     assert_eq!((&blocks[1]["id"], &blocks[1]["text"]), (&named, &json!(TEXTS[1])), "{blocks:?}");
     assert_eq!(blocks[2]["id"], answer["id"], "the table is next: {blocks:?}");
-    assert_eq!(blocks[2]["cells"][1][1]["text"], "1.2M");
+    assert_eq!(blocks[2]["rows"][1]["cells"][1]["paragraphs"][0]["text"], "1.2M");
     let kept: Vec<&str> = texts(&blocks).into_iter().filter(|text| TEXTS.contains(text)).collect();
     assert_eq!(kept, TEXTS, "no paragraph lost its text: {blocks:?}");
     ws.close().await;

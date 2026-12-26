@@ -164,12 +164,12 @@ async fn the_start_sections_example_runs_as_written() {
     assert_eq!(ran["completed"].as_array().map(Vec::len), written["steps"].as_array().map(Vec::len), "every step ran: {ran}");
 
     let read = ws.ok("doc_inspect", json!({ "path": path })).await;
-    let blocks = read["details"]["blocks"].as_array().unwrap_or_else(|| panic!("the blocks: {read}"));
+    let blocks = read["content"]["paragraphs"].as_array().unwrap_or_else(|| panic!("the blocks: {read}"));
     let block =
         |text: &str| blocks.iter().find(|block| block["text"].as_str().is_some_and(|t| t.contains(text))).unwrap_or_else(|| panic!("{text}: {read}"));
     assert_eq!(block("Quarterly report")["style"], "Heading1", "{read}");
-    let table = blocks.iter().find(|block| block["cells"].is_array()).unwrap_or_else(|| panic!("the table: {read}"));
-    assert_eq!(table["cells"][1][1]["text"], "1.2M", "{table}");
+    let table = blocks.iter().find(|block| block["rows"].is_array()).unwrap_or_else(|| panic!("the table: {read}"));
+    assert_eq!(table["rows"][1]["cells"][1]["paragraphs"][0]["text"], "1.2M", "{table}");
     let intro = json!([{ "para": block("Sales rose")["id"], "start": 0, "end": 10 }]);
     let run = |command: &str, params: Value, on: &Value| ws.ok("doc_run", json!({ "path": path, "steps": [step(command, params, on)] }));
     let state = run("format.state", json!({}), &intro).await["completed"][0]["result"]["props"].clone();
@@ -179,6 +179,67 @@ async fn the_start_sections_example_runs_as_written() {
     let checked = ws.ok("doc_check", json!({ "path": path })).await;
     let errors = checked["diagnostics"].as_array().into_iter().flatten().filter(|found| found["severity"] == "error").count();
     assert_eq!(errors, 0, "{checked}");
+    ws.close().await;
+}
+
+/// The guide's template example on a template that has its fields and paragraphs: one read and one
+/// run make the document, in the template's formatting, with nothing of its sample text left.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_template_example_runs_as_written() {
+    let ws = Workspace::new();
+    let section = GUIDE.split("## Fields: fill in a template").nth(1).unwrap();
+    let block = section.split("```json").nth(1).and_then(|rest| rest.split("```").next()).unwrap();
+    let call = |tool: &str| -> Value {
+        let input = block.split(&format!("\n{tool} ")).nth(1).unwrap().split("\ndoc_").next().unwrap();
+        serde_json::from_str(input).unwrap_or_else(|e| panic!("the example is JSON: {e}\n{input}"))
+    };
+    let (create, inspect, written) = (call("doc_create"), call("doc_inspect"), call("doc_run"));
+
+    // The template: three named fields, a line to write over and one to take away.
+    let template = create["from"].as_str().unwrap();
+    ws.ok("doc_create", json!({ "path": template })).await;
+    let read = ws.ok("doc_inspect", json!({ "path": template })).await;
+    let title = &read["content"]["paragraphs"][0]["id"];
+    let steps = [
+        json!({ "command": "text.insert", "on": [title], "params": { "text": "Sample title" } }),
+        json!({ "command": "paragraph.insert", "as": "body", "params": { "after": title, "text": "Sample body" } }),
+        json!({ "command": "paragraph.insert", "as": "more", "params": { "after": "$body", "text": "Sample body, continued" } }),
+        json!({ "command": "paragraph.insert", "as": "urgency", "params": { "after": "$more", "text": "Most urgent" } }),
+        json!({ "command": "paragraph.insert", "as": "sender", "params": { "after": "$urgency", "text": "Sample sender" } }),
+        json!({ "command": "paragraph.insert", "params": { "after": "$sender", "text": "Sample copies" } }),
+        json!({ "command": "format.set", "on": [title], "params": { "props": { "bold": true, "fontSize": 22 } } }),
+        json!({ "command": "paragraph.set", "on": ["$sender"], "params": { "props": { "align": "right" } } }),
+        json!({ "command": "form.addField", "on": [title], "params": { "kind": "text", "name": "title" } }),
+        json!({ "command": "form.addField", "on": ["$body", "$more"], "params": { "kind": "richText", "name": "body" } }),
+        json!({ "command": "form.addField", "on": ["$urgency"], "params": { "kind": "text", "name": "urgency" } }),
+    ];
+    ws.ok("doc_run", json!({ "path": template, "steps": steps })).await;
+
+    ws.ok("doc_create", create).await;
+    let read = ws.ok("doc_inspect", inspect.clone()).await;
+    let id = |read: &Value, text: &str| {
+        let found = read["content"]["paragraphs"].as_array().unwrap().iter().find(|paragraph| paragraph["text"] == text).cloned();
+        found.unwrap_or_else(|| panic!("{text}: {read}"))["id"].as_str().unwrap().to_owned()
+    };
+    let named: BTreeSet<&str> = read["content"]["fields"].as_array().unwrap().iter().map(|field| field["name"].as_str().unwrap()).collect();
+    let filled: BTreeSet<&str> = written["steps"][0]["params"]["values"].as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(named, filled, "{read}");
+    let run = written.to_string().replace("para:438EC925", &id(&read, "Sample sender")).replace("para:488EBA44", &id(&read, "Sample copies"));
+    let ran = ws.ok("doc_run", serde_json::from_str(&run).unwrap()).await;
+    assert_eq!(ran["completed"].as_array().map(Vec::len), written["steps"].as_array().map(Vec::len), "every step ran: {ran}");
+
+    let read = ws.ok("doc_inspect", inspect).await;
+    let content = &read["content"];
+    let texts: Vec<&str> = content["paragraphs"].as_array().unwrap().iter().filter_map(|paragraph| paragraph["text"].as_str()).collect();
+    assert!(!read.to_string().contains("Sample") && !read.to_string().contains("Most urgent"), "{read}");
+    assert_eq!(texts.first(), Some(&"Notice of a drill"), "{read}");
+    assert!(texts.contains(&"First paragraph.") && texts.contains(&"Second paragraph."), "{read}");
+    let format = |text: &str| {
+        let paragraph = content["paragraphs"].as_array().unwrap().iter().find(|paragraph| paragraph["text"] == text).unwrap();
+        content["formats"][paragraph["format"].as_str().unwrap()].clone()
+    };
+    assert_eq!(format("Notice of a drill")["text"]["fontSize"], json!(22.0), "{read}");
+    assert_eq!(format("Office of Records, 25 December 2026")["paragraph"]["align"], "right", "{read}");
     ws.close().await;
 }
 
@@ -652,6 +713,50 @@ async fn text_paragraph_and_section_properties_take_the_members_they_store_and_n
         let refused = ws.refused(command, json!({ parameter: { "zzz": 1 } }), &on).await;
         assert!(refused.contains("zzz"), "{command}: {refused}");
         assert_eq!(ws.bytes(), before, "{command}: a refused member changes nothing");
+    }
+    ws.close().await;
+}
+
+/// The members `doc_commands` lists with their types for `paragraph.set` and `format.set`: every
+/// value of a listed choice, and each listed form, is taken and read back as written.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_members_listed_with_types_are_taken_in_every_form_they_list() {
+    let ws = Workspace::new();
+    let paragraph = ws.document().await;
+    let on = json!([paragraph]);
+    for (command, reads) in [("paragraph.set", "paragraph.dialog"), ("format.set", "format.state")] {
+        let (params, _) = ws.listed(command).await;
+        let members = params["props"]["properties"].as_object().unwrap_or_else(|| panic!("{command} lists its members: {params}")).clone();
+        assert!(members.len() > 10, "{command}: {members:?}");
+        for (member, schema) in &members {
+            let of = |ty: &Value| match ty.as_str() {
+                _ if command == "format.set" && !matches!(member.as_str(), "color" | "highlight") => character_sample(member),
+                Some("boolean") => json!(true),
+                Some("string") if member == "style" => json!("Heading1"),
+                Some("number") => json!(2),
+                _ if member == "highlight" => json!({ "rgb": "#FFFF00" }),
+                _ => json!({ "rgb": "#1F6F54" }),
+            };
+            let values = match (&schema["enum"], &schema["oneOf"]) {
+                (Value::Array(choices), _) => choices.clone(),
+                (_, Value::Array(forms)) => forms
+                    .iter()
+                    .flat_map(|form| match (&form["enum"], form["properties"].as_object()) {
+                        (Value::Array(choices), _) => choices.clone(),
+                        (_, Some(inner)) if inner.contains_key("rgb") => vec![json!({ "rgb": "#1F6F54" })],
+                        (_, Some(inner)) => inner.keys().map(|key| one(key, json!(28))).collect(),
+                        _ => vec![of(&form["type"])],
+                    })
+                    .collect(),
+                _ => vec![of(&schema["type"])],
+            };
+            for value in values {
+                let steps = json!([step(command, json!({ "props": one(member, value.clone()) }), &on), step(reads, json!({}), &on)]);
+                let ran = ws.ok("doc_run", json!({ "path": FILE, "steps": steps })).await;
+                let read = &ran["completed"][1]["result"]["props"];
+                assert!(holds(&read[member.as_str()], &value), "{command} {member} reads as written ({value}): {read}");
+            }
+        }
     }
     ws.close().await;
 }

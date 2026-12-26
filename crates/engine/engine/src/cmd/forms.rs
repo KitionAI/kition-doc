@@ -18,6 +18,9 @@
 //!   undo step, and answers the receipt ([`Receipt`]); nothing is written when no value is taken.
 //! - `form.reset { fields? }` puts the fields back to no value: their placeholder shows (a check
 //!   box is cleared).
+//! - A template's named field ([`Wrapper::is_template_field`]) is a `text` field by its name. It
+//!   has no placeholder: without a value it is empty. Lines filled into one that is a whole
+//!   paragraph are paragraphs, as in a field around paragraphs.
 //! - `form.addField`, `form.setProps`, `form.deleteField` and `form.removeField` make, change and
 //!   take away the controls themselves.
 //!
@@ -203,6 +206,8 @@ pub struct Control {
     pub id: u32,
     pub control: ContentControl,
     pub xml: String,
+    /// It is a template's named field ([`Wrapper::is_template_field`]).
+    pub template_field: bool,
     pub place: Place,
 }
 
@@ -295,6 +300,7 @@ fn walk(blocks: &Blocks, story: StoryRef, prefix: &mut Vec<u32>, out: &mut Vec<C
                         id: w.id,
                         control: (**cc).clone(),
                         xml: w.xml.clone(),
+                        template_field: w.is_template_field(),
                         place: Place::Blocks { story, first: Path(path), count: 1 },
                     });
                     now.push((w.id, out.len() - 1));
@@ -321,6 +327,7 @@ fn walk(blocks: &Blocks, story: StoryRef, prefix: &mut Vec<u32>, out: &mut Vec<C
                                     id: w.id,
                                     control: (**cc).clone(),
                                     xml: w.xml.clone(),
+                                    template_field: w.is_template_field(),
                                     place: Place::Runs { story, path: Path(path.clone()), start: range.start, end: range.end },
                                 });
                                 seen.push((w.id, out.len() - 1));
@@ -350,6 +357,7 @@ fn walk(blocks: &Blocks, story: StoryRef, prefix: &mut Vec<u32>, out: &mut Vec<C
                                     id: w.id,
                                     control: (**cc).clone(),
                                     xml: w.xml.clone(),
+                                    template_field: w.is_template_field(),
                                     place: Place::Rows { story, table: Path(table), first: r, count: 1 },
                                 });
                                 now.push((w.id, out.len() - 1));
@@ -773,7 +781,7 @@ fn entry(s: &Session, c: &Control, v: &Value) -> Result<Change, Rejection> {
                 return Err(Rejection::WrongKind);
             }
             let t = clean(t);
-            if t.is_empty() {
+            if t.is_empty() && !c.template_field {
                 return Ok(Change { placeholder: true, ..text(placeholder_text(cc.kind).into()) });
             }
             Ok(text(t))
@@ -845,10 +853,13 @@ fn plan(s: &Session, values: &serde_json::Map<String, Value>) -> (Vec<Job>, Rece
     (jobs, receipt)
 }
 
-/// The change that takes control `c` back to no value: its placeholder, or a check box cleared.
+/// The change that takes control `c` back to no value: its placeholder, a check box cleared, or a
+/// template field emptied.
 fn reset_change(c: &Control) -> Change {
     let kind = c.control.kind;
-    if kind == ControlKind::Checkbox {
+    if c.template_field {
+        Change { id: c.id, content: Content::Text(String::new()), placeholder: false, checked: None, date: None }
+    } else if kind == ControlKind::Checkbox {
         Change { id: c.id, content: Content::Text(check_symbol(&c.xml, false).to_string()), placeholder: false, checked: Some(false), date: None }
     } else {
         Change {
@@ -1214,7 +1225,12 @@ fn replace_runs(
         }
         (Content::Text(t), _) => {
             let at = doc.delete_range(&from, &to)?;
-            end = doc.insert_text(&at, t, &props)?.off;
+            // A template field in the paragraph keeps its place without a text.
+            end = if t.is_empty() && props.sdt.last().is_some_and(|w| w.id == id && w.is_template_field()) {
+                doc.insert_object(&at, kition_doc_doc::para::empty_place(), &props)?.off
+            } else {
+                doc.insert_text(&at, t, &props)?.off
+            };
         }
         (Content::Picture { .. } | Content::Document(_), _) => {}
     }
@@ -1233,6 +1249,12 @@ pub fn apply(doc: &mut Document, change: &Change) -> Result<(), CmdError> {
     }
     match &c.place {
         Place::Runs { story, path, start, end } => {
+            if c.template_field
+                && matches!(&change.content, Content::Text(t) if t.contains('\n'))
+                && around_paragraph(doc, *story, path, (*start, *end), c.id)?
+            {
+                return apply(doc, change);
+            }
             replace_runs(doc, *story, path, (*start, *end), c.id, &change.content, change.placeholder)?;
         }
         Place::Blocks { story, first, count } => replace_blocks(doc, *story, first, *count, c.id, &change.content, change.placeholder)?,
@@ -1248,6 +1270,22 @@ pub fn apply(doc: &mut Document, change: &Change) -> Result<(), CmdError> {
         }
     });
     Ok(())
+}
+
+/// Puts control `id`, around bytes `a..b` of the paragraph at `path`, around the paragraph instead, so
+/// it takes several; `false`, and nothing done, when it is not all the paragraph has.
+fn around_paragraph(doc: &mut Document, story: StoryRef, path: &Path, (a, b): (usize, usize), id: u32) -> Result<bool, CmdError> {
+    let p = doc.para_mut(story, path)?;
+    let Some(w) = p.props_of_char(a).sdt.first().filter(|w| w.id == id).cloned() else { return Ok(false) };
+    if a != 0 || b != p.len() {
+        return Ok(false);
+    }
+    p.runs.iter_mut().for_each(|r| r.props.sdt.retain(|w| w.id != id));
+    p.mark.sdt.retain(|w| w.id != id);
+    p.wrap.push(w);
+    p.normalize();
+    p.touch();
+    Ok(true)
 }
 
 /// Replaces the `count` blocks from `first` (a block control's content) with `content`: its
@@ -1694,6 +1732,11 @@ fn add_document_field(s: &mut Session, v: &Value) -> CmdResult {
 fn set_field_props(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "form.setProps";
     let f = named_field(&s.doc, CMD, v)?;
+    if f.controls.iter().any(|c| c.template_field)
+        && let Some(other) = ["label", "options", "multiline", "dateFormat", "locked"].into_iter().find(|k| v.get(*k).is_some_and(|x| !x.is_null()))
+    {
+        return Err(CmdError::Params(format!("{CMD}: {:?} is a template's field, which has only `name` and `readOnly`, not `{other}`", f.name)));
+    }
     let mut probe = f.first().map(|c| c.control.clone()).unwrap_or_default();
     set_props(CMD, v, &mut probe)?;
     if let Some(name) = opt_str(CMD, v, "name")?
@@ -1800,6 +1843,22 @@ fn reset(s: &mut Session, v: &Value) -> CmdResult {
     }
     run_jobs(s, &jobs)?;
     Ok(json!({ "fields": done }))
+}
+
+/// The document's fields by name with their values, as an agent reads them with the document
+/// (`form.listFields` answers all of each).
+pub fn brief(doc: &Document) -> Vec<Value> {
+    fields(doc)
+        .iter()
+        .filter_map(|f| {
+            let c = f.first()?;
+            let mut o = json!({ "name": f.name, "valueKind": c.value_kind(), "value": value_json(doc, c) });
+            if f.read_only() {
+                o["readOnly"] = json!(true);
+            }
+            Some(o)
+        })
+        .collect()
 }
 
 fn list_fields(s: &mut Session, _: &Value) -> CmdResult {

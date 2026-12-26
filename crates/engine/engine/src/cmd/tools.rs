@@ -127,11 +127,11 @@ pub fn specs() -> Vec<CommandSpec> {
             if s.doc.settings.watermark.is_some() {
                 issues.push("Watermarks are kept in Kition Doc documents but not yet written to .docx.");
             }
-            if s.doc
-                .para_paths(StoryRef::Body)
-                .iter()
-                .any(|p| s.doc.para(StoryRef::Body, p).is_some_and(|x| x.objects.iter().any(|o| matches!(o, InlineObject::Opaque { .. }))))
-            {
+            if s.doc.para_paths(StoryRef::Body).iter().any(|p| {
+                s.doc
+                    .para(StoryRef::Body, p)
+                    .is_some_and(|x| x.objects.iter().any(|o| matches!(o, InlineObject::Opaque { xml, .. } if !xml.is_empty())))
+            }) {
                 issues.push("Some embedded objects from the original file are shown as text only.");
             }
             Ok(json!({"issues": issues}))

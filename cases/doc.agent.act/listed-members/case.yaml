@@ -1,0 +1,17 @@
+format: 1
+id: doc.agent.act/listed-members
+feature: doc.agent.act
+intent: >-
+  `doc_commands` lists the members of `paragraph.set` and `format.set` with their types and
+  choices, and every listed choice and form is taken and read back as written, so an agent
+  need not find them by trying.
+layer: gate
+dimension: ai
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: one_way, filter: the_members_listed_with_types_are_taken_in_every_form_they_list }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

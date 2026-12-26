@@ -5,6 +5,7 @@ pub mod caret;
 pub mod cells;
 pub mod citations;
 pub mod column;
+pub mod content;
 pub mod design;
 pub mod draw;
 pub mod drawing;
@@ -138,7 +139,7 @@ pub fn sel_result(s: &Session) -> CmdResult {
 
 /// Runs a command on each of `stretches` ([`Session::act_on_each`]) as on a selection of it, then
 /// selects from the first one's start to the last one's end. A command of a section answers the last
-/// one's, as on a selection.
+/// one's, as on a selection; after a deletion the caret is where the first one was.
 pub(crate) fn on_each(
     s: &mut Session,
     id: &str,
@@ -149,6 +150,14 @@ pub(crate) fn on_each(
 ) -> CmdResult {
     let end = |s: &Session, last: &Pos| Pos { off: s.doc.para_at(last).map_or(0, |p| p.len()), ..last.clone() };
     let mut answer = Value::Null;
+    if id == "paragraph.delete" {
+        // From the last one back: the ones before stay where they are.
+        for (first, last) in stretches.iter().rev() {
+            s.sel = crate::Selection { anchor: Pos { off: 0, ..first.clone() }, focus: end(s, last) };
+            answer = cells::dispatch(s, id, mutates, run, v)?;
+        }
+        return Ok(answer);
+    }
     for (first, last) in stretches {
         s.sel = crate::Selection { anchor: Pos { off: 0, ..first.clone() }, focus: end(s, last) };
         answer = cells::dispatch(s, id, mutates, run, v)?;
