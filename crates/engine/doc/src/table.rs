@@ -182,9 +182,20 @@ impl Table {
         for r in 0..self.rows.len() {
             let look = self.cell_at_grid(r, like).and_then(|i| self.rows.get(r)?.cells.get(i)).map_or_else(Cell::empty, Cell::emptied);
             let new = Cell { props: CellProps { span: 1, vmerge: VMerge::None, width: Some(w), width_pct: None, ..look.props }, blocks: look.blocks };
-            let mut x = 0;
             let mut idx = None;
-            if let Some(row) = self.rows.get(r) {
+            if let Some(row) = self.rows.get_mut(r) {
+                // Before the row's first cell, or past its last: the row starts or ends a column
+                // further in, as it did.
+                let mut x = row.props.columns_before;
+                let end = x + row.cells.iter().map(Cell::span).sum::<usize>();
+                if g < x {
+                    row.props.columns_before += 1;
+                    continue;
+                }
+                if g > end && row.props.columns_after > 0 {
+                    row.props.columns_after += 1;
+                    continue;
+                }
                 for (i, c) in row.cells.iter().enumerate() {
                     if g <= x {
                         idx = Some((i, false));
@@ -218,10 +229,17 @@ impl Table {
         }
         self.grid.remove(g);
         for row in &mut self.rows {
-            let mut x = 0;
+            // The columns the row leaves out before its first cell and after its last hold no cell.
+            let mut x = row.props.columns_before;
+            if g < x {
+                row.props.columns_before -= 1;
+                continue;
+            }
             let mut rm = None;
+            let mut covered = false;
             for (i, c) in row.cells.iter_mut().enumerate() {
                 if g < x + c.span() {
+                    covered = true;
                     if c.span() > 1 {
                         c.props.span -= 1;
                     } else {
@@ -233,6 +251,8 @@ impl Table {
             }
             if let Some(i) = rm {
                 row.cells.remove(i);
+            } else if !covered {
+                row.props.columns_after = row.props.columns_after.saturating_sub(1);
             }
         }
         self.rows.retain(|r| !r.cells.is_empty());
@@ -317,14 +337,15 @@ impl Table {
             // After insert_col this row got empty cells inserted (or the cell widened): normalise
             // the target row to n cells spanning one column each.
             if let Some(row) = self.rows.get_mut(r) {
-                let mut x = 0;
+                let left_out = row.props.columns_before + row.props.columns_after;
+                let mut x = row.props.columns_before;
                 for cell in row.cells.iter_mut() {
                     if x == g {
                         cell.props.span = 1;
                     }
                     x += cell.span();
                 }
-                let have: usize = row.cells.iter().map(Cell::span).sum();
+                let have = left_out + row.cells.iter().map(Cell::span).sum::<usize>();
                 let want = self.grid.len();
                 for _ in have..want {
                     row.cells.insert((c + 1).min(row.cells.len()), Cell::empty());
@@ -385,5 +406,52 @@ mod tests {
         v.merge(0, 2, 0, 0);
         assert_eq!(v.rows[0].cells[0].props.vmerge, VMerge::Restart);
         assert_eq!(v.rows[2].cells[0].props.vmerge, VMerge::Continue);
+    }
+
+    /// The columns a row leaves out before its first cell and after its last are the grid's: an edit
+    /// of a column there touches no cell of the row.
+    #[test]
+    fn columns_a_row_leaves_out() {
+        let table = || {
+            let mut t = Table::new(3, 3, 300.0);
+            for (r, row) in t.rows.iter_mut().enumerate() {
+                for (c, cell) in row.cells.iter_mut().enumerate() {
+                    cell.blocks = vec![para_block(Paragraph::with_text(&format!("r{r}c{c}"), Default::default()))];
+                }
+            }
+            t.rows[1].cells.remove(0);
+            t.rows[1].props.columns_before = 1;
+            t.rows[2].cells.pop();
+            t.rows[2].props.columns_after = 1;
+            t
+        };
+        let shape = |t: &Table| -> Vec<(usize, Vec<String>, usize)> {
+            let text = |c: &Cell| c.blocks[0].as_para().unwrap().text.clone();
+            t.rows.iter().map(|r| (r.props.columns_before, r.cells.iter().map(text).collect(), r.props.columns_after)).collect()
+        };
+        let row = |before, cells: &[&str], after| (before, cells.iter().map(|c| c.to_string()).collect::<Vec<_>>(), after);
+        let mut t = table();
+        t.delete_col(0);
+        assert_eq!(shape(&t), [row(0, &["r0c1", "r0c2"], 0), row(0, &["r1c1", "r1c2"], 0), row(0, &["r2c1"], 1)]);
+        let mut t = table();
+        t.delete_col(1);
+        assert_eq!(shape(&t), [row(0, &["r0c0", "r0c2"], 0), row(1, &["r1c2"], 0), row(0, &["r2c0"], 1)]);
+        let mut t = table();
+        t.delete_col(2);
+        assert_eq!(shape(&t), [row(0, &["r0c0", "r0c1"], 0), row(1, &["r1c1"], 0), row(0, &["r2c0", "r2c1"], 0)]);
+        let mut t = table();
+        t.insert_col(0);
+        assert_eq!(shape(&t), [row(0, &["", "r0c0", "r0c1", "r0c2"], 0), row(2, &["r1c1", "r1c2"], 0), row(0, &["", "r2c0", "r2c1"], 1)]);
+        let mut t = table();
+        t.insert_col(3);
+        assert_eq!(shape(&t), [row(0, &["r0c0", "r0c1", "r0c2", ""], 0), row(1, &["r1c1", "r1c2", ""], 0), row(0, &["r2c0", "r2c1"], 2)]);
+        // Split into more cells than the grid has columns there: the rows that leave columns out
+        // still do, and get no more cells than asked for.
+        let mut t = table();
+        t.split_cell(1, 0, 2);
+        assert_eq!(shape(&t)[1], row(1, &["r1c1", "", "r1c2"], 0));
+        assert!(
+            t.rows.iter().all(|r| r.props.columns_before + r.cells.iter().map(Cell::span).sum::<usize>() + r.props.columns_after == t.grid.len())
+        );
     }
 }

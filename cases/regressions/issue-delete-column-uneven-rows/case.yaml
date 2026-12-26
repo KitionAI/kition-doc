@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-delete-column-uneven-rows
+feature: doc.tables.edit
+intent: >-
+  In a table whose rows leave out columns before or after their cells, deleting or inserting a
+  column changes the cells of that column only: no row loses a neighbour's cell.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-doc
+      filter: columns_a_row_leaves_out
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

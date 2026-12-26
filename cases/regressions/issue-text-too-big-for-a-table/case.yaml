@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-text-too-big-for-a-table
+feature: doc.tables.edit
+intent: >-
+  Convert Text to Table refuses text that needs more than 63 columns or 32767 rows before anything
+  changes, and says so, instead of dropping what is past the last.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: text_too_big_for_a_table_is_not_converted
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

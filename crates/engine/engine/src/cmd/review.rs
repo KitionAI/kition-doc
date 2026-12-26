@@ -1557,6 +1557,29 @@ pub fn inside_range(s: &Session, root: u32) -> Option<(Pos, Pos, String)> {
     Some((a, b, text))
 }
 
+/// The range `a`..`b` of the text `text` without the pictures and other objects at its two ends: a
+/// suggestion replaces the text it quotes, and a thread's range ends at the next character, past an
+/// object beside the text. A range of objects only is as it was.
+fn without_objects_around(s: &Session, mut a: Pos, mut b: Pos, text: &str) -> (Pos, Pos) {
+    const OBJ: char = kition_doc_doc::para::OBJ;
+    if text.trim().is_empty() {
+        return (a, b);
+    }
+    let objects = |t: Option<&str>, from_end: bool| {
+        let t = t.unwrap_or_default();
+        t.len() - if from_end { t.trim_end_matches(OBJ).len() } else { t.trim_start_matches(OBJ).len() }
+    };
+    if let Some(p) = s.doc.para_at(&b) {
+        let from = if a.path == b.path { a.off } else { 0 };
+        b.off -= objects(p.text.get(from..b.off), true);
+    }
+    if let Some(p) = s.doc.para_at(&a) {
+        let to = if a.path == b.path { b.off } else { p.len() };
+        a.off += objects(p.text.get(a.off..to), false);
+    }
+    (a, b)
+}
+
 /// The open suggestion of thread `root` for `command`, refused for a commenter (accepting and
 /// rejecting is an editor's, D4) and when there is none.
 fn open_suggestion(s: &Session, root: u32, command: &str) -> Result<kition_doc_doc::Suggestion, CmdError> {
@@ -1593,6 +1616,7 @@ fn accept_suggestion(s: &mut Session, v: &Value) -> CmdResult {
             suggest.quote, now
         )));
     }
+    let (a, b) = without_objects_around(s, a, b, &now);
     let suggester = s.doc.comments.get(&root).map(|c| c.author.clone()).unwrap_or_default();
     let author = std::mem::replace(&mut s.author, suggester);
     let tracking = std::mem::replace(&mut s.doc.settings.track_changes, true);

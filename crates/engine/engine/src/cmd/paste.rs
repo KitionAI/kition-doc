@@ -120,6 +120,20 @@ fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
         "html" => adopt(s, kition_doc_formats::html::import(&src)),
         _ => adopt(s, kition_doc_formats::rtf::import(src.as_bytes()).map_err(|e| CmdError::Failed(format!("bad RTF: {e}")))?),
     };
+    // Content that comes to nothing (a picture that is only an address) must not replace the
+    // selection with nothing. Several empty paragraphs are blank lines someone copied.
+    let picture = src.to_ascii_lowercase().contains(if fmt == "html" { "<img" } else { "\\pict" });
+    let nothing = fmt != "formatted" && (picture || frag.blocks.len() <= 1);
+    if nothing && frag.blocks.iter().all(|b| matches!(b, Block::Para(p) if p.is_empty())) {
+        return match p::str(v, "text").filter(|t| !t.trim().is_empty()) {
+            Some(_) => paste_special(s, &json!({ "as": "text", "text": v["text"] })),
+            None if picture => Err(CmdError::Failed(
+                "nothing was pasted: the clipboard names a picture without the picture itself; copy the picture, or save it and insert the file"
+                    .into(),
+            )),
+            None => Err(CmdError::Failed("nothing was pasted: there is nothing in the clipboard to paste".into())),
+        };
+    }
     insert(s, frag)?;
     let mut r = sel_result(s)?;
     r["pastedAs"] = json!(fmt);

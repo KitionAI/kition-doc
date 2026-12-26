@@ -1,6 +1,7 @@
 //! Table Design and Table Layout tabs.
 
 use kition_doc_doc::props::{Align, Border, BorderStyle, Borders, HeightRule, TextDirection, VAlign};
+use kition_doc_doc::table::{MAX_COLS, MAX_ROWS};
 use kition_doc_doc::{Block, Paragraph, Path, Pos, StoryRef, Table, para_block};
 use serde_json::{Value, json};
 
@@ -1026,7 +1027,13 @@ fn from_text(s: &mut Session, v: &Value) -> CmdResult {
     }
     let lines: Vec<String> =
         (a.path.last()..=b.path.last()).filter_map(|i| s.doc.para(a.story, &a.path.with_last(i)).map(|p| p.plain_text())).collect();
-    let cols = lines.iter().map(|l| l.split(sep).count()).max().unwrap_or(1).clamp(1, 63);
+    let cols = lines.iter().map(|l| l.split(sep).count()).max().unwrap_or(1).max(1);
+    if cols > MAX_COLS || lines.len() > MAX_ROWS {
+        return Err(CmdError::Failed(format!(
+            "the text makes a table of {} rows and {cols} columns; a table has at most {MAX_ROWS} rows and {MAX_COLS} columns, so nothing was converted: select fewer paragraphs, or separate them into fewer columns",
+            lines.len()
+        )));
+    }
     let width = super::page::sect(s).text_width();
     let mut t = Table::new(lines.len().max(1), cols, width);
     for (r, l) in lines.iter().enumerate() {

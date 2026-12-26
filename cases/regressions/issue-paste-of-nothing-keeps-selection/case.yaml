@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-paste-of-nothing-keeps-selection
+feature: doc.edit.clipboard
+intent: >-
+  Pasting a web page that comes to nothing (its one picture cannot be had) over a selection is
+  refused and the selected text stays.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: a_paste_that_comes_to_nothing_keeps_the_selection
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

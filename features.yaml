@@ -875,6 +875,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/session.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: "In the editor Cmd+C, X and V through the system clipboard (text, HTML with its formatting, pictures), the paste options button and Keep Text Only, Cmd+Shift+C and V, the format painter once and held, and undo and redo by key and button are checked by web/tests/hand/clipboard.mjs, floating.mjs, cursors.mjs, keys.mjs and first-ten-minutes.mjs (s12, s19, s21); WebKit gives a test no clipboard, so there only copying inside the document is checked. Not yet: the Office clipboard pane by hand, Match Current Formatting gives Keep Text Only's result (its declared behaviour), Paste Special has no window of its own, and copying between real applications is for a person to confirm."
+    cases: [regressions/issue-paste-of-nothing-keeps-selection]
     since: "2026-11-17"
   - id: doc.edit.find-replace
     title: "Find, advanced find and replace"
@@ -950,7 +951,7 @@ features:
     paths: [crates/engine/engine/src/cmd/table.rs, crates/engine/engine/src/cmd/table_style.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/table_draw.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/layout/src/table.rs]
     target: "Word"
     gap: "Save and reopen as .docx is proven by command for inserting a table, typing in cells, inserting rows and columns, and cell formatting. In the editor, the row's table grid, Tab through the cells, a block of cells by dragging, a row from the margin, a column border dragged, Merge, and Insert Rows Below from the right-click menu are checked with real input by web/tests/hand/first-ten-minutes.mjs (s22-s24), table-select.mjs and table-resize.mjs, and a filled table is saved and read back by timed-task.mjs. Not by hand yet: Shift+Tab does not select the previous cell's text (text.backTab is declared caret only), drawing a table, moving a table by its handle, the + buttons; sorting and formulas are the commands' parameter forms."
-    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least, regressions/issue-new-row-look]
+    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least, regressions/issue-new-row-look, regressions/issue-delete-column-uneven-rows, regressions/issue-text-too-big-for-a-table]
     since: "2026-11-17"
   - id: doc.insert.objects
     title: "Insert pages, tables, pictures, shapes, text boxes, links, bookmarks, fields, symbols, art text, charts, objects and Quick Parts"
@@ -1034,7 +1035,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/doc/src/lib.rs, crates/formats/docx/src/doc_id.rs, crates/kdm/kdm-model/src/comments.rs, bindings/wasm/src/family.rs, web/src/SuggestionActions.tsx, web/src/suggestions.ts, web/src/SuggestBox.tsx, web/src/App.tsx, web/tests/comment-suggestions.mjs, web/tests/comments-by-hand.mjs]
     gap: "A person writes a suggestion for selected text with Suggest a Change (the floating toolbar, the right-click menu), not in the panel's own field. In the panel, the change and its Accept and Reject sit among the thread's first comment's tools, which show in the selected thread, on hover and with the keyboard inside; the change is cut short there (whole in its tooltip)."
     since: "2026-12-15"
-    cases: [doc.review.comment-suggestions/accept-reject, doc.review.comment-suggestions/editor-accept-reject]
+    cases: [doc.review.comment-suggestions/accept-reject, doc.review.comment-suggestions/editor-accept-reject, regressions/issue-accept-suggestion-keeps-picture]
   - id: doc.comments.host
     title: "Comments are the document's threads (CommentThread/Comment) on every host: a .docx's Word comments open as threads, threads are written to a .docx as Word comments, a .kdoc keeps them with their authors' identities"
     dimension: [conversion, collab]

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-accept-suggestion-keeps-picture
+feature: doc.review.comment-suggestions
+intent: >-
+  Accepting a suggested change replaces the text it was made on and leaves a picture that stands
+  beside that text.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: an_accepted_suggestion_leaves_the_picture_beside_its_text
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"
