@@ -3,7 +3,8 @@
 //! references to bookmarks that do not exist, fields whose result is an error, note references
 //! without their note, headings with no text, table rows that do not fill the table's grid,
 //! indents that leave a line no room, pictures without alternative text, fonts drawn with a substitute, a watermark with characters
-//! no font has, tracked changes left in the document, and what does not fit where it is (KHP A40):
+//! no font has, tracked changes left in the document, a blank last page that only empty paragraphs
+//! make, and what does not fit where it is (KHP A40):
 //! text past its text box or its exact-height row, objects and table columns off the page, and rows
 //! a page break cuts. A target names its paragraph by the id an agent names it by (`para:` and eight hex
 //! digits, in the body, a table cell, a header, footer, note or text box), a picture or chart by its
@@ -11,7 +12,7 @@
 //!
 //! Codes: `doc.missing-media`, `doc.broken-link`, `doc.broken-reference`, `doc.field-error`,
 //! `doc.missing-note`, `doc.empty-heading`, `doc.ragged-table`, `doc.wide-indent`, `doc.missing-alt-text`,
-//! `doc.font-substituted`, `doc.missing-glyph`, `doc.tracked-changes`, `doc.text-overflow`,
+//! `doc.font-substituted`, `doc.missing-glyph`, `doc.tracked-changes`, `doc.blank-page`, `doc.text-overflow`,
 //! `doc.off-page`, `doc.split-row`, and `doc.truncated` when a code is found more
 //! often than [`PER_CODE`] times.
 
@@ -40,6 +41,7 @@ pub fn check(doc: &Document, layout: Option<&DocLayout>) -> Vec<Diagnostic> {
     for overflow in &overflows {
         walk.overflow(overflow);
     }
+    walk.blank_end();
     let Walk { mut found, fonts, tracked, .. } = walk;
     for (family, target) in fonts {
         found.push(
@@ -317,6 +319,39 @@ impl Walk<'_> {
         } else {
             columns.widths.iter().map(|(width, _)| *width).fold(f32::MAX, f32::min)
         })
+    }
+
+    /// The empty paragraphs at the document's end that do not fit on the page before and so make a
+    /// page with nothing on it.
+    fn blank_end(&mut self) {
+        let Some(layout) = self.layout else { return };
+        let Some((page, paths)) = layout.blank_end(self.doc) else { return };
+        let Some(first) = paths.first() else { return };
+        let named: Vec<String> =
+            paths.iter().filter_map(|path| Some(kition_doc_doc::ids::paragraph(self.doc.para(StoryRef::Body, path)?.props.para_id?))).collect();
+        let named = if named.is_empty() { String::new() } else { format!(" ({})", named.join(", ")) };
+        let pages = match layout.pages.len() - page {
+            1 => "a blank page: it holds".to_owned(),
+            n => format!("{n} blank pages: they hold"),
+        };
+        let paragraphs = match paths.len() {
+            1 => "an empty paragraph".to_owned(),
+            n => format!("{n} empty paragraphs"),
+        };
+        // A document ends in a paragraph: one stays after its last table, however small.
+        let after_table = first.last().checked_sub(1).and_then(|i| self.doc.body.get(i)).is_some_and(|block| matches!(&**block, Block::Table(_)));
+        let way = match (after_table, paths.len()) {
+            (false, 1) => "Delete it.",
+            (false, _) => "Delete them.",
+            (true, 1) => "It has to follow the table: give it a line spacing of 1 point, with no space before or after it.",
+            (true, _) => "One has to follow the table: delete the others, and give it a line spacing of 1 point, with no space before or after it.",
+        };
+        let target = self.target(StoryRef::Body, first);
+        self.found.push(
+            Diagnostic::new("doc.blank-page", Severity::Warning, format!("The document ends in {pages} only {paragraphs}{named}. {way}"))
+                .on(target)
+                .fix(if after_table { "paragraph.set" } else { "paragraph.delete" }, None),
+        );
     }
 
     /// What does not fit its page or its cell; a text box is found where it is met ([`Walk::object`]).

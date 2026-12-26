@@ -182,6 +182,11 @@ fn fixtures() -> Vec<(&'static str, Document)> {
     lines.push(Arc::new(Block::Table(rows)));
     let split_row = document(lines);
 
+    // More empty paragraphs than fit under the text: the last ones make a page of their own.
+    let mut empties = vec![para("A page of text, and one of nothing.")];
+    empties.extend((0..32).map(|_| para("")));
+    let blank_page = document(empties);
+
     let truncated = document((0..105).map(|i| linked(&format!("Link {i}"), "#missing")).collect());
 
     vec![
@@ -201,6 +206,7 @@ fn fixtures() -> Vec<(&'static str, Document)> {
         ("check-text-overflow.docx", text_overflow),
         ("check-off-page.docx", off_page),
         ("check-split-row.docx", split_row),
+        ("check-blank-page.docx", blank_page),
     ]
 }
 

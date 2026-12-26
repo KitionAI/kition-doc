@@ -69,6 +69,12 @@
     "overflow": "page-break"
   },
   {
+    "code": "doc.blank-page",
+    "severity": "warning",
+    "summary": "The document ends in a blank page that only empty paragraphs make, and no page break asks for.",
+    "fixture": "check-blank-page.docx"
+  },
+  {
     "code": "doc.missing-alt-text",
     "severity": "info",
     "summary": "A picture or chart has no alternative text for screen readers.",

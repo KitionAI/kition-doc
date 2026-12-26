@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `doc_check` reports a blank last page that only empty paragraphs make (`doc.blank-page`) and names the paragraphs to delete. A page that a page break or a section asks for is not reported.
 - `form.fill` with values for a field and one inside it names the two and says to give a value for one. It said that a content control was not in the document any more. `form.reset` empties the field inside and keeps the text around it, and rows whose items have such fields are filled.
 - `paragraph.delete` leaves nothing behind. With changes tracked, a paragraph its author had just put in stayed as an empty one marked deleted; the first paragraph above a table stayed empty when a comment or a bookmark started in it; a comment that ended in the paragraph ended at the start of the next one. What is left of a comment is the text it was on that stays.
 - Tracked formatting changes are found by the paragraph and not by its place. When a command took one paragraph out and put another in, those between them were compared with their neighbours, so Reject All could give a heading the level of the next one or make it Normal.
