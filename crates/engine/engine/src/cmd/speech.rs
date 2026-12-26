@@ -28,12 +28,24 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("readAloud.status", "Read Aloud Status", "Review › Speech", status).pure(),
         CommandSpec::new("caret.pastCitation", "Move Past Citation", "Zotero › Citations", past_citation).pure(),
     ]
+    .into_iter()
+    .map(|spec| if spec.id.starts_with("readAloud.") && spec.id != "readAloud.status" { spec.when(cannot_speak) } else { spec })
+    .collect()
 }
 
-/// A hosted session starts no speech program (KHP A45): reading aloud is refused there. (In the
-/// browser the player answers that it cannot speak, as before.)
+/// Why nothing is read aloud here: the engine in a browser has no speech program to start, so the
+/// player's commands are off (their buttons greyed) instead of stopping as they start.
+fn cannot_speak(s: &Session) -> Option<&'static str> {
+    silent(cfg!(target_arch = "wasm32"), s.read_aloud.backend)
+}
+
+fn silent(in_browser: bool, backend: speech::Backend) -> Option<&'static str> {
+    (in_browser && backend == speech::Backend::System).then_some("Read Aloud isn't available in the browser")
+}
+
+/// A hosted session starts no speech program (KHP A45): reading aloud is refused there.
 fn no_program(s: &Session) -> Result<(), CmdError> {
-    if cfg!(not(target_arch = "wasm32")) && s.read_aloud.backend == speech::Backend::System {
+    if s.read_aloud.backend == speech::Backend::System {
         crate::disk::need("Read Aloud")?;
     }
     Ok(())
@@ -201,6 +213,19 @@ mod tests {
 
     fn texts(s: &Session) -> Vec<String> {
         crate::speech::sentences(&s.doc, &Pos::body(0, 0), None, s.read_aloud.skip_citations).into_iter().map(|u| u.text).collect()
+    }
+
+    /// The player's commands are off where it cannot speak, and only its status answers there.
+    #[test]
+    fn the_player_is_off_in_a_browser() {
+        use super::{cannot_speak, silent, specs, speech};
+        assert!(silent(true, speech::Backend::System).is_some());
+        assert_eq!(silent(true, speech::Backend::Hold), None);
+        assert_eq!(silent(false, speech::Backend::System), None);
+        for spec in specs() {
+            let player = spec.id.starts_with("readAloud.") && spec.id != "readAloud.status";
+            assert_eq!(std::ptr::fn_addr_eq(spec.enabled, cannot_speak as fn(&Session) -> Option<&'static str>), player, "{}", spec.id);
+        }
     }
 
     #[test]

@@ -92,6 +92,17 @@ const list = [
     for (const row of ['Read Aloud', 'Play/Pause', 'Previous Sentence', 'Next Sentence', 'Stop Reading', 'Reading Speed', 'Skip Citations and Bibliography']) assert(rows.some((text) => text.startsWith(row)), `the menu has ${row}: ${rows.join(' | ')}`)
     await closeMenus(e)
   }],
+  // The engine in a page has no speech program: the player's commands are off, not on and silent.
+  ['read-aloud-off', async (e) => {
+    await e.kit.getByTestId('ribbon-tab-review').click()
+    await e.wait(200)
+    await e.kit.getByTestId('doc-read-aloud').click()
+    const menu = e.kit.locator('.kui-ribbon-group-body .kui-popover').first()
+    await e.until(() => menu.isVisible(), 30)
+    const rows = await rowsOf(menu)
+    assert(rows.length >= 7 && rows.every((row) => row.disabled), `its rows, greyed: ${JSON.stringify(rows.map((row) => [row.text, row.disabled]))}`)
+    await closeMenus(e)
+  }],
   ['arrange-collapses', async (e) => {
     await e.setup('caret.set', { pos: at([1]) })
     await e.kit.getByTestId('ribbon-tab-layout').click()

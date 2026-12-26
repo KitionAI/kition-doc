@@ -1075,6 +1075,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/draw.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
+    cases: [regressions/issue-read-aloud-off-in-browser]
     since: "2026-11-17"
   - id: doc.design.page
     title: "Themes, style sets, paragraph spacing, watermark, page colour and borders"

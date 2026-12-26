@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-read-aloud-off-in-browser
+feature: doc.review.proofing
+intent: >-
+  In the editor, whose engine has no speech program to start, the Read Aloud commands are off and
+  their buttons greyed, instead of stopping as they start.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      filter: the_player_is_off_in_a_browser
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"
