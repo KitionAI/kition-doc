@@ -455,7 +455,22 @@ async fn a_drawing_objects_types_take_the_members_they_list_and_no_other() {
             assert!(holds(&back[member.as_str()], &value), "{ty}.{member} reads as written ({value}): {back}");
         }
     }
+    // A line made with all four of the members that shape it and its ends, together.
+    let stroke = json!({ "color": color(), "width": 2, "cap": drawing_sample("stroke", "cap"), "join": drawing_sample("stroke", "join"),
+        "head": drawing_sample("stroke", "head"), "tail": drawing_sample("stroke", "tail") });
+    let line = json!({ "geometry": { "preset": "line" }, "frame": { "x": 40, "y": 200, "width": 200, "height": 20 }, "stroke": stroke });
+    let line = ws.step("drawing.insert", line, &caret).await["id"].clone();
+    let object = ws.step("drawing.describe", json!({ "ids": [line] }), &Value::Null).await["objects"][0].clone();
+    assert!(holds(&object["stroke"], &stroke), "a line reads as it was made ({stroke}): {object}");
+
     let before = ws.bytes();
+    // A list's level, colour and size without the bullet they go with.
+    for member in ["level", "bulletColor", "bulletSize"] {
+        let mut paragraph = one(member, drawing_sample("paragraph", member));
+        paragraph["runs"] = json!([{ "text": "c" }]);
+        let refused = ws.refused("drawing.text", json!({ "ids": ids, "text": { "paragraphs": [paragraph] } }), &Value::Null).await;
+        assert!(refused.contains(&format!("`{member}` is a list's")), "a lone {member}: {refused}");
+    }
     for ty in ["frame", "fill", "stroke", "effects", "geometry", "text", "paragraph", "run"] {
         let mut value = if ty == "geometry" { json!({ "preset": "rect" }) } else { json!({}) };
         value["zzz"] = json!(1);
