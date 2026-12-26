@@ -3498,6 +3498,51 @@ fn floating_tables_take_no_room_and_text_wraps_beside_them() {
     assert!(bx + bleft > nx + 200.0, "body text at {}, right of the narrow table", bx + bleft);
 }
 
+/// The place a floating table has, an offset's or the left side of the text, is its first cell's
+/// text's: the table's edge stands the cell's left margin (5.4 pt) further out. The edges were
+/// measured on exported pages, the same in compatibility modes 12, 14 and 15, also for a table moved
+/// below another that it may not overlap.
+#[test]
+fn a_floating_table_is_placed_by_its_first_cells_text_in_every_mode() {
+    use kition_doc_doc::para::{Anchor, FloatAlign};
+    use kition_doc_doc::props::TableFloat;
+    let table = |width: f32, float: TableFloat| {
+        let mut t = Table::new(1, 1, width);
+        t.rows[0].cells[0].blocks = vec![kition_doc_doc::para_block(kition_doc_doc::Paragraph::with_text("Text", Default::default()))];
+        t.props.float = Some(float);
+        kition_doc_doc::Block::Table(t)
+    };
+    let text = TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, ..Default::default() };
+    let apart = TableFloat { dist: [9.0; 4], overlap: false, ..text };
+    // The place, whether a wide table is in its way, and the measured edge.
+    let measured = [
+        (text, false, 66.6),
+        (TableFloat { h_rel: Anchor::Column, ..text }, false, 66.6),
+        (TableFloat { x: 50.0, ..text }, false, 116.55),
+        (TableFloat { h_rel: Anchor::Page, x: 72.0, ..text }, false, 66.55),
+        (TableFloat { h_align: Some(FloatAlign::Start), ..text }, false, 66.6),
+        (apart, true, 66.6),
+        (TableFloat { x: 20.0, ..apart }, true, 86.55),
+    ];
+    for mode in [12, 14, 15] {
+        for (float, moved, edge) in measured {
+            let mut d = Document::from_text("Body");
+            d.settings.compat_mode = mode;
+            d.insert_block(StoryRef::Body, &Path::top(0), table(200.0, float)).unwrap();
+            if moved {
+                d.insert_block(StoryRef::Body, &Path::top(0), table(468.0, apart)).unwrap();
+            }
+            let l = lay(&d);
+            let &[(x, y, _)] = &para_at(&l, &[u32::from(moved), 0, 0, 0])[..] else { panic!("{mode}: {float:?}: no text") };
+            assert!((x - 5.4 - edge).abs() < 0.1, "{mode}: {float:?}: the edge is at {}, not {edge}", x - 5.4);
+            if moved {
+                let &[(_, above, _)] = &para_at(&l, &[0, 0, 0, 0])[..] else { panic!("{mode}: no text in the wide table") };
+                assert!(y > above + 10.0, "{mode}: {float:?}: at {y}, not below the table at {above}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_floating_table_taller_than_a_page_runs_across_pages() {
     use kition_doc_doc::para::Anchor;

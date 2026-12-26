@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-floating-table-offset
+feature: doc.layout.table-position
+intent: >-
+  In a document of compatibility mode 15 a floating table stood a cell margin too far right, and
+  one moved below another as much further as it keeps from the text. The place a floating table is
+  given is its first cell's text's in every mode, and so is the left side of the text. The edges
+  are the measured ones.
+layer: gate
+source:
+  kind: issue
+  from: "Pages of floating tables written for the measurement, against the places a reference word processor exports"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-layout, lib: true, filter: floating_table }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
