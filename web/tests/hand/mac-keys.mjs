@@ -1,7 +1,7 @@
 // A Mac's keys, on a Mac's keyboard on any machine (the platform the editor
 // reads is a Mac's): Cmd+Left and Cmd+Right go to the ends of the line, Shift selecting; Option
 // moves by words; Cmd+Up stays by paragraphs; Cmd+Page Down goes to the start of the next page;
-// Cmd+] and Cmd+[ go through the size list; Cmd+Option+F opens Replace.
+// Cmd+] and Cmd+[ go through the size list; Ctrl+H opens Replace.
 // node tests/hand/mac-keys.mjs [chromium|webkit] [segment…]
 import assert from 'node:assert/strict'
 import { open, segments } from './harness.mjs'
@@ -81,12 +81,12 @@ const list = [
   ['replace-mac', async (e) => {
     await longParagraphs(e)
     await caretAt(e, 0, 4)
-    assert.equal(await e.replaceKey(), 'Meta+Alt+KeyF')
+    // Doc's own key for it on a Mac (keys.ts): Cmd+H is the system's Hide, and Cmd+Option+F Footnote.
     const replace = e.kit.getByTestId('doc-find-bar-replace-input')
-    await e.page.keyboard.press(await e.replaceKey())
-    assert(await e.until(() => replace.isVisible(), 30), 'Cmd+Option+F opens the bar on Replace')
+    await e.page.keyboard.press('Control+h')
+    assert(await e.until(() => replace.isVisible(), 30), 'Ctrl+H opens the bar on Replace')
     await e.page.keyboard.press('Escape')
-    await e.until(async () => (await replace.count()) === 0, 30)
+    assert(await e.until(async () => (await replace.count()) === 0, 30), 'Escape closes it')
   }],
   ['w-l4-size-list', async (e) => {
     await longParagraphs(e)
