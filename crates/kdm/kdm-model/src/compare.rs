@@ -26,17 +26,21 @@ pub fn normalize(doc: &Document) -> Document {
     renumbered(doc).unwrap_or_else(|_| doc.clone())
 }
 
-/// Which part and which comment of a second view each of a first one is ([`pairs`]).
+/// Which part, comment, list and definition of lists of a second view each of a first one is
+/// ([`pairs`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Pairs {
     pub parts: BTreeMap<u32, u32>,
     pub comments: BTreeMap<u32, u32>,
+    pub lists: BTreeMap<u32, u32>,
+    pub definitions: BTreeMap<u32, u32>,
 }
 
 /// Which header, footer and note of `b` each of `a` is, two views of one document that number them
 /// each its own way: of each kind the first in reading order is the first. And which comment, of
-/// those that say the same: one of the two may have others beside. `None` where they do not hold as
-/// many headers, footers and notes.
+/// those that say the same: one of the two may have others beside. Lists stand in one order in both,
+/// and so do the definitions no list is made by. `None` where they do not hold as many headers,
+/// footers and notes.
 pub fn pairs(a: &Document, b: &Document) -> Option<Pairs> {
     let (there, here) = (Order::of(a), Order::of(b));
     let mut out = Pairs::default();
@@ -58,6 +62,16 @@ pub fn pairs(a: &Document, b: &Document) -> Option<Pairs> {
         if let Some(own) = left.get_mut(&comment_key(a, *id)).and_then(VecDeque::pop_front) {
             out.comments.insert(*id, own);
         }
+    }
+    let (one, other) = (&a.numbering, &b.numbering);
+    if one.nums.len() == other.nums.len() && one.abstracts.len() == other.abstracts.len() {
+        for (was, is) in one.nums.iter().zip(&other.nums) {
+            out.lists.entry(was.id).or_insert(is.id);
+            out.definitions.entry(was.abstract_id).or_insert(is.abstract_id);
+        }
+        let known: HashSet<u32> = out.definitions.values().copied().collect();
+        let rest: Vec<u32> = one.abstracts.iter().map(|was| was.id).filter(|id| !out.definitions.contains_key(id)).collect();
+        out.definitions.extend(rest.into_iter().zip(other.abstracts.iter().map(|is| is.id).filter(|id| !known.contains(id))));
     }
     Some(out)
 }

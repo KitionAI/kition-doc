@@ -768,10 +768,9 @@ fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
                 s.run("change.acceptAll", &json!({}))?;
             }
             "properties" => {
-                let title = s.doc.properties.title.clone();
-                s.doc.properties = Default::default();
-                s.doc.properties.title = title;
-                s.opened.take_properties_out();
+                let was = std::mem::take(&mut s.doc.properties);
+                s.doc.properties.title.clone_from(&was.title);
+                s.opened.take_properties_out(&was, &s.doc.properties);
             }
             "hidden" => {
                 for path in s.doc.para_paths(StoryRef::Body) {

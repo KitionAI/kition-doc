@@ -159,6 +159,10 @@ fn file() -> Vec<u8> {
             format!("{HEAD}<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Manager>R. Lee</Manager><Company>Port office</Company></Properties>").into_bytes(),
         ),
     ];
+    package(files)
+}
+
+fn package(files: Vec<(&str, Vec<u8>)>) -> Vec<u8> {
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, data) in files {
         out.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
@@ -393,4 +397,257 @@ fn as_a_file_of_another_kind_it_keeps_the_same_parts() {
     let saved = doc.save(Some("Letter.dotx")).unwrap();
     assert_eq!(changed(&file, &saved), ["[Content_Types].xml"]);
     assert!(text(&saved, "[Content_Types].xml").contains("wordprocessingml.template.main+xml"));
+}
+
+/// A small file with `body` as its text and `parts` beside it, each by what it is (`styles`) and with
+/// what is in its root, or as a whole. A link leads out for each of `links`, by its id.
+fn small(body: &str, parts: &[(&str, &str)], links: &[(&str, &str)]) -> Vec<u8> {
+    let word = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+    let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let types: String =
+        parts.iter().map(|(kind, _)| format!("<Override PartName=\"/word/{kind}.xml\" ContentType=\"{word}.{kind}+xml\"/>")).collect();
+    let own =
+        |kind: &str| if kind == "commentsExtended" { "http://schemas.microsoft.com/office/2011/relationships".to_owned() } else { office.to_owned() };
+    let to_parts = parts
+        .iter()
+        .map(|(kind, _)| format!("<Relationship Id=\"{kind}\" Type=\"{}/{kind}\" Target=\"{kind}.xml\"/>", own(kind)))
+        .collect::<String>();
+    let to_links = links
+        .iter()
+        .map(|(id, to)| format!("<Relationship Id=\"{id}\" Type=\"{office}/hyperlink\" Target=\"{to}\" TargetMode=\"External\"/>"))
+        .collect::<String>();
+    let relationships = |all: &str| {
+        format!("{HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{all}</Relationships>").into_bytes()
+    };
+    let types = format!(
+        "{HEAD}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
+         <Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"{word}.document.main+xml\"/>{types}</Types>"
+    );
+    let main = format!("{HEAD}<w:document {SPACES}><w:body>{body}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:body></w:document>");
+    let names: Vec<String> = parts.iter().map(|(kind, _)| format!("word/{kind}.xml")).collect();
+    let mut files = vec![
+        ("[Content_Types].xml", types.into_bytes()),
+        ("_rels/.rels", relationships(&format!("<Relationship Id=\"doc\" Type=\"{office}/officeDocument\" Target=\"word/document.xml\"/>"))),
+        ("word/document.xml", main.into_bytes()),
+        ("word/_rels/document.xml.rels", relationships(&(to_parts + &to_links))),
+    ];
+    for (name, (kind, inside)) in names.iter().zip(parts) {
+        let whole = if inside.starts_with("<?xml") { (*inside).to_owned() } else { format!("{HEAD}<w:{kind} {SPACES}>{inside}</w:{kind}>") };
+        files.push((name, whole.into_bytes()));
+    }
+    package(files)
+}
+
+fn paragraph(properties: &str, text: &str) -> String {
+    format!("<w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p>")
+}
+
+const TEXT: &str = "word/document.xml";
+
+#[test]
+fn a_file_without_styles_gets_them_with_the_first_that_is_used() {
+    let file = small(&(paragraph("", "One") + &paragraph("", "Two")), &[], &[]);
+    let mut doc = open(&file);
+    replace(&mut doc, "Two", "Three");
+    assert!(!parts(&save(&doc)).contains_key("word/styles.xml"), "none is named");
+    run(&mut doc, "style.apply", json!({"style": "Heading 1"}));
+    let saved = save(&doc);
+    assert!(text(&saved, TEXT).contains("<w:pStyle w:val=\"Heading1\"/>"));
+    assert!(text(&saved, "word/styles.xml").contains("w:styleId=\"Heading1\""));
+    assert!(text(&saved, "word/_rels/document.xml.rels").contains("/styles\"") && text(&saved, "[Content_Types].xml").contains("styles+xml"));
+}
+
+/// The lines above the notes have numbers too, not everywhere the same ones, and the settings name
+/// them.
+#[test]
+fn a_first_footnote_leaves_the_lines_above_the_notes() {
+    let line = |id: &str, kind: &str, prefix: &str| {
+        format!(
+            "<{prefix}:footnote {prefix}:id=\"{id}\" {prefix}:type=\"{kind}\"><{prefix}:p><{prefix}:r><{prefix}:{kind}/></{prefix}:r></{prefix}:p></{prefix}:footnote>"
+        )
+    };
+    let lines = |prefix: &str| line("0", "separator", prefix) + &line("1", "continuationSeparator", prefix);
+    let settings = ("settings", "<w:footnotePr><w:footnote w:id=\"0\"/><w:footnote w:id=\"1\"/></w:footnotePr>");
+    let body = paragraph("", "One") + &paragraph("", "Two");
+    let file = small(&body, &[("footnotes", &lines("w")), settings], &[]);
+    let mut doc = open(&file);
+    run(&mut doc, "footnote.insert", json!({"text": "Seen in May"}));
+    let saved = save(&doc);
+    let notes = text(&saved, "word/footnotes.xml");
+    assert!(notes.contains(&lines("w")) && notes.contains("<w:footnote w:id=\"2\">") && notes.contains("Seen in May"), "{notes}");
+    assert!(text(&saved, TEXT).contains("<w:footnoteReference w:id=\"2\"/>"));
+
+    // The part is this kit's alone where the file calls its elements otherwise: the lines are there.
+    let other = format!("{HEAD}<x:footnotes xmlns:x=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{}</x:footnotes>", lines("x"));
+    let file = small(&body, &[("footnotes", &other), settings], &[]);
+    let mut doc = open(&file);
+    assert!(save(&doc) == file);
+    run(&mut doc, "footnote.insert", json!({"text": "Seen in May"}));
+    let notes = text(&save(&doc), "word/footnotes.xml");
+    for id in ["0", "1", "2"] {
+        assert_eq!(notes.matches(&format!("w:id=\"{id}\"")).count(), 1, "{notes}");
+    }
+}
+
+/// A list started anew is one more of the same definition, by the numbers the file has for them; also
+/// where the document was opened with its stored state, which numbers lists from one.
+#[test]
+fn a_list_started_anew_is_made_by_a_definition_of_the_file() {
+    let item = |text: &str| paragraph("<w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"7\"/></w:numPr></w:pPr>", text);
+    let numbering = "<w:abstractNum w:abstractNumId=\"9\" own:from=\"hand\"><w:multiLevelType w:val=\"singleLevel\"/><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/>\
+        <w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr></w:lvl></w:abstractNum>\
+        <w:num w:numId=\"7\"><w:abstractNumId w:val=\"9\"/></w:num>";
+    let file = small(&(item("One") + &item("Two") + &item("Three")), &[("numbering", numbering)], &[]);
+    let first = open(&file);
+    let stored = DocDocument::open_with_kdm_state_keeping(NAME, &file, &first.snapshot().unwrap(), &first.blobs().unwrap(), true).unwrap();
+    for mut doc in [first, stored] {
+        assert!(save(&doc) == file);
+        run(&mut doc, "select.text", json!({"text": "Two"}));
+        run(&mut doc, "paragraph.restartNumbering", json!({}));
+        let saved = save(&doc);
+        let lists = text(&saved, "word/numbering.xml");
+        assert!(lists.contains(numbering), "{lists}");
+        assert_eq!(lists.matches("<w:abstractNumId w:val=\"9\"/>").count(), 2, "{lists}");
+        assert_eq!((lists.matches("<w:num ").count(), lists.matches("<w:num w:numId=\"8\">").count()), (2, 1), "{lists}");
+        let main = text(&saved, TEXT);
+        assert_eq!(["7", "8"].map(|id| main.matches(&format!("<w:numId w:val=\"{id}\"/>")).count()), [1, 2], "{main}");
+    }
+}
+
+/// Another program may have a second word for what this kit writes. Where that changed, the file's
+/// word goes: it would be read after the new one, or before it.
+#[test]
+fn what_the_file_says_in_other_words_does_not_stay_beside_the_new() {
+    let red = "<w:start w:val=\"single\" w:sz=\"4\" w:color=\"FF0000\"/>";
+    let table = format!(
+        "<w:tbl><w:tblPr><w:tblBorders>{red}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr>{}</w:tc></w:tr></w:tbl>",
+        paragraph("", "Cell")
+    );
+    let link = "<w:p><w:hyperlink r:id=\"site\" w:anchor=\"old\" w:tooltip=\"Here\"><w:r><w:t>Site</w:t></w:r></w:hyperlink></w:p>";
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"Quiet\"><w:name w:val=\"Quiet\"/><w:hidden/><w:own/></w:style>\
+        <w:style w:styleId=\"Plain\"><w:name w:val=\"Plain\"/><w:rPr><w:b/></w:rPr></w:style>";
+    let file = small(&(table + link + &paragraph("", "End")), &[("styles", styles)], &[("site", "https://example.org/a")]);
+
+    let mut doc = open(&file);
+    run(&mut doc, "select.text", json!({"text": "Cell"}));
+    run(&mut doc, "table.borders", json!({"kind": "left", "color": {"rgb": "#0000FF"}}));
+    let main = text(&save(&doc), TEXT);
+    assert!(main.contains("<w:left ") && main.contains("0000FF") && !main.contains("<w:start "), "{main}");
+
+    let mut doc = open(&file);
+    run(&mut doc, "select.text", json!({"text": "Site"}));
+    run(&mut doc, "link.insert", json!({"url": "https://example.org/b"}));
+    let saved = save(&doc);
+    assert!(!text(&saved, TEXT).contains("w:anchor"), "{}", text(&saved, TEXT));
+    assert!(text(&saved, "word/_rels/document.xml.rels").contains("https://example.org/b"));
+
+    let mut doc = open(&file);
+    run(&mut doc, "style.setVisibility", json!({"style": "Quiet", "hidden": false}));
+    run(&mut doc, "style.set", json!({"style": "Plain", "marks": {"italic": true}}));
+    let looks = text(&save(&doc), "word/styles.xml");
+    assert!(!looks.contains("idden") && looks.contains("<w:own/>"), "{looks}");
+    assert_eq!(looks.matches("w:styleId=\"Plain\"").count(), 1, "{looks}");
+    assert!(looks.contains("<w:i/>"), "{looks}");
+}
+
+/// An answer has the range of what it answers. The file has the answer's marks first, this kit the
+/// others: with the answer deleted nothing names it any more.
+#[test]
+fn a_deleted_answer_is_named_nowhere() {
+    const PARAGRAPHS: &str = "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
+    let mark = |what: &str, id: &str| format!("<w:{what} w:id=\"{id}\"/>");
+    let sign = |id: &str| format!("<w:r>{}</w:r>", mark("commentReference", id));
+    let body = [
+        "<w:p>".to_owned(),
+        mark("commentRangeStart", "2"),
+        mark("commentRangeStart", "1"),
+        "<w:r><w:t>Quay</w:t></w:r>".to_owned(),
+        mark("commentRangeEnd", "2"),
+        sign("2"),
+        mark("commentRangeEnd", "1"),
+        sign("1"),
+        "</w:p>".to_owned(),
+    ]
+    .concat();
+    let comment = |id: &str, text: &str| {
+        format!(
+            "<w:comment w:id=\"{id}\" w:author=\"Ada\" w:initials=\"A\" w:date=\"2026-03-0{id}T08:00:00Z\"><w:p {PARAGRAPHS} w14:paraId=\"0000000{id}\"><w:r><w:t>{text}</w:t></w:r></w:p></w:comment>"
+        )
+    };
+    let threads = format!(
+        "{HEAD}<w15:commentsEx xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\"><w15:commentEx w15:paraId=\"00000001\" w15:done=\"0\"/>\
+         <w15:commentEx w15:paraId=\"00000002\" w15:paraIdParent=\"00000001\" w15:done=\"0\"/></w15:commentsEx>"
+    );
+    let remarks = comment("1", "Which one?") + &comment("2", "The north one");
+    let file = small(&(body + &paragraph("", "End")), &[("comments", &remarks), ("commentsExtended", &threads)], &[]);
+    let mut doc = open(&file);
+    assert!(save(&doc) == file);
+    let all = run(&mut doc, "comment.list", json!({}));
+    let answer = all[0]["comments"][1]["id"].as_str().unwrap_or_else(|| panic!("{all}")).to_owned();
+    run(&mut doc, "comment.delete", json!({"comment": answer}));
+    let saved = save(&doc);
+    let main = text(&saved, TEXT);
+    assert!(!main.contains("w:id=\"2\"") && main.contains(&mark("commentReference", "1")), "{main}");
+    assert!(!text(&saved, "word/comments.xml").contains("The north one"));
+}
+
+#[test]
+fn macros_left_out_of_one_file_are_in_the_next() {
+    let word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+    let mut all = parts(&small(&paragraph("", "One"), &[], &[]));
+    let mut put = |name: &str, was: &str, is: &str| {
+        let text = String::from_utf8(all.get(name).unwrap().clone()).unwrap();
+        assert!(text.contains(was), "{text}");
+        all.insert(name.to_owned(), text.replace(was, is).into_bytes());
+    };
+    put("[Content_Types].xml", word, "application/vnd.ms-word.document.macroEnabled.main+xml");
+    put("[Content_Types].xml", "</Types>", "<Default Extension=\"bin\" ContentType=\"application/vnd.ms-office.vbaProject\"/></Types>");
+    put(
+        "word/_rels/document.xml.rels",
+        "</Relationships>",
+        "<Relationship Id=\"macros\" Type=\"http://schemas.microsoft.com/office/2006/relationships/vbaProject\" Target=\"vbaProject.bin\"/></Relationships>",
+    );
+    all.insert("word/vbaProject.bin".to_owned(), b"a project".to_vec());
+    let file = package(all.iter().map(|(name, data)| (name.as_str(), data.clone())).collect());
+
+    let mut doc = DocDocument::open("Letter.docm", &file).unwrap();
+    replace(&mut doc, "One", "Two");
+    let plain = doc.save(Some("Letter.docx")).unwrap();
+    doc.mark_saved();
+    assert!(!parts(&plain).contains_key("word/vbaProject.bin"));
+    let saved = doc.save(Some("Letter.docm")).unwrap();
+    assert_eq!(parts(&saved).get("word/vbaProject.bin").map(Vec::as_slice), Some(&b"a project"[..]));
+    assert!(text(&saved, "[Content_Types].xml").contains("macroEnabled.main+xml"));
+    assert!(text(&saved, "word/_rels/document.xml.rels").contains("vbaProject.bin"));
+}
+
+/// Opened by the command an editor has for it, the file is the file as well.
+#[test]
+fn a_file_opened_by_command_is_saved_as_it_was() {
+    let file = file();
+    let mut doc = open(&small(&paragraph("", "Another"), &[], &[]));
+    run(&mut doc, "file.open", json!({"path": NAME, "data": base64::engine::general_purpose::STANDARD.encode(&file)}));
+    assert!(save(&doc) == file, "{:?}", differ(&file, &save(&doc)));
+}
+
+/// What a file says of itself stays out once it was taken out, and is back when that is undone.
+#[test]
+fn what_the_file_says_of_itself_comes_back_with_an_undo_alone() {
+    let file = file();
+    let mut doc = open(&file);
+    run(&mut doc, "file.inspect", json!({"remove": ["properties"]}));
+    replace(&mut doc, "truly", "sincerely");
+    let own = |bytes: &[u8]| {
+        ["docProps/core.xml", "docProps/app.xml"]
+            .map(|name| parts(bytes).get(name).map(|data| String::from_utf8_lossy(data).into_owned()).unwrap_or_default())
+            .concat()
+    };
+    let taken = own(&save(&doc));
+    assert!(!taken.contains("R. Lee") && !taken.contains("Port office"), "{taken}");
+    run(&mut doc, "edit.undo", json!({}));
+    run(&mut doc, "edit.undo", json!({}));
+    assert!(save(&doc) == file, "{:?}", differ(&file, &save(&doc)));
+    replace(&mut doc, "truly", "sincerely");
+    let back = own(&save(&doc));
+    assert!(back.contains("<Manager>R. Lee</Manager>") && back.contains("Draft"), "{back}");
 }

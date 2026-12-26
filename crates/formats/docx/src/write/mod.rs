@@ -212,7 +212,7 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
 
 /// Write a package of the given flavour (`.docx`, `.docm`, `.dotx`, `.dotm`).
 pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
-    let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true };
+    let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
     zip_entries(&written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries)
 }
 
@@ -227,12 +227,15 @@ pub(crate) struct Beside {
     /// Drawings get ids after this one.
     pub(crate) last_drawing: u32,
     /// The parts with the footnotes and with the endnotes are there anyhow, for the lines above the
-    /// notes: only the text's notes are written, also where there are none.
+    /// notes: they are written with those of the file ([`Names::marks`]), also where there are no
+    /// notes.
     pub(crate) notes: [bool; 2],
     /// Comments get the parts that say which is an answer, which is resolved and when it was written.
     pub(crate) threads: bool,
     /// In a document whose paragraphs have ids, one without an id gets one.
     pub(crate) ids: bool,
+    /// The part with the styles is written.
+    pub(crate) styles: bool,
 }
 
 /// The parts of a package, and which of them hold what.
@@ -402,15 +405,20 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
         let mut prels = PartRels::default();
         let mut w = W::new();
         w.open(root, &ns_refs);
-        for (id, kind) in [("-1", "separator"), ("0", "continuationSeparator")].into_iter().filter(|_| !theirs) {
-            w.open(tag, &[("w:type", kind), ("w:id", id)]);
+        let own = [("separator", -1), ("continuationSeparator", 0)].map(|(kind, id)| (kind.to_owned(), id)).to_vec();
+        let marks = if theirs { wr.names.marks.get(usize::from(!foot)).cloned().unwrap_or_default() } else { own };
+        for (kind, id) in &marks {
+            w.open(tag, &[("w:type", kind), ("w:id", &id.to_string())]);
             w.open("w:p", &[]);
             w.open("w:pPr", &[]);
             w.empty("w:spacing", &[("w:after", "0"), ("w:line", "240"), ("w:lineRule", "auto")]);
             w.close("w:pPr");
-            w.open("w:r", &[]);
-            w.empty(if kind == "separator" { "w:separator" } else { "w:continuationSeparator" }, &[]);
-            w.close("w:r");
+            if let Some(line) = [("separator", "w:separator"), ("continuationSeparator", "w:continuationSeparator")].iter().find(|(of, _)| of == kind)
+            {
+                w.open("w:r", &[]);
+                w.empty(line.1, &[]);
+                w.close("w:r");
+            }
             w.close("w:p");
             w.close(tag);
         }
@@ -555,7 +563,7 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
     }
 
     // A styles part that could not be read stays as it was while no text names a style.
-    if names_a_style(doc) || !embed::kept_roots(doc).iter().any(|(_, kind, _)| rel_is(kind, rt::STYLES)) {
+    if beside.styles && (names_a_style(doc) || !embed::kept_roots(doc).iter().any(|(_, kind, _)| rel_is(kind, rt::STYLES))) {
         rels.add(rt::STYLES, "styles.xml", false);
         push_part(
             &mut entries,

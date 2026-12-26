@@ -47,6 +47,10 @@ pub(crate) struct Reader<'p> {
     media_by_path: HashMap<String, String>,
     hf_by_path: HashMap<String, u32>,
     pub footnotes: HashMap<i64, u32>,
+    /// What stands among the footnotes and the endnotes beside those of the text, and the highest
+    /// number there ([`Names::marks`]).
+    note_marks: [Vec<(String, i64)>; 2],
+    last_note: [i64; 2],
     pub endnotes: HashMap<i64, u32>,
     /// The note being read (kind, part id): its `w:footnoteRef` / `w:endnoteRef` mark is a
     /// reference to itself.
@@ -128,6 +132,8 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         media_by_path: HashMap::new(),
         hf_by_path: HashMap::new(),
         footnotes: HashMap::new(),
+        note_marks: Default::default(),
+        last_note: [0; 2],
         endnotes: HashMap::new(),
         current_note: None,
         comment_map: HashMap::new(),
@@ -287,6 +293,8 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         flavor: ContentTypes::read(&pkg).of(&main).and_then(Flavor::of_content_type).unwrap_or_default(),
         stories: r.hf_by_path.iter().map(|(path, part)| (*part, path.clone())).collect(),
         notes: [by_part(&r.footnotes), by_part(&r.endnotes)],
+        marks: std::mem::take(&mut r.note_marks),
+        last_note: r.last_note,
         comments: r.comment_map.iter().map(|(number, id)| (*id, number.clone())).collect(),
         normal: r.pc.alias.iter().find(|(_, is)| *is == "Normal").map(|(id, _)| id.clone()),
         mentions: skip.into_iter().next(),
@@ -305,7 +313,12 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
     crate::sources::read(&mut doc);
     crate::watermark::take(&mut doc);
     plain_stacking(&mut doc);
-    let names = Names { paragraphs: crate::names::all_para_ids(&doc), ..names };
+    let names = Names {
+        paragraphs: crate::names::all_para_ids(&doc),
+        lists: doc.numbering.nums.iter().map(|list| (list.id, list.id)).collect(),
+        definitions: doc.numbering.abstracts.iter().map(|one| (one.id, one.id)).collect(),
+        ..names
+    };
     Ok((doc, unread, names))
 }
 
@@ -1177,11 +1190,18 @@ impl Reader<'_> {
         let Some(root) = self.xml(path)? else { return Ok(()) };
         let rels = self.pkg.rels(path);
         let tag = if foot { "w:footnote" } else { "w:endnote" };
+        let at = usize::from(!foot);
         for n in root.children(tag) {
-            if n.attr("w:type").is_some_and(|t| t != "normal") {
+            let Some(fid) = n.attr("w:id").and_then(int) else { continue };
+            if let Some(last) = self.last_note.get_mut(at) {
+                *last = fid.max(*last);
+            }
+            if let Some(kind) = n.attr("w:type").filter(|kind| *kind != "normal") {
+                if let Some(marks) = self.note_marks.get_mut(at) {
+                    marks.push((kind.to_owned(), fid));
+                }
                 continue;
             }
-            let Some(fid) = n.attr("w:id").and_then(int) else { continue };
             if self.doc.parts.len() >= MAX_PARTS {
                 break;
             }

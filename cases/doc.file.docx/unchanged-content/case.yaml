@@ -9,7 +9,11 @@ intent: >-
   paragraph alone differs in the main part and every other part is the file's; so for a paragraph put
   in. A new comment takes a number of its own and leaves the one there is, a changed style leaves the
   text and the other styles, and saved as a template the content is the same. The same holds for a
-  second change after a save.
+  second change after a save. What is new fits in with what was there: a first footnote leaves the
+  lines above the notes, a list started anew has a definition of the file, a file without styles gets
+  them with the first that is used, and no second word of the file's for a border, a link or a hidden
+  style stays beside the new one. What was taken out stays out: an answer in a thread, the author of
+  the file, the macros in a file without them.
 layer: gate
 source:
   kind: synthetic

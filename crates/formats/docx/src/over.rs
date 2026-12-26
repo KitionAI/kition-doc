@@ -71,12 +71,19 @@ pub fn write_over<K>(
     let known = if given.new.is_empty() { Cow::Borrowed(base.doc) } else { Cow::Owned(without_para_ids(base.doc, &given.new)) };
     // Both writings are of the file's kind: the main part says of itself which it is.
     let kind = base.names.flavor;
-    let beside = theirs.beside(kind.macros() && flavor.macros());
+    let beside = theirs.beside(flavor.macros());
     let threads = beside.threads || now.doc.comments.values().any(|comment| comment.parent.is_some() || comment.resolved);
     let [was, is] = KeptStyles::of_both(&known, now.doc);
-    let before = theirs.placed(written(&known, kind, Beside { macros: kind.macros(), ids: false, ..beside }, base.names, &was), base.names);
+    let as_read = Beside { macros: kind.macros(), ids: false, ..beside };
+    let before = theirs.placed(written(&known, kind, as_read, base.names, &was), base.names);
     let after = theirs.placed(written(now.doc, kind, Beside { threads, ..beside }, &names, &is), &names);
-    let (Some(before), Some(after)) = (before, after) else { return alone() };
+    let (Some(mut before), Some(after)) = (before, after) else { return alone() };
+    // A file without styles gets those of the document once anything names one it did not before.
+    if theirs.single(rt::STYLES).is_none() && !styles_named(&after.parts).is_subset(&styles_named(&before.parts)) {
+        let placed = theirs.placed(written(&known, kind, Beside { styles: false, ..as_read }, base.names, &was), base.names);
+        let Some(without) = placed else { return alone() };
+        before = without;
+    }
     if !own_properties && kind == flavor && before.parts.alike(&after.parts) {
         return Ok((file.bytes.to_vec(), Some(now.names.clone())));
     }
@@ -106,7 +113,8 @@ pub fn write_over<K>(
 /// `now` as a file of it reads, written and read back once, with the names the file it was read from
 /// has for its things.
 pub fn reread(now: Named<'_>) -> Result<(Document, Names), DocxError> {
-    let beside = Beside { macros: now.names.flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true };
+    let beside =
+        Beside { macros: now.names.flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
     let written = written(now.doc, now.names.flavor, beside, now.names, &KeptStyles::of(now.doc));
     let (doc, _, read) = crate::read::read_named(&zip_entries(&written.entries)?)?;
     let called = |name: &str| written.stories.iter().find(|(_, own)| own == name).and_then(|(id, _)| now.names.stories.get(id)).cloned();
@@ -190,6 +198,8 @@ impl Theirs {
         let was: HashMap<&String, String> = base.names.comments.iter().filter_map(|(id, number)| Some((number, durable(base.doc, id)?))).collect();
         names.comments.retain(|id, number| durable(now.doc, id).is_none_or(|is| was.get(&*number).is_none_or(|was| *was == is)));
         names.taken = base.names.comments.values().cloned().collect();
+        let numbering = self.single(rt::NUMBERING).and_then(|name| self.parts.get(name)).map_or(&[][..], |bytes| bytes.as_slice());
+        names.number_lists(now.doc, ["w:numId", "w:abstractNumId"].map(|of| numbers(numbering, of).collect()));
         names
     }
 
@@ -204,11 +214,12 @@ impl Theirs {
         let last = |attribute: &str| last_before_a_gap(xml().flat_map(|bytes| numbers(bytes, attribute)).collect());
         Beside {
             macros,
-            last_change: last(" w:id=\""),
-            last_drawing: last(" id=\""),
+            last_change: last("w:id"),
+            last_drawing: last("id"),
             notes: [rt::FOOTNOTES, rt::ENDNOTES].map(|kind| self.single(kind).is_some()),
             threads: self.single(rt::COMMENTS_EX).is_some(),
             ids: true,
+            styles: true,
         }
     }
 
@@ -217,7 +228,8 @@ impl Theirs {
     fn placed(&self, written: Written, names: &Names) -> Option<Placed> {
         let mut parts = Parts::default();
         for (name, bytes) in written.entries {
-            let bytes = if written.kept.contains(&name) { bytes } else { with_normal(bytes, &name, names.normal.as_deref()) };
+            let own = !written.kept.contains(&name) && name.starts_with("word/") && name.ends_with(".xml");
+            let bytes = if own { with_lists(with_normal(bytes, &name, names.normal.as_deref()), names) } else { bytes };
             parts.put(&name, bytes);
         }
         // What each is called now, and the file's parts that are given.
@@ -338,12 +350,57 @@ fn with_normal(bytes: Vec<u8>, name: &str, normal: Option<&str>) -> Vec<u8> {
     }
 }
 
-/// The numbers a part gives in `attribute`, which is written with the quote its value begins with.
-fn numbers<'a>(bytes: &'a [u8], attribute: &'a str) -> impl Iterator<Item = u32> + 'a {
+/// The part as written, with the numbers the file has for lists and their definitions where the
+/// document has its own.
+fn with_lists(bytes: Vec<u8>, names: &Names) -> Vec<u8> {
+    let differs = |numbers: &BTreeMap<u32, u32>| numbers.iter().any(|(own, theirs)| own != theirs);
+    if !differs(&names.lists) && !differs(&names.definitions) {
+        return bytes;
+    }
+    let Ok(mut text) = String::from_utf8(bytes.clone()) else { return bytes };
+    for (before, numbers) in [
+        ("<w:numId w:val=\"", &names.lists),
+        ("<w:num w:numId=\"", &names.lists),
+        ("<w:abstractNumId w:val=\"", &names.definitions),
+        ("<w:abstractNum w:abstractNumId=\"", &names.definitions),
+    ] {
+        let mut pieces = text.split(before);
+        let mut out = pieces.next().unwrap_or_default().to_owned();
+        for piece in pieces {
+            out.push_str(before);
+            let (own, rest) = piece.split_at(piece.find('"').unwrap_or(0));
+            match own.parse().ok().and_then(|own: u32| numbers.get(&own)) {
+                Some(theirs) => out.push_str(&theirs.to_string()),
+                None => out.push_str(own),
+            }
+            out.push_str(rest);
+        }
+        text = out;
+    }
+    text.into_bytes()
+}
+
+/// The styles the text, its tables and paragraphs name, by their ids.
+fn styles_named(parts: &Parts) -> BTreeSet<&str> {
+    let texts = parts.names().filter(|name| name.ends_with(".xml") && !name.ends_with("styles.xml")).filter_map(|name| parts.get(name));
+    let mut out = BTreeSet::new();
+    for text in texts.filter_map(|bytes| std::str::from_utf8(bytes).ok()) {
+        for of in ["<w:pStyle w:val=\"", "<w:rStyle w:val=\"", "<w:tblStyle w:val=\""] {
+            out.extend(text.match_indices(of).filter_map(|(at, _)| text.get(at + of.len()..)?.split('"').next()));
+        }
+    }
+    out
+}
+
+/// The numbers a part gives in the attribute `name`.
+fn numbers<'a>(bytes: &'a [u8], name: &'a str) -> impl Iterator<Item = u32> + 'a {
     let text = std::str::from_utf8(bytes).unwrap_or_default();
-    text.match_indices(attribute).filter_map(move |(at, _)| {
-        let value = text.get(at + attribute.len()..)?;
-        value.get(..value.find('"').filter(|end| *end <= 10)?)?.parse().ok()
+    text.match_indices(name).filter_map(move |(at, _)| {
+        text.get(..at)?.ends_with(|c: char| c.is_ascii_whitespace()).then_some(())?;
+        let value = text.get(at + name.len()..)?.trim_ascii_start().strip_prefix('=')?.trim_ascii_start();
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let value = value.get(1..)?;
+        value.get(..value.find(quote).filter(|end| *end <= 10)?)?.parse().ok()
     })
 }
 
@@ -367,10 +424,21 @@ mod tests {
 
     #[test]
     fn new_numbers_follow_those_of_the_file() {
-        let text = br#"<w:p w:id="7"/><w:ins w:id="12" w:author="4"/><x id="900000000"/><x w:id="-1"/><x id="rId4"/>"#;
-        assert_eq!(last_before_a_gap(numbers(text, " w:id=\"").collect()), 12);
-        assert_eq!(last_before_a_gap(numbers(text, " id=\"").collect()), 0, "far below one given at random");
+        let text = br#"<w:p w:id="7"/><w:ins w:id = '12' w:author="4"/><x id="900000000"/><x w:id="-1"/><x id="rId4"/>"#;
+        assert_eq!(last_before_a_gap(numbers(text, "w:id").collect()), 12);
+        assert_eq!(last_before_a_gap(numbers(text, "id").collect()), 0, "far below one given at random");
         assert_eq!(last_before_a_gap(BTreeSet::new()), 0);
+    }
+
+    #[test]
+    fn lists_are_numbered_as_the_file_has_them() {
+        let names = Names { lists: BTreeMap::from([(1, 7), (7, 8)]), definitions: BTreeMap::from([(1, 9)]), ..Names::default() };
+        let part =
+            br#"<w:abstractNum w:abstractNumId="1"/><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:numId w:val="7"/><w:numId w:val="0"/>"#;
+        let is = String::from_utf8(with_lists(part.to_vec(), &names)).unwrap();
+        let own =
+            r#"<w:abstractNum w:abstractNumId="9"/><w:num w:numId="7"><w:abstractNumId w:val="9"/></w:num><w:numId w:val="8"/><w:numId w:val="0"/>"#;
+        assert_eq!(is, own);
     }
 
     #[test]

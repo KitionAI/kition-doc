@@ -1,5 +1,5 @@
 //! What an open file calls the things of its document: the parts its headers and footers are in,
-//! the numbers of its notes and comments, and its default paragraph style. A document written over
+//! the numbers of its notes, comments and lists, and its default paragraph style. A document written over
 //! that file ([`crate::write_over`]) says the same of them, so that what nobody changed is as the
 //! file has it.
 
@@ -19,10 +19,18 @@ pub struct Names {
     pub(crate) stories: BTreeMap<u32, String>,
     /// The number of each footnote and endnote.
     pub(crate) notes: [BTreeMap<u32, i64>; 2],
+    /// Of the footnotes and of the endnotes: what stands there beside the notes of the text (the line
+    /// above them), each by its type and its number.
+    pub(crate) marks: [Vec<(String, i64)>; 2],
+    /// The highest number any footnote or endnote has there.
+    pub(crate) last_note: [i64; 2],
     /// The number of each comment, as the file writes it.
     pub(crate) comments: BTreeMap<u32, String>,
     /// Numbers of comments that no other gets, though the document has none by them.
     pub(crate) taken: BTreeSet<String>,
+    /// The number of each list, and of each definition lists are made by.
+    pub(crate) lists: BTreeMap<u32, u32>,
+    pub(crate) definitions: BTreeMap<u32, u32>,
     /// The ids its paragraphs and rows have (`w14:paraId`).
     pub(crate) paragraphs: HashSet<u32>,
     /// The id of the default paragraph style where that is not `Normal`.
@@ -39,12 +47,12 @@ impl Names {
 
     /// The number of the footnote (or endnote) `part`: the file's, or the next no note has.
     pub(crate) fn note(&mut self, part: u32, foot: bool) -> i64 {
-        let [feet, ends] = &mut self.notes;
-        let notes = if foot { feet } else { ends };
+        let at = usize::from(!foot);
+        let (Some(notes), Some(last)) = (self.notes.get_mut(at), self.last_note.get(at)) else { return 0 };
         if let Some(number) = notes.get(&part) {
             return *number;
         }
-        let next = notes.values().max().map_or(1, |last| last.saturating_add(1).max(1));
+        let next = notes.values().chain([last]).max().map_or(1, |last| last.saturating_add(1).max(1));
         notes.insert(part, next);
         next
     }
@@ -53,26 +61,58 @@ impl Names {
     /// next.
     pub(crate) fn number_comments(&mut self, doc: &Document) {
         let mut taken: BTreeSet<String> = self.comments.values().chain(&self.taken).cloned().collect();
-        let mut next = taken.iter().filter_map(|id| id.parse::<u32>().ok()).max().map_or(0, |last| last.saturating_add(1));
+        let mut next = taken.iter().filter_map(|id| id.parse::<u32>().ok()).max().map_or(0, |last| last.wrapping_add(1));
         for id in doc.comments.keys().filter(|id| !self.comments.contains_key(id)).copied().collect::<Vec<_>>() {
             let mut number = id;
             while !taken.insert(number.to_string()) {
                 number = next;
-                next = next.saturating_add(1);
+                next = next.wrapping_add(1);
             }
             self.comments.insert(id, number.to_string());
         }
     }
 
+    /// Gives each list of `doc` and each definition a number: the file's, its own where nothing there
+    /// has that, or the next. `there`: the numbers its lists and its definitions have in the file.
+    pub(crate) fn number_lists(&mut self, doc: &Document, there: [BTreeSet<u32>; 2]) {
+        fn number(known: &mut BTreeMap<u32, u32>, is: &BTreeSet<u32>, mut taken: BTreeSet<u32>) {
+            taken.extend(known.values());
+            taken.insert(0);
+            known.retain(|id, _| is.contains(id));
+            let mut next = taken.last().map_or(1, |last| last.wrapping_add(1));
+            for id in is {
+                if known.contains_key(id) {
+                    continue;
+                }
+                let mut own = *id;
+                while !taken.insert(own) {
+                    own = next;
+                    next = next.wrapping_add(1);
+                }
+                known.insert(*id, own);
+            }
+        }
+        let [lists, definitions] = there;
+        number(&mut self.lists, &doc.numbering.nums.iter().map(|list| list.id).filter(|id| *id != 0).collect(), lists);
+        number(&mut self.definitions, &doc.numbering.abstracts.iter().map(|one| one.id).collect(), definitions);
+    }
+
     /// The same names for another view of the document, whose headers, footers, notes and comments
-    /// are those of this one by `parts` and `comments`: a KDM state numbers them its own way.
+    /// are those of this one by `parts` and `comments`, and its lists and their definitions by
+    /// `lists`: a KDM state numbers them its own way.
     #[must_use]
-    pub fn numbered_as(self, parts: &BTreeMap<u32, u32>, comments: &BTreeMap<u32, u32>) -> Names {
+    pub fn numbered_as(self, parts: &BTreeMap<u32, u32>, comments: &BTreeMap<u32, u32>, lists: [&BTreeMap<u32, u32>; 2]) -> Names {
         let part = |id: u32| parts.get(&id).copied();
+        let list = |numbers: BTreeMap<u32, u32>, is: &BTreeMap<u32, u32>| {
+            numbers.into_iter().filter_map(|(id, number)| Some((*is.get(&id)?, number))).collect()
+        };
+        let [own, definitions] = lists;
         Names {
             stories: self.stories.into_iter().filter_map(|(id, name)| Some((part(id)?, name))).collect(),
             notes: self.notes.map(|notes| notes.into_iter().filter_map(|(id, number)| Some((part(id)?, number))).collect()),
             comments: self.comments.into_iter().filter_map(|(id, number)| Some((*comments.get(&id)?, number))).collect(),
+            lists: list(self.lists, own),
+            definitions: list(self.definitions, definitions),
             ..self
         }
     }
@@ -128,4 +168,41 @@ pub(crate) fn without_para_ids(doc: &Document, gone: &HashSet<u32>) -> Document 
     clear(&mut doc.body, gone, 0);
     doc.parts.values_mut().for_each(|part| clear(&mut part.blocks, gone, 0));
     doc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kition_doc_doc::Comment;
+    use kition_doc_doc::numbering::{AbstractNum, Num};
+
+    #[test]
+    fn a_new_comment_finds_a_number_also_after_the_last_there_is() {
+        let mut names = Names { comments: BTreeMap::from([(1, "3".into()), (2, "4294967295".into())]), ..Names::default() };
+        let mut doc = Document::new();
+        for id in [1, 2, 3] {
+            doc.comments.insert(id, Comment::default());
+        }
+        names.number_comments(&doc);
+        assert_eq!(names.comments[&3], "0");
+    }
+
+    #[test]
+    fn lists_have_the_numbers_of_the_file_and_new_ones_none_of_them() {
+        // The document numbers its lists from one; the file has them as 7 and 9, and one more.
+        let mut names = Names { lists: BTreeMap::from([(1, 7), (2, 9)]), definitions: BTreeMap::from([(1, 4)]), ..Names::default() };
+        let mut doc = Document::new();
+        doc.numbering.nums = [1, 3, 9].map(|id| Num { id, abstract_id: 1, ..Num::default() }).to_vec();
+        doc.numbering.abstracts = vec![AbstractNum { id: 1, name: None, levels: Vec::new() }, AbstractNum { id: 2, name: None, levels: Vec::new() }];
+        names.number_lists(&doc, [BTreeSet::from([3, 7, 9]), BTreeSet::from([4])]);
+        assert_eq!(names.lists, BTreeMap::from([(1, 7), (3, 10), (9, 11)]), "none by the number of the one that went");
+        assert_eq!(names.definitions, BTreeMap::from([(1, 4), (2, 2)]));
+    }
+
+    #[test]
+    fn a_new_note_comes_after_all_that_is_there() {
+        let mut names = Names { last_note: [1, 0], ..Names::default() };
+        assert_eq!((names.note(5, true), names.note(6, true), names.note(7, false)), (2, 3, 1));
+        assert_eq!(Names::default().note(5, true), 1);
+    }
 }

@@ -374,6 +374,10 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     };
     s.set_document(doc);
     s.unread_parts = unread;
+    // What it gives its paragraphs is no change to the file.
+    if s.stable_ids {
+        s.doc.ensure_tool_ids();
+    }
     s.read_from(file.numbered_as(s.doc.clone()));
     s.path = Some(path.into());
     // A document opened with a password is saved with it again.

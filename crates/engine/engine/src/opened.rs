@@ -6,8 +6,8 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use kdm_model::{DocSession, pairs};
-use kition_doc_doc::Document;
+use kdm_model::{DocSession, Pairs, pairs};
+use kition_doc_doc::{DocProps, Document};
 use kition_doc_docx::{Flavor, Named, Names, write_over};
 use kition_office_core::original::Source;
 
@@ -28,8 +28,11 @@ pub struct Opened {
     /// The document of a KDM state stored beside the file, as it was opened, where that holds more
     /// than the file (a commenter's comments) and it is not known yet what is what.
     stored: RefCell<Option<Document>>,
-    /// What the file says of itself was taken out: nothing of that is the file's any more.
+    /// Nothing of what the file says of itself is the document's.
     bare: bool,
+    /// That was taken out of the document: what it said of itself before and after. It is the file's
+    /// again once that is undone.
+    emptied: Option<(DocProps, DocProps)>,
 }
 
 impl Opened {
@@ -46,7 +49,7 @@ impl Opened {
         let source = self.source.borrow();
         let Some(file) = source.file() else { return Opened::default() };
         let Some(pairs) = pairs(&file.known.doc, &is) else { return Opened::default() };
-        let names = file.known.names.clone().numbered_as(&pairs.parts, &pairs.comments);
+        let names = numbered(&file.known.names, &pairs);
         Opened { source: RefCell::new(Source::read("", file.bytes.clone(), Known { doc: is, open: names.clone(), names })), ..Opened::default() }
     }
 
@@ -64,8 +67,8 @@ impl Opened {
         let Some(stored) = self.stored.take() else { return };
         let read = |known: &Known| {
             let doc = through_a_kdm_state(&known.doc)?;
-            let numbered = |is: &Document| pairs(&known.doc, is).map(|pairs| known.names.clone().numbered_as(&pairs.parts, &pairs.comments));
-            Some(Known { names: numbered(&doc)?, open: numbered(&stored)?, doc })
+            let names = |is: &Document| pairs(&known.doc, is).map(|pairs| numbered(&known.names, &pairs));
+            Some(Known { names: names(&doc)?, open: names(&stored)?, doc })
         };
         let settled = self.source.borrow().file().and_then(|file| Some(Source::read("", file.bytes.clone(), read(&file.known)?)));
         self.source.replace(settled.unwrap_or_default());
@@ -76,16 +79,17 @@ impl Opened {
     /// another kind. The file is that one once the host says it was saved ([`Self::saved`]).
     pub fn write(&self, doc: &Document, name: &str) -> Result<Option<Vec<u8>>, String> {
         let Some(flavor) = flavor(name) else { return Ok(None) };
+        let bare = self.bare || self.is_emptied(&doc.properties);
         self.settle();
         let (bytes, names) = {
             let source = self.source.borrow();
             let Some(file) = source.file() else { return Ok(None) };
             let Known { doc: base, names, open } = &file.known;
-            if !self.bare && flavor == names.flavor() && doc == base {
+            if !bare && flavor == names.flavor() && doc == base {
                 (file.bytes.clone(), Some(open.clone()))
             } else {
                 let (now, base) = (Named { doc, names: open }, Named { doc: base, names });
-                let (bytes, names) = write_over(now, base, file, flavor, self.bare).map_err(|error| error.to_string())?;
+                let (bytes, names) = write_over(now, base, file, flavor, bare).map_err(|error| error.to_string())?;
                 (Arc::new(bytes), names)
             }
         };
@@ -120,9 +124,15 @@ impl Opened {
         self.source.borrow().file().map(|file| file.known.doc.clone())
     }
 
-    /// What the file says of itself (who wrote it, for whom) is not to come back.
-    pub fn take_properties_out(&mut self) {
-        self.bare = true;
+    /// What the file says of itself (who wrote it, for whom) is not to come back: the document said
+    /// `was` of itself, and says `is` now.
+    pub fn take_properties_out(&mut self, was: &DocProps, is: &DocProps) {
+        self.emptied = Some((unstamped(was), unstamped(is)));
+    }
+
+    /// Whether what the file says of itself is out of a document that says `is` of itself.
+    fn is_emptied(&self, is: &DocProps) -> bool {
+        self.emptied.as_ref().is_some_and(|(was, left)| was == left || unstamped(is) != *was)
     }
 
     /// The bytes last written reached the file.
@@ -133,6 +143,18 @@ impl Opened {
 
 fn flavor(name: &str) -> Option<Flavor> {
     Flavor::from_ext(name.rsplit('.').next().unwrap_or_default())
+}
+
+/// `names` for a view of the document whose things are those of the one they are of by `pairs`.
+fn numbered(names: &Names, pairs: &Pairs) -> Names {
+    names.clone().numbered_as(&pairs.parts, &pairs.comments, [&pairs.lists, &pairs.definitions])
+}
+
+/// What a document says of itself, without the stamp of its last save.
+fn unstamped(says: &DocProps) -> DocProps {
+    let mut says = says.clone();
+    crate::session::copy_stamp(&DocProps::default(), &mut says);
+    says
 }
 
 /// `doc`, read from a file, as a KDM state made of it gives it back.
