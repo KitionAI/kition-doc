@@ -41,6 +41,12 @@ async function scroll(e, deltaY) {
     return still >= 3
   }, 60)
 }
+/**
+ * Until the view shows the caret after a person's key. The host asks for nothing in between: a run of
+ * the host's that the key's change falls into counts as the host's edit, which leaves the view alone
+ * (`e.paragraph` is such a run; `e.caretInView` only inspects).
+ */
+const followed = (e) => e.until(() => e.caretInView(), 60)
 /** The caret is drawn inside the canvas. */
 async function drawnInView(e) {
   const caret = await e.caretDrawn()
@@ -80,8 +86,8 @@ const list = [
     assert(!(await e.caretInView()), 'scrolling alone leaves the caret out of view')
     const before = (await e.paragraph(5)).paragraph.text
     await e.page.keyboard.type('x')
+    await followed(e)
     await e.until(async () => (await e.paragraph(5)).paragraph.text !== before)
-    await e.until(() => e.caretInView(), 30)
     assert(await e.caretInView(), 'one typed character brings the view back to the caret')
     assert.equal(await e.zoom(), 100, 'at the same zoom')
     await e.page.keyboard.press('ControlOrMeta+z')
@@ -114,9 +120,9 @@ const list = [
     await scroll(e, 2400)
     assert(!(await e.caretInView()), 'page 1 is out of view')
     await e.page.keyboard.press('ControlOrMeta+z')
+    await followed(e)
     await e.until(async () => (await e.paragraph(1)).paragraph.text === before)
     assert.equal((await e.paragraph(1)).paragraph.text, before, 'Cmd+Z took the typing back')
-    await e.until(() => e.caretInView(), 30)
     assert(await e.caretInView(), 'and the view shows the place it was taken back')
   }],
   ['find-scrolls-to-match', async (e) => {
