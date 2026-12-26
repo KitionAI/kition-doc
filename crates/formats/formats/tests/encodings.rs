@@ -23,6 +23,22 @@ fn a_text_file_opens_as_the_text_it_holds() {
     }
 }
 
+/// A file of Western Europe whose only bytes above ASCII are signs before a letter.
+#[test]
+fn degrees_and_micrometres_stay_what_they_are() {
+    for (bytes, holds) in [
+        (&b"180 \xB0C\r\n"[..], "180 \u{b0}C"),
+        (b"Temp (\xB0C)", "Temp (\u{b0}C)"),
+        (b"5 \xB5m ", "5 \u{b5}m"),
+        (b"\xBAC", "\u{ba}C"),
+        (b"\xB0F", "\u{b0}F"),
+    ] {
+        for ext in ["txt", "md", "html"] {
+            assert_eq!(text(ext, bytes), holds, "{ext}");
+        }
+    }
+}
+
 #[test]
 fn a_page_opens_in_the_encoding_it_declares() {
     for ((bytes, holds), names) in
@@ -40,5 +56,7 @@ fn a_page_opens_in_the_encoding_it_declares() {
     // Saved again as UTF-8, a page may keep the charset it had.
     let page = format!("<meta charset=gbk><p>{}</p>", GBK.1);
     assert_eq!(text("html", page.as_bytes()), GBK.1);
+    let korean = b"<meta charset=euc-kr><p>\xBE\xC8\xB3\xE7\xC7\xCF\xBC\xBC\xBF\xE4</p>";
+    assert_eq!(text("html", korean), "\u{c548}\u{b155}\u{d558}\u{c138}\u{c694}");
     assert_eq!(text("html", b"<meta charset=iso-8859-1><p>caf\xE9 \x93x\x94</p>"), "caf\u{e9} \u{201c}x\u{201d}");
 }

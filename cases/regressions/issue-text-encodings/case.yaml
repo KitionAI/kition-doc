@@ -4,7 +4,8 @@ feature: doc.file.documents
 intent: >-
   Text files and web pages in GB 18030 (GBK, GB2312), Big5 and Shift JIS open as the text they hold:
   a page by the charset it declares, a text file by its bytes. Text of Western European Windows
-  opens as before, its accented words and curly quotes included.
+  opens as before, its accented words, curly quotes and signs before a letter (degrees Celsius,
+  micrometres) included.
 layer: gate
 source:
   kind: synthetic

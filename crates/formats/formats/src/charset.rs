@@ -50,15 +50,16 @@ pub fn declared(b: &[u8]) -> Option<&'static Encoding> {
 /// Which share of the bytes above ASCII in `b` are characters `encoding`'s language is written in:
 /// the commonly used ideographs (each standard lists them first, in one range of lead bytes), the
 /// punctuation, kana. Text of another encoding falls on unassigned pairs and rare characters.
+/// A pair Western text has as well ([`is_sign`]) with no other beside it is left out of the count.
 fn reads_as(b: &[u8], encoding: &'static Encoding) -> f32 {
     let (mut common, mut kana, mut all) = (0u32, 0u32, 0u32);
     let mut i = 0;
-    // Whether the character before is of two bytes, or an ASCII letter: an accented letter or two
+    // The character of two bytes before, or whether an ASCII letter is: an accented letter or two
     // within a Latin word are a pair of bytes between ASCII letters.
-    let (mut joined, mut letter) = (false, false);
+    let (mut before, mut letter) = (None, false);
     while let Some(&lead) = b.get(i) {
         if lead < 0x80 {
-            (joined, letter) = (false, lead.is_ascii_alphabetic());
+            (before, letter) = (None, lead.is_ascii_alphabetic());
             i += 1;
             continue;
         }
@@ -71,13 +72,22 @@ fn reads_as(b: &[u8], encoding: &'static Encoding) -> f32 {
             matches!(lead, 0x81..=0x83 | 0x88..=0x98) && matches!(trail, 0x40..=0x7E | 0x80..=0xFC)
         };
         let next = b.get(i + 2).copied().unwrap_or(0);
-        let alone = !joined && next < 0x80 && (letter || next.is_ascii_alphabetic());
+        let alone = before.is_none() && next < 0x80 && (letter || next.is_ascii_alphabetic());
+        let here = (lead, trail);
+        let after = b.get(i + 3).filter(|trail| next >= 0x80 && **trail >= 0x40).map(|trail| (next, *trail));
+        let touches = before.is_some_and(|before| !is_unit(before, here)) || after.is_some_and(|after| !is_unit(here, after));
+        // (Japanese is told by its kana, below.)
+        if pair && !alone && !touches && encoding != SHIFT_JIS && is_sign(here) {
+            (before, letter) = (Some(here), false);
+            i += 2;
+            continue;
+        }
         all += 1;
         common += u32::from(pair && !alone);
         kana += u32::from(pair && matches!((lead, trail), (0x82, 0x9F..=0xF1) | (0x83, 0x40..=0x96)));
         // A pair of any kind is one character; a byte that starts none stands for itself.
         let step = if trail >= 0x40 { 2 } else { 1 };
-        (joined, letter) = (step == 2, false);
+        (before, letter) = ((step == 2).then_some(here), false);
         i += step;
     }
     // Japanese is not written without kana; an English text's curly quotes read as ideographs.
@@ -85,6 +95,21 @@ fn reads_as(b: &[u8], encoding: &'static Encoding) -> f32 {
         return 0.0;
     }
     common as f32 / all as f32
+}
+
+/// Whether the pair is also what Western text has: a sign or an accented capital before an ASCII
+/// character (`°C`, `µm`, `½c`, `År`), or two signs (`§§`, `½°`). Not after `¤` (0xA4), which no
+/// text puts before a letter: the most usual Chinese characters begin with it in Big5.
+fn is_sign((lead, trail): (u8, u8)) -> bool {
+    matches!(lead, 0xA5..=0xC6) && (trail < 0x80 || (lead < 0xC0 && matches!(trail, 0xA5..=0xBF)))
+}
+
+/// Whether the two pairs are a unit with a middle dot between (`µg·h`, `m²·°C`): two signs, not two
+/// characters beside each other.
+fn is_unit(first: (u8, u8), second: (u8, u8)) -> bool {
+    let named = |(_, trail): (u8, u8)| trail.is_ascii_alphabetic() || trail >= 0x80;
+    let dot = first.1 == 0xB7 || second.0 == 0xB7;
+    dot && matches!(first.0, 0xB0 | 0xB2 | 0xB3 | 0xB5) && [first, second].into_iter().all(|pair| is_sign(pair) && named(pair))
 }
 
 #[cfg(test)]
@@ -119,6 +144,57 @@ mod tests {
         }
         // The bytes of one encoding are not another's text.
         assert_eq!(decode(&[0xFF, 0x20, 0xE9]), "\u{ff} \u{e9}");
+    }
+
+    /// A sign of Western Europe before a letter has the two bytes of a Chinese character: degrees,
+    /// micrometres and paragraph signs stay what they are in a file that has nothing else above ASCII.
+    #[test]
+    fn a_sign_and_a_letter_are_not_a_chinese_character() {
+        for bytes in [&b"180 \xB0C\r\n"[..], b"Temp (\xB0C)", b"5 \xB5m ", b"\xBAC", b"\xB0F"] {
+            let read: String = bytes.iter().map(|b| char::from(*b)).collect();
+            assert_eq!(decode(bytes), read);
+        }
+        for text in [
+            "20 \u{b0}C \u{2013} 30 \u{b0}C, 68\u{b0}F",
+            "20\u{b0}~30",
+            "AUC 5.2 \u{b5}g\u{b7}h/mL",
+            "2 W/(m\u{b2}\u{b7}\u{b0}C)",
+            "See \u{a7}\u{a7} 12 and 13, \u{b6}\u{b6} 3-4",
+            "a 22\u{bd}\u{b0} angle, 5 \u{b1}\u{bd} mm",
+            "\u{bf}Y ahora?",
+            "\u{c5}r 2024",
+            "\u{c4}r du d\u{e4}r?",
+            "Rock \u{b4}n Roll",
+        ] {
+            assert_eq!(decode(&bytes(text, WINDOWS_1252)), text);
+        }
+        // Words of Central Europe (Windows-1250) and Russian (1251), which are read as 1252.
+        for bytes in [&b"\xBFe to jest"[..], b"\xAAi, \xBAi", b"Jestem \xBFon\xB9.", b"\xCF\xF0\xE8\xE2\xE5\xF2, \xEC\xE8\xF0"] {
+            assert_eq!(decode(bytes), bytes.iter().map(|b| cp1252(*b)).collect::<String>());
+        }
+    }
+
+    /// A few characters are enough: names of files, single characters between commas and digits.
+    #[test]
+    fn a_few_characters_tell_the_encoding() {
+        let of = [
+            (GB18030, "\u{5408}\u{540c}.docx\r\n\u{7167}\u{7247}.jpg\r\n"),
+            (GB18030, "\u{7537},1\r\n\u{5973},2\r\n"),
+            (GB18030, "Word\u{6587}\u{6863}"),
+            (BIG5, "\u{6703}\u{8b70}.txt\r\n\u{540d}\u{55ae}.txt\r\n"),
+            (BIG5, "\u{7532},1\r\n\u{4e59},2\r\n\u{4e19},3\r\n\u{4e01},4\r\n"),
+            (BIG5, "\u{7537},1\r\n\u{5973},2\r\n"),
+            // Both bytes of each second one are letters or signs of ASCII.
+            (BIG5, "\u{4e0a}\u{4e0b}"),
+            (BIG5, "\u{958b}\u{6703}"),
+            (BIG5, "\u{65b0}\u{805e}"),
+            (BIG5, "\u{611f}\u{60f3}Word"),
+            (SHIFT_JIS, "\u{4f1a}\u{8b70}\u{306e}\u{30e1}\u{30e2}.txt\r\n"),
+            (SHIFT_JIS, "\u{30a2},1\r\n\u{30a4},2\r\n"),
+        ];
+        for (encoding, text) in of {
+            assert_eq!(decode(&bytes(text, encoding)), text, "{}", encoding.name());
+        }
     }
 
     #[test]
