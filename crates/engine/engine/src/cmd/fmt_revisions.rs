@@ -8,6 +8,7 @@
 //! An author's later changes to the same text keep the formatting before their first
 //! one, and formatting changed back to what it was stops being a change.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use kition_doc_doc::props::{CellProps, CharProps, ParaProps, PropChange, RowProps, TableProps};
@@ -138,7 +139,10 @@ impl Recorder<'_> {
         if before.len() != after.len() || depth > MAX_DEPTH {
             return;
         }
-        for (b, a) in before.iter().zip(after.iter_mut()) {
+        let was = places_before(before, after);
+        for (i, a) in after.iter_mut().enumerate() {
+            let at = was.as_ref().map_or(Some(i), |was| was.get(i).copied().flatten());
+            let Some(b) = at.and_then(|at| before.get(at)) else { continue };
             if Arc::ptr_eq(b, a) {
                 continue;
             }
@@ -163,6 +167,25 @@ impl Recorder<'_> {
             }
         }
     }
+}
+
+/// Where each block of `after` stood in `before`, as many blocks long; `None` when every one stands
+/// where it did. A command that takes a paragraph out and puts one in leaves the count as it was and
+/// the paragraphs between them a place further on: a paragraph is the one its id names, and a new
+/// one was nowhere.
+fn places_before(before: &Blocks, after: &Blocks) -> Option<Vec<Option<usize>>> {
+    let id = |block: &Arc<Block>| block.as_para().and_then(|p| p.props.para_id);
+    if before.iter().zip(after).all(|(b, a)| Arc::ptr_eq(b, a) || id(b) == id(a)) {
+        return None;
+    }
+    let was: HashMap<u32, usize> = before.iter().enumerate().filter_map(|(i, b)| Some((id(b)?, i))).collect();
+    let is: HashSet<u32> = after.iter().filter_map(id).collect();
+    let place = |(i, a): (usize, &Arc<Block>)| match id(a) {
+        Some(named) => was.get(&named).copied(),
+        // One without an id yet is new when the one that stood here is still in the list.
+        None => Some(i).filter(|i| before.get(*i).and_then(id).is_none_or(|named| !is.contains(&named))),
+    };
+    Some(after.iter().enumerate().map(place).collect())
 }
 
 /// Keep the formatting changes the command `id` made to `s.doc` (compared with `before`) as

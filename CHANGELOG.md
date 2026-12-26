@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tracked formatting changes are found by the paragraph and not by its place. When a command took one paragraph out and put another in, those between them were compared with their neighbours, so Reject All could give a heading the level of the next one or make it Normal.
 - `footnote.insert` and `endnote.insert` put the note's reference after the selected text, for a person as for an agent. They deleted the text the note was about.
 - The named fields of a template made by another office suite (`wpsCustomData:docfieldStart`) are kept when the document is saved, listed by `form.listFields` and filled by name with `form.fill`. They were lost on the first save.
 - `doc_inspect` answers in one call what an agent needs to write: in `content`, every paragraph with its id, text and the formatting in effect, every table cell's paragraphs, the headers and footers, the page, the named fields and what a protected document takes (`protection`). A long document answers its first 40,000 bytes and says how to read the rest, and a page as the `target` lists what is on that page (`content.pages` says which paragraphs each holds). `details.blocks` and `details.pages` are gone.

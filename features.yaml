@@ -1063,7 +1063,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/fmt_revisions.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.review.track-changes/save-reopen]
+    cases: [doc.review.track-changes/save-reopen, regressions/issue-reject-all-heading-levels]
     since: "2026-11-17"
   - id: doc.review.proofing
     title: "Spelling and grammar, AutoCorrect, word count, thesaurus, language, restrict editing and Read Aloud"

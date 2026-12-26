@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-reject-all-heading-levels
+feature: doc.review.track-changes
+intent: >-
+  Reject All gives headings back as they were after Enter in them: each keeps its level, whichever
+  of several empty ones Enter was pressed in, and its own size and colour, and no formatting
+  change is tracked for Enter when those are not to be. A heading took the style of the paragraph
+  that stood in its place before.
+layer: gate
+source:
+  kind: issue
+  from: "Enter in the second of three empty headings, Select All, Enter, Reject All made it a Normal paragraph (2026-12-26)"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: tracked_breaks }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
