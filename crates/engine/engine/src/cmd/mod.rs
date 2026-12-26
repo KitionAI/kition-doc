@@ -385,11 +385,8 @@ pub fn leave_list(para: &mut kition_doc_doc::Paragraph) {
 /// next paragraph gets the style's "next" style when Enter is at the end.
 pub fn split_para(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
     // `num: 0` means "explicitly not in a list", so it isn't a list item.
-    let (at_end, style, empty_list) = match s.doc.para_at(at) {
-        Some(p) => (at.off >= p.len(), p.props.style.clone(), p.props.numbering.filter(|n| n.num != 0 && p.is_empty())),
-        None => return Err(CmdError::Failed("no paragraph at caret".into())),
-    };
-    if let Some(n) = empty_list {
+    let empty_item = s.doc.para_at(at).filter(|p| p.is_empty()).and_then(|p| p.props.numbering).filter(|n| n.num != 0);
+    if let Some(n) = empty_item {
         // Enter on an empty list item: a nested item moves up a level, a top-level one ends
         // the list.
         let para = s.doc.para_mut(at.story, &at.path)?;
@@ -401,6 +398,15 @@ pub fn split_para(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
         }
         return Ok(at.clone());
     }
+    break_para(s, at)
+}
+
+/// Two paragraphs of the one at `at`, as [`split_para`] makes them, whatever the paragraph is.
+fn break_para(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
+    let (at_end, style) = match s.doc.para_at(at) {
+        Some(p) => (at.off >= p.len(), p.props.style.clone()),
+        None => return Err(CmdError::Failed("no paragraph at caret".into())),
+    };
     let mark_revs = s.doc.para_at(at).map(|p| (p.mark.ins, p.mark.del)).unwrap_or_default();
     let new = s.doc.split_paragraph(at)?;
     if at_end && let Some(st) = style.as_deref() {

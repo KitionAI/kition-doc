@@ -241,7 +241,7 @@ fn new_paragraph(s: &mut Session, _: &Value) -> CmdResult {
 }
 
 /// Starts a new paragraph at `at`, the caret in it: what Enter does once the word before it is done.
-pub(super) fn split_at(s: &mut Session, at: &Pos) -> CmdResult {
+fn split_at(s: &mut Session, at: &Pos) -> CmdResult {
     let new = split_para(s, at)?;
     // Formatting picked at the caret (Bold off after bold text) is the new paragraph's: its mark
     // takes it, so the list number it shows is formatted as the text typed there will be.

@@ -185,6 +185,45 @@ fn tracked_a_paragraph_of_ones_own_goes_and_leaves_no_trace() {
     assert_eq!(text(&s), "One\nNew\nTwo");
 }
 
+/// A paragraph put in before an empty one leaves that one its style, formatting and id, and so does
+/// taking it out again: Enter there would have made it the text after a heading, or no list item.
+#[test]
+fn a_paragraph_before_an_empty_one_leaves_it_as_it_is() {
+    let made = |list: bool, tracked: bool| {
+        let mut s = session("One\n\nTwo");
+        s.run("caret.set", &json!({ "pos": { "block": 1, "off": 0 } })).unwrap();
+        if list {
+            s.run("paragraph.numbering", &json!({ "kind": "upperLetter" })).unwrap();
+        } else {
+            s.run("paragraph.set", &json!({ "props": { "style": "Heading1", "align": "center" } })).unwrap();
+            s.run("format.fontSize", &json!({ "fontSize": 31 })).unwrap();
+        }
+        s.run("change.track", &json!({ "value": tracked })).unwrap();
+        s
+    };
+    for (list, tracked) in [(false, true), (false, false), (true, true), (true, false)] {
+        let mut s = made(list, tracked);
+        let before = paragraphs(&s);
+        assert!(if list { before[1].1.numbering.is_some() } else { before[1].2.size == Some(31.0) }, "{:?}", before[1]);
+        s.run("paragraph.insert", &json!({ "before": 1, "text": "New" })).unwrap();
+        assert_eq!(text(&s), "One\nNew\n\nTwo");
+        let now = paragraphs(&s);
+        assert_eq!(now[2..], before[1..], "list {list}, tracked {tracked}");
+        assert_eq!((&now[1].1.style, now[1].1.numbering), (&before[1].1.style, before[1].1.numbering));
+        assert_ne!(now[1].1.para_id, before[1].1.para_id);
+        delete(&mut s, 1, 1);
+        assert_eq!(paragraphs(&s), before, "list {list}, tracked {tracked}");
+        assert_eq!(s.run("change.list", &json!({})).unwrap(), json!([]));
+
+        // After it: a list goes on, and the empty item stays in it.
+        let mut s = made(list, tracked);
+        s.run("paragraph.insert", &json!({ "after": 1, "text": "New" })).unwrap();
+        assert_eq!(text(&s), "One\n\nNew\nTwo");
+        let now = paragraphs(&s);
+        assert_eq!((&now[1].1, now[2].1.numbering), (&before[1].1, before[1].1.numbering), "list {list}, tracked {tracked}");
+    }
+}
+
 /// Selects from `from` to `to`, each a block and a character, and comments on it.
 fn comment(s: &mut Session, from: (usize, usize), to: (usize, usize)) {
     let at = |(block, off): (usize, usize)| json!({ "block": block, "off": off });

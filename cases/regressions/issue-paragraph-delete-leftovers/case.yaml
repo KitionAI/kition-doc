@@ -5,7 +5,8 @@ intent: >-
   A deleted paragraph leaves nothing behind: one its author put in while tracking goes with the
   break Enter made, one above a table goes also when a comment or a bookmark starts in it, and
   what is left of a comment is the text it was on that stays, with no end of it in the next
-  paragraph.
+  paragraph. One put in before an empty heading or list item leaves that one as it is, there and
+  gone again.
 layer: gate
 source:
   kind: issue

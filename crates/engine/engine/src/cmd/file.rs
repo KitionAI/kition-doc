@@ -125,42 +125,35 @@ fn para_len(s: &Session, i: usize) -> Result<usize, CmdError> {
     }
 }
 
-/// The id of body block `i` when it is a paragraph.
-fn body_para_id(s: &Session, i: usize) -> Option<u32> {
-    match s.doc.body.get(i).map(|b| &**b) {
-        Some(Block::Para(p)) => p.props.para_id,
-        _ => None,
-    }
-}
-
 fn index_param(v: &Value, key: &str) -> Option<usize> {
     v.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok())
 }
 
 /// `paragraph.insert`: a paragraph split off at the end (or the start) of the one named, as Enter
-/// does there, with `text` in it. Nothing is corrected as when typing: the text of the paragraph
-/// named and the text given stay as they are.
+/// does there, with `text` in it. The paragraph named stays as it is, its list and formatting too
+/// (Enter in an empty list item only ends the list). Nothing is corrected as when typing.
 fn para_insert(s: &mut Session, v: &Value) -> CmdResult {
     let text = p::req_str(v, "text")?.to_owned();
     if let Some(after) = index_param(v, "after") {
         let len = para_len(s, after)?;
         s.run("caret.set", &json!({"pos": {"block": after, "off": len}}))?;
         let at = s.sel.focus.clone();
-        super::text::split_at(s, &at)?;
+        s.sel = crate::Selection::caret(super::break_para(s, &at)?);
     } else if let Some(before) = index_param(v, "before") {
         para_len(s, before)?;
-        let named = body_para_id(s, before);
         s.run("caret.set", &json!({"pos": {"block": before, "off": 0}}))?;
         let at = s.sel.focus.clone();
-        super::text::split_at(s, &at)?;
-        // The new paragraph is the one before: the paragraph named keeps its id after it. (Enter
-        // at the start of an empty paragraph leaves the id on the first of the two.)
-        if named.is_some() && body_para_id(s, before) == named {
-            let path = kition_doc_doc::Path::top(before);
-            s.doc.para_mut(StoryRef::Body, &path).map_err(|e| CmdError::Failed(e.to_string()))?.props.para_id = None;
-            let next = kition_doc_doc::Path::top(before + 1);
-            s.doc.para_mut(StoryRef::Body, &next).map_err(|e| CmdError::Failed(e.to_string()))?.props.para_id = named;
-            s.doc.ensure_para_ids();
+        // The new paragraph is the one before. One with no text is split at its end as well, and the
+        // second of the two is what follows it, with a new id: that one is the paragraph named.
+        let empty = s.doc.para_at(&at).filter(|p| p.is_empty()).cloned();
+        let next = super::break_para(s, &at)?;
+        if let Some(named) = empty {
+            let id = named.props.para_id;
+            *s.doc.para_mut(next.story, &next.path)? = named;
+            if id.is_some() {
+                s.doc.para_mut(at.story, &at.path)?.props.para_id = None;
+                s.doc.ensure_para_ids();
+            }
         }
         s.run("caret.set", &json!({"pos": {"block": before, "off": 0}}))?;
     } else {
