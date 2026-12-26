@@ -143,16 +143,16 @@ fn given(now: &Document, base: Named<'_>) -> Given {
     // paragraphs, so once anything is new there these have to say their ids.
     let of_kind = |doc: &Document, kind| doc.parts.iter().filter(|(_, part)| part.kind == kind).map(|(id, _)| *id).collect::<Vec<_>>();
     let kinds = [PartKind::Header, PartKind::Footer, PartKind::Footnote, PartKind::Endnote, PartKind::Comment, PartKind::TextBox];
-    for kind in kinds.into_iter().filter(|_| !given.left.is_empty()) {
+    for kind in kinds {
+        if given.left.is_empty() {
+            return given;
+        }
         let is = of_kind(now, kind);
         if is != of_kind(base.doc, kind) || (kind == PartKind::Comment && now.comments != base.doc.comments) {
             let mut ids = Vec::new();
             is.iter().filter_map(|part| now.parts.get(part)).for_each(|part| para_ids(&part.blocks, 0, &mut ids));
             given.said(ids);
         }
-    }
-    if given.left.is_empty() {
-        return given;
     }
     // The ids a reader gives those that are left, by the ones they have. A document may count its
     // parts another way than who reads the file does: there both sides are off by the same.
