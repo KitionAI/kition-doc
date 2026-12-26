@@ -872,9 +872,9 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### References > Footnotes
 
-- `footnote.insert` (writes): Inserts a footnote reference at the caret with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference).
+- `footnote.insert` (writes): Inserts a footnote reference at the caret, or after the selected text, which stays, with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference).
   - `text` string
-- `endnote.insert` (writes): Inserts an endnote reference at the caret with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference).
+- `endnote.insert` (writes): Inserts an endnote reference at the caret, or after the selected text, which stays, with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference).
   - `text` string
 - `footnote.show` (reads): Lists the footnotes and endnotes with their numbers and text. No parameters.
 - `footnote.options` (writes): Sets footnote and endnote number formats, starting numbers and placement.

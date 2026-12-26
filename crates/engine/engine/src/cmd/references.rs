@@ -245,7 +245,8 @@ fn note(s: &mut Session, v: &Value, kind: NoteKind) -> CmdResult {
     let len = para.len();
     para.insert_text(len, &format!(" {text}"), &CharProps::default())?;
     s.doc.set_story(StoryRef::Part(id), vec![para_block(para)])?;
-    let at = delete_selection(s)?;
+    // A note says something about the selected text: the text stays, the reference after it.
+    let at = super::after_selection(s);
     let after = s.doc.insert_object(
         &at,
         InlineObject::NoteRef { kind, id, custom: String::new() },

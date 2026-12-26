@@ -2292,7 +2292,7 @@
   "description": "Undoes the last step of the caller's own scope (an agent undoes its own edits, not the person's)."
  },
  "endnote.insert": {
-  "description": "Inserts an endnote reference at the caret with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference)."
+  "description": "Inserts an endnote reference at the caret, or after the selected text, which stays, with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference)."
  },
  "equation.backspace": {
   "description": "Deletes backwards in the equation at the caret."
@@ -3798,7 +3798,7 @@
   "description": "Removes the footer of the current section."
  },
  "footnote.insert": {
-  "description": "Inserts a footnote reference at the caret with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference)."
+  "description": "Inserts a footnote reference at the caret, or after the selected text, which stays, with the note's text; with text the caret stays after the reference, without it goes into the note (header.close returns to the reference)."
  },
  "footnote.next": {
   "description": "Moves to the next footnote reference and answers it.",

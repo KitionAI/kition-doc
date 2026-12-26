@@ -181,6 +181,41 @@ fn a_citation_keeps_the_text_it_cites() {
     }
 }
 
+/// A note says something about the selected text: its reference goes after the text and takes none
+/// of it, within a paragraph, across two and over whole paragraphs, for an agent's call and for the
+/// editor's button.
+#[test]
+fn a_note_keeps_the_text_it_is_about() {
+    // In the text, a reference is one character of its own.
+    const REFERENCE: char = '\u{FFFC}';
+    let words = ["first: original must stay.", "Second line."];
+    for command in ["footnote.insert", "endnote.insert"] {
+        for by_agent in [true, false] {
+            for (first, last, off, reference_after) in [
+                // A word, and a passage that ends in the next paragraph.
+                (7, 0, 15, (0, "first: original")),
+                (7, 1, 6, (1, "Second")),
+                // A whole paragraph, as `select.paragraph` selects it: up to the next one's start.
+                (0, 1, 0, (0, "first: original must stay.")),
+            ] {
+                let mut doc = written(&words);
+                let selection = range(&doc, first, last, off);
+                for (command, params) in [("select.range", selection), (command, json!({ "text": "note" }))] {
+                    if by_agent {
+                        agent(&mut doc, command, params);
+                    } else {
+                        doc.execute(command, params).unwrap();
+                    }
+                }
+                assert_eq!(texts(&doc), words, "{command}: the text stays");
+                let (paragraph, before) = reference_after;
+                let text = whole(&mut doc, paragraph)["paragraph"]["text"].as_str().unwrap().to_owned();
+                assert_eq!(text.split_once(REFERENCE).map(|(left, _)| left), Some(before), "{command}: {text}");
+            }
+        }
+    }
+}
+
 /// The number of the list the body block at `index` is in, 0 without one.
 fn list(doc: &mut DocDocument, index: usize) -> u64 {
     whole(doc, index)["paragraph"]["props"]["numbering"]["list"].as_u64().unwrap_or(0)

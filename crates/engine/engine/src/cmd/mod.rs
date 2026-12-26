@@ -179,6 +179,20 @@ pub fn delete_selection(s: &mut Session) -> Result<Pos, CmdError> {
     Ok(at)
 }
 
+/// Where a command puts what belongs to the selected text and leaves that text as it is (a note's
+/// reference, a citation): right after it. A selection that ends where a paragraph starts has none
+/// of its text (`select.paragraph` ends so), so that is the end of the paragraph before.
+pub(crate) fn after_selection(s: &Session) -> Pos {
+    let (a, b) = s.sel.ordered();
+    if a.path == b.path || b.off > 0 {
+        return b;
+    }
+    match s.doc.paths_between(&a, &b).into_iter().rfind(|path| *path < b.path) {
+        Some(path) => Pos { off: s.doc.para(b.story, &path).map_or(0, |p| p.len()), story: b.story, path },
+        None => b,
+    }
+}
+
 /// A revision record for the current author.
 pub fn new_revision(s: &mut Session, kind: RevisionKind) -> u32 {
     let date = now_iso();

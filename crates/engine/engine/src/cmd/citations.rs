@@ -252,7 +252,7 @@ fn citation(s: &mut Session, v: &Value) -> CmdResult {
     let n = s.doc.sources.iter().position(|x| x.tag == tag).unwrap_or(0) + 1;
     let props = s.typing_props();
     // A citation says where the selected text is from: the text stays, the citation after it.
-    let (_, at) = s.sel.ordered();
+    let at = super::after_selection(s);
     let instr = if pages.is_empty() { format!("CITATION {tag}") } else { format!("CITATION {tag} \\p {pages}") };
     let end = s.doc.insert_object(
         &at,
