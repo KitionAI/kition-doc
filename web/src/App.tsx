@@ -37,7 +37,8 @@ import { CATALOGS } from './strings'
 import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
-import { DocAssets, storedForCopy, waitsForAssets, type AssetStore } from './assets'
+import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
+import { copyWithout } from './leftOut'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -223,8 +224,8 @@ const ASSET_REST_MS = 250
 
 const ZOOM_CONTROL: ZoomControlOptions = { presets: [2, 1, 0.75], min: MIN_ZOOM, max: MAX_ZOOM, step: 'tens', testIds: { out: 'doc-zoom-out', in: 'doc-zoom-in' }, commands: 'frame' }
 
-/** `openAssets`: where the open document's assets are found by what writes its file (main.tsx). */
-export function App({ host, phrase, openAssets }: { host: HostConnection; phrase: Phrases; openAssets: { current: DocAssets | null } }) {
+/** `assets`: the open document's assets, for what writes its file (main.tsx). */
+export function App({ host, phrase, assets }: { host: HostConnection; phrase: Phrases; assets: PageAssets }) {
   const t = useMemo(() => createKitStrings(CATALOGS, host.init.locale), [host])
   // A commenter's session stays read-only: kit-editor runs only the manifest's comment commands, and
   // the engine writes comments and refuses every other edit itself (`setCommentOnly`).
@@ -242,29 +243,35 @@ export function App({ host, phrase, openAssets }: { host: HostConnection; phrase
   const docAssets = useMemo(
     () =>
       doc
-        ? new DocAssets(assetStore, {
+        ? new DocAssets(
+          assetStore,
+          {
             assets: async () => JSON.parse(await doc.invoke<string>('assets')) as Array<{ ref: string; mime: string }>,
             bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
             wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
             give: (ref, bytes) => doc.invoke<boolean>('addAsset', ref, bytes),
-          })
+            lacking: async (refused, written) => JSON.parse(await doc.invoke<string>('lacking', JSON.stringify(refused), written)) as LeftOut,
+          },
+          assets.wait,
+        )
         : null,
-    [assetStore, doc],
+    [assetStore, assets, doc],
   )
-  openAssets.current = docAssets
   const settleTool = leased.tool
   // Bytes handed over change what the pages show: the editor takes the engine's new state.
-  const loadAssets = useCallback(async () => {
-    if (await docAssets?.sync()) await settleTool('tool', [], true)
-  }, [docAssets, settleTool])
-  // A file or a print that holds the pictures waits for those the document lacks.
-  const { run: runNow, save: saveNow } = leased
+  const shown = useCallback(async (took: Promise<boolean> | undefined) => {
+    if (await took) await settleTool('tool', [], true)
+  }, [settleTool])
+  const syncAssets = useCallback(() => shown(docAssets?.sync()), [docAssets, shown])
+  // What is written out waits for the pictures on their way, for a while: a save, a file or a print
+  // that holds them.
+  const loadAssets = useCallback(() => shown(docAssets?.beforeSave()), [docAssets, shown])
+  assets.open = docAssets && { assets: docAssets, load: loadAssets }
+  const { run: runNow, save: saveNow, saveCheckpoint: checkpointNow } = leased
   const run = useMemo(() => waitsForAssets(runNow, loadAssets), [loadAssets, runNow])
-  const save = useCallback<typeof saveNow>(async (options) => {
-    if (docAssets?.waiting) await loadAssets()
-    return saveNow(options)
-  }, [docAssets, loadAssets, saveNow])
-  const session = { ...leased, run, save }
+  const save = useCallback<typeof saveNow>((options) => assets.saves.own(saveNow, options?.auto === true), [assets, saveNow])
+  const saveCheckpoint = useCallback<typeof checkpointNow>((checkpoint) => assets.saves.after(() => checkpointNow(checkpoint)), [assets, checkpointNow])
+  const session = { ...leased, run, save, saveCheckpoint }
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)
   // The KDM state's version (an edit, a peer's batch): the assets are what the KDM state names. A click
   // or a selection move changes the revision but not this. Without a KDM state the file holds its
@@ -272,7 +279,7 @@ export function App({ host, phrase, openAssets }: { host: HostConnection; phrase
   const assetContent = doc?.info.kdmState?.join(',') ?? 'none'
   useEffect(() => {
     if (!docAssets) return undefined
-    const sync = () => void loadAssets()
+    const sync = () => void syncAssets()
     // At once for the document as it opens; after an edit, once the typing rests.
     if (assetContent === 'none') {
       sync()
@@ -280,7 +287,7 @@ export function App({ host, phrase, openAssets }: { host: HostConnection; phrase
     }
     const rest = window.setTimeout(sync, ASSET_REST_MS)
     return () => window.clearTimeout(rest)
-  }, [assetContent, docAssets, loadAssets])
+  }, [assetContent, docAssets, syncAssets])
   // A font given late (src/fonts.ts) lays the document out again: the canvas draws it, and the
   // editor takes the new pages (their count, the caret) from the engine.
   useEffect(() => doc?.onResources(() => void settleTool('tool', [], true)), [doc, settleTool])
@@ -691,7 +698,7 @@ export function App({ host, phrase, openAssets }: { host: HostConnection; phrase
       const { path, name } = host.init.document
       // The copy holds the pictures, or names them (.kdoc) for a host that holds them all.
       await loadAssets()
-      if (extension === 'kdoc') await storedForCopy(docAssets, (count) => t('picturesNotStored', { count }))
+      await completeForCopy(docAssets, extension === 'kdoc', (left) => copyWithout(t, left))
       const bytes = await doc.invoke<Uint8Array>('bytesAs', `document.${extension}`)
       const written = await host.exportFile(exportPath(path, name, extension), bytes)
       toast('success', t('copyWritten', { name: written.slice(written.lastIndexOf('/') + 1) }))

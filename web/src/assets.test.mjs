@@ -2,7 +2,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { DocAssets, PicturesNotStored, PicturesUnavailable, keepPicture, pictureMime, storedFirst, storedForCopy, waitsForAssets } from './assets.ts'
+import { DocAssets, PicturesMissing, PicturesUnavailable, Saves, answersAfter, completeForCopy, keepPicture, ownFile, pictureMime, waitsForAssets } from './assets.ts'
+import { copyWithout, savedWithout } from './leftOut.ts'
+import { CATALOGS } from './strings.ts'
 
 const refOf = (bytes) => `kition-asset:${createHash('sha256').update(bytes).digest('hex')}`
 
@@ -58,10 +60,13 @@ test('the document\'s assets go to the host once, and the engine is handed the o
   assert.equal(puts, 1, 'kept once')
 })
 
-// A document of `held` assets (bytes the engine has) and `lacked` ones (it shows, without bytes).
+// A document of `held` assets (bytes the engine has) and `lacked` ones (it shows, without bytes). Its
+// file, as `write` notes it, has the pictures held at that moment; every picture is on page 2.
 function document(held, lacked = []) {
   const waiting = new Set(lacked)
+  let written = [...waiting]
   return {
+    write: () => void (written = [...waiting]),
     assets: async () => held.map((bytes) => ({ ref: refOf(bytes), mime: 'image/png' })),
     bytes: async (ref) => held.find((bytes) => refOf(bytes) === ref) ?? new Uint8Array(),
     wanted: async () => [...waiting],
@@ -69,77 +74,209 @@ function document(held, lacked = []) {
       held.push(bytes)
       return waiting.delete(ref)
     },
+    lacking: async (refused, ofFile) => {
+      const names = [...new Set([...(ofFile ? written : waiting), ...refused])]
+      return { pictures: names.length, pages: names.length ? [2] : [], parts: 0, names }
+    },
   }
 }
 
 const OTHER = new Uint8Array([0xff, 0xd8, 9])
-const notStored = (count) => `${count} not stored`
+const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const never = () => new Promise(() => {})
+const WAIT = 40
 
-test('a .kdoc is written once the host holds every picture it names, and a refusing host gets no file', async () => {
-  const order = []
+/** What a save of `path` does: the wait, the bytes, the write; the notices the person gets go to `told`. */
+function saving(engine, assets, path, told) {
   const written = []
+  const files = ownFile({ stamp: () => 'kept', write: async (to) => (written.push(to), 'v2') }, () => assets, (left) => told.push(left.pictures))
+  const save = async () => {
+    await assets.beforeSave()
+    engine.write()
+    assert.equal(await files.write(path, new Uint8Array([1]), 'v1'), 'v2')
+    await later(0)
+  }
+  return { files, save, written }
+}
+
+for (const path of ['/notes/Report.docx', '/notes/Report.kdoc']) {
+  test(`${path}: a save waits for the pictures on their way and is held back by none`, async () => {
+    // Read from the host while the document is saved: the file has it, and nobody is told anything.
+    const slow = host()
+    await slow.put(OTHER)
+    const get = slow.get
+    slow.get = async (ref) => (await later(5), get(ref))
+    let engine = document([PNG], [refOf(OTHER)])
+    let told = []
+    let one = saving(engine, new DocAssets(slow, engine, () => WAIT), path, told)
+    assert.equal(one.files.stamp(), 'kept', 'the rest of the host is as it was')
+    await one.save()
+    assert.deepEqual([one.written, told, await engine.wanted()], [[path], [], []])
+
+    // One the host does not have, one it never answers for: the file is written, and the person
+    // told once. The next save tries again, and one that is there then is told of no more.
+    for (const answers of [async () => null, never]) {
+      const store = host()
+      const found = store.get
+      store.get = answers
+      engine = document([PNG], [refOf(OTHER)])
+      told = []
+      const assets = new DocAssets(store, engine, () => WAIT)
+      one = saving(engine, assets, path, told)
+      const since = Date.now()
+      await one.save()
+      assert.ok(Date.now() - since < WAIT * 4, 'no longer than a save may wait')
+      await one.save()
+      assert.deepEqual([one.written, told], [[path, path], [1]])
+      if (answers === never) continue
+      store.get = found
+      await store.put(OTHER)
+      await one.save()
+      assert.deepEqual([one.written.length, told, await engine.wanted()], [3, [1], []])
+    }
+  })
+}
+
+test('a .kdoc gives the store time to take its pictures, and says which it did not take', async () => {
+  const order = []
   const store = host()
   const put = store.put
-  store.put = async (bytes) => {
-    await new Promise((resolve) => setTimeout(resolve, 5))
-    order.push('put')
-    return put(bytes)
-  }
-  const assets = new DocAssets(store, document([PNG, OTHER]))
-  const files = storedFirst({ stamp: () => 'kept', write: async (path) => void (order.push('write'), written.push(path)) }, () => assets.keepAll(), notStored)
-  assert.equal(files.stamp(), 'kept', 'the rest of the host is as it was')
-  await files.write('/notes/Report.kdoc', new Uint8Array([1]), 'stamp')
+  store.put = async (bytes) => (await later(5), order.push('put'), put(bytes))
+  let engine = document([PNG, OTHER])
+  const files = ownFile({ write: async () => void order.push('write') }, () => new DocAssets(store, engine, () => WAIT), () => order.push('told'))
+  await files.write('Report.kdoc', new Uint8Array([1]))
+  await later(0)
   assert.deepEqual(order, ['put', 'put', 'write'])
 
-  // The host takes one of the two, then none: nothing is written and the person is told.
-  for (const [keeps, takes, count] of [[true, (bytes) => bytes === PNG, 1], [true, () => false, 2], [false, () => true, 2]]) {
+  // The host takes one of the two, or none, or never answers for one, or keeps none at all.
+  const cases = [[true, async (bytes) => bytes === PNG, 1], [true, async () => false, 2], [true, (bytes) => (bytes === PNG ? true : never()), 1], [false, async () => true, 2]]
+  for (const [keeps, takes, count] of cases) {
     const refusing = host(keeps)
     const take = refusing.put
-    refusing.put = async (bytes) => (takes(bytes) ? take(bytes) : null)
-    const held = new DocAssets(refusing, document([PNG, OTHER]))
-    const before = written.length
-    const guarded = storedFirst({ write: async (path) => void written.push(path) }, () => held.keepAll(), notStored)
-    await assert.rejects(guarded.write('Report.kdoc', new Uint8Array([1])), (error) => error instanceof PicturesNotStored && error.message === `${count} not stored`)
-    assert.equal(written.length, before, 'no such file')
-    // A format that holds its pictures asks the host for nothing.
-    await guarded.write('Report.docx', new Uint8Array([1]))
-    assert.equal(written.length, before + 1)
+    refusing.put = async (bytes) => ((await takes(bytes)) ? take(bytes) : null)
+    engine = document([PNG, OTHER])
+    const told = []
+    const one = saving(engine, new DocAssets(refusing, engine, () => WAIT), 'Report.kdoc', told)
+    await one.save()
+    await one.save()
+    assert.deepEqual([one.written.length, told], [2, [count]], 'written, and told once')
   }
+  // A .docx holds its pictures: the store's answer is nothing to it.
+  engine = document([PNG])
+  const told = []
+  const one = saving(engine, new DocAssets(host(false), engine, () => WAIT), 'Report.docx', told)
+  await one.save()
+  assert.deepEqual([one.written.length, told], [1, []])
 })
 
-test('a .kdoc whose own pictures were lost before still takes what the person writes', async () => {
-  const written = []
-  const assets = new DocAssets(host(), document([PNG], [refOf(OTHER)]))
-  const files = storedFirst({ write: async (path) => void written.push(path) }, () => assets.keepAll(), notStored)
-  await files.write('Report.kdoc', new Uint8Array([1]))
-  assert.deepEqual(written, ['Report.kdoc'])
-  assert.deepEqual(await assets.keepAll(), { here: 0, lost: 1 })
-  assert.equal(assets.waiting, true, 'the document still lacks it')
+test('a page that goes away saves at once', async () => {
+  const engine = document([PNG], [refOf(OTHER)])
+  const store = { ...host(), get: never, put: never }
+  let time = 200
+  const assets = new DocAssets(store, engine, () => time)
+  const saves = new Saves(() => assets.beforeSave(), () => time === 0)
+  const done = []
+  void saves.own(async () => void done.push('waits'), true)
+  await later(5)
+  assert.deepEqual(done, [])
+  time = 0
+  await saves.own(async ({ auto }) => void done.push(auto), false)
+  assert.deepEqual(done, [false])
+  assert.deepEqual(await assets.notStored(), [])
+})
+
+test('saves asked for while one waits are that one, and another\'s goes after it', async () => {
+  let arrive
+  const saves = new Saves(() => new Promise((resolve) => (arrive = resolve)))
+  const order = []
+  const save = (name) => async ({ auto }) => {
+    order.push(`${name} begins, auto ${auto}`)
+    await later(5)
+    order.push(`${name} ends`)
+  }
+  const first = saves.own(save('editor'), true)
+  const again = saves.own(save('again'), true)
+  const host = saves.after(() => save('host')({ auto: false }))
+  const person = saves.own(save('person'), false)
+  arrive()
+  await Promise.all([first, again, host, person])
+  assert.deepEqual(order, ['editor begins, auto false', 'editor ends', 'host begins, auto false', 'host ends'])
+  // A failed save, or a failed wait, holds up none after it.
+  const failing = new Saves(() => Promise.reject(new Error('no engine')))
+  const failed = failing.after(async () => { throw new Error('disk full') })
+  const next = failing.after(async () => 'saved')
+  await assert.rejects(failed, /disk full/)
+  assert.equal(await next, 'saved')
+})
+
+test('the host\'s save and an agent\'s wait as well, and an agent\'s other steps do not', async () => {
+  const handlers = new Map()
+  const peer = { handle: (method, handler) => void handlers.set(method, handler) }
+  let loads = 0
+  const load = async () => void loads++
+  answersAfter(peer, new Saves(load), load)
+  for (const method of ['document/save', 'ai/run', 'ai/inspect']) peer.handle(method, (params) => ({ method, params }))
+  const ask = async (method, params) => (await handlers.get(method)(params), loads)
+  assert.deepEqual(await handlers.get('document/save')(undefined), { method: 'document/save', params: undefined })
+  assert.equal(loads, 1)
+  assert.equal(await ask('ai/run', { steps: [{ command: 'text.insert' }], save: false }), 1)
+  assert.equal(await ask('ai/run', { steps: [{ command: 'text.insert' }], save: true, draft: true }), 1)
+  assert.equal(await ask('ai/inspect', {}), 1)
+  assert.equal(await ask('ai/run', { steps: [{ command: 'text.insert' }], save: true }), 2)
+  assert.equal(await ask('ai/run', { steps: [{ command: 'file.export' }], save: false }), 3)
 })
 
 test('an export, a print and a copy wait for the pictures the document lacks', async () => {
   const store = host()
   await store.put(OTHER)
   const get = store.get
-  store.get = async (ref) => {
-    await new Promise((resolve) => setTimeout(resolve, 5))
-    return get(ref)
-  }
+  store.get = async (ref) => (await later(5), get(ref))
   for (const command of ['file.export', 'file.print', 'file.saveCopy']) {
     const engine = document([PNG], [refOf(OTHER)])
     const assets = new DocAssets(store, engine)
-    const run = waitsForAssets(async (id, params) => [id, params, (await engine.wanted()).length], () => assets.sync())
+    const run = waitsForAssets(async (id, params) => [id, params, (await engine.wanted()).length], () => assets.beforeSave())
     assert.deepEqual(await run('text.insert', 'x'), ['text.insert', 'x', 1], 'typing waits for nothing')
     assert.deepEqual(await run(command, 'y'), [command, 'y', 0], 'every picture is there')
-    assert.equal(assets.waiting, false)
   }
 })
 
-test('Save as Kition Document stores every picture first, and makes no file that names one nobody holds', async () => {
+test('one asset the host never answers for holds up no other', async () => {
   const store = host()
-  await storedForCopy(new DocAssets(store, document([PNG, OTHER])), notStored)
-  assert.ok(store.objects.has(refOf(PNG)) && store.objects.has(refOf(OTHER)))
-  const refused = (count) => (error) => error instanceof PicturesNotStored && error.message === `${count} not stored`
-  await assert.rejects(storedForCopy(new DocAssets(host(false), document([PNG, OTHER])), notStored), refused(2))
-  await assert.rejects(storedForCopy(new DocAssets(host(), document([PNG], [refOf(OTHER)])), notStored), refused(1))
+  await store.put(OTHER)
+  const get = store.get
+  store.get = (ref) => (ref === refOf(PNG) ? never() : get(ref))
+  const engine = document([], [refOf(PNG), refOf(OTHER)])
+  assert.equal(await new DocAssets(store, engine, () => WAIT).beforeSave(), true, 'the engine took the other')
+  assert.deepEqual(await engine.wanted(), [refOf(PNG)])
+})
+
+const says = (locale) => (key, params = {}) => CATALOGS[locale][key].replace(/\{(\w+)\}/g, (_, name) => String(params[name]))
+
+test('a copy that would lack a picture is refused, and says on which page it is', async () => {
+  const store = host()
+  await completeForCopy(new DocAssets(store, document([PNG, OTHER])), true, String)
+  assert.ok(store.objects.has(refOf(PNG)) && store.objects.has(refOf(OTHER)), 'a .kdoc\'s are stored first')
+  const refused = (store, engine, named) =>
+    completeForCopy(new DocAssets(store, engine, () => WAIT), named, (left) => copyWithout(says('en-US'), left)).then(
+      () => null,
+      (error) => {
+        assert.ok(error instanceof PicturesMissing)
+        return error.message
+      },
+    )
+  assert.match(await refused(host(false), document([PNG, OTHER]), true), /lack 2 pictures \(page 2\)/)
+  assert.match(await refused(host(), document([PNG], [refOf(OTHER)]), true), /lack 1 picture \(page 2\)/)
+  assert.match(await refused(host(), document([PNG], [refOf(OTHER)]), false), /lack 1 picture \(page 2\)/)
+  assert.equal(await refused(host(false), document([PNG, OTHER]), false), null, 'a .docx holds them itself')
+})
+
+test('the notice after a save counts the pictures and names their pages, in both languages', () => {
+  const left = (pictures, pages, parts = 0) => ({ pictures, pages, parts, names: [] })
+  assert.equal(savedWithout(says('en-US'), left(1, [2])).title, 'Saved, but 1 picture is missing from the file (page 2)')
+  assert.equal(savedWithout(says('en-US'), left(3, [1, 4])).title, 'Saved, but 3 pictures are missing from the file (pages 1, 4)')
+  assert.match(savedWithout(says('en-US'), left(9, [1, 2, 3, 4, 5, 6, 7])).title, /\(pages 1, 2, 3, 4, 5, 6…\)$/)
+  assert.equal(savedWithout(says('en-US'), left(1, [])).title, 'Saved, but 1 picture is missing from the file')
+  assert.match(savedWithout(says('en-US'), left(0, [], 2)).title, /attached content/)
+  assert.equal(savedWithout(says('zh-CN'), left(2, [1, 3])).title, '已保存，但文件里缺 2 张图片（第 1、3 页）')
+  for (const locale of ['en-US', 'zh-CN']) assert.ok(savedWithout(says(locale), left(1, [2])).description)
 })

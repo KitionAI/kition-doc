@@ -85,7 +85,7 @@ use kition_kit::session::{BlobSink, BlobSource, Damage, KitError, KitModel};
 pub use caret::Positions;
 pub use compare::normalize;
 pub use ids::{BlockIds, CellIds, Ids, Known, PartIds, RowIds, TableIds};
-pub use read::{read_document, read_document_known};
+pub use read::{Missing, read_document, read_document_known};
 pub use session::DocSession;
 pub use text::ParaText;
 pub use write::{mime_of as media_mime, write_changes, write_document};
@@ -222,8 +222,7 @@ pub struct DocModel {
     ids: Ids,
     known: Known,
     media: MediaCache,
-    /// Blobs the view read as empty because they had not arrived ([`DocModel::missing_blobs`]).
-    missing: BTreeSet<String>,
+    missing: Missing,
 }
 
 impl DocModel {
@@ -232,7 +231,7 @@ impl DocModel {
     pub fn from_parts(document: Document, ids: Ids) -> Self {
         let mut known = Known::default();
         known.remember(&document, &ids);
-        Self { document, ids, known, media: MediaCache::new(), missing: BTreeSet::new() }
+        Self { document, ids, known, media: MediaCache::new(), missing: Missing::default() }
     }
 
     /// Replaces the view after the caller wrote `document` to the KDM state itself (a diff bridge's
@@ -258,6 +257,12 @@ impl DocModel {
     /// The hashes of the blobs the view read as empty bytes because they had not arrived yet: once
     /// they do, the view is read again ([`DocSession::add_blobs`]).
     pub fn missing_blobs(&self) -> &BTreeSet<String> {
+        &self.missing.blobs
+    }
+
+    /// The same, with the pictures and package parts they are, as of the last read of the view: an
+    /// edit since may have put bytes at one of the keys or taken it away.
+    pub fn missing(&self) -> &Missing {
         &self.missing
     }
 

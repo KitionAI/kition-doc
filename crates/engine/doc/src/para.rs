@@ -776,7 +776,7 @@ impl InlineObject {
             .collect()
     }
     /// The media key of each picture the object shows: its own, and those of its members.
-    pub(crate) fn pictures<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
+    pub fn pictures<'a>(&'a self, f: &mut dyn FnMut(&'a str)) {
         match self {
             InlineObject::Image { media, .. } => f(media),
             InlineObject::Graphic { graphic, .. } => {

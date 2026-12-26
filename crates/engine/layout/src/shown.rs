@@ -2,7 +2,7 @@
 //! page ([`DocLayout::area_of`], for a picture of that object alone), and what does not fit
 //! ([`DocLayout::overflows`], for the document's check).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use kition_doc_doc::para::Wrap;
 use kition_doc_doc::props::{HeightRule, VMerge};
@@ -99,6 +99,31 @@ impl DocLayout {
             let (x, y) = (area.x.max(0.0), area.y.max(0.0));
             Rect::new(x, y, area.right().min(paper.w) - x, area.bottom().min(paper.h) - y)
         })
+    }
+
+    /// The pages (counted from 1) on which each of `pictures` (keys in `Document::media`) is first
+    /// seen, in order, each page once.
+    pub fn pages_with(&self, doc: &Document, pictures: &BTreeSet<String>) -> Vec<usize> {
+        let mut left: BTreeSet<&str> = pictures.iter().map(String::as_str).collect();
+        let mut pages = Vec::new();
+        for (number, page) in self.pages.iter().enumerate() {
+            if left.is_empty() {
+                break;
+            }
+            let before = left.len();
+            for item in parts(page).into_iter().flatten() {
+                let Placed::Object { story, path, off, .. } = item else { continue };
+                if let Some(object) = doc.para(*story, path).and_then(|p| p.object_at(*off)) {
+                    object.pictures(&mut |key| {
+                        left.remove(key);
+                    });
+                }
+            }
+            if left.len() < before {
+                pages.push(number + 1);
+            }
+        }
+        pages
     }
 
     /// Everything that does not fit where it is, each once, in page order.

@@ -1,9 +1,10 @@
 import { createRoot } from 'react-dom/client'
-import { connectHost, createKitStrings, loadPhrases } from '@kition/sdk/editor'
+import { connectHost, createKitStrings, loadPhrases, toast } from '@kition/sdk/editor'
 import '@kition/sdk/editor/styles.css'
 import './app.css'
 import { App } from './App'
-import { storedFirst, type DocAssets } from './assets'
+import { PICTURES_WAIT_MS, Saves, answersAfter, ownFile, type PageAssets } from './assets'
+import { savedWithout } from './leftOut'
 import { CATALOGS } from './strings'
 import manifest from '../../kit.json'
 import { registerFileMenuIcons } from './commandIcons'
@@ -37,11 +38,20 @@ void connectHost({
   window.clearTimeout(alone)
   const phrase = await loadPhrases(PHRASES, host.init.locale)
   registerFileMenuIcons(phrase)
-  // Every write of the document's file goes through `host.files` (Save, the autosave, an agent's,
-  // the host's own): a .kdoc is written once the host holds its pictures (assets.ts).
+  // A page that goes away saves with what it has: there is no time to wait for a picture.
+  let leaving = false
+  window.addEventListener('pagehide', () => { leaving = true }, true)
+  window.addEventListener('pageshow', () => { leaving = false })
+  // Every save (Save, the autosave, an agent's, the host's own) waits for the pictures on their way
+  // and is held back by none; the person is told what the file lacks (assets.ts).
   const t = createKitStrings(CATALOGS, host.init.locale)
-  const openAssets: { current: DocAssets | null } = { current: null }
-  host.files = storedFirst(host.files, () => openAssets.current?.keepAll() ?? null, (count) => t('picturesNotStored', { count }))
+  const load = async () => assets.open?.load()
+  const assets: PageAssets = { open: null, saves: new Saves(load, () => leaving), wait: () => (leaving ? 0 : PICTURES_WAIT_MS) }
+  answersAfter(host.peer as unknown as Parameters<typeof answersAfter>[0], assets.saves, load)
+  host.files = ownFile(host.files, () => assets.open?.assets ?? null, (left) => {
+    const { title, description } = savedWithout(t, left)
+    toast.warning(title, { description })
+  })
   // No StrictMode: its doubled effects would open the document twice, in two engine workers.
-  root.render(<App host={host} phrase={phrase} openAssets={openAssets} />)
+  root.render(<App host={host} phrase={phrase} assets={assets} />)
 })

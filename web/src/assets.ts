@@ -12,11 +12,13 @@
  * - The engine lays out and draws pictures itself, so it is handed the bytes of those it shows and
  *   lacks (a collaborator's picture, a document opened from its content), read from the host
  *   (`wantedAssets`, then `addAsset`; not an edit).
- * - A `.kdoc` only names its pictures, so it is written once the host holds the bytes of every one
- *   the document has ([`storedFirst`], [`DocAssets.keepAll`]); when the host does not take one, the
- *   file is not written and the person is told ([`PicturesNotStored`]).
- * - What holds the pictures themselves (a `.docx`, a PDF, a print) waits for those the document
- *   lacks ([`waitsForAssets`]); the engine refuses it while one is still missing.
+ * - A save of the document's own file waits for the pictures still on their way, `PICTURES_WAIT_MS`
+ *   at most ([`Saves`], [`ownFile`]), and is never held back by one: what a person wrote is
+ *   saved, and they are told once which pictures the file lacks. A `.kdoc` only names its pictures,
+ *   so it lacks those the host's store did not take too.
+ * - A copy, an export and a print wait the same ([`waitsForAssets`]), and are refused while a
+ *   picture is missing ([`completeForCopy`], the engine for its own commands): one that lacks a
+ *   picture looks done and is not.
  *
  * The host and the engine come in as plain functions, so this module runs without a browser.
  */
@@ -38,7 +40,24 @@ export type AssetEngine = {
   wanted(): Promise<string[]>
   /** Hands it an asset's bytes; answers whether what it shows changed. */
   give(ref: string, bytes: Uint8Array): Promise<boolean>
+  /**
+   * What a file lacks: of the document as it is, or with `written` of its own file as last written.
+   * `refused`: the assets the host's store did not take, which lack in a `.kdoc` as well.
+   */
+  lacking(refused: string[], written: boolean): Promise<LeftOut>
 }
+
+/**
+ * What a file lacks: how many of the document's pictures, the pages they are on, how many of the
+ * parts it keeps from the file it came from, and what they are called inside.
+ */
+export type LeftOut = { pictures: number; pages: number[]; parts: number; names: string[] }
+
+/** How long a save, a copy or a print waits in all for pictures still on their way. */
+export const PICTURES_WAIT_MS = 20_000
+
+/** How many assets go to the host, and how many come from it, at once. */
+const AT_ONCE = 6
 
 /** A picture refused because the host keeps no assets; its message is the person's notice. */
 export class PicturesUnavailable extends Error {
@@ -48,11 +67,11 @@ export class PicturesUnavailable extends Error {
   }
 }
 
-/** A `.kdoc` not written because the host did not take a picture it names; its message is the person's notice. */
-export class PicturesNotStored extends Error {
+/** A copy not written because it would lack a picture; its message is the person's notice. */
+export class PicturesMissing extends Error {
   constructor(message: string) {
     super(message)
-    this.name = 'PicturesNotStored'
+    this.name = 'PicturesMissing'
   }
 }
 
@@ -80,57 +99,114 @@ export async function keepPicture(store: AssetStore, bytes: Uint8Array, unavaila
   return ref
 }
 
+/** `work` when it is done within `ms`; else, or when it fails, nothing (what it does goes on). */
+function within(work: Promise<unknown>, ms: number): Promise<void> {
+  const done = work.then(() => undefined, () => undefined)
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    void done.then(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
+/** Runs one job for an asset at a time, `AT_ONCE` together; asked again for one under way, it answers that one. */
+function handOver() {
+  const underWay = new Map<string, Promise<void>>()
+  const queued: Array<() => void> = []
+  let running = 0
+  return (ref: string, work: () => Promise<void>): Promise<void> => {
+    const found = underWay.get(ref)
+    if (found) return found
+    const job = (async () => {
+      if (running >= AT_ONCE) await new Promise<void>((next) => queued.push(next))
+      running++
+      try {
+        await work()
+      } finally {
+        running--
+        underWay.delete(ref)
+        queued.shift()?.()
+      }
+    })()
+    underWay.set(ref, job)
+    return job
+  }
+}
+
 /**
- * Keeps the document's assets in the host's store and hands the engine the ones it lacks. One
- * `sync` runs at a time; a call made meanwhile runs once more after it.
+ * Keeps the document's assets in the host's store and hands the engine the ones it lacks. Each
+ * asset goes on its own, so one the host never answers for holds up no other.
  */
 export class DocAssets {
   private readonly kept = new Set<string>()
-  private running: Promise<boolean> | null = null
-  private again = false
-  private lacks = false
+  private readonly putting = handOver()
+  private readonly getting = handOver()
+  /** How many times the engine took bytes. */
+  private taken = 0
+  /** What is left of a save's time to wait. */
+  private left: number
+  /** What the person was told the file lacks. */
+  private told = new Set<string>()
   private readonly store: AssetStore
   private readonly engine: AssetEngine
+  private readonly wait: () => number
 
-  constructor(store: AssetStore, engine: AssetEngine) {
+  /** `wait`: how long a save may wait for pictures now. */
+  constructor(store: AssetStore, engine: AssetEngine, wait: () => number = () => PICTURES_WAIT_MS) {
     this.store = store
     this.engine = engine
+    this.wait = wait
+    this.left = wait()
   }
 
-  /** Answers whether the engine took bytes (what it shows changed). */
-  sync(): Promise<boolean> {
-    if (this.running) {
-      this.again = true
-      return this.running
-    }
-    const run = async () => {
-      let took = false
-      do {
-        this.again = false
-        took = (await this.once()) || took
-      } while (this.again)
-      return took
-    }
-    this.running = run().finally(() => {
-      this.running = null
-    })
-    return this.running
-  }
-
-  /** Whether the engine may lack assets it shows: a hand-over runs, or the last one could not get them all. */
-  get waiting(): boolean {
-    return this.running !== null || this.lacks
+  /** Hands every asset over, both ways; answers whether the engine took bytes (what it shows changed). */
+  async sync(): Promise<boolean> {
+    const before = this.taken
+    await Promise.all([this.keep(), this.load()])
+    return this.taken !== before
   }
 
   /**
-   * Hands every asset over, both ways, and answers how many of the document's are not in the host's
-   * store after it: `here` the document holds and the host did not take, `lost` neither holds.
+   * Before the document is written out: asks the host for the pictures the document lacks and waits
+   * for them as long as a save may. Those it holds go to the store meanwhile, and
+   * [`DocAssets.notStored`] waits for them with what is left of that time. Answers whether the
+   * engine took bytes.
    */
-  async keepAll(): Promise<{ here: number; lost: number }> {
-    await this.sync()
-    const named = await this.engine.assets()
-    const lost = await this.engine.wanted()
-    return { here: named.filter(({ ref }) => !this.kept.has(ref)).length, lost: lost.length }
+  async beforeSave(): Promise<boolean> {
+    const before = this.taken
+    this.left = this.wait()
+    void this.keep()
+    await this.patiently(this.load())
+    return this.taken !== before
+  }
+
+  /** The assets the document holds and the host's store has not taken, once it had time to. */
+  async notStored(): Promise<string[]> {
+    await this.patiently(this.keep())
+    this.left = this.wait()
+    // No time at all (the page goes away): what is written matters, and nobody is left to be told.
+    if (this.left <= 0) return []
+    const named = await this.engine.assets().catch(() => [])
+    return named.map(({ ref }) => ref).filter((ref) => !this.kept.has(ref))
+  }
+
+  /** What a copy written now would lack; `refused`: what the host's store did not take. */
+  lacking(refused: string[]): Promise<LeftOut> {
+    return this.engine.lacking(refused, false)
+  }
+
+  /**
+   * What the document's own file, just written, lacks, when the person was not told of it: they are
+   * told once, and again when it had been there meanwhile.
+   */
+  async untold(refused: string[]): Promise<LeftOut | null> {
+    const left = await this.engine.lacking(refused, true)
+    const news = left.names.some((name) => !this.told.has(name))
+    this.told = new Set(left.names)
+    return news ? left : null
   }
 
   /** Marks `ref` as kept in the host's store already (a picture kept before it was inserted). */
@@ -138,26 +214,34 @@ export class DocAssets {
     this.kept.add(ref)
   }
 
-  private async once(): Promise<boolean> {
-    if (!this.store.keeps()) return false
-    for (const { ref, mime } of await this.engine.assets().catch(() => [])) {
-      if (this.kept.has(ref)) continue
+  private async patiently(work: Promise<unknown>): Promise<void> {
+    const since = Date.now()
+    await within(work, Math.min(this.left, this.wait()))
+    this.left = Math.max(0, this.left - (Date.now() - since))
+  }
+
+  /** Puts what the document holds in the host's store. */
+  private async keep(): Promise<void> {
+    if (!this.store.keeps()) return
+    const named = await this.engine.assets().catch(() => [])
+    const put = async (ref: string, mime: string) => {
       const bytes = await this.engine.bytes(ref).catch(() => new Uint8Array())
-      if (!bytes.byteLength) continue
-      if ((await this.store.put(bytes, mime).catch(() => null)) === ref) this.kept.add(ref)
+      if (bytes.byteLength && (await this.store.put(bytes, mime).catch(() => null)) === ref) this.kept.add(ref)
     }
-    let took = false
-    this.lacks = false
-    for (const ref of await this.engine.wanted().catch(() => [] as string[])) {
+    await Promise.all(named.filter(({ ref }) => !this.kept.has(ref)).map(({ ref, mime }) => this.putting(ref, () => put(ref, mime))))
+  }
+
+  /** Hands the engine what the document shows and lacks. */
+  private async load(): Promise<void> {
+    if (!this.store.keeps()) return
+    const wanted = await this.engine.wanted().catch(() => [])
+    const get = async (ref: string) => {
       const asset = await this.store.get(ref).catch(() => null)
-      if (!asset) {
-        this.lacks = true
-        continue
-      }
+      if (!asset) return
       this.kept.add(ref)
-      if (await this.engine.give(ref, new Uint8Array(asset.bytes)).catch(() => false)) took = true
+      if (await this.engine.give(ref, new Uint8Array(asset.bytes)).catch(() => false)) this.taken++
     }
-    return took
+    await Promise.all(wanted.map((ref) => this.getting(ref, () => get(ref))))
   }
 }
 
@@ -169,30 +253,75 @@ function namesItsPictures(path: string) {
 type Write = (path: string, bytes: Uint8Array, expected?: string | null) => Promise<string | null | void>
 
 /**
- * `files` writing a `.kdoc` only once the host holds the bytes of every picture and kept part the
- * document has. `stored` answers how many it did not take (`null`: no document is open), and
- * `refusal` says so to the person. The document's own missing pictures (`lost`) do not stop its
- * save: the file named them before, and what the person wrote is saved.
+ * `files` writing the document's own file whatever became of its pictures. A `.kdoc` first gives the
+ * host's store time to take them. Once the file is written, `tell` says to the person what it lacks,
+ * when that is new to them. `open`: the open document's assets, or `null`.
  */
-export function storedFirst<F extends { write: Write }>(files: F, stored: () => Promise<{ here: number }> | null, refusal: (count: number) => string): F {
+export function ownFile<F extends { write: Write }>(files: F, open: () => Pick<DocAssets, 'notStored' | 'untold'> | null, tell: (left: LeftOut) => void): F {
   const write: Write = async (path, bytes, expected) => {
-    if (namesItsPictures(path)) {
-      const { here } = (await stored()) ?? { here: 0 }
-      if (here > 0) throw new PicturesNotStored(refusal(here))
-    }
-    return files.write(path, bytes, expected)
+    const assets = open()
+    const refused = assets && namesItsPictures(path) ? await assets.notStored() : []
+    const version = await files.write(path, bytes, expected)
+    // Asked at once, so the engine knows it before anyone asks for the document's summary.
+    void assets?.untold(refused).then((left) => left && tell(left), () => undefined)
+    return version
   }
   return { ...files, write }
 }
 
 /**
- * Before a new `.kdoc` is written from the document (Save as Kition Document): the host holds every
- * picture and kept part it will name. One nobody holds (`lost`) stops it as well: the new file
- * would name what is nowhere.
+ * Before a copy of the document is written beside its file: refused with `refusal` when it would lack
+ * a picture or a part. `named`: the copy is a `.kdoc`, which only names them, so the host's store
+ * has to hold each.
  */
-export async function storedForCopy(assets: Pick<DocAssets, 'keepAll'>, refusal: (count: number) => string): Promise<void> {
-  const { here, lost } = await assets.keepAll()
-  if (here + lost > 0) throw new PicturesNotStored(refusal(here + lost))
+export async function completeForCopy(assets: Pick<DocAssets, 'notStored' | 'lacking'>, named: boolean, refusal: (left: LeftOut) => string): Promise<void> {
+  const left = await assets.lacking(named ? await assets.notStored() : [])
+  if (left.pictures + left.parts > 0) throw new PicturesMissing(refusal(left))
+}
+
+/**
+ * The document's saves, each once the pictures on their way are there: `load` asks for them and
+ * waits `PICTURES_WAIT_MS` at most. `hurried`: there is no time to wait (the page goes away).
+ */
+export class Saves {
+  /** The last save that waits, behind which the next goes; none once the wait is over. */
+  private last: Promise<unknown> | null = null
+  /** The editor's own save, until it begins. */
+  private asked: { auto: boolean; done: Promise<void> } | null = null
+  private readonly load: () => Promise<unknown>
+  private readonly hurried: () => boolean
+
+  constructor(load: () => Promise<unknown>, hurried: () => boolean = () => false) {
+    this.load = load
+    this.hurried = hurried
+  }
+
+  /** Runs `save` after the wait. Two that waited together go one after the other: at once, each would find the other's file. */
+  after<R>(save: () => Promise<R>): Promise<R> {
+    if (this.hurried()) return save()
+    this.last ??= this.load().then(() => undefined, () => undefined).then(() => {
+      this.last = null
+    })
+    const turn = this.last.then(save)
+    this.last = turn.then(() => undefined, () => undefined)
+    return turn
+  }
+
+  /** The editor's own save (Save, the autosave): asked for again before it began, it is that one; one person asking makes it theirs. */
+  own(save: (options: { auto: boolean }) => Promise<void>, auto: boolean): Promise<void> {
+    if (this.hurried()) return save({ auto })
+    if (this.asked) {
+      this.asked.auto &&= auto
+      return this.asked.done
+    }
+    const asked = { auto, done: Promise.resolve() }
+    this.asked = asked
+    asked.done = this.after(() => {
+      this.asked = null
+      return save({ auto: asked.auto })
+    })
+    return asked.done
+  }
 }
 
 /** The commands whose answer holds the document's pictures: a file, or the pages to print. */
@@ -201,7 +330,40 @@ const HOLDS_PICTURES = new Set(['file.export', 'file.print', 'file.saveCopy'])
 /** `run` waiting for the assets the document lacks (`load`) before a command that writes them out. */
 export function waitsForAssets<A extends unknown[], R>(run: (command: string, ...rest: A) => Promise<R>, load: () => Promise<unknown>) {
   return async (command: string, ...rest: A): Promise<R> => {
-    if (HOLDS_PICTURES.has(command)) await load()
+    if (HOLDS_PICTURES.has(command)) await load().catch(() => undefined)
     return run(command, ...rest)
+  }
+}
+
+/** What the page keeps of the open document's assets: `load` asks for the pictures on their way, as a save does, and shows them. */
+export type PageAssets = {
+  open: { assets: DocAssets; load: () => Promise<unknown> } | null
+  readonly saves: Saves
+  /** How long a save may wait now. */
+  readonly wait: () => number
+}
+
+type Handler = (params: never) => unknown
+
+/** Whether an agent's steps write the document out: its file, or an answer that holds the pictures. */
+function writesOut(params: { save?: unknown; draft?: unknown; steps?: unknown } | undefined) {
+  if (!params || params.draft === true) return false
+  return params.save === true || (Array.isArray(params.steps) && params.steps.some((step) => HOLDS_PICTURES.has((step as { command?: string } | null)?.command ?? '')))
+}
+
+/**
+ * Has the frame's answers to the host wait for the pictures as the editor's own saves do: the host's
+ * save (`document/save`), and an agent's steps that write the document out (`ai/run`). `peer` is
+ * where the frame sets its answers, after this.
+ */
+export function answersAfter(peer: { handle(method: string, handler: Handler): void }, saves: Saves, load: () => Promise<unknown>): void {
+  const handle = peer.handle.bind(peer)
+  peer.handle = (method, handler) => {
+    if (method === 'document/save') return handle(method, (params) => saves.after(async () => handler(params)))
+    if (method !== 'ai/run') return handle(method, handler)
+    return handle(method, async (params) => {
+      if (writesOut(params)) await load().catch(() => undefined)
+      return handler(params)
+    })
   }
 }

@@ -2,11 +2,11 @@ format: 1
 id: regressions/issue-export-waits-for-pictures
 feature: doc.assets
 intent: >-
-  A document that names pictures whose bytes are not here is exported, printed or saved as a .docx
-  only once it has them: the editor waits for those the host can give, and the engine refuses the
-  file while one is missing, saying how many. A .kdoc is written only once the host holds every
-  picture and kept part it names; when the host does not take one, nothing is written and the person
-  is told.
+  A document that names pictures whose bytes are not here is exported, printed or copied only once
+  it has them: the editor waits for those the host can give, and the file is refused while one is
+  missing, saying how many and on which pages. A .kdoc copy is written only once the host holds
+  every picture and kept part it names. The document's own file is saved all the same
+  (regressions/issue-save-not-held-back-by-picture).
 layer: gate
 source:
   kind: synthetic

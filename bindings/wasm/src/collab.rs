@@ -61,7 +61,7 @@ impl DocDocument {
                 } else {
                     Some(crate::CheckpointFile { name: name.to_owned(), version: session.version().map_err(engine_error)?, bytes: bytes.to_vec() })
                 };
-                Ok(Self { checkpoint_file, ..Self::from_session(session) })
+                Ok(Self { checkpoint_file, ..Self::from_session(session).named(name) })
             }
             Err(_) => Self::open(name, bytes),
         }
@@ -579,7 +579,10 @@ impl kition_kit::session::model::KdmStatePort for DocDocument {
     /// sync room): the KDM state alone, failing rather than falling back to an empty document.
     fn model_open_kdm_state(name: &str, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String> {
         let assets = decode_assets(blobs)?;
-        restore_with(name, &[], snapshot, assets, false).map(|(session, _)| Self::from_session(session))
+        let (session, _) = restore_with(name, &[], snapshot, assets, false)?;
+        let doc = Self::from_session(session).named(name);
+        doc.left_out.borrow_mut().host_keeps = true;
+        Ok(doc)
     }
 }
 

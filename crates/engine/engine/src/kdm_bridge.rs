@@ -25,6 +25,8 @@
 //! A KDM state that refuses a write or an undo is left ([`Session::kdm_resets`]): the document keeps
 //! working from its own history snapshots, and the next edit makes a fresh KDM state.
 
+use std::collections::BTreeSet;
+
 use kdm_model::DocSession;
 use kdm_model::kition_kit::kdm::{ObjectId, Origin, OriginKind, UndoScope, Version};
 use kdm_model::kition_kit::session::{Damage, MemoryBlobs};
@@ -45,6 +47,36 @@ fn kdm_error(error: impl std::fmt::Display) -> CmdError {
 
 fn no_kdm_state() -> CmdError {
     CmdError::Failed("the document has no KDM state and none could be made".into())
+}
+
+/// What a file of the document would lack ([`Session::lacking`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lacking {
+    /// The pictures the document shows, by their keys in [`Document::media`].
+    pub pictures: BTreeSet<String>,
+    /// The package parts it keeps verbatim, by their keys in [`Document::passthrough`].
+    pub parts: BTreeSet<String>,
+}
+
+impl Lacking {
+    pub fn is_empty(&self) -> bool {
+        self.pictures.is_empty() && self.parts.is_empty()
+    }
+}
+
+/// How many pages a message names before it only counts the rest.
+const PAGES_NAMED: usize = 6;
+
+/// `pages` in a sentence: `page 2`, `pages 1, 3 and 4`, `pages 1, 2, 3, 4, 5, 6 and 12 more`; none
+/// is nothing.
+pub fn pages_named(pages: &[usize]) -> String {
+    let listed = |numbers: &[usize]| numbers.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+    match pages {
+        [] => String::new(),
+        [one] => format!("page {one}"),
+        _ if pages.len() > PAGES_NAMED => format!("pages {} and {} more", listed(&pages[..PAGES_NAMED]), pages.len() - PAGES_NAMED),
+        [first @ .., last] => format!("pages {} and {last}", listed(first)),
+    }
 }
 
 /// The document's bridge state.
@@ -272,24 +304,53 @@ impl Session {
         self.kdm().map(DocSession::missing_assets).unwrap_or_default()
     }
 
-    /// Refuses a file that would go out with empty pictures: the document names pictures whose
-    /// bytes are not here ([`Session::wanted_assets`]). `parts`: the file also carries the package
-    /// parts the document keeps verbatim (a Word file; a PDF shows none of them).
-    pub fn has_its_pictures(&self, parts: bool) -> Result<(), CmdError> {
-        if self.wanted_assets().is_empty() {
-            return Ok(());
-        }
-        // A picture no longer in the text (undo keeps it) is in no file either.
-        let pictures = self.doc.shown_media().into_iter().filter(|key| self.doc.media.get(*key).is_some_and(|bytes| bytes.is_empty())).count();
-        let kept = if parts { self.doc.passthrough.values().filter(|bytes| bytes.is_empty()).count() } else { 0 };
-        let missing = match (pictures, kept) {
-            (0, 0) => return Ok(()),
-            (0, 1) => "1 part of this document could not be loaded, so no file was written: the file would lack it".to_owned(),
-            (0, n) => format!("{n} parts of this document could not be loaded, so no file was written: the file would lack them"),
-            (1, _) => "1 picture of this document could not be loaded, so no file was written: the file would lack it".to_owned(),
-            (n, _) => format!("{n} pictures of this document could not be loaded, so no file was written: the file would lack them"),
+    /// What of the document is named and not here: the pictures it shows and the package parts it
+    /// keeps whose bytes the engine was not given ([`Session::wanted_assets`]). A picture no longer
+    /// in the text (undo keeps it) is in no file either, and a part that holds nothing lacks
+    /// nothing.
+    pub fn lacking(&self) -> Lacking {
+        let Some(missing) = self.kdm().map(|kdm| kdm.model().missing()).filter(|missing| !missing.blobs.is_empty()) else {
+            return Lacking::default();
         };
-        Err(CmdError::Failed(missing))
+        let empty =
+            |held: &std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>, key: &str| held.get(key).is_some_and(|bytes| bytes.is_empty());
+        let shown = self.doc.shown_media();
+        Lacking {
+            pictures: missing.media.iter().filter(|key| shown.contains(key.as_str()) && empty(&self.doc.media, key)).cloned().collect(),
+            parts: missing.parts.iter().filter(|key| empty(&self.doc.passthrough, key)).cloned().collect(),
+        }
+    }
+
+    /// The pages (counted from 1) that show `pictures` (keys in [`Document::media`]), each picture
+    /// by the first page it is on.
+    pub fn pages_with(&mut self, pictures: &BTreeSet<String>) -> Vec<usize> {
+        if pictures.is_empty() {
+            return Vec::new();
+        }
+        // A view without pages has none to name: those the document prints on, then.
+        let layout = if self.view.mode == crate::layout::ViewMode::Print { self.layout() } else { self.export_layout() };
+        layout.pages_with(&self.doc, pictures)
+    }
+
+    /// Refuses a file that would go out with empty pictures ([`Session::lacking`]), saying which
+    /// pages they are on. `parts`: the file also carries the package parts the document keeps
+    /// verbatim (a Word file; a PDF shows none of them). For a copy, an export and a print; the
+    /// document's own file is never held back by a picture.
+    pub fn has_its_pictures(&mut self, parts: bool) -> Result<(), CmdError> {
+        let lacking = self.lacking();
+        let kept = if parts { lacking.parts.len() } else { 0 };
+        let (what, them) = match (lacking.pictures.len(), kept) {
+            (0, 0) => return Ok(()),
+            (0, 1) => ("1 part of this document".to_owned(), "it"),
+            (0, n) => (format!("{n} parts of this document"), "them"),
+            (1, _) => ("1 picture of this document".to_owned(), "it"),
+            (n, _) => (format!("{n} pictures of this document"), "them"),
+        };
+        let on = match pages_named(&self.pages_with(&lacking.pictures)) {
+            pages if pages.is_empty() => pages,
+            pages => format!(", on {pages},"),
+        };
+        Err(CmdError::Failed(format!("{what}{on} could not be loaded, so no file was written: the file would lack {them}")))
     }
 
     /// Imports a collaborator's (or stored) changes (their blobs added first,

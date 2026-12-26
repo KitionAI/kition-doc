@@ -22,6 +22,9 @@ use crate::text::{INLINE, ParaText, TEXT, merged, para_parts};
 use crate::write::MAX_DEPTH;
 use crate::{KdmResult, MediaCache, kdm_err, root_id};
 
+/// The hash of no bytes at all.
+const NO_BYTES: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
 /// Reads the whole document with fresh local ids. A blob `blobs` lacks (it has not arrived yet)
 /// reads as empty bytes.
 pub fn read_document(kdm_state: &KdmState, blobs: &dyn BlobSource) -> KdmResult<(Document, Ids)> {
@@ -74,31 +77,47 @@ enum Pending {
     Text(Value, Vec<TextRun>),
 }
 
+/// What a read found named and not here: read as empty bytes until they arrive.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Missing {
+    /// The hashes of the blobs.
+    pub blobs: BTreeSet<String>,
+    /// The pictures they are, by their keys in [`Document::media`].
+    pub media: BTreeSet<String>,
+    /// The package parts they are, by their keys in [`Document::passthrough`].
+    pub parts: BTreeSet<String>,
+}
+
 struct Reader<'r> {
     kdm_state: &'r KdmState,
     blobs: &'r dyn BlobSource,
     cache: &'r MediaCache,
     new_cache: MediaCache,
-    /// Hashes of blobs the read found missing: they read as empty bytes until they arrive.
-    missing: BTreeSet<String>,
+    missing: Missing,
     seen: HashSet<ObjectId>,
     locals: Locals,
 }
 
-/// Also answers the media bytes read (a cache for the next read) and the hashes of the blobs
-/// `blobs` lacks, read as empty bytes.
+/// Also answers the media bytes read (a cache for the next read) and what `blobs` lacks.
 pub(crate) fn read_with(
     kdm_state: &KdmState,
     blobs: &dyn BlobSource,
     known: &Known,
     cache: &MediaCache,
-) -> KdmResult<(Document, Ids, MediaCache, BTreeSet<String>)> {
+) -> KdmResult<(Document, Ids, MediaCache, Missing)> {
     let root = root_id();
     if !kdm_state.exists(&root) {
         return Err(KdmError::NotFound(root.to_string()));
     }
-    let mut r =
-        Reader { kdm_state, blobs, cache, new_cache: MediaCache::new(), missing: BTreeSet::new(), seen: HashSet::new(), locals: Locals::default() };
+    let mut r = Reader {
+        kdm_state,
+        blobs,
+        cache,
+        new_cache: MediaCache::new(),
+        missing: Missing::default(),
+        seen: HashSet::new(),
+        locals: Locals::default(),
+    };
     let mut ids = Ids::default();
 
     // Local ids of everything a reference can name.
@@ -147,13 +166,19 @@ pub(crate) fn read_with(
     };
     if let Value::Object(map) = kdm_state.get(&root, "passthrough")? {
         for (key, entry) in map {
-            let bytes = r.bytes(entry.get("asset").cloned().unwrap_or(Value::Null), &key)?;
+            let bytes = r.bytes(&entry.get("asset").cloned().unwrap_or(Value::Null)).unwrap_or_else(|| {
+                r.missing.parts.insert(key.clone());
+                Arc::default()
+            });
             doc.passthrough.insert(key, bytes);
         }
     }
     doc.settings.font_panoses = kition_doc_docx::font_panoses(&doc);
     for (key, object) in media {
-        let bytes = r.bytes(kdm_state.get(&object, "asset")?, &key)?;
+        let bytes = r.bytes(&kdm_state.get(&object, "asset")?).unwrap_or_else(|| {
+            r.missing.media.insert(key.clone());
+            Arc::default()
+        });
         doc.media.insert(key.clone(), bytes);
         ids.media.insert(key, object);
     }
@@ -309,27 +334,27 @@ impl Reader<'_> {
         Ok(v)
     }
 
-    /// The bytes an asset reference (`kition-asset:<sha256>`) names, from the session's store.
-    /// No reference (or not one) reads as empty bytes.
-    fn bytes(&mut self, reference: Value, what: &str) -> KdmResult<Arc<Vec<u8>>> {
+    /// The bytes an asset reference (`kition-asset:<sha256>`) names, from the session's store. No
+    /// reference (or not one) reads as empty bytes, and so does the reference of a part that holds
+    /// none (nobody has to keep nothing). `None`: an asset the editor has not handed over yet (it
+    /// reads it from the host), not cached, so it is read again once it arrives.
+    fn bytes(&mut self, reference: &Value) -> Option<Arc<Vec<u8>>> {
         let Some(hash) = reference.as_str().and_then(kition_kit::kdm::asset::asset_hash_of).map(str::to_owned) else {
-            let _ = what;
-            return Ok(Arc::new(Vec::new()));
+            return Some(Arc::default());
         };
         let data = match self.cache.get(&hash).or_else(|| self.new_cache.get(&hash)) {
             Some(data) => data.clone(),
-            None => {
-                // An asset the editor has not handed over yet (it reads it from the host) reads as
-                // empty bytes, not cached, so the view loads and is read again once it arrives.
-                let Some(bytes) = self.blobs.get(&hash) else {
-                    self.missing.insert(hash);
-                    return Ok(Arc::new(Vec::new()));
-                };
-                Arc::new(bytes.to_vec())
-            }
+            None => match self.blobs.get(&hash) {
+                Some(bytes) => Arc::new(bytes.to_vec()),
+                None if hash == NO_BYTES => Arc::default(),
+                None => {
+                    self.missing.blobs.insert(hash);
+                    return None;
+                }
+            },
         };
         self.new_cache.insert(hash, data.clone());
-        Ok(data)
+        Some(data)
     }
 
     fn blocks(&mut self, owner: &ObjectId, field: &str, depth: usize) -> KdmResult<(Blocks, Vec<BlockIds>)> {

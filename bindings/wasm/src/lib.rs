@@ -24,6 +24,7 @@ mod damage;
 mod describe;
 mod family;
 pub mod files;
+mod left_out;
 mod live;
 mod margin_guides;
 mod objects;
@@ -143,6 +144,10 @@ pub struct DocDocument {
     planning: bool,
     before_live_receive: Option<Value>,
     checkpoint_file: Option<CheckpointFile>,
+    /// The format of the document's own file: a save in any other is a copy (`left_out`).
+    format: String,
+    /// What the document's own file was last written without (`left_out`).
+    left_out: RefCell<left_out::LeftOut>,
     selection_active: bool,
     /// The chart the last `drawing.insert` made, with the selection it left: the caret after the
     /// chart (so typing follows it), where the chart is still the object at the caret and the
@@ -277,6 +282,8 @@ impl DocDocument {
             planning: false,
             before_live_receive: None,
             checkpoint_file: None,
+            format: "docx".to_owned(),
+            left_out: RefCell::new(left_out::LeftOut::default()),
             selection_active: false,
             inserted_chart: None,
             asset_hashes: RefCell::new(Vec::new()),
@@ -667,10 +674,10 @@ impl KitDocument for DocDocument {
             let mut session = files::session(kition_doc_engine::doc::Document::new());
             session.open_snapshot(&file.content, kition_doc_engine::MemoryBlobs::default()).map_err(|error| error.to_string())?;
             session.dirty = false;
-            return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session) });
+            return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
         }
         let doc = kition_doc_engine::io::open_bytes(name, bytes)?;
-        Ok(Self::from_session(files::session(files::as_saved(name, doc))))
+        Ok(Self::from_session(files::session(files::as_saved(name, doc))).named(name))
     }
 
     /// A file as a new document (`KitTemplates 1.0` TI1, as `file.fork` forks it): a `.kdoc`
@@ -743,10 +750,10 @@ impl KitDocument for DocDocument {
     }
 
     /// A new, empty document (Letter, as Kition Doc's default).
-    fn create(_name: &str, _width: u32, _height: u32) -> Result<Self, String> {
+    fn create(name: &str, _width: u32, _height: u32) -> Result<Self, String> {
         let mut session = files::session(kition_doc_engine::doc::Document::new());
         session.dirty = false;
-        Ok(Self::from_session(session))
+        Ok(Self::from_session(session).named(name))
     }
 
     fn width(&self) -> u32 {
@@ -762,6 +769,7 @@ impl KitDocument for DocDocument {
     }
 
     /// What is in the document: its pages and words, `empty` with no text and no object in the body.
+    /// Then the pictures its file lacks (`left_out`): an agent reads this line in a save's answer.
     fn summary(&self) -> String {
         let pages = self.layout().pages.len();
         let session = self.session.borrow();
@@ -770,8 +778,8 @@ impl KitDocument for DocDocument {
             return "empty".to_owned();
         }
         let (_, words) = self.listed(&session);
-        let count = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
-        format!("{}, {}", count(pages, "page"), count(words, "word"))
+        drop(session);
+        format!("{}, {}{}", left_out::counted(pages, "page"), left_out::counted(words, "word"), self.pictures_left_out())
     }
 
     fn revision(&self) -> u64 {
@@ -1115,6 +1123,7 @@ impl KitDocument for DocDocument {
     fn fork_for_premises(&self) -> Result<Self, String> {
         let mut fork = Self::from_session(self.session.borrow().fork_for_premises().map_err(|error| error.to_string())?);
         fork.planning = true;
+        fork.format = self.format.clone();
         fork.selection_active = self.selection_active;
         fork.own_clipboard = self.own_clipboard.clone();
         fork.agent_selected.set(self.agent_selected.get());
@@ -1202,14 +1211,22 @@ impl KitDocument for DocDocument {
     /// receipt, and the save writes the document as it is. What a write's receipt says is then
     /// exactly what the saved file holds, who last modified it included. A batch of object-model
     /// operations (no command) is not stamped.
+    ///
+    /// The document's own file is written whatever became of its pictures: what a person wrote is
+    /// never held back by one. What it lacks is noted, for the editor and the summary to say
+    /// (`left_out`), and the next save tries again. A copy that would lack a picture is refused.
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
         let name = name.unwrap_or("document.docx");
+        let own = self.is_own_file(name);
         let extension = |name: &str| std::path::Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
         if let Some(file) = &self.checkpoint_file
             && extension(name) == extension(&file.name)
             && self.session().version().is_ok_and(|version| version == file.version)
         {
             self.session().wrote_state();
+            if own {
+                self.left_out.borrow_mut().lacking = Default::default();
+            }
             return Ok(file.bytes.clone());
         }
         // Kition Doc's own file: the KDM state's content.
@@ -1217,12 +1234,22 @@ impl KitDocument for DocDocument {
             let mut session = self.session.borrow_mut();
             let bytes = session.kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string())?;
             session.wrote_state();
+            if own {
+                self.left_out.borrow_mut().lacking = session.lacking();
+            }
             return Ok(bytes);
         }
-        // Another format holds the pictures themselves: without their bytes there is no such file.
-        // Plain text holds none, and only a Word package the parts kept verbatim.
-        if extension(name) != "txt" {
-            self.session().has_its_pictures(kition_doc_engine::io::can_encrypt(name)).map_err(|error| error.to_string())?;
+        // Another format holds the pictures themselves. Plain text holds none, and only a Word
+        // package the parts kept verbatim.
+        let (pictures, parts) = (extension(name) != "txt", kition_doc_engine::io::can_encrypt(name));
+        if own {
+            let mut lacking = if pictures { self.session().lacking() } else { Default::default() };
+            if !parts {
+                lacking.parts.clear();
+            }
+            self.left_out.borrow_mut().lacking = lacking;
+        } else if pictures {
+            self.session().has_its_pictures(parts).map_err(|error| error.to_string())?;
         }
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).
@@ -1696,7 +1723,15 @@ pub mod web {
         /// Document). The document stays as it is.
         #[wasm_bindgen(js_name = bytesAs)]
         pub fn bytes_as(&self, name: &str) -> Result<Vec<u8>, JsError> {
-            kition_kit::KitDocument::save(&self.0, Some(name)).map_err(error)
+            self.0.copy_as(name).map_err(error)
+        }
+
+        /// What a file of the document lacks, as JSON `{"pictures", "pages", "parts", "names"}`
+        /// ([`crate::DocDocument::lacking`]): of the document as it is, or with `written` of its own
+        /// file as last written. `refused`: the references, as JSON, the host's store did not take.
+        pub fn lacking(&self, refused: &str, written: bool) -> String {
+            let refused: Vec<String> = serde_json::from_str(refused).unwrap_or_default();
+            self.0.lacking(&refused, written).to_string()
         }
 
         /// Every asset the document names, as JSON `[{"ref", "mime"}]`: the editor keeps each in
