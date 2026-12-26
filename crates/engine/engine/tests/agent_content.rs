@@ -51,6 +51,17 @@ fn a_paragraph_is_listed_with_the_formatting_in_effect() {
     assert_eq!(p[0].get("runs"), None);
 }
 
+/// A bookmark has no text and no formatting to list: the paragraph's format is its text's.
+#[test]
+fn a_bookmark_is_no_run_of_its_own() {
+    let marked = TITLE.replace("</w:pPr><w:r>", r#"</w:pPr><w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/><w:r>"#);
+    let mut s = session(&[TITLE, &marked].concat());
+    let c = content(&mut s);
+    assert_eq!(c["paragraphs"][1]["objects"][0]["kind"], "bookmarkStart");
+    assert_eq!(c["paragraphs"][1].get("runs"), None, "{c}");
+    assert_eq!(c["paragraphs"][1]["format"], c["paragraphs"][0]["format"]);
+}
+
 #[test]
 fn a_format_is_written_back_as_it_is_read() {
     let mut s = session(&[TITLE, &sources::p(&sources::run("Other"))].concat());

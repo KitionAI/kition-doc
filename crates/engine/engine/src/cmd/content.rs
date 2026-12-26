@@ -153,8 +153,9 @@ fn paragraph(p: &Paragraph, formats: &mut Formats<'_>) -> Map<String, Value> {
     let mut runs: Vec<(usize, usize, Map<String, Value>)> = Vec::new();
     for (range, c) in p.run_ranges() {
         let (start, end) = (p.scalar_of_byte(range.start), p.scalar_of_byte(range.end));
-        // A run of comment markers alone is no text.
-        if start == end {
+        // A run of comment markers or bookmarks alone is no text.
+        let marks = |(i, _)| p.object_at(range.start + i).is_some_and(InlineObject::is_range_end);
+        if start == end || p.text.get(range.clone()).is_some_and(|t| t.char_indices().all(marks)) {
             continue;
         }
         let format = text(c);

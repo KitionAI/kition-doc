@@ -620,7 +620,7 @@ fn goto(s: &mut Session, v: &Value) -> CmdResult {
 
 fn painter_pick(s: &mut Session) {
     let f = s.sel.ordered().0;
-    let chr = s.doc.para_at(&f).map(|p| p.props_of_char(f.off).clone()).unwrap_or_default();
+    let chr = s.doc.para_at(&f).map(|p| p.props_of_text(f.off)).unwrap_or_default();
     let para = s.doc.para_at(&f).map(|p| p.props.clone()).unwrap_or_default();
     s.painter = Some((chr, para, false));
 }

@@ -1119,7 +1119,7 @@ fn takes_nothing(s: &Session, v: &Value) -> bool {
 /// paragraphs, whose paragraphs carry it), with the placeholder's style while it shows its
 /// placeholder and without it otherwise.
 fn text_props(p: &Paragraph, off: usize, id: u32, placeholder: bool, doc_has_placeholder_style: bool) -> CharProps {
-    let mut props = if off < p.len() { p.props_of_char(off).clone() } else { p.props_at(off).clone() };
+    let mut props = if off < p.len() { p.props_of_text(off) } else { p.props_at(off).clone() };
     match props.sdt.iter().position(|w| w.id == id) {
         Some(at) => props.sdt.truncate(at + 1),
         None => {

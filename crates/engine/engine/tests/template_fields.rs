@@ -72,6 +72,25 @@ fn a_template_is_filled_in_by_name_and_keeps_its_fields() {
     assert_eq!(outline(&saved(&s)), outline(&document_xml(&docx(&body()))));
 }
 
+/// A bookmark at the start of a field's text, as the last place edited is marked with one, has no
+/// formatting: what is written in the field has its text's.
+#[test]
+fn a_field_that_starts_with_a_bookmark_is_filled_in_its_text_s_formatting() {
+    let bookmark = r#"<w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/>"#;
+    let whole = p(&field(0, "office", &[bookmark, &sources::run("Office")].concat()));
+    let in_line = p(&[sources::run("No. "), field(1, "number", &[bookmark, &sources::run("0")].concat())].concat()).replace("_GoBack", "n");
+    let lines = p(&field(2, "body", &[bookmark, &sources::run("Text")].concat())).replace("_GoBack", "b");
+    let mut s = session(&[whole, in_line, lines].concat());
+    run(&mut s, "form.fill", json!({ "values": { "office": "Centre", "number": "12", "body": "One.\nTwo." } }));
+    assert_eq!(outline(&saved(&s)), "<office>Centre</office>|No. <number>12</number>|<body>One.|Two.</body>|");
+    for (i, block) in s.doc.body.iter().enumerate().take(4) {
+        let p = block.as_para().unwrap();
+        for (range, props) in p.run_ranges() {
+            assert_eq!(props.size, Some(16.0), "paragraph {i}, {:?}", &p.text[range]);
+        }
+    }
+}
+
 #[test]
 fn a_field_emptied_keeps_its_place_and_shows_nothing() {
     let mut s = session(&body());

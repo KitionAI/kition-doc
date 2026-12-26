@@ -48,7 +48,7 @@ fn char_props(s: &Session) -> CharProps {
         return s.typing_props();
     }
     match s.doc.para_at(&a) {
-        Some(p) if a.off < p.len() => p.props_of_char(a.off).clone(),
+        Some(p) if a.off < p.len() => p.props_of_text(a.off),
         _ => s.typing_props(),
     }
 }

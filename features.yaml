@@ -896,7 +896,7 @@ features:
     paths: [crates/engine/engine/src/cmd/format.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/tests_bidi.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for bold, italic, underline, strikethrough, size, font, highlight, superscript and colour; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font]
+    cases: [doc.format.character/save-reopen, regressions/issue-5, regressions/issue-theme-font-alone, regressions/issue-emptied-paragraph-font, regressions/issue-bookmark-plain-text]
     since: "2026-11-17"
   - id: doc.format.paragraph
     title: "Paragraph alignment, direction, indents, spacing, shading, borders, sort, pagination, tabs and outline level"

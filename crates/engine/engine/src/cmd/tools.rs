@@ -844,7 +844,7 @@ fn hf_nav(s: &mut Session, dir: i32) -> CmdResult {
 
 fn select_similar(s: &mut Session, _: &Value) -> CmdResult {
     let f = s.sel.ordered().0;
-    let target = s.doc.para_at(&f).map(|p| p.props_of_char(f.off).clone()).unwrap_or_default();
+    let target = s.doc.para_at(&f).map(|p| p.props_of_text(f.off)).unwrap_or_default();
     let mut first: Option<Pos> = None;
     let mut last: Option<Pos> = None;
     let mut count = 0;

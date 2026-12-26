@@ -859,6 +859,11 @@ impl InlineObject {
             _ => None,
         }
     }
+    /// Whether this is an end of a comment's range or of a bookmark, which shows nothing and is in
+    /// no run of the file.
+    pub fn is_range_end(&self) -> bool {
+        self.is_comment_marker() || self.bookmark().is_some()
+    }
     /// The text this object contributes to plain-text extraction.
     pub fn plain_text(&self) -> &str {
         match self {
@@ -1164,7 +1169,19 @@ impl Paragraph {
 
     /// Formatting in effect at `off` (what typing there would get): the run to the left, or the
     /// first run at offset 0, or the paragraph mark when empty.
+    ///
+    /// A bookmark's or a comment's end a file has beside the text has no formatting, and gives none:
+    /// it is as if it were not there.
     pub fn props_at(&self, off: usize) -> &CharProps {
+        let here = if off == 0 { 0 } else { self.prev_boundary(off) };
+        if self.is_bare_mark(here) {
+            if let Some(props) = self.props_beside(here) {
+                return props;
+            }
+            if self.props_of_char(here).sdt.is_empty() {
+                return &self.mark;
+            }
+        }
         if off == 0 {
             return self.runs.first().map(|r| &r.props).unwrap_or(&self.mark);
         }
@@ -1184,6 +1201,50 @@ impl Paragraph {
             props.style = None;
         }
         props
+    }
+
+    /// Whether what is at `off` is a bookmark's or a comment's end without any formatting, as a file
+    /// has them: they stand between runs, not in one.
+    fn is_bare_mark(&self, off: usize) -> bool {
+        self.object_at(off).is_some_and(InlineObject::is_range_end) && self.props_of_char(off).formatting() == CharProps::default()
+    }
+
+    /// The formatting of the text nearest to the bare mark at `off` in the same controls: what is
+    /// before it, or without any what is after it.
+    fn props_beside(&self, off: usize) -> Option<&CharProps> {
+        let controls = &self.props_of_char(off).sdt;
+        let (mut before, mut object) = (None, 0);
+        for (range, props) in self.run_ranges() {
+            let bare = props.formatting() == CharProps::default();
+            for (i, c) in self.text.get(range.clone()).unwrap_or_default().char_indices() {
+                let mut mark = false;
+                if c == OBJ {
+                    mark = bare && self.objects.get(object).is_some_and(InlineObject::is_range_end);
+                    object += 1;
+                }
+                if mark || props.sdt != *controls {
+                    continue;
+                }
+                if range.start + i > off {
+                    return before.or(Some(props));
+                }
+                before = Some(props);
+            }
+        }
+        before
+    }
+
+    /// Formatting of the text that starts at `off`: of the character there, or when that is a
+    /// bookmark's or a comment's end without any, of the text beside it.
+    pub fn props_of_text(&self, off: usize) -> CharProps {
+        let here = self.props_of_char(off);
+        if !self.is_bare_mark(off) {
+            return here.clone();
+        }
+        match self.props_beside(off) {
+            Some(props) => props.clone(),
+            None => here.cleared().overlaid(&if off == 0 { &self.mark } else { self.props_at(off) }.formatting()),
+        }
     }
 
     /// Formatting of the character starting at `off`.
@@ -1684,6 +1745,47 @@ mod tests {
         p.insert_object(0, InlineObject::BookmarkStart { name: "head".into() }, &CharProps::default()).unwrap();
         p.delete(0, p.len()).unwrap();
         assert_eq!(p.mark.size, Some(16.0));
+    }
+
+    /// Text written beside a bookmark or a comment's end that a file has without formatting takes that
+    /// of the text there, and in a control that of the control's text.
+    #[test]
+    fn a_bare_mark_gives_no_formatting() {
+        let mark = |name: &str| InlineObject::BookmarkStart { name: name.into() };
+        let red = CharProps { size: Some(41.0), ..Default::default() };
+        let small = CharProps { size: Some(8.0), ..Default::default() };
+        let obj = OBJ.len_utf8();
+        // Before the text, between two texts, and after the text.
+        let mut p = Paragraph::with_text("Title", red.clone());
+        p.insert_object(0, mark("a"), &CharProps::default()).unwrap();
+        assert_eq!((p.props_at(0).size, p.props_at(obj).size, p.props_of_text(0).size), (Some(41.0), Some(41.0), Some(41.0)));
+        let end = p.len();
+        p.insert_object(end, InlineObject::CommentEnd { id: 1 }, &CharProps::default()).unwrap();
+        p.insert_text(end + obj, "note", &small).unwrap();
+        assert_eq!((p.props_at(end + obj).size, p.props_of_text(end).size, p.props_at(p.len()).size), (Some(41.0), Some(41.0), Some(8.0)));
+        assert_eq!(p.props_of_char(0).size, None, "the mark itself stays as it was");
+        // Text without any formatting beside the mark is text.
+        let mut p = Paragraph::with_text("plain", CharProps::default());
+        p.insert_text(5, "red", &red).unwrap();
+        p.insert_object(0, mark("a"), &CharProps::default()).unwrap();
+        assert_eq!((p.props_at(obj).size, p.props_of_text(0).size), (None, None));
+        // Alone in a paragraph: the paragraph mark's.
+        let mut p = Paragraph::new();
+        p.mark = red.clone();
+        p.insert_object(0, mark("a"), &CharProps::default()).unwrap();
+        assert_eq!((p.props_at(0).size, p.props_at(obj).size, p.props_of_text(0).size), (Some(41.0), Some(41.0), Some(41.0)));
+        // At the start of a control: the control's text, not what is before the control.
+        let inside = |c: &CharProps| CharProps { sdt: vec![crate::Wrapper::kept(7, "")], ..c.clone() };
+        let mut p = Paragraph::with_text("before", small.clone());
+        p.insert_object(6, mark("a"), &inside(&CharProps::default())).unwrap();
+        p.insert_text(6 + obj, "in", &inside(&red)).unwrap();
+        for props in [p.props_at(6 + obj).clone(), p.props_of_text(6)] {
+            assert_eq!((props.size, props.sdt.len()), (Some(41.0), 1));
+        }
+        // A control that holds the mark alone keeps to the control, with the formatting beside it.
+        p.delete(6 + obj, p.len()).unwrap();
+        let props = p.props_of_text(6);
+        assert_eq!((props.size, props.sdt.len()), (Some(8.0), 1));
     }
 
     #[test]

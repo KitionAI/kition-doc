@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-bookmark-plain-text
+feature: doc.format.character
+intent: >-
+  Text written beside a bookmark or a comment's end, which a file has without formatting, takes
+  the formatting of the text there: a template's red 41-point letterhead, whose field starts with
+  the bookmark of the last place edited, came out black and small when `form.fill` wrote it.
+layer: gate
+source: { kind: probe, from: "recorded runs of agents filling in an official document template", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-doc, filter: a_bare_mark_gives_no_formatting }
+  - cargo-test: { package: kition-doc-engine, test: template_fields }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"
