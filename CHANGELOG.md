@@ -17,6 +17,7 @@
 - `doc_check` reports indents that leave a line no room (`doc.wide-indent`), and no longer reports a table row that leaves out columns at its ends, or a font as missing that its file describes.
 - A paragraph nobody changed is written as the file had it far more often: the mark that its space is kept (`xml:space`) is written only where the words begin or end with some. It was on all of them, so everything looked changed to whoever compared the file with its template.
 - Fitted text and two lines in one are written in the place the standard gives them among a text's properties.
+- A paragraph's own indent holds in other office programs where its style indents in characters: the saved file says that the paragraph's characters are none. The lines of a thesis cover that turn their style's indent off were indented by seven characters after a save.
 - An agent is told to use `doc_create` with `from` for a copy and `doc_export` for a PDF. `file.saveCopy` and `file.print` answered it the whole file as text, 420,000 characters and more.
 
 ## 0.2.2026122601

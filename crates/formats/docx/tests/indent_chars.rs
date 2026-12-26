@@ -20,10 +20,18 @@ const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 /// A package whose body is `body`, with a style sheet whose Normal style is 12 pt and whose
 /// `Indented` style is 10 pt and indented by two characters.
 fn docx(body: &str) -> Vec<u8> {
+    docx_with(
+        r#"<w:style w:type="paragraph" w:styleId="Indented"><w:name w:val="Indented"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:firstLineChars="200"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style>"#,
+        body,
+    )
+}
+
+/// A package whose body is `body`, with the paragraph styles `more` beside a 12 pt Normal.
+fn docx_with(more: &str, body: &str) -> Vec<u8> {
     let root = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
     let rels = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
     let styles = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Indented"><w:name w:val="Indented"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:firstLineChars="200"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style></w:styles>"#
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr></w:style>{more}</w:styles>"#
     );
     let doc = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{W}"><w:body>{body}</w:body></w:document>"#);
     zip(&[
@@ -60,4 +68,65 @@ fn a_style_s_indent_in_characters_takes_its_own_font_size() {
     let d = kition_doc_docx::read(&docx(r#"<w:p><w:r><w:t>a</w:t></w:r></w:p>"#)).unwrap();
     let style = d.styles.get("Indented").expect("the style");
     assert_eq!(style.para.indent_first, Some(20.0), "two characters of 10 pt");
+}
+
+/// The part `name` of a package.
+fn part(package: &[u8], name: &str) -> String {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    let mut s = String::new();
+    std::io::Read::read_to_string(&mut z.by_name(name).unwrap(), &mut s).unwrap();
+    s
+}
+
+/// The `w:ind` elements of `xml`, in order.
+fn inds(xml: &str) -> Vec<&str> {
+    xml.split("<w:ind ").skip(1).filter_map(|rest| rest.split("/>").next()).collect()
+}
+
+/// A cover line's style as templates have it: seven characters, with the twips they came to; and
+/// one based on it.
+const COVER: &str = r#"<w:style w:type="paragraph" w:customStyle="1" w:styleId="Cover"><w:name w:val="Cover"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="240" w:leftChars="100" w:firstLine="700" w:firstLineChars="700"/></w:pPr><w:rPr><w:sz w:val="28"/></w:rPr></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Below"><w:name w:val="Below"/><w:basedOn w:val="Cover"/><w:pPr><w:jc w:val="center"/></w:pPr></w:style>"#;
+
+/// A style's indent in characters wins over the twips of its paragraphs: a paragraph that turned it
+/// off (`w:firstLineChars="0"`) got it back when the document was saved.
+#[test]
+fn a_paragraph_s_own_indent_still_holds_against_its_style_s_characters_once_saved() {
+    let body = r#"<w:p><w:pPr><w:pStyle w:val="Cover"/><w:ind w:left="0" w:leftChars="0" w:firstLine="0" w:firstLineChars="0"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Below"/><w:ind w:hanging="420" w:firstLineChars="0"/></w:pPr><w:r><w:t>b</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Cover"/></w:pPr><w:r><w:t>c</w:t></w:r></w:p><w:p><w:pPr><w:ind w:firstLine="480" w:firstLineChars="200"/></w:pPr><w:r><w:t>d</w:t></w:r></w:p>"#;
+    let mut d = kition_doc_docx::read(&docx_with(COVER, body)).unwrap();
+    let saved = kition_doc_docx::write(&d).unwrap();
+    let styles = part(&saved, "word/styles.xml");
+    assert!(styles.contains(r#"w:firstLineChars="700""#), "the style is as the file had it: {styles}");
+    let xml = part(&saved, "word/document.xml");
+    assert_eq!(
+        inds(&xml),
+        [
+            r#"w:left="0" w:leftChars="0" w:firstLine="0" w:firstLineChars="0""#,
+            r#"w:hanging="420" w:firstLineChars="0""#,
+            // Normal indents nothing in characters: there is nothing to turn off.
+            r#"w:firstLine="480""#,
+        ]
+    );
+    // An indent given in Kition holds too.
+    let kition_doc_doc::Block::Para(third) = std::sync::Arc::make_mut(&mut d.body[2]) else { unreachable!() };
+    third.props.indent_first = Some(0.0);
+    let xml = part(&kition_doc_docx::write(&d).unwrap(), "word/document.xml");
+    assert_eq!(inds(&xml)[2], r#"w:firstLine="0" w:firstLineChars="0""#);
+}
+
+#[test]
+fn a_changed_style_s_indent_holds_against_the_characters_of_the_one_it_is_based_on() {
+    let mut d = kition_doc_docx::read(&docx_with(
+        COVER,
+        r#"<w:p><w:pPr><w:pStyle w:val="Below"/><w:ind w:firstLine="200"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"#,
+    ))
+    .unwrap();
+    d.styles.get_mut("Below").unwrap().para.indent_first = Some(12.0);
+    let saved = kition_doc_docx::write(&d).unwrap();
+    let styles = part(&saved, "word/styles.xml");
+    assert_eq!(
+        inds(&styles),
+        [r#"w:left="240" w:leftChars="100" w:firstLine="700" w:firstLineChars="700""#, r#"w:firstLine="240" w:firstLineChars="0""#]
+    );
+    // The style of the paragraph gives no first line in characters any more.
+    assert_eq!(inds(&part(&saved, "word/document.xml")), [r#"w:firstLine="200""#]);
 }

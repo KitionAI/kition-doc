@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-indent-in-characters-comes-back
+feature: doc.file.docx
+intent: >-
+  A paragraph that has its own indent keeps it when the document is saved, where its style indents
+  in characters: the file says that the paragraph has none (`w:firstLineChars="0"`), for the
+  characters of a style win over the twips of a paragraph. The names on the cover of a thesis, whose
+  template turns the indent of seven characters off, were indented by them after the first save.
+layer: gate
+dimension: fidelity
+source: { kind: probe, from: "templates saved and compared with what they were", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: indent_chars }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-26"

@@ -323,10 +323,21 @@ pub fn borders(w: &mut W, tag: &str, b: &Borders, inner: Option<&str>, extra: &[
     w.close(tag);
 }
 
+/// The sides a style indents in characters (`w:leftChars`, `w:rightChars`, `w:firstLineChars` or
+/// `w:hangingChars`, ECMA-376 Part 1 §17.3.1.12) in the markup it is written with. They win over
+/// the twips of a paragraph with that style, so such a paragraph says `0` characters beside its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CharIndents {
+    pub left: bool,
+    pub right: bool,
+    pub first: bool,
+}
+
 /// `w:pPr` content except the paragraph mark `w:rPr` and `w:sectPr`, which the caller appends.
 /// `w:pPr` content (without the wrapper); `num_change` are the attributes of a tracked list
-/// numbering change (`w:numberingChange`, written in `w:numPr`).
-pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&ChangeAttrs>) {
+/// numbering change (`w:numberingChange`, written in `w:numPr`). `in_chars` are the sides the
+/// style of `p` indents in characters.
+pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&ChangeAttrs>, in_chars: CharIndents) {
     if let Some(s) = &p.style {
         w.val("w:pStyle", s);
     }
@@ -449,12 +460,21 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
         let mut a: Vec<(&str, &str)> = Vec::new();
         if let Some(l) = &l {
             a.push(("w:left", l));
+            if in_chars.left {
+                a.push(("w:leftChars", "0"));
+            }
         }
         if let Some(r) = &r {
             a.push(("w:right", r));
+            if in_chars.right {
+                a.push(("w:rightChars", "0"));
+            }
         }
         if let Some((hang, v)) = &f {
             a.push((if *hang { "w:hanging" } else { "w:firstLine" }, v));
+            if in_chars.first {
+                a.push(("w:firstLineChars", "0"));
+            }
         }
         w.empty("w:ind", &a);
     }

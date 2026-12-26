@@ -114,6 +114,15 @@ pub(crate) struct Writer<'d> {
     /// The replies without a range of their own, by the comment that opens their thread: each
     /// gets its own range markers and reference where its thread's are.
     pub(crate) comment_followers: HashMap<u32, Vec<u32>>,
+    /// The styles that indent in characters as they are written ([`char_indents`]).
+    char_indents: HashMap<String, props::CharIndents>,
+}
+
+impl Writer<'_> {
+    /// The sides the style of `p` indents in characters.
+    fn char_indents(&self, p: &kition_doc_doc::props::ParaProps) -> props::CharIndents {
+        self.char_indents.get(p.style.as_deref().unwrap_or("Normal")).copied().unwrap_or_default()
+    }
 }
 
 /// The replies that have no range markers of their own, by the comment that opens their thread
@@ -184,6 +193,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     } else {
         doc
     };
+    let kept_styles = kept_styles(doc);
     let mut wr = Writer {
         eq_number: 0,
         doc,
@@ -212,6 +222,7 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         boxes: kition_doc_doc::BoxBudget::default(),
         embeds: embed::EmbedWriter::new(doc),
         comment_followers: comment_followers(doc),
+        char_indents: char_indents(doc, &kept_styles),
     };
     wr.assign_media();
     wr.embeds.reserve_media(wr.media_files.values());
@@ -456,7 +467,14 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     }
 
     rels.add(rt::STYLES, "styles.xml", false);
-    push_part(&mut entries, &mut overrides, "word/styles.xml", styles_xml(doc), &format!("{CT_WML}styles+xml"), PartRels::default());
+    push_part(
+        &mut entries,
+        &mut overrides,
+        "word/styles.xml",
+        styles_xml(doc, &kept_styles, &wr.char_indents),
+        &format!("{CT_WML}styles+xml"),
+        PartRels::default(),
+    );
     if !doc.numbering.nums.is_empty() || !doc.numbering.abstracts.is_empty() {
         rels.add(rt::NUMBERING, "numbering.xml", false);
         push_part(&mut entries, &mut overrides, "word/numbering.xml", numbering_xml(doc), &format!("{CT_WML}numbering+xml"), PartRels::default());
@@ -1011,7 +1029,65 @@ fn file_style_name(name: &str) -> String {
     name.to_string()
 }
 
-fn styles_xml(doc: &Document) -> Vec<u8> {
+/// The file's own markup of each style the writer would still write the same, by the style's id.
+fn kept_styles(doc: &Document) -> HashMap<String, El> {
+    let kept = doc.passthrough.get(STYLES_KEPT).map(|b| crate::package::kept_records(b)).unwrap_or_default();
+    let styles: HashMap<&str, &Style> = doc.styles.styles.iter().map(|st| (st.id.as_str(), st)).collect();
+    let same = |(d, x): (u64, &str)| {
+        let e = crate::xml::parse(x.as_bytes()).ok().filter(|e| e.name == "w:style")?;
+        let st = styles.get(e.attr("w:styleId")?)?;
+        let still = e.attr("w:type").unwrap_or("paragraph") == style_type(st.kind) && d == crate::package::digest(&style_markup(st, doc.palette()));
+        still.then(|| (st.id.clone(), e))
+    };
+    kept.into_iter().filter_map(same).collect()
+}
+
+/// The styles that indent in characters as the file will have them, each with the sides, its own or
+/// those of a style it is based on. Only the markup kept from a file says characters: a style the
+/// writer writes has its indents in twips.
+fn char_indents(doc: &Document, kept: &HashMap<String, El>) -> HashMap<String, props::CharIndents> {
+    // What a style says of a side itself: `Some(false)` where it turns the characters off.
+    let of_file = |e: &El, names: [&str; 2]| {
+        let ind = e.child("w:pPr")?.child("w:ind")?;
+        names.iter().find_map(|name| ind.attr(name)).map(|v| v.trim().parse::<f64>().is_ok_and(|v| v != 0.0))
+    };
+    type Sides = [Option<bool>; 3];
+    let own: HashMap<&str, (Option<&str>, Sides)> = doc
+        .styles
+        .styles
+        .iter()
+        .map(|st| {
+            let sides = match kept.get(&st.id) {
+                Some(e) => [["w:leftChars", "w:startChars"], ["w:rightChars", "w:endChars"], ["w:hangingChars", "w:firstLineChars"]]
+                    .map(|names| of_file(e, names)),
+                None => [st.para.indent_left, st.para.indent_right, st.para.indent_first].map(|v| v.map(|_| false)),
+            };
+            (st.id.as_str(), (st.based_on.as_deref(), sides))
+        })
+        .collect();
+    if !own.values().any(|(_, sides)| sides.contains(&Some(true))) {
+        return HashMap::new();
+    }
+    let mut out = HashMap::new();
+    for id in own.keys() {
+        let mut sides: Sides = [None; 3];
+        let mut at = Some(*id);
+        for _ in 0..64 {
+            let Some((base, says)) = at.and_then(|id| own.get(id)) else { break };
+            for (side, says) in sides.iter_mut().zip(says) {
+                *side = side.or(*says);
+            }
+            at = *base;
+        }
+        let [left, right, first] = sides.map(|side| side == Some(true));
+        if left || right || first {
+            out.insert((*id).to_string(), props::CharIndents { left, right, first });
+        }
+    }
+    out
+}
+
+fn styles_xml(doc: &Document, kept: &HashMap<String, El>, char_indents: &HashMap<String, props::CharIndents>) -> Vec<u8> {
     let s = &doc.styles;
     let mut w = W::new();
     let ns = xml::body_ns();
@@ -1025,7 +1101,7 @@ fn styles_xml(doc: &Document) -> Vec<u8> {
     w.close("w:rPrDefault");
     w.open("w:pPrDefault", &[]);
     w.open("w:pPr", &[]);
-    props::ppr_inner(&mut w, &s.default_para, false, None);
+    props::ppr_inner(&mut w, &s.default_para, false, None, props::CharIndents::default());
     w.close("w:pPr");
     w.close("w:pPrDefault");
     w.close("w:docDefaults");
@@ -1033,25 +1109,13 @@ fn styles_xml(doc: &Document) -> Vec<u8> {
     if let Some(ls) = doc.passthrough.get(LATENT_STYLES).and_then(|b| crate::xml::parse(b).ok()).filter(|e| e.name == "w:latentStyles") {
         w.raw(&ls.to_xml());
     }
-    // The file's own markup of each style the writer would still write the same.
-    let kept: HashMap<String, (u64, El)> = doc
-        .passthrough
-        .get(STYLES_KEPT)
-        .map(|b| crate::package::kept_records(b))
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|(d, x)| {
-            let e = crate::xml::parse(x.as_bytes()).ok().filter(|e| e.name == "w:style")?;
-            Some((e.attr("w:styleId")?.to_string(), (d, e)))
-        })
-        .collect();
     for st in &s.styles {
-        let ours = style_markup(st, doc.palette());
         match kept.get(&st.id) {
-            Some((d, e)) if *d == crate::package::digest(&ours) && e.attr("w:type").unwrap_or("paragraph") == style_type(st.kind) => {
-                w.raw(&e.to_xml())
+            Some(e) => w.raw(&e.to_xml()),
+            None => {
+                let base = st.based_on.as_deref().and_then(|id| char_indents.get(id)).copied().unwrap_or_default();
+                w.raw(&style_markup_on(st, doc.palette(), base));
             }
-            _ => w.raw(&ours),
         }
     }
     w.close("w:styles");
@@ -1060,9 +1124,14 @@ fn styles_xml(doc: &Document) -> Vec<u8> {
 
 /// What the writer writes for style `st` (a `w:style` element).
 pub(crate) fn style_markup(st: &Style, palette: kition_doc_doc::Palette) -> String {
+    style_markup_on(st, palette, props::CharIndents::default())
+}
+
+/// [`style_markup`] of a style based on one that indents the sides `base` in characters.
+fn style_markup_on(st: &Style, palette: kition_doc_doc::Palette, base: props::CharIndents) -> String {
     props::with_palette(palette, || {
         let mut w = W::default();
-        style_xml(&mut w, st);
+        style_xml(&mut w, st, base);
         w.s
     })
 }
@@ -1076,7 +1145,7 @@ fn style_type(kind: StyleKind) -> &'static str {
     }
 }
 
-fn style_xml(w: &mut W, st: &Style) {
+fn style_xml(w: &mut W, st: &Style, base: props::CharIndents) {
     let ty = style_type(st.kind);
     let is_default = matches!(
         (st.kind, st.id.as_str()),
@@ -1115,7 +1184,7 @@ fn style_xml(w: &mut W, st: &Style) {
     }
     if !st.para.is_empty() && st.kind != StyleKind::Character {
         w.open("w:pPr", &[]);
-        props::ppr_inner(w, &st.para, false, None);
+        props::ppr_inner(w, &st.para, false, None, base);
         w.close("w:pPr");
     }
     if props::has_rpr(&st.chr) && st.kind != StyleKind::Numbering {

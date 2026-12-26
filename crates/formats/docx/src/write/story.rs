@@ -150,7 +150,7 @@ impl Writer<'_> {
                 a.push(("w:original", c.original.clone()));
                 a
             });
-            ppr_inner(w, &pp, framed, num_change.as_ref());
+            ppr_inner(w, &pp, framed, num_change.as_ref(), self.char_indents(&pp));
             if has_mark {
                 w.open("w:rPr", &[]);
                 for (idx, tag) in mark_revs {
@@ -175,7 +175,7 @@ impl Writer<'_> {
                 let a = self.change_attrs(ch.rev);
                 open_change(w, "w:pPrChange", &a);
                 w.open("w:pPr", &[]);
-                ppr_inner(w, &ch.old, false, None);
+                ppr_inner(w, &ch.old, false, None, self.char_indents(&ch.old));
                 w.close("w:pPr");
                 w.close("w:pPrChange");
             }
