@@ -5,7 +5,8 @@ intent: >-
   The bibliography's sources are saved in a .docx where office programs keep them, and read from
   the files those wrote, so that citations can be made, updated and given another style after the
   document is opened again. A file's own list stays as it is while its sources do, and what Kition
-  Doc does not show of a source stays when another part of it changes.
+  Doc does not show of a source stays when another part of it changes, its editor when it is given
+  an author.
 layer: gate
 source:
   kind: issue

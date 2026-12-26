@@ -28,6 +28,10 @@ const ELEMENTS: [&[&str]; 8] = [
     &["b:URL"],
 ];
 
+/// Who made the work, each kind by its own word: the first of these a source names is its author.
+/// An editor or a translator is not one, nor who the book is by that a section is in.
+const MAKERS: [&str; 8] = ["b:Author", "b:Director", "b:Artist", "b:Composer", "b:Writer", "b:Inventor", "b:Interviewee", "b:Performer"];
+
 fn texts(s: &mut Source) -> [&mut String; 8] {
     [&mut s.title, &mut s.year, &mut s.publisher, &mut s.city, &mut s.journal, &mut s.volume, &mut s.pages, &mut s.url]
 }
@@ -157,9 +161,14 @@ fn set(e: &mut El, names: &[&str], value: &str) {
     }
 }
 
+/// The one of a source's `roles` that is its author.
+fn maker(roles: &El) -> Option<&El> {
+    MAKERS.iter().find_map(|name| roles.child(name))
+}
+
 /// The authors, `Last, First; Last, First`: persons, or the name of an organisation.
 fn author(e: &El) -> String {
-    let Some(role) = e.child("b:Author").and_then(|roles| roles.child("b:Author").or_else(|| roles.els().next())) else { return String::new() };
+    let Some(role) = e.child("b:Author").and_then(maker) else { return String::new() };
     let Some(names) = role.child("b:NameList") else { return text(role, &["b:Corporate"]) };
     let person = |p: &El| {
         let first = [text(p, &["b:First"]), text(p, &["b:Middle"])].join(" ");
@@ -182,8 +191,8 @@ fn set_author(e: &mut El, authors: &str) {
         Some(Node::El(roles)) => roles,
         _ => El { name: "b:Author".into(), ..Default::default() },
     };
-    // The role `author` reads: the author's, or the only one there is (a film's director).
-    let role = roles.child("b:Author").or_else(|| roles.els().next()).map_or_else(|| "b:Author".to_owned(), |role| role.name.clone());
+    // The role `author` reads, such as a film's director; the author's when there is none yet.
+    let role = maker(&roles).map_or_else(|| "b:Author".to_owned(), |role| role.name.clone());
     roles.kids.retain(|kid| !matches!(kid, Node::El(c) if c.name == role));
     if !people.is_empty() {
         let names = El { name: "b:NameList".into(), kids: people, ..Default::default() };
@@ -273,6 +282,32 @@ mod tests {
         assert_eq!(
             who("<b:Director><b:NameList><b:Person><b:Last>Sato</b:Last><b:First>Yu</b:First></b:Person></b:NameList></b:Director>"),
             "Sato, Yu"
+        );
+    }
+
+    /// A source with an editor or a translator and no author has none until it is given one, which
+    /// leaves them; a film's director is changed in place, whoever else is named before.
+    #[test]
+    fn an_author_never_takes_the_place_of_an_editor() {
+        let role = |name: &str, last: &str| format!("<b:{name}><b:NameList><b:Person><b:Last>{last}</b:Last></b:Person></b:NameList></b:{name}>");
+        let of = |roles: &str| parsed(&format!("<b:Tag>T</b:Tag><b:Title>Harbors</b:Title><b:Author>{roles}</b:Author>"));
+        let given = |e: &El, author: &str| with(e.clone(), &Source { author: author.into(), ..source(e).unwrap() });
+
+        let edited = of(&[role("Editor", "Okoro"), role("Translator", "Lind"), role("BookAuthor", "Vega")].concat());
+        assert_eq!(source(&edited).unwrap().author, "");
+        let named = given(&edited, "Rivera");
+        assert_eq!(source(&named).unwrap().author, "Rivera");
+        for kept in ["Okoro", "Lind", "Vega", "Rivera"] {
+            assert!(named.to_xml().contains(&format!("<b:Last>{kept}</b:Last>")), "{kept}: {}", named.to_xml());
+        }
+        assert_eq!(given(&named, "").to_xml(), edited.to_xml());
+
+        let film = of(&[role("Editor", "Okoro"), role("Director", "Sato")].concat());
+        assert_eq!(source(&film).unwrap().author, "Sato");
+        let film = given(&film, "Ito").to_xml();
+        assert!(
+            film.contains("<b:Director><b:NameList><b:Person><b:Last>Ito</b:Last>") && film.contains("Okoro") && !film.contains("Sato"),
+            "{film}"
         );
     }
 }
