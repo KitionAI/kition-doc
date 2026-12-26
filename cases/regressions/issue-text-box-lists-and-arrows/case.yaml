@@ -3,9 +3,9 @@ id: regressions/issue-text-box-lists-and-arrows
 feature: doc.drawing.objects
 intent: >-
   drawing.text writes a list in a text box, a bullet or a number with its level, colour and size,
-  as drawing.describe reads it, and a .docx keeps it, also over text of different sizes, whose
-  paragraphs still have one count; an agent sets a line's arrowheads, cap and join. Both were
-  refused.
+  as drawing.describe reads it, and a .docx keeps it, also over text of different sizes and with
+  marks of nearly one size, whose paragraphs still have one count; an agent sets a line's
+  arrowheads, cap and join. Both were refused.
 layer: gate
 source:
   kind: issue
@@ -15,6 +15,7 @@ input: []
 steps:
   - cargo-test: { package: kition-doc-engine, test: read_write_back, filter: a_text_boxs_lists_read_as_written }
   - cargo-test: { package: kition-doc-engine, test: read_write_back, filter: a_lists_marks_follow_the_size_of_their_text }
+  - cargo-test: { package: kition-doc-engine, test: read_write_back, filter: marks_of_nearly_one_size_keep_their_own }
   - cargo-test: { package: kition-doc-docx, test: roundtrip, filter: a_list_with_its_own_level_counts_with_its_definition }
   - cargo-test: { package: kition-doc, test: one_way, filter: a_drawing_objects_types_take_the_members_they_list_and_no_other }
 expected:

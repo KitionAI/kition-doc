@@ -160,8 +160,8 @@ enum List {
 /// A list to define.
 struct Made {
     /// The list it counts with. A document's list gives the size of its mark in points, so a
-    /// paragraph marked as the one before it over text of another size is in a list of its own, and
-    /// its number is still the next. `None` for a list that counts alone.
+    /// paragraph marked as the one before it in another size, or over text of another size, is in a
+    /// list of its own, and its number is still the next. `None` for a list that counts alone.
     with: Option<List>,
     /// What each level a paragraph is on looks like.
     levels: [Option<(Mark, Level)>; LEVELS],
@@ -242,10 +242,10 @@ impl Lists {
         there.or_else(|| alike.then(|| self.define_later(Some(self.counted_by(list)))))
     }
 
-    /// Whether the last paragraph on this level that counts with `list` is marked so.
+    /// Whether the last paragraph on this level that counts with `list` is marked so, in any size.
     fn marked_alike(&self, doc: &Document, list: List, mark: &Mark) -> bool {
         let on_level = |(_, other, m): &&(usize, List, Mark)| m.level == mark.level && self.count_together(doc, *other, list);
-        self.placed.iter().rev().find(on_level).is_some_and(|(_, _, last)| last == mark)
+        self.placed.iter().rev().find(on_level).is_some_and(|(_, _, last)| last.bullet == mark.bullet && last.color == mark.color)
     }
 
     fn define_later(&mut self, with: Option<List>) -> List {
@@ -312,10 +312,8 @@ impl Lists {
     }
 }
 
-/// Whether two levels' marks have one size: a file keeps it in half points.
+/// Whether two levels' marks have one size in a file, which keeps it in half points.
 fn same_size(a: &Level, b: &Level) -> bool {
-    match (a.chr.size, b.chr.size) {
-        (Some(a), Some(b)) => (a - b).abs() <= 0.25,
-        (a, b) => a == b,
-    }
+    let half_points = |level: &Level| level.chr.size.map(kition_doc_geom::to_half_points);
+    half_points(a) == half_points(b)
 }

@@ -487,6 +487,43 @@ fn a_lists_marks_follow_the_size_of_their_text() {
     assert_eq!(lists(&s), there);
 }
 
+/// Marks of nearly one size keep each its own, in a file to the half point. Their size does not start
+/// the count again.
+#[test]
+fn marks_of_nearly_one_size_keep_their_own() {
+    let number = json!({ "kind": "numbered", "scheme": "arabicPeriod", "startAt": 3 });
+    let dash = json!({ "kind": "character", "character": "\u{2013}" });
+    let marks = [(&number, 0.52), (&number, 0.54), (&number, 0.52), (&dash, 0.52), (&dash, 0.54)];
+    let paragraph = |(bullet, size): &(&Value, f64)| json!({ "bullet": bullet, "bulletSize": size, "runs": [{ "text": "item", "fontSize": 10 }] });
+    let given: Vec<Value> = marks.iter().map(paragraph).collect();
+    let mut s = session();
+    let boxed = json!({ "kind": "textBox", "frame": { "width": 300, "height": 400 }, "text": { "paragraphs": given } });
+    let id = run(&mut s, "drawing.insert", boxed)["id"].clone();
+    let read = |s: &mut Session| run(s, "drawing.describe", json!({ "ids": [id] }))["objects"][0]["text"]["paragraphs"].as_array().unwrap().clone();
+    let holds = |s: &mut Session, sizes: [f64; 5], when: &str| {
+        let is: Vec<f64> = read(s).iter().map(|paragraph| paragraph["bulletSize"].as_f64().unwrap()).collect();
+        assert_eq!(is, sizes, "{when}");
+        let label = |item: &kition_doc_engine::layout::Placed| match item {
+            kition_doc_engine::layout::Placed::Lines { story: StoryRef::Part(_), para, l0: 0, .. } => {
+                para.label.as_ref().map(|label| label.text.clone())
+            }
+            _ => None,
+        };
+        let shown: Vec<String> = s.layout().pages.iter().flat_map(|page| &page.items).filter_map(label).collect();
+        assert_eq!(shown, ["3.", "4.", "5.", "\u{2013}", "\u{2013}"], "{when}");
+    };
+    holds(&mut s, [0.52, 0.54, 0.52, 0.52, 0.54], "written");
+    let bytes = kition_doc_engine::io::save_bytes("a.docx", &s.doc).unwrap();
+    let mut saved = Session::new(kition_doc_engine::io::open_bytes("a.docx", &bytes).unwrap());
+    // 5.2 and 5.4 points are 5 and 5.5.
+    holds(&mut saved, [0.5, 0.55, 0.5, 0.5, 0.55], "saved");
+    // Written back as it is read, each stays in the list it is in.
+    let (there, same) = (saved.doc.numbering.nums.len(), read(&mut saved));
+    run(&mut saved, "drawing.text", json!({ "ids": [id], "text": { "paragraphs": same } }));
+    assert_eq!(saved.doc.numbering.nums.len(), there);
+    holds(&mut saved, [0.5, 0.55, 0.5, 0.5, 0.55], "written back");
+}
+
 /// A line's arrowheads, cap and join are written as `drawing.describe` reads them and saved in a
 /// `.docx`; they were dropped without a word. One not given stays as it is.
 #[test]
