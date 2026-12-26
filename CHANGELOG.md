@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `form.fill` with values for a field and one inside it names the two and says to give a value for one. It said that a content control was not in the document any more. `form.reset` empties the field inside and keeps the text around it, and rows whose items have such fields are filled.
 - `paragraph.delete` leaves nothing behind. With changes tracked, a paragraph its author had just put in stayed as an empty one marked deleted; the first paragraph above a table stayed empty when a comment or a bookmark started in it; a comment that ended in the paragraph ended at the start of the next one. What is left of a comment is the text it was on that stays.
 - Tracked formatting changes are found by the paragraph and not by its place. When a command took one paragraph out and put another in, those between them were compared with their neighbours, so Reject All could give a heading the level of the next one or make it Normal.
 - `footnote.insert` and `endnote.insert` put the note's reference after the selected text, for a person as for an agent. They deleted the text the note was about.

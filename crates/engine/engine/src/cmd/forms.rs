@@ -32,7 +32,7 @@
 //! [`Rejection`] and [`Receipt`] are the shared shapes of the doc and PDF kits (kition-pdf
 //! `crates/engine/automation/src/forms.rs`); they belong in the SDK once it defines them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use kition_doc_doc::para::{InlineObject, OBJ};
@@ -713,6 +713,8 @@ pub struct Change {
     pub placeholder: bool,
     pub checked: Option<bool>,
     pub date: Option<Option<String>>,
+    /// It only empties the control, which was given no value.
+    pub reset: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -734,6 +736,16 @@ pub enum Content {
 pub enum Job {
     Field(Change),
     Rows { section: u32, items: Vec<Vec<Change>> },
+}
+
+impl Job {
+    /// The control it writes.
+    fn control(&self) -> u32 {
+        match self {
+            Job::Field(change) => change.id,
+            Job::Rows { section, .. } => *section,
+        }
+    }
 }
 
 /// The media type of a `.docx`, the one a `document` value's attachment has.
@@ -772,9 +784,9 @@ fn entry(s: &Session, c: &Control, v: &Value) -> Result<Change, Rejection> {
             .ok_or(Rejection::WrongKind)?;
         let bytes = asset_bytes(s, hash).ok_or(Rejection::MissingAsset)?;
         crate::io::open_bytes("document.docx", &bytes).map_err(|_| Rejection::WrongKind)?;
-        return Ok(Change { id: c.id, content: Content::Document(bytes), placeholder: false, checked: None, date: None });
+        return Ok(Change { id: c.id, content: Content::Document(bytes), placeholder: false, checked: None, date: None, reset: false });
     }
-    let text = |t: String| Change { id: c.id, content: Content::Text(t), placeholder: false, checked: None, date: None };
+    let text = |t: String| Change { id: c.id, content: Content::Text(t), placeholder: false, checked: None, date: None, reset: false };
     match (cc.kind, v) {
         (ControlKind::Text | ControlKind::RichText, Value::String(t)) => {
             if cc.kind == ControlKind::Text && !cc.multiline && t.contains('\n') {
@@ -810,7 +822,7 @@ fn entry(s: &Session, c: &Control, v: &Value) -> Result<Change, Rejection> {
                 .ok_or(Rejection::WrongKind)?;
             let bytes = asset_bytes(s, hash).ok_or(Rejection::MissingAsset)?;
             let (width, height) = kition_doc_render::image_size(&bytes).ok_or(Rejection::WrongKind)?;
-            Ok(Change { id: c.id, content: Content::Picture { bytes, width, height }, placeholder: false, checked: None, date: None })
+            Ok(Change { id: c.id, content: Content::Picture { bytes, width, height }, placeholder: false, checked: None, date: None, reset: false })
         }
         _ => Err(Rejection::WrongKind),
     }
@@ -858,9 +870,16 @@ fn plan(s: &Session, values: &serde_json::Map<String, Value>) -> (Vec<Job>, Rece
 fn reset_change(c: &Control) -> Change {
     let kind = c.control.kind;
     if c.template_field {
-        Change { id: c.id, content: Content::Text(String::new()), placeholder: false, checked: None, date: None }
+        Change { id: c.id, content: Content::Text(String::new()), placeholder: false, checked: None, date: None, reset: true }
     } else if kind == ControlKind::Checkbox {
-        Change { id: c.id, content: Content::Text(check_symbol(&c.xml, false).to_string()), placeholder: false, checked: Some(false), date: None }
+        Change {
+            id: c.id,
+            content: Content::Text(check_symbol(&c.xml, false).to_string()),
+            placeholder: false,
+            checked: Some(false),
+            date: None,
+            reset: true,
+        }
     } else {
         Change {
             id: c.id,
@@ -868,6 +887,7 @@ fn reset_change(c: &Control) -> Change {
             placeholder: true,
             checked: None,
             date: (kind == ControlKind::Date).then_some(None),
+            reset: true,
         }
     }
 }
@@ -912,6 +932,53 @@ fn rows_job(s: &Session, all: &[Control], section: &Control, name: &str, v: &Val
         items.push(changes);
     }
     Ok(Job::Rows { section: section.id, items })
+}
+
+/// `jobs` with one write for controls inside one another: what a control is given takes the place of
+/// the controls in it, and one of those written after it would not be there any more. A control that is
+/// only emptied (`reset`: all of them are) keeps its text around the ones in it, which are emptied or
+/// filled in themselves; one inside a control given a value goes with what that one held. Two fields
+/// each given a value are the caller's to choose from.
+fn one_write_for_nested(doc: &Document, mut jobs: Vec<Job>, reset: bool) -> Result<Vec<Job>, CmdError> {
+    let all = controls(doc);
+    let left_out = left_out_of_nested(&all, jobs.iter().map(|job| (job.control(), reset)))?;
+    jobs.retain(|job| !left_out.contains(&job.control()));
+    for job in &mut jobs {
+        if let Job::Rows { items, .. } = job {
+            for changes in items {
+                let left_out = left_out_of_nested(&all, changes.iter().map(|change| (change.id, change.reset)))?;
+                changes.retain(|change| !left_out.contains(&change.id));
+            }
+        }
+    }
+    Ok(jobs)
+}
+
+/// Those of `written` (a control's id, and whether it is only emptied) that
+/// [`one_write_for_nested`] leaves out.
+fn left_out_of_nested(all: &[Control], written: impl Iterator<Item = (u32, bool)>) -> Result<HashSet<u32>, CmdError> {
+    let resets: HashMap<u32, bool> = written.collect();
+    // In the document's order, a control before those in it.
+    let written: Vec<(&Control, bool)> = all.iter().filter_map(|c| Some((c, *resets.get(&c.id)?))).collect();
+    let holds_another = |i: usize, c: &Control| written.iter().skip(i + 1).any(|(inner, _)| c.place.contains(&inner.place));
+    let holders: HashSet<u32> =
+        written.iter().enumerate().filter(|(i, (c, resets))| *resets && holds_another(*i, c)).map(|(_, (c, _))| c.id).collect();
+    let mut left_out = holders.clone();
+    for (i, (inner, resets)) in written.iter().enumerate() {
+        let around = |(outer, _): &&(&Control, bool)| !holders.contains(&outer.id) && outer.place.contains(&inner.place);
+        for (outer, _) in written.iter().take(i).filter(around) {
+            // The controls of one field all show its value: the outer one does.
+            if !*resets && outer.name() != inner.name() {
+                return Err(CmdError::Params(format!(
+                    "form.fill: the field {:?} is inside the field {:?}, whose value takes the place of all in it; give a value for one of them",
+                    inner.name().unwrap_or_default(),
+                    outer.name().unwrap_or_default()
+                )));
+            }
+            left_out.insert(inner.id);
+        }
+    }
+    Ok(left_out)
 }
 
 /// Gives every wrapper in `ws` whose id is not in `keep` a fresh id, the same for the same id
@@ -1806,6 +1873,7 @@ fn remove_field(s: &mut Session, v: &Value) -> CmdResult {
 fn fill(s: &mut Session, v: &Value) -> CmdResult {
     let values = values_param(v)?.clone();
     let (jobs, receipt) = plan(s, &values);
+    let jobs = one_write_for_nested(&s.doc, jobs, false)?;
     run_jobs(s, &jobs)?;
     Ok(receipt.to_json())
 }
@@ -1846,6 +1914,7 @@ fn reset(s: &mut Session, v: &Value) -> CmdResult {
         }
         done.push(f.name.clone());
     }
+    let jobs = one_write_for_nested(&s.doc, jobs, true)?;
     run_jobs(s, &jobs)?;
     Ok(json!({ "fields": done }))
 }

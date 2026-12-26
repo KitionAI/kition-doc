@@ -419,3 +419,60 @@ fn a_document_field_is_added_around_paragraphs() {
     let mut back = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
     assert_eq!(field(&mut back, "letterhead")["kind"], "documentPart");
 }
+
+/// A rich text control named `clause` around a paragraph, with the field `party` in it.
+fn clause(id: u32) -> String {
+    format!(
+        "<w:sdt><w:sdtPr><w:tag w:val=\"clause\"/><w:id w:val=\"{id}\"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t xml:space=\"preserve\">Between us and </w:t></w:r>{}</w:p></w:sdtContent></w:sdt>",
+        text_field("party", id + 1)
+    )
+}
+
+fn session_of(body: &str) -> Session {
+    let types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+    let docx = package(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", ROOT_RELS.as_bytes()),
+        ("word/document.xml", document_xml(body).as_bytes()),
+    ]);
+    Session::new(kition_doc_docx::read(&docx).unwrap())
+}
+
+/// A field inside another one is filled in alone. A value for both would take the inner one away
+/// before it is written: the error names the two, and nothing is written.
+#[test]
+fn a_field_inside_a_field_is_filled_alone_and_both_at_once_are_refused() {
+    let mut s = session_of(&[clause(320), p("End")].concat());
+    let names: Vec<Value> = listed(&mut s).iter().map(|f| f["name"].clone()).collect();
+    assert_eq!(names, ["clause", "party"]);
+    let error = s.run("form.fill", &json!({ "values": { "party": "Ada", "clause": "None" } })).unwrap_err().to_string();
+    assert!(error.contains("\"party\" is inside the field \"clause\""), "{error}");
+    assert_eq!(body_text(&mut s).lines().next(), Some("Between us and Enter text here."));
+
+    let r = run(&mut s, "form.fill", json!({ "values": { "party": "Ada" } }));
+    assert_eq!((&r["entered"], &r["omitted"]), (&json!(["party"]), &json!(["clause"])));
+    assert_eq!(body_text(&mut s).lines().next(), Some("Between us and Ada"));
+    // Every field back to no value: the inner one, in the text around it.
+    run(&mut s, "form.reset", json!({}));
+    assert_eq!(field(&mut s, "party")["value"], json!(null));
+    assert!(body_text(&mut s).starts_with("Between us and "));
+    // The outer one alone: its value takes the place of all in it.
+    run(&mut s, "form.fill", json!({ "values": { "clause": "None" } }));
+    assert_eq!(body_text(&mut s).lines().next(), Some("None"));
+}
+
+/// The same inside a repeating section's items, whose fields without a value are emptied.
+#[test]
+fn an_item_with_a_field_inside_a_field_is_filled() {
+    let section = format!(
+        "<w:sdt><w:sdtPr><w:tag w:val=\"parties\"/><w:id w:val=\"330\"/><w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:id w:val=\"331\"/><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt></w:sdtContent></w:sdt>",
+        clause(332)
+    );
+    let mut s = session_of(&[section, p("End")].concat());
+    let r = run(&mut s, "form.fill", json!({ "values": { "parties": [{ "party": "Ada" }, { "clause": "None" }, {}] } }));
+    assert_eq!(r["entered"], json!(["parties"]), "{r}");
+    assert_eq!(body_text(&mut s).lines().take(3).collect::<Vec<_>>(), ["Between us and Ada", "None", "Between us and Enter text here."]);
+    let both = json!({ "values": { "parties": [{ "party": "Ada", "clause": "None" }] } });
+    let error = s.run("form.fill", &both).unwrap_err().to_string();
+    assert!(error.contains("\"party\"") && error.contains("\"clause\""), "{error}");
+}

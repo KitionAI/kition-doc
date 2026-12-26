@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-fill-nested-fields
+feature: doc.forms.fields
+intent: >-
+  A field inside another field is filled in, or emptied, on its own. Values for both at once are
+  refused with an error that names the two, as the outer one's takes the place of all in it; a
+  repeating section's item with such fields is filled as any other. The step failed with an error
+  about a control's number.
+layer: gate
+source:
+  kind: issue
+  from: "form.fill with values for a content control and one inside it (2026-12-25)"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: form_rows, filter: a_field_inside_a_field_is_filled_alone_and_both_at_once_are_refused }
+  - cargo-test: { package: kition-doc-engine, test: form_rows, filter: an_item_with_a_field_inside_a_field_is_filled }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"
