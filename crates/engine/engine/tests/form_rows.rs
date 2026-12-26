@@ -476,3 +476,46 @@ fn an_item_with_a_field_inside_a_field_is_filled() {
     let error = s.run("form.fill", &both).unwrap_err().to_string();
     assert!(error.contains("\"party\"") && error.contains("\"clause\""), "{error}");
 }
+
+/// Emptying a field around another one would take the inner one away, so it stays: a read-only one
+/// with its value, and one that was not named.
+#[test]
+fn emptying_a_field_keeps_the_fields_in_it() {
+    let mut s = session_of(&[clause(320), p("End")].concat());
+    let text = |s: &mut Session| body_text(s).lines().next().unwrap().to_owned();
+    run(&mut s, "form.fill", json!({ "values": { "party": "Ada" } }));
+    let alone = json!({ "fields": ["clause"] });
+    let error = s.run("form.reset", &alone).unwrap_err().to_string();
+    assert!(error.contains("\"clause\" holds the field \"party\""), "{error}");
+    assert_eq!(text(&mut s), "Between us and Ada");
+
+    run(&mut s, "form.setProps", json!({ "field": "party", "readOnly": true }));
+    assert_eq!(run(&mut s, "form.reset", json!({}))["fields"], json!([]));
+    assert!(s.run("form.reset", &alone).is_err());
+    let r = run(&mut s, "form.fill", json!({ "values": { "clause": "None" } }));
+    assert_eq!(r["rejected"], json!([{ "name": "clause", "reason": "locked" }]), "{r}");
+    assert_eq!((text(&mut s).as_str(), &field(&mut s, "party")["value"]), ("Between us and Ada", &json!("Ada")));
+
+    run(&mut s, "form.setProps", json!({ "field": "party", "readOnly": false }));
+    assert_eq!(run(&mut s, "form.reset", json!({ "fields": ["clause", "party"] }))["fields"], json!(["party"]));
+    assert_eq!(text(&mut s), "Between us and Enter text here.");
+}
+
+/// The same in a repeating section's items: a read-only field in a field keeps its value.
+#[test]
+fn an_item_keeps_a_read_only_field_inside_a_field() {
+    let open = "<w:tag w:val=\"party\"/>";
+    let closed = clause(332)
+        .replace(open, &format!("{open}<w:lock w:val=\"contentLocked\"/>"))
+        .replace("<w:showingPlcHdr/>", "")
+        .replace("Enter text here.", "Ada");
+    let section = format!(
+        "<w:sdt><w:sdtPr><w:tag w:val=\"parties\"/><w:id w:val=\"330\"/><w15:repeatingSection/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:id w:val=\"331\"/><w15:repeatingSectionItem/></w:sdtPr><w:sdtContent>{closed}</w:sdtContent></w:sdt></w:sdtContent></w:sdt>"
+    );
+    let mut s = session_of(&[section, p("End")].concat());
+    assert_eq!(run(&mut s, "form.reset", json!({}))["fields"], json!(["parties"]));
+    assert_eq!(body_text(&mut s).lines().next(), Some("Between us and Ada"));
+    let r = run(&mut s, "form.fill", json!({ "values": { "parties": [{}, { "clause": "None" }] } }));
+    assert_eq!(r["rejected"], json!([{ "name": "parties[1].clause", "reason": "locked" }]), "{r}");
+    assert_eq!(body_text(&mut s).lines().take(2).collect::<Vec<_>>(), ["Between us and Ada", "Between us and Ada"]);
+}

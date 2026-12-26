@@ -4,8 +4,9 @@ feature: doc.forms.fields
 intent: >-
   A field inside another field is filled in, or emptied, on its own. Values for both at once are
   refused with an error that names the two, as the outer one's takes the place of all in it; a
-  repeating section's item with such fields is filled as any other. The step failed with an error
-  about a control's number.
+  repeating section's item with such fields is filled as any other. Emptying the outer one never
+  takes a field in it along, nor a read-only one. The step failed with an error about a control's
+  number.
 layer: gate
 source:
   kind: issue
@@ -15,6 +16,8 @@ input: []
 steps:
   - cargo-test: { package: kition-doc-engine, test: form_rows, filter: a_field_inside_a_field_is_filled_alone_and_both_at_once_are_refused }
   - cargo-test: { package: kition-doc-engine, test: form_rows, filter: an_item_with_a_field_inside_a_field_is_filled }
+  - cargo-test: { package: kition-doc-engine, test: form_rows, filter: emptying_a_field_keeps_the_fields_in_it }
+  - cargo-test: { package: kition-doc-engine, test: form_rows, filter: an_item_keeps_a_read_only_field_inside_a_field }
 expected:
   - actual: out:exit
     compare: exit

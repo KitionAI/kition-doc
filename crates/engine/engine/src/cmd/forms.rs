@@ -598,6 +598,19 @@ fn item_fields(all: &[Control], item: &Control) -> Vec<Field> {
     out
 }
 
+/// The controls inside `outer`, one of `all`. In the document's order they come right after it, also
+/// one around the same text.
+fn inside<'a>(all: &'a [Control], outer: &'a Control) -> impl Iterator<Item = &'a Control> {
+    let after = all.iter().position(|c| c.id == outer.id).map_or(all.len(), |at| at + 1);
+    all.iter().skip(after).take_while(move |c| outer.place.contains(&c.place))
+}
+
+/// What emptying `outer` would take away with its text: the first field in it, or control nobody may
+/// write in.
+fn field_inside<'a>(all: &'a [Control], outer: &'a Control) -> Option<&'a Control> {
+    inside(all, outer).find(|c| c.field().is_some() || is_section(all, c) || c.control.read_only)
+}
+
 /// Whether control `c` shows no value: its placeholder, or a check box not checked.
 fn shows_no_value(c: &Control) -> bool {
     c.control.showing_placeholder || (c.control.kind == ControlKind::Checkbox && !c.control.checked)
@@ -765,13 +778,15 @@ fn clean(text: &str) -> String {
     text.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).filter(|c| *c != OBJ).collect()
 }
 
-/// What a value of `form.fill` writes into control `c`, or why the control does not take it.
-fn entry(s: &Session, c: &Control, v: &Value) -> Result<Change, Rejection> {
+/// What a value of `form.fill` writes into control `c`, one of `all`, or why the control does not
+/// take it. A value takes the place of all in the control, so one around a read-only control is
+/// read-only too.
+fn entry(s: &Session, all: &[Control], c: &Control, v: &Value) -> Result<Change, Rejection> {
     let cc = &c.control;
     if value_kind(cc.kind).is_none() && !c.is_document() {
         return Err(Rejection::NoValue);
     }
-    if cc.read_only {
+    if cc.read_only || inside(all, c).any(|inner| inner.control.read_only) {
         return Err(Rejection::Locked);
     }
     if c.is_document() {
@@ -848,7 +863,7 @@ fn plan(s: &Session, values: &serde_json::Map<String, Value>) -> (Vec<Job>, Rece
                 if c.control.kind == ControlKind::RepeatingSection {
                     rows_job(s, &all, c, name, v, &mut receipt)
                 } else {
-                    entry(s, c, v).map(Job::Field)
+                    entry(s, &all, c, v).map(Job::Field)
                 }
             })
             .collect();
@@ -915,7 +930,7 @@ fn rows_job(s: &Session, all: &[Control], section: &Control, name: &str, v: &Val
                 receipt.unmatched.push(label);
                 continue;
             };
-            match f.controls.iter().map(|c| entry(s, c, value)).collect::<Result<Vec<_>, _>>() {
+            match f.controls.iter().map(|c| entry(s, all, c, value)).collect::<Result<Vec<_>, _>>() {
                 Ok(mut each) => changes.append(&mut each),
                 Err(reason) => {
                     receipt.rejected.push((label, reason));
@@ -936,17 +951,17 @@ fn rows_job(s: &Session, all: &[Control], section: &Control, name: &str, v: &Val
 
 /// `jobs` with one write for controls inside one another: what a control is given takes the place of
 /// the controls in it, and one of those written after it would not be there any more. A control that is
-/// only emptied (`reset`: all of them are) keeps its text around the ones in it, which are emptied or
-/// filled in themselves; one inside a control given a value goes with what that one held. Two fields
-/// each given a value are the caller's to choose from.
-fn one_write_for_nested(doc: &Document, mut jobs: Vec<Job>, reset: bool) -> Result<Vec<Job>, CmdError> {
-    let all = controls(doc);
-    let left_out = left_out_of_nested(&all, jobs.iter().map(|job| (job.control(), reset)))?;
+/// only emptied keeps its text around the fields in it, written or not ([`field_inside`]): those are
+/// emptied or filled in themselves. One inside a control given a value goes with what that one held.
+/// Two fields each given a value are the caller's to choose from.
+fn one_write_for_nested(all: &[Control], mut jobs: Vec<Job>) -> Result<Vec<Job>, CmdError> {
+    let resets = |job: &Job| matches!(job, Job::Field(change) if change.reset);
+    let left_out = left_out_of_nested(all, jobs.iter().map(|job| (job.control(), resets(job))))?;
     jobs.retain(|job| !left_out.contains(&job.control()));
     for job in &mut jobs {
         if let Job::Rows { items, .. } = job {
             for changes in items {
-                let left_out = left_out_of_nested(&all, changes.iter().map(|change| (change.id, change.reset)))?;
+                let left_out = left_out_of_nested(all, changes.iter().map(|change| (change.id, change.reset)))?;
                 changes.retain(|change| !left_out.contains(&change.id));
             }
         }
@@ -960,9 +975,7 @@ fn left_out_of_nested(all: &[Control], written: impl Iterator<Item = (u32, bool)
     let resets: HashMap<u32, bool> = written.collect();
     // In the document's order, a control before those in it.
     let written: Vec<(&Control, bool)> = all.iter().filter_map(|c| Some((c, *resets.get(&c.id)?))).collect();
-    let holds_another = |i: usize, c: &Control| written.iter().skip(i + 1).any(|(inner, _)| c.place.contains(&inner.place));
-    let holders: HashSet<u32> =
-        written.iter().enumerate().filter(|(i, (c, resets))| *resets && holds_another(*i, c)).map(|(_, (c, _))| c.id).collect();
+    let holders: HashSet<u32> = written.iter().filter(|(c, resets)| *resets && field_inside(all, c).is_some()).map(|(c, _)| c.id).collect();
     let mut left_out = holders.clone();
     for (i, (inner, resets)) in written.iter().enumerate() {
         let around = |(outer, _): &&(&Control, bool)| !holders.contains(&outer.id) && outer.place.contains(&inner.place);
@@ -1873,12 +1886,13 @@ fn remove_field(s: &mut Session, v: &Value) -> CmdResult {
 fn fill(s: &mut Session, v: &Value) -> CmdResult {
     let values = values_param(v)?.clone();
     let (jobs, receipt) = plan(s, &values);
-    let jobs = one_write_for_nested(&s.doc, jobs, false)?;
+    let jobs = one_write_for_nested(&controls(&s.doc), jobs)?;
     run_jobs(s, &jobs)?;
     Ok(receipt.to_json())
 }
 
-/// `form.reset { fields? }`: the fields (all, or those named) back to no value.
+/// `form.reset { fields? }`: the fields (all, or those named) back to no value. One around other
+/// fields keeps its own text, and named alone it is refused: emptying it would take those away.
 fn reset(s: &mut Session, v: &Value) -> CmdResult {
     const CMD: &str = "form.reset";
     let all = fields(&s.doc);
@@ -1894,13 +1908,10 @@ fn reset(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(unknown) = names.iter().flatten().find(|n| !all.iter().any(|f| &f.name == *n)) {
         return Err(CmdError::Failed(format!("{CMD}: there is no field named {unknown:?} (see form.listFields)")));
     }
-    let mut done = Vec::new();
     let every = controls(&s.doc);
     let mut jobs = Vec::new();
-    for f in all.iter().filter(|f| names.as_ref().is_none_or(|n| n.contains(&f.name))) {
-        if f.read_only() {
-            continue;
-        }
+    let wanted: Vec<&Field> = all.iter().filter(|f| names.as_ref().is_none_or(|n| n.contains(&f.name)) && !f.read_only()).collect();
+    for f in &wanted {
         for c in &f.controls {
             if c.control.kind == ControlKind::RepeatingSection {
                 // One item, its fields empty.
@@ -1912,9 +1923,23 @@ fn reset(s: &mut Session, v: &Value) -> CmdResult {
                 jobs.push(Job::Field(reset_change(c)));
             }
         }
-        done.push(f.name.clone());
     }
-    let jobs = one_write_for_nested(&s.doc, jobs, true)?;
+    let jobs = one_write_for_nested(&every, jobs)?;
+    let emptied: HashSet<u32> = jobs.iter().map(Job::control).collect();
+    let mut done = Vec::new();
+    for f in &wanted {
+        if f.controls.iter().any(|c| emptied.contains(&c.id)) {
+            done.push(f.name.clone());
+        } else if names.is_some()
+            && let Some(inner) = f.controls.iter().find(|c| !inside(&every, c).any(|c| emptied.contains(&c.id))).and_then(|c| field_inside(&every, c))
+        {
+            let what = inner.name().map_or_else(|| "a read-only content control".to_owned(), |name| format!("the field {name:?}"));
+            return Err(CmdError::Failed(format!(
+                "{CMD}: the field {:?} holds {what}, which would go with its text; reset the fields in it instead",
+                f.name
+            )));
+        }
+    }
     run_jobs(s, &jobs)?;
     Ok(json!({ "fields": done }))
 }
