@@ -441,24 +441,11 @@ pub fn iso_from_unix_secs(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", t / 3600, t / 60 % 60, t % 60)
 }
 
-/// Seconds since the Unix epoch (UTC): `SOURCE_DATE_EPOCH` when it is set (reproducible headless
-/// builds, see [`kition_doc_doc::source_date_epoch`]), else the system clock, or the browser's on
-/// the web.
+/// Seconds since the Unix epoch (UTC), from the SDK's clock (platform E24): `SOURCE_DATE_EPOCH` when
+/// it is set (reproducible headless builds), else the system clock, or the browser's on the web. A
+/// clock before 1970 is 0.
 pub fn now_unix() -> u64 {
-    if let Some(secs) = kition_doc_doc::source_date_epoch() {
-        return secs;
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-    }
-    // `SystemTime::now()` panics on wasm32-unknown-unknown, so ask the browser's clock.
-    #[cfg(target_arch = "wasm32")]
-    {
-        let ms = js_sys::Date::now();
-        // Clamp a NaN or pre-epoch clock to 0 rather than fail.
-        if ms.is_finite() && ms > 0.0 { (ms / 1000.0) as u64 } else { 0 }
-    }
+    u64::try_from(kition_kit::clock::now().div_euclid(1000)).unwrap_or(0)
 }
 
 /// Milliseconds on the wall clock (the browser's on the web): how far apart two presses were, to
@@ -521,24 +508,10 @@ pub fn unix_from_iso(iso: &str) -> Option<i64> {
     Some(days * 86_400 + h * 3600 + mi * 60 + sec - zone)
 }
 
-/// How far the local time zone is ahead of UTC at `unix` (seconds): the browser's zone on the web;
-/// UTC elsewhere (the headless kit names no zone), and in reproducible runs (`SOURCE_DATE_EPOCH`).
+/// How far the local time zone is ahead of UTC at `unix` (seconds), from the SDK's clock: the
+/// browser's zone on the web; UTC elsewhere (the headless kit names no zone).
 pub fn local_offset_secs(unix: i64) -> i64 {
-    if kition_doc_doc::source_date_epoch().is_some() {
-        return 0;
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let date = js_sys::Date::new_0();
-        date.set_time(unix as f64 * 1000.0);
-        let minutes = date.get_timezone_offset();
-        if minutes.is_finite() { -(minutes as i64) * 60 } else { 0 }
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = unix;
-        0
-    }
+    i64::from(kition_kit::clock::local_offset(unix.saturating_mul(1000))) * 60
 }
 
 /// The local wall-clock time of UTC time `utc`, written as WordprocessingML writes a comment's

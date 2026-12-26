@@ -1275,6 +1275,7 @@ dependencies = [
  "kition-doc-proof",
  "kition-doc-render",
  "kition-kdm",
+ "kition-kit",
  "kition-office-core",
  "log",
  "regex",
@@ -1304,8 +1305,8 @@ dependencies = [
 name = "kition-doc-formats"
 version = "0.2.2026122601"
 dependencies = [
- "image",
  "encoding_rs",
+ "image",
  "kition-doc-doc",
  "kition-doc-geom",
  "kition-kdm",
