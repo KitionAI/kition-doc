@@ -142,16 +142,25 @@ fn ext_of(name: &str) -> String {
 /// engine's JSON, plain text, or any other format the engine opens (Markdown, HTML, RTF, ODT,
 /// LaTeX), by `name`'s extension. List ids are made unique (a KDM state names each list once).
 pub fn decode(name: &str, bytes: &[u8]) -> Result<Document> {
+    decode_noting(name, bytes).map(|(doc, _)| doc)
+}
+
+/// [`decode`], with the names of the parts of a Word package that could not be read and are not in
+/// the document ([`kition_doc_docx::read_noting`]).
+pub fn decode_noting(name: &str, bytes: &[u8]) -> Result<(Document, Vec<String>)> {
     let ext = ext_of(name);
+    let mut unread = Vec::new();
     // Kition Doc's own file: the document its content holds (pictures read as empty until the
     // editor hands their bytes over).
     if ext == "kdoc" || kdoc::is_kdoc(bytes) {
         let kdm_state = kdoc::open(bytes, ActorId::random())?;
-        return read_document(&kdm_state, &kition_kit::session::MemoryBlobs::default()).map(|(doc, _)| doc).map_err(kit_err);
+        return read_document(&kdm_state, &kition_kit::session::MemoryBlobs::default()).map(|(doc, _)| (doc, unread)).map_err(kit_err);
     }
     let package = matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm") || (bytes.starts_with(b"PK\x03\x04") && ext != "odt");
     let mut doc = if package || kition_doc_docx::is_encrypted(bytes) {
-        kition_doc_docx::read_with_password(bytes, None).map_err(kit_err)?
+        let (doc, not_read) = kition_doc_docx::read_noting(bytes, None).map_err(kit_err)?;
+        unread = not_read;
+        doc
     } else {
         match ext.as_str() {
             "doc" | "dot" => kition_doc_docbin::read(bytes).map_err(kit_err)?,
@@ -165,7 +174,7 @@ pub fn decode(name: &str, bytes: &[u8]) -> Result<Document> {
     };
     doc.ensure_nonempty();
     dedupe_nums(&mut doc);
-    Ok(doc)
+    Ok((doc, unread))
 }
 
 /// Whether the file [`decode`] reads from `name` and `bytes` has a place for comments: Kition

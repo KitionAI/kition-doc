@@ -3,6 +3,9 @@
 //! them). The document's own file is written all the same ([`KitDocument::save`]), so what a person
 //! wrote is never held back by a picture; the editor tells the person ([`DocDocument::lacking`])
 //! and the one line on the document tells an agent ([`KitDocument::summary`]).
+//!
+//! And what could not be read of a damaged file as it was opened ([`DocDocument::unread_parts`]):
+//! the document does not have it, so neither will a file saved from it. The person and the agent are told as it opens.
 
 use std::collections::BTreeSet;
 
@@ -22,6 +25,10 @@ pub(crate) struct LeftOut {
     /// The document is a state its host keeps with the bytes of its assets, not a file.
     pub(crate) host_keeps: bool,
 }
+
+/// How many parts of a damaged file the one line on the document names, and how much of a name.
+const PARTS_NAMED: usize = 5;
+const PART_NAME_CHARS: usize = 80;
 
 /// The format of a file named `name`: its extension, a Word document without one.
 pub(crate) fn format_of(name: &str) -> String {
@@ -105,6 +112,30 @@ impl DocDocument {
                 .collect(),
             parts: session.doc.passthrough.iter().filter(|(_, bytes)| wanted(bytes)).map(|(key, _)| key.clone()).collect(),
         }
+    }
+
+    /// The parts of the file the document was opened from that could not be read and are not in it,
+    /// by name (a damaged file).
+    pub fn unread_parts(&self) -> Vec<String> {
+        self.session.borrow().unread_parts.clone()
+    }
+
+    /// In the one line on the document: what could not be read of the file it was opened from.
+    /// Nothing when all of it was.
+    pub(crate) fn parts_not_read(&self) -> String {
+        let session = self.session.borrow();
+        let unread = &session.unread_parts;
+        if unread.is_empty() {
+            return String::new();
+        }
+        // The names are the file's own words: a few of them, on one line.
+        let name = |part: &String| part.chars().filter(|c| !c.is_control()).take(PART_NAME_CHARS).collect::<String>();
+        let mut names: Vec<String> = unread.iter().take(PARTS_NAMED).map(name).collect();
+        if unread.len() > PARTS_NAMED {
+            names.push(format!("{} more", unread.len() - PARTS_NAMED));
+        }
+        let (parts, are) = if unread.len() == 1 { ("a part", "is") } else { ("parts", "are") };
+        format!("; the file it was opened from was damaged: {parts} of it could not be read and {are} not in the document ({})", names.join(", "))
     }
 
     /// The end of the one line on the document: the pictures its file lacks, by page. Nothing when it

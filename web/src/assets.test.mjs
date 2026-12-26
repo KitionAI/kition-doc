@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { DocAssets, PicturesMissing, PicturesUnavailable, Saves, answersAfter, completeForCopy, keepPicture, ownFile, pictureMime, waitsForAssets } from './assets.ts'
-import { copyWithout, savedWithout } from './leftOut.ts'
+import { copyWithout, openedWithout, savedWithout } from './leftOut.ts'
 import { CATALOGS } from './strings.ts'
 
 const refOf = (bytes) => `kition-asset:${createHash('sha256').update(bytes).digest('hex')}`
@@ -279,4 +279,13 @@ test('the notice after a save counts the pictures and names their pages, in both
   assert.match(savedWithout(says('en-US'), left(0, [], 2)).title, /attached content/)
   assert.equal(savedWithout(says('zh-CN'), left(2, [1, 3])).title, '已保存，但文件里缺 2 张图片（第 1、3 页）')
   for (const locale of ['en-US', 'zh-CN']) assert.ok(savedWithout(says(locale), left(1, [2])).description)
+})
+
+test('the notice as a damaged file opens says in plain words what the document lacks of it', () => {
+  const said = (locale, names) => openedWithout(says(locale), names).description
+  assert.match(said('en-US', ['word/media/image1.png']), /without 1 picture\./)
+  assert.match(said('en-US', ['word/theme/theme1.xml', 'word/media/image1.png', 'word/media/image2.png', 'word/settings.xml']), /without 2 pictures, its theme or settings\./)
+  assert.match(said('en-US', ['docProps/core.xml', 'word/commentsExtended.xml', 'word/fonts/font1.odttf', 'customXml/item1.xml', '_rels/.rels']), /without its properties, which comments are replies or resolved, its embedded fonts, some attached content\./)
+  assert.match(said('zh-CN', ['word/media/image1.png', 'docProps/thumbnail.jpeg']), /缺少：1 张图片、附带的部分内容。/)
+  for (const locale of ['en-US', 'zh-CN']) assert.ok(openedWithout(says(locale), ['x']).title)
 })

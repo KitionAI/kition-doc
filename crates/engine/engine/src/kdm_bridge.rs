@@ -538,7 +538,12 @@ impl Session {
         blobs: MemoryBlobs,
         file_unchanged: bool,
     ) -> Result<bool, CmdError> {
-        let loaded = if file.is_empty() { None } else { Some(kdm_model::decode(name, file).map_err(kdm_error)?) };
+        let (loaded, unread) = if file.is_empty() {
+            (None, Vec::new())
+        } else {
+            let (doc, unread) = kdm_model::decode_noting(name, file).map_err(kdm_error)?;
+            (Some(doc), unread)
+        };
         // The file brings the bytes of the assets its KDM state names (its pictures and kept parts).
         let mut blobs = blobs;
         if let Some(doc) = &loaded {
@@ -566,6 +571,7 @@ impl Session {
             }
         }
         self.attach(kdm);
+        self.unread_parts = unread;
         // The file's save stamp is the last save's: saving with nothing new writes it again.
         if let Some(core) = file_core.filter(|core| !core.modified.is_empty()) {
             let mut saved = self.doc.clone();

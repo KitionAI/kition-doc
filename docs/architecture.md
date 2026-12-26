@@ -181,10 +181,13 @@ footers and the package's properties. What it does not make is kept as the file 
   files' content (`w:altChunk`) and drawings Kition Doc cannot show stand as opaque objects where
   they stood, with the parts they use. Embedded fonts and the settings' note options are kept with the
   package's parts.
-- A part that cannot be read (damaged, or not XML) is never saved away. When the document needs it
-  (the headers and footers, the settings, the theme and the properties always; the styles, numbering, notes and
-  comments when the document's content names one) the file does not open and the message names the
-  part (`DocxError::Unreadable`); otherwise the document opens and the part is written back as it was.
+- A part that cannot be read (its bytes damaged, or not XML) is never lost without a word. When it
+  holds what the document shows (the main part and its relationships; the styles, numbering, notes,
+  comments, headers and footers the content uses) the file does not open and the message names the
+  part (`DocxError::Unreadable`). Styles, numbering, notes and comments nothing uses are written back
+  as they were. Without any other (a picture, a font, the settings, the theme, the properties, custom
+  XML, the parts beside the comments) the document opens, and `read_noting` names what is not in it:
+  the editor says so once, as the file opens, and the document's summary says it to an agent.
 - A `.docx` carries no Kition identity and no user ids (document-data A1): the KDM state's
   `DocId` stays the state's own, a `.docx` opens as a new document each time, and the headless
   kit's `file.identity` and `file.fork` see only a `.kdoc`'s (`FileIdentity::Embedded`,

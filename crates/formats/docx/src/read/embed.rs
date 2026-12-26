@@ -13,7 +13,7 @@ use std::sync::Arc;
 use kition_doc_doc::InlineObject;
 use kition_doc_doc::graphic::{Embedded, EmbeddedRef};
 
-use super::Reader;
+use super::{KEPT_UNREAD, Reader};
 use crate::marks;
 use crate::package::{
     ContentTypes, KEPT_PARTS, MAX_EMBEDDED_PARTS, MAX_EMBEDDED_RELS, MAX_EMBEDDED_XML, OWN_MEDIA, Rel, Rels, WRITTEN_RELS, manifest_field_ok, rel_is,
@@ -73,8 +73,8 @@ impl Reader<'_> {
             for r in rels.list.iter().filter(|r| !r.external) {
                 // The font table is the writer's, unless it holds fonts.
                 let fonts = rel_is(&r.kind, rt::FONT_TABLE) && self.embeds_fonts(&r.target);
-                // What could not be read is written back as it was.
-                let unread = self.unread.iter().any(|(_, part, _)| *part == r.target);
+                // What could not be read and the writer has none of is written back as it was.
+                let unread = self.unread.iter().any(|(kind, part, _)| *part == r.target && KEPT_UNREAD.contains(kind));
                 if (WRITTEN_RELS.iter().any(|t| rel_is(&r.kind, t)) && !fonts && !unread)
                     || !manifest_field_ok(&r.kind)
                     || skip.iter().any(|s| s.eq_ignore_ascii_case(&r.target))

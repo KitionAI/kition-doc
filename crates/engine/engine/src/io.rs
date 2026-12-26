@@ -82,6 +82,17 @@ pub fn open_bytes(name: &str, bytes: &[u8]) -> Result<Document, String> {
     open_bytes_with(name, bytes, None).map(|(doc, _)| doc)
 }
 
+/// [`open_bytes`], with the names of the parts of a Word package that could not be read and are not
+/// in the document ([`kition_doc_docx::read_noting`]).
+pub fn open_bytes_noting(name: &str, bytes: &[u8]) -> Result<(Document, Vec<String>), String> {
+    if !is_word_package(&ext_of(name)) {
+        return open_bytes(name, bytes).map(|doc| (doc, Vec::new()));
+    }
+    let (mut doc, unread) = kition_doc_docx::read_noting(bytes, None).map_err(|e| e.to_string())?;
+    doc.ensure_nonempty();
+    Ok((doc, unread))
+}
+
 /// [`open_bytes`] for a file that may be password-protected: a Word document encrypted with a
 /// password ([MS-OFFCRYPTO] agile encryption) is decrypted with `password` first. Also says
 /// whether the file was encrypted. Without the password needed the error satisfies

@@ -38,7 +38,7 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
-import { copyWithout } from './leftOut'
+import { copyWithout, openedWithout } from './leftOut'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -288,6 +288,17 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     const rest = window.setTimeout(sync, ASSET_REST_MS)
     return () => window.clearTimeout(rest)
   }, [assetContent, docAssets, syncAssets])
+  // A damaged file opens without what could not be read of it: the person is told what, once.
+  const toldUnread = useRef('')
+  useEffect(() => {
+    void doc?.invoke<string>('unreadParts').then((unread) => {
+      const names = JSON.parse(unread) as string[]
+      if (!names.length || toldUnread.current === unread) return
+      toldUnread.current = unread
+      const { title, description } = openedWithout(t, names)
+      toast('warning', title, description)
+    }).catch(() => undefined)
+  }, [doc, t])
   // A font given late (src/fonts.ts) lays the document out again: the canvas draws it, and the
   // editor takes the new pages (their count, the caret) from the engine.
   useEffect(() => doc?.onResources(() => void settleTool('tool', [], true)), [doc, settleTool])

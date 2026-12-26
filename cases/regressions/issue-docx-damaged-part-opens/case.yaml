@@ -1,0 +1,32 @@
+format: 1
+id: regressions/issue-docx-damaged-part-opens
+feature: doc.file.docx
+intent: >-
+  A .docx whose picture, embedded font, thumbnail, properties, settings, theme, custom XML, comment
+  details or unused header is damaged opens: the text is there, and only what could not be read is
+  missing. The editor says once, as the file opens, what that is, and the document's summary names
+  the parts to an agent. A file saved from it is whole and has each part once.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: unreadable_parts
+  - cargo-test:
+      package: kition-doc-kit
+      test: damaged_file
+  - exec:
+      cmd: [node, --test, web/src/assets.test.mjs]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 300
+since: "2026-12-26"

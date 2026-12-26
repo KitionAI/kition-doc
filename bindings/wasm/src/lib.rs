@@ -676,8 +676,10 @@ impl KitDocument for DocDocument {
             session.dirty = false;
             return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
         }
-        let doc = kition_doc_engine::io::open_bytes(name, bytes)?;
-        Ok(Self::from_session(files::session(files::as_saved(name, doc))).named(name))
+        let (doc, unread) = kition_doc_engine::io::open_bytes_noting(name, bytes)?;
+        let mut session = files::session(files::as_saved(name, doc));
+        session.unread_parts = unread;
+        Ok(Self::from_session(session).named(name))
     }
 
     /// A file as a new document (`KitTemplates 1.0` TI1, as `file.fork` forks it): a `.kdoc`
@@ -769,7 +771,8 @@ impl KitDocument for DocDocument {
     }
 
     /// What is in the document: its pages and words, `empty` with no text and no object in the body.
-    /// Then the pictures its file lacks (`left_out`): an agent reads this line in a save's answer.
+    /// Then what could not be read of the file it was opened from, and the pictures its file lacks
+    /// (`left_out`): an agent reads this line in the answers to an open and a save.
     fn summary(&self) -> String {
         let pages = self.layout().pages.len();
         let session = self.session.borrow();
@@ -779,7 +782,8 @@ impl KitDocument for DocDocument {
         }
         let (_, words) = self.listed(&session);
         drop(session);
-        format!("{}, {}{}", left_out::counted(pages, "page"), left_out::counted(words, "word"), self.pictures_left_out())
+        let (pages, words) = (left_out::counted(pages, "page"), left_out::counted(words, "word"));
+        format!("{pages}, {words}{}{}", self.parts_not_read(), self.pictures_left_out())
     }
 
     fn revision(&self) -> u64 {
@@ -1732,6 +1736,13 @@ pub mod web {
         pub fn lacking(&self, refused: &str, written: bool) -> String {
             let refused: Vec<String> = serde_json::from_str(refused).unwrap_or_default();
             self.0.lacking(&refused, written).to_string()
+        }
+
+        /// The parts of the file the document was opened from that could not be read and are not in
+        /// it, as JSON: their names (a damaged file).
+        #[wasm_bindgen(js_name = unreadParts)]
+        pub fn unread_parts(&self) -> String {
+            serde_json::to_string(&self.0.unread_parts()).unwrap_or_default()
         }
 
         /// Every asset the document names, as JSON `[{"ref", "mime"}]`: the editor keeps each in

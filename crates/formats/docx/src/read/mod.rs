@@ -25,7 +25,7 @@ use kition_doc_doc::{Block, Blocks, Comment, Document, InlineObject, PartKind, R
 use crate::DocxError;
 use crate::package::{
     ContentTypes, EMBEDDED_PARTS, EmbeddedManifest, FONT_TABLE_PART, LATENT_STYLES, MAX_VBA_RELATED, PEOPLE_PART, Package, Rels, SECTION_KEPT,
-    SETTINGS_KEPT, STYLES_KEPT, THEME_PART, VBA_PROJECT_PART, VBA_RELATED, rel_is, rt,
+    SETTINGS_KEPT, STYLES_KEPT, THEME_PART, VBA_PROJECT_PART, VBA_RELATED, rel_is, rels_part, rt,
 };
 use crate::units::{flag, int, on_off, tw, u32_of};
 use crate::xml::El;
@@ -90,22 +90,20 @@ fn in_part(part: &str) -> impl Fn(DocxError) -> DocxError {
     }
 }
 
-/// Read a `.docx` package.
+/// The parts written back as they were when they could not be read and the document does without
+/// them ([`Reader::needs`]): a document without one has none, so there is none of the writer's in
+/// its place. The others are written anew.
+const KEPT_UNREAD: &[&str] = &[rt::STYLES, rt::NUMBERING, rt::FOOTNOTES, rt::ENDNOTES, rt::COMMENTS];
+
+/// Read a `.docx` package. One with a part that cannot be read opens without it, unless the
+/// document shows what it holds ([`DocxError::Unreadable`]); [`crate::read_noting`] names it.
 pub fn read(bytes: &[u8]) -> Result<Document, DocxError> {
-    // A password-protected document is a compound file, not a zip: say so rather than failing
-    // as a broken zip (`read_with_password` opens it).
-    if crate::is_encrypted(bytes) {
-        return crate::read_with_password(bytes, None);
-    }
-    read_package(bytes)
+    crate::read_with_password(bytes, None)
 }
 
-/// [`read`] for bytes known not to be an encrypted package.
-pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
+/// [`crate::read_noting`] for bytes known not to be an encrypted package.
+pub(crate) fn read_package(bytes: &[u8]) -> Result<(Document, Vec<String>), DocxError> {
     let pkg = Package::open(bytes)?;
-    if let Some((part, e)) = pkg.unreadable_rels() {
-        return Err(in_part(part)(e));
-    }
     let root_rels = pkg.rels("");
     let main = root_rels.by_type(rt::OFFICE_DOC).filter(|r| !r.external).map(|r| r.target.clone()).unwrap_or_else(|| "word/document.xml".to_string());
     let Some(root) = pkg.xml(&main)? else {
@@ -114,6 +112,9 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     if root.name != "w:document" {
         return Err(DocxError::NotWord(format!("root element is {}", root.name)));
     }
+    // What the document's text refers to (its pictures, links, headers) is found through these.
+    let main_rels = rels_part(&main);
+    pkg.xml(&main_rels).map_err(in_part(&main_rels))?;
     let rels = pkg.rels(&main);
     let mut doc = Document::new();
     doc.body.clear();
@@ -272,7 +273,7 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
             }
         }
     }
-    // A part that could not be read is kept as it was while the document does without it.
+    // A document without what it shows does not open: a save would lose it.
     if let Some((_, part, why)) = r.unread.iter().find(|(kind, ..)| r.needs(kind)) {
         return Err(in_part(part)(why.clone()));
     }
@@ -283,13 +284,14 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         let manifest = r.embedded.to_bytes();
         r.doc.passthrough.insert(EMBEDDED_PARTS.into(), Arc::new(manifest));
     }
+    let unread = r.not_in_the_document();
     let mut doc = r.doc;
     fold_reply_ranges(&mut doc);
     // Notes nothing refers to are never shown, and a save would not write them.
     doc.prune_notes();
     doc.ensure_nonempty();
     plain_stacking(&mut doc);
-    Ok(doc)
+    Ok((doc, unread))
 }
 
 /// A reply whose range is its thread's (its start beside the start of the comment that opens the
@@ -583,6 +585,19 @@ impl Reader<'_> {
         self.pkg.xml(path)
     }
 
+    /// The part `path` of relationship type `kind`, parsed, for a part read together with it: one
+    /// that cannot be read is in [`Reader::unread`].
+    fn xml_beside(&mut self, kind: &'static str, path: &str) -> Option<El> {
+        match self.xml(path) {
+            Ok(x) => x,
+            Err(e) => {
+                log::warn!("docx: unreadable part {path}: {e}");
+                self.unread.push((kind, path.to_string(), e));
+                None
+            }
+        }
+    }
+
     /// Reads the part `path` of relationship type `kind`; one that cannot be read is in
     /// [`Reader::unread`].
     fn read_part(&mut self, kind: &'static str, path: &str, read: impl FnOnce(&mut Self, &str) -> Result<(), DocxError>) {
@@ -592,7 +607,21 @@ impl Reader<'_> {
         }
     }
 
-    /// Whether the document read refers to what a part of relationship type `kind` holds.
+    /// The parts of the file that could not be read and that the document does not carry either
+    /// (one of [`KEPT_UNREAD`] is written back as it was), by name.
+    fn not_in_the_document(&self) -> Vec<String> {
+        let unread = self.unread.iter().map(|(_, part, _)| part.as_str()).filter(|part| !self.doc.passthrough.contains_key(*part));
+        let mut names: Vec<String> = Vec::new();
+        for name in self.pkg.damaged().chain(self.pkg.malformed_records()).chain(unread) {
+            let name = name.trim_start_matches('/');
+            if !names.iter().any(|known| known.eq_ignore_ascii_case(name)) {
+                names.push(name.to_string());
+            }
+        }
+        names
+    }
+
+    /// Whether the document read shows what a part of relationship type `kind` holds.
     fn needs(&self, kind: &str) -> bool {
         let doc = &self.doc;
         let paras = || {
@@ -610,11 +639,12 @@ impl Reader<'_> {
             rt::NUMBERING => paras().any(|p| doc.styles.resolve_para(&p.props).numbering.is_some()),
             rt::FOOTNOTES => missing(NoteKind::Footnote),
             rt::ENDNOTES => missing(NoteKind::Endnote),
-            // One that was read lacks what a part beside it says (a thread's replies).
-            rt::COMMENTS => self.lost_comments || !self.comment_map.is_empty(),
-            // The settings and the theme are the whole document's, a header is a section's, the
-            // properties are the file's.
-            _ => true,
+            rt::COMMENTS => self.lost_comments,
+            // One is read when a section names it.
+            rt::HEADER | rt::FOOTER => true,
+            // The settings, the theme, the properties and what a part beside the comments says of
+            // them (which are replies, which are resolved): the document shows its text without.
+            _ => false,
         }
     }
 
@@ -1221,7 +1251,7 @@ impl Reader<'_> {
             );
         }
         if let Some(ext) = &ext.ex
-            && let Some(x) = self.xml(ext).map_err(in_part(ext))?
+            && let Some(x) = self.xml_beside(rt::COMMENTS_EX, ext)
         {
             for e in x.els().filter(|e| e.local() == "commentEx") {
                 let Some(cid) = e.attr("w15:paraId").and_then(|p| by_para.get(p)).copied() else { continue };
@@ -1236,7 +1266,7 @@ impl Reader<'_> {
         // Durable ids (commentsIds, by paragraph id) and UTC dates (commentsExtensible, by durable id).
         let mut by_durable: HashMap<String, u32> = HashMap::new();
         if let Some(ids) = &ext.ids
-            && let Some(x) = self.xml(ids).map_err(in_part(ids))?
+            && let Some(x) = self.xml_beside(rt::COMMENTS_IDS, ids)
         {
             for e in x.els().filter(|e| e.local() == "commentId") {
                 let Some(cid) = e.attr("w16cid:paraId").and_then(|p| by_para.get(p)).copied() else { continue };
@@ -1251,7 +1281,7 @@ impl Reader<'_> {
             }
         }
         if let Some(extensible) = &ext.extensible
-            && let Some(x) = self.xml(extensible).map_err(in_part(extensible))?
+            && let Some(x) = self.xml_beside(rt::COMMENTS_EXTENSIBLE, extensible)
         {
             for e in x.els().filter(|e| e.local() == "commentExtensible") {
                 let Some(cid) = e.attr("w16cex:durableId").and_then(|d| by_durable.get(d)).copied() else { continue };

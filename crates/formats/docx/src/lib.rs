@@ -43,11 +43,19 @@ pub const WRONG_PASSWORD: &str = "the password is incorrect";
 /// `password` first. An encrypted package without a password gives
 /// [`DocxError::PasswordRequired`]; a wrong one, [`DocxError::WrongPassword`].
 pub fn read_with_password(bytes: &[u8], password: Option<&str>) -> Result<kition_doc_doc::Document, DocxError> {
+    read_noting(bytes, password).map(|(doc, _)| doc)
+}
+
+/// [`read_with_password`], with the names of the parts of the file that could not be read and are
+/// not in the document: those whose bytes are damaged (a picture, a font), and those that are not
+/// what they should be. A document whose own text, or what its text names (its headers, notes,
+/// comments, lists, styles), cannot be read does not open ([`DocxError::Unreadable`]).
+pub fn read_noting(bytes: &[u8], password: Option<&str>) -> Result<(kition_doc_doc::Document, Vec<String>), DocxError> {
     if is_encrypted(bytes) {
         let package = zeroize::Zeroizing::new(decrypt(bytes, password)?);
         return read::read_package(&package);
     }
-    read(bytes)
+    read::read_package(bytes)
 }
 
 /// Which kind of WordprocessingML package to write. The main part's content type differs per
@@ -111,7 +119,7 @@ pub enum DocxError {
     /// A part is not well-formed XML.
     #[error("malformed XML: {0}")]
     Xml(String),
-    /// A part the document needs cannot be read: saving the document would lose what it holds.
+    /// A part that holds what the document shows cannot be read: saving the document would lose it.
     #[error("the document's part {part} cannot be read, and saving the document would lose it: {why}")]
     Unreadable { part: String, why: String },
     /// The input exceeds a safety limit (size, nesting, element count).

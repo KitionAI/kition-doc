@@ -1,6 +1,7 @@
 /**
  * What a person reads of the pictures a file lacks (assets.ts): the notice after a save of the
- * document's own file, and why a copy was not written. Both say on which pages to look.
+ * document's own file, and why a copy was not written. Both say on which pages to look. And the
+ * notice as a damaged file opens: what could not be read of it.
  */
 import type { LeftOut } from './assets'
 
@@ -30,4 +31,22 @@ export function savedWithout(t: Strings, left: LeftOut) {
 /** Why a copy was not written. */
 export function copyWithout(t: Strings, left: LeftOut) {
   return said(t, left, ['copyWithoutOne', 'copyWithoutPictures', 'copyWithoutParts'])
+}
+
+/** What the parts of a file hold, by their names: the first that fits. */
+const PARTS: Array<[RegExp, string]> = [
+  [/\/fonts\//, 'damagedFonts'],
+  [/\/theme\/|\/(web)?settings\.xml$/, 'damagedLook'],
+  [/^docprops\/(core|app|custom)\.xml$/, 'damagedProperties'],
+  [/\/comments[^/]+\.xml$/, 'damagedComments'],
+]
+
+/** The notice as a damaged file opens: what the document lacks of it. `names`: the parts not read. */
+export function openedWithout(t: Strings, names: string[]) {
+  const lower = names.map((name) => name.toLowerCase())
+  const pictures = lower.filter((name) => name.includes('/media/')).length
+  const others = lower.filter((name) => !name.includes('/media/')).map((name) => PARTS.find(([part]) => part.test(name))?.[1] ?? 'damagedOther')
+  const what = [...new Set(others)].map((key) => t(key))
+  if (pictures) what.unshift(t(pictures === 1 ? 'damagedPicture' : 'damagedPictures', { count: pictures }))
+  return { title: t('damagedFile'), description: t('damagedWithout', { what: what.join(t('damagedBetween')) }) }
 }

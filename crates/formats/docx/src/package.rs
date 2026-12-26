@@ -248,6 +248,8 @@ pub fn rel_is(t: &str, full: &str) -> bool {
 /// The decompressed parts of a package (bounded).
 pub struct Package {
     files: BTreeMap<String, Vec<u8>>,
+    /// The entries that do not come out whole (a damaged file), and why.
+    damaged: BTreeMap<String, String>,
 }
 
 impl Package {
@@ -261,13 +263,19 @@ impl Package {
             return Err(DocxError::Limit(format!("{} zip entries", zip.len())));
         }
         let mut files = BTreeMap::new();
+        // An entry that does not come out whole is a part the file has and the document will not:
+        // what reads it says whether the document can do without ([`Package::damaged`]).
+        let mut damaged = BTreeMap::new();
         let mut total: u64 = 0;
         for i in 0..zip.len() {
-            // An entry that does not come out whole is a part the document had: opened without
-            // it, the document would be saved without it.
-            let unreadable = |part: &str, why: String| DocxError::Unreadable { part: part.trim_start_matches('/').to_string(), why };
-            let entry = zip.name_for_index(i).unwrap_or_default().to_string();
-            let mut f = zip.by_index(i).map_err(|e| unreadable(&entry, e.to_string()))?;
+            let entry = zip.name_for_index(i).unwrap_or_default().trim_start_matches('/').to_string();
+            let mut f = match zip.by_index(i) {
+                Ok(f) => f,
+                Err(e) => {
+                    damaged.insert(entry, e.to_string());
+                    continue;
+                }
+            };
             if f.is_dir() {
                 continue;
             }
@@ -278,14 +286,25 @@ impl Package {
             let room = max_part.min(max_total.saturating_sub(total));
             let mut buf = Vec::with_capacity(f.size().min(16 * 1024 * 1024) as usize);
             let read = (&mut f).take(room + 1).read_to_end(&mut buf);
-            read.map_err(|e| unreadable(&name, e.to_string()))?;
             if buf.len() as u64 > room {
                 return Err(DocxError::Limit(format!("part {name} decompresses past the size limit")));
             }
             total = total.saturating_add(buf.len() as u64);
-            files.insert(name, buf);
+            match read {
+                Ok(_) => {
+                    files.insert(name, buf);
+                }
+                Err(e) => {
+                    damaged.insert(name, e.to_string());
+                }
+            }
         }
-        Ok(Package { files })
+        Ok(Package { files, damaged })
+    }
+
+    /// The parts the file has whose bytes are damaged.
+    pub fn damaged(&self) -> impl Iterator<Item = &str> {
+        self.damaged.keys().map(String::as_str)
     }
 
     /// Part bytes by name (leading `/` ignored; case-insensitive fallback).
@@ -297,27 +316,33 @@ impl Package {
         self.files.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.as_slice())
     }
 
+    /// The part `name`, parsed: `None` when the file has none, an error naming it when its bytes
+    /// are damaged.
     pub fn xml(&self, name: &str) -> Result<Option<El>, DocxError> {
-        match self.get(name) {
-            Some(b) => xml::parse(b).map(Some),
+        if let Some(b) = self.get(name) {
+            return xml::parse(b).map(Some);
+        }
+        let name = name.trim_start_matches('/');
+        match self.damaged.iter().find(|(part, _)| part.eq_ignore_ascii_case(name)) {
+            Some((part, why)) => Err(DocxError::Unreadable { part: part.clone(), why: why.clone() }),
             None => Ok(None),
         }
     }
 
-    /// The first part of relationships that is not well-formed: what its part relates to would be
-    /// lost. Not a binary part's (the macro project's): it is kept without the parts beside it.
-    pub fn unreadable_rels(&self) -> Option<(&str, DocxError)> {
-        let rels = self.files.iter().filter(|(name, _)| {
+    /// The package's own bookkeeping that is not well-formed: its parts' relationships and content
+    /// types. What only these name is not found, as if the file did not have it.
+    pub fn malformed_records(&self) -> impl Iterator<Item = &str> {
+        let records = self.files.iter().filter(|(name, _)| {
             let lower = name.to_ascii_lowercase();
-            lower.ends_with(".rels") && !lower.ends_with(".bin.rels")
+            lower.ends_with(".rels") || lower == "[content_types].xml"
         });
-        rels.into_iter().find_map(|(name, bytes)| Some((name.as_str(), xml::parse(bytes).err()?)))
+        records.filter(|(_, bytes)| xml::parse(bytes).is_err()).map(|(name, _)| name.as_str())
     }
 
-    /// Relationships of `part` (from `dir/_rels/name.rels`).
+    /// Relationships of `part` (from [`rels_part`]).
     pub fn rels(&self, part: &str) -> Rels {
-        let (dir, file) = split_dir(part);
-        let path = if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") };
+        let (dir, _) = split_dir(part);
+        let path = rels_part(part);
         let mut rels = Rels::default();
         let root = match self.xml(&path) {
             Ok(Some(root)) => root,
@@ -403,6 +428,12 @@ fn split_dir(part: &str) -> (&str, &str) {
         Some(i) => (p.get(..i).unwrap_or(""), p.get(i + 1..).unwrap_or(p)),
         None => ("", p),
     }
+}
+
+/// The part that holds the relationships of `part`: `dir/_rels/name.rels`.
+pub fn rels_part(part: &str) -> String {
+    let (dir, file) = split_dir(part);
+    if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") }
 }
 
 /// Resolve a relative target against a source directory into a package path.

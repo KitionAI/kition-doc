@@ -206,6 +206,9 @@ pub struct Session {
     /// box: where Close Header and Footer (and leaving a note) take it back to.
     pub body_return: Option<Pos>,
     pub path: Option<std::path::PathBuf>,
+    /// The parts of the file the document was opened from that could not be read and are not in it,
+    /// by name (a damaged file; [`crate::io::open_bytes_noting`]).
+    pub unread_parts: Vec<String>,
     pub dirty: bool,
     pub clipboard: Option<Arc<Fragment>>,
     /// Plain text mirror of the clipboard (for the system clipboard).
@@ -538,6 +541,7 @@ impl Session {
             prefs: Prefs::default(),
             read_aloud: Default::default(),
             password: None,
+            unread_parts: Vec::new(),
             column: None,
             column_mode: false,
             stretches: Vec::new(),
@@ -935,6 +939,7 @@ impl Session {
         // Every shape has an id of its own (KitDrawing DR2): a file's drawing ids, else new ones.
         self.doc.assign_object_ids();
         self.password = None;
+        self.unread_parts.clear();
         self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
         self.pending = None;
         self.body_return = None;
@@ -981,6 +986,8 @@ impl Session {
             // Like the caret's pending formatting: where the caret goes back to, not an edit.
             body_return: _,
             path: _,
+            // Of the file opened, like its path.
+            unread_parts: _,
             dirty,
             clipboard: _,
             clipboard_text: _,

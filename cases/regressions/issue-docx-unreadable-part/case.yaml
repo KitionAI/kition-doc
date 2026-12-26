@@ -2,10 +2,10 @@ format: 1
 id: regressions/issue-docx-unreadable-part
 feature: doc.file.docx
 intent: >-
-  A .docx with a part that cannot be read (the styles, the footnotes, the comments, a damaged entry)
-  does not open when the document needs that part, and the message names it; when nothing of the
-  document needs it, the document opens and a save writes the part back as it was. Never is it
-  skipped and then saved away.
+  A .docx does not open when a part that holds what it shows cannot be read (its text, what the text
+  refers to, or the styles, lists, notes, comments and headers it uses), and the message names the
+  part. Styles, lists, notes and comments that nothing in the document uses are written back as they
+  were. Never is such a part skipped and then saved away without a word.
 layer: gate
 source:
   kind: synthetic
