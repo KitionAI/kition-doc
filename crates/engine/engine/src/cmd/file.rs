@@ -256,10 +256,12 @@ fn mark_deleted(s: &mut Session, story: StoryRef, path: &Path) -> Result<(), Cmd
         && s.doc.para(story, &before).is_some_and(|p| own(&p.mark))
     {
         let at = |off: usize| Pos { story, path: path.clone(), off };
-        let len = p.len();
+        let (len, mark) = (p.len(), p.mark.clone());
         super::review::delete_comments_within(s, &at(0), &at(len))?;
         let len = s.doc.para(story, path).map_or(0, |p| p.len());
         s.doc.delete_range(&at(0), &at(len))?;
+        // The break that was there is nobody's insertion, as the deleted text was.
+        s.doc.para_mut(story, path)?.mark = mark;
         super::join_next_para(s, story, &before)?;
         return Ok(());
     }
