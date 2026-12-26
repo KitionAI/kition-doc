@@ -464,3 +464,43 @@ fn a_toc_field_stays_on_paragraphs_that_are_no_entries() {
     assert!(xml.find(">Contents<").unwrap() < xml.find(r#"fldCharType="begin""#).unwrap(), "{xml}");
     assert!(xml.find(r#"<w:pStyle w:val="Own"/>"#).unwrap() < xml.find(r#"fldCharType="begin""#).unwrap(), "{xml}");
 }
+
+/// Words are written as files have them, saying that their space is kept only where they begin or
+/// end with some, so that what compares a saved file with its template finds the paragraphs nobody
+/// changed as they were.
+#[test]
+fn words_say_that_their_space_is_kept_only_where_they_have_some() {
+    let body = [
+        r#"<w:p><w:r><w:t>Harbour works, stage 2</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">Harbour </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> works</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>One  two</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>"#,
+    ];
+    let (doc, written) = round_trip(&package(&body.concat(), "", &[]));
+    let texts: Vec<String> = doc.body.iter().filter_map(|block| block.as_para()).map(|p| p.text.to_string()).collect();
+    assert_eq!(texts, ["Harbour works, stage 2", "Harbour  works", "One  two", " "]);
+    let xml = part(&written, "word/document.xml").unwrap();
+    for words in [
+        "<w:t>Harbour works, stage 2</w:t>",
+        r#"<w:t xml:space="preserve">Harbour </w:t>"#,
+        "<w:t>One  two</w:t>",
+        r#"<w:t xml:space="preserve"> </w:t>"#,
+    ] {
+        assert!(xml.contains(words), "{words}: {xml}");
+    }
+    let (again, _) = round_trip(&written);
+    let read: Vec<String> = again.body.iter().filter_map(|block| block.as_para()).map(|p| p.text.to_string()).collect();
+    assert_eq!(read, texts);
+}
+
+/// A text's properties are a sequence (CT_RPr): the fitted width comes after the shading, the two
+/// lines in one after the language.
+#[test]
+fn a_texts_properties_are_written_in_the_order_of_the_standard() {
+    let props = r#"<w:sz w:val="24"/><w:szCs w:val="24"/><w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/><w:fitText w:val="960" w:id="7"/><w:vertAlign w:val="superscript"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/><w:eastAsianLayout w:id="2" w:combine="1"/>"#;
+    let (_, written) = round_trip(&package(&format!("<w:p><w:r><w:rPr>{props}</w:rPr><w:t>Harbour</w:t></w:r></w:p>"), "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    let start = xml.find("<w:r><w:rPr>").unwrap_or_else(|| panic!("{xml}"));
+    let names: Vec<&str> = xml[start..].split("<w:").skip(3).map(|e| e.split([' ', '/', '>']).next().unwrap_or_default()).take(7).collect();
+    assert_eq!(names, ["sz", "szCs", "shd", "fitText", "vertAlign", "lang", "eastAsianLayout"], "{xml}");
+}

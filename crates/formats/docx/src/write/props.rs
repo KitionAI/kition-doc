@@ -87,34 +87,6 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if let Some(s) = c.scale {
         w.val("w:w", &n(round(s.clamp(1.0, 600.0))));
     }
-    if let Some(fit) = c.fit_text.filter(|fit| fit.width.is_finite() && fit.width > 0.0) {
-        let width = twips(fit.width);
-        if let Some(id) = fit.id {
-            w.empty("w:fitText", &[("w:val", &width), ("w:id", &id.to_string())]);
-        } else {
-            w.empty("w:fitText", &[("w:val", &width)]);
-        }
-    }
-    if let Some(layout) = c.east_asian_layout {
-        let mut attrs = Vec::new();
-        if let Some(id) = layout.id {
-            attrs.push(("w:id", id.to_string()));
-        }
-        if let Some(value) = layout.combine {
-            attrs.push(("w:combine", if value { "1" } else { "0" }.to_string()));
-        }
-        if let Some(value) = layout.combine_brackets {
-            attrs.push(("w:combineBrackets", value.to_ooxml().to_string()));
-        }
-        if let Some(value) = layout.vertical {
-            attrs.push(("w:vert", if value { "1" } else { "0" }.to_string()));
-        }
-        if let Some(value) = layout.vertical_compress {
-            attrs.push(("w:vertCompress", if value { "1" } else { "0" }.to_string()));
-        }
-        let refs: Vec<_> = attrs.iter().map(|(key, value)| (*key, value.as_str())).collect();
-        w.empty("w:eastAsianLayout", &refs);
-    }
     if let Some(k) = c.kern {
         w.val("w:kern", &n(kition_doc_geom::to_half_points(k.clamp(0.0, 1638.0))));
     }
@@ -143,6 +115,14 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if let Some(s) = &c.shading {
         shd(w, s, c.shading_kept.as_ref());
     }
+    if let Some(fit) = c.fit_text.filter(|fit| fit.width.is_finite() && fit.width > 0.0) {
+        let width = twips(fit.width);
+        if let Some(id) = fit.id {
+            w.empty("w:fitText", &[("w:val", &width), ("w:id", &id.to_string())]);
+        } else {
+            w.empty("w:fitText", &[("w:val", &width)]);
+        }
+    }
     if let Some(v) = c.vert_align {
         w.val(
             "w:vertAlign",
@@ -163,6 +143,26 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     }
     if !lang.is_empty() {
         w.empty("w:lang", &lang);
+    }
+    if let Some(layout) = c.east_asian_layout {
+        let mut attrs = Vec::new();
+        if let Some(id) = layout.id {
+            attrs.push(("w:id", id.to_string()));
+        }
+        if let Some(value) = layout.combine {
+            attrs.push(("w:combine", if value { "1" } else { "0" }.to_string()));
+        }
+        if let Some(value) = layout.combine_brackets {
+            attrs.push(("w:combineBrackets", value.to_ooxml().to_string()));
+        }
+        if let Some(value) = layout.vertical {
+            attrs.push(("w:vert", if value { "1" } else { "0" }.to_string()));
+        }
+        if let Some(value) = layout.vertical_compress {
+            attrs.push(("w:vertCompress", if value { "1" } else { "0" }.to_string()));
+        }
+        let refs: Vec<_> = attrs.iter().map(|(key, value)| (*key, value.as_str())).collect();
+        w.empty("w:eastAsianLayout", &refs);
     }
     // The w14 text effects come last (before a tracked change), as kept.
     if let Some(fx) = c.text_effects.as_deref() {

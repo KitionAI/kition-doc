@@ -444,6 +444,13 @@ impl W {
         self.text(t);
         self.close(name);
     }
+    /// `<name>words</name>`, saying that the space is kept only where the words begin or end with
+    /// some, as files have it: a paragraph nobody changed is then written as it was read.
+    pub fn words(&mut self, name: &str, t: &str) {
+        let blank = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r');
+        let kept = t.starts_with(blank) || t.ends_with(blank);
+        self.leaf(name, if kept { &[("xml:space", "preserve")] } else { &[] }, t);
+    }
     /// `<name w:val="v"/>`.
     pub fn val(&mut self, name: &str, v: &str) {
         self.empty(name, &[("w:val", v)]);

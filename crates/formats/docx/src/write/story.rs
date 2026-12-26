@@ -305,7 +305,7 @@ impl Writer<'_> {
                     self.rpr(w, props);
                     for (pc, _) in pieces.get(i..j).unwrap_or(&[]) {
                         match pc {
-                            Piece::Text(t) if !t.is_empty() => w.leaf(if del { "w:delText" } else { "w:t" }, &[("xml:space", "preserve")], t),
+                            Piece::Text(t) if !t.is_empty() => w.words(if del { "w:delText" } else { "w:t" }, t),
                             Piece::Tab => w.empty("w:tab", &[]),
                             Piece::Br(None) => w.empty("w:br", &[]),
                             Piece::Br(Some(t)) => w.empty("w:br", &[("w:type", t)]),
@@ -686,7 +686,7 @@ impl Writer<'_> {
                     self.rev_open(w, props);
                     w.open("w:r", &[]);
                     self.rpr(w, props);
-                    w.leaf("w:t", &[("xml:space", "preserve")], text);
+                    w.words("w:t", text);
                     w.close("w:r");
                     self.rev_close(w, props);
                 }
@@ -716,7 +716,7 @@ impl Writer<'_> {
                 let mut buf = String::new();
                 let flush = |w: &mut W, buf: &mut String| {
                     if !buf.is_empty() {
-                        w.leaf(if del { "w:delText" } else { "w:t" }, &[("xml:space", "preserve")], buf);
+                        w.words(if del { "w:delText" } else { "w:t" }, buf);
                         buf.clear();
                     }
                 };
@@ -775,7 +775,7 @@ impl Writer<'_> {
                 run(w, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));
                 let cached = instr.get(f.start..f.start + f.len).unwrap_or("");
                 if !cached.is_empty() {
-                    run(w, &|w| w.leaf(if del { "w:delText" } else { "w:t" }, &[("xml:space", "preserve")], cached));
+                    run(w, &|w| w.words(if del { "w:delText" } else { "w:t" }, cached));
                 }
                 run(w, &|w| w.empty("w:fldChar", &[("w:fldCharType", "end")]));
                 at = f.start + f.len;
