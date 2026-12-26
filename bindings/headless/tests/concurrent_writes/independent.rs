@@ -3009,8 +3009,7 @@ async fn short_reference_commands_do_not_scan_the_document() {
                     let mut texts: Vec<String> = TEXTS.iter().map(|s| s.to_string()).collect();
                     texts[4] = "Peer ending".into();
                     texts[1] = match command {
-                        "footnote.insert" | "endnote.insert" => " three four".into(),
-                        "index.markEntry" | "tableOfAuthorities.markCitation" => "Beta three four".into(),
+                        "footnote.insert" | "endnote.insert" | "index.markEntry" | "tableOfAuthorities.markCitation" => "Beta three four".into(),
                         "quickPart.insert" => "Alpha three four".into(),
                         _ => TEXTS[1].into(),
                     };
