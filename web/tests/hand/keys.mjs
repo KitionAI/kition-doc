@@ -86,7 +86,7 @@ const list = [
   }],
   ['ctrl-h-replace', async (e) => {
     await caretAt(e, 0)
-    await e.page.keyboard.press('Control+h')
+    await e.page.keyboard.press(await e.replaceKey())
     await e.until(() => e.kit.getByTestId('doc-find-bar-replace-input').isVisible(), 30)
     assert(await e.kit.getByTestId('doc-find-bar-replace-input').isVisible(), 'Ctrl+H opens the bar on Replace')
     await closeFind(e)
@@ -193,7 +193,7 @@ const list = [
     await e.page.keyboard.press('Backspace')
     await closeFind(e)
     // Ctrl+H opens the bar again on "cat": Replace All goes before any search.
-    await e.page.keyboard.press('Control+h')
+    await e.page.keyboard.press(await e.replaceKey())
     await e.until(() => e.kit.getByTestId('doc-find-bar-replace-input').isVisible(), 30)
     assert.equal(await e.kit.getByTestId('doc-find-bar-input').inputValue(), 'cat')
     await e.kit.getByTestId('doc-find-bar-replace-input').fill('dog')

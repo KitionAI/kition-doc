@@ -727,7 +727,7 @@ const list = [
     await press(e, 'Enter', 300)
     assert(await e.until(async () => (await range(e)).from === '0/13'), `Enter: the next one (${JSON.stringify(await range(e))})`)
     await press(e, 'Escape', 300)
-    await press(e, 'Control+h', 300)
+    await press(e, await e.replaceKey(), 300)
     const replace = e.kit.getByTestId('doc-find-bar-replace-input')
     assert(await e.until(() => shown(replace), 30), 'Ctrl+H: Replace')
     await replace.fill('dog')
