@@ -63,6 +63,15 @@ fn every_paragraph_of_a_long_document_is_listed() {
     assert_eq!(c["formats"].as_object().unwrap().len(), 1);
 }
 
+/// Which paragraphs each page holds, so that a page can be read alone.
+#[test]
+fn each_page_says_which_paragraphs_it_holds() {
+    let line = r#"<w:p><w:r><w:t>line</w:t></w:r></w:p>"#;
+    let next = r#"<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>next page</w:t></w:r></w:p>"#;
+    let mut s = session(&[line, line, next, line, next].concat());
+    assert_eq!(content(&mut s)["pages"], json!([[0, 1], [2, 3], [4, 4]]));
+}
+
 /// A protected document says what it takes, in the word of `file.restrictEditing`: a form its fields.
 #[test]
 fn a_protected_document_says_what_it_takes() {

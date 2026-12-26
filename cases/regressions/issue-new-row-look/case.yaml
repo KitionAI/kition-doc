@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-new-row-look
+feature: doc.tables.edit
+intent: >-
+  A list in a table grows as it was made: a new row or column looks as the one beside it, its words
+  included, and the words of new rows are written with them in one step, a text for each cell. A new
+  row's words were left aligned in the document's own font, and the cells to write in had to be read
+  first.
+layer: gate
+dimension: function
+source: { kind: probe, from: "models that added rows to lists of files they had not seen", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: new_rows }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

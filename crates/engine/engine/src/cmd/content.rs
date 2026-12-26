@@ -14,7 +14,8 @@ use kition_doc_doc::para::OBJ;
 use kition_doc_doc::props::{ParaProps, VMerge};
 use kition_doc_doc::styles::StyleSheet;
 use kition_doc_doc::table::Table;
-use kition_doc_doc::{Block, Blocks, Document, InlineObject, Paragraph, PartKind, ids};
+use kition_doc_doc::{Block, Blocks, Document, InlineObject, Paragraph, PartKind, StoryRef, ids};
+use kition_doc_layout::{DocLayout, Page, Placed};
 use serde_json::{Map, Value, json};
 
 /// The blocks of a cell, a header or a footer listed.
@@ -259,9 +260,22 @@ fn shows(list: &Blocks) -> bool {
     })
 }
 
-/// The document as an agent reads it (see the module docs). A header or footer with nothing in it is
-/// left out.
-pub fn content(doc: &Document) -> Value {
+/// The first and the last block of the body on each page, counted from 0 as `paragraphs` lists them (a
+/// blank page has none): what a page holds, for a read of that page alone.
+fn page_spans(layout: &DocLayout) -> Vec<Value> {
+    let on = |page: &Page| {
+        let blocks = page.items.iter().filter_map(|item| match item {
+            Placed::Lines { story: StoryRef::Body, path, .. } => path.0.first().copied(),
+            _ => None,
+        });
+        blocks.fold(None, |span: Option<(u32, u32)>, block| Some(span.map_or((block, block), |(from, to)| (from.min(block), to.max(block)))))
+    };
+    layout.pages.iter().map(|page| on(page).map_or_else(|| json!([]), |(from, to)| json!([from, to]))).collect()
+}
+
+/// The document as an agent reads it (see the module docs), laid out in `layout`. A header or footer
+/// with nothing in it is left out.
+pub fn content(doc: &Document, layout: &DocLayout) -> Value {
     let mut formats = Formats { styles: &doc.styles, names: HashMap::new(), list: Map::new() };
     let paragraphs = blocks(&doc.body, &mut formats, 0);
     let mut out = Map::new();
@@ -286,6 +300,7 @@ pub fn content(doc: &Document) -> Value {
     }
     // The page as `page.section` answers it and `page.pageSetup` takes it, the last section's.
     out.insert("page".into(), page(doc));
+    out.insert("pages".into(), json!(page_spans(layout)));
     out.insert("total".into(), json!(doc.body.len()));
     out.insert("formats".into(), Value::Object(formats.list));
     out.insert("paragraphs".into(), json!(paragraphs));

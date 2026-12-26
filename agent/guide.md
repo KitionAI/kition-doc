@@ -127,7 +127,9 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   thread's `thread:…` and a comment's
   `comment:…`, as `comment.list` answers them. Every receipt, answer and diagnostic names them so.
 - A **part** (`doc_inspect`'s and `doc_run`'s `target`) is named by its id alone:
-  `{"id": "page:2"}`, or a paragraph's or table's id for the page it starts on.
+  `{"id": "page:2"}`, or a paragraph's or table's id for the page it starts on. `doc_inspect` with a
+  page as its target lists that page's paragraphs alone; `content.pages` has the first and the last
+  of `paragraphs` on each page.
 - A **position** is `{"para": "para:1A2B3C4D", "off": 5}`. `off` counts **characters** (Unicode
   scalar values, not UTF-8 bytes) from 0: `日本語😀` is 4 long; a paragraph's end is its text's length.
   What `objects` lists takes one place each, its `off` there. A comment takes none.
@@ -189,6 +191,11 @@ doc_run {"path": "Notice.docx", "preview": true, "steps": [
   placeholder: when nothing goes there, take its paragraph away.
 - Any other place takes `text.insert` on its paragraph's id; the text has the format of the text it
   replaces, so nothing need be formatted again.
+- Words you were given are found without their place: `edit.replace {"text", "replacement"}` writes
+  over the one match there is, or says where the several are. In a long document this needs no read
+  of the rest.
+- A list that grows takes `table.insertRowBelow {"cells": [["Oak desk", "2"], ["Lamp", "5"]]}` on a cell
+  of the row it goes on from: a row for each, looking as that row, with those words in it.
 - What the document does not need goes with `paragraph.delete`, a table with `table.deleteTable` on its id.
 - When the run fails, nothing was written: correct the step it names and those in `alsoWrong`, and
   send the same call again. Then look at the preview for sample text left over.

@@ -17,8 +17,10 @@ fn in_table(s: &Session) -> Option<&'static str> {
 pub fn specs() -> Vec<CommandSpec> {
     let t = |c: CommandSpec| c.when(in_table);
     vec![
-        t(CommandSpec::new("table.insertRowAbove", "Insert Above", "Table Layout › Rows & Columns", |s, _| row(s, false))),
-        t(CommandSpec::new("table.insertRowBelow", "Insert Below", "Table Layout › Rows & Columns", |s, _| row(s, true))),
+        t(CommandSpec::new("table.insertRowAbove", "Insert Above", "Table Layout › Rows & Columns", |s, v| row(s, "table.insertRowAbove", v))
+            .params(NEW_ROWS)),
+        t(CommandSpec::new("table.insertRowBelow", "Insert Below", "Table Layout › Rows & Columns", |s, v| row(s, "table.insertRowBelow", v))
+            .params(NEW_ROWS)),
         t(CommandSpec::new("table.insertColumnLeft", "Insert Left", "Table Layout › Rows & Columns", |s, _| col(s, false))),
         t(CommandSpec::new("table.insertColumnRight", "Insert Right", "Table Layout › Rows & Columns", |s, _| col(s, true))),
         t(CommandSpec::new("table.deleteRow", "Delete Rows", "Table Layout › Rows & Columns › Delete", del_row)),
@@ -669,15 +671,61 @@ fn fix_caret(s: &mut Session, tp: &Path, r: usize, c: usize) -> CmdResult {
     sel_result(s)
 }
 
-fn row(s: &mut Session, below: bool) -> CmdResult {
+const NEW_ROWS: &str = r#"{"cells"?: [[string]]}"#;
+const NEW_ROWS_FORM: &str =
+    r#"`cells` is the new rows' texts, a row of strings for each, a string for each cell: [["Desk", "120.00"], ["Lamp", "35.50"]]"#;
+
+/// New rows that look as the caret's, above or below it: as many as rows are selected, or with
+/// `cells` one for each row of texts, with those words in it. The answer's `rows` is how many.
+fn row(s: &mut Session, command: &str, v: &Value) -> CmdResult {
     let (tp, r, c) = cell(s)?;
-    let cells = selected_cells(s);
-    let n = cells.iter().map(|x| x.0).collect::<std::collections::BTreeSet<_>>().len().max(1);
-    let t = s.doc.table_mut(s.sel.focus.story, &tp)?;
-    for _ in 0..n {
-        t.insert_row(if below { r + 1 } else { r }, r);
+    let story = s.sel.focus.story;
+    let wrong = |why: String| CmdError::Params(format!("{command}: {why}"));
+    let texts = match v.get("cells").filter(|cells| !cells.is_null()) {
+        Some(cells) => kition_office_core::ops::rows_of_texts(cells, NEW_ROWS_FORM).map_err(|error| wrong(error.message))?,
+        None => Vec::new(),
+    };
+    let each = || texts.iter().enumerate().flat_map(|(i, row)| row.iter().enumerate().map(move |(j, text)| (i, j, text)));
+    if let Some((i, j, text)) = each().find(|(_, _, text)| text.contains(['\n', '\r'])) {
+        return Err(wrong(format!("`cells[{i}][{j}]` holds a line break ({text:?}); give each cell one paragraph of text")));
     }
-    fix_caret(s, &tp, if below { r + 1 } else { r }, c)
+    let selected = || selected_cells(s).iter().map(|x| x.0).collect::<std::collections::BTreeSet<_>>().len().max(1);
+    let n = if texts.is_empty() { selected() } else { texts.len() };
+    let table = s.doc.table(story, &tp).ok_or_else(|| CmdError::Disabled("the cursor isn't in a table".into()))?;
+    let columns = table.rows.get(r).map_or(0, |row| row.cells.len());
+    if let Some((i, row)) = texts.iter().enumerate().find(|(_, row)| row.len() != columns) {
+        let has = row.len();
+        return Err(wrong(format!(
+            "`cells[{i}]` has {has} texts, and the row at the caret has {columns} cells: give a text for each, \"\" for an empty one"
+        )));
+    }
+    if table.rows.len() + n > kition_doc_doc::table::MAX_ROWS {
+        return Err(wrong(format!("a table has at most {} rows", kition_doc_doc::table::MAX_ROWS)));
+    }
+    let at = if command == "table.insertRowBelow" { r + 1 } else { r };
+    if let Some((i, j, _)) = each().find(|(_, j, text)| !text.is_empty() && table.joins_merge(at, r, *j)) {
+        return Err(wrong(format!("`cells[{i}][{j}]` is part of the merged cell above it: write its words there and \"\" here")));
+    }
+    let t = s.doc.table_mut(story, &tp)?;
+    for _ in 0..n {
+        t.insert_row(at, r);
+    }
+    for (i, row) in texts.iter().enumerate() {
+        for (j, text) in row.iter().enumerate().filter(|(_, text)| !text.is_empty()) {
+            let mut path = tp.0.clone();
+            path.extend([(at + i) as u32, j as u32, 0]);
+            s.sel = Selection::caret(Pos { story, path: Path(path), off: 0 });
+            s.pending = None;
+            super::type_text(s, text)?;
+        }
+    }
+    // The new rows' cells have ids to answer, as `table.insert`'s have.
+    if s.stable_ids {
+        s.doc.ensure_para_ids();
+    }
+    let mut answer = fix_caret(s, &tp, at, c)?;
+    answer["rows"] = json!(n);
+    Ok(answer)
 }
 
 fn col(s: &mut Session, right: bool) -> CmdResult {
@@ -685,7 +733,11 @@ fn col(s: &mut Session, right: bool) -> CmdResult {
     let t = s.doc.table_mut(s.sel.focus.story, &tp)?;
     let g = t.grid_col(r, c);
     let span = t.rows.get(r).and_then(|x| x.cells.get(c)).map(|x| x.span()).unwrap_or(1);
-    t.insert_col(if right { g + span } else { g });
+    if right {
+        t.insert_col(g + span);
+    } else {
+        t.insert_col_like(g, g);
+    }
     // Keep the table within its width: shrink all columns proportionally.
     let total: f32 = t.grid.iter().sum();
     let before: f32 = total - t.grid.get(if right { g + span } else { g }).copied().unwrap_or(0.0);

@@ -149,6 +149,8 @@
     "render": "file.render",
     "layout": true,
     "editorOnly": {
+      "file.saveCopy": "doc_create {\"path\", \"from\"}: a new file made of this one (doc_run saves the open one after each call)",
+      "file.print": "doc_export with format pdf",
       "arrange.bounds": "drawing.transform {\"ids\", \"frame\": {\"x\", \"y\", \"width\", \"height\"}} (a frame in part keeps what it leaves out)",
       "image.size": "drawing.transform {\"ids\", \"frame\": {\"width\", \"height\"}} (a frame in part keeps x and y)",
       "drawing.describe#id": "drawing.describe {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",

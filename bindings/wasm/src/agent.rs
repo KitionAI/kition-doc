@@ -145,14 +145,12 @@ pub const OFFERED: &[&str] = &[
     "file.new",
     "file.open",
     "file.options",
-    "file.print",
     "file.properties",
     "file.recover",
     "file.removeHiddenContent",
     "file.restrictEditing",
     "file.save",
     "file.saveAs",
-    "file.saveCopy",
     "file.setAuthor",
     "file.share",
     "file.versions",
@@ -748,6 +746,9 @@ fn charts_only(doc: &Document, params: &Value) -> Result<(), String> {
 /// `answer` (what `command` answered) as an agent reads it: every position as `{"para", "off"}`,
 /// a new paragraph's or table's id, a comment by its tool id.
 pub fn answer(doc: &Document, command: &str, mut answer: Value) -> Value {
+    if matches!(command, "table.insertRowAbove" | "table.insertRowBelow") {
+        new_rows(doc, &mut answer);
+    }
     positions_by_id(doc, &mut answer);
     match command {
         "paragraph.insert" => {
@@ -785,6 +786,20 @@ pub fn answer(doc: &Document, command: &str, mut answer: Value) -> Value {
     }
 }
 
+/// The answer of a command that inserted `rows` rows, the caret in the first of them: their `cells`
+/// in place of their number.
+fn new_rows(doc: &Document, answer: &mut Value) {
+    let count = answer.as_object_mut().and_then(|answer| answer.remove("rows")).and_then(|rows| rows.as_u64()).unwrap_or_default() as usize;
+    let first = answer.get("focus").cloned().and_then(|focus| serde_json::from_value::<Pos>(focus).ok());
+    let rows = first.and_then(|at| {
+        let (table, row, _) = at.path.cell()?;
+        doc.table(at.story, &table)?.rows.get(row..row + count)
+    });
+    if let Some(rows) = rows {
+        answer["cells"] = cells_of(rows);
+    }
+}
+
 /// Every `{story, path, off}` in `value` written as `{para, off}`.
 fn positions_by_id(doc: &Document, value: &mut Value) {
     match value {
@@ -819,13 +834,12 @@ pub fn table_cells(doc: &Document, id: &str) -> Option<Value> {
         Block::Table(table) if table.id.map(kition_doc_doc::ids::table).as_deref() == Some(id) => Some(table),
         _ => None,
     })?;
-    Some(cells_of(table))
+    Some(cells_of(&table.rows))
 }
 
 /// A table's cells by row: each cell's first paragraph's id and text.
-pub fn cells_of(table: &kition_doc_engine::doc::Table) -> Value {
-    let rows: Vec<Value> = table
-        .rows
+pub fn cells_of(rows: &[kition_doc_engine::doc::table::Row]) -> Value {
+    let rows: Vec<Value> = rows
         .iter()
         .map(|row| {
             let cells: Vec<Value> = row

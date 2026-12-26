@@ -893,7 +893,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
         s.doc.parts.iter().map(|(id, p)| json!({"id": id, "kind": p.kind, "text": s.doc.plain_text(StoryRef::Part(*id))})).collect();
     Ok(json!({
         "blocks": blocks,
-        "content": super::content::content(&s.doc),
+        "content": super::content::content(&s.doc, &l),
         "parts": parts,
         "selection": {"anchor": pos_json(&s.doc, &s.sel.anchor), "focus": pos_json(&s.doc, &s.sel.focus), "text": s.selected_text()},
         "pages": l.pages.len(),

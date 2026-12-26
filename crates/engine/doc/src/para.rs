@@ -1203,6 +1203,19 @@ impl Paragraph {
         props
     }
 
+    /// A paragraph without text that looks as this one: its formatting, and on its mark that of its
+    /// words. A list goes on in it; a drop cap and a page break before are this paragraph's own.
+    pub fn emptied(&self) -> Paragraph {
+        let words = self.props_of_replaced(0..self.len()).unwrap_or_else(|| self.mark.clone());
+        let mut mark = words.formatting();
+        // Words that are all a link leave neither the link nor its look.
+        if words.link.is_some() && mark.style.as_deref() == Some("Hyperlink") {
+            mark.style = None;
+        }
+        let props = ParaProps { drop_cap: None, drop_cap_space: None, page_break_before: None, ..self.props.formatting() };
+        Paragraph { props, mark, ..Paragraph::new() }
+    }
+
     /// Whether what is at `off` is a bookmark's or a comment's end without any formatting, as a file
     /// has them: they stand between runs, not in one.
     fn is_bare_mark(&self, off: usize) -> bool {

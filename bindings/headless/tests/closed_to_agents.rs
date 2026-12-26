@@ -85,3 +85,15 @@ fn the_clipboard_history_is_closed_to_agents() {
         assert!(!kition_doc_kit::agent::allowed(command), "{command} is not offered to an agent");
     }
 }
+
+/// A command that answers a whole file, as base64 text, is the person's: an agent's copy is made by
+/// `doc_create` with `from`, and a PDF by `doc_export`. Its answer took hundreds of thousands of
+/// characters of what the agent can read.
+#[test]
+fn a_whole_file_is_never_answered_to_an_agent() {
+    let closed = closed();
+    for command in ["file.saveCopy", "file.print"] {
+        assert!(closed.iter().any(|(key, _)| key == command), "{command} is in agent.editorOnly");
+        assert!(!kition_doc_kit::agent::allowed(command), "{command} is not offered to an agent");
+    }
+}

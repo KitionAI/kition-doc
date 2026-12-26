@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-no-whole-file-answer
+feature: doc.platform.common
+intent: >-
+  The commands that answer a whole file as base64 text, `file.saveCopy` and `file.print`, are the person's: an agent that
+  names one is told the tool that does it, and is not given hundreds of thousands of characters it
+  cannot read.
+layer: gate
+dimension: ai
+tags: [agents]
+source: { kind: probe, from: "a model that saved a copy to look at its own changes", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: closed_to_agents }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-25"

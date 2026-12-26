@@ -791,7 +791,7 @@ features:
     status: has
     paths: [crates/formats/docx/src/doc_id.rs, bindings/headless/src/lib.rs, crates/formats/docx/src/read/embed.rs, crates/formats/docx/src/write/embed.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/doc/src/props.rs, crates/kdm/kdm-model/src/refs.rs, crates/formats/docx/src/control.rs, crates/formats/docx/src/doc_field.rs]
     gap: Content controls are read into the model (name, label, kind, lock, placeholder, list items, date and date format, check box state) and written back, and are the document's form fields (doc.forms.fields); a wrapper is kept around the paragraphs, tables, table rows and runs it held, not around table cells; the parts headers and footers relate to without a writer of their own are not kept. A chart's members that the drawing description does not name (an axis's format, a title's or legend's format, the chart and plot areas, data points and their formats, label formats, whether a stacked line or area is stacked to 100%, further trendlines and error bars) are read, stored, shown and kept in the file while the chart is not edited, but a change to one of them made in Kition is not written to the .docx, because the chart part is written by patching the part as read for the described members only; a writer of the whole chart part from the stored chart is planned after launch.
-    cases: [doc.file.docx/keeps-unknown-parts, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved, doc.file.docx/template-fields, regressions/issue-drawing-outside-a-run]
+    cases: [regressions/issue-space-mark-on-every-text, doc.file.docx/keeps-unknown-parts, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved, doc.file.docx/template-fields, regressions/issue-drawing-outside-a-run]
     since: "2026-12-03"
   - id: doc.forms.fields
     title: "A document's content controls are its form fields: form.listFields reads each by name with its kind, value kind and value; form.fill fills them by exact name in one undo step and answers the receipt (entered, unmatched, omitted, requiredEmpty, rejected with its reason); controls of one name are linked; a repeating section takes rows (one item per object: a goods list) and a building block control takes another .docx (letterhead insertion); form.reset, form.addField, form.setProps, form.deleteField and form.removeField; restricted to filling in forms, only the fields' content changes"
@@ -950,7 +950,7 @@ features:
     paths: [crates/engine/engine/src/cmd/table.rs, crates/engine/engine/src/cmd/table_style.rs, crates/engine/engine/src/cmd/tools.rs, crates/engine/engine/src/cmd/table_draw.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/layout/src/table.rs]
     target: "Word"
     gap: "Save and reopen as .docx is proven by command for inserting a table, typing in cells, inserting rows and columns, and cell formatting. In the editor, the row's table grid, Tab through the cells, a block of cells by dragging, a row from the margin, a column border dragged, Merge, and Insert Rows Below from the right-click menu are checked with real input by web/tests/hand/first-ten-minutes.mjs (s22-s24), table-select.mjs and table-resize.mjs, and a filled table is saved and read back by timed-task.mjs. Not by hand yet: Shift+Tab does not select the previous cell's text (text.backTab is declared caret only), drawing a table, moving a table by its handle, the + buttons; sorting and formulas are the commands' parameter forms."
-    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least]
+    cases: [doc.tables.edit/save-reopen, doc.tables.edit/by-hand, regressions/issue-10, regressions/issue-turned-at-least, regressions/issue-new-row-look]
     since: "2026-11-17"
   - id: doc.insert.objects
     title: "Insert pages, tables, pictures, shapes, text boxes, links, bookmarks, fields, symbols, art text, charts, objects and Quick Parts"
@@ -1002,7 +1002,7 @@ features:
     status: has
     commands: [file.saveCopy, file.export, file.print, file.properties, file.render, edit.find, edit.replace, comment.add, comment.list, comment.move, view.comments, view.zoom, view.zoomToFit, view.zoomToActual]
     paths: [kit.json, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/edit.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/engine/src/cmd/view.rs, bindings/wasm/src/commands.json, web/src/main.tsx, web/src/App.tsx, web/src/CommentMarks.tsx, web/src/ContextMenu.tsx, web/src/exportFile.ts, web/tests/common.mjs]
-    cases: [doc.platform.common/commands, doc.platform.common/editor, regressions/issue-check-target-preview, regressions/issue-target-drawn-alone, regressions/issue-check-overflow]
+    cases: [doc.platform.common/commands, doc.platform.common/editor, regressions/issue-check-target-preview, regressions/issue-target-drawn-alone, regressions/issue-check-overflow, regressions/issue-no-whole-file-answer]
     since: "2026-12-01"
   - id: doc.review.comments
     title: "Comments and threads"

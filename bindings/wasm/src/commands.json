@@ -7952,10 +7952,34 @@
   "description": "Inserts a column to the right of the caret's column in its table."
  },
  "table.insertRowAbove": {
-  "description": "Inserts a row above the row at the caret in its table."
+  "description": "Inserts a row above the row at the caret in its table, looking as that row; with `cells` a row for each row of texts, with those words in it. Answers the new rows' cells by row (each cell's first paragraph id).",
+  "params": {
+   "cells": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "description": "the text of each new cell by row, such as [[\"North\", \"1.2M\"], [\"South\", \"0.9M\"]], a text for each cell of the row at the caret; without it as many empty rows as are selected"
+   }
+  }
  },
  "table.insertRowBelow": {
-  "description": "Inserts a row below the row at the caret in its table."
+  "description": "Inserts a row below the row at the caret in its table, looking as that row; with `cells` a row for each row of texts, with those words in it. Answers the new rows' cells by row (each cell's first paragraph id).",
+  "params": {
+   "cells": {
+    "type": "array",
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "description": "the text of each new cell by row, such as [[\"North\", \"1.2M\"], [\"South\", \"0.9M\"]], a text for each cell of the row at the caret; without it as many empty rows as are selected"
+   }
+  }
  },
  "table.look": {
   "description": "Turns the table style options of the table at the caret on or off: header row, total row, banded rows and columns, first and last column."

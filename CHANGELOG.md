@@ -3,7 +3,8 @@
 ## Unreleased
 
 - The named fields of a template made by another office suite (`wpsCustomData:docfieldStart`) are kept when the document is saved, listed by `form.listFields` and filled by name with `form.fill`. They were lost on the first save.
-- `doc_inspect` answers in one call what an agent needs to write: in `content`, every paragraph with its id, text and the formatting in effect, every table cell's paragraphs, the headers and footers, the page, the named fields and what a protected document takes (`protection`). A long document answers its first 40,000 bytes and says how to read the rest. `details.blocks` and `details.pages` are gone.
+- `doc_inspect` answers in one call what an agent needs to write: in `content`, every paragraph with its id, text and the formatting in effect, every table cell's paragraphs, the headers and footers, the page, the named fields and what a protected document takes (`protection`). A long document answers its first 40,000 bytes and says how to read the rest, and a page as the `target` lists what is on that page (`content.pages` says which paragraphs each holds). `details.blocks` and `details.pages` are gone.
+- A new row or column of a table looks as the one beside it: its paragraphs' alignment and spacing, its words' font, size and colour. It took the cells' shading alone. `table.insertRowAbove` and `table.insertRowBelow` take `cells`, the texts of the new rows, and answer the new cells' ids; it took a read of the document to write in them.
 - `paragraph.delete` takes the paragraphs a step's `on` names away whole. `text.delete` leaves an empty one.
 - An agent's `edit.replace` replaces the one match there is, or says that there is none or where the several are. It answered success and saved with nothing replaced.
 - A step's `on` takes a table's id: all its cells' paragraphs for a command that formats, the table for one that acts on it.
@@ -14,6 +15,9 @@
 - A drawing that another program put in a paragraph outside its runs is shown and kept. It was lost on the first save, with the text in it.
 - Accepting a tracked deletion of a whole paragraph leaves the paragraph after it its own formatting. It took the deleted one's, so the text under a deleted heading became a heading.
 - `doc_check` reports indents that leave a line no room (`doc.wide-indent`), and no longer reports a table row that leaves out columns at its ends, or a font as missing that its file describes.
+- A paragraph nobody changed is written as the file had it far more often: the mark that its space is kept (`xml:space`) is written only where the words begin or end with some. It was on all of them, so everything looked changed to whoever compared the file with its template.
+- Fitted text and two lines in one are written in the place the standard gives them among a text's properties.
+- An agent is told to use `doc_create` with `from` for a copy and `doc_export` for a PDF. `file.saveCopy` and `file.print` answered it the whole file as text, 420,000 characters and more.
 
 ## 0.2.2026122601
 

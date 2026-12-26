@@ -23,6 +23,12 @@ impl Cell {
     pub fn span(&self) -> usize {
         self.props.span.clamp(1, 63) as usize
     }
+    /// A cell without words that looks as this one: its formatting, its first paragraph's and its
+    /// words'.
+    fn emptied(&self) -> Cell {
+        let first = self.blocks.iter().find_map(|b| b.as_para()).map_or_else(Paragraph::new, Paragraph::emptied);
+        Cell { props: CellProps { fmt_change: None, ..self.props.clone() }, blocks: vec![para_block(first)] }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -120,6 +126,19 @@ impl Table {
         None
     }
 
+    /// Whether cell `c` of a new row at `at`, copied from row `like`, is part of a cell merged down
+    /// through both: it goes on in the row copied, or starts there and goes on below the new one.
+    pub fn joins_merge(&self, at: usize, like: usize, c: usize) -> bool {
+        let vmerge = |r: usize, c: usize| self.rows.get(r).and_then(|row| row.cells.get(c)).map(|cell| cell.props.vmerge);
+        match vmerge(like, c) {
+            Some(VMerge::Continue) => true,
+            Some(VMerge::Restart) if at > like => {
+                self.cell_at_grid(at, self.grid_col(like, c)).and_then(|below| vmerge(at, below)) == Some(VMerge::Continue)
+            }
+            _ => false,
+        }
+    }
+
     /// Insert a row copied (formatting, empty text) from row `like` at index `at`.
     pub fn insert_row(&mut self, at: usize, like: usize) {
         let Some(src) = self.rows.get(like.min(self.rows.len().saturating_sub(1))) else { return };
@@ -131,13 +150,11 @@ impl Table {
         // The new row is another row: it gets an id of its own (`Document::ensure_para_ids`), and
         // the row it copies keeps its id and its cells', above or below it.
         row.props.para_id = None;
-        for c in &src.cells {
-            let mut nc = Cell::empty();
-            nc.props = c.props.clone();
-            if nc.props.vmerge == VMerge::Restart {
-                nc.props.vmerge = VMerge::None;
-            }
-            row.cells.push(nc);
+        row.props.fmt_change = None;
+        for (c, cell) in src.cells.iter().enumerate() {
+            let mut new = cell.emptied();
+            new.props.vmerge = if self.joins_merge(at, like, c) { VMerge::Continue } else { VMerge::None };
+            row.cells.push(new);
         }
         self.rows.insert(at.min(self.rows.len()), row);
     }
@@ -148,8 +165,14 @@ impl Table {
         }
     }
 
-    /// Insert a grid column at grid index `g` (cells spanning it widen instead).
+    /// Insert a grid column at grid index `g` that looks as the one before it.
     pub fn insert_col(&mut self, g: usize) {
+        self.insert_col_like(g, g.saturating_sub(1));
+    }
+
+    /// Insert a grid column at grid index `g` that looks as column `like` (cells spanning `g` widen
+    /// instead).
+    pub fn insert_col_like(&mut self, g: usize, like: usize) {
         if self.grid.len() >= MAX_COLS {
             return;
         }
@@ -157,6 +180,8 @@ impl Table {
         let w = self.grid.get(g.min(self.grid.len().saturating_sub(1))).copied().unwrap_or(72.0);
         self.grid.insert(g, w);
         for r in 0..self.rows.len() {
+            let look = self.cell_at_grid(r, like).and_then(|i| self.rows.get(r)?.cells.get(i)).map_or_else(Cell::empty, Cell::emptied);
+            let new = Cell { props: CellProps { span: 1, vmerge: VMerge::None, width: Some(w), width_pct: None, ..look.props }, blocks: look.blocks };
             let mut x = 0;
             let mut idx = None;
             if let Some(row) = self.rows.get(r) {
@@ -179,16 +204,8 @@ impl Table {
                             c.props.span += 1;
                         }
                     }
-                    Some((i, false)) => {
-                        let mut c = Cell::empty();
-                        c.props.width = Some(w);
-                        row.cells.insert(i, c);
-                    }
-                    None => {
-                        let mut c = Cell::empty();
-                        c.props.width = Some(w);
-                        row.cells.push(c);
-                    }
+                    Some((i, false)) => row.cells.insert(i, new),
+                    None => row.cells.push(new),
                 }
             }
         }

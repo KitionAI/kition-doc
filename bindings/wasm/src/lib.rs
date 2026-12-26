@@ -326,7 +326,7 @@ impl DocDocument {
                     "kind": "table",
                     "rows": t.rows.len(),
                     // Each cell's first paragraph by row, where `select.range` puts the caret in it.
-                    "cells": agent::cells_of(t),
+                    "cells": agent::cells_of(&t.rows),
                 }),
             })
             .collect();
