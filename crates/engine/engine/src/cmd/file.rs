@@ -1,6 +1,6 @@
 //! File tab (Backstage): new, open, save, export, print, properties; document inspection.
 
-use kition_doc_doc::{Block, Document, Path, Pos, StoryRef};
+use kition_doc_doc::{Block, Document, InlineObject, Path, Pos, StoryRef};
 use kition_doc_layout::Shown;
 use serde_json::{Value, json};
 
@@ -237,15 +237,31 @@ fn para_delete(s: &mut Session, _: &Value) -> CmdResult {
     sel_result(s)
 }
 
-/// Marks the paragraph at `path` deleted, its text and its mark; one whose text and mark this author
-/// put in while tracking is taken out.
+/// Marks the paragraph at `path` deleted, its text and its mark; one this author put in while
+/// tracking is taken out.
 fn mark_deleted(s: &mut Session, story: StoryRef, path: &Path) -> Result<(), CmdError> {
     let Some(p) = s.doc.para(story, path) else { return Ok(()) };
     let own = |props: &kition_doc_doc::CharProps| {
         props.ins.and_then(|i| s.doc.revisions.get(i as usize)).is_some_and(|revision| revision.author == s.author)
     };
-    if own(&p.mark) && p.run_ranges().all(|(_, props)| own(props)) {
+    let own_text = p.run_ranges().all(|(_, props)| own(props));
+    if own_text && own(&p.mark) {
         return delete_stretch(s, story, path, path);
+    }
+    // Enter at the end of a paragraph puts the new break in that one, and the new paragraph has the
+    // break that was there: with its text gone, the two are one paragraph again.
+    let before = path.last().checked_sub(1).map(|i| path.with_last(i));
+    if own_text
+        && let Some(before) = before
+        && s.doc.para(story, &before).is_some_and(|p| own(&p.mark))
+    {
+        let at = |off: usize| Pos { story, path: path.clone(), off };
+        let len = p.len();
+        super::review::delete_comments_within(s, &at(0), &at(len))?;
+        let len = s.doc.para(story, path).map_or(0, |p| p.len());
+        s.doc.delete_range(&at(0), &at(len))?;
+        super::join_next_para(s, story, &before)?;
+        return Ok(());
     }
     let end = Pos { story, path: path.clone(), off: p.len() };
     super::track_delete(s, &Pos { off: 0, ..end.clone() }, &end)?;
@@ -293,27 +309,51 @@ fn delete_stretch(s: &mut Session, story: StoryRef, from: &Path, to: &Path) -> R
             p.touch();
         }
     }
+    // The one end of a comment or a bookmark whose other end is outside them.
+    let len = s.doc.para(story, to).map_or(0, |p| p.len());
+    let markers = s.doc.kept_markers_in(&at(from, 0), &at(to, len));
     if let Some(next) = s.doc.para(story, &after).cloned() {
         // The next paragraph's text takes the first one's place, with its own formatting.
         s.doc.delete_range(&at(from, 0), &at(&after, 0))?;
         let p = s.doc.para_mut(story, from)?;
+        p.delete(0, p.len().saturating_sub(next.text.len()))?;
         (p.props, p.mark, p.section, p.wrap) = (next.props, next.mark, next.section, next.wrap);
         p.touch();
-        return Ok(());
+        return close_up(s, story, markers, para_before.as_ref(), Some(from));
     }
-    let len = s.doc.para(story, to).map_or(0, |p| p.len());
-    let end = s.doc.delete_range(&at(from, 0), &at(to, len))?;
-    // The one end of a comment or a bookmark that began before them goes to the end of what is left.
-    let left = s.doc.para(story, from).map_or(0, |p| p.len());
-    if left > 0 {
-        let Some(path) = &para_before else { return Ok(()) };
-        let markers = s.doc.kept_markers_in(&end, &at(from, left));
-        let mut to = at(path, s.doc.para(story, path).map_or(0, |p| p.len()));
-        for (marker, props) in markers {
-            to = s.doc.insert_object(&to, marker, &props)?;
+    s.doc.delete_range(&at(from, 0), &at(to, len))?;
+    s.doc.remove_block(story, from)?;
+    // The next text is that of the table after them, or what comes after their cell.
+    let next = if markers.is_empty() { None } else { s.doc.para_paths(story).into_iter().find(|path| path >= from) };
+    close_up(s, story, markers, para_before.as_ref(), next.as_ref())
+}
+
+/// Puts `markers`, of the comments and bookmarks with one end in deleted paragraphs, around what is
+/// left of their text: an end at the end of the paragraph before, `before`, and a start at the start of
+/// the next text, `next`. With no such paragraph it goes to the other one, as do both ends of a comment
+/// whose text is all gone, side by side.
+fn close_up(
+    s: &mut Session,
+    story: StoryRef,
+    markers: Vec<(InlineObject, kition_doc_doc::CharProps)>,
+    before: Option<&Path>,
+    next: Option<&Path>,
+) -> Result<(), CmdError> {
+    let comment = |o: &InlineObject| match o {
+        InlineObject::CommentStart { id } | InlineObject::CommentEnd { id } => Some(*id),
+        _ => None,
+    };
+    let both: Vec<bool> =
+        markers.iter().map(|(o, _)| comment(o).is_some_and(|id| markers.iter().filter(|(o, _)| comment(o) == Some(id)).count() > 1)).collect();
+    let mut last = before.map(|path| Pos { story, path: path.clone(), off: s.doc.para(story, path).map_or(0, |p| p.len()) });
+    let mut first = next.map(|path| Pos { story, path: path.clone(), off: 0 });
+    for ((marker, props), both) in markers.into_iter().zip(both) {
+        let start = matches!(marker, InlineObject::CommentStart { .. } | InlineObject::BookmarkStart { .. });
+        let to = if first.is_some() && (last.is_none() || (start && !both)) { &mut first } else { &mut last };
+        if let Some(at) = to {
+            *at = s.doc.insert_object(at, marker, &props)?;
         }
     }
-    s.doc.remove_block(story, from)?;
     Ok(())
 }
 
