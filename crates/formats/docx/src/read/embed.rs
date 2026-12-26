@@ -10,11 +10,14 @@
 
 use std::sync::Arc;
 
+use kition_doc_doc::InlineObject;
 use kition_doc_doc::graphic::{Embedded, EmbeddedRef};
 
 use super::Reader;
+use crate::marks;
 use crate::package::{
     ContentTypes, KEPT_PARTS, MAX_EMBEDDED_PARTS, MAX_EMBEDDED_RELS, MAX_EMBEDDED_XML, OWN_MEDIA, Rel, Rels, WRITTEN_RELS, manifest_field_ok, rel_is,
+    rt,
 };
 use crate::xml::{El, MAX_DEPTH, NAMESPACES, esc};
 
@@ -68,7 +71,11 @@ impl Reader<'_> {
         let main_name = self.main.clone();
         for (source, rels) in [("/", root), ("word/document.xml", main)] {
             for r in rels.list.iter().filter(|r| !r.external) {
-                if WRITTEN_RELS.iter().any(|t| rel_is(&r.kind, t))
+                // The font table is the writer's, unless it holds fonts.
+                let fonts = rel_is(&r.kind, rt::FONT_TABLE) && self.embeds_fonts(&r.target);
+                // What could not be read is written back as it was.
+                let unread = self.unread.iter().any(|(_, part, _)| *part == r.target);
+                if (WRITTEN_RELS.iter().any(|t| rel_is(&r.kind, t)) && !fonts && !unread)
                     || !manifest_field_ok(&r.kind)
                     || skip.iter().any(|s| s.eq_ignore_ascii_case(&r.target))
                     || r.target.eq_ignore_ascii_case(&main_name)
@@ -86,6 +93,17 @@ impl Reader<'_> {
         if !lines.is_empty() {
             self.doc.passthrough.insert(KEPT_PARTS.into(), Arc::new(lines.into_bytes()));
         }
+    }
+
+    /// Whether the font table `table` holds fonts, all of them in the package.
+    fn embeds_fonts(&self, table: &str) -> bool {
+        let Some(root) = self.pkg.get(table).filter(|b| crate::font_table::embeds_fonts(b)).and_then(|b| crate::xml::parse(b).ok()) else {
+            return false;
+        };
+        let rels = self.pkg.rels(table);
+        let mut ids = Vec::new();
+        root.els().flat_map(El::els).for_each(|font| ids.extend(font.attrs.iter().filter(|(k, _)| k == "r:id").map(|(_, id)| id)));
+        !ids.is_empty() && ids.iter().all(|id| rels.by_id(id).is_some_and(|r| !r.external && self.pkg.get(&r.target).is_some()))
     }
 
     /// Keep part `root` and every part it reaches through its relationships. False when `root`
@@ -147,9 +165,76 @@ impl Reader<'_> {
     }
 }
 
+impl Reader<'_> {
+    /// `el` (a drawing Kition Doc does not model) kept whole in a run, written back as it was: with
+    /// the parts and addresses it relates to, if any.
+    pub(super) fn keep_run(&mut self, el: &El, rels: &Rels) -> Option<InlineObject> {
+        el.els().next()?;
+        let mut ids = Vec::new();
+        rel_ids(el, &mut ids, 0)?;
+        if ids.is_empty() && el.name == "w:pict" {
+            return kept_run(el);
+        }
+        self.keep(marks::element("w:r", &[], vec![el.clone()]), rels)
+    }
+
+    /// `el` (an element beside runs or paragraphs) kept whole, written back where it stands.
+    pub(super) fn keep_element(&mut self, el: &El, rels: &Rels) -> Option<InlineObject> {
+        self.keep(el.clone(), rels)
+    }
+
+    /// `el` as an object: its relationships travel in it ([`marks::RELATIONSHIPS`]), the parts
+    /// they lead to are kept beside it.
+    fn keep(&mut self, mut el: El, rels: &Rels) -> Option<InlineObject> {
+        if !known(&el, 0) {
+            log::warn!("docx: a {} holding elements of an unknown kind is left out", el.name);
+            return None;
+        }
+        // An empty id names no relationship. One the file does not have leaves the element out:
+        // it could not be written back whole.
+        drop_rel(&mut el, "", 0);
+        let mut ids = Vec::new();
+        rel_ids(&el, &mut ids, 0)?;
+        let mut list = Vec::new();
+        for id in &ids {
+            let rel = rels.by_id(id)?;
+            if !rel.external && !self.keep_part_tree(&rel.target) {
+                return None;
+            }
+            let mut attrs = vec![("Id", id.as_str()), ("Type", rel.kind.as_str()), ("Target", rel.target.as_str())];
+            if rel.external {
+                attrs.push(("TargetMode", "External"));
+            }
+            list.push(marks::element("rel:Relationship", &attrs, Vec::new()));
+        }
+        if !list.is_empty() {
+            el.kids.insert(0, crate::xml::Node::El(marks::element(marks::RELATIONSHIPS, &[], list)));
+        }
+        Some(InlineObject::Opaque { format: "docx".into(), xml: marks::markup(&el)?, text: String::new() })
+    }
+}
+
+/// Whether every element in `e` is in a namespace we can name (one that is not would be dropped).
+fn known(e: &El, depth: usize) -> bool {
+    depth <= MAX_DEPTH && !e.name.starts_with("?:") && e.els().all(|c| known(c, depth + 1))
+}
+
+/// Takes the attributes naming relationship `id` out of `e`.
+fn drop_rel(e: &mut El, id: &str, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    e.attrs.retain(|(k, v)| !((k.starts_with("r:") || k == "o:relid") && v == id));
+    for k in &mut e.kids {
+        if let crate::xml::Node::El(c) = k {
+            drop_rel(c, id, depth + 1);
+        }
+    }
+}
+
 /// A drawing kept whole as a run (`w:r` holding `el`) that Kition Doc writes back as it was,
 /// when it uses no relationships (they would not travel with it).
-pub(crate) fn kept_run(el: &El) -> Option<kition_doc_doc::InlineObject> {
+fn kept_run(el: &El) -> Option<InlineObject> {
     let mut ids = Vec::new();
     rel_ids(el, &mut ids, 0)?;
     if !ids.is_empty() {
@@ -157,7 +242,7 @@ pub(crate) fn kept_run(el: &El) -> Option<kition_doc_doc::InlineObject> {
     }
     let run = El { name: "w:r".into(), attrs: Vec::new(), kids: vec![crate::xml::Node::El(el.clone())] };
     let xml = standalone_xml(&run)?;
-    Some(kition_doc_doc::InlineObject::Opaque { format: "docx".into(), xml, text: String::new() })
+    Some(InlineObject::Opaque { format: "docx".into(), xml, text: String::new() })
 }
 
 /// The relationship ids `e` uses (attributes in the relationships namespace, and VML's

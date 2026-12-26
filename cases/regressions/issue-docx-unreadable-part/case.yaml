@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-docx-unreadable-part
+feature: doc.file.docx
+intent: >-
+  A .docx with a part that cannot be read (the styles, the footnotes, the comments, a damaged entry)
+  does not open when the document needs that part, and the message names it; when nothing of the
+  document needs it, the document opens and a save writes the part back as it was. Never is it
+  skipped and then saved away.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: unreadable_parts
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

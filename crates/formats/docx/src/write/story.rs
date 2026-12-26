@@ -6,10 +6,11 @@ use kition_doc_doc::props::{CharProps, PropChange, Wrapper};
 use kition_doc_doc::section::{LineNumberRestart, SectionProps, SectionStart};
 use kition_doc_doc::styles::StyleSheet;
 use kition_doc_doc::table::Table;
-use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind, Run};
+use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind, Run, WrapperKind};
 
 use super::props::{ChangeAttrs, borders, open_change, ppr_inner, rpr, rpr_inner, tblpr, tcpr, trpr};
 use super::{PartRels, Writer};
+use crate::marks::{self, FieldMark};
 use crate::package::rt;
 use crate::units::{emu, n, twips};
 use crate::xml::W;
@@ -62,6 +63,11 @@ impl Writer<'_> {
             if matches!(**b, Block::Para(_)) {
                 self.field_ends = open.fields_ending(bl.get(i + 1).map_or(&[], |b| block_wrap(b)));
             }
+            if let Block::Para(p) = &**b
+                && self.chunks(w, p, rels, top, depth)
+            {
+                continue;
+            }
             if let Some((start, end)) = toc {
                 if i == start {
                     w.raw(TOC_SDT_OPEN);
@@ -85,19 +91,48 @@ impl Writer<'_> {
                 }
             }
         }
-        let wrapped_table_last = bl.last().is_some_and(|b| matches!(**b, Block::Table(_)) && !block_wrap(b).is_empty());
+        let wrapped_table_last =
+            bl.last().is_some_and(|b| matches!(**b, Block::Table(_)) && block_wrap(b).iter().any(|w| w.kind() == WrapperKind::Element));
         if wrapped_table_last {
             // The paragraph a story must end with goes outside the table's wrapper.
             open.follow_blocks(w, &[], self);
         }
-        if bl.last().is_none_or(|b| matches!(**b, Block::Table(_))) {
-            // It has the end marks of the template fields the table ends.
+        // The marks of the template fields that end at a table, or where only another file's content
+        // stands, need a paragraph too.
+        let chunk_last = !top && bl.last().and_then(|b| b.as_para()).is_some_and(|p| p.objects.iter().any(is_chunk));
+        if bl.last().is_none_or(|b| matches!(**b, Block::Table(_))) || chunk_last || !self.field_starts.is_empty() {
             match std::mem::take(&mut self.field_starts) {
                 marks if marks.is_empty() => w.raw("<w:p/>"),
                 marks => w.raw(&format!("<w:p>{marks}</w:p>")),
             }
         }
         open.follow_blocks(w, &[], self);
+    }
+
+    /// A paragraph holding another file's content (`w:altChunk`), which stands beside paragraphs,
+    /// not in one: it is written before or after what else the paragraph holds. False for any other.
+    fn chunks(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize) -> bool {
+        if !p.objects.iter().any(is_chunk) {
+            return false;
+        }
+        let mut rest = p.clone();
+        let (mut before, mut after) = (String::new(), String::new());
+        for off in p.object_offsets().into_iter().rev() {
+            let Some(InlineObject::Opaque { xml, .. }) = p.object_at(off).filter(|o| is_chunk(o)) else { continue };
+            let markup = crate::xml::parse(xml.as_bytes()).ok().and_then(|e| self.related(e, rels)).map(|e| e.to_xml()).unwrap_or_default();
+            let _ = rest.delete(off, off + kition_doc_doc::para::OBJ.len_utf8());
+            if off == 0 { &mut before } else { &mut after }.insert_str(0, &markup);
+        }
+        w.raw(&before);
+        if !rest.text.is_empty() || rest.section.is_some() {
+            self.para(w, &rest, rels, top, depth);
+        } else {
+            // No paragraph here for the end marks of template fields: the next one has them.
+            let ends = std::mem::take(&mut self.field_ends);
+            self.field_starts.push_str(&ends);
+        }
+        w.raw(&after);
+        true
     }
 
     fn para(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize) {
@@ -168,7 +203,8 @@ impl Writer<'_> {
                 w.close("w:rPr");
             }
             if let Some(s) = section {
-                self.sectpr(w, s, rels);
+                let kept = marks::find(&p.wrap, WrapperKind::Section);
+                self.sectpr(w, s, kept.as_ref(), rels);
             }
             // The paragraph properties before a tracked change come last (§17.13.5.29).
             if let Some(ch) = &pp.fmt_change {
@@ -255,7 +291,7 @@ impl Writer<'_> {
             }
         }
 
-        let mut open_link: Option<String> = None;
+        let mut open_link: Option<(String, Option<u32>)> = None;
         // The content controls and custom XML elements open around the runs (outside a link).
         let mut open_sdt = OpenWrappers::default();
         let mut i = 0;
@@ -269,61 +305,116 @@ impl Writer<'_> {
                 }
                 open_sdt.follow(w, &props.sdt, &mut self.field_marks);
             }
-            // Hyperlink grouping.
-            if props.link != open_link {
+            // Hyperlink grouping, with what the file says of the link beside its address.
+            let link = props.link.as_deref().filter(|l| !l.is_empty()).map(|l| (l, marks::link_attrs(&props.sdt, l)));
+            if link.as_ref().map(|(l, (id, _))| (*l, *id)) != open_link.as_ref().map(|(l, id)| (l.as_str(), *id)) {
                 if open_link.is_some() {
                     w.close("w:hyperlink");
                 }
                 open_link = None;
-                if let Some(l) = props.link.as_deref().filter(|l| !l.is_empty()) {
-                    if let Some(anchor) = l.strip_prefix('#') {
-                        w.open("w:hyperlink", &[("w:anchor", anchor), ("w:history", "1")]);
-                    } else {
-                        let id = rels.add(rt::HYPERLINK, l, true);
-                        w.open("w:hyperlink", &[("r:id", &id), ("w:history", "1")]);
-                    }
-                    open_link = Some(l.to_string());
+                if let Some((l, (id, says))) = link {
+                    let rid = if l.starts_with('#') { None } else { Some(rels.add(rt::HYPERLINK, l, true)) };
+                    let mut attrs = vec![match &rid {
+                        Some(rid) => ("r:id", rid.as_str()),
+                        None => ("w:anchor", l.trim_start_matches('#')),
+                    }];
+                    attrs.push(("w:history", "1"));
+                    attrs.extend(says.iter().map(|(k, v)| (*k, v.as_str())));
+                    w.open("w:hyperlink", &attrs);
+                    open_link = Some((l.to_string(), id));
                 }
             }
-            match piece {
-                Piece::Obj(o) => {
-                    self.object(w, o, props, rels, depth);
-                    i += 1;
+            // The base text of one phonetic guide is written under it.
+            let marker = |piece: &Piece| matches!(piece, Piece::Obj(o) if o.is_marker());
+            if let Some(guide) = marks::id_of(&props.sdt, WrapperKind::Ruby).filter(|_| !marker(piece)) {
+                let base = pieces
+                    .iter()
+                    .skip(i)
+                    .take_while(|(_, pr)| marks::id_of(&pr.sdt, WrapperKind::Ruby) == Some(guide) && pr.link == props.link && open_sdt.same(&pr.sdt));
+                let mut j = i + base.count().max(1);
+                while j > i + 1 && pieces.get(j - 1).is_some_and(|(piece, _)| marker(piece)) {
+                    j -= 1;
                 }
-                _ => {
-                    // Gather simple pieces sharing these props into one run.
-                    let mut j = i;
-                    while let Some((pc, pr)) = pieces.get(j) {
-                        if matches!(pc, Piece::Obj(_)) || !(std::ptr::eq(*pr, props) || pr.can_merge(props)) {
-                            break;
-                        }
-                        j += 1;
-                    }
-                    let del = self.is_del(props);
-                    self.rev_open(w, props);
-                    w.open("w:r", &[]);
-                    self.rpr(w, props);
-                    for (pc, _) in pieces.get(i..j).unwrap_or(&[]) {
-                        match pc {
-                            Piece::Text(t) if !t.is_empty() => w.words(if del { "w:delText" } else { "w:t" }, t),
-                            Piece::Tab => w.empty("w:tab", &[]),
-                            Piece::Br(None) => w.empty("w:br", &[]),
-                            Piece::Br(Some(t)) => w.empty("w:br", &[("w:type", t)]),
-                            Piece::NbHyphen => w.empty("w:noBreakHyphen", &[]),
-                            Piece::SoftHyphen => w.empty("w:softHyphen", &[]),
-                            _ => {}
-                        }
-                    }
-                    w.close("w:r");
-                    self.rev_close(w, props);
-                    i = j.max(i + 1);
-                }
+                self.ruby(w, pieces.get(i..j).unwrap_or(&[]), rels, depth);
+                i = j;
+                continue;
             }
+            i = self.piece(w, &pieces, i, rels, depth);
         }
         if open_link.is_some() {
             w.close("w:hyperlink");
         }
         open_sdt.follow(w, &[], &mut self.field_marks);
+    }
+
+    /// Writes the object at `i` of `pieces`, or the run of simple pieces starting there; answers
+    /// where the next one starts.
+    fn piece(&mut self, w: &mut W, pieces: &[(Piece, &CharProps)], i: usize, rels: &mut PartRels, depth: usize) -> usize {
+        let Some((piece, props)) = pieces.get(i) else { return i + 1 };
+        let props: &CharProps = props;
+        if let Piece::Obj(o) = piece {
+            self.object(w, o, props, rels, depth);
+            return i + 1;
+        }
+        // Gather simple pieces sharing these props into one run.
+        let mut j = i;
+        while let Some((pc, pr)) = pieces.get(j) {
+            if matches!(pc, Piece::Obj(_)) || !(std::ptr::eq(*pr, props) || pr.can_merge(props)) {
+                break;
+            }
+            j += 1;
+        }
+        let del = self.is_del(props);
+        self.rev_open(w, props);
+        w.open("w:r", &[]);
+        self.rpr(w, props);
+        for (pc, _) in pieces.get(i..j).unwrap_or(&[]) {
+            match pc {
+                Piece::Text(t) if !t.is_empty() => w.words(if del { "w:delText" } else { "w:t" }, t),
+                Piece::Tab => w.empty("w:tab", &[]),
+                Piece::Br(None) => w.empty("w:br", &[]),
+                Piece::Br(Some(t)) => w.empty("w:br", &[("w:type", t)]),
+                Piece::NbHyphen => w.empty("w:noBreakHyphen", &[]),
+                Piece::SoftHyphen => w.empty("w:softHyphen", &[]),
+                _ => {}
+            }
+        }
+        w.close("w:r");
+        self.rev_close(w, props);
+        j.max(i + 1)
+    }
+
+    /// The base text `pieces` under its phonetic guide (`w:ruby`), one run in the line. A tracked
+    /// change of the whole goes around the guide, of a part of the base around that part.
+    fn ruby(&mut self, w: &mut W, pieces: &[(Piece, &CharProps)], rels: &mut PartRels, depth: usize) {
+        let Some((_, first)) = pieces.first() else { return };
+        let first: &CharProps = first;
+        let guide = marks::find(&first.sdt, WrapperKind::Ruby);
+        let whole = guide.is_some() && !self.rev_held && pieces.iter().all(|(_, p)| p.ins == first.ins && p.del == first.del);
+        if whole {
+            self.rev_open(w, first);
+            self.rev_held = true;
+        }
+        if let Some(guide) = &guide {
+            w.open("w:r", &[]);
+            rpr(w, first);
+            w.open("w:ruby", &[]);
+            guide.els().for_each(|e| w.raw(&e.to_xml()));
+            w.open("w:rubyBase", &[]);
+        }
+        let mut i = 0;
+        while i < pieces.len() {
+            i = self.piece(w, pieces, i, rels, depth);
+        }
+        if guide.is_some() {
+            w.close("w:rubyBase");
+            w.close("w:ruby");
+            w.close("w:r");
+        }
+        if whole {
+            self.rev_held = false;
+            self.rev_close(w, first);
+        }
     }
 
     fn rev_kind(&self, idx: Option<u32>) -> Option<RevisionKind> {
@@ -370,7 +461,24 @@ impl Writer<'_> {
         w.close("w:rPrChange");
     }
 
+    /// The tracked insertion, deletion or merge kept among `wrappers` (one of each of `kinds`), as
+    /// XML with a fresh revision id.
+    fn tracked(&mut self, wrappers: &[Wrapper], kinds: &[WrapperKind]) -> String {
+        let mut out = String::new();
+        for kind in kinds {
+            let Some(mut e) = marks::find(wrappers, *kind) else { continue };
+            self.next_rev_id += 1;
+            e.attrs.retain(|(k, _)| k != "w:id");
+            e.attrs.insert(0, ("w:id".into(), self.next_rev_id.to_string()));
+            out.push_str(&e.to_xml());
+        }
+        out
+    }
+
     fn rev_open(&mut self, w: &mut W, props: &CharProps) {
+        if self.rev_held {
+            return;
+        }
         for (idx, tag) in [(props.ins, "w:ins"), (props.del, "w:del")] {
             let Some(idx) = idx else { continue };
             if self.rev_kind(Some(idx)) == Some(RevisionKind::Format) {
@@ -386,6 +494,9 @@ impl Writer<'_> {
     }
 
     fn rev_close(&mut self, w: &mut W, props: &CharProps) {
+        if self.rev_held {
+            return;
+        }
         for (idx, tag) in [(props.del, "w:del"), (props.ins, "w:ins")] {
             if idx.is_some() && self.rev_kind(idx) != Some(RevisionKind::Format) {
                 w.close(tag);
@@ -545,7 +656,7 @@ impl Writer<'_> {
                 w.empty("wp:cNvGraphicFramePr", &[]);
                 w.open("a:graphic", &[]);
                 w.open("a:graphicData", &[("uri", "http://schemas.openxmlformats.org/drawingml/2006/picture")]);
-                self.pic(w, o, file.as_deref(), (0.0, 0.0), rels);
+                self.pic(w, o, file.as_deref(), (0.0, 0.0), &props.sdt, rels);
                 w.close("a:graphicData");
                 w.close("a:graphic");
                 rel_size(w, float);
@@ -621,7 +732,7 @@ impl Writer<'_> {
                     match &c.obj {
                         InlineObject::Image { media, .. } => {
                             let file = self.media_files.get(media).cloned();
-                            self.pic(w, &c.obj, file.as_deref(), at, rels);
+                            self.pic(w, &c.obj, file.as_deref(), at, &props.sdt, rels);
                         }
                         InlineObject::Shape { uid, .. } => {
                             // A member keeps its id (DR2), as a shape on its own does.
@@ -670,6 +781,22 @@ impl Writer<'_> {
                     return;
                 }
                 let kept = if format == "docx" { crate::xml::parse(xml.as_bytes()).ok() } else { None };
+                // An end of a range some people may edit: once, while it has its other end.
+                if let (Some((start, _)), Some(e)) = (o.permission_range(), &kept) {
+                    let id = e.attr("w:id").unwrap_or_default().to_string();
+                    if self.permissions.contains(&id) && self.permissions_written.insert((start, id)) {
+                        w.raw(&e.to_xml());
+                    }
+                    return;
+                }
+                // Kept with the parts and addresses it relates to.
+                let related = kept.as_ref().is_some_and(|e| e.child(marks::RELATIONSHIPS).is_some());
+                let kept = if related {
+                    let Some(e) = kept.and_then(|e| self.related(e, rels)) else { return };
+                    Some(e)
+                } else {
+                    kept
+                };
                 if let Some(run) = kept.as_ref().filter(|e| e.name == "w:r") {
                     // A kept run (a VML drawing): with the formatting and revision of its place.
                     self.rev_open(w, props);
@@ -680,6 +807,8 @@ impl Writer<'_> {
                     }
                     w.close("w:r");
                     self.rev_close(w, props);
+                } else if let Some(e) = kept.as_ref().filter(|_| related) {
+                    w.raw(&e.to_xml());
                 } else if kept.is_some() {
                     w.raw(xml);
                 } else if !text.is_empty() {
@@ -751,14 +880,36 @@ impl Writer<'_> {
             f(w);
             w.close("w:r");
         };
-        run(w, &|w| {
-            if locked {
-                w.empty("w:fldChar", &[("w:fldCharType", "begin"), ("w:fldLock", "1")])
-            } else {
-                w.empty("w:fldChar", &[("w:fldCharType", "begin")])
-            }
-        });
         let tag = if del { "w:delInstrText" } else { "w:instrText" };
+        let begin = |w: &mut W, holds: &str| {
+            let attrs: &[(&str, &str)] = if locked { &[("w:fldCharType", "begin"), ("w:fldLock", "1")] } else { &[("w:fldCharType", "begin")] };
+            run(w, &|w| {
+                if holds.is_empty() {
+                    w.empty("w:fldChar", attrs);
+                } else {
+                    w.open("w:fldChar", attrs);
+                    w.raw(holds);
+                    w.close("w:fldChar");
+                }
+            });
+        };
+        match marks::field_mark(&props.sdt, instr) {
+            // The code as the file had it, with the fields nested in it and their data.
+            Some(FieldMark::Code(els)) => {
+                for (i, e) in els.iter().enumerate() {
+                    match e.name.as_str() {
+                        "w:instrText" => run(w, &|w| w.leaf(tag, &[("xml:space", "preserve")], &e.text())),
+                        "w:t" => run(w, &|w| w.leaf(if del { "w:delText" } else { "w:t" }, &[("xml:space", "preserve")], &e.text())),
+                        _ if i == 0 => begin(w, &e.els().map(crate::xml::El::to_xml).collect::<String>()),
+                        _ => run(w, &|w| w.raw(&e.to_xml())),
+                    }
+                }
+                run(w, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));
+                return;
+            }
+            Some(FieldMark::Start(holds)) => begin(w, &holds),
+            None => begin(w, ""),
+        }
         if nested_code_fits(instr, code_fields) {
             // Fields nested in the code are written back as fields, each with its cached result.
             let code = |w: &mut W, text: &str| {
@@ -808,14 +959,17 @@ impl Writer<'_> {
     /// A picture's `pic:pic` (the image in `media/{file}`), at `off` in its group (or 0, 0). A
     /// picture whose image the document lacks has no `file`: its `a:blip` names no part (a
     /// relationship to a part the package does not hold is a damaged file) and its name is the
-    /// image's, so the frame reads back as it was.
-    fn pic(&mut self, w: &mut W, o: &InlineObject, file: Option<&str>, off: (f32, f32), rels: &mut PartRels) {
+    /// image's, so the frame reads back as it was. `kept`: the markup kept with it, with the address
+    /// it is linked to.
+    fn pic(&mut self, w: &mut W, o: &InlineObject, file: Option<&str>, off: (f32, f32), kept: &[Wrapper], rels: &mut PartRels) {
         let InlineObject::Image { media, w: iw, h: ih, alt, crop, float, adjust, geometry, stroke, effects, .. } = o else { return };
         let rid = file.map(|file| {
             self.used_media.insert(media.clone());
             rels.add(rt::IMAGE, &format!("media/{file}"), false)
         });
-        let embed: Vec<(&str, &str)> = rid.iter().map(|rid| ("r:embed", rid.as_str())).collect();
+        let link = marks::picture_link(kept, media).map(|address| rels.add(rt::IMAGE, &address, true));
+        let embed: Vec<(&str, &str)> =
+            rid.iter().map(|rid| ("r:embed", rid.as_str())).chain(link.iter().map(|rid| ("r:link", rid.as_str()))).collect();
         w.open("pic:pic", &[]);
         w.open("pic:nvPicPr", &[]);
         w.empty("pic:cNvPr", &[("id", "0"), ("name", file.unwrap_or(media)), ("descr", alt)]);
@@ -1173,11 +1327,13 @@ impl Writer<'_> {
                 super::props::tblpr_ex(w, ex);
             }
             let chg = r.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
-            trpr(w, &r.props, chg.as_ref());
+            let tracked = self.tracked(&r.wrap, &[WrapperKind::Inserted, WrapperKind::Deleted]);
+            trpr(w, &r.props, &tracked, chg.as_ref());
             for c in &r.cells {
                 w.open("w:tc", &[]);
                 let chg = c.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
-                tcpr(w, &c.props, chg.as_ref());
+                let tracked = c.blocks.first().map(|b| self.tracked(block_wrap(b), &[WrapperKind::Cell])).unwrap_or_default();
+                tcpr(w, &c.props, &tracked, chg.as_ref());
                 self.blocks(w, &c.blocks, rels, false, depth + 1);
                 w.close("w:tc");
             }
@@ -1187,7 +1343,8 @@ impl Writer<'_> {
         w.close("w:tbl");
     }
 
-    pub fn sectpr(&mut self, w: &mut W, s: &SectionProps, rels: &mut PartRels) {
+    /// A section's `w:sectPr`; `kept`: what the file says of it that the model does not hold.
+    pub fn sectpr(&mut self, w: &mut W, s: &SectionProps, kept: Option<&crate::xml::El>, rels: &mut PartRels) {
         w.open("w:sectPr", &[]);
         for (set, footer) in [(&s.headers, false), (&s.footers, true)] {
             for (kind, id) in [("default", set.default), ("first", set.first), ("even", set.even)] {
@@ -1197,7 +1354,14 @@ impl Writer<'_> {
                 }
             }
         }
-        sectpr_body(w, s);
+        match kept {
+            Some(kept) => {
+                let mut body = W::default();
+                sectpr_body(&mut body, s);
+                w.raw(&marks::merge_section(&body.s, kept));
+            }
+            None => sectpr_body(w, s),
+        }
         // The properties before a tracked change come last (§17.13.5.32).
         if let Some(ch) = &s.fmt_change {
             let a = self.change_attrs(ch.rev);
@@ -1435,9 +1599,14 @@ struct OpenWrapper {
 struct OpenWrappers(Vec<OpenWrapper>);
 
 impl OpenWrappers {
-    /// Whether exactly `want` is open.
+    /// The wrappers of `want` that are elements around the content.
+    fn elements(want: &[Wrapper]) -> impl Iterator<Item = &Wrapper> {
+        want.iter().filter(|w| w.kind() == WrapperKind::Element)
+    }
+
+    /// Whether exactly the elements of `want` are open.
     fn same(&self, want: &[Wrapper]) -> bool {
-        self.0.len() == want.len() && self.0.iter().zip(want).all(|(o, w)| o.id == w.id)
+        self.0.iter().map(|o| o.id).eq(Self::elements(want).map(|w| w.id))
     }
 
     /// Closes the open wrappers `want` does not continue and opens the rest of `want`, around runs
@@ -1453,7 +1622,7 @@ impl OpenWrappers {
     }
 
     fn go(&mut self, w: &mut W, want: &[Wrapper], marks: &mut crate::doc_field::Marks, mut waiting: Option<&mut String>) {
-        let keep = self.0.iter().zip(want).take_while(|(o, wr)| o.id == wr.id).count();
+        let keep = self.0.iter().zip(Self::elements(want)).take_while(|(o, wr)| o.id == wr.id).count();
         let mut put = |field: bool, markup: &str| match waiting.as_deref_mut().filter(|_| field) {
             Some(waiting) => waiting.push_str(markup),
             None => w.raw(markup),
@@ -1463,7 +1632,7 @@ impl OpenWrappers {
                 put(o.field, &o.close);
             }
         }
-        for wr in want.iter().skip(keep) {
+        for wr in Self::elements(want).skip(keep) {
             let field = wr.is_template_field();
             // A wrapper that no longer reads is left out (its content is still written): nothing to
             // close, but its place is held so the ones inside it still match.
@@ -1477,7 +1646,7 @@ impl OpenWrappers {
     /// The end marks of the open template fields that `next`, the wrappers around the next block, does
     /// not go on with, for the end of the paragraph about to be written; they are closed with it.
     fn fields_ending(&mut self, next: &[Wrapper]) -> String {
-        let keep = self.0.iter().zip(next).take_while(|(o, wr)| o.id == wr.id).count();
+        let keep = self.0.iter().zip(Self::elements(next)).take_while(|(o, wr)| o.id == wr.id).count();
         self.0.iter_mut().skip(keep).rev().filter(|o| o.field).map(|o| std::mem::take(&mut o.close)).collect()
     }
 }
@@ -1529,6 +1698,11 @@ fn wrapper_markup(wr: &Wrapper) -> Option<(String, &'static str)> {
 
 const TOC_SDT_OPEN: &str =
     r#"<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>"#;
+
+/// Whether `o` is another file's content brought in where it stands (`w:altChunk`).
+fn is_chunk(o: &InlineObject) -> bool {
+    matches!(o, InlineObject::Opaque { xml, .. } if xml.starts_with("<w:altChunk"))
+}
 
 fn is_toc(instr: &str) -> bool {
     instr.trim_start().get(..3).is_some_and(|k| k.eq_ignore_ascii_case("TOC"))

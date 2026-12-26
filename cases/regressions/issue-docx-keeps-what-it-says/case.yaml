@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-docx-keeps-what-it-says
+feature: doc.file.docx
+intent: >-
+  What a .docx says of its content that the document model does not hold is still in the file after
+  it is opened, typed in, undone, redone and saved, and by way of a .kdoc: a form field's data, a
+  phonetic guide, emphasis marks, a linked picture, a link's tip and frame, the ranges some people
+  may edit, another file's content, tracked rows and cells, the picture a field shows, note options
+  and embedded fonts.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_content
+  - cargo-test:
+      package: kition-doc-kit
+      test: kept_content
+      filter: a_document_typed_in_keeps_what_the_model_does_not_hold
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

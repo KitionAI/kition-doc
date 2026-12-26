@@ -11,10 +11,11 @@ use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
 use kition_doc_doc::table::{CELL_MARGINS, Cell, MAX_COLS, MAX_ROWS, Row, Table};
-use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, para_block};
+use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, WrapperKind, para_block};
 
 use super::Reader;
 use super::props::{sectpr, tcpr, trpr};
+use crate::marks::{self, element};
 use crate::package::{Rels, rt};
 use crate::units::{int, measure};
 use crate::xml::El;
@@ -37,8 +38,16 @@ pub struct RunCtx {
     ins: Option<u32>,
     del: Option<u32>,
     control: Option<ControlMarks>,
-    /// The content controls and custom XML elements around the runs, outermost first.
+    /// The content controls and custom XML elements around the runs, outermost first, with what
+    /// else is kept with them ([`crate::marks`]).
     sdt: Vec<Wrapper>,
+}
+
+impl RunCtx {
+    /// The context of a run with `props`.
+    fn of(props: &CharProps) -> RunCtx {
+        RunCtx { link: props.link.clone(), ins: props.ins, del: props.del, control: props.control, sdt: props.sdt.clone() }
+    }
 }
 
 #[derive(PartialEq)]
@@ -66,6 +75,10 @@ struct FieldState {
     code_runs: Vec<Run>,
     /// Fields nested in the code, over `instr` as read (untrimmed).
     code_fields: Vec<CodeField>,
+    /// The markup of each of `code_fields`, from its start to its end.
+    nested: Vec<Vec<El>>,
+    /// What the field's start holds beside its type: a form field's or an add-in's data.
+    start: Vec<El>,
 }
 
 impl FieldState {
@@ -82,10 +95,46 @@ impl FieldState {
     }
 
     /// A field nested in the code: its cached result stands in the code where it was.
-    fn push_nested(&mut self, instr: String, result: &str, props: &CharProps) {
+    fn push_nested(&mut self, field: &FieldState, instr: String, result: &str) {
         let start = self.instr.len();
-        self.push_code(result, props);
+        self.push_code(result, &field.props);
         self.code_fields.push(CodeField { start, len: self.instr.len() - start, instr });
+        let mut markup = field.code_markup();
+        if !result.is_empty() {
+            markup.push(element("w:fldChar", &[("w:fldCharType", "separate")], Vec::new()));
+            markup.push(text_element("w:t", result));
+        }
+        markup.push(element("w:fldChar", &[("w:fldCharType", "end")], Vec::new()));
+        self.nested.push(markup);
+    }
+
+    /// The field from its start to the end of its code, one element a run.
+    fn code_markup(&self) -> Vec<El> {
+        let mut out = vec![element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone())];
+        let text = |out: &mut Vec<El>, from: usize, to: usize| {
+            if let Some(piece) = self.instr.get(from..to).filter(|p| !p.is_empty()) {
+                out.push(text_element("w:instrText", piece));
+            }
+        };
+        let mut at = 0;
+        for (f, markup) in self.code_fields.iter().zip(&self.nested) {
+            text(&mut out, at, f.start);
+            out.extend(markup.iter().cloned());
+            at = f.start + f.len;
+        }
+        text(&mut out, at, self.instr.len());
+        out
+    }
+
+    /// The markup to keep with the field ([`WrapperKind::Field`]): what its start holds, or its
+    /// whole code when a field nested there would lose something without it.
+    fn mark(&self) -> Option<El> {
+        let begins = |m: &Vec<El>| m.iter().filter(|e| e.attr("w:fldCharType") == Some("begin")).count();
+        let deep = |m: &Vec<El>| begins(m) > 1 || m.first().is_some_and(|e| !e.kids.is_empty());
+        if self.nested.iter().any(|m| self.range || deep(m)) {
+            return Some(element("w:r", &[], self.code_markup()));
+        }
+        (!self.start.is_empty()).then(|| element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone()))
     }
 
     /// The trimmed field code, its runs (none when the whole code has the field's formatting)
@@ -124,6 +173,25 @@ fn is_range_instr(instr: &str) -> bool {
     let keyword =
         |k: &str| code.get(..k.len()).is_some_and(|c| c.eq_ignore_ascii_case(k)) && code[k.len()..].chars().next().is_none_or(char::is_whitespace);
     keyword("ADDIN") || keyword("HYPERLINK")
+}
+
+/// Whether a field's result item cannot stand in a field's cached text: a picture, a drawing, an
+/// equation, a note's mark, text with a phonetic guide. Such a result is content of its own.
+fn needs_place(item: &Item, props: &CharProps) -> bool {
+    match item {
+        Item::Text(_) => marks::id_of(&props.sdt, WrapperKind::Ruby).is_some(),
+        Item::Obj(o) => !o.is_marker() && !matches!(**o, InlineObject::Field { .. }),
+    }
+}
+
+/// Whether `instr` is an `EQ` field's, which is drawn from its code.
+fn is_eq(instr: &str) -> bool {
+    instr.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case("EQ"))
+}
+
+/// A `w:t` or `w:instrText` element named `name` with `text`.
+fn text_element(name: &str, text: &str) -> El {
+    El { name: name.into(), attrs: vec![("xml:space".into(), "preserve".into())], kids: vec![crate::xml::Node::Text(text.into())] }
 }
 
 /// The field that buffers content now: the innermost one that isn't a range field, unless it
@@ -290,9 +358,18 @@ impl Reader<'_> {
                         self.read_blocks(sc, c, rels, out, depth + 1);
                     }
                 }
-                "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" => {
+                "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" | "w:permStart" | "w:permEnd" => {
                     if let Some(o) = self.marker(e) {
                         sc.pending.push(o);
+                    }
+                }
+                // Another file's content, brought in where it stands: a paragraph of its own.
+                "w:altChunk" => {
+                    if let Some(o) = self.keep_element(e, rels) {
+                        let mut p = Paragraph::new();
+                        if p.insert_object(0, o, &CharProps::default()).is_ok() {
+                            out.push(para_block(p));
+                        }
                     }
                 }
                 _ => {}
@@ -341,12 +418,26 @@ impl Reader<'_> {
                 self.comments_ended.insert(cid);
                 Some(InlineObject::CommentEnd { id: cid })
             }
+            // The ends of a range some people may edit, kept as they are.
+            "w:permStart" | "w:permEnd" => Some(InlineObject::Opaque { format: "docx".into(), xml: marks::markup(e)?, text: String::new() }),
             _ => None,
         }
     }
 
-    fn comment_id(&self, file_id: &str) -> Option<u32> {
-        self.comment_map.get(file_id).copied()
+    /// `e` as a wrapper kept with content ([`WrapperKind`]). `None` when it is too long to keep.
+    fn mark(&mut self, e: &El) -> Option<Wrapper> {
+        let Some(xml) = marks::markup(e) else {
+            log::warn!("docx: a {} too large to keep", e.name);
+            return None;
+        };
+        self.next_wrapper = self.next_wrapper.saturating_add(1);
+        Some(Wrapper::kept(self.next_wrapper, xml))
+    }
+
+    fn comment_id(&mut self, file_id: &str) -> Option<u32> {
+        let id = self.comment_map.get(file_id).copied();
+        self.lost_comments |= id.is_none();
+        id
     }
 
     fn read_para(&mut self, sc: &mut StoryCtx, e: &El, rels: &Rels, depth: usize) -> Paragraph {
@@ -390,6 +481,9 @@ impl Reader<'_> {
             }
             if let Some(s) = ppr.child("w:sectPr") {
                 para.section = Some(Box::new(self.read_section(s, rels)));
+                if let Some(w) = marks::section(s).and_then(|kept| self.mark(&kept)) {
+                    para.wrap.push(w);
+                }
             }
         }
         para.props.para_id = e.attr("w14:paraId").and_then(super::para_id);
@@ -468,6 +562,11 @@ impl Reader<'_> {
                     (None, Some(a)) => Some(format!("#{a}")),
                     (None, None) => ctx.link.clone(),
                 };
+                if let Some(link) = c.link.as_deref()
+                    && let Some(w) = marks::hyperlink(k, link).and_then(|kept| self.mark(&kept))
+                {
+                    c.sdt.push(w);
+                }
                 self.read_inline_children(sc, pb, k, rels, &c, depth + 1);
             }
             "w:ins" | "w:moveTo" => {
@@ -483,12 +582,12 @@ impl Reader<'_> {
             "w:fldSimple" => {
                 let instr = k.attr("w:instr").unwrap_or("").to_string();
                 let props = k.child("w:r").and_then(|r| r.child("w:rPr")).map(|p| self.run_props(p, ctx)).unwrap_or_else(|| self.run_props_none(ctx));
-                self.begin_field(sc, props, instr, on_off_attr(k, "w:fldLock"));
+                self.begin_field(sc, props, instr, k);
                 self.separate_field(sc, pb);
                 self.read_inline_children(sc, pb, k, rels, ctx, depth + 1);
                 self.end_field(sc, pb);
             }
-            "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" => {
+            "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" | "w:permStart" | "w:permEnd" => {
                 if let Some(o) = self.marker(k) {
                     let props = self.run_props_none(ctx);
                     // Markers go straight into the paragraph (never into a field's cached result).
@@ -513,6 +612,12 @@ impl Reader<'_> {
                 self.read_inline_children(sc, pb, k, rels, &c2, depth + 1);
             }
             "w:smartTag" | "w:dir" | "w:bdo" => self.read_inline_children(sc, pb, k, rels, ctx, depth + 1),
+            "w:subDoc" => {
+                if let Some(o) = self.keep_element(k, rels) {
+                    let props = self.run_props_none(ctx);
+                    self.emit_obj(sc, pb, o, &props);
+                }
+            }
             "m:oMath" => {
                 let props = self.run_props_none(ctx);
                 let math = super::math::read_omath(k, Default::default());
@@ -713,24 +818,24 @@ impl Reader<'_> {
                 }
             }
             "w:fldChar" => match k.attr("w:fldCharType") {
-                Some("begin") => self.begin_field(sc, props.clone(), String::new(), on_off_attr(k, "w:fldLock")),
+                Some("begin") => self.begin_field(sc, props.clone(), String::new(), k),
                 Some("separate") => self.separate_field(sc, pb),
                 Some("end") => self.end_field(sc, pb),
                 _ => {}
             },
-            "w:drawing" => {
-                if let Some(o) = self.read_drawing(sc, k, rels) {
-                    self.emit_obj(sc, pb, o, props);
-                }
-            }
-            "w:pict" => {
-                if let Some(o) = self.read_pict(sc, k, rels) {
-                    self.emit_obj(sc, pb, o, props);
-                }
-            }
-            "w:object" => {
-                if let Some(o) = self.read_object(sc, k, rels) {
-                    self.emit_obj(sc, pb, o, props);
+            "w:drawing" | "w:pict" | "w:object" => {
+                let links = self.links.len();
+                let object = match k.name.as_str() {
+                    "w:drawing" => self.read_drawing(sc, k, rels),
+                    "w:pict" => self.read_pict(sc, k, rels),
+                    _ => self.read_object(sc, k, rels),
+                };
+                let links = self.links.split_off(links);
+                // What Kition Doc does not model is kept as it was, unseen.
+                if let Some(o) = object.or_else(|| self.keep_run(k, rels)) {
+                    let mut props = props.clone();
+                    props.sdt.extend(links);
+                    self.emit_obj(sc, pb, o, &props);
                 }
             }
             "w:footnoteReference" | "w:endnoteReference" => {
@@ -770,10 +875,18 @@ impl Reader<'_> {
                 props,
             ),
             "w:ruby" => {
+                // The base text, with the guide over it kept around its runs.
                 if let Some(base) = k.child("w:rubyBase") {
-                    for r in base.children("w:r") {
-                        for c in r.els() {
-                            self.read_run_child(sc, pb, c, props, rels, note, depth + 1);
+                    let mut ctx = RunCtx::of(props);
+                    ctx.sdt.extend(marks::ruby(k).and_then(|guide| self.mark(&guide)));
+                    let unformatted = CharProps { sdt: ctx.sdt.clone(), ..props.clone() };
+                    for r in base.els() {
+                        if r.name == "w:r" && r.child("w:rPr").is_none() {
+                            for c in r.els() {
+                                self.read_run_child(sc, pb, c, &unformatted, rels, note, depth + 1);
+                            }
+                        } else {
+                            self.read_inline(sc, pb, r, rels, &ctx, depth + 1);
                         }
                     }
                 }
@@ -812,7 +925,8 @@ impl Reader<'_> {
 
     // ---- fields ----
 
-    fn begin_field(&mut self, sc: &mut StoryCtx, props: CharProps, instr: String, locked: bool) {
+    /// A field starting with `start` (its `w:fldChar`, or a `w:fldSimple`).
+    fn begin_field(&mut self, sc: &mut StoryCtx, props: CharProps, instr: String, start: &El) {
         if sc.fields.len() >= MAX_FIELD_DEPTH || sc.ignored_begins > 0 {
             sc.ignored_begins += 1;
             return;
@@ -824,10 +938,16 @@ impl Reader<'_> {
             spilled: false,
             buf: Vec::new(),
             props,
-            locked,
+            locked: on_off_attr(start, "w:fldLock"),
             range: false,
             code_runs: Vec::new(),
             code_fields: Vec::new(),
+            nested: Vec::new(),
+            start: start
+                .els()
+                .filter(|e| matches!(e.name.as_str(), "w:ffData" | "w:fldData" | "w:numberingChange") && marks::plain(e))
+                .cloned()
+                .collect(),
         };
         let props = f.props.clone();
         f.push_code(&instr, &props);
@@ -854,9 +974,17 @@ impl Reader<'_> {
         f.phase = Phase::Result;
         if !f.spilled && !nested_in_instr && is_range_instr(&f.instr) {
             f.range = true;
-            let (obj, props) = (InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked }, f.props.clone());
+            let obj = InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked };
+            let props = self.field_props(f);
             self.emit_obj(sc, pb, obj, &props);
         }
+    }
+
+    /// The formatting a field's object takes, with the markup kept with it.
+    fn field_props(&mut self, f: &FieldState) -> CharProps {
+        let mut props = f.props.clone();
+        props.sdt.extend(f.mark().and_then(|e| self.mark(&e)));
+        props
     }
 
     fn end_field(&mut self, sc: &mut StoryCtx, pb: &mut PB) {
@@ -865,7 +993,7 @@ impl Reader<'_> {
             return;
         }
         let nested_in_instr = Self::parent_in_instr(sc);
-        let Some(f) = sc.fields.pop() else { return };
+        let Some(mut f) = sc.fields.pop() else { return };
         if f.range {
             self.emit_obj(sc, pb, InlineObject::FieldEnd, &f.props);
             return;
@@ -875,7 +1003,22 @@ impl Reader<'_> {
         }
         if f.phase == Phase::Instr && !nested_in_instr && is_range_instr(&f.instr) {
             // A range field with no result yet.
-            self.emit_obj(sc, pb, InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked }, &f.props);
+            f.range = true;
+        }
+        // A result holding a picture or another object stays content of its own, between the
+        // field's ends.
+        if !nested_in_instr && !is_eq(&f.instr) && f.buf.iter().any(|(item, props)| needs_place(item, props)) {
+            f.range = true;
+        }
+        if f.range {
+            let props = self.field_props(&f);
+            self.emit_obj(sc, pb, InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked }, &props);
+            for (item, props) in std::mem::take(&mut f.buf) {
+                match item {
+                    Item::Text(t) => self.emit_text(sc, pb, &t, &props),
+                    Item::Obj(o) => self.emit_obj(sc, pb, *o, &props),
+                }
+            }
             self.emit_obj(sc, pb, InlineObject::FieldEnd, &f.props);
             return;
         }
@@ -891,11 +1034,12 @@ impl Reader<'_> {
             && !parent.spilled
             && parent.phase == Phase::Instr
         {
-            parent.push_nested(instr, &result, &f.props);
+            parent.push_nested(&f, instr, &result);
             return;
         }
         let obj = InlineObject::Field { instr, result, locked: f.locked, code_runs, code_fields };
-        self.emit_obj(sc, pb, obj, &f.props);
+        let props = self.field_props(&f);
+        self.emit_obj(sc, pb, obj, &props);
     }
 
     /// At a paragraph end, open fields can't keep buffering: emit them (empty result) and
@@ -907,7 +1051,8 @@ impl Reader<'_> {
             }
             f.spilled = true;
             let (instr, code_runs, code_fields) = f.code();
-            pb.push_obj(InlineObject::Field { instr, result: String::new(), locked: f.locked, code_runs, code_fields }, &f.props);
+            let props = self.field_props(f);
+            pb.push_obj(InlineObject::Field { instr, result: String::new(), locked: f.locked, code_runs, code_fields }, &props);
             for (it, p) in f.buf.drain(..) {
                 match it {
                     Item::Text(t) => pb.push_text(&t, &p),
@@ -1079,18 +1224,28 @@ impl Reader<'_> {
         float.set_spin(xfrm_spin(pic.find("pic:spPr")));
         // A picture whose image part is missing from the package, or that names no image (as such a
         // picture is written back), keeps its frame, under a media name the document does not hold,
-        // so the check reports the missing image.
-        let media = match blip.attr("r:embed") {
+        // so the check reports the missing image. So does a picture that is only linked to: its
+        // address is kept with it, and what is there is not read.
+        let external = |id: &str| rels.by_id(id).filter(|rel| rel.external).map(|rel| rel.target.clone());
+        let link = blip.attr("r:link").and_then(external).or_else(|| blip.attr("r:embed").and_then(external));
+        let file = |target: &str| target.rsplit(['/', '\\']).next().unwrap_or_default().to_string();
+        let media = match blip.attr("r:embed").filter(|id| external(id).is_none()) {
             Some(embed) => match self.media_for(rels, embed) {
                 Some(media) => media,
                 None => {
-                    let rel = rels.by_id(embed).filter(|rel| !rel.external)?;
-                    self.missing_media(rel.target.rsplit('/').next().unwrap_or_default())
+                    let rel = rels.by_id(embed)?;
+                    self.missing_media(&file(&rel.target))
                 }
             },
-            None if blip.attr("r:link").is_some() => return None,
-            None => self.missing_media(pic.find("pic:cNvPr").and_then(|props| props.attr("name")).unwrap_or_default()),
+            None => match &link {
+                Some(target) => self.missing_media(&file(target)),
+                None => self.missing_media(pic.find("pic:cNvPr").and_then(|props| props.attr("name")).unwrap_or_default()),
+            },
         };
+        if let Some(target) = &link {
+            let w = self.mark(&element("a:blip", &[("r:embed", &media), ("r:link", target)], Vec::new()));
+            self.links.extend(w);
+        }
         let mut crop = kition_doc_doc::drawing::NO_CROP;
         if let Some(sr) = pic.find("a:srcRect") {
             for (slot, n) in crop.iter_mut().zip(["l", "t", "r", "b"]) {
@@ -1432,7 +1587,7 @@ impl Reader<'_> {
                 }
                 Some(o)
             }
-            None => super::embed::kept_run(pict),
+            None => None,
         }
     }
 
@@ -1559,6 +1714,11 @@ impl Reader<'_> {
                 let old = ch.child("w:trPr").map(trpr).unwrap_or_default();
                 row.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
             }
+            // A tracked insertion or deletion of the row.
+            for k in tr.child("w:trPr").into_iter().flat_map(El::els).filter(|k| matches!(k.name.as_str(), "w:ins" | "w:del")) {
+                self.revision(if k.name == "w:ins" { RevisionKind::Insert } else { RevisionKind::Delete }, k);
+                row.wrap.extend(self.mark(&El { kids: Vec::new(), ..k.clone() }));
+            }
             row.props.para_id = tr.attr("w14:paraId").and_then(super::para_id);
             row.props.exceptions = tr.child("w:tblPrEx").map(El::to_xml).filter(|x| x.len() <= crate::write::MAX_KEPT_PROPS);
             let mut tcs = Vec::new();
@@ -1579,6 +1739,23 @@ impl Reader<'_> {
                 let mut blocks = Blocks::new();
                 self.read_blocks(sc, tc, rels, &mut blocks, depth + 4);
                 self.flush_pending(sc, &mut blocks);
+                // A tracked insertion, deletion or merge of the cell goes with its first block.
+                let tracked = tc.child("w:tcPr").and_then(|p| p.els().find(|k| matches!(k.name.as_str(), "w:cellIns" | "w:cellDel" | "w:cellMerge")));
+                if let Some(k) = tracked.filter(|k| marks::plain(k)) {
+                    let kind = match k.name.as_str() {
+                        "w:cellIns" => RevisionKind::Insert,
+                        "w:cellDel" => RevisionKind::Delete,
+                        _ => RevisionKind::Format,
+                    };
+                    self.revision(kind, k);
+                }
+                if let Some(w) = tracked.filter(|k| marks::plain(k)).and_then(|k| self.mark(k)) {
+                    match blocks.first_mut().map(Arc::make_mut) {
+                        Some(Block::Para(p)) => p.wrap.push(w),
+                        Some(Block::Table(t)) => t.wrap.push(w),
+                        None => {}
+                    }
+                }
                 row.cells.push(Cell { props, blocks });
             }
             if !row.cells.is_empty() {

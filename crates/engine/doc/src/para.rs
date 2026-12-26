@@ -785,7 +785,16 @@ impl InlineObject {
                 | InlineObject::CommentEnd { .. }
                 | InlineObject::FieldStart { .. }
                 | InlineObject::FieldEnd
-        )
+        ) || self.permission_range().is_some()
+    }
+    /// The end of a range some people may edit in a protected document, kept as the file had it
+    /// (`w:permStart`, `w:permEnd`): whether it is the start, and its markup.
+    pub fn permission_range(&self) -> Option<(bool, &str)> {
+        match self {
+            InlineObject::Opaque { xml, .. } if xml.starts_with("<w:permStart") => Some((true, xml)),
+            InlineObject::Opaque { xml, .. } if xml.starts_with("<w:permEnd") => Some((false, xml)),
+            _ => None,
+        }
     }
     pub fn is_floating(&self) -> bool {
         match self {
@@ -1199,6 +1208,16 @@ impl Paragraph {
             && matches!(props.style.as_deref(), Some("FootnoteReference" | "EndnoteReference"))
         {
             props.style = None;
+        }
+        // What the text there is to its phonetic guide, or an object to the markup kept with it,
+        // text typed beside it is not; inside a guide's base it is.
+        if !props.sdt.is_empty() {
+            let inside = |id: u32| off > 0 && off < self.text.len() && self.props_of_char(off).sdt.iter().any(|w| w.id == id);
+            props.sdt.retain(|w| match w.kind() {
+                crate::WrapperKind::Ruby => inside(w.id),
+                crate::WrapperKind::Field | crate::WrapperKind::Picture => false,
+                _ => true,
+            });
         }
         props
     }

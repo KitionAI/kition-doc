@@ -156,8 +156,8 @@ impl PropCtx {
                     c.lang_bidi = k.attr("w:bidi").filter(|v| !v.is_empty() && v.len() < 64).map(str::to_string);
                     c.lang_ea = k.attr("w:eastAsia").filter(|v| !v.is_empty() && v.len() < 64).map(str::to_string);
                 }
-                // The w14 text effects, kept as written.
-                n if n.starts_with("w14:") => {
+                // The w14 text effects, and what else the model does not hold, kept as written.
+                n if n.starts_with("w14:") || crate::write::KEPT_RUN_PROPS.contains(&n) => {
                     let fx = c.text_effects.get_or_insert_with(String::new);
                     let x = k.to_xml();
                     if fx.len() + x.len() <= crate::write::MAX_TEXT_EFFECTS {

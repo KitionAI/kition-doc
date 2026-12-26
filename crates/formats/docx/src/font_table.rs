@@ -27,6 +27,12 @@ pub fn read(bytes: &[u8]) -> BTreeMap<String, u8> {
         .collect()
 }
 
+/// Whether the table `bytes` holds fonts themselves (`w:embedRegular` and the like name font
+/// parts): such a table is kept with those parts, as the file had them.
+pub fn embeds_fonts(bytes: &[u8]) -> bool {
+    bytes.windows(5).any(|w| w == b"r:id=")
+}
+
 /// The PANOSE classification (`w:panose1`, twenty hex digits) each font of the table declares.
 pub fn read_panoses(bytes: &[u8]) -> BTreeMap<String, String> {
     let Ok(root) = xml::parse(bytes) else { return BTreeMap::new() };

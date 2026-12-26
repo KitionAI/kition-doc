@@ -13,6 +13,7 @@ mod custom;
 mod doc_field;
 mod doc_id;
 mod font_table;
+mod marks;
 mod package;
 mod read;
 mod settings;
@@ -110,6 +111,9 @@ pub enum DocxError {
     /// A part is not well-formed XML.
     #[error("malformed XML: {0}")]
     Xml(String),
+    /// A part the document needs cannot be read: saving the document would lose what it holds.
+    #[error("the document's part {part} cannot be read, and saving the document would lose it: {why}")]
+    Unreadable { part: String, why: String },
     /// The input exceeds a safety limit (size, nesting, element count).
     #[error("limit exceeded: {0}")]
     Limit(String),

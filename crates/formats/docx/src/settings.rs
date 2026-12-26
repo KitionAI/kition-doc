@@ -134,6 +134,12 @@ const MODELLED: &[&str] = &[
     "m:mathPr",
 ];
 
+/// A note kind's options (`CT_FtnDocProps`) in schema order, before its separators.
+const NOTE_ORDER: [&str; 4] = ["w:pos", "w:numFmt", "w:numStart", "w:numRestart"];
+/// Of those, what the model does not hold: where the notes go, their first number and where they
+/// start over.
+const NOTE_KEPT: [&str; 3] = ["w:pos", "w:numStart", "w:numRestart"];
+
 /// Where `e` goes in the sequence: its index in [`ORDER`], extensions after.
 fn rank(e: &El) -> usize {
     let (prefix, local) = e.name.split_once(':').unwrap_or(("", e.name.as_str()));
@@ -176,6 +182,14 @@ pub(crate) fn kept(root: &El) -> String {
                 let inner: String = settings.iter().map(|c| c.to_xml()).collect();
                 format!("<w:compat>{inner}</w:compat>")
             }
+            // Of the note options, what the model does not hold.
+            "w:footnotePr" | "w:endnotePr" => {
+                let inner: String = e.els().filter(|c| NOTE_KEPT.contains(&c.name.as_str())).map(El::to_xml).collect();
+                if inner.is_empty() {
+                    continue;
+                }
+                format!("<{0}>{inner}</{0}>", e.name)
+            }
             name if MODELLED.contains(&name) => continue,
             _ if writable(e) => e.to_xml(),
             _ => continue,
@@ -210,6 +224,17 @@ pub(crate) fn merge(written: Vec<u8>, kept: &[u8]) -> Vec<u8> {
                             compat.kids.push(Node::El(s.clone()));
                         }
                     }
+                }
+            }
+            // The note options beyond their number format, around it in schema order.
+            ("w:footnotePr" | "w:endnotePr", Some(i)) => {
+                if let Some(Node::El(written)) = root.kids.get_mut(i) {
+                    written.kids.extend(e.els().filter(|c| NOTE_KEPT.contains(&c.name.as_str())).cloned().map(Node::El));
+                    let place = |n: &Node| match n {
+                        Node::El(c) => NOTE_ORDER.iter().position(|name| *name == c.name).unwrap_or(NOTE_ORDER.len()),
+                        Node::Text(_) => NOTE_ORDER.len(),
+                    };
+                    written.kids.sort_by_key(place);
                 }
             }
             // The same protection: keep its password hash and options.

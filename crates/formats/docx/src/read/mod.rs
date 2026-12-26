@@ -24,8 +24,8 @@ use kition_doc_doc::{Block, Blocks, Comment, Document, InlineObject, PartKind, R
 
 use crate::DocxError;
 use crate::package::{
-    ContentTypes, EMBEDDED_PARTS, EmbeddedManifest, FONT_TABLE_PART, LATENT_STYLES, MAX_VBA_RELATED, PEOPLE_PART, Package, Rels, SETTINGS_KEPT,
-    STYLES_KEPT, THEME_PART, VBA_PROJECT_PART, VBA_RELATED, rel_is, rt,
+    ContentTypes, EMBEDDED_PARTS, EmbeddedManifest, FONT_TABLE_PART, LATENT_STYLES, MAX_VBA_RELATED, PEOPLE_PART, Package, Rels, SECTION_KEPT,
+    SETTINGS_KEPT, STYLES_KEPT, THEME_PART, VBA_PROJECT_PART, VBA_RELATED, rel_is, rt,
 };
 use crate::units::{flag, int, on_off, tw, u32_of};
 use crate::xml::El;
@@ -68,12 +68,26 @@ pub(crate) struct Reader<'p> {
     embedded: EmbeddedManifest,
     /// The last id given a content control or custom XML element kept around content.
     pub(crate) next_wrapper: u32,
+    /// The addresses of the linked pictures read since they were last given to their drawing.
+    links: Vec<kition_doc_doc::Wrapper>,
+    /// The parts that could not be read: their relationship type and name, and why.
+    unread: Vec<(&'static str, String, DocxError)>,
+    /// Whether the document has marks of a comment its comments part does not have.
+    pub(crate) lost_comments: bool,
 }
 
 /// The package path that internal relationship `id` points at, if it has type `kind` (an `rt`
 /// constant): a hostile id can't make a chart of some other, possibly huge, part.
 fn part_of(rels: &Rels, id: &str, kind: &str) -> Option<String> {
     rels.by_id(id).filter(|r| !r.external && rel_is(&r.kind, kind)).map(|r| r.target.clone())
+}
+
+/// What could not be read as the part `part`; an error that names its part already stays.
+fn in_part(part: &str) -> impl Fn(DocxError) -> DocxError {
+    move |e| match e {
+        DocxError::Unreadable { .. } => e,
+        e => DocxError::Unreadable { part: part.to_string(), why: e.to_string() },
+    }
 }
 
 /// Read a `.docx` package.
@@ -89,6 +103,9 @@ pub fn read(bytes: &[u8]) -> Result<Document, DocxError> {
 /// [`read`] for bytes known not to be an encrypted package.
 pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
     let pkg = Package::open(bytes)?;
+    if let Some((part, e)) = pkg.unreadable_rels() {
+        return Err(in_part(part)(e));
+    }
     let root_rels = pkg.rels("");
     let main = root_rels.by_type(rt::OFFICE_DOC).filter(|r| !r.external).map(|r| r.target.clone()).unwrap_or_else(|| "word/document.xml".to_string());
     let Some(root) = pkg.xml(&main)? else {
@@ -120,31 +137,28 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         content_types: None,
         embedded: EmbeddedManifest::default(),
         next_wrapper: 0,
+        links: Vec::new(),
+        unread: Vec::new(),
+        lost_comments: false,
     };
     r.pc.major_font = r.doc.major_font().to_owned();
     r.pc.minor_font = r.doc.minor_font().to_owned();
     let part = |t: &str| rels.by_type(t).filter(|x| !x.external).map(|x| x.target.clone());
 
-    // Secondary parts are optional: a broken one is skipped (logged), not fatal.
-    let lenient = |what: &str, res: Result<(), DocxError>| {
-        if let Err(e) = res {
-            log::warn!("docx: ignoring unreadable {what}: {e}");
-        }
-    };
     // Theme-language settings must be available before theme slots and styles are read.
     // Without a stated mode a document is laid out in the legacy mode (12).
     r.doc.settings.compat_mode = kition_doc_doc::LEGACY_COMPAT_MODE;
     if let Some(p) = part(rt::SETTINGS) {
-        lenient("settings", r.read_settings(&p));
+        r.read_part(rt::SETTINGS, &p, Reader::read_settings);
     }
     if let Some(p) = part(rt::THEME) {
-        r.read_theme(&p);
+        r.read_part(rt::THEME, &p, Reader::read_theme);
     }
     // The theme colours the document's colours resolve against, to keep what a file cached
     // beside a theme colour only where the colour does not give it back.
     r.pc.palette = r.doc.palette();
     if let Some(p) = part(rt::STYLES) {
-        lenient("styles", r.read_styles(&p));
+        r.read_part(rt::STYLES, &p, Reader::read_styles);
     } else {
         // Without a styles part the format's defaults apply: single line spacing and no space
         // after a paragraph (not our template's spacing).
@@ -152,23 +166,23 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         r.doc.styles.default_para.space_after = Some(0.0);
     }
     if let Some(p) = part(rt::NUMBERING) {
-        lenient("numbering", r.read_numbering(&p));
+        r.read_part(rt::NUMBERING, &p, Reader::read_numbering);
     }
     // The comments' ids before every story that may hold their ranges (notes, headers, footers,
     // text boxes, the body): a range's markers name a comment by its id in the comments part.
     let comments = part(rt::COMMENTS);
     if let Some(p) = &comments {
-        lenient("comment ids", r.read_comment_ids(p));
+        r.read_part(rt::COMMENTS, p, Reader::read_comment_ids);
     }
     if let Some(p) = part(rt::FOOTNOTES) {
-        lenient("footnotes", r.read_notes(&p, true));
+        r.read_part(rt::FOOTNOTES, &p, |r, p| r.read_notes(p, true));
     }
     if let Some(p) = part(rt::ENDNOTES) {
-        lenient("endnotes", r.read_notes(&p, false));
+        r.read_part(rt::ENDNOTES, &p, |r, p| r.read_notes(p, false));
     }
-    if let Some(p) = &comments {
+    if let Some(p) = comments.as_ref().filter(|p| !r.unread.iter().any(|(_, part, _)| part == *p)) {
         let ext = CommentExtras { ex: part(rt::COMMENTS_EX), ids: part(rt::COMMENTS_IDS), extensible: part(rt::COMMENTS_EXTENSIBLE) };
-        lenient("comments", r.read_comments(p, &ext));
+        r.read_part(rt::COMMENTS, p, |r, p| r.read_comments(p, &ext));
     }
     // The people part (comment and revision authors' identities), verbatim while it is one; a
     // comment whose author it lists without an account is among the people.
@@ -206,20 +220,26 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
         r.doc.body = blocks;
         if let Some(s) = body.child("w:sectPr") {
             r.doc.last_section = r.read_section(s, &rels);
+            if let Some(kept) = crate::marks::section(s).and_then(|kept| crate::marks::markup(&kept)) {
+                r.doc.passthrough.insert(SECTION_KEPT.into(), Arc::new(kept.into_bytes()));
+            }
         }
     }
 
     let core = root_rels.by_type(rt::CORE).map(|x| x.target.clone()).unwrap_or_else(|| "docProps/core.xml".into());
-    r.read_core(&core);
-    if let Some(c) = root_rels.by_type(rt::CUSTOM)
-        && let Ok(Some(x)) = r.xml(&c.target)
-    {
-        r.doc.set_custom_props(crate::custom::read(&x));
+    r.read_part(rt::CORE, &core, Reader::read_core);
+    if let Some(c) = root_rels.by_type(rt::CUSTOM) {
+        r.read_part(rt::CUSTOM, &c.target, |r, p| {
+            if let Some(x) = r.xml(p)? {
+                r.doc.set_custom_props(crate::custom::read(&x));
+            }
+            Ok(())
+        });
     }
-    // The font table, verbatim, when it embeds no fonts (embedded font parts are not carried, and
-    // a table naming them would point at nothing).
+    // The font table, verbatim; one that embeds fonts is kept with them, below
+    // ([`Reader::keep_unknown_parts`]).
     if let Some(f) = part(rt::FONT_TABLE)
-        && let Some(b) = pkg.get(&f).filter(|b| !b.is_empty() && !b.windows(5).any(|w| w == b"r:id="))
+        && let Some(b) = pkg.get(&f).filter(|b| !b.is_empty() && !crate::font_table::embeds_fonts(b))
     {
         r.doc.settings.font_charsets = Some(crate::font_table::read(b));
         r.doc.passthrough.insert(FONT_TABLE_PART.into(), Arc::new(b.to_vec()));
@@ -251,6 +271,10 @@ pub(crate) fn read_package(bytes: &[u8]) -> Result<Document, DocxError> {
                 c.suggest = suggest.filter(|_| root);
             }
         }
+    }
+    // A part that could not be read is kept as it was while the document does without it.
+    if let Some((_, part, why)) = r.unread.iter().find(|(kind, ..)| r.needs(kind)) {
+        return Err(in_part(part)(why.clone()));
     }
     // Every other part the package or the document relates to, as the file had it.
     let skip: Vec<String> = own.into_iter().map(|(part, _)| part).collect();
@@ -559,6 +583,41 @@ impl Reader<'_> {
         self.pkg.xml(path)
     }
 
+    /// Reads the part `path` of relationship type `kind`; one that cannot be read is in
+    /// [`Reader::unread`].
+    fn read_part(&mut self, kind: &'static str, path: &str, read: impl FnOnce(&mut Self, &str) -> Result<(), DocxError>) {
+        if let Err(e) = read(self, path) {
+            log::warn!("docx: unreadable part {path}: {e}");
+            self.unread.push((kind, path.to_string(), e));
+        }
+    }
+
+    /// Whether the document read refers to what a part of relationship type `kind` holds.
+    fn needs(&self, kind: &str) -> bool {
+        let doc = &self.doc;
+        let paras = || {
+            let stories = std::iter::once(StoryRef::Body).chain(doc.parts.keys().copied().map(StoryRef::Part));
+            stories.flat_map(|s| doc.para_paths(s).into_iter().filter_map(move |p| doc.para(s, &p)))
+        };
+        let missing = |note: NoteKind| {
+            paras().any(|p| {
+                p.objects.iter().any(|o| matches!(o, InlineObject::NoteRef { kind, id, .. } if *kind == note && !doc.parts.contains_key(id)))
+            })
+        };
+        match kind {
+            rt::STYLES => crate::write::names_a_style(doc),
+            // A list of its own, or of its style.
+            rt::NUMBERING => paras().any(|p| doc.styles.resolve_para(&p.props).numbering.is_some()),
+            rt::FOOTNOTES => missing(NoteKind::Footnote),
+            rt::ENDNOTES => missing(NoteKind::Endnote),
+            // One that was read lacks what a part beside it says (a thread's replies).
+            rt::COMMENTS => self.lost_comments || !self.comment_map.is_empty(),
+            // The settings and the theme are the whole document's, a header is a section's, the
+            // properties are the file's.
+            _ => true,
+        }
+    }
+
     pub fn revision(&mut self, kind: RevisionKind, e: &El) -> u32 {
         let author = e.attr("w:author").unwrap_or("").chars().take(256).collect::<String>();
         let date = e.attr("w:date").unwrap_or("").chars().take(64).collect::<String>();
@@ -637,7 +696,11 @@ impl Reader<'_> {
         self.hf_by_path.insert(path.to_string(), id);
         let root = match self.xml(path) {
             Ok(Some(r)) => r,
-            _ => return Some(id),
+            Ok(None) => return Some(id),
+            Err(e) => {
+                self.unread.push((if footer { rt::FOOTER } else { rt::HEADER }, path.to_string(), e));
+                return Some(id);
+            }
         };
         let rels = self.pkg.rels(path);
         let mut sc = StoryCtx::default();
@@ -652,8 +715,8 @@ impl Reader<'_> {
         Some(id)
     }
 
-    fn read_theme(&mut self, path: &str) {
-        let Ok(Some(t)) = self.xml(path) else { return };
+    fn read_theme(&mut self, path: &str) -> Result<(), DocxError> {
+        let Some(t) = self.xml(path)? else { return Ok(()) };
         apply_theme(&t, &mut self.doc.theme);
         self.pc.major_font = self.doc.major_font().to_owned();
         self.pc.minor_font = self.doc.minor_font().to_owned();
@@ -667,6 +730,7 @@ impl Reader<'_> {
         {
             self.doc.passthrough.insert(THEME_PART.into(), Arc::new(b.to_vec()));
         }
+        Ok(())
     }
 
     fn read_styles(&mut self, path: &str) -> Result<(), DocxError> {
@@ -1157,7 +1221,7 @@ impl Reader<'_> {
             );
         }
         if let Some(ext) = &ext.ex
-            && let Ok(Some(x)) = self.xml(ext)
+            && let Some(x) = self.xml(ext).map_err(in_part(ext))?
         {
             for e in x.els().filter(|e| e.local() == "commentEx") {
                 let Some(cid) = e.attr("w15:paraId").and_then(|p| by_para.get(p)).copied() else { continue };
@@ -1172,7 +1236,7 @@ impl Reader<'_> {
         // Durable ids (commentsIds, by paragraph id) and UTC dates (commentsExtensible, by durable id).
         let mut by_durable: HashMap<String, u32> = HashMap::new();
         if let Some(ids) = &ext.ids
-            && let Ok(Some(x)) = self.xml(ids)
+            && let Some(x) = self.xml(ids).map_err(in_part(ids))?
         {
             for e in x.els().filter(|e| e.local() == "commentId") {
                 let Some(cid) = e.attr("w16cid:paraId").and_then(|p| by_para.get(p)).copied() else { continue };
@@ -1187,7 +1251,7 @@ impl Reader<'_> {
             }
         }
         if let Some(extensible) = &ext.extensible
-            && let Ok(Some(x)) = self.xml(extensible)
+            && let Some(x) = self.xml(extensible).map_err(in_part(extensible))?
         {
             for e in x.els().filter(|e| e.local() == "commentExtensible") {
                 let Some(cid) = e.attr("w16cex:durableId").and_then(|d| by_durable.get(d)).copied() else { continue };
@@ -1200,8 +1264,8 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn read_core(&mut self, path: &str) {
-        let Ok(Some(root)) = self.xml(path) else { return };
+    fn read_core(&mut self, path: &str) -> Result<(), DocxError> {
+        let Some(root) = self.xml(path)? else { return Ok(()) };
         let c = &mut self.doc.properties;
         for k in root.els() {
             let t = k.text().trim().to_string();
@@ -1219,6 +1283,7 @@ impl Reader<'_> {
                 _ => {}
             }
         }
+        Ok(())
     }
 }
 

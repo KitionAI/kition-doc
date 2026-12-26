@@ -504,6 +504,11 @@ impl ControlMarks {
 /// `w:sdtContent`; of a `w:customXml`, only its `w:customXmlPr`). A content control's own
 /// properties are [`Wrapper::content_control`]; where the file had one of them, `xml` keeps its
 /// element without the value, so it is written back in its place.
+///
+/// What a file says about a run, a row or a cell that the model does not hold is kept the same
+/// way, with the content it belongs to ([`WrapperKind`]): the wrapper then is that markup, which the
+/// `.docx` writer puts back in its place (a phonetic guide around its base text, a form field's
+/// data in the field's start), not an element around the content.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wrapper {
     pub id: u32,
@@ -526,6 +531,81 @@ impl Wrapper {
     pub fn is_template_field(&self) -> bool {
         self.xml.starts_with("<wpsCustomData:docfieldStart")
     }
+
+    /// The mark of a row inserted (or deleted) as a tracked change by `author` at `date`.
+    pub fn revision(id: u32, inserted: bool, author: &str, date: &str) -> Wrapper {
+        let mut xml = String::from(if inserted { "<w:ins" } else { "<w:del" });
+        for (name, value) in [("w:author", author), ("w:date", date)] {
+            if name == "w:date" && value.is_empty() {
+                continue;
+            }
+            let value = value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+            xml.push_str(&format!(" {name}=\"{value}\""));
+        }
+        xml.push_str("/>");
+        Wrapper::kept(id, xml)
+    }
+
+    /// The name of the wrapper's element (`w:sdt`).
+    pub fn element(&self) -> &str {
+        let name = self.xml.trim_start().strip_prefix('<').unwrap_or_default();
+        name.split(|c: char| c.is_whitespace() || matches!(c, '>' | '/')).next().unwrap_or_default()
+    }
+
+    /// The value of the attribute `name` of the wrapper's element (`w:author`).
+    pub fn attr(&self, name: &str) -> Option<String> {
+        let tag = self.xml.split('>').next()?;
+        let from = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+        let value = tag.get(from..)?.split('"').next()?;
+        Some(["&lt;<", "&gt;>", "&quot;\"", "&apos;'", "&amp;&"].iter().fold(value.to_string(), |v, r| {
+            let (entity, c) = r.split_at(r.len() - 1);
+            v.replace(entity, c)
+        }))
+    }
+
+    /// What the wrapper is, by its element.
+    pub fn kind(&self) -> WrapperKind {
+        match self.element() {
+            "w:ruby" => WrapperKind::Ruby,
+            "w:hyperlink" => WrapperKind::Link,
+            // A field's start, alone or (a run) with its whole code.
+            "w:fldChar" | "w:r" => WrapperKind::Field,
+            "a:blip" => WrapperKind::Picture,
+            "w:ins" => WrapperKind::Inserted,
+            "w:del" => WrapperKind::Deleted,
+            "w:cellIns" | "w:cellDel" | "w:cellMerge" => WrapperKind::Cell,
+            "w:sectPr" => WrapperKind::Section,
+            _ => WrapperKind::Element,
+        }
+    }
+}
+
+/// What a [`Wrapper`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WrapperKind {
+    /// An element around the content: a content control, a custom XML element.
+    Element,
+    /// The phonetic guide over the runs (`w:ruby` without its base, which is the runs).
+    Ruby,
+    /// What a hyperlink says beside its address, `r:id` (`w:hyperlink`: its tip, target frame and
+    /// place in the target).
+    Link,
+    /// What the field starting here says beside its code (`w:fldChar`: a legacy form field's
+    /// `w:ffData`, an add-in's `w:fldData`), or a run with the field's whole code where that holds
+    /// more than text.
+    Field,
+    /// The file a picture is linked to (`a:blip`, `r:link` its address).
+    Picture,
+    /// The row was inserted, a tracked change (`w:ins` of a `w:trPr`).
+    Inserted,
+    /// The row was deleted, a tracked change (`w:del` of a `w:trPr`).
+    Deleted,
+    /// The cell was inserted, deleted or merged, a tracked change (`w:cellIns`, `w:cellDel`,
+    /// `w:cellMerge`); on the cell's first block.
+    Cell,
+    /// What the file says of the section the paragraph ends that the model does not hold
+    /// (`w:sectPr`: its note options, its paper tray).
+    Section,
 }
 
 /// What a content control is (its type element in `w:sdtPr`). A control with no type element is
@@ -737,8 +817,9 @@ pub struct CharProps {
     #[serde(rename = "languageEastAsian", skip_serializing_if = "Option::is_none")]
     pub lang_ea: Option<String>,
     /// The w14 text effects (`w14:textFill`, `w14:textOutline`, `w14:shadow`, `w14:glow`,
-    /// `w14:reflection`, `w14:ligatures`, `w14:numForm`…), kept as their XML for round trip;
-    /// layout does not draw them.
+    /// `w14:reflection`, `w14:ligatures`, `w14:numForm`…) and what else a `.docx` says of the look
+    /// of the text that the model does not hold (`w:em`, `w:effect`), kept as their XML for round
+    /// trip; layout does not draw them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_effects: Option<String>,
     /// A visible text outline among the text effects (`w14:textOutline` with its `w14:textFill`),

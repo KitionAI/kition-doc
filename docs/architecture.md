@@ -172,6 +172,19 @@ footers and the package's properties. What it does not make is kept as the file 
   `w:id`, its run properties, data binding, extension elements) and, where the file had an element
   whose value the model holds, that element without its value, so each value is written back in
   its place. No command edits a control yet. A table of contents' control is the writer's own.
+- What else the file says of its content that the model does not hold is a `Wrapper` as well, on
+  the text, block, table row or section it belongs to (`WrapperKind`; `crates/formats/docx/src/marks.rs`),
+  so an edit elsewhere never loses it: a legacy form field's and an add-in's field data, a phonetic
+  guide over its text, a hyperlink's tip and target frame, the address of a linked picture, the mark
+  of a tracked row or cell, a section's note options. Emphasis marks and other run properties the
+  model has no member for stay with the run's `text_effects`. The ranges some people may edit, other
+  files' content (`w:altChunk`) and drawings Kition Doc cannot show stand as opaque objects where
+  they stood, with the parts they use. Embedded fonts and the settings' note options are kept with the
+  package's parts.
+- A part that cannot be read (damaged, or not XML) is never saved away. When the document needs it
+  (the headers and footers, the settings, the theme and the properties always; the styles, numbering, notes and
+  comments when the document's content names one) the file does not open and the message names the
+  part (`DocxError::Unreadable`); otherwise the document opens and the part is written back as it was.
 - A `.docx` carries no Kition identity and no user ids (document-data A1): the KDM state's
   `DocId` stays the state's own, a `.docx` opens as a new document each time, and the headless
   kit's `file.identity` and `file.fork` see only a `.kdoc`'s (`FileIdentity::Embedded`,

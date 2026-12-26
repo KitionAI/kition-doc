@@ -6,15 +6,17 @@ mod math;
 mod props;
 mod story;
 
+pub(crate) use props::KEPT_RUN_PROPS;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kition_doc_doc::numbering::{Level, LevelSuffix};
 use kition_doc_doc::styles::{Style, StyleKind};
-use kition_doc_doc::{Blocks, Document, PartKind};
+use kition_doc_doc::{Block, Blocks, Document, PartKind};
 
 use crate::package::{
-    FONT_TABLE_PART, LATENT_STYLES, MAX_VBA_RELATED, PEOPLE_PART, SETTINGS_KEPT, STYLES_KEPT, THEME_PART, VBA_PROJECT_PART, VBA_RELATED, rt,
-    zip_entries,
+    FONT_TABLE_PART, LATENT_STYLES, MAX_VBA_RELATED, PEOPLE_PART, SECTION_KEPT, SETTINGS_KEPT, STYLES_KEPT, THEME_PART, VBA_PROJECT_PART,
+    VBA_RELATED, WRITTEN_RELS, rel_is, rt, zip_entries,
 };
 use crate::xml::{self, El, W};
 use crate::{DocxError, Flavor};
@@ -48,6 +50,9 @@ impl PartRels {
     }
     fn is_empty(&self) -> bool {
         self.list.is_empty()
+    }
+    fn has(&self, kind: &str) -> bool {
+        self.list.iter().any(|(_, k, ..)| rel_is(k, kind))
     }
     fn xml(&self) -> Vec<u8> {
         let mut w = W::new();
@@ -116,6 +121,11 @@ pub(crate) struct Writer<'d> {
     pub(crate) comment_followers: HashMap<u32, Vec<u32>>,
     /// The styles that indent in characters as they are written ([`char_indents`]).
     char_indents: HashMap<String, props::CharIndents>,
+    /// The ranges some people may edit that have both ends, by id, and the ends written so far.
+    permissions: HashSet<String>,
+    permissions_written: HashSet<(bool, String)>,
+    /// The tracked change of what is being written is written around it already.
+    rev_held: bool,
 }
 
 impl Writer<'_> {
@@ -123,6 +133,25 @@ impl Writer<'_> {
     fn char_indents(&self, p: &kition_doc_doc::props::ParaProps) -> props::CharIndents {
         self.char_indents.get(p.style.as_deref().unwrap_or("Normal")).copied().unwrap_or_default()
     }
+}
+
+/// The ids of the ranges some people may edit that have both ends in one story.
+fn permission_ranges(doc: &Document) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for story in std::iter::once(kition_doc_doc::StoryRef::Body).chain(doc.parts.keys().map(|id| kition_doc_doc::StoryRef::Part(*id))) {
+        let mut open: HashSet<String> = HashSet::new();
+        for path in doc.para_paths(story) {
+            for (start, xml) in doc.para(story, &path).iter().flat_map(|p| p.objects.iter().filter_map(|o| o.permission_range())) {
+                let Some(id) = xml::parse(xml.as_bytes()).ok().and_then(|e| e.attr("w:id").map(str::to_string)) else { continue };
+                if start {
+                    open.insert(id);
+                } else if open.contains(&id) {
+                    out.insert(id);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The replies that have no range markers of their own, by the comment that opens their thread
@@ -223,6 +252,9 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         embeds: embed::EmbedWriter::new(doc),
         comment_followers: comment_followers(doc),
         char_indents: char_indents(doc, &kept_styles),
+        permissions: permission_ranges(doc),
+        permissions_written: HashSet::new(),
+        rev_held: false,
     };
     wr.assign_media();
     wr.embeds.reserve_media(wr.media_files.values());
@@ -279,7 +311,8 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     w.open("w:body", &[]);
     wr.blocks(&mut w, &doc.body, &mut rels, true, 0);
     let last = doc.last_section.clone();
-    wr.sectpr(&mut w, &last, &mut rels);
+    let kept = doc.passthrough.get(SECTION_KEPT).and_then(|kept| xml::parse(kept).ok());
+    wr.sectpr(&mut w, &last, kept.as_ref(), &mut rels);
     w.close("w:body");
     w.close("w:document");
     let body = w.into_bytes();
@@ -466,15 +499,18 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         push_part(&mut entries, &mut overrides, "word/people.xml", people, &format!("{CT_WML}people+xml"), PartRels::default());
     }
 
-    rels.add(rt::STYLES, "styles.xml", false);
-    push_part(
-        &mut entries,
-        &mut overrides,
-        "word/styles.xml",
-        styles_xml(doc, &kept_styles, &wr.char_indents),
-        &format!("{CT_WML}styles+xml"),
-        PartRels::default(),
-    );
+    // A styles part that could not be read stays as it was while no text names a style.
+    if names_a_style(doc) || !embed::kept_roots(doc).iter().any(|(_, kind, _)| rel_is(kind, rt::STYLES)) {
+        rels.add(rt::STYLES, "styles.xml", false);
+        push_part(
+            &mut entries,
+            &mut overrides,
+            "word/styles.xml",
+            styles_xml(doc, &kept_styles, &wr.char_indents),
+            &format!("{CT_WML}styles+xml"),
+            PartRels::default(),
+        );
+    }
     if !doc.numbering.nums.is_empty() || !doc.numbering.abstracts.is_empty() {
         rels.add(rt::NUMBERING, "numbering.xml", false);
         push_part(&mut entries, &mut overrides, "word/numbering.xml", numbering_xml(doc), &format!("{CT_WML}numbering+xml"), PartRels::default());
@@ -498,10 +534,12 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
         PartRels::default(),
     );
 
-    // Retain the original table verbatim unless its modeled character sets changed.
-    if let Some(fonts) =
-        crate::font_table::write(doc.settings.font_charsets.as_ref(), doc.passthrough.get(FONT_TABLE_PART).map(|bytes| bytes.as_slice()))
-    {
+    // Retain the original table verbatim unless its modeled character sets changed. One that embeds
+    // fonts is written with them, among the kept parts.
+    let kept_table = embed::kept_roots(doc).into_iter().find(|(_, kind, _)| rel_is(kind, rt::FONT_TABLE)).map(|(_, _, part)| part);
+    let table = kept_table.as_deref().unwrap_or(FONT_TABLE_PART);
+    let fonts = crate::font_table::write(doc.settings.font_charsets.as_ref(), doc.passthrough.get(table).map(|bytes| bytes.as_slice()));
+    if let Some(fonts) = fonts.clone().filter(|_| kept_table.is_none()) {
         rels.add(rt::FONT_TABLE, "fontTable.xml", false);
         push_part(&mut entries, &mut overrides, FONT_TABLE_PART, fonts, &format!("{CT_WML}fontTable+xml"), PartRels::default());
     }
@@ -524,12 +562,22 @@ fn write_package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let mut kept_root: Vec<(String, String)> = Vec::new();
     let mut kept_written = HashSet::new();
     for (source, kind, part) in embed::kept_roots(doc) {
+        // A part that could not be read gives way to the one written now.
+        let written = source != "/" && WRITTEN_RELS.iter().any(|t| rel_is(&kind, t)) && rels.has(&kind);
+        if written || entries.iter().any(|(name, _)| name.eq_ignore_ascii_case(&part)) {
+            continue;
+        }
         let Some(name) = wr.embeds.kept_tree(&part, &mut kept_written) else { continue };
         if source == "/" {
             kept_root.push((kind, name));
         } else {
             rels.add(&kind, &crate::package::relative("word/document.xml", &name), false);
         }
+    }
+    if let (Some(table), Some(fonts)) = (kept_table, fonts)
+        && let Some((_, bytes, ..)) = wr.embeds.parts.iter_mut().find(|(name, ..)| *name == table)
+    {
+        *bytes = fonts;
     }
 
     // What Kition keeps of comments beside OOXML's (mentions by name, suggestions): Kition's own
@@ -1399,6 +1447,17 @@ fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool) -> Vec<u8> {
         Some(kept) => crate::settings::merge(w.into_bytes(), kept),
         None => w.into_bytes(),
     }
+}
+
+/// Whether any text or table of the document names a style.
+pub(crate) fn names_a_style(doc: &Document) -> bool {
+    fn any(blocks: &Blocks) -> bool {
+        blocks.iter().any(|b| match &**b {
+            Block::Para(p) => p.props.style.is_some() || p.mark.style.is_some() || p.runs.iter().any(|r| r.props.style.is_some()),
+            Block::Table(t) => t.props.style.is_some() || t.rows.iter().flat_map(|r| &r.cells).any(|c| any(&c.blocks)),
+        })
+    }
+    any(&doc.body) || doc.parts.values().any(|p| any(&p.blocks))
 }
 
 fn theme_xml(doc: &Document) -> Vec<u8> {

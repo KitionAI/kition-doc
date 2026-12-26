@@ -68,6 +68,11 @@ pub const LATENT_STYLES: &str = "kition-doc:styles.latentStyles";
 /// format. Not a package part.
 pub const STYLES_KEPT: &str = "kition-doc:styles.kept";
 
+/// `Document::passthrough` key for what the file says of its last section that the model does not
+/// hold ([`crate::marks::section`]), kept as its XML; an earlier section's goes with the paragraph
+/// that ends it. Not a package part.
+pub const SECTION_KEPT: &str = "kition-doc:section.kept";
+
 /// Most bytes of kept markup records under one passthrough key.
 pub const MAX_KEPT_RECORDS: usize = 32 * 1024 * 1024;
 
@@ -258,13 +263,11 @@ impl Package {
         let mut files = BTreeMap::new();
         let mut total: u64 = 0;
         for i in 0..zip.len() {
-            let mut f = match zip.by_index(i) {
-                Ok(f) => f,
-                Err(e) => {
-                    log::warn!("docx: skipping unreadable zip entry {i}: {e}");
-                    continue;
-                }
-            };
+            // An entry that does not come out whole is a part the document had: opened without
+            // it, the document would be saved without it.
+            let unreadable = |part: &str, why: String| DocxError::Unreadable { part: part.trim_start_matches('/').to_string(), why };
+            let entry = zip.name_for_index(i).unwrap_or_default().to_string();
+            let mut f = zip.by_index(i).map_err(|e| unreadable(&entry, e.to_string()))?;
             if f.is_dir() {
                 continue;
             }
@@ -275,11 +278,7 @@ impl Package {
             let room = max_part.min(max_total.saturating_sub(total));
             let mut buf = Vec::with_capacity(f.size().min(16 * 1024 * 1024) as usize);
             let read = (&mut f).take(room + 1).read_to_end(&mut buf);
-            if let Err(e) = read {
-                // A corrupt entry: keep going unless it's a part we can't do without.
-                log::warn!("docx: zip entry {name} unreadable: {e}");
-                continue;
-            }
+            read.map_err(|e| unreadable(&name, e.to_string()))?;
             if buf.len() as u64 > room {
                 return Err(DocxError::Limit(format!("part {name} decompresses past the size limit")));
             }
@@ -303,6 +302,16 @@ impl Package {
             Some(b) => xml::parse(b).map(Some),
             None => Ok(None),
         }
+    }
+
+    /// The first part of relationships that is not well-formed: what its part relates to would be
+    /// lost. Not a binary part's (the macro project's): it is kept without the parts beside it.
+    pub fn unreadable_rels(&self) -> Option<(&str, DocxError)> {
+        let rels = self.files.iter().filter(|(name, _)| {
+            let lower = name.to_ascii_lowercase();
+            lower.ends_with(".rels") && !lower.ends_with(".bin.rels")
+        });
+        rels.into_iter().find_map(|(name, bytes)| Some((name.as_str(), xml::parse(bytes).err()?)))
     }
 
     /// Relationships of `part` (from `dir/_rels/name.rels`).

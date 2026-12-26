@@ -9,12 +9,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use kition_doc_doc::graphic::Embedded;
+use kition_doc_doc::graphic::{Embedded, EmbeddedRef};
 use kition_doc_doc::para::Float;
 
 use super::PartRels;
 use crate::package::{
-    EMBEDDED_PARTS, EmbeddedManifest, KEPT_PARTS, MAX_EMBEDDED_PARTS, OWN_MEDIA, VBA_PROJECT_PART, VBA_RELATED, manifest_field_ok, relative,
+    EMBEDDED_PARTS, EmbeddedManifest, KEPT_PARTS, MAX_EMBEDDED_PARTS, OWN_MEDIA, VBA_PROJECT_PART, VBA_RELATED, WRITTEN_RELS, manifest_field_ok,
+    rel_is, relative,
 };
 use crate::units::emu;
 use crate::xml::{self, El, MAX_DEPTH};
@@ -92,15 +93,19 @@ impl<'d> EmbedWriter<'d> {
             }
         }
         // The parts kept as the file had them keep their names (see `kept_tree`).
-        // A kept part never takes a name this writer writes itself (a hostile file may relate one).
+        // A kept part never takes a name this writer writes itself (a hostile file may relate one);
+        // a part that could not be read has such a name, and is written where this writer has none.
         let mut kept = HashSet::new();
-        for name in kept_roots(doc).into_iter().flat_map(|(_, _, root)| tree_names(&manifest, &root)) {
+        let roots = kept_roots(doc);
+        let unread: HashSet<String> =
+            roots.iter().filter(|(_, kind, _)| WRITTEN_RELS.iter().any(|t| rel_is(kind, t))).map(|(_, _, root)| root.to_ascii_lowercase()).collect();
+        for name in roots.iter().flat_map(|(_, _, root)| tree_names(&manifest, root)) {
             let lower = name.to_ascii_lowercase();
             let own = lower.ends_with(".rels")
                 || lower.starts_with("_rels/")
                 || matches!(lower.as_str(), "docprops/core.xml" | "docprops/app.xml" | "docprops/custom.xml")
                 || ((lower.starts_with("word/header") || lower.starts_with("word/footer")) && lower.ends_with(".xml"));
-            if !own && !taken.contains(&lower) {
+            if !own && (!taken.contains(&lower) || unread.contains(&lower)) {
                 kept.insert(lower);
             }
         }
@@ -327,6 +332,39 @@ impl super::Writer<'_> {
         own_media: Option<&str>,
         chart: Option<&EditedChart>,
     ) -> Option<String> {
+        self.embedded(src, rels, resize, own_media, chart).map(|root| root.to_xml())
+    }
+
+    /// Markup kept with the relationships it uses in it ([`crate::marks::RELATIONSHIPS`]), as it is
+    /// written: those named anew, the parts they lead to queued for writing. Markup without any is
+    /// itself. `None` when its parts are gone.
+    pub(super) fn related(&mut self, mut e: El, rels: &mut PartRels) -> Option<El> {
+        let at = e.kids.iter().position(|k| matches!(k, xml::Node::El(c) if c.name == crate::marks::RELATIONSHIPS));
+        let Some(xml::Node::El(list)) = at.map(|at| e.kids.remove(at)) else { return Some(e) };
+        let refs = list
+            .els()
+            .filter_map(|r| {
+                let field = |name: &str| r.attr(name).filter(|v| manifest_field_ok(v)).map(str::to_string);
+                Some(EmbeddedRef {
+                    id: field("Id")?,
+                    kind: field("Type")?,
+                    target: field("Target")?,
+                    external: r.attr("TargetMode") == Some("External"),
+                })
+            })
+            .collect();
+        self.embedded(&Embedded { xml: crate::marks::markup(&e)?, refs }, rels, None, None, None)
+    }
+
+    /// [`Self::embedded_xml`], as an element.
+    fn embedded(
+        &mut self,
+        src: &Embedded,
+        rels: &mut PartRels,
+        resize: Option<(f32, f32, &Float)>,
+        own_media: Option<&str>,
+        chart: Option<&EditedChart>,
+    ) -> Option<El> {
         let Some(left) = self.embeds.markup_bytes.checked_sub(src.xml.len() as u64) else {
             log::warn!("docx: too much embedded-object markup; the rest is left out");
             return None;
@@ -398,7 +436,7 @@ impl super::Writer<'_> {
             Some((w, h, float)) => self.resize_object(&mut root, w, h, float, 0),
             None => {}
         }
-        Some(root.to_xml())
+        Some(root)
     }
 
     /// The `a:graphic` of a chart made in Kition Doc, with its part `chart` (a `c:chartSpace`)

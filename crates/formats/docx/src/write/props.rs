@@ -77,7 +77,12 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     toggle(w, "w:emboss", c.emboss);
     toggle(w, "w:imprint", c.engrave);
     toggle(w, "w:noProof", c.no_proof);
+    // What the model does not hold, each in its place; the w14 text effects come last.
+    let kept = c.text_effects.as_deref().map(kept_effects).unwrap_or_default();
+    let put = |w: &mut W, name: &str| kept.iter().filter(|e| e.name == name).take(1).for_each(|e| w.raw(&e.to_xml()));
+    put(w, "w:snapToGrid");
     toggle(w, "w:vanish", c.hidden);
+    put(w, "w:webHidden");
     if let Some(col) = &c.color {
         w.empty_owned("w:color", &color_attrs(Some(col), c.color_kept.as_ref(), "w:val", THEME_COLOR));
     }
@@ -109,6 +114,7 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
             None => w.val("w:u", u.ooxml()),
         }
     }
+    put(w, "w:effect");
     if let Some(b) = &c.border {
         border_el(w, "w:bdr", b);
     }
@@ -135,6 +141,7 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     }
     toggle(w, "w:rtl", c.rtl);
     toggle(w, "w:cs", c.cs);
+    put(w, "w:em");
     let mut lang: Vec<(&str, &str)> = Vec::new();
     for (attr, value) in [("w:val", &c.lang), ("w:eastAsia", &c.lang_ea), ("w:bidi", &c.lang_bidi)] {
         if let Some(v) = value {
@@ -164,21 +171,27 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
         let refs: Vec<_> = attrs.iter().map(|(key, value)| (*key, value.as_str())).collect();
         w.empty("w:eastAsianLayout", &refs);
     }
+    put(w, "w:specVanish");
     // The w14 text effects come last (before a tracked change), as kept.
-    if let Some(fx) = c.text_effects.as_deref() {
-        w.raw(&text_effects(fx));
-    }
+    kept.iter().filter(|e| e.name.starts_with("w14:")).for_each(|e| w.raw(&e.to_xml()));
 }
 
-/// Kept text effects as written: only `w14` elements, re-serialized (whatever else a document
-/// carries there is dropped), within [`super::MAX_TEXT_EFFECTS`].
-fn text_effects(fx: &str) -> String {
+/// The run properties of WordprocessingML the model does not hold, kept with the text effects:
+/// an emphasis mark over each character, animated text, text hidden on web pages only, the mark
+/// of a run-in heading, and a run left off the document's character grid.
+pub(crate) const KEPT_RUN_PROPS: [&str; 5] = ["w:em", "w:effect", "w:webHidden", "w:specVanish", "w:snapToGrid"];
+
+/// Kept text effects, as elements: only `w14` ones and [`KEPT_RUN_PROPS`] (whatever else a
+/// document carries there is dropped), within [`super::MAX_TEXT_EFFECTS`].
+fn kept_effects(fx: &str) -> Vec<crate::xml::El> {
     if fx.len() > super::MAX_TEXT_EFFECTS {
-        return String::new();
+        return Vec::new();
     }
-    let wrapped = format!(r#"<x xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">{fx}</x>"#);
-    let Ok(root) = crate::xml::parse(wrapped.as_bytes()) else { return String::new() };
-    root.els().filter(|e| e.name.starts_with("w14:")).map(|e| e.to_xml()).collect()
+    let wrapped = format!(
+        r#"<x xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">{fx}</x>"#
+    );
+    let Ok(root) = crate::xml::parse(wrapped.as_bytes()) else { return Vec::new() };
+    root.els().filter(|e| e.name.starts_with("w14:") || KEPT_RUN_PROPS.contains(&e.name.as_str())).cloned().collect()
 }
 
 /// Does `c` produce any `w:rPr` content (besides a tracked change)?
@@ -584,13 +597,16 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
 }
 
 /// `w:trPr` (when the row has any), with a tracked change last as for [`tblpr`].
-pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>) {
+/// `tracked`: the row's tracked insertion and deletion, as XML, before its tracked formatting.
+pub fn trpr(w: &mut W, r: &RowProps, tracked: &str, change: Option<&ChangeAttrs>) {
     let change = change.zip(r.fmt_change.as_ref());
-    if r.height.is_none() && !r.header && !r.cant_split && r.columns_before == 0 && r.columns_after == 0 && change.is_none() {
+    let plain = r.height.is_none() && !r.header && !r.cant_split && r.columns_before == 0 && r.columns_after == 0;
+    if plain && tracked.is_empty() && change.is_none() {
         return;
     }
     w.open("w:trPr", &[]);
     trpr_inner(w, r);
+    w.raw(tracked);
     if let Some((a, ch)) = change {
         change_el(w, "w:trPrChange", "w:trPr", a, |w| trpr_inner(w, &ch.old));
     }
@@ -619,10 +635,12 @@ fn trpr_inner(w: &mut W, r: &RowProps) {
     }
 }
 
-/// `w:tcPr`, with a tracked change last as for [`tblpr`].
-pub fn tcpr(w: &mut W, c: &CellProps, change: Option<&ChangeAttrs>) {
+/// `w:tcPr`, with a tracked change last as for [`tblpr`]; `tracked`: the cell's tracked insertion,
+/// deletion or merge, as XML, before it.
+pub fn tcpr(w: &mut W, c: &CellProps, tracked: &str, change: Option<&ChangeAttrs>) {
     w.open("w:tcPr", &[]);
     tcpr_inner(w, c);
+    w.raw(tracked);
     if let (Some(a), Some(ch)) = (change, &c.fmt_change) {
         change_el(w, "w:tcPrChange", "w:tcPr", a, |w| tcpr_inner(w, &ch.old));
     }
