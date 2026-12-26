@@ -298,6 +298,8 @@ pub struct Session {
     /// stamp it was written with: a save with nothing new since writes that stamp again, so its
     /// bytes are the same ([`Session::save_stamped`]).
     pub(crate) saved: Option<Document>,
+    /// The document as the last save wrote it, in any format ([`Session::file_saved`]).
+    written: Option<Document>,
     /// What the document's file holds ([`Session::file_saved`]): the document last written to it and
     /// the password it was written with. `None` until a save reached it.
     on_file: Option<(Document, Option<crate::io::Password>)>,
@@ -458,6 +460,7 @@ impl Session {
         fork.column = self.column.clone();
         fork.column_mode = self.column_mode;
         fork.saved = self.saved.clone();
+        fork.written = self.written.clone();
         fork.on_file = self.on_file.clone();
         fork.host_files = self.host_files;
         fork.agent_gate = self.agent_gate;
@@ -540,6 +543,7 @@ impl Session {
             stretches: Vec::new(),
             named: false,
             saved: None,
+            written: None,
             on_file: None,
         };
         session.saved = session.stamped_baseline();
@@ -733,12 +737,17 @@ impl Session {
             self.doc.properties = stamped.properties;
         }
         self.saved = Some(self.doc.clone());
+        self.written = self.saved.clone();
     }
-    /// The last save ([`Session::stamp_save`], [`Session::save_stamped`], [`Session::saved_as_is`])
-    /// reached the document's file: nothing is unsaved.
+    /// The last save ([`Session::stamp_save`], [`Session::save_stamped`], [`Session::saved_as_is`],
+    /// [`Session::wrote_state`]) reached the document's file: nothing is unsaved.
     pub fn file_saved(&mut self) {
-        self.on_file = self.saved.clone().map(|doc| (doc, self.password.clone()));
+        self.on_file = self.written.clone().or_else(|| self.saved.clone()).map(|doc| (doc, self.password.clone()));
         self.dirty = false;
+    }
+    /// A save wrote the document as its KDM state holds it (a `.kdoc`, which has no save stamp).
+    pub fn wrote_state(&mut self) {
+        self.written = Some(self.doc.clone());
     }
     /// After an undo or a redo: a document that is what its file holds, but for the save stamp, has
     /// nothing to save.
@@ -760,12 +769,14 @@ impl Session {
     pub fn save_stamped(&mut self) -> Document {
         let doc = self.stamp_of(&self.doc);
         self.saved = Some(doc.clone());
+        self.written = Some(doc.clone());
         doc
     }
     /// A save of the document as it is ([`Session::stamp_edits`]: its commands stamped it): what
     /// the next command's stamp compares with.
     pub fn saved_as_is(&mut self) -> Document {
         self.saved = Some(self.doc.clone());
+        self.written = Some(self.doc.clone());
         self.doc.clone()
     }
     /// `doc` with the stamp of the last save when nothing but the stamp differs from what that
@@ -930,6 +941,7 @@ impl Session {
         self.touch();
         self.dirty = false;
         self.saved = self.stamped_baseline();
+        self.written = None;
         self.on_file = None;
         self.relayout();
     }
@@ -1022,6 +1034,7 @@ impl Session {
             named: _,
             // What the last save wrote: not an edit (a document taken back to it saves the same).
             saved: _,
+            written: _,
             on_file: _,
             undo_limit,
             // The KDM state bridge: what `restore` must take back of it is in `kdm`.

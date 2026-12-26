@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-kdoc-undo-after-save
+feature: doc.file.kdoc
+intent: >-
+  Undoing a change that was already saved leaves the document with something to save, for a .kdoc as
+  for a .docx: what the file holds is remembered as the save wrote it, so undo makes the document
+  differ from its file, redo makes it equal again, and saving a copy says nothing about the
+  document's own file.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/src/tests.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      filter: undoing_a_saved_change_leaves_it_unsaved
+  - cargo-test:
+      package: kition-doc-engine
+      filter: edits_undone_to_the_save_leave_nothing_unsaved
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

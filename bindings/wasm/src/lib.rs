@@ -1209,11 +1209,15 @@ impl KitDocument for DocDocument {
             && extension(name) == extension(&file.name)
             && self.session().version().is_ok_and(|version| version == file.version)
         {
+            self.session().wrote_state();
             return Ok(file.bytes.clone());
         }
         // Kition Doc's own file: the KDM state's content.
         if is_kdoc(name) {
-            return self.session.borrow_mut().kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string());
+            let mut session = self.session.borrow_mut();
+            let bytes = session.kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string())?;
+            session.wrote_state();
+            return Ok(bytes);
         }
         // Served, every command stamped the document as it ran (its receipt says so): the save
         // writes it as it is. Otherwise a save stamps the bytes only (see above).

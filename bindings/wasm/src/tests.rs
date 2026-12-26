@@ -1609,6 +1609,33 @@ fn show_marks_draws_the_marks_while_editing() {
     assert_eq!(doc.render(0.0, 0.0, 1.0, w, h).unwrap(), plain, "off again");
 }
 
+/// Undone past its last save, a document is unsaved whichever format the save wrote: a `.kdoc` whose
+/// save was not remembered said "saved" while its file held the undone change.
+#[test]
+fn undoing_a_saved_change_leaves_it_unsaved() {
+    // A document saved before (its file has a modified time).
+    let mut stamped = kition_doc_engine::sample::sample_document();
+    stamped.properties.modified = "2026-01-02T03:04:05Z".into();
+    let docx = kition_doc_engine::io::save_bytes("Letter.docx", &stamped).unwrap();
+    let kdoc = DocDocument::open("Letter.docx", &docx).unwrap().save(Some("Letter.kdoc")).unwrap();
+    for (name, bytes) in [("Letter.docx", docx), ("Letter.kdoc", kdoc)] {
+        let mut doc = DocDocument::open(name, &bytes).unwrap();
+        doc.execute("text.insert", json!({ "text": "Changed " })).unwrap();
+        assert!(doc.dirty(), "{name}");
+        doc.save(Some(name)).unwrap();
+        doc.mark_saved();
+        assert!(!doc.dirty(), "{name}");
+        doc.execute("edit.undo", json!({})).unwrap();
+        assert!(doc.dirty(), "{name}: its file still has the change");
+        doc.execute("edit.redo", json!({})).unwrap();
+        assert!(!doc.dirty(), "{name}: as the file has it");
+        // A copy in another format is not the document's file.
+        doc.execute("text.insert", json!({ "text": "More " })).unwrap();
+        doc.save(Some("Copy.docx")).unwrap();
+        assert!(doc.dirty(), "{name}: only a copy was written");
+    }
+}
+
 /// Table Properties with no settings answers the table's (the dialog's start) and is no edit: no
 /// undo step, nothing unsaved.
 #[test]
