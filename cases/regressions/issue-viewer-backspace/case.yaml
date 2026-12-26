@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-viewer-backspace
+feature: doc.editor.viewer
+intent: >-
+  Backspace in a read-only document is taken and does nothing. WebKit went back a page with it and
+  left the document.
+layer: gate
+source:
+  kind: issue
+  from: "the author of a pull request, for WebKit"
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/hand/viewer.mjs, webkit, backspace]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [webkit]
+timeout_s: 240
+since: "2026-12-26"
