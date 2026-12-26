@@ -10,7 +10,7 @@
 - `doc_commands` lists the members of `paragraph.set` and `format.set` with their types, units and choices.
 - A paragraph whose text is deleted keeps the text's formatting for what is written next. After a bookmark or a field's start it became plain.
 - Text written beside a bookmark, or in a field that starts with one, takes the formatting of the text there. It took the bookmark's, which has none, so a template's red letterhead came out black and small.
-- New words look as the words they replace, and what stays of a paragraph keeps its look: writing a paragraph anew with `text.insert` leaves a bold label bold, and the rest takes the look of the text it replaces. It took the look of the paragraph's end, so a footnote's mark there made all of it small and raised.
+- New words look as the words they replace, and what stays of a paragraph keeps its look: writing a paragraph anew with `text.insert` leaves a bold label bold, and the rest takes the look of the text it replaces. It took the look of the paragraph's end, so a footnote's mark there made all of it small and raised. Under a drop cap the first letter stays the large one and the rest looks as the text did.
 - Accepting a tracked deletion of a whole paragraph leaves the paragraph after it its own formatting. It took the deleted one's, so the text under a deleted heading became a heading.
 - `doc_check` reports indents that leave a line no room (`doc.wide-indent`), and no longer reports a table row that leaves out columns at its ends, or a font as missing that its file describes.
 

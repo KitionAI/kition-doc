@@ -1251,8 +1251,14 @@ impl Paragraph {
     /// that shows. Text outside a link, on the baseline and not in a symbol font goes first; a
     /// blank, deleted or hidden text and an object (a field, a note's mark, a picture, a
     /// bookmark) give theirs to nothing that replaces them. The new text stays in the link and in
-    /// the controls all of `range` is in, and in no other. `None` when nothing in `range` shows.
+    /// the controls all of `range` is in, and in no other. The letter of a drop cap gives its own only
+    /// when it stands alone. `None` when nothing in `range` shows.
     pub fn props_of_replaced(&self, range: std::ops::Range<usize>) -> Option<CharProps> {
+        if let Some(letter) = self.drop_cap_letter().filter(|letter| range.start < letter.end && letter.end < range.end)
+            && let Some(props) = self.props_of_replaced(letter.end..range.end)
+        {
+            return Some(props);
+        }
         const SYMBOLS: [&str; 6] = ["Symbol", "Wingdings", "Wingdings 2", "Wingdings 3", "Webdings", "Marlett"];
         let texts: Vec<(&str, &CharProps)> = self
             .run_ranges()
@@ -1280,6 +1286,13 @@ impl Paragraph {
             props.control = None;
         }
         Some(props)
+    }
+
+    /// The letter a drop cap makes large: the paragraph's first character.
+    pub fn drop_cap_letter(&self) -> Option<std::ops::Range<usize>> {
+        self.props.drop_cap.filter(|lines| *lines > 0)?;
+        let first = self.text.chars().next().filter(|c| *c != OBJ && !c.is_whitespace())?;
+        Some(0..first.len_utf8())
     }
 
     /// What changes when `text` takes the place of `range`: the part of `range` to replace and the

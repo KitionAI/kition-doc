@@ -275,6 +275,33 @@ pub fn replacing_props(s: &Session, a: &Pos, b: &Pos) -> CharProps {
         .unwrap_or_default()
 }
 
+/// The look of the letter a drop cap makes large, when text written in the place of `a..b` takes that
+/// letter away: the first letter of the new text has it ([`dress_drop_cap`]).
+fn replaced_drop_cap(s: &Session, a: &Pos, b: &Pos) -> Option<CharProps> {
+    let p = s.doc.para_at(a).filter(|_| a != b && a.off == 0 && !s.doc.settings.track_changes)?;
+    p.drop_cap_letter().map(|letter| p.props_of_char(letter.start).clone())
+}
+
+/// Gives the first letter of the paragraph at `at` the `look` of the drop cap it takes the place of.
+fn dress_drop_cap(s: &mut Session, at: &Pos, look: Option<CharProps>) -> Result<(), CmdError> {
+    let Some(look) = look else { return Ok(()) };
+    let p = s.doc.para_mut(at.story, &at.path)?;
+    if let Some(letter) = p.drop_cap_letter() {
+        p.format(letter.start, letter.end, &|c| {
+            *c = CharProps {
+                link: c.link.clone(),
+                sdt: c.sdt.clone(),
+                control: c.control,
+                ins: None,
+                del: None,
+                fmt_change: None,
+                ..look.clone()
+            }
+        })?;
+    }
+    Ok(())
+}
+
 /// Insert typed text at the caret (replacing the selection), with pending formatting and track
 /// changes. Text an agent gives for a stretch of one paragraph leaves the runs at its ends whose
 /// words stay as they are ([`kition_doc_doc::Paragraph::changed_by`]).
@@ -303,6 +330,7 @@ fn write_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
     let (a, b) = s.sel.ordered();
     // Formatting a person chose before typing goes first.
     let mut props = if a == b || s.pending.is_some() { s.typing_props() } else { replacing_props(s, &a, &b) };
+    let letter = if s.pending.is_some() { None } else { replaced_drop_cap(s, &a, &b) };
     delete_selection(s)?;
     // Typed text is new: never deleted, and not a formatting change of the text around it.
     props.fmt_change = None;
@@ -325,6 +353,7 @@ fn write_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
             at = s.doc.insert_text(&at, &part, &props)?;
         }
     }
+    dress_drop_cap(s, &a, letter)?;
     s.sel = crate::Selection::caret(at);
     s.goal_x = None;
     Ok(())

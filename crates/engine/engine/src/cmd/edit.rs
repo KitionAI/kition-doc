@@ -568,8 +568,10 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
             continue;
         }
         let props = super::replacing_props(s, &a, &b);
+        let letter = super::replaced_drop_cap(s, &a, &b);
         s.doc.delete_range(&a, &b)?;
         s.doc.insert_text(&a, &with, &props)?;
+        super::dress_drop_cap(s, &a, letter)?;
     }
     s.status = format!("All done. We made {n} replacements.");
     s.find.results = search(s, story)?;

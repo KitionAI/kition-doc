@@ -117,3 +117,32 @@ fn new_words_look_as_the_words_they_replace() {
     assert_eq!(write(&mut s, "Phone 12"), [(8, Some(true), None)]);
     assert_eq!(text(&s), "Phone 12\nBody");
 }
+
+/// `regressions/issue-replaced-text-format`: in a paragraph with a drop cap only the first letter
+/// is the large one; the words after it look as the words they replace.
+#[test]
+fn new_words_under_a_drop_cap_keep_its_letter_large() {
+    let looks = |s: &Session| s.doc.body[0].as_para().unwrap().runs.iter().map(|r| (r.len, r.props.size)).collect::<Vec<_>>();
+    let capped = || {
+        let mut s = session("Once upon a time\nBody");
+        select(&mut s, 0, 0, 16);
+        s.run("format.set", &json!({ "props": { "fontSize": 11 } })).unwrap();
+        s.run("dropCap.set", &json!({ "lines": 3 })).unwrap();
+        select(&mut s, 0, 0, 1);
+        s.run("format.set", &json!({ "props": { "fontSize": 40 } })).unwrap();
+        s.act_on_named(false);
+        s
+    };
+    let mut s = capped();
+    select(&mut s, 0, 0, 16);
+    s.execute_as("text.insert", &json!({ "text": "In the north" }), &Origin::agent("agent:test")).unwrap();
+    assert_eq!(text(&s), "In the north\nBody");
+    assert_eq!(looks(&s), [(1, Some(40.0)), (11, Some(11.0))]);
+    let mut s = capped();
+    agent(&mut s, json!({ "text": "Once upon", "replacement": "At" })).unwrap();
+    assert_eq!(text(&s), "At a time\nBody");
+    assert_eq!(looks(&s), [(1, Some(40.0)), (8, Some(11.0))]);
+    // Words after the letter are no letter.
+    agent(&mut s, json!({ "text": "a time", "replacement": "noon" })).unwrap();
+    assert_eq!(looks(&s), [(1, Some(40.0)), (6, Some(11.0))]);
+}
