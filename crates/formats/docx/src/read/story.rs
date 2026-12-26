@@ -215,6 +215,8 @@ pub struct StoryCtx {
     /// A note reference with a custom mark whose mark is not in its own run: the next run's text
     /// is the mark (as some writers save it).
     custom_note: Option<(NoteKind, u32, CharProps)>,
+    /// The paragraph read last is the frame of a drop cap, which begins the next one.
+    framed: bool,
 }
 
 /// Paragraph content under construction.
@@ -296,8 +298,10 @@ impl Reader<'_> {
             match e.name.as_str() {
                 "w:p" => {
                     let p = self.read_para(sc, e, rels, depth);
-                    // A framed drop-cap paragraph merges into the paragraph it starts.
-                    if let Some(Block::Para(prev)) = out.last().map(|b| &**b)
+                    // A framed drop-cap paragraph merges into the paragraph it starts, and into that alone.
+                    let framed = std::mem::replace(&mut sc.framed, p.props.drop_cap.is_some());
+                    if framed
+                        && let Some(Block::Para(prev)) = out.last().map(|b| &**b)
                         && prev.props.drop_cap.is_some()
                         && prev.section.is_none()
                         && prev.text.len() <= 16
@@ -1734,6 +1738,10 @@ impl Reader<'_> {
                 }
                 if hcont && let Some(prev) = row.cells.last_mut() {
                     prev.props.span = (prev.props.span + props.span.max(1)).min(63);
+                    // Each of them says how wide it is alone.
+                    let both = |a: Option<f32>, b: Option<f32>| a.map(|a| a + b.unwrap_or(0.0));
+                    prev.props.width = both(prev.props.width, props.width);
+                    prev.props.width_pct = both(prev.props.width_pct, props.width_pct).map(|all| all.min(100.0));
                     continue;
                 }
                 let mut blocks = Blocks::new();

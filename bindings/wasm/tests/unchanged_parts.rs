@@ -453,6 +453,7 @@ fn paragraph(properties: &str, text: &str) -> String {
 }
 
 const TEXT: &str = "word/document.xml";
+const PARAGRAPHS: &str = "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
 
 #[test]
 fn a_file_without_styles_gets_them_with_the_first_that_is_used() {
@@ -561,11 +562,295 @@ fn what_the_file_says_in_other_words_does_not_stay_beside_the_new() {
     assert!(looks.contains("<w:i/>"), "{looks}");
 }
 
+/// What the document has no place for, in a paragraph, a cell, a section and the settings: it stays
+/// when something else changed, and when the words beside it did.
+#[test]
+fn what_the_document_has_no_place_for_stays_beside_what_changed() {
+    let tab = "<w:ptab w:relativeTo=\"margin\" w:alignment=\"center\" w:leader=\"none\"/>";
+    let dots = "<w:em w:val=\"dot\"/>";
+    let frame = "<w:framePr w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"margin\" w:xAlign=\"right\" w:y=\"1\"/>";
+    let low = "<w:hideMark/>";
+    let inserted = "<w:trPr><w:ins w:id=\"31\" w:author=\"R. Lee\" w:date=\"2026-03-02T09:30:00Z\"/></w:trPr>";
+    let control = "<w:sdt><w:sdtPr><w:alias w:val=\"Cost\"/><w:tag w:val=\"cost\"/><w:id w:val=\"77\"/>";
+    let notes = "<w:footnotePr><w:pos w:val=\"beneathText\"/><w:numFmt w:val=\"upperLetter\"/><w:numRestart w:val=\"eachSect\"/></w:footnotePr>\
+        <w:endnotePr><w:numFmt w:val=\"lowerRoman\"/></w:endnotePr>";
+    let edge = "<w:pgBorders w:offsetFrom=\"page\"><w:top w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/></w:pgBorders>";
+    let chapters = "w:chapStyle=\"1\" w:chapSep=\"colon\"";
+    let formats = "<w:documentProtection w:formatting=\"1\" w:enforcement=\"1\"/>";
+
+    let cell = |text: &str| format!("<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>{low}</w:tcPr>{}</w:tc>", paragraph("", text));
+    let table = format!(
+        "<w:tbl><w:tblPr><w:tblW w:w=\"4000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>\
+         <w:tr>{inserted}{}{control}<w:showingPlcHdr/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt></w:tr></w:tbl>",
+        cell("Stone"),
+        cell("Price")
+    );
+    let section = format!(
+        "<w:sectPr>{notes}<w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>\
+         {edge}<w:pgNumType {chapters}/></w:sectPr>"
+    );
+    let body = [
+        paragraph("", "Quay"),
+        format!("<w:p><w:r><w:t>Left</w:t></w:r><w:r>{tab}</w:r><w:r><w:t>Middle</w:t></w:r></w:p>"),
+        format!("<w:p><w:r><w:rPr>{dots}</w:rPr><w:t>Marked</w:t></w:r></w:p>"),
+        paragraph(&format!("<w:pPr>{frame}</w:pPr>"), "Framed"),
+        table,
+        paragraph(&format!("<w:pPr>{section}</w:pPr>"), "Over"),
+        paragraph("", "End"),
+    ];
+    let file = small(&body.concat(), &[("settings", formats)], &[]);
+    let all = [tab, dots, frame, low, inserted, control, notes, edge, chapters, formats];
+    let stay = |doc: &DocDocument, what: &str| {
+        let saved = save(doc);
+        let said = text(&saved, TEXT) + &text(&saved, "word/settings.xml");
+        for one in all {
+            assert!(said.contains(one), "{what}: {one} is gone: {said}");
+        }
+        said
+    };
+    for word in ["Quay", "Marked", "Framed", "Stone", "Price", "Over", "End"] {
+        let mut doc = open(&file);
+        replace(&mut doc, word, "Other");
+        let said = stay(&doc, word);
+        assert!(said.contains("<w:t>Other</w:t>") && !said.contains(&format!("<w:t>{word}</w:t>")), "{said}");
+        // The hint goes with the first word that is filled in.
+        assert_eq!(said.contains("<w:showingPlcHdr/>"), word != "Price", "{said}");
+        assert_eq!(said.matches(low).count(), 2, "{said}");
+    }
+    let mut doc = open(&file);
+    run(&mut doc, "caret.docStart", json!({}));
+    run(&mut doc, "page.pageNumberFormat", json!({"format": "upperRoman"}));
+    assert!(stay(&doc, "the numbers of the pages").contains("w:fmt=\"upperRoman\""));
+}
+
+/// A tab that says where it goes and a break under its other name are a tab and a break to the
+/// document: each is there once, whatever becomes of the words beside it.
+#[test]
+fn a_tab_and_a_break_of_another_kind_are_there_once() {
+    let line = |sign: &str| format!("<w:p><w:r><w:t>Left</w:t></w:r><w:r>{sign}</w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Middle</w:t></w:r></w:p>");
+    for (sign, names) in [
+        ("<w:ptab w:relativeTo=\"margin\" w:alignment=\"center\" w:leader=\"none\"/>", ["<w:ptab ", "<w:tab/>"]),
+        ("<w:cr/>", ["<w:cr/>", "<w:br/>"]),
+    ] {
+        let file = small(&(line(sign) + &paragraph("", "End")), &[], &[]);
+        let count = |text: &str| names.iter().map(|name| text.matches(name).count()).sum::<usize>();
+        let mut doc = open(&file);
+        run(&mut doc, "select.text", json!({"text": "Left"}));
+        run(&mut doc, "format.bold", json!({}));
+        let main = text(&save(&doc), TEXT);
+        assert!(main.contains("<w:b/>") && count(&main) == 1, "{main}");
+        // Other words before it or after it leave it where it is.
+        for word in ["Left", "Middle"] {
+            let mut doc = open(&file);
+            replace(&mut doc, word, "Other");
+            let main = text(&save(&doc), TEXT);
+            assert!(main.contains(sign) && main.contains("<w:t>Other</w:t>") && count(&main) == 1, "{word}: {main}");
+        }
+    }
+}
+
+/// A symbol names its own font. It stays as the file has it until it gets another.
+#[test]
+fn a_symbol_takes_another_font() {
+    let sign = "<w:sym w:font=\"Arial\" w:char=\"0041\"/>";
+    let line = format!("<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/></w:rPr>{sign}</w:r></w:p>");
+    let file = small(&(line + &paragraph("", "End")), &[], &[]);
+    for (command, params, stays) in [("format.bold", json!({}), true), ("format.fontName", json!({"fontFamily": "Georgia"}), false)] {
+        let mut doc = open(&file);
+        run(&mut doc, "select.text", json!({"text": "A"}));
+        run(&mut doc, command, params);
+        let main = text(&save(&doc), TEXT);
+        assert_eq!((main.contains(sign), main.contains("Georgia")), (stays, !stays), "{main}");
+    }
+}
+
+/// A row in which the first cell stands across two, with one that only continues it, and rows with
+/// something around their cells: the words of a cell that is filled in are in that cell, and there
+/// again when the file is opened.
+#[test]
+fn a_cell_among_empty_ones_is_filled_in_where_it_stands() {
+    let cell = |properties: &str, words: &str| format!("<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>{properties}</w:tcPr>{words}</w:tc>");
+    let control = |tag: &str, cell: &str| format!("<w:sdt><w:sdtPr><w:tag w:val=\"{tag}\"/></w:sdtPr><w:sdtContent>{cell}</w:sdtContent></w:sdt>");
+    let named =
+        |cell: &str| format!("<w:customXml w:element=\"cost\"><w:customXmlPr><w:attr w:name=\"a\" w:val=\"b\"/></w:customXmlPr>{cell}</w:customXml>");
+    let table = |cells: &str| {
+        let grid = "<w:gridCol w:w=\"2000\"/>".repeat(cells.matches("<w:tc>").count());
+        format!("<w:tbl><w:tblPr/><w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
+    };
+    let (none, under) = ("<w:p/>", "<w:p><w:r><w:cr/></w:r></w:p>");
+    let first = cell("<w:hMerge w:val=\"restart\"/>", &paragraph("", "Rent"));
+    let joined = |around: &dyn Fn(&str, &str) -> String, words: &str| {
+        first.clone() + &around("first", &cell("<w:hMerge/>", words)) + &around("second", &cell("", words))
+    };
+    let rent = cell("", &paragraph("", "Rent"));
+    let bare = |_: &str, cell: &str| cell.to_owned();
+    let list = |more: &str| {
+        format!(
+            "<w:sdt{more}><w:sdtPr><w:dropDownList><w:listItem w:displayText=\"Yes\" w:value=\"Y\"/></w:dropDownList></w:sdtPr>\
+             <w:sdtContent>{}</w:sdtContent></w:sdt>",
+            cell("", &paragraph("", "Yes"))
+        )
+    };
+    let own = " xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    let around = ["w:val=\"first\"", "w:val=\"second\"", "<w:hMerge/>"];
+    let rows: [(String, usize, &[&str]); 7] = [
+        // The rest of the cell before it is a cell of the file's, and none of the kit's.
+        (joined(&control, none), 3, &around),
+        (joined(&bare, none), 3, &around[2..]),
+        (joined(&bare, under), 3, &around[2..]),
+        (first.clone() + &cell("<w:hMerge/>", none) + &list("") + &cell("", none), 4, &["<w:hMerge/>", "w:value=\"Y\""]),
+        (rent.clone() + &list(own) + &cell("", none), 3, &["w:value=\"Y\""]),
+        (rent.clone() + &control("first", &cell("", none)) + &control("second", &cell("", none)), 3, &around[..2]),
+        (rent.clone() + &named(&cell("", none)) + &named(&cell("", none)), 3, &["w:element=\"cost\""]),
+    ];
+    for (cells, count, stays) in rows {
+        let file = small(&(table(&cells) + &paragraph("", "End")), &[], &[]);
+        let mut doc = open(&file);
+        // Into the last cell, which stands before the last paragraph.
+        run(&mut doc, "caret.docEnd", json!({}));
+        for _ in 0.."End".len() + 1 {
+            run(&mut doc, "caret.left", json!({}));
+        }
+        run(&mut doc, "text.insert", json!({"text": "1200"}));
+        let saved = save(&doc);
+        let main = text(&saved, TEXT);
+        assert_eq!((main.matches("1200").count(), main.matches("<w:tc>").count()), (1, count), "{main}");
+        assert!(main.rfind("<w:tc>") < main.find("1200"), "{main}");
+        assert!(stays.iter().all(|one| main.contains(one)), "{main}");
+        let read = run(&mut open(&saved), "file.inspect", json!({"text": true})).to_string();
+        assert!(read.contains("1200"), "{main}");
+    }
+}
+
+/// What a control around a cell says of its value beside the words goes with them; it stays the control
+/// it is. A cell across two columns that another program wrote as two keeps what is in both when it
+/// gets another colour.
+#[test]
+fn a_control_around_a_cell_says_no_old_value() {
+    let cell = |properties: &str, inside: &str| format!("<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>{properties}</w:tcPr>{inside}</w:tc>");
+    let control = |kind: &str, words: &str| {
+        let cell = cell("", &paragraph("", words));
+        format!("<w:sdt><w:sdtPr><w:tag w:val=\"signed\"/>{kind}</w:sdtPr><w:sdtContent>{cell}</w:sdtContent></w:sdt>")
+    };
+    let table = |cells: &str| {
+        format!("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr>{cells}</w:tr></w:tbl>")
+    };
+    let end = paragraph("", "End");
+    let form = "<w:dateFormat w:val=\"yyyy-MM-dd\"/>";
+    let list = |last: &str| format!("<w:dropDownList{last}><w:listItem w:displayText=\"Yes\" w:value=\"Y\"/></w:dropDownList>");
+    for (kind, stays) in [
+        (format!("<w:date w:fullDate=\"2026-12-18T00:00:00Z\">{form}</w:date>"), format!("<w:date>{form}</w:date>")),
+        (list(" w:lastValue=\"Y\""), list("")),
+        (
+            "<w14:checkbox xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"><w14:checked w14:val=\"0\"/></w14:checkbox>".to_owned(),
+            String::new(),
+        ),
+    ] {
+        let file = small(&(table(&(control(&kind, "Before") + &cell("", &paragraph("", "Rent")))) + &end), &[], &[]);
+        let after = |from: &str, to: &str| {
+            let mut doc = open(&file);
+            replace(&mut doc, from, to);
+            text(&save(&doc), TEXT)
+        };
+        let filled = after("Before", "After");
+        let said = format!("<w:sdtPr><w:tag w:val=\"signed\"/>{stays}</w:sdtPr><w:sdtContent><w:tc>");
+        assert!(filled.contains(&said) && filled.contains("<w:t>After</w:t>"), "{filled}");
+        let beside = after("Rent", "Food");
+        assert!(beside.contains(&control(&kind, "Before")), "{beside}");
+    }
+    // In a table that stands in such a cell.
+    let inside = paragraph("", "Rent") + &table(&control(&list(" w:lastValue=\"Y\""), "Yes")) + "<w:p/>";
+    let joined = cell("<w:hMerge w:val=\"restart\"/><w:tcFitText/>", &inside) + &cell("<w:hMerge/>", &paragraph("", "Tax"));
+    let mut doc = open(&small(&(table(&joined) + &end), &[], &[]));
+    run(&mut doc, "select.text", json!({"text": "Rent"}));
+    run(&mut doc, "table.shading", json!({"color": {"rgb": "#FF0000"}}));
+    let saved = save(&doc);
+    let main = text(&saved, TEXT);
+    assert!(main.contains("FF0000") && main.contains(&control(&list(" w:lastValue=\"Y\""), "Yes")), "{main}");
+    assert!(main.contains("<w:tcFitText/>") && main.contains(&cell("<w:hMerge/>", &paragraph("", "Tax"))), "{main}");
+    assert!(run(&mut open(&saved), "file.inspect", json!({"text": true})).to_string().contains("Rent"));
+}
+
+/// A cell across two columns that another program wrote as two stays two when a column gets another
+/// width or a new one comes between, with what is in both.
+#[test]
+fn a_cell_written_as_two_stays_two_when_the_columns_change() {
+    let width = |width: u32, kind: &str| format!("<w:tcW w:w=\"{width}\" w:type=\"{kind}\"/>");
+    let cell = |properties: &str, words: &str| format!("<w:tc><w:tcPr>{properties}</w:tcPr>{}</w:tc>", paragraph("", words));
+    let edge = "<w:hMerge/><w:tcBorders><w:right w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"FF0000\"/></w:tcBorders>";
+    let first = |more: &str| cell(&format!("{more}<w:hMerge w:val=\"restart\"/><w:tcFitText/>"), "Rent");
+    let second = |more: &str| cell(&format!("{more}{edge}"), "Tax");
+    let own = width(2000, "dxa");
+    let file = |joined: &str| {
+        let (grid, rest) = ("<w:gridCol w:w=\"2000\"/>".repeat(3), ["Food", "Fuel", "Fees"].map(|words| cell(&own, words)).concat());
+        let rows = format!("<w:tr>{joined}{}</w:tr><w:tr>{rest}</w:tr>", cell(&own, "Total"));
+        small(&(format!("<w:tbl><w:tblPr/><w:tblGrid>{grid}</w:tblGrid>{rows}</w:tbl>") + &paragraph("", "End")), &[], &[])
+    };
+    let after = |file: &[u8], at: &str, command: &str, params: &Value| {
+        let mut doc = open(file);
+        run(&mut doc, "select.text", json!({"text": at}));
+        run(&mut doc, command, params.clone());
+        save(&doc)
+    };
+    let to = |points: u32| json!({"width": points});
+    let (half, whole) = (width(3500, "dxa"), width(4000, "dxa"));
+    for (at, command, params, was, is) in [
+        ("Total", "table.columnWidth", to(120), [&*own, &own], [&*own, &own]),
+        ("Rent", "table.columnWidth", to(250), [&own, &own], [&half, &half]),
+        // One that says no width at all, as other programs write them.
+        ("Total", "table.columnWidth", to(120), ["", ""], [&whole, ""]),
+        ("Rent", "table.properties", json!({"cell": {"width": null}}), [&own, &own], [&width(0, "auto"), &width(0, "auto")]),
+    ] {
+        let saved = after(&file(&(first(was[0]) + &second(was[1]))), at, command, &params);
+        let joined = first(is[0]) + &second(is[1]);
+        assert!(text(&saved, TEXT).contains(&joined), "{command} at {at}: {}", text(&saved, TEXT));
+        // It is as wide when the file is opened again: the same once more leaves all as it is.
+        assert!(text(&after(&saved, at, command, &params), TEXT).contains(&joined), "{command} at {at}, twice");
+    }
+    let saved = after(&file(&(first(&own) + &second(&own))), "Food", "table.insertColumnRight", &json!({}));
+    let main = text(&saved, TEXT);
+    assert_eq!((main.matches("<w:gridCol ").count(), main.matches("<w:gridSpan w:val=\"2\"/>").count()), (4, 1), "{main}");
+    assert!(main.contains("<w:tcFitText/>") && main.contains(edge) && main.contains(">Tax<"), "{main}");
+    let read = run(&mut open(&saved), "file.inspect", json!({"text": true})).to_string();
+    assert!(read.contains("Rent") && read.contains("Total"), "{read}");
+}
+
+/// A drop cap is a paragraph of its own in a file, and the first letter of one in this kit. What the
+/// file says of that paragraph (how high its line is) goes with the drop cap, and never to the other.
+#[test]
+fn what_a_file_says_of_a_drop_cap_goes_with_it() {
+    for ids in [true, false] {
+        let start = |id: &str| if ids { format!("<w:p {PARAGRAPHS} w14:paraId=\"{id}\">") } else { "<w:p>".to_owned() };
+        let frame = start("00000011")
+            + "<w:pPr><w:keepNext/><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>\
+               <w:spacing w:line=\"3049\" w:lineRule=\"exact\"/><w:textAlignment w:val=\"baseline\"/></w:pPr><w:r><w:t>L</w:t></w:r></w:p>";
+        let properties = "<w:pPr><w:ind w:right=\"100\"/><w:textAlignment w:val=\"top\"/></w:pPr>";
+        let rest = start("00000012") + properties + "<w:r><w:t>ong ago</w:t></w:r></w:p>";
+        let file = small(&(frame.clone() + &rest + &paragraph("", "End")), &[], &[]);
+        let after = |at: &str, command: &str, params: Value| {
+            let mut doc = open(&file);
+            run(&mut doc, "select.text", json!({"text": at}));
+            run(&mut doc, command, params);
+            text(&save(&doc), TEXT)
+        };
+        // A short one takes no more than its own words: the next paragraph is another.
+        let main = after("End", "text.insert", json!({"text": "Other"}));
+        assert!(main.contains(&(frame.clone() + &rest)) && main.contains("<w:t>Other</w:t>"), "{main}");
+        let main = after("ago", "format.bold", json!({}));
+        assert!(main.contains(&(frame.clone() + &start("00000012") + properties)) && main.contains("<w:b/>"), "{main}");
+        // Without it the letter is one of the paragraph's, and so is what takes its place.
+        for (at, command, params) in [("ago", "dropCap.set", json!({"lines": 0})), ("Long", "text.tab", json!({}))] {
+            let main = after(at, command, params);
+            assert!(main.contains(properties) && !main.contains("w:framePr") && !main.contains("3049"), "{command}: {main}");
+            assert_eq!(main.contains("w14:paraId=\"00000012\""), ids, "{command}: {main}");
+        }
+    }
+}
+
 /// An answer has the range of what it answers. The file has the answer's marks first, this kit the
 /// others: with the answer deleted nothing names it any more.
 #[test]
 fn a_deleted_answer_is_named_nowhere() {
-    const PARAGRAPHS: &str = "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
     let mark = |what: &str, id: &str| format!("<w:{what} w:id=\"{id}\"/>");
     let sign = |id: &str| format!("<w:r>{}</w:r>", mark("commentReference", id));
     let body = [
