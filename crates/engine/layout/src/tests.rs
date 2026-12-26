@@ -4265,8 +4265,8 @@ fn a_floating_table_running_past_the_page_runs_on_from_where_its_offset_puts_it(
         if width > 400.0 {
             assert!(after.1 > last.1, "below a column-wide table's last row: {after:?} {last:?}");
         } else {
-            // The table's edge is its first cell's left margin (5.4 pt) out from the text's.
-            assert!(after.1 < last.1 && after.2 >= width - 5.41, "beside a narrow table's rows: {after:?} {last:?}");
+            // The table's edges are its first cell's left margin (5.4 pt) left of the text's.
+            assert!(after.1 < last.1 && (after.2 - (width - 5.4)).abs() < 0.01, "beside a narrow table's rows: {after:?} {last:?}");
         }
     }
 }
