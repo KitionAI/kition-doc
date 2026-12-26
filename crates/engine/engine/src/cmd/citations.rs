@@ -3,7 +3,7 @@
 
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
-use kition_doc_doc::{Block, Paragraph, Path, Pos, Source, StoryRef};
+use kition_doc_doc::{Block, Document, Paragraph, PartKind, Path, Pos, Source, StoryRef};
 use serde_json::{Value, json};
 
 use super::{delete_selection, sel_result};
@@ -296,17 +296,25 @@ fn cited(instr: &str) -> Option<(String, String)> {
     Some((tag, pages))
 }
 
-/// Refresh CITATION results and generated lists.
+/// The paragraphs a citation may be in: those of the text and of the notes, headers, footers and text
+/// boxes it has. A comment is its author's.
+fn citing(doc: &Document) -> Vec<(StoryRef, Path)> {
+    let comment = |story: &StoryRef| matches!(story, StoryRef::Part(id) if doc.parts.get(id).is_some_and(|part| part.kind == PartKind::Comment));
+    let stories = doc.shown_stories().into_iter().filter(|story| !comment(story));
+    stories.flat_map(|story| doc.para_paths(story).into_iter().map(move |path| (story, path))).collect()
+}
+
+/// Refresh CITATION results and generated lists; a locked field keeps the result it has.
 pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
     let style = s.bib_style.clone();
-    for path in s.doc.para_paths(StoryRef::Body) {
-        let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+    for (story, path) in citing(&s.doc) {
+        let Some(p) = s.doc.para(story, &path) else { continue };
         let updates: Vec<(usize, String)> = p
             .objects
             .iter()
             .enumerate()
             .filter_map(|(k, o)| match o {
-                InlineObject::Field { instr, .. } => {
+                InlineObject::Field { instr, locked: false, .. } => {
                     let (tag, pages) = cited(instr)?;
                     let n = s.doc.sources.iter().position(|x| x.tag == tag)? + 1;
                     let src = s.doc.sources.get(n - 1)?;
@@ -318,7 +326,7 @@ pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
         if updates.is_empty() {
             continue;
         }
-        let para = s.doc.para_mut(StoryRef::Body, &path)?;
+        let para = s.doc.para_mut(story, &path)?;
         for (k, r) in updates {
             if let Some(InlineObject::Field { result, .. }) = para.objects.get_mut(k) {
                 *result = r;
@@ -350,7 +358,7 @@ fn generated_list(s: &mut Session, instr: &str, title: &str) -> Result<(), CmdEr
 
 fn list_kind(p: &Paragraph) -> Option<String> {
     p.objects.iter().find_map(|o| match o {
-        InlineObject::Field { instr, .. } => {
+        InlineObject::Field { instr, locked: false, .. } => {
             let t = instr.trim_start();
             (t.starts_with("BIBLIOGRAPHY") || t.starts_with("INDEX") || t.starts_with("TOA") || t.starts_with("TOC \\c")).then(|| t.to_string())
         }
@@ -412,11 +420,9 @@ fn page_of(s: &mut Session, pos: &Pos) -> u32 {
 fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
     if kind.starts_with("BIBLIOGRAPHY") {
         let style = s.bib_style.clone();
-        let cited: Vec<String> = s
-            .doc
-            .para_paths(StoryRef::Body)
+        let cited: Vec<String> = citing(&s.doc)
             .iter()
-            .filter_map(|p| s.doc.para(StoryRef::Body, p))
+            .filter_map(|(story, path)| s.doc.para(*story, path))
             .flat_map(|p| p.objects.iter())
             .filter_map(|o| match o {
                 InlineObject::Field { instr, .. } if instr.trim_start().starts_with("CITATION") => {

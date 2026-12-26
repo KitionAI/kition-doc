@@ -3,8 +3,9 @@ id: regressions/issue-citations-of-other-programs
 feature: doc.references.citations-index
 intent: >-
   A new citation style reaches the citations another office program made, whose codes name a
-  language or put the pages in quotation marks, and leaves one that says more than a source and
-  its pages as it was. A bibliography source has a kind, given or by what it has.
+  language or put the pages in quotation marks, also in a footnote, and leaves one that says more
+  than a source and its pages, or that is locked, as it was. A bibliography source has a kind,
+  given or by what it has.
 layer: gate
 source:
   kind: issue
@@ -13,6 +14,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-doc-engine, lib: true, filter: citations_of_other_programs_take_the_style }
+  - cargo-test: { package: kition-doc-engine, test: citations }
   - cargo-test: { package: kition-doc-engine, lib: true, filter: a_source_has_a_kind }
 expected:
   - actual: out:exit
