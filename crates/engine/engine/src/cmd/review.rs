@@ -1720,7 +1720,8 @@ fn writer(s: &Session, v: &Value) -> (String, String, String) {
             }
         }
     };
-    let created = p::str(v, "created").filter(|c| !c.is_empty()).map(str::to_owned).unwrap_or_else(now_iso);
+    // The time as well is the session's own person's to say.
+    let created = p::str(v, "created").filter(|c| !c.is_empty() && is_local_person(s)).map(str::to_owned).unwrap_or_else(now_iso);
     // Only a person may be known by a name alone; an agent and a host's step keep their id.
     let person = s.origin.as_ref().is_none_or(|origin| origin.kind == OriginKind::Person);
     let author = if author == name && person { String::new() } else { author };
