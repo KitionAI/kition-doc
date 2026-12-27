@@ -497,7 +497,7 @@ impl Way {
                 Event::End(_) => {
                     depth = depth.checked_sub(1)?;
                     if depth == 0 {
-                        way.end = Some(from).filter(|_| gone == 1 && seen.get(1) == Some(&0));
+                        way.end = (gone == 1 && seen.get(1) == Some(&0)).then_some(from);
                     }
                     if gone > depth {
                         gone = depth;

@@ -73,7 +73,7 @@ fn style(root: &El) -> Option<&'static str> {
     let sheet = says("SelectedStyle").as_deref().and_then(file);
     let is = |([word, own, ..], names): &(&[&str; 4], &&[&str])| match &name {
         // The whole name: a style of someone's own begins and ends as it likes.
-        Some(name) => name.as_str() == *word || names.iter().any(|own| *own == name.as_str()),
+        Some(name) => name.as_str() == *word || names.contains(&name.as_str()),
         None => sheet.is_some() && (sheet == file(own) || sheet == Some(format!("{word}.xsl"))),
     };
     STYLES.iter().zip(&STYLE_NAMES).find(is).map(|([word, ..], _)| *word)
