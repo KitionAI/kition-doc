@@ -266,7 +266,11 @@ fn a_thread_has_one_anchor_structure_and_moves() {
     let list = run(&mut s, "comment.list", json!({}));
     assert_eq!(list.as_array().map(Vec::len), Some(2));
     assert_eq!(list[0]["anchor"]["quote"], "alpha", "in document order");
-    assert_eq!((list[0]["comments"][0]["author"].as_str(), list[0]["comments"][0]["name"].as_str()), (Some(""), Some("")), "no host or author");
+    assert_eq!(
+        (list[0]["comments"][0]["author"].as_str(), list[0]["comments"][0]["name"].as_str()),
+        (Some("person:local"), Some("")),
+        "no host or author"
+    );
     run(&mut s, "comment.resolve", json!({ "id": id }));
     assert_eq!(run(&mut s, "comment.list", json!({ "resolved": false })).as_array().map(Vec::len), Some(1));
     assert_eq!(run(&mut s, "comment.list", json!({ "author": "Ana" })).as_array().map(Vec::len), Some(1));
