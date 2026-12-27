@@ -2,10 +2,10 @@ format: 1
 id: regressions/issue-text-told-by-few-characters
 feature: doc.file.documents
 intent: >-
-  A text file that is not Unicode and has few characters above ASCII opens as what it is: one or
-  two Chinese characters in Big5 are Chinese, also beside Latin words and where GB 18030 has
-  characters with the same bytes, and a word of Central Europe or in Cyrillic is read as Western
-  letters, as a longer text of theirs is, and not as Chinese.
+  A text file that is not Unicode and has few characters above ASCII opens as what it is: a word of
+  Chinese in Big5 is Chinese, also beside Latin words, and so is one in GB 18030, which goes before
+  Big5 where the bytes are those of both. A sign of Western Europe before a letter (`¬A and B`) has
+  the bytes of one Chinese character, and is the sign.
 layer: gate
 source:
   kind: synthetic

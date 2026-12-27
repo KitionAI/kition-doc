@@ -52,7 +52,7 @@
 - Replace All replaces in the whole document wherever the caret is, in the headers, footers, notes and text boxes too, as one undo step, and counts them all; an agent's `edit.replace` with `all` and no `on` does the same. It replaced in the body alone, or in the header or note the caret was in, and said "All done". Comments stay as people wrote them, and so does a header of a first or an even page while the option for it is off.
 - A copy, an export and a print wait for the pictures still on their way, and are refused, naming the pages, while one is missing. They went out with an empty frame in its place.
 - Saving is never held back by a picture: a save waits 20 seconds at most, then writes the document and says how many pictures the file lacks and on which pages, to an agent in the document's summary. The next save tries again.
-- A text file in GB 18030 (GBK, GB2312), Big5 or Shift JIS, and a web page declaring one, open with their text. They opened as Western European letters, and a save wrote those. One or two characters are enough to tell a file in Big5, and a word of Polish or Russian in a file that is not Unicode is not taken for Chinese.
+- A text file in GB 18030 (GBK, GB2312), Big5 or Shift JIS, and a web page declaring one, open with their text. They opened as Western European letters, and a save wrote those. A word or two are enough to tell a file in Big5, and a `¬` or `¦` before a letter is not taken for Chinese.
 - Read Aloud is off in the editor, which has nothing to speak with: it stopped as it started. The editor's page is titled Doc.
 - A photo takes a third less memory while it is decoded for the page.
 - Four tests of font substitution, line spacing and rotated text now use the kit's fonts
