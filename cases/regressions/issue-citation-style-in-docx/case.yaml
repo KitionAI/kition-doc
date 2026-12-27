@@ -5,7 +5,8 @@ intent: >-
   The citation style chosen (APA, MLA, Chicago, IEEE) is part of the document: it is saved in a
   .docx beside the sources, where other office programs keep it, read from files those made,
   undone with the command that chose it, and the same after the file is opened again. A style
-  Kition does not write stays in the file as it was.
+  Kition does not write stays in the file as it was, and so does what else the list says, in its
+  own encoding.
 layer: gate
 source:
   kind: synthetic

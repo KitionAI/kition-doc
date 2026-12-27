@@ -392,7 +392,7 @@ impl Stores {
 
 /// The id a custom XML part has by its properties part (`ds:itemID`), in lower case; empty where that
 /// says none, `None` where it cannot be read.
-fn store_id(bytes: &[u8]) -> Option<String> {
+pub(crate) fn store_id(bytes: &[u8]) -> Option<String> {
     let text = xml::decoded(bytes)?;
     let mut reader = NsReader::from_str(&text);
     loop {

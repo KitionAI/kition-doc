@@ -665,7 +665,8 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
         match wr.embeds.parts.iter_mut().find(|(name, ..)| kept.as_deref() == Some(name.as_str())) {
             Some((_, old, ..)) => *old = bytes,
             None => {
-                let others = wr.embeds.parts.iter().map(|(_, bytes, ..)| bytes.as_slice()).filter(|bytes| bytes.len() < 64 * 1024);
+                let is_xml = |name: &str| name.to_ascii_lowercase().ends_with(".xml");
+                let others = wr.embeds.parts.iter().filter(|(name, ..)| is_xml(name)).map(|(_, bytes, ..)| bytes.as_slice());
                 own.push((bytes, crate::sources::props_xml(others)));
             }
         }

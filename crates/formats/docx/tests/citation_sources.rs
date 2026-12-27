@@ -22,7 +22,7 @@ fn file_with(sources: &str) -> Vec<u8> {
     file_of(sources, PROPS)
 }
 
-fn file_of(sources: &str, props: &str) -> Vec<u8> {
+fn file_of(sources: impl AsRef<[u8]>, props: impl AsRef<[u8]>) -> Vec<u8> {
     let body = concat!(
         r#"<w:p><w:r><w:t xml:space="preserve">Teams share. </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
         r#"<w:r><w:instrText xml:space="preserve"> CITATION Che21 \p 12 \l 1033 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
@@ -31,27 +31,31 @@ fn file_of(sources: &str, props: &str) -> Vec<u8> {
     let entries = [
         (
             "_rels/.rels",
-            format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>"#),
+            format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>"#)
+                .into_bytes(),
         ),
         (
             "word/document.xml",
-            format!(r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#),
+            format!(r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#)
+                .into_bytes(),
         ),
         (
             "word/_rels/document.xml.rels",
-            format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/customXml" Target="../customXml/item1.xml"/></Relationships>"#),
+            format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/customXml" Target="../customXml/item1.xml"/></Relationships>"#)
+                .into_bytes(),
         ),
-        ("customXml/item1.xml", sources.to_owned()),
-        ("customXml/itemProps1.xml", props.to_owned()),
+        ("customXml/item1.xml", sources.as_ref().to_vec()),
+        ("customXml/itemProps1.xml", props.as_ref().to_vec()),
         (
             "customXml/_rels/item1.xml.rels",
-            format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/customXmlProps" Target="itemProps1.xml"/></Relationships>"#),
+            format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/customXmlProps" Target="itemProps1.xml"/></Relationships>"#)
+                .into_bytes(),
         ),
     ];
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, text) in entries {
+    for (name, bytes) in entries {
         zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
-        zip.write_all(text.as_bytes()).unwrap();
+        zip.write_all(&bytes).unwrap();
     }
     zip.finish().unwrap().into_inner()
 }
@@ -70,6 +74,18 @@ fn items(bytes: &[u8]) -> Vec<(String, String)> {
             (name, text)
         })
         .collect()
+}
+
+/// `text` in UTF-16 with its byte-order mark, the low bytes first or the high ones.
+fn utf16(text: &str, low_first: bool) -> Vec<u8> {
+    let units = std::iter::once(0xFEFF).chain(text.encode_utf16());
+    units.flat_map(|unit| if low_first { unit.to_le_bytes() } else { unit.to_be_bytes() }).collect()
+}
+
+fn part_of(package: &[u8], name: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap().by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+    bytes
 }
 
 fn source(tag: &str, title: &str) -> Source {
@@ -211,10 +227,38 @@ fn another_citation_style_changes_nothing_else_of_the_list() {
     assert_eq!(list, part("Version='7'").replace("o:kept='a > b' >", &format!("o:kept='a > b'{added} >")));
 }
 
+/// So it is in a part in UTF-16, with what there is beside its sources.
+#[test]
+fn another_citation_style_is_written_in_the_encoding_of_the_list() {
+    let list = SOURCES.replace("UTF-8", "UTF-16").replace("</b:Sources>", "<!-- by hand --><o:Shelf xmlns:o=\"urn:other\" row=\"\u{4e09}\"/></b:Sources>");
+    let mla = |list: &str| {
+        let apa = r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA" Version="6""#;
+        list.replace(apa, r#"SelectedStyle="\MLASeventhEditionOfficeOnline.xsl" StyleName="MLA" Version="7""#)
+    };
+    let written = |bytes: &[u8]| {
+        let mut d = kition_doc_docx::read(&file_of(bytes, PROPS)).unwrap();
+        assert_eq!((d.settings.citation_style.as_deref(), d.sources.len()), (Some("apa"), 1));
+        d.settings.citation_style = Some("mla".into());
+        part_of(&kition_doc_docx::write(&d).unwrap(), "customXml/item1.xml")
+    };
+    for low_first in [true, false] {
+        assert!(written(&utf16(&list, low_first)) == utf16(&mla(&list), low_first), "low bytes first: {low_first}");
+    }
+    let marked = |list: &str| [&[0xEF, 0xBB, 0xBF][..], list.as_bytes()].concat();
+    assert!(written(&marked(SOURCES)) == marked(&mla(SOURCES)), "with a byte-order mark");
+    // Half a character, which no reader can give back: the part is worth more than the style.
+    let mut broken = utf16(&list, true);
+    let at = broken.windows(2).position(|unit| unit == [0x09, 0x4E]).unwrap();
+    broken.splice(at..at + 2, [0x00, 0xD8]);
+    assert!(written(&broken) == broken);
+}
+
 /// A style of someone's own is none of Kition's, though its name begins as one: another can be chosen.
 #[test]
 fn a_style_that_begins_as_another_is_not_that_one() {
-    for (sheet, name) in [(r"\MLAHouse.xsl", "MLAHouse"), (r"\MLA House.xsl", "MLA House"), (r"\MLAHouse.xsl", "")] {
+    for (sheet, name) in
+        [(r"\MLAHouse.xsl", "MLAHouse"), (r"\MLA House.xsl", "MLA House"), (r"\MLAHouse.xsl", ""), (r"\MLAHouse.xsl", "MLA House Edition")]
+    {
         let own = format!(r#"SelectedStyle="{sheet}" StyleName="{name}""#);
         let list = SOURCES.replace(r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA" Version="6""#, &own);
         let mut d = kition_doc_docx::read(&file_with(&list)).unwrap();
@@ -236,17 +280,23 @@ fn a_new_list_of_sources_has_an_id_of_its_own() {
         let names: Vec<String> = zip.file_names().filter(|name| name.starts_with("customXml/itemProps")).map(str::to_owned).collect();
         let mut ids = Vec::new();
         for name in names {
-            let mut text = String::new();
-            zip.by_name(&name).unwrap().read_to_string(&mut text).unwrap();
-            ids.push(id(&text));
+            let mut bytes = Vec::new();
+            zip.by_name(&name).unwrap().read_to_end(&mut bytes).unwrap();
+            // (Every other byte of UTF-16 is nought.)
+            bytes.retain(|byte| *byte != 0);
+            ids.push(id(&String::from_utf8_lossy(&bytes)));
         }
         ids
     };
     let usual = properties(&kition_doc_docx::write(&d).unwrap())[0].clone();
     let taken = PROPS.replace(&id(PROPS), &usual.to_ascii_lowercase());
-    let mut other = kition_doc_docx::read(&file_of("<form xmlns=\"urn:form\"/>", &taken)).unwrap();
-    other.sources.clone_from(&d.sources);
-    let ids = properties(&kition_doc_docx::write(&other).unwrap());
-    assert_eq!(ids.len(), 2, "{ids:?}");
-    assert!(!ids[0].eq_ignore_ascii_case(&ids[1]), "{ids:?}");
+    // One that says a great deal more, and one in another encoding.
+    let long = taken.replace("<ds:schemaRefs>", &format!("<!--{}--><ds:schemaRefs>", " ".repeat(100_000)));
+    for taken in [taken.clone().into_bytes(), long.into_bytes(), utf16(&taken.replace("UTF-8", "UTF-16"), true)] {
+        let mut other = kition_doc_docx::read(&file_of("<form xmlns=\"urn:form\"/>", &taken)).unwrap();
+        other.sources.clone_from(&d.sources);
+        let ids = properties(&kition_doc_docx::write(&other).unwrap());
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert!(!ids[0].eq_ignore_ascii_case(&ids[1]), "{ids:?}");
+    }
 }

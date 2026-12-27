@@ -26,6 +26,13 @@ const STYLES: [[&str; 4]; 4] = [
     ["chicago", r"\CHICAGO.XSL", "Chicago", "16"],
     ["ieee", r"\IEEE2006OfficeOnline.xsl", "IEEE", "2006"],
 ];
+/// The names files give each of these besides its word, in small letters.
+const STYLE_NAMES: [&[&str]; 4] = [
+    &["apa fifth edition", "apa sixth edition", "apa seventh edition"],
+    &["mla sixth edition", "mla seventh edition", "mla eighth edition", "mla ninth edition"],
+    &["chicago fifteenth edition", "chicago sixteenth edition", "chicago seventeenth edition"],
+    &["ieee 2006", "ieee - reference order"],
+];
 /// The attributes of the list of sources that name the style.
 const STYLE_ATTRIBUTES: [&str; 3] = ["SelectedStyle", "StyleName", "Version"];
 
@@ -64,18 +71,17 @@ fn style(root: &El) -> Option<&'static str> {
     let file = |path: &str| path.rsplit(['\\', '/']).next().map(str::to_ascii_lowercase);
     let name = says("StyleName");
     let sheet = says("SelectedStyle").as_deref().and_then(file);
-    let is = |[word, own, ..]: &&[&str; 4]| match &name {
-        // `APA`, `APA Fifth Edition`, `IEEE - Reference Order`; a style of someone's own begins as it likes.
-        Some(name) => name
-            .strip_prefix(word)
-            .is_some_and(|rest| matches!(rest, "" | " 2006" | " - reference order") || (rest.starts_with(' ') && rest.ends_with(" edition"))),
+    let is = |([word, own, ..], names): &(&[&str; 4], &&[&str])| match &name {
+        // The whole name: a style of someone's own begins and ends as it likes.
+        Some(name) => name.as_str() == *word || names.iter().any(|own| *own == name.as_str()),
         None => sheet.is_some() && (sheet == file(own) || sheet == Some(format!("{word}.xsl"))),
     };
-    STYLES.iter().find(is).map(|[word, ..]| *word)
+    STYLES.iter().zip(&STYLE_NAMES).find(is).map(|([word, ..], _)| *word)
 }
 
 /// The part to write when the document's sources or its citation style are not the ones its file had:
-/// the name of the file's part to put it in, if it has one, and its bytes.
+/// the name of the file's part to put it in, if it has one, and its bytes. Another style alone is written
+/// in the part as it is, or not at all where that cannot be: it is not worth what else is in there.
 pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
     let (name, bytes, root) = match kept(doc) {
         Some((name, bytes, root)) => (Some(name), bytes, root),
@@ -85,8 +91,12 @@ pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
     let chosen = chosen.and_then(|word| STYLES.iter().find(|[name, ..]| *name == word));
     if sources(&root) == doc.sources {
         let [_, named @ ..] = chosen?;
-        if let Some(bytes) = std::str::from_utf8(bytes).ok().and_then(|text| styled(text, named)) {
-            return Some((name, bytes.into_bytes()));
+        if name.is_some() {
+            let bytes = restyled(bytes, named);
+            if bytes.is_none() {
+                log::warn!("docx: the citation style cannot be written in the file's list of sources, which stays as it is");
+            }
+            return Some((name, bytes?));
         }
     }
     let mut old: Vec<&El> = root.els().filter(|e| e.name == "b:Source").collect();
@@ -119,6 +129,22 @@ pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
     }
     out.push_str("</b:Sources>");
     Some((name, out.into_bytes()))
+}
+
+/// The part `bytes` with the citation style `named`, in the encoding it is in and with all else as it is.
+fn restyled(bytes: &[u8], named: &[&str; 3]) -> Option<Vec<u8>> {
+    let text = xml::decoded(bytes)?;
+    let encoded = |text: &str| -> Vec<u8> {
+        match bytes {
+            [0xFF, 0xFE, ..] => std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect(),
+            [0xFE, 0xFF, ..] => std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_be_bytes).collect(),
+            [0xEF, 0xBB, 0xBF, ..] => [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat(),
+            _ => text.as_bytes().to_vec(),
+        }
+    };
+    // What is not read whole would not be written as it was.
+    let text = Some(text).filter(|text| encoded(text) == bytes)?;
+    styled(&text, named).map(|text| encoded(&text))
 }
 
 /// The part `text` with the citation style `named` in the first element's tag, and all else as it is.
@@ -161,11 +187,12 @@ fn styled(text: &str, named: &[&str; 3]) -> Option<String> {
     Some([text.get(..from)?, &out, text.get(to..)?].concat())
 }
 
-/// The properties part of a part made here, by an id that none of the `others` in the package says.
-pub(crate) fn props_xml<'a>(others: impl Iterator<Item = &'a [u8]> + Clone) -> Vec<u8> {
-    let says = |bytes: &[u8], id: &str| bytes.windows(id.len()).any(|window| window.eq_ignore_ascii_case(id.as_bytes()));
-    let ids = (ITEM_ID_END..).map(|end| format!("{ITEM_ID}{end:012X}}}"));
-    let id = ids.into_iter().find(|id| !others.clone().any(|bytes| says(bytes, id))).unwrap_or_default();
+/// The properties part of a part made here, by an id that none of the `others`, the XML parts in the
+/// package, has.
+pub(crate) fn props_xml<'a>(others: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
+    let taken: Vec<String> = others.filter_map(crate::bound::store_id).filter(|id| !id.is_empty()).collect();
+    let mut ids = (ITEM_ID_END..).map(|end| format!("{ITEM_ID}{end:012X}}}"));
+    let id = ids.find(|id| !taken.iter().any(|taken| taken.eq_ignore_ascii_case(id))).unwrap_or_default();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>{}<ds:datastoreItem ds:itemID="{id}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#,
         "\n"
