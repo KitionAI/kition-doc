@@ -280,6 +280,32 @@ mod tests {
         }
     }
 
+    /// The bytes of a few characters are those of two texts, and nothing in them says which. Where they
+    /// are words in GB 18030 they are read so; a yes in Big5 is a `not` and a letter; and words of another
+    /// alphabet that are Chinese characters too are read as those. Each is asked for by its encoding.
+    #[test]
+    fn what_is_text_in_two_encodings_is_read_in_the_first_of_them() {
+        // Thanks, chapter 1 and remarks; yes. A short word, a noun and two words in Polish. Yes, Moscow,
+        // table of contents and abbreviation in Russian.
+        let of = [
+            (BIG5, "\u{8b1d}\u{8b1d}", GB18030),
+            (BIG5, "\u{7b2c}1\u{7ae0}", GB18030),
+            (BIG5, "\u{5099}\u{8a3b}", GB18030),
+            (BIG5, "\u{662f}", WINDOWS_1252),
+            (WINDOWS_1250, "\u{17c}\u{f3}\u{142}ty", BIG5),
+            (WINDOWS_1250, "\u{17b}\u{f3}\u{142}w", BIG5),
+            (WINDOWS_1250, "1. \u{17c}\u{f3}\u{142}ty\r\n2. \u{17a}r\u{f3}d\u{142}o\r\n", BIG5),
+            (WINDOWS_1251, "\u{414}\u{430}", GB18030),
+            (WINDOWS_1251, "\u{41c}\u{41e}\u{421}\u{41a}\u{412}\u{410}", GB18030),
+            (WINDOWS_1251, "\u{421}\u{41e}\u{414}\u{415}\u{420}\u{416}\u{410}\u{41d}\u{418}\u{415}\r\n", GB18030),
+            (WINDOWS_1251, "\u{410}\u{412}\u{410}\u{420}\u{418}\u{42f}", GB18030),
+        ];
+        for (encoding, text, read) in of {
+            let bytes = bytes(text, encoding);
+            assert_eq!(decode(&bytes), decode_as(&bytes, read), "{text}");
+        }
+    }
+
     /// Words of Central Europe or in Cyrillic: read as Western letters, as a longer text of theirs is.
     #[test]
     fn a_short_word_of_another_alphabet_is_not_chinese() {
