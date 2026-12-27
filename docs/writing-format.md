@@ -50,6 +50,7 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `in` | `main`, `selection` | `edit.advancedFind` |
 | `insertMark` | `underline`, `doubleUnderline`, `bold`, `italic`, `strikethrough`, `colorOnly`, `none` | `change.options` |
 | `kind` | `shape`, `textBox`, `chart`, `picture` | `drawing.insert` |
+| `kind` | `text`, `richText`, `checkbox`, `comboBox`, `listBox`, `date`, `image`, `documentPart` | `form.addField` |
 | `kind` | `letters`, `emails`, `envelopes`, `labels`, `directory`, `normal` | `mailMerge.start` |
 | `kind` | `box`, `none` | `page.borders` |
 | `kind` | `page`, `column`, `textWrapping`, `nextPage`, `continuous`, `evenPage`, `oddPage` | `page.break` |
@@ -88,20 +89,15 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 
 ## Defaults
 
-Defaults the engine states in its schemas (other defaults are named in the parameter descriptions).
-
-| Command | Parameter | Default |
-|---|---|---|
-| `comment.resolve` | `resolved` | `true` |
-| `file.print` | `copies` | `1` |
+No schema states a default; the parameter descriptions name the defaults that exist.
 
 ## Commands
 
-288 commands, by menu.
+292 commands, by menu.
 
 ### (no menu)
 
-- `text.insert` (writes): Types text at the caret, replacing the selection, with the formatting at the caret; a select.range step earlier in the same call puts the caret. A new paragraph is paragraph.insert (or text.newParagraph at the caret), a line break page.break {kind: textWrapping}.
+- `text.insert` (writes): Types text at the caret, replacing the selection (the paragraphs a step's `on` names, whole), with the formatting at the caret; a select.range step earlier in the same call puts the caret. A new paragraph is paragraph.insert (or text.newParagraph at the caret), a line break page.break {kind: textWrapping}.
   - `raw` boolean, read by the command beside its listed parameters
   - `text` string
 - `text.move` (writes): Moves the selected text to `to` in one step (dragging it), or with `copy` puts a copy there; the text is selected where it lands. Refused when nothing is selected, when `to` is inside the selection or in another story, or when the selection crosses a table's edge.
@@ -110,7 +106,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `text.newParagraph` (writes): Splits the paragraph at the caret into two (Enter); the new paragraph takes the style's next style. No parameters.
 - `text.tab` (writes): Inserts a tab at the caret; in a list item it demotes the item one level, in a table it moves to the next cell. No parameters.
 - `text.backTab` (writes): Shift+Tab at the caret: promotes a list item one level, or moves to the previous table cell. No parameters.
-- `text.delete` (writes): Deletes the selection, or the character after the caret (Delete). No parameters.
+- `text.delete` (writes): Deletes the selection, or the character after the caret (Delete). The paragraphs a step's `on` names are emptied into one that stays; paragraph.delete takes them away. No parameters.
 - `select.range` (reads): Selects from an anchor position to a focus position (positions as file.selection answers).
   - `anchor` object, a position as file.selection answers
   - `focus` object, a position as file.selection answers
@@ -131,10 +127,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `presence.locate` (reads): Answers page positions for given object-model caret positions, for drawing collaborators' carets.
   - `places` object[], [{"caret": {object, field, offset}, "anchor"?: {object, field, offset}}]
 - `file.layout` (reads): Answers a summary of the laid-out pages: page count, size and which paragraphs fall on each page. No parameters.
-- `paragraph.insert` (writes): Inserts a new paragraph with text after or before a body paragraph, keeping the neighbouring style; answers the new paragraph's id.
+- `paragraph.insert` (writes): Inserts a new paragraph with text after or before a body paragraph, keeping the neighbouring style; the text is written as given, and the neighbour's stays as it is (no AutoCorrect). Answers the new paragraph's id.
   - `after` string, the id of the body paragraph the new one follows, as doc_inspect lists it (p and eight hex digits)
   - `before` string, the id of the body paragraph the new one precedes
   - `text` string, the new paragraph's text, without line breaks
+- `paragraph.delete` (writes): Deletes the paragraphs a step's `on` names, whole: their text and the paragraphs themselves (text.delete leaves an emptied one). One emptied paragraph stays where the document needs one: the only one of a cell, the one after its last table, the one between two tables. No parameters.
 - `drawing.describe` (reads): Answers drawing objects (shapes, pictures, text boxes, charts, ink, groups) with ids, geometry, frame, fill, stroke and text; default: the selected shapes, else all.
   - `ids` string[], the objects by the ids drawing.describe lists, such as ["shape:1"]
 - `drawing.insert` (writes): Inserts a drawing object (shape, text box, chart, or a picture from an image file of the workspace) with geometry, a frame in page points, placement, fill, stroke and text; answers its id.
@@ -145,7 +142,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `geometry` object, {"preset", "adjust"?}
   - `kind` string, one of `shape` | `textBox` | `chart` | `picture`
   - `page` integer, read by the command beside its listed parameters
-  - `picture` object, {path, description?} (an image file of the workspace, for a picture); an image file of the workspace, for a picture
+  - `picture` object, kind picture: the image file to insert
   - `placement` object, the page's id, from 1
   - `stroke` object, the outline: {color?, width? (pt), dash?, cap?, join?, head?, tail?} or {none: true}; head and tail are the arrowheads of a line, each with its kind (none, triangle, stealth, diamond, oval, arrow) and its width and length (small, medium, large)
   - `text` json
@@ -236,7 +233,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 - `edit.cut` (writes): Removes the selection and puts it on the clipboard; answers its text and HTML as edit.copy does. No parameters.
 - `edit.copy` (reads): Copies the selection to the clipboard without changing the document. No parameters.
-- `edit.paste` (writes): Pastes the clipboard (or the given text) at the caret, keeping its formatting.
+- `edit.paste` (writes): Pastes the clipboard (or the given text) at the caret, keeping its formatting; it replaces the selected text, and the paragraphs a step's `on` names.
   - `text` string
 
 ### Home > Editing
@@ -269,7 +266,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Home > Clipboard > Paste
 
-- `edit.pasteSpecial` (writes): Pastes given text, HTML or RTF (or the clipboard) at the caret in a chosen form: formatted, RTF, HTML or plain text.
+- `edit.pasteSpecial` (writes): Pastes given text, HTML or RTF (or the clipboard) at the caret in a chosen form: formatted, RTF, HTML or plain text; it replaces the selected text, and the paragraphs a step's `on` names.
   - `as` string, one of `formatted` | `rtf` | `html` | `text`
   - `html` string
   - `rtf` string
@@ -289,19 +286,19 @@ Defaults the engine states in its schemas (other defaults are named in the param
 ### Home > Font > Font
 
 - `format.set` (writes): Sets several character properties of the selection in one call (font, size, colour, bold, italic, underline…); the general form of the format.* commands.
-  - `props` object, character properties under their stored names, as format.state answers them in props (fontFamily, fontSize, bold, italic, underline, color…); colours are the shared colour ({"rgb": "#C00000"}, {"theme": "accent1"}, color also {"auto": true})
+  - `props` object, the character members to set; one left out stays as it is. The other members are those format.state answers in `props` (language, shading, border, kerningFrom…)
 
 ### Home > Paragraph
 
-- `paragraph.bullets` (writes): Makes the selected paragraphs a bulleted list (with a bullet kind or character), or removes the bullets with off.
+- `paragraph.bullets` (writes): Makes the selected paragraphs a bulleted list (with a bullet kind or character); ones in such a list already stay as they are. Only off: true takes the bullets off.
   - `kind` string, "bullet", or a single bullet character
   - `off` boolean
-- `paragraph.numbering` (writes): Makes the selected paragraphs a numbered list in a format (1., 1), A., a., i., outline), or removes numbering with off.
+- `paragraph.numbering` (writes): Makes the selected paragraphs a numbered list in a format (1., 1), A., a., i., outline); ones in such a list already stay as they are. Only off: true takes the numbers off.
   - `kind` string, one of `numbered` | `numberedParen` | `upperLetter` | `lowerLetter` | `lowerRoman` | `outline`
   - `off` boolean
-- `paragraph.multilevel` (writes): Applies a multilevel list (legal or outline numbering) to the selected paragraphs.
+- `paragraph.multilevel` (writes): Makes the selected paragraphs a multilevel list (legal or outline numbering); ones in such a list already stay as they are. Only off: true takes the numbers off.
   - `kind` string, one of `legal` | `outline`
-  - `off` boolean, read by the command beside its listed parameters
+  - `off` boolean
 - `paragraph.sort` (writes): Sorts the selected paragraphs alphabetically, ascending or descending.
   - `descending` boolean
 - `paragraph.dialog` (reads): Answers a paragraph's formatting as the Paragraph dialog shows it: the caret's paragraph, or the one at path. props holds the paragraph's own settings, in the form paragraph.set takes back unchanged; effective holds them over its style, as laid out (read only).
@@ -330,11 +327,11 @@ Defaults the engine states in its schemas (other defaults are named in the param
 ### Home > Paragraph > Paragraph
 
 - `paragraph.set` (writes): Sets several paragraph properties of the selected paragraphs in one call (alignment, indents, spacing, line spacing, keep options…).
-  - `props` object, paragraph properties as paragraph.dialog answers them (alignment, indents, spacing…); colours (shading, border colours) are the shared colour ({"rgb": "#C00000"}, {"theme": "accent1"})
+  - `props` object, the paragraph members to set; one left out stays as it is. Lengths are points (1 cm is 28.35). The other members are those paragraph.dialog answers in `props` (tabs, borders, shading, numbering, eastAsianLineBreak…); colours are the shared colour ({"rgb": "#C00000"}, {"theme": "accent1"})
 
 ### Home > Styles
 
-- `style.add` (writes): Creates a new paragraph style, based on another style or on the selection's formatting.
+- `style.add` (writes): Creates a new paragraph style, based on another style the document has (Normal when `basedOn` is left out), with the selection's formatting unless `fromSelection` is false.
   - `basedOn` string
   - `fromSelection` boolean
   - `name` string
@@ -446,7 +443,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Insert > Tables
 
-- `table.insert` (writes): Inserts a table at the caret, with the text of its cells when given, optionally with a table style; answers the new table's id and its cells by row (each cell's first paragraph id, where select.range puts the caret).
+- `table.insert` (writes): Inserts a table at the caret, or after the paragraph a step's `on` names, with the text of its cells when given, optionally with a table style; answers the new table's id and its cells by row (each cell's first paragraph id, where select.range puts the caret).
   - `cells` array[], the text of each cell by row, such as [["Region", "Sales"], ["North", "1.2M"]]; rows and columns default to what it fills
   - `columns` integer
   - `rows` integer
@@ -477,7 +474,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `footer.insert` (writes): Sets the footer of the current section from text or a preset layout.
   - `preset` string, one of `blank` | `blankThree` | `pageNumber`
   - `text` string
-- `pageNumber.insert` (writes): Inserts a page number field at the top or bottom of the page or at the caret, aligned left, centre or right (at the caret: the caret's paragraph, when align is given), optionally as Page x of y.
+- `pageNumber.insert` (writes): Inserts a page number field at the top or bottom of the page or at the caret, aligned left, centre or right (at the caret: the caret's paragraph, when align is given), optionally as Page x of y. A header or footer keeps its text: the number goes on a line of its own after it, and takes the place of a number already there.
   - `align` string, one of `left` | `center` | `right`
   - `format` string, like x of y
   - `position` string, one of `top` | `bottom` | `current`
@@ -585,8 +582,10 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Table Layout > Rows & Columns
 
-- `table.insertRowAbove` (writes): Inserts a row above the row at the caret in its table. No parameters.
-- `table.insertRowBelow` (writes): Inserts a row below the row at the caret in its table. No parameters.
+- `table.insertRowAbove` (writes): Inserts a row above the row at the caret in its table, looking as that row; with `cells` a row for each row of texts, with those words in it. Answers the new rows' cells by row (each cell's first paragraph id).
+  - `cells` array[], the text of each new cell by row, such as [["North", "1.2M"], ["South", "0.9M"]], a text for each cell of the row at the caret; without it as many empty rows as are selected
+- `table.insertRowBelow` (writes): Inserts a row below the row at the caret in its table, looking as that row; with `cells` a row for each row of texts, with those words in it. Answers the new rows' cells by row (each cell's first paragraph id).
+  - `cells` array[], the text of each new cell by row, such as [["North", "1.2M"], ["South", "0.9M"]], a text for each cell of the row at the caret; without it as many empty rows as are selected
 - `table.insertColumnLeft` (writes): Inserts a column to the left of the caret's column in its table. No parameters.
 - `table.insertColumnRight` (writes): Inserts a column to the right of the caret's column in its table. No parameters.
 
@@ -594,7 +593,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 - `table.deleteRow` (writes): Deletes the selected rows of the table at the caret. No parameters.
 - `table.deleteColumn` (writes): Deletes the selected columns of the table at the caret. No parameters.
-- `table.deleteTable` (writes): Deletes the whole table at the caret. No parameters.
+- `table.deleteTable` (writes): Deletes the whole table a step's `on` names (`table:…`), or the one at the caret. No parameters.
 - `table.deleteCells` (writes): Deletes the selected cells of the table, shifting the others. No parameters.
 
 ### Table Layout > Merge
@@ -682,49 +681,44 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `header` boolean
 - `table.toText` (writes): Converts the table at the caret to text with tabs, commas or paragraphs between cells.
   - `separator` string, one of `tab` | `comma` | `paragraph`
-- `table.formula` (writes): Inserts a formula field into the table cell at the caret and answers its result: arithmetic (+ - * / ^ %, comparisons), cell references and ranges (B2, B2:C4, B:B, 3:3), ABOVE, BELOW, LEFT and RIGHT, the functions SUM, AVERAGE, COUNT, MAX, MIN, PRODUCT, ABS, INT, MOD, ROUND, SIGN, IF, AND, OR and NOT, and a \# number picture (=SUM(ABOVE) \# "£#,##0.00"). Cells read as numbers allow currency signs and thousands separators (£1,360.50). Update Field (F9) computes it again.
+- `table.formula` (writes): Inserts a formula field into the table cell at the caret (in place of the text of a cell a step's `on` names) and answers its result: arithmetic (+ - * / ^ %, comparisons), cell references and ranges (B2, B2:C4, B:B, 3:3), ABOVE, BELOW, LEFT and RIGHT, the functions SUM, AVERAGE, COUNT, MAX, MIN, PRODUCT, ABS, INT, MOD, ROUND, SIGN, IF, AND, OR and NOT, and a \# number picture (=SUM(ABOVE) \# "£#,##0.00"). Cells read as numbers allow currency signs and thousands separators (£1,360.50). Update Field (F9) computes it again.
   - `formula` string, =SUM(ABOVE) by default
 
 ### Review > Comments
 
-- `comment.add` (writes): Starts a comment thread with its first comment on the selection (or the word at the caret), or on an anchor; answers the thread id.
-  - `anchor` object, Where the thread goes, as KitCommon anchors are written: {ids, field?, range?: {start, end}, page?, quote?, label?}, as comment.anchor answers it for the selection. Without it the selection, or the word at the caret.
-  - `body` string, required, The comment text; each line a paragraph.
-  - `mentions` object[], The people the text mentions: each {person (a principal id), name, start, length}, where the text says "@" and the name, `start` and `length` in UTF-16 units of the text (as JavaScript counts). The text stays plain "@Name"; the mentions are Kition's.
-  - `name` string, The author's display name.
+- `comment.add` (writes): Starts a comment thread at `anchor` with its first comment and answers the thread's id, `{id: "thread:…"}`.
+  - `anchor` object, required, The text the thread is on: whole paragraphs by their `ids`, or characters of them with `range`; or the anchor comment.anchor or comment.list answers, given back whole.
+  - `body` string, required, The comment's text
+  - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
   - `suggest` object, A suggested change: the thread's anchored text becomes `text` ("" deletes it) when an editor accepts it (comment.accept).
-- `comment.reply` (writes): Adds a reply to a comment thread.
-  - `body` string, required, The reply text.
-  - `id` string or integer, required, The thread: `c<n>`, or a tool id `thread:<id>` or `comment:<id>`.
-  - `mentions` object[], The people the text mentions: each {person (a principal id), name, start, length}, where the text says "@" and the name, `start` and `length` in UTF-16 units of the text (as JavaScript counts). The text stays plain "@Name"; the mentions are Kition's.
-  - `name` string
-- `comment.edit` (writes): Replaces a comment's text: the thread's first comment, or the one `comment` names.
-  - `body` string, required, The new text; each line a paragraph.
-  - `comment` string or integer, One comment of the thread; its first by default.
-  - `id` string or integer, required, The thread.
-  - `mentions` object[], The people the new text mentions, as comment.add takes them; without it, the mentions the text still says are kept (moved with their names) and the others dropped.
+- `comment.reply` (writes): Adds a comment at the end of the thread `id` and answers its id, `{id: "comment:…"}`.
+  - `body` string, required, The reply's text
+  - `id` string, required, The thread's id, `thread:…` as comment.list gives it
+  - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
+- `comment.edit` (writes): Changes the text of the comment `id` (`comment:…`) and the people it mentions (none when `mentions` is left out); only its author changes it.
+  - `body` string, required, The comment's new text
+  - `id` string, required, The comment's id, `comment:…` as comment.list gives it
+  - `mentions` object[], The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)
 - `comment.accept` (writes): Accepts a comment thread's suggested change: the thread's anchored text becomes the suggested text as a tracked change (a deletion and an insertion) whose author is who suggested it, whether or not changes are being tracked, and the thread is resolved. Refused when the anchored text changed since the suggestion was made, and for a commenter.
-  - `id` string, The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in.
+  - `id` string, The thread: its id as comment.list gives it, `thread:<id>`; by default the one the selection is in.
 - `comment.reject` (writes): Rejects a comment thread's suggested change: the thread is resolved and the text stays as it is. Refused for a commenter.
-  - `id` string, The thread (`thread:<id>`, or `c<n>`); by default the one the selection is in.
-- `comment.resolve` (writes): Resolves a comment thread, or reopens it with `resolved: false`.
-  - `id` string or integer, The thread; by default the one the selection is in.
-  - `resolved` boolean, default `true`, False reopens the thread.
-- `comment.delete` (writes): Deletes a comment thread with its range, one reply of it, or every thread.
-  - `all` boolean, Every thread of the document.
-  - `comment` string or integer, One reply; without it the whole thread.
-  - `id` string or integer, The thread; by default the one the selection is in.
+  - `id` string, The thread: its id as comment.list gives it, `thread:<id>`; by default the one the selection is in.
+- `comment.resolve` (writes): Marks the thread `id` resolved, or open again with `resolved: false`.
+  - `id` string, required, The thread's id, `thread:…` as comment.list gives it
+  - `resolved` boolean, false opens the thread again (true by default)
+- `comment.delete` (writes): Deletes the comment `id` (`comment:…`; deleting a thread's last comment deletes the thread) or the whole thread (`thread:…`). One who may edit the document deletes any; one who may only comment deletes their own comments, and a thread only when its every comment is their own.
+  - `id` string, required, A comment's id (`comment:…`), or a thread's (`thread:…`) to delete it whole
 - `view.comments` (reads): Shows or hides the comments panel.
   - `value` boolean, Shown (true) or hidden (false); without it, toggles.
 
 ### Comments
 
-- `comment.move` (writes): Gives a comment thread another place: its range moves to the anchor.
-  - `anchor` object, The new place, as comment.anchor answers one.
-  - `id` string or integer, required, The thread.
-- `comment.list` (reads): Lists the comment threads in document order: each with its id, its anchor (ids, field, range, page, quote), whether it is resolved or has lost its place (orphaned), and its comments (id, author, name, body, created); a comment's `mentions` ({person, name, start, length}) and a thread's first comment's `suggest` ({text, quote, outcome?}) when it has them.
-  - `author` string, Only threads with a comment by this author (a principal id or a display name).
-  - `resolved` boolean, Only resolved threads (true) or open ones (false).
+- `comment.move` (writes): Anchors the thread `id` at another place. One who may only comment moves only a thread whose every comment is their own.
+  - `anchor` object, required, The text the thread is on: whole paragraphs by their `ids`, or characters of them with `range`; or the anchor comment.anchor or comment.list answers, given back whole.
+  - `id` string, required, The thread's id, `thread:…` as comment.list gives it
+- `comment.list` (reads): Lists the comment threads with their anchors, resolved state and comments (with the people each mentions), in the document's order, those whose text is gone last: the `thread:…` and `comment:…` ids the other comment commands take. Changes nothing. A thread whose text was deleted is `orphaned`; its `anchor` is the `quote` it was on. A first comment's `suggest` ({text, quote, outcome?}) is the change it suggests.
+  - `author` string, Only threads with a comment by this principal
+  - `resolved` boolean, Only resolved threads (true) or only open ones (false)
 - `comment.anchor` (reads): Answers the selection as a comment anchor for a host that keeps comment threads itself (Kit UI protocol section 7k): the paragraphs' object ids, the text range, the quoted text and the page; null for a caret. No parameters.
 - `comment.locate` (reads): Answers where each of a host's comment anchors is in the document now, after edits: whether it is found, the text it covers, its page, and the rectangles to highlight.
   - `anchors` object[], [{ids: [object], field?, range?: {start, end}, quote?, page?}]
@@ -794,10 +788,6 @@ Defaults the engine states in its schemas (other defaults are named in the param
   - `format` string, one of `docx` | `docm` | `dotx` | `dotm` | `odt` | `rtf`, the format written; default the path's extension
   - `password` string
   - `path` file
-- `file.saveCopy` (reads): Returns a copy of the current document as DOCX bytes for the host to save. The active document keeps its path and save state. No parameters.
-- `file.print` (reads): Answers the pages (every one, or those `pages` names) as the PDF the editor hands to the host's print dialog, `copies` times.
-  - `copies` integer, default `1`, How many copies.
-  - `pages` string, Pages to print, counted from 1, such as 1-3,5; every page without it.
 - `file.close` (writes): Closes the document; unsaved changes are lost unless saved first. No parameters.
 - `file.options` (reads): Answers the editor's options (user name, proofing, autocorrect). No parameters.
 - `file.share` (reads): Answers how to share the document. No parameters.
@@ -962,7 +952,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `citation.sources` (writes): Adds or removes a bibliography source and answers the source list.
   - `add` object, a bibliography source
   - `remove` string, tag of the source to remove
-- `citation.insert` (writes): Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages.
+- `citation.insert` (writes): Inserts a citation of a source (by tag, adding the source when given) at the caret, with pages; after the selected text, which stays.
   - `pages` string
   - `source` object, a bibliography source
   - `tag` string
@@ -999,7 +989,7 @@ Defaults the engine states in its schemas (other defaults are named in the param
 
 ### Picture Format > Accessibility
 
-- `image.altText` (writes): Sets the alternative text of the selected picture.
+- `image.altText` (writes): Sets the alternative text of the selected picture, chart or diagram.
   - `ids` string[], the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object
   - `text` string
 
@@ -1126,6 +1116,37 @@ Defaults the engine states in its schemas (other defaults are named in the param
 - `readAloud.skipCitations` (reads): Sets whether reading aloud skips citations and the bibliography.
   - `value` boolean
 - `readAloud.status` (reads): Answers whether reading aloud is running, its speed and the sentence it is on. No parameters.
+
+### Developer > Controls
+
+- `form.listFields` (reads): Lists the document's fields: its content controls that have a name, in document order, in every story (body, headers, footers, notes). Controls that share a name are one field (linked controls), filled in every place. Each field: name, label, kind, valueKind, value, required, readOnly, locked, and options (with editable) for a comboBox or listBox, multiline for plain text, dateFormat for a date. A repeating section with items (around table rows or paragraphs) is one field of valueKind rows: its value is a list of objects, one per item, and fields lists the fields inside an item (a goods list). A building block control around paragraphs is a field of kind documentPart and valueKind document: it takes another .docx (a letterhead). Group and other controls are no fields. No parameters.
+- `form.fill` (writes): Fills fields by name, all in one undo step: values maps field names (form.listFields' name, matched exactly) to a value of the field's valueKind: text a string (line breaks: a new paragraph in a control around paragraphs, a line break in one inside a paragraph; a plain text field without multiline takes none), boolean true or false, choice one item's value (a comboBox also takes other text), date an ISO 8601 date ("2026-12-18", shown in the field's dateFormat), image an attachment reference {asset: "kition-asset:<sha256>", mime, name?, size?} whose bytes the document's session holds, rows a list of objects (one item per object, each the item's fields by name: the first item is copied once per object and the other items go; an empty list leaves one item with its fields empty; locked, and nothing changes, when a read-only field of another item has a value the first item's has not, which rejected names by its place in the document), document an attachment reference to a .docx (mime application/vnd.openxmlformats-officedocument.wordprocessingml.document) whose body takes the control's place with its styles, lists and pictures (not its sections, headers or footers). An empty text puts the placeholder back. Every control of a field's name takes the value. Answers the receipt: entered (the fields written), unmatched (keys that name no field), omitted (fields given no value), requiredEmpty (always empty: no content control is required) and rejected ([{name, reason}], reason wrongKind, notAnOption, locked (read-only, or around a control that is) or missingAsset); a refused value leaves the others to be written, and nothing is written when no value is taken. Values for two fields of which one is inside the other are an error that names both. A field inside a rows item is named name[index].field in unmatched, omitted and rejected.
+  - `values` object, required, Field name -> value, of the field's valueKind.
+- `form.reset` (writes): Puts fields back to no value: every field, or those fields names. Each shows its placeholder again (a check box is cleared; a repeating section keeps one item, its fields empty); a read-only field keeps its value, and so a repeating section keeps all its items when one after the first has such a value of its own (naming the section is an error then). A field around others keeps its own text, as those would go with it: they are reset themselves, and naming it without them is an error. Answers the fields reset.
+  - `fields` string[], The fields to reset, by name; all of them without it.
+- `form.addField` (writes): Adds a field: a content control around the selected text (in one paragraph), around the selected paragraphs (richText only), or at the caret showing its placeholder (a check box its symbol); a documentPart field goes around the selected paragraphs or the caret's paragraph and takes a document. Answers the field's name.
+  - `checked` boolean, A checkbox field starts checked.
+  - `dateFormat` string, How a date field shows its date: a picture of yyyy, yy, MMMM, MMM, MM, M, dddd, ddd, dd, d and 'text'; "" for the ISO date.
+  - `kind` string, required, one of `text` | `richText` | `checkbox` | `comboBox` | `listBox` | `date` | `image` | `documentPart`, The control: text (plain text), richText, checkbox, comboBox, listBox, date, image, or documentPart (a building block control that takes a .docx).
+  - `label` string, What a person knows the field by (the control's title); "" removes it.
+  - `locked` boolean, The control cannot be deleted (it is still filled).
+  - `multiline` boolean, A plain text field takes line breaks.
+  - `name` string, The field's name (the control's tag), the key form.fill takes; controls of one name are one field. Without it, the first free name of its kind (Text1, Checkbox1, ComboBox1, ListBox1, Date1, Image1, Document1).
+  - `options` object[], A comboBox or listBox field's items: each {value, label}.
+  - `readOnly` boolean, Its content cannot be edited: form.fill refuses it.
+- `form.setProps` (writes): Changes a field's properties, in every control of its name: name, label, options, multiline, dateFormat, locked, readOnly. Answers the field's name.
+  - `dateFormat` string, How a date field shows its date: a picture of yyyy, yy, MMMM, MMM, MM, M, dddd, ddd, dd, d and 'text'; "" for the ISO date.
+  - `field` string, required, The field's name, as form.listFields reads it.
+  - `label` string, What a person knows the field by (the control's title); "" removes it.
+  - `locked` boolean, The control cannot be deleted (it is still filled).
+  - `multiline` boolean, A plain text field takes line breaks.
+  - `name` string, A new name for the field.
+  - `options` object[], A comboBox or listBox field's items: each {value, label}.
+  - `readOnly` boolean, Its content cannot be edited: form.fill refuses it.
+- `form.deleteField` (writes): Deletes a field: every control of its name, with its content. A locked field is refused.
+  - `field` string, required, The field's name, as form.listFields reads it.
+- `form.removeField` (writes): Removes a field: every control of its name goes and its content stays as text. A locked field is refused.
+  - `field` string, required, The field's name, as form.listFields reads it.
 
 ## Examples
 
