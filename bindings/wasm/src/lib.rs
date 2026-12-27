@@ -670,11 +670,19 @@ fn dialog_request(request: Value) -> Option<ToolRequest> {
 impl KitDocument for DocDocument {
     /// Opens a Word document (and the other formats Kition Doc reads).
     fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
+        Self::open_with_password(name, bytes, None).map_err(|error| error.to_string())
+    }
+
+    /// The document keeps the password its file opened with: its saves write a file that opens only
+    /// with it, and never one that anybody opens, until `file.encrypt` takes it away.
+    fn open_with_password(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Self, kition_kit::OpenError> {
+        use kition_doc_engine::io::{needs_password, wrong_password};
+        use kition_kit::OpenError::{PasswordIncorrect, PasswordRequired, Unreadable};
         // Kition Doc's own file: the document its content holds, same id, same objects.
         if is_kdoc(name) || kdm_model::kdoc::is_kdoc(bytes) {
-            let file = kdm_model::kdoc::read(bytes).map_err(|error| error.to_string())?;
+            let file = kdm_model::kdoc::read(bytes).map_err(|error| Unreadable(error.to_string()))?;
             let mut session = files::session(kition_doc_engine::doc::Document::new());
-            session.open_snapshot(&file.content, kition_doc_engine::MemoryBlobs::default()).map_err(|error| error.to_string())?;
+            session.open_snapshot(&file.content, kition_doc_engine::MemoryBlobs::default()).map_err(|error| Unreadable(error.to_string()))?;
             session.read_from(kition_doc_engine::opened::Opened::default());
             session.dirty = false;
             // Its format, which takes no password (`file.encrypt`).
@@ -682,12 +690,25 @@ impl KitDocument for DocDocument {
             session.unknown_entries = file.extra.len();
             return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
         }
-        let Opening { doc, unread, file, .. } = kition_doc_engine::io::open_file(name, bytes, None)?;
+        let Opening { doc, unread, file, encrypted } = kition_doc_engine::io::open_file(name, bytes, password).map_err(|message| match message {
+            message if needs_password(&message) => PasswordRequired,
+            message if wrong_password(&message) => PasswordIncorrect,
+            message => Unreadable(message),
+        })?;
         let (doc, file) = files::as_saved(name, doc, file);
         let mut session = files::session(doc);
         session.unread_parts = unread;
+        session.password = password.filter(|_| encrypted).map(kition_doc_engine::io::Password::new);
         session.read_from(file.numbered_as(session.doc.clone()));
         Ok(Self::from_session(session).named(name))
+    }
+
+    fn file_encrypted(name: &str, bytes: &[u8]) -> bool {
+        !is_kdoc(name) && kition_doc_engine::io::is_encrypted(bytes)
+    }
+
+    fn encrypted(&self) -> bool {
+        self.session.borrow().password.is_some()
     }
 
     /// A file as a new document (`KitTemplates 1.0` TI1, as `file.fork` forks it): a `.kdoc`
@@ -1174,6 +1195,8 @@ impl KitDocument for DocDocument {
         // What is saved next goes over the new file.
         let read = self.session.borrow().doc.clone();
         let opened = fresh.session.borrow().opened.numbered_as(read);
+        // With the password that opened it: the next save writes the file under the one it has now.
+        self.session().password = fresh.session.borrow().password.clone();
         self.session().read_from(opened);
         // The retained KDM state follows text edits before the caret as well as paragraph moves.
         state["positions"] = Self::state_of(&self.session.borrow())["positions"].clone();
@@ -1257,8 +1280,18 @@ impl KitDocument for DocDocument {
     /// The document's own file is written whatever became of its pictures: what a person wrote is
     /// never held back by one. What it lacks is noted, for the editor and the summary to say
     /// (`left_out`), and the next save tries again. A copy that would lack a picture is refused.
+    ///
+    /// A document with a password is written in no format that has no place for one: everybody could
+    /// read that file.
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
         let name = name.unwrap_or("document.docx");
+        if self.encrypted() && !kition_doc_engine::io::can_encrypt(name) {
+            return Err(format!(
+                "this document opens only with its password, and a .{} file has no place for one: save it as a Word document (.docx), or take the \
+                 password away first (file.encrypt)",
+                left_out::format_of(name)
+            ));
+        }
         let own = self.is_own_file(name);
         let extension = |name: &str| std::path::Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
         if let Some(file) = &self.checkpoint_file

@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-open-password
+feature: doc.file.info
+intent: >-
+  A Word document saved with a password could not be opened again: nothing asked for the password. It
+  now says that it wants one, tells a wrong password from a damaged file, and opens with the right
+  one. The document keeps the password over edits, saves and a file another program saved; it is
+  written in no format that anybody could read, and in none without the password unless
+  `file.encrypt` took it away. No answer or message holds a password.
+layer: gate
+dimension: [security, function]
+source: { kind: synthetic, from: kition-sdk engine contract E25, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: open_password }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

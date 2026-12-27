@@ -74,6 +74,11 @@ pub fn wrong_password(err: &str) -> bool {
     err.contains(kition_doc_docx::WRONG_PASSWORD)
 }
 
+/// Is this a Word file encrypted with a password, which no document is read from without it?
+pub fn is_encrypted(bytes: &[u8]) -> bool {
+    kition_doc_docx::is_encrypted(bytes)
+}
+
 /// Can files with this extension be saved with a password (Word's packages)?
 pub fn can_encrypt(name: &str) -> bool {
     is_word_package(&ext_of(name))

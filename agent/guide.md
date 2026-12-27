@@ -234,8 +234,9 @@ back; of a field around others, name the inner ones. Make and change fields with
 only the fields' content (the file's document protection).
 
 `file.encrypt {"password": "…"}` saves a `.docx` so that it opens only with the password (`null`
-takes it away). Kition Doc does not ask for a password yet: once closed, the file opens in the office
-programs that do, not here and not for you. Say so before you set one.
+takes it away). The document stays under it over edits and saves, and is saved in no format that has
+no place for one. The editor asks a person for the password; no call of yours takes one, so once the
+document is closed you may be answered `password-required`. Say so before you set one.
 
 Two kinds of field only documents have. A repeating section (`kind` `repeatingSection`, `valueKind`
 `rows`) repeats table rows or paragraphs, such as a contract's goods list: its `value` is a list of
