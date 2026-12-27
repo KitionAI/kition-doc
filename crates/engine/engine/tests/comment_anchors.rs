@@ -196,6 +196,22 @@ fn a_selection_across_paragraphs_anchors_all_of_them() {
     assert!(rects.len() >= 2, "both lines highlighted: {found}");
 }
 
+/// A quote holds the beginning of a long selection: the anchor is found over all of it, where it was and
+/// where typing before it moved it to.
+#[test]
+fn a_selection_longer_than_a_quote_is_found_whole() {
+    let mut s = new_session();
+    let long = "0123456789".repeat(80);
+    type_at(&mut s, 1, 0, &long);
+    let anchor = anchor_on(&mut s, &long);
+    assert_eq!(anchor["quote"].as_str().map(str::len), Some(500), "{anchor}");
+    let found = locate(&mut s, &anchor);
+    assert_eq!((found["text"].as_str(), &found["exact"]), (Some(long.as_str()), &json!(true)), "{found}");
+    type_at(&mut s, 1, 0, "Before ");
+    let found = locate(&mut s, &anchor);
+    assert_eq!(found["text"].as_str(), Some(long.as_str()), "{found}");
+}
+
 #[test]
 fn comments_read_from_a_docx_leave_the_anchor_alone() {
     let mut s = new_session();

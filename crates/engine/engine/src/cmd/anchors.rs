@@ -31,6 +31,8 @@ pub const PART: &str = "doc:part:";
 /// At most this many ids, and characters of a quote (the protocol's limits).
 const MAX_IDS: usize = 256;
 const MAX_QUOTE: usize = 500;
+/// The comments part cuts a quote at 500 UTF-16 units, one less where the last is half a character.
+const CUT_UNITS: usize = 499;
 /// At most this many anchors are found in one call, or one for each of the document's comments
 /// when it has more: every thread of a document is found at once.
 const MAX_ANCHORS: usize = 1024;
@@ -369,7 +371,9 @@ fn nearest(found: &[usize], near: Option<usize>) -> Option<usize> {
 /// Where `value` (an anchor) is in this view: its story, and the start and end in the story's
 /// flow, and whether its quote is still exactly where its range says.
 fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(StoryRef, usize, usize, bool)> {
-    let quote: Vec<char> = value.get("quote").and_then(Value::as_str).unwrap_or("").chars().filter(|&c| !left_out(c) && c != OBJ).collect();
+    let quoted = value.get("quote").and_then(Value::as_str).unwrap_or("");
+    let cut = quoted.chars().count() >= MAX_QUOTE || quoted.encode_utf16().count() >= CUT_UNITS;
+    let quote: Vec<char> = quoted.chars().filter(|&c| !left_out(c) && c != OBJ).collect();
     let place = expected(s, flows, value);
     let story = place.map_or(StoryRef::Body, |(story, _, _)| story);
     let (at, to) = place.map_or((None, None), |(_, at, to)| (at, to));
@@ -380,16 +384,22 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
         return Some((story, at, to.unwrap_or(at).clamp(at, len), true));
     }
     let n = quote.len();
+    // A quote as long as one may be is the beginning of what was selected: the range has the rest.
+    let rest = match (at, to) {
+        (Some(at), Some(to)) if cut => to.saturating_sub(at).saturating_sub(n),
+        _ => 0,
+    };
+    let end = |quoted: usize| quoted.saturating_add(rest).min(len);
     // Where the range says.
     if let Some(at) = at
         && flow.chars.get(at..at.saturating_add(n)) == Some(quote.as_slice())
     {
-        return Some((story, at, at + n, true));
+        return Some((story, at, end(at + n), true));
     }
     // The quote moved (edits before it, or offsets from a KDM state that has seen other edits):
     // its occurrence nearest where the range says.
     if let Some(i) = nearest(&flow.find_all(&quote), at) {
-        return Some((story, i, i + n, false));
+        return Some((story, i, end(i + n), false));
     }
     // Edited inside: its start and its end, around the edit, near where it was: the longest of
     // the quote's first and last characters (half of it, then fewer, at least 3) still there.
@@ -408,7 +418,7 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
             k /= 2;
         }
         match (head, tail) {
-            (Some((h, _)), Some((t, l))) if t >= h && t + l <= h + 2 * n + 32 => return Some((story, h, t + l, false)),
+            (Some((h, _)), Some((t, l))) if t >= h && t + l <= h + 2 * n + 32 => return Some((story, h, end(t + l), false)),
             (Some((h, l)), _) => return Some((story, h, h + l, false)),
             (None, Some((t, l))) => return Some((story, t, t + l, false)),
             (None, None) => {}
