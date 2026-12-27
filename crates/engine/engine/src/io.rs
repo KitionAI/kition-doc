@@ -84,6 +84,19 @@ pub fn can_encrypt(name: &str) -> bool {
     is_word_package(&ext_of(name))
 }
 
+/// Refuses a file named `name` of a document that opens only with a password, when that format has no place
+/// for one: everybody could read the file.
+pub fn keeps_password(name: &str) -> Result<(), String> {
+    if can_encrypt(name) {
+        return Ok(());
+    }
+    Err(format!(
+        "this document opens only with its password, and a .{} file has no place for one: save it as a Word document (.docx), or take the password \
+         away first (file.encrypt)",
+        ext_of(name)
+    ))
+}
+
 /// Parse a document from bytes; `name` gives the format by extension.
 pub fn open_bytes(name: &str, bytes: &[u8]) -> Result<Document, String> {
     open_bytes_with(name, bytes, None).map(|(doc, _)| doc)

@@ -54,6 +54,13 @@ impl DocDocument {
     pub fn open_with_kdm_state_keeping(name: &str, bytes: &[u8], snapshot: &[u8], blobs: &[u8], file_unchanged: bool) -> Result<Self, String> {
         match restore(name, bytes, snapshot, blobs, file_unchanged) {
             Ok((mut session, is_file)) => {
+                // What a `.kdoc` holds that this build does not know, the KDM state does not say.
+                let kdoc_extra = if kdm_model::kdoc::is_kdoc(bytes) {
+                    kdm_model::kdoc::KDOC.read(bytes).map_err(|error| error.to_string())?.extra
+                } else {
+                    Vec::new()
+                };
+                session.unknown_entries = kdoc_extra.len();
                 // Saved with nothing new, the document writes the file's bytes again, unless the
                 // KDM state holds more than the file (a commenter's comments).
                 let checkpoint_file = if bytes.is_empty() || !is_file {
@@ -61,7 +68,7 @@ impl DocDocument {
                 } else {
                     Some(crate::CheckpointFile { name: name.to_owned(), version: session.version().map_err(engine_error)?, bytes: bytes.to_vec() })
                 };
-                Ok(Self { checkpoint_file, ..Self::from_session(session).named(name) })
+                Ok(Self { checkpoint_file, kdoc_extra, ..Self::from_session(session).named(name) })
             }
             Err(_) => Self::open(name, bytes),
         }

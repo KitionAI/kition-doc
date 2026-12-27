@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-kdoc-entries-after-a-reread
+feature: doc.file.kdoc
+intent: >-
+  The entries of a `.kdoc` that this kit does not know are written back also when the file was opened
+  with the state stored beside it, or was read again because another program saved it. They were
+  gone after the next save.
+layer: gate
+dimension: [data-safety]
+source: { kind: synthetic, from: a .kdoc with an entry of its own that the test makes, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: file_formats, filter: a_kdoc_opened_with_its_stored_state_or_read_again_keeps_the_entries_too }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-27"
+timeout_s: 900

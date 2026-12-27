@@ -58,15 +58,22 @@ impl DocDocument {
 
     /// The document as a copy in the format of `name`, for the editor to write beside its file. A
     /// picture whose bytes are not here refuses it, in the document's own format too; a `.kdoc` only
-    /// names its pictures, which the editor sees to.
+    /// names its pictures, which the editor sees to. What is known of the document's own file stays as it
+    /// is, a save of it that nobody answered with the rest.
     pub fn copy_as(&self, name: &str) -> Result<Vec<u8>, String> {
+        if self.encrypted() {
+            kition_doc_engine::io::keeps_password(name)?;
+        }
         if !matches!(format_of(name).as_str(), "kdoc" | "txt") {
             self.session().has_its_pictures(kition_doc_engine::io::can_encrypt(name)).map_err(|error| error.to_string())?;
         }
-        let bytes = self.save(Some(name));
-        // The document's own file is as it was.
-        self.session.borrow_mut().save_dropped();
-        bytes
+        if let Some(file) = self.unchanged_file(name) {
+            return Ok(file);
+        }
+        if crate::is_kdoc(name) {
+            return self.session().kdoc_bytes(&self.kdoc_extra).map_err(|error| error.to_string());
+        }
+        self.session().copy_to_keep(name, crate::files::served())
     }
 
     /// What a file of the document lacks: `{"pictures", "pages", "parts", "names"}`, how many of the

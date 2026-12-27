@@ -437,12 +437,16 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
         kition_doc_docx::check_password(pw).map_err(|e| CmdError::Params(e.to_string()))?;
         s.password = Some(crate::io::Password::new(pw));
     }
+    // The password in force, be it given here or the one the document was opened with.
+    if s.password.is_some() {
+        crate::io::keeps_password(&path.to_string_lossy()).map_err(CmdError::Disabled)?;
+    }
     s.stamp_save();
     if let Err(error) = s.file_bytes(&path.to_string_lossy(), &s.doc).and_then(|bytes| crate::io::write_path(&path, &bytes)) {
         s.save_dropped();
         return Err(CmdError::Failed(error));
     }
-    let encrypted = s.password.is_some() && crate::io::can_encrypt(&path.to_string_lossy());
+    let encrypted = s.password.is_some();
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if ["docx", "docm", "dotx", "dotm", "odt", "rtf", "json"].contains(&ext.as_str()) {
         s.path = Some(path.clone());

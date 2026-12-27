@@ -216,6 +216,38 @@ fn a_kdoc_keeps_entries_it_does_not_know() {
     assert_eq!(entry(&saved, "later/notes.bin"), [9, 8, 7, 0, 255]);
 }
 
+/// So are they when the document is opened with the KDM state a host stored of it, edited or not, and when
+/// its file is read again because another program changed it: then those the file has now.
+#[test]
+fn a_kdoc_opened_with_its_stored_state_or_read_again_keeps_the_entries_too() {
+    const NAME: &str = "Notes.kdoc";
+    let mut made = DocDocument::create(NAME, 0, 0).unwrap();
+    made.execute("text.insert", json!({ "text": "Harbour works" })).unwrap();
+    let plain = made.save(Some(NAME)).unwrap();
+    let with = |name: &str| {
+        let mut container = kdm_model::kdoc::KDOC.read(&plain).unwrap();
+        container.extra.push((name.into(), vec![9, 8, 7, 0, 255]));
+        kdm_model::kdoc::KDOC.write(&container).unwrap()
+    };
+    let says = |doc: &mut DocDocument| doc.execute("file.export", json!({ "format": "docx" })).unwrap()["note"].to_string();
+    let file = with("later/notes.bin");
+    let (snapshot, blobs) = {
+        let mut doc = DocDocument::open(NAME, &file).unwrap();
+        (doc.snapshot().unwrap(), doc.blobs().unwrap())
+    };
+    for unchanged in [true, false] {
+        let mut doc = DocDocument::open_with_kdm_state_keeping(NAME, &file, &snapshot, &blobs, unchanged).unwrap();
+        doc.execute("text.insert", json!({ "text": "x" })).unwrap();
+        assert_eq!(entry(&doc.save(Some(NAME)).unwrap(), "later/notes.bin"), [9, 8, 7, 0, 255]);
+        assert!(says(&mut doc).contains("1 entry of the .kdoc"));
+    }
+    let mut doc = DocDocument::open(NAME, &plain).unwrap();
+    assert!(!says(&mut doc).contains("entry of the .kdoc"));
+    assert!(doc.reconcile_reread(&DocDocument::open(NAME, &with("later/other.bin")).unwrap()).unwrap());
+    assert_eq!(entry(&doc.save(Some(NAME)).unwrap(), "later/other.bin"), [9, 8, 7, 0, 255]);
+    assert!(says(&mut doc).contains("1 entry of the .kdoc"));
+}
+
 /// A Word document made of it has no place for them, and the answer says so.
 #[test]
 fn an_export_says_that_it_has_not_the_entries_it_does_not_know() {

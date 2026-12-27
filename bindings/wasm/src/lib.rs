@@ -196,6 +196,16 @@ struct Listed {
 }
 
 impl DocDocument {
+    /// The file the document was opened from, for one named `name` of that format, while the document is
+    /// what it was then. Those bytes are a file without a password: one set since is a change to write.
+    pub(crate) fn unchanged_file(&self, name: &str) -> Option<Vec<u8>> {
+        let file = self.checkpoint_file.as_ref()?;
+        if extension_of(name) != extension_of(&file.name) || self.encrypted() {
+            return None;
+        }
+        self.session().version().is_ok_and(|version| version == file.version).then(|| file.bytes.clone())
+    }
+
     /// Remembers the chart `command` inserted (`drawing.insert` of `kind: "chart"`), if it did.
     pub(crate) fn note_inserted_chart(&mut self, command: &str, params: &Value, answer: &Value) {
         let chart = command == "drawing.insert" && params.get("kind").and_then(Value::as_str) == Some("chart");
@@ -633,6 +643,11 @@ fn straight(pixels: &mut [u8]) {
             }
         }
     }
+}
+
+/// The extension of `name`, in lower case.
+fn extension_of(name: &str) -> String {
+    std::path::Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase()
 }
 
 /// Whether `name` is a `.kdoc` file (Kition Doc's own format).
@@ -1199,6 +1214,9 @@ impl KitDocument for DocDocument {
         // With the password that opened it: the next save writes the file under the one it has now.
         self.session().password = fresh.session.borrow().password.clone();
         self.session().read_from(opened);
+        // With what else it holds now that this build does not know.
+        self.kdoc_extra.clone_from(&fresh.kdoc_extra);
+        self.session().unknown_entries = fresh.kdoc_extra.len();
         // The retained KDM state follows text edits before the caret as well as paragraph moves.
         state["positions"] = Self::state_of(&self.session.borrow())["positions"].clone();
         self.restore_selection_state(&state)?;
@@ -1286,26 +1304,16 @@ impl KitDocument for DocDocument {
     /// read that file.
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
         let name = name.unwrap_or("document.docx");
-        if self.encrypted() && !kition_doc_engine::io::can_encrypt(name) {
-            return Err(format!(
-                "this document opens only with its password, and a .{} file has no place for one: save it as a Word document (.docx), or take the \
-                 password away first (file.encrypt)",
-                left_out::format_of(name)
-            ));
+        if self.encrypted() {
+            kition_doc_engine::io::keeps_password(name)?;
         }
         let own = self.is_own_file(name);
-        let extension = |name: &str| std::path::Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
-        if let Some(file) = &self.checkpoint_file
-            && extension(name) == extension(&file.name)
-            // Those bytes are a file without a password: one set since is a change to write.
-            && self.session.borrow().password.is_none()
-            && self.session().version().is_ok_and(|version| version == file.version)
-        {
+        if let Some(bytes) = self.unchanged_file(name) {
             self.session().wrote_state();
             if own {
                 self.left_out.borrow_mut().lacking = Default::default();
             }
-            return Ok(file.bytes.clone());
+            return Ok(bytes);
         }
         // Kition Doc's own file: the KDM state's content.
         if is_kdoc(name) {
@@ -1319,7 +1327,7 @@ impl KitDocument for DocDocument {
         }
         // Another format holds the pictures themselves. Plain text holds none, and only a Word
         // package the parts kept verbatim.
-        let (pictures, parts) = (extension(name) != "txt", kition_doc_engine::io::can_encrypt(name));
+        let (pictures, parts) = (extension_of(name) != "txt", kition_doc_engine::io::can_encrypt(name));
         if own {
             let mut lacking = if pictures { self.session().lacking() } else { Default::default() };
             if !parts {

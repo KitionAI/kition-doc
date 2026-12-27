@@ -13,6 +13,7 @@ source: { kind: synthetic, from: kition-sdk engine contract E25, license: owned 
 input: []
 steps:
   - cargo-test: { package: kition-doc-kit, test: open_password }
+  - cargo-test: { package: kition-doc-engine, lib: true, filter: a_document_with_a_password_is_saved_in_no_format_without_one }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 since: "2026-12-26"

@@ -118,6 +118,28 @@ fn a_format_without_a_password_is_not_written() {
     assert!(doc.save(Some("Contract.kdoc")).is_ok());
 }
 
+/// A copy says nothing of the document's own file: a save of that which nobody answered may have reached it,
+/// so a document undone since is still to save, whether the copy was written or refused.
+#[test]
+fn a_copy_leaves_a_save_that_nobody_answered() {
+    let plain = DocDocument::create(NAME, 0, 0).unwrap().save(None).unwrap();
+    for (file, copies) in [(encrypted(), ["Copy.kdoc", "Copy.docx"]), (plain, ["Copy.docx", "Copy.kdoc"])] {
+        let locked = DocDocument::file_encrypted(NAME, &file);
+        for copy in copies {
+            let mut doc = DocDocument::open_with_password(NAME, &file, Some(PASSWORD)).unwrap();
+            insert(&mut doc, "Clause four. ");
+            doc.save(None).unwrap();
+            doc.execute("edit.undo", json!({})).unwrap();
+            assert!(doc.dirty(), "the save may be on the file");
+            assert_eq!(doc.copy_as(copy).is_err(), locked && copy.ends_with(".kdoc"), "{copy}");
+            assert!(doc.dirty(), "{copy} takes nothing back");
+            // It did reach the file, which has the clause the document has not.
+            doc.mark_saved();
+            assert!(doc.dirty(), "{copy}");
+        }
+    }
+}
+
 /// What a host stored of the document would hold its text in the clear (document data D21): none is
 /// taken for a file that opens only with a password.
 #[test]

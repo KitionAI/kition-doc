@@ -853,7 +853,17 @@ impl Session {
     /// The document as a copy for the host to write beside its file, as [`Session::file_bytes`] but
     /// without the document's password ([`Session::with_password`]). No save goes over it.
     pub fn copy_bytes(&self, name: &str) -> Result<Vec<u8>, String> {
-        self.opened.copy(&self.doc, name)?.map_or_else(|| crate::io::save_bytes(name, &self.doc), Ok)
+        self.copy_of(name, &self.doc)
+    }
+    fn copy_of(&self, name: &str, doc: &Document) -> Result<Vec<u8>, String> {
+        self.opened.copy(doc, name)?.map_or_else(|| crate::io::save_bytes(name, doc), Ok)
+    }
+    /// The document as a copy that opens with its password alone, with the stamp a save gives it, or as
+    /// it is where its commands stamped it (`as_is`). What is known of the document's own file stays: a
+    /// save of that which nobody answered is on its way still, and what is to save is.
+    pub fn copy_to_keep(&self, name: &str, as_is: bool) -> Result<Vec<u8>, String> {
+        let bytes = if as_is { self.copy_of(name, &self.doc) } else { self.copy_of(name, &self.stamp_of(&self.doc)) }?;
+        self.with_password(name, bytes)
     }
     /// `bytes`, the document as the file `name` names, which opens with the document's password alone.
     pub fn with_password(&self, name: &str, bytes: Vec<u8>) -> Result<Vec<u8>, String> {

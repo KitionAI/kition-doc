@@ -2928,6 +2928,39 @@ fn password_protected_documents_round_trip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A document that opens only with its password is written in no format that has no place for one, whether
+/// the call names the password or not: nothing is written, and the document stays the file it is.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_document_with_a_password_is_saved_in_no_format_without_one() {
+    let dir = scratch_dir("password-format");
+    let path = dir.join("secret.docx");
+    let mut made = s();
+    run(&mut made, "file.setText", json!({"text": "Quarterly numbers"}));
+    run(&mut made, "file.save", json!({"path": path.to_string_lossy(), "password": "hunter2"}));
+    let mut s = s();
+    run(&mut s, "file.open", json!({"path": path.to_string_lossy(), "password": "hunter2"}));
+    run(&mut s, "text.insert", json!({"text": "Q3 "}));
+    for name in ["copy.rtf", "copy.odt", "copy.txt", "copy.json"] {
+        let other = dir.join(name);
+        for command in ["file.save", "file.saveAs"] {
+            let refused = s.run(command, &json!({"path": other.to_string_lossy()})).unwrap_err().to_string();
+            assert!(refused.contains("only with its password") && refused.contains("file.encrypt"), "{command} {name}: {refused}");
+            assert!(!other.exists(), "{command} {name}");
+        }
+    }
+    let refused = s.run("file.saveAs", &json!({"path": path.to_string_lossy(), "format": "rtf"})).unwrap_err().to_string();
+    assert!(refused.contains("only with its password") && !dir.join("secret.rtf").exists(), "{refused}");
+    assert!(s.password.is_some() && s.dirty && s.path.as_deref() == Some(path.as_path()));
+    run(&mut s, "file.save", json!({}));
+    assert!(kition_doc_docx::is_encrypted(&std::fs::read(&path).unwrap()));
+    // Without the password it is written as any other.
+    run(&mut s, "file.encrypt", json!({"password": null}));
+    run(&mut s, "file.saveAs", json!({"path": path.to_string_lossy(), "format": "rtf"}));
+    assert!(dir.join("secret.rtf").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Shape Format › Shape Effects: presets and custom values apply to the selected shape,
 /// an omitted key is kept, hostile numbers are clamped and each change is one undo step.
 #[test]
