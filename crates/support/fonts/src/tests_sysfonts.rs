@@ -557,8 +557,9 @@ fn lent_fonts_come_first_once_and_move_the_revision() {
 fn lendable_families_are_kept_as_the_host_gave_them() {
     let db = FontDb::with_font_dirs(Vec::new());
     assert!(db.lendable().is_empty());
-    db.set_lendable(vec![("SimSun".into(), Some("宋体".into())), ("Inter".into(), None)]);
-    assert_eq!(db.lendable(), vec![("SimSun".to_owned(), Some("宋体".to_owned())), ("Inter".to_owned(), None)]);
+    db.set_lendable(vec![("SimSun".into(), vec!["宋体".into(), "宋體".into()]), ("Inter".into(), Vec::new())]);
+    assert_eq!(db.lendable(), vec![("SimSun".to_owned(), vec!["宋体".to_owned(), "宋體".to_owned()]), ("Inter".to_owned(), Vec::new())]);
+    assert!(db.face("宋體", "Regular").named("SimSun"), "found by any of its names");
 }
 
 /// A lent face is found by its family's name in another language ("宋体" for SimSun), as a
