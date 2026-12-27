@@ -4,7 +4,8 @@
 //! command acts on a selection. When other paragraphs are between the named ones, that selection
 //! holds them too, and they were not named: a command that sets formatting ([`EACH`]) then acts on
 //! each run of neighbouring named paragraphs in turn, as one step, and any other command that acts
-//! on the selection is refused, naming the paragraphs between. A command that sets a section's page
+//! on the selection is refused, naming the paragraphs between. `edit.replace` looks for its text in the
+//! named paragraphs and in no other. A command that sets a section's page
 //! ([`SECTIONS`]) acts on each section one of the named paragraphs is in, in turn.
 //!
 //! A command that puts something new in the document ([`INSERTS`]) replaces the selected text, as
@@ -215,6 +216,10 @@ impl DocDocument {
             return Err(format!(
                 "invalid_params: {command}: `on` names a table (`{table}`), and this command acts on paragraphs: give those of the cells it is for, as doc_inspect with `target: {{\"id\": \"{table}\"}}` lists them (table.deleteTable deletes a table)"
             ));
+        }
+        if command == "edit.replace" {
+            session.act_on_paragraphs(named.paragraphs.clone());
+            return Ok(());
         }
         if inserts(command, params, named) {
             let end = session.sel.focus.clone();

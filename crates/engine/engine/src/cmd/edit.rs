@@ -493,7 +493,7 @@ fn replace(s: &mut Session, v: &Value) -> CmdResult {
     let mut replaced = 0;
     if results.iter().any(|(x, y)| *x == a && *y == b) {
         let with = s.find.replace.clone();
-        super::type_text(s, &with)?;
+        super::replace_text(s, &with)?;
         replaced = 1;
     }
     let moved = step(s, 1).is_ok();
@@ -516,8 +516,14 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
     let story = s.sel.focus.story;
     let mut results = search(s, story)?;
     let place = if s.named {
-        let (a, b) = s.sel.ordered();
-        results.retain(|(x, y)| *x >= a && *y <= b);
+        let paragraphs = std::mem::take(&mut s.named_paragraphs);
+        if paragraphs.is_empty() {
+            let (a, b) = s.sel.ordered();
+            results.retain(|(x, y)| *x >= a && *y <= b);
+        } else {
+            // A match is in one paragraph.
+            results.retain(|(x, _)| paragraphs.binary_search_by(|at| (at.story, &at.path).cmp(&(x.story, &x.path))).is_ok());
+        }
         "what `on` names"
     } else if story == StoryRef::Body {
         "the body"
@@ -552,7 +558,7 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
         // As the match a person has selected is replaced: a line break makes a paragraph.
         s.sel = Selection { anchor: a, focus: b };
         let with = s.find.replace.clone();
-        super::type_text(s, &with)?;
+        super::replace_text(s, &with)?;
         s.find.results = search(s, story)?;
         s.find.current = 0;
         let mut answer = found(s, false);
@@ -586,13 +592,14 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
     let story = s.sel.focus.story;
     let with = s.find.replace.clone();
     let n = results.len();
+    let before = s.sel.clone();
     // Single Replace interprets paragraph and manual breaks as edits, not literal characters.
     let type_each = s.doc.settings.track_changes || with.contains(['\r', '\u{2029}', '\u{000B}']);
     // Replace from the end so earlier positions stay valid.
     for (a, b) in results.into_iter().rev() {
         if type_each {
             s.sel = Selection { anchor: a, focus: b };
-            super::type_text(s, &with)?;
+            super::replace_text(s, &with)?;
             continue;
         }
         let props = super::replacing_props(s, &a, &b);
@@ -600,6 +607,10 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
         s.doc.delete_range(&a, &b)?;
         s.doc.insert_text(&a, &with, &props)?;
         super::dress_drop_cap(s, &a, letter)?;
+    }
+    // Without a match in the caret's story, the caret is where it was.
+    if s.sel.focus.story != story {
+        s.sel = before;
     }
     s.status = match story {
         StoryRef::Body => format!("All done. We made {n} replacements."),

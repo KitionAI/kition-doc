@@ -115,6 +115,27 @@ fn a_format_of_paragraphs_apart_is_one_undo_step() {
     assert_eq!(styles(&doc), before, "one Undo");
 }
 
+/// Replace looks in the paragraphs a step names, and in none between them; in the cells of a table too.
+#[test]
+fn a_replace_in_paragraphs_apart_leaves_those_between() {
+    let bytes = fixture();
+    let mut doc = open(&bytes);
+    let ids = body_ids(&doc);
+    let texts = |doc: &DocDocument| -> Vec<String> {
+        doc.inspect().unwrap()["blocks"].as_array().unwrap()[6..=10].iter().map(|b| b["text"].as_str().unwrap_or_default().to_owned()).collect()
+    };
+    let before = texts(&doc);
+    let replace = |doc: &mut DocDocument, on: &[&String], text: &str, with: &str| {
+        doc.set_context(&CallContext { on: on.iter().map(|id| json!(id)).collect(), part: None, time: None }).unwrap();
+        let params = json!({ "text": text, "replacement": with, "all": true });
+        doc.execute_as("edit.replace", params, &kition_doc_engine::Origin::agent("agent:test")).unwrap()["replaced"].clone()
+    };
+    assert_eq!(replace(&mut doc, &[&ids[6], &ids[8], &ids[10]], "matter", "case"), json!(3));
+    for (k, (was, is)) in before.iter().zip(&texts(&doc)).enumerate() {
+        assert_eq!(*is, if k % 2 == 0 { was.replace("matter", "case") } else { was.clone() }, "paragraph {}", k + 6);
+    }
+}
+
 /// A step refused part-way leaves nothing of itself. The page of the first named paragraph has room
 /// for the margins, the page of the last one has not: neither section gets them, and the next Undo
 /// takes back the edit before the refused one.

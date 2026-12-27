@@ -330,6 +330,20 @@ fn dress_drop_cap(s: &mut Session, at: &Pos, look: Option<CharProps>) -> Result<
 /// changes. Text an agent gives for a stretch of one paragraph leaves the runs at its ends whose
 /// words stay as they are ([`kition_doc_doc::Paragraph::changed_by`]).
 pub fn type_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
+    write_over(s, text, split_para)
+}
+
+/// Writes `text` in the place of the selected match of a search: in the match's formatting, whatever
+/// a person chose at the caret, and a paragraph for each paragraph separator, in a list too.
+pub(crate) fn replace_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
+    s.pending = None;
+    write_over(s, text, break_para)
+}
+
+/// How a paragraph separator in a text makes a paragraph.
+type Split = fn(&mut Session, &Pos) -> Result<Pos, CmdError>;
+
+fn write_over(s: &mut Session, text: &str, split: Split) -> Result<(), CmdError> {
     let (a, b) = s.sel.ordered();
     if a != b
         && a.path == b.path
@@ -342,15 +356,15 @@ pub fn type_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
         let after = b.off - old.end;
         if old != (a.off..b.off) {
             s.sel = crate::Selection { anchor: Pos { off: old.start, ..a.clone() }, focus: Pos { off: old.end, ..a } };
-            write_text(s, given.get(new).unwrap_or_default())?;
+            write_text(s, given.get(new).unwrap_or_default(), split)?;
             s.sel = crate::Selection::caret(Pos { off: s.sel.focus.off + after, ..s.sel.focus.clone() });
             return Ok(());
         }
     }
-    write_text(s, text)
+    write_text(s, text, split)
 }
 
-fn write_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
+fn write_text(s: &mut Session, text: &str, split: Split) -> Result<(), CmdError> {
     let (a, b) = s.sel.ordered();
     // Formatting a person chose before typing goes first.
     let mut props = if a == b || s.pending.is_some() { s.typing_props() } else { replacing_props(s, &a, &b) };
@@ -369,7 +383,7 @@ fn write_text(s: &mut Session, text: &str) -> Result<(), CmdError> {
     let mut first = true;
     for part in text.split(['\r', '\u{2029}']) {
         if !first {
-            at = split_para(s, &at)?;
+            at = split(s, &at)?;
         }
         first = false;
         let part = part.replace('\u{000B}', "\n");

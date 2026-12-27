@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-replace-all-side-effects
+feature: doc.edit.find-replace
+intent: >-
+  Replace changes the matches and nothing else. The caret stays in its story when that has no
+  match, so what is typed next does not go into a header. The new text looks as the text it
+  replaces, whatever is chosen at the caret, and a paragraph separator makes a paragraph in a
+  list too. An agent's is made in the paragraphs `on` names and in none between them.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: "Replace All from the text, in lists, after a format chosen at the caret and in named paragraphs", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: replace_all }
+  - cargo-test: { package: kition-doc-kit, test: acts, filter: a_replace_in_paragraphs_apart_leaves_those_between }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-26"

@@ -84,3 +84,59 @@ fn an_agent_s_replaces_in_every_story_without_a_place() {
     assert_eq!(answer["replaced"], json!(4), "{answer}");
     assert_eq!((s.doc.plain_text(footer).as_str(), s.doc.plain_text(note).as_str()), ("Report 2026", "Since 2026"));
 }
+
+/// The caret stays where it was when its story has no match, whatever the new text is: what is typed
+/// next goes there, and not into the footer.
+#[test]
+fn the_caret_stays_in_its_story_without_a_match_there() {
+    for tracking in [false, true] {
+        for with in ["Annual", "A\rB"] {
+            let (mut s, footer, _) = report();
+            run(&mut s, "change.track", json!({ "value": tracking }));
+            // After "La", which the start of the comment (three bytes) is before.
+            let caret = kition_doc_engine::Selection::caret(Pos::body(1, 5));
+            s.sel = caret.clone();
+            let answer = run(&mut s, "edit.replace", json!({ "text": "Report", "replacement": with, "all": true }));
+            assert_eq!((&answer["replaced"], &s.sel), (&json!(1), &caret), "tracking {tracking}, {with:?}");
+            let replaced = s.doc.plain_text(footer);
+            run(&mut s, "text.insert", json!({ "text": "!" }));
+            assert_eq!((s.doc.plain_text(footer), s.doc.plain_text(StoryRef::Body)), (replaced, "In 2025 and 2025.\nLa!st".to_owned()));
+        }
+    }
+}
+
+/// The new text looks as the text it replaces, whatever a person chose at the caret for what is
+/// typed next.
+#[test]
+fn the_new_text_does_not_take_the_formatting_chosen_at_the_caret() {
+    for (tracking, all) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut s = Session::new(Document::from_text("One XX  two"));
+        run(&mut s, "change.track", json!({ "value": tracking }));
+        s.sel = kition_doc_engine::Selection::caret(Pos::body(0, 7));
+        run(&mut s, "format.set", json!({ "props": { "bold": true } }));
+        if !all {
+            s.sel = kition_doc_engine::Selection { anchor: Pos::body(0, 4), focus: Pos::body(0, 6) };
+        }
+        let answer = run(&mut s, "edit.replace", json!({ "text": "XX", "replacement": "A\rB", "all": all }));
+        assert_eq!(answer["replaced"], json!(1), "{answer}");
+        let bold = s.doc.body.iter().filter_map(|b| b.as_para()).any(|p| p.run_ranges().any(|(_, c)| c.bold == Some(true)));
+        assert!(!bold, "tracking {tracking}, all {all}");
+    }
+}
+
+/// A paragraph separator makes a paragraph in a list too: Enter on an empty item ends the list, and a
+/// text is no Enter.
+#[test]
+fn a_separator_makes_a_paragraph_of_a_list() {
+    for all in [false, true] {
+        let mut s = Session::new(Document::from_text("XX\nLast"));
+        let item = Some(kition_doc_engine::doc::props::NumRef { num: 1, level: 0 });
+        s.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.numbering = item;
+        s.sel = kition_doc_engine::Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, 2) };
+        run(&mut s, "edit.replace", json!({ "text": "XX", "replacement": "\rB", "all": all }));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "\nB\nLast", "all {all}");
+        for block in 0..2 {
+            assert_eq!(s.doc.para(StoryRef::Body, &Path::top(block)).unwrap().props.numbering, item, "all {all}, paragraph {block}");
+        }
+    }
+}

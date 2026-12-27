@@ -58,6 +58,7 @@
   one at a time. With Track Changes off, it used to insert the break characters as plain text.
 - Find and Replace find a phrase across the end of a link or of another field around text (`works now` where `the works` is a link). What is replaced or deleted across it, with changes tracked or not, leaves the field around the rest of its result. The field was gone after the next save.
 - A break made with Track Changes off no longer takes over the revision of the break that was there, so Reject All joins the right paragraphs. Rejecting a paragraph put in before a heading leaves the heading its level and its content controls.
+- Replace leaves the caret in its place when only a header, a footer or a note had matches, gives the new text the format of the old one whatever is chosen at the caret, and makes a paragraph of a separator in a list too. An agent's `edit.replace` with `on` replaces in the paragraphs named and in none between them, and in the cells of a table.
 
 ## 0.2.2026122601
 

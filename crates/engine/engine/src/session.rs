@@ -299,6 +299,8 @@ pub struct Session {
     pub(crate) stretches: Vec<(Pos, Pos)>,
     /// The next command's selection is what its step names ([`Session::act_on_named`]).
     pub(crate) named: bool,
+    /// The paragraphs that step names whole, in document order ([`Session::act_on_paragraphs`]).
+    pub(crate) named_paragraphs: Vec<Pos>,
     /// The document as last saved (or as opened, when its file has a save stamp), with the save
     /// stamp it was written with: a save with nothing new since writes that stamp again, so its
     /// bytes are the same ([`Session::save_stamped`]).
@@ -550,6 +552,7 @@ impl Session {
             column_mode: false,
             stretches: Vec::new(),
             named: false,
+            named_paragraphs: Vec::new(),
             saved: None,
             written: None,
             on_file: None,
@@ -1067,6 +1070,7 @@ impl Session {
             // What the next command acts on besides the selection: used up as it starts.
             stretches: _,
             named: _,
+            named_paragraphs: _,
             // What the last save wrote: not an edit (a document taken back to it saves the same).
             saved: _,
             written: _,
@@ -1251,6 +1255,15 @@ impl Session {
     /// it starts and no limit.
     pub fn act_on_named(&mut self, named: bool) {
         self.named = named;
+        self.named_paragraphs.clear();
+    }
+
+    /// The paragraphs the next command's step names whole, of one story and in document order, for a
+    /// command that looks through the text: the selection from the first to the last also holds those
+    /// between them, and a block of table cells is another selection still.
+    pub fn act_on_paragraphs(&mut self, paragraphs: Vec<Pos>) {
+        self.named = true;
+        self.named_paragraphs = paragraphs;
     }
 
     fn run_command(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
