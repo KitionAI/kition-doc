@@ -83,6 +83,32 @@ fn the_new_text_has_the_format_of_the_old_and_a_break_makes_a_paragraph() {
 }
 
 #[test]
+fn replace_all_keeps_paragraph_and_line_breaks() {
+    let original = "Start XX and XX end\nLeave me";
+    for separator in ["\r", "\u{2029}"] {
+        let mut s = session(original);
+        let replacement = format!("A{separator}B");
+        let result = agent(&mut s, json!({"text": "XX", "replacement": replacement, "all": true})).unwrap();
+        assert_eq!(result["replaced"], 2);
+        assert_eq!(s.doc.body.len(), 4);
+        let expected = "Start A\nB and A\nB end\nLeave me";
+        assert_eq!(text(&s), expected);
+        let saved = kition_doc_docx::write(&s.doc).unwrap();
+        let reopened = Session::new(kition_doc_docx::read(&saved).unwrap());
+        assert_eq!(reopened.doc.body.len(), 4);
+        assert_eq!(text(&reopened), expected);
+    }
+
+    let mut s = session(original);
+    let result = s.run("edit.replace", &json!({"text": "XX", "replacement": "A\u{b}B", "all": true})).unwrap();
+    assert_eq!(result["replaced"], 2);
+    assert_eq!(s.doc.body.len(), 2);
+    assert_eq!(s.doc.body[0].as_para().unwrap().text, "Start A\nB and A\nB end");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(text(&s), original);
+}
+
+#[test]
 fn a_person_s_replace_still_goes_from_match_to_match() {
     let mut s = session("cat dog cat");
     let first = s.run("edit.replace", &json!({ "text": "cat", "replacement": "fox" })).unwrap();

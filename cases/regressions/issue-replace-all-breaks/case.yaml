@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-replace-all-breaks
+feature: doc.edit.find-replace
+intent: >-
+  Replace All treats a paragraph separator and a manual line break as single Replace
+  does, even with several matches in one paragraph. The paragraphs survive a DOCX
+  save and reopen, and a person's Undo restores the original text in one step.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: "A template with repeated placeholders", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: agent_replace, filter: replace_all_keeps_paragraph_and_line_breaks }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-26"
