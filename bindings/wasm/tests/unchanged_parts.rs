@@ -656,6 +656,63 @@ fn what_the_document_has_no_place_for_stays_beside_what_changed() {
     assert!(stay(&doc, "the numbers of the pages").contains("w:fmt=\"upperRoman\""));
 }
 
+/// So does what stands in a header, in a text box and around a table of contents, and an old control
+/// that has no picture: beside a change elsewhere, and beside one in the very words next to it.
+#[test]
+fn what_stands_in_a_header_a_box_and_a_contents_list_stays_too() {
+    let tab = |to: &str| format!("<w:ptab w:relativeTo=\"margin\" w:alignment=\"{to}\" w:leader=\"none\"/>");
+    let alone = |to: &str| format!("<w:r>{}</w:r>", tab(to));
+    let word = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let line = format!("<w:p>{}{}{}{}{}</w:p>", word("West"), alone("center"), word("Harbour"), alone("right"), word("East"));
+    let header = format!("{HEAD}<w:hdr {SPACES}>{line}</w:hdr>");
+    let control =
+        "<w:r><w:object w:dxaOrig=\"225\" w:dyaOrig=\"225\"><w:control w:name=\"DefaultOcxName\" w:shapeid=\"_x0000_i1030\"/></w:object></w:r>";
+    let named = |id: u32, name: &str| {
+        format!("<w:sdt><w:sdtPr><w:alias w:val=\"{name}\"/><w:tag w:val=\"{name}\"/><w:id w:val=\"{id}\"/></w:sdtPr><w:sdtContent>")
+    };
+    let boxed = format!(
+        "<w:p><w:r><w:pict><v:shape xmlns:v=\"urn:schemas-microsoft-com:vml\" id=\"box\" style=\"position:absolute;width:200pt;height:60pt\">\
+         <v:textbox><w:txbxContent>{}{}</w:sdtContent></w:sdt></w:txbxContent></v:textbox></v:shape></w:pict></w:r>{}</w:p>",
+        named(41, "Addressee"),
+        paragraph("", "Name"),
+        word("Beside")
+    );
+    let list = |id: u32, of: &str| {
+        let start = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-3\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>";
+        format!(
+            "<w:sdt><w:sdtPr><w:id w:val=\"{id}\"/><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/><w:docPartUnique/></w:docPartObj></w:sdtPr>\
+             <w:sdtContent><w:p>{start}{}<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p></w:sdtContent></w:sdt>",
+            word(of)
+        )
+    };
+    let section = "<w:p><w:pPr><w:sectPr><w:headerReference w:type=\"default\" r:id=\"header\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr><w:r><w:t>Over</w:t></w:r></w:p>";
+    let body = [
+        paragraph("", "Quay"),
+        format!("<w:p>{}{control}{}</w:p>", word("Before"), word("After")),
+        boxed,
+        list(51, "Chapters"),
+        list(52, "Figures"),
+        section.to_owned(),
+        paragraph("", "End"),
+    ];
+    let file = small(&body.concat(), &[("header", &header)], &[]);
+    let contents = "<w:docPartGallery w:val=\"Table of Contents\"/>";
+    for word in ["Quay", "Before", "After", "Name", "Beside", "West", "Harbour", "East", "End"] {
+        let mut doc = open(&file);
+        replace(&mut doc, word, "Other");
+        let saved = save(&doc);
+        let (main, top) = (text(&saved, TEXT), text(&saved, "word/header.xml"));
+        assert_eq!((main.clone() + &top).matches("<w:t>Other</w:t>").count(), 1, "{word}: {main} {top}");
+        assert!(main.contains(control), "{word}, the old control: {main}");
+        assert!(main.contains(&named(41, "Addressee")), "{word}, the control in the box: {main}");
+        assert_eq!(main.matches(contents).count(), 2, "{word}, the lists: {main}");
+        for to in ["center", "right"] {
+            assert_eq!(top.matches(&tab(to)).count(), 1, "{word}, the tab: {top}");
+        }
+        assert!(!top.contains("<w:tab/>"), "{word}: {top}");
+    }
+}
+
 /// A tab that says where it goes and a break under its other name are a tab and a break to the
 /// document: each is there once, whatever becomes of the words beside it.
 #[test]
