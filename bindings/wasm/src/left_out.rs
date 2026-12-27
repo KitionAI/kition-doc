@@ -63,7 +63,10 @@ impl DocDocument {
         if !matches!(format_of(name).as_str(), "kdoc" | "txt") {
             self.session().has_its_pictures(kition_doc_engine::io::can_encrypt(name)).map_err(|error| error.to_string())?;
         }
-        self.save(Some(name))
+        let bytes = self.save(Some(name));
+        // The document's own file is as it was.
+        self.session.borrow_mut().save_dropped();
+        bytes
     }
 
     /// What a file of the document lacks: `{"pictures", "pages", "parts", "names"}`, how many of the

@@ -13,6 +13,9 @@
 //! one transaction; an automatic change undone on its own (AutoCorrect, AutoFormat:
 //! [`Session::push_undo`]) is its own.
 //!
+//! A host's change (origin `system`) and an import are no undo step of anybody's ([`Session::checkpoint`]):
+//! they are recorded beside the steps, and an undo or a redo of a step before or after them leaves them.
+//!
 //! Undo is per person: each undo step remembers how many KDM state undo steps it took (`steps`);
 //! undo and redo step the KDM state that many times and take the KDM state's result (with every
 //! collaborator's edit since) as the document, not the engine's own snapshot. A step the KDM state
@@ -161,6 +164,10 @@ impl Session {
         }
         for u in self.history.iter_mut().chain(self.redo.iter_mut()) {
             edit(&mut std::sync::Arc::make_mut(u).doc);
+        }
+        // The file holds them as it can: undone back to it, the document has nothing to save.
+        for (held, _) in self.on_file.iter_mut().chain(&mut self.written).chain(&mut self.written_before) {
+            edit(held);
         }
         self.rev = self.rev.wrapping_add(1);
         if self.link.kdm.is_some() {
@@ -438,7 +445,7 @@ impl Session {
         }
         let scope = result.as_ref().ok().and_then(|(scope, _)| *scope);
         if let (true, Some(scope)) = (follow, scope) {
-            self.push_step(Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope });
+            self.push_step(Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope, number: 0 });
             // A new step clears its own history's redo, never the other scope's.
             self.redo.retain(|u| u.scope != scope);
             self.link.recorded = self.link.recorded.saturating_add(1);
@@ -595,6 +602,7 @@ impl Session {
             let mut saved = self.doc.clone();
             crate::session::copy_stamp(&core, &mut saved.properties);
             self.opened = if is_file { opened.numbered_as(saved.clone()) } else { opened.beside(self.doc.clone()) };
+            self.on_file = is_file.then(|| (self.doc.clone(), None));
             if !core.modified.is_empty() || self.opened.reads().is_some() {
                 self.saved = Some(saved);
             }
@@ -637,6 +645,12 @@ impl Session {
         }
         self.link.rev = self.rev;
         let origin = self.origin();
+        if UndoScope::of(origin.kind).is_none() && !self.link.replaced {
+            // A step the KDM state does not hold is undone from its snapshot, which would take this
+            // change, a host's, back with it: such a step cannot be taken any more.
+            self.history.retain(|u| u.steps.is_some());
+            self.redo.retain(|u| u.steps.is_some());
+        }
         let pushed = self.pushed_since(self.link.mark);
         self.link.mark = self.pushed;
         if std::mem::take(&mut self.link.replaced) {
@@ -683,6 +697,10 @@ impl Session {
                 if let Some(n) = self.record_kdm(origin, after) {
                     self.set_steps(i, Some(had.saturating_add(n)));
                 }
+            }
+            // A host's change is recorded as the host's.
+            _ if UndoScope::of(origin.kind).is_none() => {
+                self.record_kdm(origin, after);
             }
             _ => {
                 self.record_kdm(&Origin::system("view"), after);
@@ -811,6 +829,39 @@ impl Session {
         self.sel.anchor = follow_by_content(&before, &self.doc, &sel.anchor);
         self.sel.focus = follow_by_content(&before, &self.doc, &sel.focus);
         Some((taken, past))
+    }
+
+    /// Whether the KDM state still holds the last `steps` steps of `scope`, to take them back one by one.
+    pub(crate) fn holds_steps(&self, steps: u32, scope: UndoScope) -> bool {
+        self.kdm().is_some_and(|kdm| usize::try_from(steps).is_ok_and(|steps| steps <= kdm.steps().0.min(kdm.kdm_state().undo_depth(scope))))
+    }
+
+    /// The KDM state takes the person's last `steps` steps back for good ([`DocSession::take_back_step`])
+    /// and the document becomes its view. The selection is that of `step`, the step the history held, or
+    /// else stays with its paragraphs. Answers whether it did.
+    pub(crate) fn take_back_kdm(&mut self, steps: u32, step: Option<&Undo>) -> bool {
+        let anchors = self.anchors();
+        let Some(kdm) = self.link.kdm.as_mut() else { return false };
+        for _ in 0..steps {
+            match kdm.take_back_step(UndoScope::Person) {
+                Ok(true) => {}
+                Ok(false) => return false,
+                Err(error) => {
+                    log::warn!("the document KDM state did not take a step back: {error}");
+                    if self.live_history().is_none() {
+                        self.detach_kdm();
+                    }
+                    return false;
+                }
+            }
+        }
+        self.follow_kdm(anchors);
+        if let Some(step) = step {
+            self.sel.anchor = follow_by_content(&step.doc, &self.doc, &step.sel.anchor);
+            self.sel.focus = follow_by_content(&step.doc, &self.doc, &step.sel.focus);
+            self.clamp_selection();
+        }
+        true
     }
 
     /// The step [`Session::step`] just moved to the other stack holds `taken` KDM state steps.

@@ -744,3 +744,77 @@ fn differences(a: &Value, b: &Value) -> Vec<String> {
     walk(a, b, String::new(), &mut out);
     out
 }
+
+/// A host's change (origin `system`) is in nobody's undo history (KitModel M12a): the person and the
+/// agent are offered what they were before it, their undo takes their own step back and leaves the
+/// host's, and their redo puts it there again.
+#[test]
+fn a_hosts_change_is_nobodys_undo_step() {
+    use kition_doc_engine::kdm_model::kition_kit::kdm::UndoScope;
+
+    let (person, agent, host) = (Origin::person("person:local"), Origin::agent("agent:test"), Origin::system("host"));
+    let text = |s: &Session, block: usize| s.doc.para_at(&Pos::body(block, 0)).unwrap().text.clone();
+    let insert = |s: &mut Session, block: usize, text: &str, origin: &Origin| {
+        caret_at(s, block, 0);
+        s.execute_as("text.insert", &json!({ "text": text }), origin).unwrap();
+    };
+    let offered = |s: &Session| [UndoScope::Person, UndoScope::Agent].map(|scope| (s.can_undo_in(scope), s.can_redo_in(scope)));
+
+    // In a document nobody else changed there is nothing to undo.
+    let mut s = Session::new(new_session().doc.clone());
+    insert(&mut s, 2, "Host. ", &host);
+    assert_eq!(offered(&s), [(false, false); 2]);
+    assert!(!s.undo_in(UndoScope::Person) && !s.undo_in(UndoScope::Agent));
+    assert_eq!(text(&s, 2), "Host. Gamma paragraph three.");
+
+    for (scope, own) in [(UndoScope::Person, &person), (UndoScope::Agent, &agent)] {
+        let mut s = Session::new(new_session().doc.clone());
+        insert(&mut s, 0, "Own. ", own);
+        let was = (offered(&s), s.undo_step());
+        insert(&mut s, 2, "Host. ", &host);
+        assert_eq!((offered(&s), s.undo_step()), was);
+        assert_holds(&s, "after the host's change");
+        assert!(s.undo_in(scope));
+        assert_eq!((text(&s, 0).as_str(), text(&s, 2).as_str()), ("Alpha paragraph one.", "Host. Gamma paragraph three."));
+        // Another one while there is a step to redo.
+        insert(&mut s, 3, "Host again. ", &host);
+        assert!(s.can_redo_in(scope) && !s.can_undo_in(scope));
+        assert!(s.redo_in(scope));
+        let all = [0, 2, 3].map(|block| text(&s, block));
+        assert_eq!(all, ["Own. Alpha paragraph one.", "Host. Gamma paragraph three.", "Host again. Delta paragraph four."]);
+        assert_holds(&s, "after the redo");
+    }
+}
+
+/// The value a dialog or a drag shows is taken back by its number: that step alone, whoever changed the
+/// document since, and it is not left to redo.
+#[test]
+fn a_step_is_taken_back_by_its_number() {
+    let mut s = Session::new(new_session().doc.clone());
+    let text = |s: &Session, block: usize| s.doc.para_at(&Pos::body(block, 0)).unwrap().text.clone();
+    assert_eq!(s.undo_step(), 0);
+    assert!(!s.take_back_step(0), "there is none");
+    let insert = |s: &mut Session, block: usize, text: &str| {
+        caret_at(s, block, 0);
+        run(s, "text.insert", json!({ "text": text }));
+    };
+    insert(&mut s, 0, "Own. ");
+    let own = s.undo_step();
+    insert(&mut s, 1, "Shown. ");
+    let shown = s.undo_step();
+    assert!(shown > own && own > 0);
+    // An agent's step does not move it, and stays.
+    caret_at(&mut s, 2, 0);
+    s.execute_as("text.insert", &json!({ "text": "Agent. " }), &Origin::agent("agent:test")).unwrap();
+    assert_eq!(s.undo_step(), shown);
+    assert!(!s.take_back_step(own), "not the last one");
+    assert!(s.take_back_step(shown));
+    assert_holds(&s, "after the step was taken back");
+    assert_eq!([0, 1, 2].map(|block| text(&s, block)), ["Own. Alpha paragraph one.", "Beta paragraph two.", "Agent. Gamma paragraph three."]);
+    assert!(!s.can_redo() && s.undo_step() == own);
+    assert!(!s.take_back_step(shown), "taken back once");
+    // A step redone is another step.
+    assert!(s.undo() && s.redo());
+    assert!(s.undo_step() > shown);
+    assert!(!s.take_back_step(own));
+}

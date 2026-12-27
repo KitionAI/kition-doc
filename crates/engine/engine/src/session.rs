@@ -152,7 +152,12 @@ pub(crate) struct Undo {
     /// Whose history the step is in (KitModel M12a): the person's, or the agents' working for
     /// them, as the origin of the command that made it.
     pub(crate) scope: UndoScope,
+    /// The step's own number ([`Session::undo_step`]), given as it goes onto the undo stack.
+    pub(crate) number: u64,
 }
+
+/// A document as a file holds it, and the password that file opens with.
+pub(crate) type Held = (Document, Option<crate::io::Password>);
 
 /// What [`Session::restore`] needs to take commands back exactly: the document, the selection,
 /// the undo and redo stacks (also the oldest undo steps the undo limit pushes out meanwhile), the
@@ -178,6 +183,10 @@ pub struct EditSnapshot {
 /// Undo steps that the commands run between [`Session::edit_snapshot`] and [`Session::restore`]
 /// may push out of a full stack and still come back.
 const SNAPSHOT_HEAD: usize = 4;
+
+/// What the numbers of the KDM state's own steps start after ([`Session::undo_step`]), past those of
+/// the engine's: a number told before others came to edit names no step after.
+const LIVE_STEPS: u64 = 1 << 40;
 
 impl EditSnapshot {
     /// The document when the snapshot was taken.
@@ -306,16 +315,24 @@ pub struct Session {
     /// stamp it was written with: a save with nothing new since writes that stamp again, so its
     /// bytes are the same ([`Session::save_stamped`]).
     pub(crate) saved: Option<Document>,
-    /// The document as the last save wrote it, in any format ([`Session::file_saved`]).
-    written: Option<Document>,
-    /// What the document's file holds ([`Session::file_saved`]): the document last written to it and
-    /// the password it was written with. `None` until a save reached it.
-    on_file: Option<(Document, Option<crate::io::Password>)>,
+    /// The document as the last save wrote it, in any format, until the host says whether that reached
+    /// the file ([`Session::file_saved`], [`Session::save_dropped`]). It says neither when the document
+    /// changed while the file was written, which may then hold this or what it held before.
+    pub(crate) written: Option<Held>,
+    /// The same of a save given before the file was read again ([`Session::read_from`]).
+    pub(crate) written_before: Option<Held>,
+    /// An earlier save than those was never answered: the file may hold that one.
+    superseded: bool,
+    /// What the document's file holds: the document it was read as or last written from. `None` for
+    /// one that has no file.
+    pub(crate) on_file: Option<Held>,
     /// The undo limit (default 500).
     pub(crate) undo_limit: usize,
     /// How many undo steps were ever pushed (only grows): the KDM state bridge finds the steps a
     /// command pushed by it, since at the limit a push leaves the stack's length unchanged.
     pub(crate) pushed: u64,
+    /// The number given to the last undo step ([`Undo::number`]); only grows, over failed commands too.
+    pub(crate) numbered: u64,
     /// How deep [`Session::run`] is nested: 0 between top-level calls.
     pub(crate) depth: u32,
     /// Whether the running top-level command pushed an undo step: a nested command then pushes
@@ -468,6 +485,8 @@ impl Session {
         fork.column_mode = self.column_mode;
         fork.saved = self.saved.clone();
         fork.written = self.written.clone();
+        fork.written_before = self.written_before.clone();
+        fork.superseded = self.superseded;
         fork.on_file = self.on_file.clone();
         fork.opened = self.opened.clone();
         fork.host_files = self.host_files;
@@ -487,6 +506,7 @@ impl Session {
             link: crate::kdm_bridge::Link::new(&doc),
             undo_limit: MAX_UNDO,
             pushed: 0,
+            numbered: 0,
             depth: 0,
             run_pushed: false,
             comment_made: None,
@@ -555,6 +575,8 @@ impl Session {
             named_paragraphs: Vec::new(),
             saved: None,
             written: None,
+            written_before: None,
+            superseded: false,
             on_file: None,
         };
         session.saved = session.stamped_baseline();
@@ -690,8 +712,8 @@ impl Session {
     /// Snapshot for undo before a change.
     /// Inside a command that already pushed its step (a nested command), nothing: one top-level
     /// command is one undo step.
-    /// Only a person's typing joins the step before it: each insertion of an agent or a host is a
-    /// step of its own.
+    /// Only a person's typing joins the step before it: each insertion of an agent is a step of its
+    /// own. A host's change is none ([`Session::keeps_steps`]).
     pub fn checkpoint(&mut self, label: &str) {
         let typing = label == "Typing" && self.by_person();
         if typing && self.typing_open {
@@ -701,12 +723,22 @@ impl Session {
             return;
         }
         self.typing_open = typing;
+        if !self.keeps_steps() {
+            return;
+        }
         let scope = self.undo_scope();
-        self.push_step(Undo { label: label.to_string(), doc: self.doc.clone(), sel: self.sel.clone(), steps: Some(0), scope });
+        self.push_step(Undo { label: label.to_string(), doc: self.doc.clone(), sel: self.sel.clone(), steps: Some(0), scope, number: 0 });
         // A new step clears its own history's redo, never the other scope's.
         self.redo.retain(|u| u.scope != scope);
     }
+    /// Whether what the running command changes is an undo step: a person's and an agent's is one of
+    /// theirs. A host's (origin `system`) and what an import brings are nobody's (KitModel M12a): they
+    /// stay when the person or the agent undoes a step of their own, before them or after.
+    fn keeps_steps(&self) -> bool {
+        UndoScope::of(self.origin().kind).is_some()
+    }
     pub(crate) fn push_step(&mut self, u: Undo) {
+        let u = self.with_number(u);
         self.history.push(Arc::new(u));
         self.pushed = self.pushed.saturating_add(1);
         if self.depth > 0 {
@@ -716,6 +748,12 @@ impl Session {
             self.history.remove(0);
             self.undo_evicted += 1;
         }
+    }
+    /// `u` as a step on the undo stack, with a number no step had before.
+    fn with_number(&mut self, mut u: Undo) -> Undo {
+        self.numbered = self.numbered.saturating_add(1);
+        u.number = self.numbered;
+        u
     }
     /// Sets the undo limit (at least 1), dropping the oldest steps past it.
     pub fn set_undo_limit(&mut self, limit: usize) {
@@ -729,9 +767,12 @@ impl Session {
     /// Record `doc`/`sel` as their own undo step after the fact and close the typing group, so
     /// Undo right after an automatic change (AutoFormat, AutoCorrect) reverts only that change.
     pub fn push_undo(&mut self, label: &str, doc: Document, sel: Selection) {
-        let scope = self.undo_scope();
-        self.push_step(Undo { label: label.to_string(), doc, sel, steps: Some(0), scope });
         self.typing_open = false;
+        if !self.keeps_steps() {
+            return;
+        }
+        let scope = self.undo_scope();
+        self.push_step(Undo { label: label.to_string(), doc, sel, steps: Some(0), scope, number: 0 });
     }
     /// Make the next mutating command part of the previous undo step instead of a new one, so a
     /// drag that runs a command every frame is a single Undo. Call it on every frame of the drag
@@ -752,14 +793,37 @@ impl Session {
             self.doc.properties = stamped.properties;
         }
         self.saved = Some(self.doc.clone());
-        self.written = self.saved.clone();
+        self.gave(self.doc.clone());
     }
     /// The last save ([`Session::stamp_save`], [`Session::save_stamped`], [`Session::saved_as_is`],
-    /// [`Session::wrote_state`]) reached the document's file: nothing is unsaved.
+    /// [`Session::wrote_state`]) reached the document's file. Nothing is unsaved but what changed since,
+    /// and with no save on its way nothing is.
     pub fn file_saved(&mut self) {
-        self.on_file = self.written.clone().or_else(|| self.saved.clone()).map(|doc| (doc, self.password.clone()));
+        let given = self.written.take().or_else(|| self.written_before.take());
+        self.on_file = Some(given.unwrap_or_else(|| self.held(self.doc.clone())));
+        self.superseded = false;
         self.opened.saved();
-        self.dirty = false;
+        self.dirty = !self.is_its_file();
+    }
+    /// The bytes the last save gave did not reach the document's file, which holds what it held before
+    /// them. A document undone to that while they were written has nothing to save.
+    pub fn save_dropped(&mut self) {
+        if self.written.take().is_none() {
+            self.written_before = None;
+        }
+        self.clean_when_on_file();
+    }
+    /// A save gives the bytes of `doc`.
+    fn gave(&mut self, doc: Document) {
+        let given = self.held(doc);
+        let earlier = self.written.replace(given).or_else(|| self.written_before.take());
+        if earlier.is_some_and(|earlier| !self.is_on_file(&earlier)) {
+            self.superseded = true;
+        }
+    }
+    /// `doc` as a file written now holds it.
+    fn held(&self, doc: Document) -> Held {
+        (doc, self.password.clone())
     }
     /// `doc`, the document as a save writes it ([`Session::save_stamped`]), as the file `name` names:
     /// a Word package over the one it was read from, so that what nobody changed is as it was there,
@@ -779,19 +843,28 @@ impl Session {
     }
     /// A save wrote the document as its KDM state holds it (a `.kdoc`, which has no save stamp).
     pub fn wrote_state(&mut self) {
-        self.written = Some(self.doc.clone());
+        self.gave(self.doc.clone());
     }
     /// After an undo or a redo: a document that is what its file holds, but for the save stamp, has
     /// nothing to save.
     fn clean_when_on_file(&mut self) {
-        if let Some((written, password)) = &self.on_file
-            && self.dirty
-            && *password == self.password
-        {
-            let mut doc = self.doc.clone();
-            copy_stamp(&written.properties, &mut doc.properties);
-            self.dirty = doc != *written;
+        if self.dirty && self.is_its_file() {
+            self.dirty = false;
         }
+    }
+    /// Whether the document is what its file holds. Not while the file may hold what a save gave that
+    /// nobody answered.
+    fn is_its_file(&self) -> bool {
+        let known = |given: &Option<Held>| given.as_ref().is_none_or(|given| self.is_on_file(given));
+        !self.superseded && known(&self.written) && known(&self.written_before) && self.is_on_file(&self.held(self.doc.clone()))
+    }
+    /// Whether the document's file holds this, but for the save stamp.
+    fn is_on_file(&self, (doc, password): &Held) -> bool {
+        self.on_file.as_ref().is_some_and(|(held, its)| {
+            let mut doc = doc.clone();
+            copy_stamp(&held.properties, &mut doc.properties);
+            password == its && doc == *held
+        })
     }
     /// The document as a save writes it, stamped like [`Session::stamp_save`], leaving the
     /// document (and its KDM state) as it is: for a front end that keeps the document's KDM state
@@ -801,14 +874,14 @@ impl Session {
     pub fn save_stamped(&mut self) -> Document {
         let doc = self.stamp_of(&self.doc);
         self.saved = Some(doc.clone());
-        self.written = Some(doc.clone());
+        self.gave(doc.clone());
         doc
     }
     /// A save of the document as it is ([`Session::stamp_edits`]: its commands stamped it): what
     /// the next command's stamp compares with.
     pub fn saved_as_is(&mut self) -> Document {
         self.saved = Some(self.doc.clone());
-        self.written = Some(self.doc.clone());
+        self.gave(self.doc.clone());
         self.doc.clone()
     }
     /// `doc` with the stamp of the last save when nothing but the stamp differs from what that
@@ -827,12 +900,17 @@ impl Session {
         doc
     }
     /// The document was read from `file`: saved with nothing new, it is that file, also one that
-    /// says nothing of when it was saved.
+    /// says nothing of when it was saved. Undone back to this, it has nothing to save.
     pub fn read_from(&mut self, file: crate::opened::Opened) {
+        self.on_file = Some(self.held(self.doc.clone()));
+        // The answer to a save on its way is about the bytes it gave: until it comes, they may be written
+        // over the file that was read.
+        self.written_before = self.written.take().or_else(|| self.written_before.take());
         self.opened = file;
         if self.opened.reads().is_some() {
             self.saved = Some(self.doc.clone());
         }
+        self.dirty |= !self.is_its_file();
     }
     /// Close an open typing group (caret moved, other command).
     pub fn close_typing(&mut self) {
@@ -897,6 +975,58 @@ impl Session {
         self.clean_when_on_file();
         done
     }
+    /// The number of the person's last undo step, 0 for none, for [`Session::take_back_step`]. Every
+    /// step has one of its own, higher than those before it, and a redo makes a step too; nothing else
+    /// moves it: not an agent's step, a host's change or a collaborator's.
+    pub fn undo_step(&self) -> u64 {
+        if let Some(kdm) = self.live_history() {
+            // While others edit the steps are the KDM state's, which counts its own.
+            return match kdm.kdm_state().undo_step(UndoScope::Person) {
+                0 => 0,
+                step => LIVE_STEPS.saturating_add(step),
+            };
+        }
+        self.history.iter().rev().find(|u| u.scope == UndoScope::Person).map_or(0, |u| u.number)
+    }
+    /// Takes back the person's last step when its number is `step`, as an undo does (what others changed
+    /// since stays), and forgets it: it is not left to redo. For a value a dialog or a drag shows, whose
+    /// next value takes its place. That step alone, also when nothing of it is left to change. Answers
+    /// whether it did; nothing changes when the person's last step is another one.
+    pub fn take_back_step(&mut self, step: u64) -> bool {
+        if step == 0 || self.undo_step() != step {
+            return false;
+        }
+        self.typing_open = false;
+        // What changed since the last write belongs to the step on top.
+        self.sync_kdm();
+        let taken = if self.live_history().is_some() { self.take_back_kdm(1, None) } else { self.take_back_held() };
+        if taken {
+            self.clean_when_on_file();
+        }
+        taken
+    }
+    /// [`Session::take_back_step`] for the person's last step on the undo stack.
+    fn take_back_held(&mut self) -> bool {
+        let scope = UndoScope::Person;
+        let Some((i, u)) = self.history.iter().cloned().enumerate().rev().find(|(_, u)| u.scope == scope) else { return false };
+        if let Some(steps) = u.steps
+            && self.holds_steps(steps, scope)
+        {
+            if !self.take_back_kdm(steps, Some(&*u)) {
+                return false;
+            }
+            self.history.remove(i);
+            self.trim_kdm();
+            return true;
+        }
+        // The KDM state does not hold the step: an undo, and nothing left of it to redo.
+        if !self.step(false, scope) {
+            return false;
+        }
+        self.redo.pop();
+        self.trim_kdm();
+        true
+    }
     fn step(&mut self, redo: bool, scope: UndoScope) -> bool {
         self.typing_open = false;
         // What changed since the last write belongs to the step on top.
@@ -920,8 +1050,10 @@ impl Session {
             sel: std::mem::replace(&mut self.sel, u.sel),
             steps: u.steps,
             scope,
+            number: 0,
         };
         if redo {
+            let cur = self.with_number(cur);
             self.history.push(Arc::new(cur))
         } else {
             self.redo.push(Arc::new(cur))
@@ -945,8 +1077,9 @@ impl Session {
         let from = if redo { &mut self.redo } else { &mut self.history };
         let u = Arc::unwrap_or_clone(from.remove(i));
         self.consume_older(!redo, scope, past);
-        let cur = Undo { label: u.label, doc: before, sel: self.sel.clone(), steps: Some(taken), scope };
+        let cur = Undo { label: u.label, doc: before, sel: self.sel.clone(), steps: Some(taken), scope, number: 0 };
         if redo {
+            let cur = self.with_number(cur);
             self.history.push(Arc::new(cur))
         } else {
             self.redo.push(Arc::new(cur))
@@ -987,6 +1120,8 @@ impl Session {
         self.dirty = false;
         self.saved = self.stamped_baseline();
         self.written = None;
+        self.written_before = None;
+        self.superseded = false;
         self.on_file = None;
         self.relayout();
     }
@@ -1084,10 +1219,14 @@ impl Session {
             // What the last save wrote: not an edit (a document taken back to it saves the same).
             saved: _,
             written: _,
+            written_before: _,
+            superseded: _,
             on_file: _,
             undo_limit,
             // The KDM state bridge: what `restore` must take back of it is in `kdm`.
             pushed: _,
+            // No number is given twice.
+            numbered: _,
             depth: _,
             run_pushed: _,
             // What the running command made, for its answer only.

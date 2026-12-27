@@ -438,13 +438,18 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
         s.password = Some(crate::io::Password::new(pw));
     }
     s.stamp_save();
-    let bytes = s.file_bytes(&path.to_string_lossy(), &s.doc).map_err(CmdError::Failed)?;
-    crate::io::write_path(&path, &bytes).map_err(CmdError::Failed)?;
+    if let Err(error) = s.file_bytes(&path.to_string_lossy(), &s.doc).and_then(|bytes| crate::io::write_path(&path, &bytes)) {
+        s.save_dropped();
+        return Err(CmdError::Failed(error));
+    }
     let encrypted = s.password.is_some() && crate::io::can_encrypt(&path.to_string_lossy());
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if ["docx", "docm", "dotx", "dotm", "odt", "rtf", "json"].contains(&ext.as_str()) {
         s.path = Some(path.clone());
         s.file_saved();
+    } else {
+        // A copy: the document's own file is as it was.
+        s.save_dropped();
     }
     Ok(json!({"saved": true, "path": path.to_string_lossy(), "encrypted": encrypted}))
 }

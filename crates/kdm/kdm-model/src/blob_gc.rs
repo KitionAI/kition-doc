@@ -186,6 +186,16 @@ impl BlobIndex {
         }
     }
 
+    /// The last step of a scope was taken back for good. The steps here are of both scopes, so what
+    /// the newest one keeps stays with the one below it.
+    pub fn taken_back(&mut self, moved: Moved) {
+        let mut all = moved.all();
+        all.extend(self.undo.pop_back().unwrap_or_default());
+        if let Some(below) = self.undo.back_mut() {
+            below.extend(all);
+        }
+    }
+
     /// [`BlobIndex::undone`] for a redo.
     pub fn redone(&mut self, passed: usize, taken: bool, moved: Moved) {
         let mut all = moved.all();

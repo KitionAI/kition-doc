@@ -675,6 +675,7 @@ impl KitDocument for DocDocument {
             let file = kdm_model::kdoc::read(bytes).map_err(|error| error.to_string())?;
             let mut session = files::session(kition_doc_engine::doc::Document::new());
             session.open_snapshot(&file.content, kition_doc_engine::MemoryBlobs::default()).map_err(|error| error.to_string())?;
+            session.read_from(kition_doc_engine::opened::Opened::default());
             session.dirty = false;
             // Its format, which takes no password (`file.encrypt`).
             session.path = Some(name.into());
@@ -864,8 +865,11 @@ impl KitDocument for DocDocument {
                 weight: Some(if face.bold { 700 } else { 400 }),
                 italic: Some(face.italic),
             });
-            let listed: std::collections::HashSet<String> =
-                lendable.iter().flat_map(|(family, local_names)| std::iter::once(family).chain(local_names)).map(|name| name.to_lowercase()).collect();
+            let listed: std::collections::HashSet<String> = lendable
+                .iter()
+                .flat_map(|(family, local_names)| std::iter::once(family).chain(local_names))
+                .map(|name| name.to_lowercase())
+                .collect();
             let named = kition_doc_engine::cmd::format::used_fonts(&self.session.borrow());
             let unlisted = named.into_iter().filter(|name| !listed.contains(&name.to_lowercase())).map(kition_kit::fonts::FontUse::family);
             return needed.chain(unlisted).collect();
@@ -917,7 +921,8 @@ impl KitDocument for DocDocument {
     /// The families the host can lend: the Font box offers them (`font.list`, group `available`),
     /// and text is drawn in them once they are lent.
     fn set_font_families(families: &[kition_kit::fonts::FontFamilyEntry]) {
-        kition_doc_fonts::FontDb::global().set_lendable(families.iter().map(|entry| (entry.font_family.clone(), entry.local_names.clone())).collect());
+        kition_doc_fonts::FontDb::global()
+            .set_lendable(families.iter().map(|entry| (entry.font_family.clone(), entry.local_names.clone())).collect());
     }
 
     /// What is wrong with the document (KHP A21): see [`check`].
@@ -941,6 +946,21 @@ impl KitDocument for DocDocument {
         self.settle_preedit();
         self.after_run(marks);
         Ok(answer)
+    }
+
+    fn undo_step(&self) -> Option<u64> {
+        Some(self.session.borrow().undo_step())
+    }
+
+    /// The step's selection goes with it, as with an undo's.
+    fn take_back_step(&mut self, step: u64) -> Result<bool, String> {
+        let marks = self.session.borrow().view.marks;
+        let taken = self.session().take_back_step(step);
+        if taken {
+            self.settle_preedit();
+            self.after_run(marks);
+        }
+        Ok(taken)
     }
 
     /// The document: its pages (with where each lies on the canvas), the caret's page, words,
@@ -1280,11 +1300,19 @@ impl KitDocument for DocDocument {
         // A Word package carries no Kition identity (document-data A1).
         let doc = if files::served() { self.session.borrow_mut().saved_as_is() } else { self.session.borrow_mut().save_stamped() };
         // With the password `file.encrypt` set, a Word package opens only with it.
-        self.session.borrow().file_bytes(name, &doc)
+        let bytes = self.session.borrow().file_bytes(name, &doc);
+        if bytes.is_err() {
+            self.session().save_dropped();
+        }
+        bytes
     }
 
     fn mark_saved(&mut self) {
         self.session().file_saved();
+    }
+
+    fn save_dropped(&mut self) {
+        self.session().save_dropped();
     }
 }
 

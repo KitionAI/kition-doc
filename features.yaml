@@ -875,7 +875,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/session.rs, bindings/wasm/src/lib.rs]
     target: "Word"
     gap: "In the editor Cmd+C, X and V through the system clipboard (text, HTML with its formatting, pictures), the paste options button and Keep Text Only, Cmd+Shift+C and V, the format painter once and held, and undo and redo by key and button are checked by web/tests/hand/clipboard.mjs, floating.mjs, cursors.mjs, keys.mjs and first-ten-minutes.mjs (s12, s19, s21); WebKit gives a test no clipboard, so there only copying inside the document is checked. Not yet: the Office clipboard pane by hand, Match Current Formatting gives Keep Text Only's result (its declared behaviour), Paste Special has no window of its own, and copying between real applications is for a person to confirm."
-    cases: [regressions/issue-paste-of-nothing-keeps-selection, regressions/issue-copy-without-markup]
+    cases: [regressions/issue-paste-of-nothing-keeps-selection, regressions/issue-copy-without-markup, regressions/issue-host-change-in-person-undo, regressions/issue-save-without-an-answer]
     since: "2026-11-17"
   - id: doc.edit.find-replace
     title: "Find, advanced find and replace"

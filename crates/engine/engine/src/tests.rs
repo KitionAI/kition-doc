@@ -2231,6 +2231,52 @@ fn edits_undone_to_the_save_leave_nothing_unsaved() {
     }
 }
 
+/// A host answers no save the document changed under, and the file may hold it: the document undone to
+/// what the file held before is not said to be saved. A save that failed is told, and is none.
+#[test]
+fn a_save_that_is_not_answered_leaves_the_document_unsaved() {
+    let mut s = Session::new(kition_doc_doc::Document::from_text("Read"));
+    s.read_from(Default::default());
+    let insert = |s: &mut Session, text: &str| {
+        run(s, "text.insert", json!({ "text": text }));
+        s.close_typing();
+    };
+    insert(&mut s, "One ");
+    assert!(s.dirty);
+    run(&mut s, "edit.undo", json!({}));
+    assert!(!s.dirty, "as it was read");
+    run(&mut s, "edit.redo", json!({}));
+    s.save_stamped();
+    insert(&mut s, "Two ");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.dirty, "the file may hold `One`");
+    // Another save, which fails, says nothing of the first.
+    s.save_stamped();
+    s.save_dropped();
+    assert!(s.dirty);
+    s.save_stamped();
+    s.file_saved();
+    assert!(!s.dirty);
+    // Undone to the file while a save is written, and the save fails: the file holds that still.
+    insert(&mut s, "Three ");
+    s.save_stamped();
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.dirty, "`Three` may be written yet");
+    s.save_dropped();
+    assert!(!s.dirty);
+    // A file read again while a save is written may be written over yet; the answer is about that save.
+    insert(&mut s, "Four ");
+    s.save_stamped();
+    run(&mut s, "edit.undo", json!({}));
+    s.read_from(Default::default());
+    assert!(s.dirty, "`Four` may be written yet");
+    s.file_saved();
+    assert!(s.dirty, "the file holds `Four`");
+    run(&mut s, "edit.redo", json!({}));
+    assert!(!s.dirty);
+}
+
 #[test]
 fn styles_apply_pane_is_not_an_edit() {
     let mut s = s();

@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-host-change-in-person-undo
+feature: doc.edit.clipboard
+intent: >-
+  A change the host makes (`origin: "system"`) was a step in the person's undo history: Undo took the
+  host's change back instead of the person's own, and offered it where the person had done nothing.
+  It is in nobody's history now and stays when a step before or after it is undone. The last step has
+  a number, by which the value a dialog or a drag shows is taken back alone, with nothing left to redo.
+layer: gate
+dimension: [function, data-safety]
+source: { kind: synthetic, from: kition-sdk engine contract E4 and E14b, license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: kdm_bridge, filter: a_hosts_change_is_nobodys_undo_step }
+  - cargo-test: { package: kition-doc-engine, test: kdm_bridge, filter: a_step_is_taken_back_by_its_number }
+  - cargo-test: { package: kition-doc-kit, test: undo_steps }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+since: "2026-12-26"
+timeout_s: 900

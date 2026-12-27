@@ -244,6 +244,21 @@ impl DocSession {
         Ok((outcome, damage?))
     }
 
+    /// Takes the last undo step of `scope` back for good (`KdmState::take_back_step`): that step alone,
+    /// and it is not left to redo. Answers whether there was one.
+    pub fn take_back_step(&mut self, scope: UndoScope) -> Result<bool> {
+        let step = self.kdm_state.undo_step(scope);
+        if !self.kdm_state.take_back_step(scope, step).map_err(kit_err)? {
+            return Ok(false);
+        }
+        let (damage, moved) = self.settle();
+        self.index.taken_back(moved);
+        if !self.live {
+            self.index.collect_garbage(&mut self.blobs);
+        }
+        damage.map(|_| true)
+    }
+
     /// Whether the person has an undo step to take: one of this KDM state's, not trimmed by
     /// [`DocSession::retain_steps`].
     pub fn can_undo(&self) -> bool {
