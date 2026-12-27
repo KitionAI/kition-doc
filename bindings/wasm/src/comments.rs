@@ -124,6 +124,18 @@ pub(crate) fn declare(commands: &mut [KitCommand], agent: bool) {
     }
 }
 
+/// Refuses who writes and when in a comment command: a person's to give, and nobody else's (CM-C5).
+/// Whatever the value, `null` and the caller's own name too: who writes is who calls.
+pub(crate) fn refuse_writer(command: &str, params: &Value) -> Result<(), String> {
+    if !COMMANDS.contains(&command) || command == "comment.list" {
+        return Ok(());
+    }
+    match ["author", "name", "created"].into_iter().find(|key| params.get(*key).is_some()) {
+        Some(key) => Err(format!("invalid-params: {command}: `{key}` is not yours to give, whatever its value: leave it out")),
+        None => Ok(()),
+    }
+}
+
 /// Refuses in an agent's call of `command` what is not its one form (CM-C2a), each naming what to
 /// write: who writes and when, a thread or a comment named another way than by `id`, and a thread
 /// without its `anchor`. Whatever else the command does not take is refused by its schema.
@@ -131,11 +143,8 @@ pub(crate) fn check(command: &str, params: &Value) -> Result<(), String> {
     if !COMMANDS.contains(&command) || command == "comment.list" {
         return Ok(());
     }
+    refuse_writer(command, params)?;
     let refuse = |what: String| Err(format!("invalid-params: {command}: {what}"));
-    // Whatever the value, `null` and the agent's own name too: who writes is who calls.
-    if let Some(key) = ["author", "name", "created"].into_iter().find(|key| params.get(*key).is_some()) {
-        return refuse(format!("`{key}` is not yours to give, whatever its value: leave it out"));
-    }
     let (thread, comment) = match command {
         "comment.add" => (false, false),
         "comment.edit" => (false, true),
