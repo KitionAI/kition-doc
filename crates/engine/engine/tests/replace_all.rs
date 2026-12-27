@@ -177,6 +177,23 @@ fn in_a_comment_that_comment_alone() {
     assert_eq!(s.doc.plain_text(StoryRef::Body), "In 2025 and 2025.\nLast");
 }
 
+/// Locked content in it stays there too.
+#[test]
+fn not_in_locked_content_of_a_comment() {
+    let (mut s, ..) = report();
+    let comment = s.doc.parts.iter().find(|(_, part)| part.kind == PartKind::Comment).map(|(id, _)| StoryRef::Part(*id)).unwrap();
+    s.sel = kition_doc_engine::Selection { anchor: Pos::body(0, 0), focus: Pos::body(1, 4) };
+    run(&mut s, "form.addField", json!({ "kind": "richText", "name": "all" }));
+    run(&mut s, "form.setProps", json!({ "field": "all", "readOnly": true }));
+    let control = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().wrap.clone();
+    assert!(!control.is_empty());
+    s.doc.para_mut(comment, &Path::top(0)).unwrap().wrap = control;
+    s.sel = kition_doc_engine::Selection::caret(Pos::new(comment, Path::top(0), 0));
+    let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
+    assert_eq!((&answer["replaced"], &answer["remaining"]), (&json!(0), &json!(1)), "{answer}");
+    assert_eq!(s.doc.plain_text(comment), "Why 2025?");
+}
+
 /// What is in a content control whose content is locked stays, and that is said.
 #[test]
 fn not_in_a_control_whose_content_is_locked() {
@@ -210,6 +227,30 @@ fn what_is_left_is_counted() {
     assert_eq!((&answer["replaced"], &answer["remaining"]), (&json!(100), &Value::Null));
 }
 
+/// The limit is one on what is replaced at once, not on what is looked at: matches in locked content or
+/// outside of what the step names take none of it, and each is counted once.
+#[test]
+fn a_match_after_very_many_others_is_replaced() {
+    let mut s = Session::new(Document::from_text(&[vec!["a".repeat(100); 1001].join("\n"), "a last".into()].join("\n")));
+    s.sel = kition_doc_engine::Selection { anchor: Pos::body(0, 0), focus: Pos::body(1000, 100) };
+    run(&mut s, "form.addField", json!({ "kind": "richText", "name": "old" }));
+    run(&mut s, "form.setProps", json!({ "field": "old", "readOnly": true }));
+    let params = json!({ "text": "a", "replacement": "b", "all": true });
+    s.sel = kition_doc_engine::Selection { anchor: Pos::body(1001, 0), focus: Pos::body(1001, 6) };
+    let agent = kition_kdm::Origin::agent("agent:test");
+    let mut named = Session::new(s.doc.clone());
+    named.sel = s.sel.clone();
+    named.act_on_named(true);
+    let answer = named.execute_as("edit.replace", &params, &agent).unwrap();
+    assert_eq!((&answer["replaced"], &answer["remaining"]), (&json!(2), &Value::Null), "{answer}");
+    let answer = run(&mut s, "edit.replace", params);
+    assert_eq!((&answer["replaced"], &answer["remaining"]), (&json!(2), &json!(100_100)), "{answer}");
+    for s in [&s, &named] {
+        assert_eq!(s.doc.para(StoryRef::Body, &Path::top(1001)).unwrap().text, "b lbst");
+        assert_eq!(s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().text, "a".repeat(100));
+    }
+}
+
 /// From a footer that has no match the caret stays where it is, and so does the formatting chosen for
 /// what is typed there: no match gets it.
 #[test]
@@ -239,10 +280,28 @@ fn a_break_makes_a_paragraph_in_every_story() {
     s.sel = caret.clone();
     let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "A\rB", "all": true }));
     assert_eq!(answer["replaced"], json!(3), "{answer}");
-    for (story, want) in [(StoryRef::Body, "In A\nB and A\nB.\nLast"), (footer, "Report"), (note, "Since A\nB")] {
+    let texts = [(StoryRef::Body, "In A\nB and A\nB.\nLast"), (footer, "Report"), (note, "Since A\nB")];
+    for (story, want) in texts {
         assert_eq!(s.doc.plain_text(story), want);
+        // Paragraphs, and not one with a line break in it: that reads the same.
+        let paragraphs = s.doc.story(story).unwrap().iter().filter_map(|b| b.as_para()).map(|p| p.text.replace('\u{FFFC}', "")).collect::<Vec<_>>();
+        assert_eq!(paragraphs, want.split('\n').collect::<Vec<_>>());
     }
     assert_eq!(s.sel, caret);
+    // They are in the file too.
+    let folder = std::env::temp_dir().join(format!("kition-doc-replace-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("replaced.docx");
+    std::fs::write(&path, kition_doc_engine::io::save_bytes("replaced.docx", &s.doc).unwrap()).unwrap();
+    let saved = kition_doc_engine::io::open_path(&path).unwrap();
+    let part = |kind| saved.parts.iter().find(|(_, part)| part.kind == kind).map(|(id, _)| StoryRef::Part(*id)).unwrap();
+    for (story, (_, want)) in [StoryRef::Body, part(PartKind::Footer), part(PartKind::Footnote)].into_iter().zip(texts) {
+        // A note's text comes after its mark and a space.
+        let of = saved.story(story).unwrap().iter().filter_map(|b| b.as_para());
+        let paragraphs = of.map(|p| p.text.replace('\u{FFFC}', "").trim().to_string()).collect::<Vec<_>>();
+        assert_eq!(paragraphs, want.split('\n').collect::<Vec<_>>());
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.doc.plain_text(StoryRef::Body), "In 2025 and 2025.\nLast", "one step");
 }

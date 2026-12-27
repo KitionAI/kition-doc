@@ -2,7 +2,7 @@
 
 use kdm_model::kition_kit::kdm::UndoScope;
 use kition_doc_doc::edit::Fragment;
-use kition_doc_doc::{Pos, StoryRef};
+use kition_doc_doc::{Document, Pos, StoryRef};
 use serde_json::{Value, json};
 
 use super::{delete_selection, pos_json, sel_result};
@@ -306,14 +306,15 @@ fn paste_text(s: &mut Session, v: &Value) -> CmdResult {
 /// boundaries and anchors see the neighbouring live text, not the deleted text.
 /// Otherwise Replace would find its own deleted text again.
 pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, CmdError> {
-    matches(s, story).map(|(found, _)| found)
+    matches(s, story, &mut |_, _| true).map(|(found, _)| found)
 }
 
 /// The most matches of one story that are found at once.
 const MOST: usize = 100_000;
 
-/// The matches of the find state in `story` ([`search`]), and how many more than [`MOST`] there are.
-fn matches(s: &Session, story: StoryRef) -> Result<(Vec<(Pos, Pos)>, usize), CmdError> {
+/// The matches of the find state in `story` ([`search`]) that `wanted` takes, and how many more of those
+/// than [`MOST`] there are.
+fn matches(s: &Session, story: StoryRef, wanted: &mut dyn FnMut(&Pos, &Pos) -> bool) -> Result<(Vec<(Pos, Pos)>, usize), CmdError> {
     use regex_automata::{Input, meta, util::syntax};
     let f = &s.find;
     let (mut out, mut more) = (Vec::new(), 0);
@@ -355,12 +356,16 @@ fn matches(s: &Session, story: StoryRef) -> Result<(Vec<(Pos, Pos)>, usize), Cmd
                 if !names_objects && live.text.get(m.start()..m.end()).is_some_and(|t| t.contains('\u{FFFC}')) {
                     continue;
                 }
-                if out.len() == MOST {
-                    more += 1;
+                let (a, b) = live.place(m.start(), m.end());
+                let (a, b) = (Pos { story, path: path.clone(), off: a }, Pos { story, path: path.clone(), off: b });
+                if !wanted(&a, &b) {
                     continue;
                 }
-                let (a, b) = live.place(m.start(), m.end());
-                out.push((Pos { story, path: path.clone(), off: a }, Pos { story, path: path.clone(), off: b }));
+                if out.len() == MOST {
+                    more += 1;
+                } else {
+                    out.push((a, b));
+                }
             }
         }
     }
@@ -524,18 +529,18 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
         return replace_every(s);
     }
     let story = s.sel.focus.story;
-    let (mut results, mut more) = matches(s, story)?;
+    let paragraphs = if s.named { std::mem::take(&mut s.named_paragraphs) } else { Vec::new() };
+    let (a, b) = s.sel.ordered();
+    let named = |x: &Pos, y: &Pos| match paragraphs.as_slice() {
+        _ if !s.named => true,
+        [] => *x >= a && *y <= b,
+        // A match is in one paragraph.
+        all => all.binary_search_by(|at| (at.story, &at.path).cmp(&(x.story, &x.path))).is_ok(),
+    };
+    // With `all`, those in content that is locked stay, and are counted.
+    let (closed, mut locked) = (if all { locked_in(&s.doc, &[story]) } else { Vec::new() }, 0);
+    let (mut results, more) = matches(s, story, &mut |x, y| named(x, y) && !is_locked(&closed, x, y, &mut locked))?;
     let place = if s.named {
-        let paragraphs = std::mem::take(&mut s.named_paragraphs);
-        let (a, b) = s.sel.ordered();
-        // Where the place ends before them, those that were not looked at are not in it.
-        more = if results.last().is_some_and(|(_, y)| *y <= b) { more } else { 0 };
-        if paragraphs.is_empty() {
-            results.retain(|(x, y)| *x >= a && *y <= b);
-        } else {
-            // A match is in one paragraph.
-            results.retain(|(x, _)| paragraphs.binary_search_by(|at| (at.story, &at.path).cmp(&(x.story, &x.path))).is_ok());
-        }
         "what `on` names"
     } else if story == StoryRef::Body {
         "the body"
@@ -577,7 +582,20 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
         answer["replaced"] = json!(1);
         return Ok(answer);
     }
-    replace_matches(s, results, more)
+    replace_matches(s, results, locked, more)
+}
+
+/// The content controls of `stories` whose content is locked.
+fn locked_in(doc: &Document, stories: &[StoryRef]) -> Vec<super::forms::Place> {
+    let controls = stories.iter().flat_map(|story| super::forms::controls_in(doc, *story));
+    controls.filter(|c| c.control.read_only).map(|c| c.place).collect()
+}
+
+/// Whether some of `a`..`b` is in one of the `closed` controls, which is counted.
+fn is_locked(closed: &[super::forms::Place], a: &Pos, b: &Pos, count: &mut usize) -> bool {
+    let locked = closed.iter().any(|place| place.has_some_of(a, b));
+    *count += usize::from(locked);
+    locked
 }
 
 /// Replaces every match of the search in the whole document, wherever the caret is: in the text, its
@@ -591,27 +609,24 @@ fn replace_every(s: &mut Session) -> CmdResult {
     stories.retain(|other| *other == story || !is_comment(other));
     // They are replaced from the last to the first: the caret ends in its own story.
     stories.sort_by_key(|other| *other != story);
+    let (closed, mut locked) = (locked_in(&s.doc, &stories), 0);
     let (mut results, mut more) = (Vec::new(), 0);
     for story in stories {
-        let (found, others) = matches(s, story)?;
+        let (found, others) = matches(s, story, &mut |x, y| !is_locked(&closed, x, y, &mut locked))?;
         results.extend(found);
         more += others;
     }
-    replace_matches(s, results, more)
+    replace_matches(s, results, locked, more)
 }
 
-/// Replaces `results`, matches of the search, those of each story in order, but not in a control whose
-/// content is locked. `more`: how many others there are, which stay.
-fn replace_matches(s: &mut Session, mut results: Vec<(Pos, Pos)>, more: usize) -> CmdResult {
+/// Replaces `results`, matches of the search, those of each story in order. Others stay: `locked` of them
+/// are in a control whose content is locked, and there are `more` than are replaced at once.
+fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>, locked: usize, more: usize) -> CmdResult {
     let story = s.sel.focus.story;
     let with = s.find.replace.clone();
-    let locked: Vec<_> = super::forms::controls(&s.doc).into_iter().filter(|c| c.control.read_only).map(|c| c.place).collect();
-    let all = results.len();
-    results.retain(|(a, b)| !locked.iter().any(|place| place.has_some_of(a, b)));
     let n = results.len();
     // Single Replace interprets paragraph and manual breaks as edits, not literal characters.
     let type_each = s.doc.settings.track_changes || with.contains(['\r', '\u{2029}', '\u{000B}']);
-    let locked = all - n;
     // The formatting chosen for what is typed next is not that of the matches. It is there again
     // where the caret stays: a match typed over in its story takes that along.
     let moves = type_each && results.iter().any(|(a, _)| a.story == story);

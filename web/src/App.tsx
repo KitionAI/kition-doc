@@ -38,7 +38,7 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
-import { copyWithout, openedElsewhere, openedWithout, wordWithout } from './leftOut'
+import { copyWithout, matchesLeft, openedElsewhere, openedWithout, wordWithout } from './leftOut'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -777,7 +777,11 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   const findOptions: FindOptionsOfKit = {
     options: <RegexOption checked={regex} set={setRegex} />,
     params: () => ({ regex }),
-    onMatch: (match) => { hasFindMatch.current = (match?.current ?? 0) > 0 },
+    onMatch: (match) => {
+      hasFindMatch.current = (match?.current ?? 0) > 0
+      const left = matchesLeft(t, match)
+      if (left) toast('info', left.title, left.description)
+    },
     selectionText: () => {
       const text = selectedText
       if (seedless.current || !text || text === closedOn.current) return undefined

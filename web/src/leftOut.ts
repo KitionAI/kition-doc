@@ -2,7 +2,8 @@
  * What a person reads of the pictures a file lacks (assets.ts): the notice after a save of the
  * document's own file, why a copy was not written, and the notice as a document opens where its
  * pictures are not. All say on which pages to look. The notice as a damaged file opens: what could
- * not be read of it. And the one after a Word document was made of a document that holds more.
+ * not be read of it. The one after a Word document was made of a document that holds more. And the one
+ * after a replacement that left matches the find bar does not count.
  */
 import type { LeftOut } from './assets'
 
@@ -46,6 +47,16 @@ export function wordWithout(t: Strings, macros: boolean, controls: number) {
     ...(controls ? [t(controls === 1 ? 'wordWithoutControl' : 'wordWithoutControls', { count: controls })] : []),
   ]
   return { title: t('wordWithout'), description: what.join(' ') }
+}
+
+/**
+ * The notice after `edit.replace` answered: how many matches stay as they are (`remaining`). The find bar
+ * counts those of the text the caret is in; of others (locked content in a footer) nothing would be seen.
+ */
+export function matchesLeft(t: Strings, answer: { count?: unknown; remaining?: unknown } | null) {
+  const [count, remaining] = [Number(answer?.count ?? 0), Number(answer?.remaining ?? 0)]
+  if (!(remaining > count)) return null
+  return { title: t(remaining === 1 ? 'matchLeft' : 'matchesLeft', { count: remaining }), description: t('matchesLeftWhy') }
 }
 
 /** What the parts of a file hold, by their names: the first that fits. */

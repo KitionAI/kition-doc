@@ -272,11 +272,14 @@ fn stories(doc: &Document) -> Vec<StoryRef> {
 /// Every content control of the document, in document order (a control around blocks before
 /// the controls inside it).
 pub fn controls(doc: &Document) -> Vec<Control> {
+    stories(doc).into_iter().flat_map(|story| controls_in(doc, story)).collect()
+}
+
+/// The content controls of one story, also of a comment's, which [`controls`] leaves out.
+pub(crate) fn controls_in(doc: &Document, story: StoryRef) -> Vec<Control> {
     let mut out = Vec::new();
-    for story in stories(doc) {
-        if let Some(blocks) = doc.story(story) {
-            walk(blocks, story, &mut Vec::new(), &mut out, 0);
-        }
+    if let Some(blocks) = doc.story(story) {
+        walk(blocks, story, &mut Vec::new(), &mut out, 0);
     }
     out
 }

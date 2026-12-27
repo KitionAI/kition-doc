@@ -8,7 +8,9 @@ intent: >-
   text box, a note without its mark, the header of a first page or of even pages while the option
   for it is off) is neither changed nor counted. An agent that names a place replaces in that one,
   and a person in a comment in that comment. What is left, in a content control whose content is
-  locked or beyond what one step takes, is counted and said.
+  locked or beyond what one step takes, is counted and said, to a person in a notice when the find
+  bar does not count it. Matches in locked content, or outside of the place named, take nothing of
+  what one step takes. A locked control of a comment holds there too.
 layer: gate
 source:
   kind: synthetic
@@ -19,8 +21,13 @@ steps:
   - cargo-test:
       package: kition-doc-engine
       test: replace_all
+  - exec:
+      cmd: [node, --test, web/src/leftOut.test.mjs]
 expected:
   - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
     compare: exit
     value: 0
 timeout_s: 60
