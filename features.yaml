@@ -1003,7 +1003,7 @@ features:
     status: has
     commands: [file.saveCopy, file.export, file.print, file.properties, file.render, edit.find, edit.replace, comment.add, comment.list, comment.move, view.comments, view.zoom, view.zoomToFit, view.zoomToActual]
     paths: [kit.json, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/cmd/edit.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/anchors.rs, crates/engine/engine/src/cmd/view.rs, bindings/wasm/src/commands.json, web/src/main.tsx, web/src/App.tsx, web/src/CommentMarks.tsx, web/src/ContextMenu.tsx, web/src/exportFile.ts, web/tests/common.mjs]
-    cases: [doc.platform.common/commands, doc.platform.common/editor, regressions/issue-check-target-preview, regressions/issue-target-drawn-alone, regressions/issue-check-overflow, regressions/issue-no-whole-file-answer]
+    cases: [doc.platform.common/commands, doc.platform.common/editor, regressions/issue-check-target-preview, regressions/issue-target-drawn-alone, regressions/issue-check-overflow, regressions/issue-no-whole-file-answer, regressions/issue-offered-commands-run]
     since: "2026-12-01"
   - id: doc.review.comments
     title: "Comments and threads"

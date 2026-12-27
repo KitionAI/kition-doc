@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-offered-commands-run
+feature: doc.platform.common
+intent: >-
+  Every command an agent is offered is one it can run. Eleven that name a file by path were offered and
+  refused whatever their parameters, and `text.insertFromFile` first asked for a place, so an agent
+  called it twice to learn that it could not. They are the person's now, and the first refusal says what
+  an agent uses instead.
+layer: gate
+dimension: ai
+tags: [agents]
+source: { kind: probe, from: "an agent's work in a document", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, filter: no_offered_command_is_refused_whatever_its_parameters }
+  - cargo-test: { package: kition-doc, test: closed_to_agents }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-27"

@@ -137,20 +137,15 @@ pub const OFFERED: &[&str] = &[
     "file.accessibility",
     "file.autosave",
     "file.close",
-    "file.combine",
-    "file.compare",
     "file.compatibility",
     "file.encrypt",
     "file.layout",
     "file.new",
-    "file.open",
     "file.options",
     "file.properties",
     "file.recover",
     "file.removeHiddenContent",
     "file.restrictEditing",
-    "file.save",
-    "file.saveAs",
     "file.setAuthor",
     "file.share",
     "file.versions",
@@ -179,7 +174,6 @@ pub const OFFERED: &[&str] = &[
     "horizontalLine.insert",
     "image.altText",
     "image.border",
-    "image.change",
     "image.color",
     "image.compress",
     "image.corrections",
@@ -199,10 +193,8 @@ pub const OFFERED: &[&str] = &[
     "list.get",
     "mailMerge.addressBlock",
     "mailMerge.checkErrors",
-    "mailMerge.editRecipients",
     "mailMerge.envelopes",
     "mailMerge.findRecipient",
-    "mailMerge.finish",
     "mailMerge.greetingLine",
     "mailMerge.highlightFields",
     "mailMerge.insertField",
@@ -211,10 +203,8 @@ pub const OFFERED: &[&str] = &[
     "mailMerge.next",
     "mailMerge.preview",
     "mailMerge.previous",
-    "mailMerge.recipients",
     "mailMerge.rules",
     "mailMerge.start",
-    "object.insert",
     "page.borders",
     "page.break",
     "page.color",
@@ -316,7 +306,6 @@ pub const OFFERED: &[&str] = &[
     "text.backTab",
     "text.delete",
     "text.insert",
-    "text.insertFromFile",
     "text.move",
     "text.nbHyphen",
     "text.nbsp",
@@ -953,6 +942,19 @@ mod tests {
         assert!(!doc.execute("file.paragraph", json!({ "path": [0] })).unwrap_or_default().to_string().contains("\"bold\":true"));
         doc.execute("format.bold", json!({})).unwrap_or_else(|error| panic!("{error}"));
         assert!(doc.execute("file.paragraph", json!({ "path": [0] })).unwrap_or_default().to_string().contains("\"bold\":true"));
+    }
+
+    /// What an agent is offered it can run: no offered command is one the kit refuses every agent
+    /// (`files::refuse_for_agent`). One it cannot run is refused at once with what to use instead,
+    /// not first for the place it would act at.
+    #[test]
+    fn no_offered_command_is_refused_whatever_its_parameters() {
+        let refused: Vec<&&str> = OFFERED.iter().filter(|command| crate::files::refuse_for_agent(command).is_err()).collect();
+        assert!(refused.is_empty(), "offered to agents and always refused: {refused:?}");
+        let (mut doc, _) = doc_with(&["Title"]);
+        let agent = kition_doc_engine::Origin::agent("agent:test");
+        let error = doc.execute_as("text.insertFromFile", json!({ "path": "notes.txt" }), &agent).err().unwrap_or_default();
+        assert!(error.contains("doc_inspect") && !error.contains("select.range"), "{error}");
     }
 
     fn doc_with(texts: &[&str]) -> (crate::DocDocument, Vec<String>) {

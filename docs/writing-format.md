@@ -46,7 +46,6 @@ Themes, layouts and every other parameter that takes one of a fixed list of valu
 | `fit` | `pageWidth`, `onePage`, `multiplePages` | `view.zoom` |
 | `footnoteFormat` | `decimal`, `lowerRoman`, `upperRoman`, `lowerLetter`, `upperLetter` | `footnote.options` |
 | `format` | `unicode`, `latex` | `equation.inputFormat` |
-| `format` | `docx`, `docm`, `dotx`, `dotm`, `odt`, `rtf` | `file.saveAs` |
 | `in` | `main`, `selection` | `edit.advancedFind` |
 | `insertMark` | `underline`, `doubleUnderline`, `bold`, `italic`, `strikethrough`, `colorOnly`, `none` | `change.options` |
 | `kind` | `shape`, `textBox`, `chart`, `picture` | `drawing.insert` |
@@ -93,7 +92,7 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ## Commands
 
-292 commands, by menu.
+281 commands, by menu.
 
 ### (no menu)
 
@@ -499,8 +498,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 - `signatureLine.insert` (writes): Inserts a signature line with the signer's name and title at the caret.
   - `signer` string
   - `title` string
-- `object.insert` (writes): Inserts the contents of a file as an object at the caret.
-  - `path` file
 
 ### Insert > Text > Quick Parts
 
@@ -516,9 +513,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Insert > Text > Object
 
-- `text.insertFromFile` (writes): Inserts the text of a file at the caret.
-  - `path` file
-  - `text` string, read by the command beside its listed parameters
 
 ### Equation > Conversions
 
@@ -777,17 +771,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 ### File
 
 - `file.new` (writes): Replaces the open document with a new, blank one. No parameters.
-- `file.open` (writes): Opens a document from a path, or from base64 data named by path, with a password for encrypted files.
-  - `data` string, the file's bytes in base64
-  - `password` string, for a password-protected Word document
-  - `path` file
-- `file.save` (writes): Saves the document to its path or a new path (docx by default; the extension picks the format), optionally encrypting it with a password.
-  - `password` string, encrypt this and later saves with it, as file.encrypt does
-  - `path` file
-- `file.saveAs` (writes): Saves the document under a new path, which becomes its path, in the format its extension or `format` names (a .dotx is a document others start from); optionally encrypted with a password.
-  - `format` string, one of `docx` | `docm` | `dotx` | `dotm` | `odt` | `rtf`, the format written; default the path's extension
-  - `password` string
-  - `path` file
 - `file.close` (writes): Closes the document; unsaved changes are lost unless saved first. No parameters.
 - `file.options` (reads): Answers the editor's options (user name, proofing, autocorrect). No parameters.
 - `file.share` (reads): Answers how to share the document. No parameters.
@@ -888,16 +871,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 - `mailMerge.start` (reads): Starts a mail merge of a kind (letters, emails, envelopes, labels, directory) or turns it off with normal.
   - `kind` string, one of `letters` | `emails` | `envelopes` | `labels` | `directory` | `normal`
-- `mailMerge.recipients` (reads): Sets the mail merge recipients from CSV text, a file, or rows, with their field names.
-  - `csv` string
-  - `fields` string[], column order; required with array rows
-  - `path` file
-  - `rows` array, [{field: value}] or [[value]]
-- `mailMerge.editRecipients` (reads): Replaces the mail merge recipient rows or fields.
-  - `csv` string, read by the command beside its listed parameters
-  - `fields` string[]
-  - `path` file
-  - `rows` array, [{field: value}] or [[value]]
 
 ### Mailings > Write & Insert Fields
 
@@ -930,10 +903,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 ### Mailings > Finish
 
 - `mailMerge.checkErrors` (reads): Checks the merge for missing fields or recipients and answers the problems. No parameters.
-- `mailMerge.finish` (writes): Merges the document with every recipient (or a range of records) into one merged document, optionally saved to a path.
-  - `from` integer
-  - `path` file, save the merged document
-  - `to` integer
 
 ### Mailings > Create
 
@@ -1018,10 +987,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
   - `maxPixels` integer
 - `image.reset` (writes): Removes every adjustment from the selected picture.
   - `ids` string[], the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object
-- `image.change` (writes): Replaces the selected picture's image from a path or base64 data, keeping its size and position.
-  - `data` string, the new picture's bytes in base64
-  - `ids` string[], the objects to act on, by the ids drawing.describe lists (as drawing.* take them); without it, the selected object
-  - `path` file
 
 ### Picture Format > Picture Styles
 
@@ -1064,11 +1029,6 @@ No schema states a default; the parameter descriptions name the defaults that ex
 
 ### Review > Compare
 
-- `file.compare` (writes): Compares the document with a revised version (a file or text) and marks the differences as tracked changes.
-  - `path` file
-  - `text` string, revised version
-- `file.combine` (writes): Combines another document's tracked changes and comments into this one.
-  - `path` file
 
 ### Review > Accessibility
 
