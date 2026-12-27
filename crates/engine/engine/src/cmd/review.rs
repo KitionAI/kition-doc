@@ -1482,7 +1482,11 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
         let c = s.doc.comments.get(&id)?;
         let author = if c.author_id.is_empty() { c.author.clone() } else { c.author_id.clone() };
         let created = if c.date_utc.is_empty() { c.date.clone() } else { c.date_utc.clone() };
-        let mut out = json!({ "id": comment_key(s, id), "author": author, "name": c.author, "body": s.doc.plain_text(StoryRef::Part(c.part)), "created": created });
+        let mut out = json!({ "id": comment_key(s, id), "author": author, "body": s.doc.plain_text(StoryRef::Part(c.part)), "created": created });
+        // An agent or a host's step that has no name of its own is known by its id.
+        if c.author_id.is_empty() || c.author_id != c.author {
+            out["name"] = json!(c.author);
+        }
         if !c.mentions.is_empty() {
             out["mentions"] = serde_json::to_value(&c.mentions).unwrap_or(Value::Null);
         }
@@ -1704,6 +1708,8 @@ fn writer(s: &Session, v: &Value) -> (String, String, String) {
                     let (author, name) = identity(s);
                     let author = match &s.origin {
                         Some(origin) if author.is_empty() => origin.principal.as_str(),
+                        // A comment always has an author: the page's own person, when nobody is named.
+                        None if author.is_empty() && name.is_empty() => LOCAL_PERSON,
                         _ => author,
                     };
                     (author.to_owned(), name.to_owned())
@@ -1712,7 +1718,9 @@ fn writer(s: &Session, v: &Value) -> (String, String, String) {
         }
     };
     let created = p::str(v, "created").filter(|c| !c.is_empty()).map(str::to_owned).unwrap_or_else(now_iso);
-    let author = if author == name && !by_agent(s) { String::new() } else { author };
+    // Only a person may be known by a name alone; an agent and a host's step keep their id.
+    let person = s.origin.as_ref().is_none_or(|origin| origin.kind == OriginKind::Person);
+    let author = if author == name && person { String::new() } else { author };
     (name, author, created)
 }
 
