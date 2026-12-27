@@ -1037,3 +1037,113 @@ fn what_the_file_says_of_itself_comes_back_with_an_undo_alone() {
     let back = own(&save(&doc));
     assert!(back.contains("<Manager>R. Lee</Manager>") && back.contains("Draft"), "{back}");
 }
+
+/// A paragraph with a dropped letter, or word, as a file has it: `letter` in a frame of its own, in the
+/// text or in the margin, with a line as high as that, and the `rest` after it.
+fn dropped(place: &str, letter: &str, rest: &str) -> String {
+    format!(
+        "<w:p><w:pPr><w:keepNext/><w:framePr w:dropCap=\"{place}\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>\
+         <w:spacing w:line=\"3049\" w:lineRule=\"exact\"/><w:textAlignment w:val=\"baseline\"/></w:pPr><w:r><w:t>{letter}</w:t></w:r></w:p>\
+         <w:p><w:pPr><w:ind w:right=\"100\"/></w:pPr>{rest}</w:p>"
+    )
+}
+
+/// `words` as a run of a paragraph.
+fn words(words: &str) -> String {
+    format!("<w:r><w:t xml:space=\"preserve\">{words}</w:t></w:r>")
+}
+
+/// That no paragraph of a saved text has the high line of a dropped letter, or what goes with it,
+/// without being one.
+fn framed_alone(main: &str) {
+    for one in main.split("<w:p>").flat_map(|part| part.split("<w:p ")).skip(1) {
+        let of_the_letter = ["3049", "w:val=\"baseline\"", "<w:keepNext/>"].iter().any(|said| one.contains(said));
+        assert!(one.contains("w:framePr") || !of_the_letter, "{one}\nin {main}");
+    }
+}
+
+/// The texts of a document's paragraphs.
+fn read(doc: &mut DocDocument) -> Vec<String> {
+    let blocks = run(doc, "file.inspect", json!({}))["blocks"].as_array().unwrap().len();
+    (0..blocks).map(|at| run(doc, "file.paragraph", json!({"path": [at]}))["paragraph"]["text"].as_str().unwrap().to_owned()).collect()
+}
+
+fn select(doc: &mut DocDocument, from: usize, to: usize) {
+    let at = |off: usize| json!({"story": "body", "path": [0], "off": off});
+    run(doc, "select.range", json!({"anchor": at(from), "focus": at(to)}));
+}
+
+/// A paragraph parted where its letter is dropped: only the paragraph of the letter has a line as high
+/// as that, and the saved text has the paragraphs there were.
+#[test]
+fn a_paragraph_parted_at_a_drop_cap_has_lines_of_its_own() {
+    // From the letter to the ones after it, and right after the letter.
+    for (from, to) in [(0, 3), (0, 1), (1, 1), (2, 4)] {
+        let file = small(&(dropped("drop", "L", &words("ong ago")) + &paragraph("", "End")), &[], &[]);
+        let mut doc = open(&file);
+        select(&mut doc, from, to);
+        run(&mut doc, "text.newParagraph", json!({}));
+        let texts = read(&mut doc);
+        let saved = save(&doc);
+        framed_alone(&text(&saved, TEXT));
+        assert_eq!(read(&mut open(&saved)), texts, "{from} to {to}: {}", text(&saved, TEXT));
+    }
+}
+
+/// A whole word dropped, and something else in the place of it and of the next one: what is left is
+/// not dropped, and the paragraph after it is another.
+#[test]
+fn what_takes_the_place_of_a_dropped_word_is_not_dropped() {
+    let file = small(&(dropped("drop", "THE", &words(" quick brown fox")) + &paragraph("", "End")), &[], &[]);
+    for (command, params) in [("text.tab", json!({})), ("text.insert", json!({"text": "\t"})), ("text.delete", json!({}))] {
+        let mut doc = open(&file);
+        select(&mut doc, 0, 9);
+        run(&mut doc, command, params);
+        let texts = read(&mut doc);
+        let saved = save(&doc);
+        framed_alone(&text(&saved, TEXT));
+        assert_eq!(read(&mut open(&saved)), texts, "{command}: {}", text(&saved, TEXT));
+    }
+}
+
+/// Two paragraphs with the same letter dropped, one in the margin and one in the text: with the first
+/// deleted, the second stays as it is.
+#[test]
+fn a_drop_cap_stays_where_it_is_when_the_one_before_it_goes() {
+    for (first, second) in [("margin", "drop"), ("drop", "margin")] {
+        let kept = dropped(second, "L", &words("ater on"));
+        let file = small(&(dropped(first, "L", &words("ong ago")) + &kept + &paragraph("", "End")), &[], &[]);
+        let mut doc = open(&file);
+        select(&mut doc, 0, 1);
+        run(&mut doc, "paragraph.delete", json!({}));
+        let main = text(&save(&doc), TEXT);
+        // The saved file numbers its paragraphs.
+        let plain: String =
+            main.split(" w14:paraId=").enumerate().map(|(nth, part)| if nth == 0 { part } else { &part[part.find('>').unwrap()..] }).collect();
+        assert!(plain.contains(&kept), "{second}: {main}");
+        assert!(!main.contains("ong ago") && !main.contains(&format!("w:dropCap=\"{first}\"")), "{second}: {main}");
+    }
+}
+
+/// A tab to a place of the page's own is read as a tab: it stays what it is in a paragraph parted before
+/// it, after a dropped letter as anywhere.
+#[test]
+fn a_tab_of_the_page_stays_one_in_a_parted_paragraph() {
+    const PAGE: &str = "<w:r><w:ptab w:relativeTo=\"margin\" w:alignment=\"center\" w:leader=\"none\"/></w:r>";
+    let rest = PAGE.to_owned() + &words("ong ago");
+    let plain = format!("<w:p>{}{PAGE}{}</w:p>", words("Long"), words(" ago"));
+    for (body, at) in [(dropped("drop", "L", &rest), 1), (plain.clone(), 4), (plain, 7)] {
+        let mut doc = open(&small(&(body + &paragraph("", "End")), &[], &[]));
+        select(&mut doc, at, at);
+        run(&mut doc, "text.newParagraph", json!({}));
+        let texts = read(&mut doc);
+        let saved = save(&doc);
+        let main = text(&saved, TEXT);
+        framed_alone(&main);
+        assert!(
+            main.contains("<w:ptab w:relativeTo=\"margin\" w:alignment=\"center\" w:leader=\"none\"/>") && !main.contains("<w:tab/>"),
+            "{at}: {main}"
+        );
+        assert_eq!(read(&mut open(&saved)), texts, "{at}: {main}");
+    }
+}

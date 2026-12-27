@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-drop-cap-parted
+feature: doc.file.docx
+intent: >-
+  A paragraph with a dropped letter that is parted at the letter, or gets other text in the place of
+  it, is saved in a .docx as it is in Kition: only the paragraph of a dropped letter has that
+  letter's frame and high line, a paragraph of the text has the lines it had, and the same number
+  of paragraphs is there when the file is opened again. Of two alike dropped letters, one in the
+  margin and one in the text, the one that stays is where it was. A tab to a place of the page
+  stays one in a parted paragraph.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: unchanged_parts
+      filter: drop
+  - cargo-test:
+      package: kition-doc-kit
+      test: unchanged_parts
+      filter: a_tab_of_the_page_stays_one_in_a_parted_paragraph
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

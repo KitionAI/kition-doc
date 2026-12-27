@@ -83,6 +83,8 @@ static GRAMMAR: LazyLock<Grammar> = LazyLock::new(|| {
         .silent("w:pPr w:rPr w:tblPr w:tblGrid w:trPr w:tcPr w:sectPr w:sdtPr w:sdtEndPr w:customXmlPr w:tblPrEx")
         .single("w:pPr w:rPr w:tblPr w:tblGrid w:trPr w:tcPr w:sectPr w:sdtPr w:sdtEndPr w:sdtContent w:tblPrEx w:pgNumType w:body")
         .goes("w:sectPr")
+        // The paragraph with the letter of a drop cap has a line as high as that.
+        .turns("w:pPr", "w:framePr")
         .volatile("w:ins w:del w:moveFrom w:moveTo w:rPrChange w:pPrChange w:sectPrChange w:tblPrChange w:tblPrExChange w:trPrChange w:tcPrChange", "w:id")
         .volatile("w:tblGridChange w:cellIns w:cellDel w:cellMerge w:numberingChange", "w:id")
         .volatile("wp:docPr pic:cNvPr wps:cNvPr wpg:cNvPr", "id")
