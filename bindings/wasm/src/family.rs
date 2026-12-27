@@ -2149,8 +2149,68 @@ impl DocDocument {
     /// Paragraph facts for inline objects: `~objects` fingerprints complete objects;
     /// `~shapeFrames` fingerprints only shape/graphic uid, size and stored float.
     /// These eager paragraph facts are retained for commands that consume complete
-    /// collections of anchored objects. Empty paragraphs return null facts.
+    /// collections of anchored objects. Every declared value asked for is answered for every object
+    /// of its type, `null` where the object has none ([`Self::derived_nulls`]).
     pub(crate) fn derived_objects(&self, ids: &[Value], names: &[String]) -> Vec<kition_kit::DerivedValues> {
+        let mut out = self.derived_facts(ids, names);
+        self.derived_nulls(ids, names, &mut out);
+        out
+    }
+
+    /// Gives every object the values its type declares (the model's `derived`) and `out` lacks, as
+    /// `null`: a table block has none of a paragraph's, and a paragraph of a comment or of a header no
+    /// page shows is laid out nowhere. A host takes an answer that leaves one out as a failed read.
+    fn derived_nulls(&self, ids: &[Value], names: &[String], out: &mut Vec<kition_kit::DerivedValues>) {
+        fn objects(blocks: &kition_doc_engine::doc::Blocks, depth: usize, found: &mut Vec<(&'static str, String)>) {
+            if depth > 32 {
+                return;
+            }
+            for block in blocks {
+                match &**block {
+                    Block::Para(p) => found.extend(p.props.para_id.map(|id| ("Block", kition_doc_doc::ids::paragraph(id)))),
+                    Block::Table(table) => {
+                        found.extend(table.id.map(|id| ("Block", kition_doc_doc::ids::table(id))));
+                        for row in &table.rows {
+                            found.extend(row.props.para_id.map(|id| ("Row", kition_doc_doc::ids::row(id))));
+                            row.cells.iter().for_each(|cell| objects(&cell.blocks, depth + 1, found));
+                        }
+                    }
+                }
+            }
+        }
+        let schema = <kdm_model::DocModel as kition_kit::session::KitModel>::schema();
+        let declared = |ty: &str| -> Vec<&String> {
+            let facts = schema.types.get(ty).into_iter().flat_map(|def| def.derived.keys());
+            facts.filter(|name| names.is_empty() || names.contains(name)).collect()
+        };
+        let declared: std::collections::HashMap<&str, Vec<&String>> = ["Document", "Block", "Row"].into_iter().map(|ty| (ty, declared(ty))).collect();
+        let mut held = vec![("Document", ROOT.to_owned())];
+        {
+            let session = self.session.borrow();
+            objects(&session.doc.body, 0, &mut held);
+            session.doc.parts.values().for_each(|part| objects(&part.blocks, 0, &mut held));
+        }
+        let wanted: std::collections::HashSet<&str> = ids.iter().filter_map(Value::as_str).collect();
+        let mut at: std::collections::HashMap<Value, usize> = out.iter().enumerate().map(|(i, entry)| (entry.id.clone(), i)).collect();
+        for (ty, id) in held {
+            let names = declared.get(ty).map(Vec::as_slice).unwrap_or_default();
+            if names.is_empty() || (!ids.is_empty() && !wanted.contains(id.as_str())) {
+                continue;
+            }
+            let id = Value::String(id);
+            let i = *at.entry(id.clone()).or_insert_with(|| {
+                out.push(kition_kit::DerivedValues { id, values: serde_json::Map::new() });
+                out.len() - 1
+            });
+            let Some(entry) = out.get_mut(i) else { continue };
+            for name in names {
+                entry.values.entry(name.as_str()).or_insert(Value::Null);
+            }
+        }
+    }
+
+    /// The values [`Self::derived_objects`] answers for the objects that have them.
+    fn derived_facts(&self, ids: &[Value], names: &[String]) -> Vec<kition_kit::DerivedValues> {
         let mut out = self.derived_comments(ids, names);
         self.derived_layout(ids, names, &mut out);
         if names.is_empty() || names.iter().any(|name| name == "frameValidity") {
