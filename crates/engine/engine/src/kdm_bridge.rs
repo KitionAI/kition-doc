@@ -20,10 +20,11 @@
 //! undo and redo step the KDM state that many times and take the KDM state's result (with every
 //! collaborator's edit since) as the document, not the engine's own snapshot. A step the KDM state
 //! does not hold (`None`: taken before a reset, put back by [`Session::restore`], or past what the
-//! KDM state still counts) undoes from the engine's snapshot, written as a `system` change. The
-//! selection, the find state, the clipboard, painters, the view, preferences and versions
-//! are this person's own: never written; after an import, undo or redo the selection follows its
-//! paragraph and is clamped to what is there.
+//! KDM state still counts) undoes from the engine's snapshot, written as a `system` change. When
+//! somebody else changed the document since, that snapshot would take their change back with it: such
+//! a step is no longer there to undo ([`Undo::shared`]). The selection, the find state, the
+//! clipboard, painters, the view, preferences and versions are this person's own: never written;
+//! after an import, undo or redo the selection follows its paragraph and is clamped to what is there.
 //!
 //! A KDM state that refuses a write or an undo is left ([`Session::kdm_resets`]): the document keeps
 //! working from its own history snapshots, and the next edit makes a fresh KDM state.
@@ -98,6 +99,9 @@ pub(crate) struct Link {
     /// KDM state undo steps this session ever recorded, and imports it ever took (only grow).
     recorded: u64,
     imports: u64,
+    /// The steps that left the history from between others, by number, with the KDM state steps each
+    /// took: the KDM state still counts those ([`Session::trim_kdm`]).
+    passed: Vec<(u64, u32)>,
     /// [`Session::set_document`] replaced the document since the last look.
     pub(crate) replaced: bool,
 }
@@ -114,7 +118,7 @@ pub(crate) struct Mark {
 
 impl Link {
     pub(crate) fn new(doc: &Document) -> Self {
-        Self { kdm: None, base: doc.clone(), rev: 1, mark: 0, resets: 0, recorded: 0, imports: 0, replaced: false }
+        Self { kdm: None, base: doc.clone(), rev: 1, mark: 0, resets: 0, recorded: 0, imports: 0, passed: Vec::new(), replaced: false }
     }
 
     pub(crate) fn mark(&self, top: Option<Option<u32>>) -> Mark {
@@ -384,6 +388,7 @@ impl Session {
         let follow = result.is_ok() || (changed && kdm.view_loaded());
         if changed {
             self.link.imports = self.link.imports.saturating_add(1);
+            self.changed_by_others();
             if follow {
                 self.follow_kdm(anchors);
             } else {
@@ -445,7 +450,7 @@ impl Session {
         }
         let scope = result.as_ref().ok().and_then(|(scope, _)| *scope);
         if let (true, Some(scope)) = (follow, scope) {
-            self.push_step(Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope, number: 0 });
+            self.push_step(Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope, number: 0, shared: false });
             // A new step clears its own history's redo, never the other scope's.
             self.redo.retain(|u| u.scope != scope);
             self.link.recorded = self.link.recorded.saturating_add(1);
@@ -507,6 +512,7 @@ impl Session {
             return Ok(Damage::None);
         }
         self.link.imports = self.link.imports.saturating_add(1);
+        self.changed_by_others();
         self.follow_kdm(anchors);
         Ok(Damage::Full)
     }
@@ -646,10 +652,7 @@ impl Session {
         self.link.rev = self.rev;
         let origin = self.origin();
         if UndoScope::of(origin.kind).is_none() && !self.link.replaced {
-            // A step the KDM state does not hold is undone from its snapshot, which would take this
-            // change, a host's, back with it: such a step cannot be taken any more.
-            self.history.retain(|u| u.steps.is_some());
-            self.redo.retain(|u| u.steps.is_some());
+            self.changed_by_others();
         }
         let pushed = self.pushed_since(self.link.mark);
         self.link.mark = self.pushed;
@@ -661,9 +664,7 @@ impl Session {
             } else {
                 self.link.base = doc;
             }
-            for u in self.history.iter_mut().chain(self.redo.iter_mut()) {
-                std::sync::Arc::make_mut(u).steps = None;
-            }
+            self.unhold(|_| true);
         } else if pushed.is_empty() {
             let top = self.history.len().checked_sub(1).filter(|_| self.redo.is_empty());
             let doc = self.doc.clone();
@@ -745,21 +746,76 @@ impl Session {
         self.link.base = self.doc.clone();
         self.link.rev = self.rev;
         self.link.mark = self.pushed;
-        self.none_held();
+        self.unhold(|_| true);
     }
 
-    fn none_held(&mut self) {
-        for u in self.history.iter_mut().chain(self.redo.iter_mut()) {
-            if u.steps.is_some() {
-                std::sync::Arc::make_mut(u).steps = None;
-            }
+    /// The KDM state does not hold the steps `which` names (any more): they undo from their
+    /// snapshots, and those whose snapshot would take somebody else's change back leave the history.
+    pub(crate) fn unhold(&mut self, which: impl Fn(&Undo) -> bool) {
+        for (stack, undo) in [(&mut self.history, true), (&mut self.redo, false)] {
+            stack.retain_mut(|u| {
+                if !which(u) {
+                    return true;
+                }
+                if let Some(steps) = u.steps.filter(|steps| *steps > 0 && undo) {
+                    self.link.passed.push((u.number, steps));
+                }
+                if !u.shared && u.steps.is_some() {
+                    std::sync::Arc::make_mut(u).steps = None;
+                }
+                !u.shared
+            });
         }
+    }
+
+    /// Somebody else changed the document (a host, a collaborator, a file read again): no snapshot
+    /// taken before may come back, since it would take that change back with it. The steps the KDM
+    /// state holds stay, for it to take; the others are gone. It keeps the newest of each scope.
+    fn changed_by_others(&mut self) {
+        for (undo, scope) in [(true, UndoScope::Person), (true, UndoScope::Agent), (false, UndoScope::Person), (false, UndoScope::Agent)] {
+            // While others edit, the steps are the KDM state's own, which joins them as it sends them.
+            let mut left = if self.live_history().is_some() { usize::MAX } else { self.steps_held(undo, scope) };
+            let stack = if undo { &mut self.history } else { &mut self.redo };
+            let mut held = true;
+            for u in stack.iter_mut().rev().filter(|u| u.scope == scope) {
+                let steps = u.steps.unwrap_or(0);
+                held = held && u.steps.is_some() && steps as usize <= left;
+                left = left.saturating_sub(steps as usize);
+                if held && u.shared {
+                    continue;
+                }
+                let u = std::sync::Arc::make_mut(u);
+                u.shared = true;
+                if !held {
+                    u.steps = None;
+                    if undo && steps > 0 {
+                        self.link.passed.push((u.number, steps));
+                    }
+                }
+            }
+            stack.retain(|u| u.scope != scope || u.steps.is_some());
+        }
+    }
+
+    /// Only their snapshots are left of `scope`'s steps, which somebody else changed the document
+    /// after: there are none to undo (or to redo) any more.
+    pub(crate) fn drop_steps(&mut self, undo: bool, scope: UndoScope) {
+        let stack = if undo { &mut self.history } else { &mut self.redo };
+        if undo {
+            self.link.passed.extend(stack.iter().filter(|u| u.scope == scope).filter_map(|u| Some((u.number, u.steps?))));
+        }
+        stack.retain(|u| u.scope != scope);
+        self.trim_kdm();
     }
 
     /// Lets the KDM state forget the steps the history can no longer take, and their blobs.
     pub(crate) fn trim_kdm(&mut self) {
+        // A step that left the history from between others still counts for those below it.
+        let oldest = self.history.iter().find(|u| u.steps.is_some_and(|steps| steps > 0)).map_or(u64::MAX, |u| u.number);
+        self.link.passed.retain(|(number, _)| *number > oldest);
+        let passed = self.link.passed.iter().map(|(_, steps)| *steps as usize).fold(0usize, usize::saturating_add);
         let sum = |v: &[std::sync::Arc<Undo>]| v.iter().map(|u| u.steps.unwrap_or(0) as usize).fold(0usize, usize::saturating_add);
-        let (undo, redo) = (sum(&self.history), sum(&self.redo));
+        let (undo, redo) = (sum(&self.history).saturating_add(passed), sum(&self.redo));
         if let Some(kdm) = self.link.kdm.as_mut() {
             kdm.retain_steps(undo, redo);
         }
@@ -768,32 +824,32 @@ impl Session {
     /// After [`Session::undo`] or [`Session::redo`] set the document to the step's own snapshot
     /// (`reference`): steps the KDM state too and takes its view, with every collaborator's edit
     /// since, instead. A step the KDM state does not hold (or no longer counts) keeps the snapshot,
-    /// which the next look writes as a `system` change.
-    pub(crate) fn step_kdm(&mut self, steps: Option<u32>, undo: bool, scope: UndoScope, reference: &Document) {
-        let Some(kdm) = self.link.kdm.as_mut() else { return };
-        let Some(steps) = steps else { return };
+    /// which the next look writes as a `system` change. Answers whether the KDM state took the step.
+    pub(crate) fn step_kdm(&mut self, steps: Option<u32>, undo: bool, scope: UndoScope, reference: &Document) -> bool {
+        let Some(kdm) = self.link.kdm.as_mut() else { return false };
+        let Some(steps) = steps else { return false };
         let available = if undo { kdm.steps().0 } else { kdm.steps().1 };
         if usize::try_from(steps).unwrap_or(usize::MAX) > available {
             // The KDM state no longer counts the steps this one took (the history limit trimmed
             // them, a restore brought the step back): this and every older step undo from their
             // snapshots.
-            self.none_held();
+            self.unhold(|u| u.scope == scope || !u.shared);
             self.trim_kdm();
-            return;
+            return false;
         }
         let (taken, past) = match step_kdm_state(kdm, steps, undo, scope) {
             Ok(counts) => counts,
             Err(true) => {
                 self.detach_kdm();
-                return;
+                return false;
             }
             Err(false) => {
                 // The KDM state no longer holds the step (it keeps fewer steps than the history):
                 // this and every older step undo from their snapshots, which the next look writes
                 // as a `system` change.
-                self.none_held();
+                self.unhold(|u| u.scope == scope || !u.shared);
                 self.trim_kdm();
-                return;
+                return false;
             }
         };
         let view = kdm.document().clone();
@@ -805,6 +861,7 @@ impl Session {
         self.doc = view;
         self.sel.anchor = follow_by_content(reference, &self.doc, &sel.anchor);
         self.sel.focus = follow_by_content(reference, &self.doc, &sel.focus);
+        true
     }
 
     /// [`Session::step`] under the other scope's later steps: the KDM state undoes (or redoes) the
@@ -814,11 +871,10 @@ impl Session {
     /// were older steps' ([`Session::consume_older`]); `None`, changing nothing, when the KDM state
     /// does not hold them.
     pub(crate) fn replay_kdm(&mut self, steps: u32, undo: bool, scope: UndoScope) -> Option<(u32, usize)> {
-        let kdm = self.link.kdm.as_mut()?;
-        let (available, can) = if undo { (kdm.steps().0, kdm.can_undo_in(scope)) } else { (kdm.steps().1, kdm.can_redo_in(scope)) };
-        if steps == 0 || !can || usize::try_from(steps).unwrap_or(usize::MAX) > available {
+        if steps == 0 || !self.holds(Some(steps), undo, scope) {
             return None;
         }
+        let kdm = self.link.kdm.as_mut()?;
         let Ok((taken, past)) = step_kdm_state(kdm, steps, undo, scope) else {
             self.detach_kdm();
             return None;
@@ -831,9 +887,28 @@ impl Session {
         Some((taken, past))
     }
 
-    /// Whether the KDM state still holds the last `steps` steps of `scope`, to take them back one by one.
-    pub(crate) fn holds_steps(&self, steps: u32, scope: UndoScope) -> bool {
-        self.kdm().is_some_and(|kdm| usize::try_from(steps).is_ok_and(|steps| steps <= kdm.steps().0.min(kdm.kdm_state().undo_depth(scope))))
+    /// How many steps of `scope` the KDM state holds, to undo or to redo one by one: it keeps fewer
+    /// than the history, whose one step may be many of its (typing is one a key).
+    fn steps_held(&self, undo: bool, scope: UndoScope) -> usize {
+        self.kdm().map_or(0, |kdm| match (kdm.steps(), kdm.kdm_state()) {
+            ((steps, _), state) if undo => steps.min(state.undo_depth(scope)),
+            ((_, steps), state) => steps.min(state.redo_depth(scope)),
+        })
+    }
+
+    /// Whether the KDM state holds the last step of `scope`, which took `steps` of its own.
+    pub(crate) fn holds(&self, steps: Option<u32>, undo: bool, scope: UndoScope) -> bool {
+        self.kdm().is_some() && steps.is_some_and(|steps| usize::try_from(steps).is_ok_and(|steps| steps <= self.steps_held(undo, scope)))
+    }
+
+    /// Takes step `i` out of the undo (or redo) stack, its changes taken back (or done again) under
+    /// the steps after it: their snapshots are of the document as it was with (or without) them.
+    pub(crate) fn take_from_under(&mut self, undo: bool, i: usize) -> std::sync::Arc<Undo> {
+        let from = if undo { &mut self.history } else { &mut self.redo };
+        for later in from.iter_mut().skip(i + 1).filter(|later| !later.shared) {
+            std::sync::Arc::make_mut(later).shared = true;
+        }
+        from.remove(i)
     }
 
     /// The KDM state takes the person's last `steps` steps back for good ([`DocSession::take_back_step`])
@@ -879,13 +954,13 @@ impl Session {
     /// went with them is taken back with it (it leaves its stack); one only partly taken holds that
     /// many fewer.
     pub(crate) fn consume_older(&mut self, undo: bool, scope: UndoScope, mut past: usize) {
-        let from = if undo { &mut self.history } else { &mut self.redo };
         while past > 0 {
+            let from = if undo { &mut self.history } else { &mut self.redo };
             let Some(i) = from.iter().rposition(|u| u.scope == scope && u.steps.is_some_and(|n| n > 0)) else { break };
             let Some(u) = from.get_mut(i) else { break };
             let held = u.steps.unwrap_or(0) as usize;
             if held <= past {
-                from.remove(i);
+                self.take_from_under(undo, i);
                 past -= held;
             } else {
                 std::sync::Arc::make_mut(u).steps = Some(u32::try_from(held - past).unwrap_or(u32::MAX));
@@ -898,8 +973,14 @@ impl Session {
     /// step then on top gets its KDM state steps back, and steps the KDM state no longer holds (redo
     /// steps a new transaction cleared) undo from their snapshots.
     pub(crate) fn restore_kdm(&mut self, mark: &Mark) {
+        if self.link.imports != mark.imports {
+            // The snapshots put back are from before a collaborator's change.
+            for u in self.history.iter_mut().chain(self.redo.iter_mut()).filter(|u| !u.shared) {
+                std::sync::Arc::make_mut(u).shared = true;
+            }
+        }
         if self.link.resets != mark.resets {
-            self.none_held();
+            self.unhold(|_| true);
             return;
         }
         let k = self.link.recorded.saturating_sub(mark.recorded);
