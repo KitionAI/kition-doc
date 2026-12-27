@@ -4,8 +4,8 @@
 //! (`comment.locate`) through typing before it and inside it, new and deleted paragraphs, page
 //! breaks, Word's own comments, a co-editor's edits, and without a KDM state.
 
-use kition_doc_engine::Session;
-use kition_doc_engine::doc::{Document, Pos};
+use kition_doc_engine::doc::{Document, Pos, StoryRef};
+use kition_doc_engine::{Selection, Session};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
@@ -223,8 +223,7 @@ fn comments_read_from_a_docx_leave_the_anchor_alone() {
     assert_eq!((found["found"].clone(), found["text"].clone()), (json!(true), json!("quoted passage")), "{found}");
     // And a hosted anchor made over a Word comment quotes only the text.
     run(&mut s, "select.text", json!({ "text": "quoted" }));
-    let end =
-        s.doc.para(kition_doc_engine::doc::StoryRef::Body, &kition_doc_engine::doc::Path::top(1)).map_or(0, |p| p.scalar_len() - " here.".len());
+    let end = s.doc.para(StoryRef::Body, &kition_doc_engine::doc::Path::top(1)).map_or(0, |p| p.scalar_len() - " here.".len());
     let end = serde_json::to_value(Pos::body(1, end)).unwrap_or_default();
     run(&mut s, "caret.set", json!({ "pos": end, "extend": true }));
     let over = run(&mut s, "comment.anchor", json!({}));
@@ -288,4 +287,34 @@ fn an_anchor_of_another_document_or_malformed_is_not_found() {
     // on): the quote is found where it is.
     let quoted = locate(&mut s, &json!({ "ids": ["elsewhere"], "quote": "Gamma" }));
     assert_eq!((quoted["found"].clone(), quoted["text"].clone()), (json!(true), json!("Gamma")), "{quoted}");
+}
+
+/// A range counts the pictures in it and a quote leaves them out: a selection longer than a quote, with a
+/// picture in it, is found to its end and no further, and so is what a suggestion on it replaces.
+#[test]
+fn a_long_selection_with_a_picture_in_it_ends_where_it_ended() {
+    let half = "0123456789".repeat(25);
+    let mut picture = Vec::new();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut picture), image::ImageFormat::Png)
+        .unwrap();
+    let mut made = Session::new(Document::new());
+    run(&mut made, "text.insert", json!({ "text": format!("{half}{half}X") }));
+    caret_at(&mut made, 0, half.len());
+    run(&mut made, "image.insert", json!({ "data": kition_doc_engine::cmd::insert::base64_encode(&picture) }));
+    let end = 2 * half.len() + kition_doc_engine::doc::para::OBJ.len_utf8();
+    let plain = Session::new(made.doc.clone());
+    assert!(made.kdm().is_some() && plain.kdm().is_none(), "with a KDM state, and without one");
+    for mut s in [made, plain] {
+        s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, end) };
+        let anchor = run(&mut s, "comment.anchor", json!({}));
+        assert_eq!(anchor["quote"].as_str().map(str::len), Some(500), "{anchor}");
+        assert_eq!(anchor["range"], json!({ "start": 0, "end": 501 }), "the picture counts: {anchor}");
+        let found = locate(&mut s, &anchor);
+        assert_eq!(found["text"].as_str(), Some(format!("{half}{half}").as_str()), "{found}");
+        let suggested = run(&mut s, "comment.add", json!({ "body": "Shorter", "anchor": anchor, "suggest": { "text": "Digits. " } }));
+        run(&mut s, "comment.accept", json!({ "id": suggested["id"] }));
+        run(&mut s, "change.acceptAll", json!({}));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Digits. X");
+    }
 }

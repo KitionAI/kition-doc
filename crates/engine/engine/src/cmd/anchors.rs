@@ -180,12 +180,21 @@ fn story_of(id: &str) -> Option<StoryRef> {
 
 /// KDM state offset `chars` of `story`'s text read as one (paragraphs joined by a break) as a place.
 fn story_offset(s: &Session, flow: &Flow, chars: usize) -> Option<(usize, usize)> {
-    // The first paragraph that ends at or after it (found by the running counts).
-    let i = (0..flow.paths.len())
-        .collect::<Vec<_>>()
-        .partition_point(|&j| flow.starts.get(j).copied().unwrap_or(0).saturating_add(flow.lens.get(j).copied().unwrap_or(0)) < chars);
+    // The last paragraph that starts at or before it: each starts after the one before it.
+    let i = flow.starts.partition_point(|&start| start <= chars).checked_sub(1)?;
+    let within = chars.saturating_sub(flow.starts.get(i).copied()?);
+    if within > flow.lens.get(i).copied()? {
+        return None;
+    }
     let p = s.doc.para(flow.story, flow.paths.get(i)?)?;
-    Some((i, to_bytes(p, chars.saturating_sub(flow.starts.get(i).copied().unwrap_or(0)))))
+    Some((i, to_bytes(p, within)))
+}
+
+/// Where a range of `length` characters from `from` (a place as [`story_offset`] counts it) ends in
+/// the flow. A range counts the objects it covers and the flow does not, so its end is looked for
+/// in the range's own count.
+fn range_end(s: &Session, flow: &Flow, from: usize, length: usize) -> usize {
+    story_offset(s, flow, from.saturating_add(length)).map_or(flow.chars.len(), |(para, off)| flow.index(para, off))
 }
 
 /// `a`..`b` (one story) as an anchor (KitCommon CM-C3): the paragraph objects it covers, the
@@ -336,8 +345,9 @@ fn expected<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<
     };
     if let Some(story) = story_of(first) {
         let flow = flows.of(s, story);
-        let at = story_offset(s, flow, start.unwrap_or(0)).map(|(p, off)| flow.index(p, off));
-        return Some((story, at, at.map(|i| i.saturating_add(length.unwrap_or(0)))));
+        let from = start.unwrap_or(0);
+        let at = story_offset(s, flow, from).map(|(p, off)| flow.index(p, off));
+        return Some((story, at, at.map(|_| range_end(s, flow, from, length.unwrap_or(0)))));
     }
     let positions = flows.positions(s)?;
     let (part, path, chars) = positions.view_position(&object_named(s, first)?, start.unwrap_or(0))?;
@@ -348,7 +358,7 @@ fn expected<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<
     let p = s.doc.para(story, flow.paths.get(para)?)?;
     let at = flow.index(para, to_bytes(p, chars));
     let to = match length {
-        Some(length) => at.saturating_add(length),
+        Some(length) => range_end(s, flow, flow.starts.get(para).copied()?.saturating_add(chars.min(flow.lens.get(para).copied()?)), length),
         // No range: the paragraphs the ids name, whole.
         None => {
             let last = last.and_then(|path| flow.para(&Path(path))).filter(|&last| last >= para).unwrap_or(para);
