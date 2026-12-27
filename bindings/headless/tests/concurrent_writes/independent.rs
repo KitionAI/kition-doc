@@ -659,6 +659,45 @@ async fn a_plain_clipboard_paste_rests_on_the_properties_its_lines_copy() {
 }
 
 #[tokio::test]
+async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
+    let bytes = document().save(None).unwrap();
+    for outside in [false, true] {
+        for relevant in [true, false] {
+            let f = Fixture::with(Guard::Premise, &bytes);
+            let (_, comment) = f.own_comment(f.comment_on(2, "Look"), "Look").await;
+            let mut disk = f.disk();
+            let part = (0..32u64)
+                .find(|part| {
+                    disk.execute("file.paragraph", json!({ "story": { "part": part }, "path": [0] }))
+                        .is_ok_and(|answer| answer["paragraph"]["text"] == "Look")
+                })
+                .unwrap();
+            let basis = f.basis().await;
+            let at =
+                |off: usize| if relevant { json!({ "story": { "part": part }, "path": [0], "off": off }) } else { json!({ "block": 4, "off": off }) };
+            // The first word: `Look` in the comment, `Epsilon` in the body.
+            let word = if relevant { 4 } else { 7 };
+            let steps = [("select.range", json!({ "anchor": at(0), "focus": at(word) })), ("format.set", json!({ "props": { "bold": true } }))];
+            if outside {
+                f.colleague(&steps);
+            } else {
+                same_server(&f, &steps).await;
+            }
+            let before = std::fs::read(f.root.join(FILE)).unwrap();
+            let result = f.run(Some(basis), json!([{ "command": "comment.edit", "params": { "id": comment, "body": "Replaced" } }])).await;
+            if relevant {
+                conflict(&result.unwrap_err(), "changed");
+                assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
+            } else {
+                result.unwrap();
+                assert!(f.disk().execute("comment.list", json!({})).unwrap().to_string().contains("Replaced"));
+            }
+            f.close().await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn deleting_a_comment_by_its_id_rests_on_the_formatting_it_discards() {
     let (bytes, _) = with_comment();
     let mut reread = DocDocument::open(FILE, &bytes).unwrap();
@@ -3518,14 +3557,6 @@ async fn replacement_paragraph_breaks_hold_the_split_style() {
 #[tokio::test]
 async fn named_comment_operations_do_not_hold_the_body_caret() {
     let (bytes, thread) = with_comment();
-    let mut doc = DocDocument::open(FILE, &bytes).unwrap();
-    doc.execute("comment.reply", json!({ "id": thread, "body": "Reply", "name": "Bo" })).unwrap();
-    let bytes = doc.save(None).unwrap();
-    let mut reread = DocDocument::open(FILE, &bytes).unwrap();
-    let threads = reread.execute("comment.list", json!({})).unwrap();
-    // The thread and its reply by their tool ids, which the editor and an agent both take.
-    let root = threads[0]["id"].clone();
-    let reply = threads[0]["comments"][1]["id"].clone();
     let mut failures = Vec::new();
     for outside in [false, true] {
         // The whole thread, one reply of it, and the thread's resolved flag, each named.
@@ -3533,6 +3564,9 @@ async fn named_comment_operations_do_not_hold_the_body_caret() {
             let command = if case == "resolve" { "comment.resolve" } else { "comment.delete" };
             for necessary in [false, true] {
                 let f = Fixture::with(Guard::Premise, &bytes);
+                // The thread and its reply by their tool ids, which the editor and an agent both take.
+                let write = json!({ "command": "comment.reply", "params": { "id": thread, "body": "Reply" } });
+                let (root, reply) = f.own_comment(write, "Reply").await;
                 let basis = f.basis().await;
                 let steps = if !necessary {
                     vec![("paragraph.insert", json!({ "before": 0, "text": "Peer paragraph" }))]
@@ -3541,8 +3575,7 @@ async fn named_comment_operations_do_not_hold_the_body_caret() {
                 } else {
                     vec![("comment.edit", json!({ "id": reply, "body": "Peer reply" }))]
                 };
-                // An agent changes the words of its own comments alone: the reply is Bo's.
-                if outside || (necessary && case != "resolve") {
+                if outside {
                     f.colleague(&steps);
                 } else {
                     same_server(&f, &steps).await;

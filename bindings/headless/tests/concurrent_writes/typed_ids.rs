@@ -8,6 +8,7 @@
 use super::*;
 
 /// The ids of [`rich`]'s objects, as the file names them.
+#[derive(Clone)]
 struct Seen {
     /// `Beta three four`: the paragraph the text, character and paragraph writes act on.
     beta: String,
@@ -174,6 +175,9 @@ fn unrelated_kept(f: &Fixture) -> bool {
     f.texts().iter().any(|text| text.starts_with("Unrelated Delta"))
 }
 
+/// The family that acts on a comment the agent wrote itself.
+const OWN: &str = "comment.edit";
+
 #[tokio::test]
 async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
     let families = [
@@ -261,7 +265,15 @@ async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
         },
         Held {
             via: Via::Outside,
-            // A comment by its own id (an agent edits its own alone, and this one is Ann's).
+            // A comment of the agent's own, whose words are its to change.
+            family: OWN,
+            write: |s| step("comment.edit", Value::Null, json!({ "id": s.comment, "body": "Mine" })),
+            same: |s| vec![("comment.edit", json!({ "id": s.thread, "body": "Theirs" }))],
+            names: |s| s.comment.clone(),
+        },
+        Held {
+            via: Via::Outside,
+            // A comment by its own id: this one is Ann's.
             family: "comment.delete, one comment",
             write: |s| step("comment.delete", Value::Null, json!({ "id": s.comment })),
             same: |s| vec![("comment.edit", json!({ "id": s.thread, "body": "Theirs" }))],
@@ -358,6 +370,11 @@ async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
     for held in &families {
         for same in [true, false] {
             let f = Fixture::with(Guard::Premise, &bytes);
+            let mut seen = seen.clone();
+            if held.family == OWN {
+                let (thread, comment) = f.own_comment(f.comment_on(2, "Own"), "Own").await;
+                (seen.thread, seen.comment) = (thread.as_str().unwrap().to_owned(), comment.as_str().unwrap().to_owned());
+            }
             let basis = f.basis().await;
             if same {
                 let theirs = (held.same)(&seen);

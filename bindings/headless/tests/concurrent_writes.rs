@@ -421,6 +421,26 @@ impl Fixture {
         self.call("run", input).await
     }
 
+    /// Runs `write`, in which the agent writes the comment `body`: its thread and the comment, by their
+    /// ids. An agent changes the words of its own comments alone.
+    pub async fn own_comment(&self, write: Value, body: &str) -> (Value, Value) {
+        let steps = json!([write, { "command": "comment.list", "params": {} }]);
+        let answer = self.call("run", json!({ "steps": steps })).await.unwrap();
+        for thread in answer["completed"][1]["result"]["threads"].as_array().into_iter().flatten() {
+            if let Some(comment) = thread["comments"].as_array().into_iter().flatten().find(|comment| comment["body"] == body) {
+                return (thread["id"].clone(), comment["id"].clone());
+            }
+        }
+        panic!("the agent's comment is in the list: {answer}");
+    }
+
+    /// The step of a new comment `body` on the first five characters of body paragraph `block`.
+    pub fn comment_on(&self, block: usize, body: &str) -> Value {
+        let seen = places(&mut self.disk());
+        let (_, para, _) = seen.iter().find(|(place, _, _)| *place == [block]).unwrap();
+        json!({ "command": "comment.add", "params": { "anchor": { "ids": [para], "range": { "start": 0, "end": 5 } }, "body": body } })
+    }
+
     /// `steps` as the agent writes them ([`agent_steps`]), against the file it last read.
     pub fn as_agent(&self, steps: &mut Value) {
         let mut disk = self.disk();
