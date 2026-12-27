@@ -289,6 +289,27 @@ fn an_anchor_of_another_document_or_malformed_is_not_found() {
     assert_eq!((quoted["found"].clone(), quoted["text"].clone()), (json!(true), json!("Gamma")), "{quoted}");
 }
 
+#[test]
+fn a_moved_suggestion_counts_the_picture_at_its_new_place() {
+    let mut s = Session::new(Document::new());
+    let letters = "a".repeat(499);
+    type_at(&mut s, 0, 0, &format!("{letters}bX"));
+    let mut picture = Vec::new();
+    image::RgbaImage::new(4, 4).write_to(&mut std::io::Cursor::new(&mut picture), image::ImageFormat::Png).unwrap();
+    caret_at(&mut s, 0, letters.len());
+    run(&mut s, "image.insert", json!({ "data": kition_doc_engine::cmd::insert::base64_encode(&picture) }));
+    let end = 500 + kition_doc_engine::doc::para::OBJ.len_utf8();
+    s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, end) };
+    let anchor = run(&mut s, "comment.anchor", json!({}));
+    assert_eq!(anchor["range"], json!({ "start": 0, "end": 501 }));
+    type_at(&mut s, 0, 0, "12");
+    assert_eq!(locate(&mut s, &anchor)["text"], format!("{letters}b"));
+    let added = run(&mut s, "comment.add", json!({ "body": "Shorter", "anchor": anchor, "suggest": { "text": "New" } }));
+    run(&mut s, "comment.accept", json!({ "id": added["id"] }));
+    run(&mut s, "change.acceptAll", json!({}));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "12NewX");
+}
+
 /// A range counts the pictures in it and a quote leaves them out: a selection longer than a quote, with a
 /// picture in it, is found to its end and no further, and so is what a suggestion on it replaces.
 #[test]

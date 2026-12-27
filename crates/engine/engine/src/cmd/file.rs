@@ -596,12 +596,6 @@ fn save_copy(s: &mut Session, v: &Value) -> CmdResult {
 /// picture still to come, or a character the person wrote.
 fn word_bytes(s: &mut Session) -> Result<Vec<u8>, CmdError> {
     s.has_its_pictures(true)?;
-    if let Some((c, near)) = kition_doc_docx::unwritable(&s.doc) {
-        return Err(CmdError::Failed(format!(
-            "The text \"{near}\" has a control character no Word document can hold (U+{:04X}), so no file was written: delete it, or keep the document as a .kdoc",
-            u32::from(c)
-        )));
-    }
     s.copy_bytes(WORD_COPY).map_err(CmdError::Failed)
 }
 

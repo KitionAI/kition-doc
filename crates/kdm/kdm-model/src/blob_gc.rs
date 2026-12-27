@@ -16,35 +16,29 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
-use kition_kit::kdm::{KdmState, ObjectId};
+use kition_kit::kdm::{KdmState, ObjectId, UndoScope};
 use kition_kit::session::MemoryBlobs;
 use serde_json::Value;
 
-/// The blob hashes one KDM state operation stopped and started referencing.
-#[derive(Default)]
-pub(crate) struct Moved {
-    pub displaced: HashSet<String>,
-    pub added: HashSet<String>,
-}
-
-impl Moved {
-    fn all(self) -> HashSet<String> {
-        let mut all = self.displaced;
-        all.extend(self.added);
-        all
-    }
-}
+/// The blob hashes a step can restore in either direction.
+pub(crate) type Moved = HashSet<String>;
 
 #[derive(Default)]
 pub(crate) struct BlobIndex {
     by_object: HashMap<ObjectId, Vec<String>>,
     refs: HashMap<String, u32>,
-    /// What each undo step can bring back, oldest first.
-    undo: VecDeque<HashSet<String>>,
-    /// What each redo step can bring back, the next redo last.
-    redo: Vec<HashSet<String>>,
+    person: History,
+    agent: History,
     /// Blobs added for changes not imported yet.
     pending: HashSet<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct History {
+    /// What each undo step can bring back, oldest first.
+    undo: VecDeque<Moved>,
+    /// What each redo step can bring back, the next redo last.
+    redo: Vec<Moved>,
 }
 
 /// The hash of every asset reference (`kition-asset:<sha256>`) inside `value`.
@@ -96,16 +90,12 @@ impl BlobIndex {
 
     /// Re-reads the references of the `changed` objects.
     ///
-    /// An object's field can list the same hash more than once (two tiles sharing one default
-    /// pixel): `before` and `now` are counted as multisets, and only a hash's *net* change in
-    /// how many times this one object lists it touches `refs`. Without that, a hash an object
-    /// keeps listing (one tile painted while another of the same object is untouched) would
-    /// drop to a transient zero and look "gained" again from nothing, even though nothing about
-    /// it changed; that falsely marked it `Moved::added` for every later change to the object,
-    /// not just the one that actually first added it.
+    /// Count a hash as many times as this object lists it. Only a net change in
+    /// that count makes the step responsible for keeping the hash.
     pub fn update(&mut self, kdm_state: &KdmState, changed: &BTreeSet<ObjectId>) -> Moved {
-        let mut dropped = Vec::new();
-        let mut gained = Vec::new();
+        // Another object's reference can disappear independently in the other scope.
+        // Each step must keep the hashes it could restore even when they are shared.
+        let mut moved = Moved::default();
         for id in changed {
             let now = object_blobs(kdm_state, id);
             let before = if now.is_empty() { self.by_object.remove(id) } else { self.by_object.insert(id.clone(), now.clone()) }.unwrap_or_default();
@@ -123,38 +113,42 @@ impl BlobIndex {
                 let delta = now_counts.get(hash).copied().unwrap_or(0) - before_counts.get(hash).copied().unwrap_or(0);
                 if delta > 0 {
                     let count = self.refs.entry(hash.to_owned()).or_insert(0);
-                    if *count == 0 {
-                        gained.push(hash.to_owned());
-                    }
+                    moved.insert(hash.to_owned());
                     *count += u32::try_from(delta).unwrap_or(u32::MAX);
                 } else if delta < 0
                     && let Some(count) = self.refs.get_mut(hash)
                 {
+                    moved.insert(hash.to_owned());
                     *count = count.saturating_sub(u32::try_from(-delta).unwrap_or(u32::MAX));
                     if *count == 0 {
                         self.refs.remove(hash);
-                        dropped.push(hash.to_owned());
                     }
                 }
-            }
-        }
-        let mut moved = Moved::default();
-        for hash in dropped {
-            if !self.refs.contains_key(&hash) {
-                moved.displaced.insert(hash);
-            }
-        }
-        for hash in gained {
-            if !moved.displaced.remove(&hash) {
-                moved.added.insert(hash);
             }
         }
         moved
     }
 
+    pub fn history(&mut self, scope: UndoScope) -> &mut History {
+        match scope {
+            UndoScope::Person => &mut self.person,
+            UndoScope::Agent => &mut self.agent,
+        }
+    }
+
+    pub fn steps(&self, scope: UndoScope) -> (usize, usize) {
+        let history = match scope {
+            UndoScope::Person => &self.person,
+            UndoScope::Agent => &self.agent,
+        };
+        (history.undo.len(), history.redo.len())
+    }
+}
+
+impl History {
     /// A transaction that became a new undo step.
     pub fn push_step(&mut self, moved: Moved) {
-        self.undo.push_back(moved.all());
+        self.undo.push_back(moved);
         self.redo.clear();
     }
 
@@ -162,13 +156,13 @@ impl BlobIndex {
     /// its blobs too.
     pub fn join_step(&mut self, moved: Moved) {
         match self.undo.back_mut() {
-            Some(top) => top.extend(moved.all()),
-            None => self.undo.push_back(moved.all()),
+            Some(top) => top.extend(moved),
+            None => self.undo.push_back(moved),
         }
         self.redo.clear();
     }
 
-    /// The top undo step was dropped: with what joined it, it changes nothing any more.
+    /// The step was cancelled, either by a change that joined it or by taking it back.
     pub fn drop_step(&mut self) {
         self.undo.pop_back();
     }
@@ -176,8 +170,7 @@ impl BlobIndex {
     /// An undo that passed over `passed` steps and took one back (`taken`) or none: the steps
     /// leave the undo stack, and the one redo step a taken undo leaves keeps the blobs of all of
     /// them.
-    pub fn undone(&mut self, passed: usize, taken: bool, moved: Moved) {
-        let mut all = moved.all();
+    pub fn undone(&mut self, passed: usize, taken: bool, mut all: Moved) {
         for _ in 0..passed + usize::from(taken) {
             all.extend(self.undo.pop_back().unwrap_or_default());
         }
@@ -186,19 +179,8 @@ impl BlobIndex {
         }
     }
 
-    /// The last step of a scope was taken back for good. The steps here are of both scopes, so what
-    /// the newest one keeps stays with the one below it.
-    pub fn taken_back(&mut self, moved: Moved) {
-        let mut all = moved.all();
-        all.extend(self.undo.pop_back().unwrap_or_default());
-        if let Some(below) = self.undo.back_mut() {
-            below.extend(all);
-        }
-    }
-
-    /// [`BlobIndex::undone`] for a redo.
-    pub fn redone(&mut self, passed: usize, taken: bool, moved: Moved) {
-        let mut all = moved.all();
+    /// [`History::undone`] for a redo.
+    pub fn redone(&mut self, passed: usize, taken: bool, mut all: Moved) {
         for _ in 0..passed + usize::from(taken) {
             all.extend(self.redo.pop().unwrap_or_default());
         }
@@ -207,18 +189,8 @@ impl BlobIndex {
         }
     }
 
-    pub fn undo_steps(&self) -> usize {
-        self.undo.len()
-    }
-
-    pub fn redo_steps(&self) -> usize {
-        self.redo.len()
-    }
-
-    /// Every hash the current state references (not the extra copies undo, redo or a pending
-    /// import keep around): what a peer starting from nothing needs.
-    pub fn referenced(&self) -> Vec<String> {
-        self.refs.keys().cloned().collect()
+    fn keeps(&self, hash: &str) -> bool {
+        self.undo.iter().chain(&self.redo).any(|step| step.contains(hash))
     }
 
     /// Keeps only the newest `undo` undo steps and the next `redo` redo steps: the older ones
@@ -231,6 +203,13 @@ impl BlobIndex {
             self.redo.drain(..self.redo.len() - redo);
         }
     }
+}
+
+impl BlobIndex {
+    /// The hashes in the document itself, which a new peer needs.
+    pub fn referenced(&self) -> Vec<String> {
+        self.refs.keys().cloned().collect()
+    }
 
     pub fn protect(&mut self, hashes: impl IntoIterator<Item = String>) {
         self.pending.extend(hashes);
@@ -242,11 +221,6 @@ impl BlobIndex {
 
     /// Drops every blob nothing above needs.
     pub fn collect_garbage(&self, blobs: &mut MemoryBlobs) {
-        blobs.0.retain(|hash, _| {
-            self.refs.contains_key(hash)
-                || self.pending.contains(hash)
-                || self.undo.iter().any(|s| s.contains(hash))
-                || self.redo.iter().any(|s| s.contains(hash))
-        });
+        blobs.0.retain(|hash, _| self.refs.contains_key(hash) || self.pending.contains(hash) || self.person.keeps(hash) || self.agent.keeps(hash));
     }
 }

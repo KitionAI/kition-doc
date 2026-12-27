@@ -122,6 +122,26 @@ fn one_who_may_only_comment_moves_a_thread_only_when_all_of_it_is_theirs() {
 }
 
 #[test]
+fn an_agents_byline_comes_from_its_caller_also_in_a_docx() {
+    let (mut s, thread) = commented();
+    run(&mut s, "file.setAuthor", json!({ "name": "Ann" }));
+    let agent = Origin::agent("person:helper");
+    let labelled = agent.clone().with_label("Proofreader");
+    run_as(&mut s, &agent, "comment.reply", json!({ "id": thread, "body": "One" }));
+    run_as(&mut s, &labelled, "comment.reply", json!({ "id": thread, "body": "Two", "name": "Ann", "author": "user:ann" }));
+    run_as(&mut s, &agent, "comment.reply", json!({ "id": thread, "body": "Three", "name": "Ann" }));
+    let listed = comments(&threads(&mut s)[0]);
+    let bytes = kition_doc_docx::write(&s.doc).unwrap();
+    let mut reopened = Session::new(kition_doc_docx::read(&bytes).unwrap());
+    let saved = comments(&threads(&mut reopened)[0]);
+    for (at, name) in [(3, "agent:helper"), (4, "Proofreader"), (5, "agent:helper")] {
+        assert_eq!(listed[at]["author"], "agent:helper");
+        assert_eq!(listed[at]["name"], name);
+        assert_eq!(saved[at]["name"], name);
+    }
+}
+
+#[test]
 fn a_person_of_another_origin_writes_as_themselves() {
     let mut s = Session::new(Document::new());
     s.host_comment_identity = Some(("person:ann".into(), "Ann".into()));
@@ -140,6 +160,21 @@ fn select_in(s: &mut Session, body: &str, from: usize, to: usize) {
     let part = s.doc.comments.values().map(|c| c.part).find(|part| s.doc.plain_text(StoryRef::Part(*part)) == body).unwrap();
     let at = |off| Pos { story: StoryRef::Part(part), path: Path::top(0), off };
     s.sel = Selection { anchor: at(from), focus: at(to) };
+}
+
+#[test]
+fn only_the_author_changes_an_equation_in_a_comment() {
+    let (mut s, _) = commented();
+    let ann = Origin::person("user:ann");
+    select_in(&mut s, "Because.", 0, 8);
+    run_as(&mut s, &ann, "equation.insert", json!({ "linear": "x=1", "edit": false }));
+    select_in(&mut s, "x=1", 0, kition_doc_engine::doc::para::OBJ.len_utf8());
+    let set = json!({ "linear": "x=9" });
+    let error = s.execute_as("equation.set", &set, &Origin::person("user:bo")).unwrap_err().to_string();
+    assert!(error.contains("only") && error.contains("its author"), "{error}");
+    assert_eq!(bodies(&threads(&mut s)[0])[1], "x=1");
+    run_as(&mut s, &ann, "equation.set", set);
+    assert_eq!(bodies(&threads(&mut s)[0])[1], "x=9");
 }
 
 /// The words of a comment are its author's by every command: an agent, a person of another origin and

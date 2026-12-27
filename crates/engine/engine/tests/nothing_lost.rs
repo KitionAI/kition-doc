@@ -331,6 +331,42 @@ fn a_comparison_keeps_the_fields_and_equations_in_a_changed_word() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn matched_words_and_paragraphs_distinguish_objects_from_their_text() {
+    let folder = std::env::temp_dir().join(format!("kition-doc-compare-matches-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("revised.json");
+    let field = InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, code_runs: vec![], code_fields: vec![] };
+    let equation = InlineObject::Equation { linear: "x=1".into(), display: false, math: Default::default(), uid: 0 };
+    for object in [field, equation] {
+        let shown = object.plain_text();
+        let with = |text: &str, at: usize| {
+            let mut doc = Document::from_text(text);
+            doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(at, object.clone(), &Default::default()).unwrap();
+            doc
+        };
+        for (original, revised) in [
+            (with(&format!("Page: keep these Page:{shown} end"), 5), with("keep these Page: end", 16)),
+            (Document::from_text(&format!("Page:{shown} end")), with("Page: end", 5)),
+            (with("Page: end", 5), Document::from_text(&format!("Page:{shown} end"))),
+            (with(&format!("Page: Page:{shown}"), 5), with(&format!("Page:{shown} Page:"), 11 + shown.len())),
+        ] {
+            std::fs::write(&path, kition_doc_engine::io::save_bytes("revised.json", &revised).unwrap()).unwrap();
+            let mut s = Session::new(original.clone());
+            assert_eq!(run(&mut s, "file.compare", json!({ "path": path }))["changes"], 1);
+            let mut rejected = Session::new(s.doc.clone());
+            for (session, command, expected) in [(&mut s, "change.acceptAll", &revised), (&mut rejected, "change.rejectAll", &original)] {
+                run(session, command, json!({}));
+                let p = session.doc.para(StoryRef::Body, &Path::top(0)).unwrap();
+                let want = expected.para(StoryRef::Body, &Path::top(0)).unwrap();
+                assert_eq!(p.text, want.text, "{command}");
+                assert_eq!(p.objects, want.objects, "{command}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// A whole paragraph before a table that went, or came, leaves no blank one when that is settled.
 #[test]
 fn a_comparison_leaves_no_blank_paragraph_before_a_table() {

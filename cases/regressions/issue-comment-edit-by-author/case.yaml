@@ -17,6 +17,8 @@ steps:
       package: kition-doc-engine
       test: comment_threads
       filter: a_comments_text_is_edited_only_by_its_author_and_any_editor_resolves_or_deletes_it
+  - cargo-test: { package: kition-doc-engine, test: comment_callers, filter: an_agents_byline_comes_from_its_caller_also_in_a_docx }
+  - cargo-test: { package: kition-doc-engine, test: comment_callers, filter: only_the_author_changes_an_equation_in_a_comment }
   - exec:
       cmd: [node, --test, web/src/commentRights.test.mjs]
 expected:

@@ -1648,11 +1648,12 @@ pub(crate) fn may_have_edited(s: &Session, what: &str, before: &kition_doc_doc::
         return Ok(());
     }
     // The words of a story: what each paragraph says, and what of it is there with every deletion accepted.
-    let words = |doc: &kition_doc_doc::Document, part: u32| -> Vec<(String, String)> {
+    let words = |doc: &kition_doc_doc::Document, part: u32| -> Vec<_> {
         let said = |p: &Paragraph| {
             let mut left = p.text.clone();
             p.deleted_ranges().into_iter().rev().for_each(|range| left.replace_range(range, ""));
-            (p.text.clone(), left)
+            // Keep the positions of objects as well as the words their fields and equations show.
+            (p.text.clone(), left, p.plain_text(), p.final_text())
         };
         doc.para_paths(StoryRef::Part(part)).iter().filter_map(|path| doc.para(StoryRef::Part(part), path)).map(said).collect()
     };
@@ -1684,15 +1685,14 @@ pub(crate) fn may_have_edited(s: &Session, what: &str, before: &kition_doc_doc::
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
     let (author, name) = match s.origin.as_ref().filter(|_| !is_local_person(s)) {
         Some(origin) => {
-            let agent = by_agent(s);
-            let (_, own) = identity(s);
-            let person = s.comment_name.as_deref().or(Some(own).filter(|own| !own.is_empty()));
-            let caller = Caller::serving(origin, Role::Edit, person.filter(|_| agent));
-            let name = match caller.name {
-                // What an agent below the kit's own door ([`crate::Session::execute_as`]) calls itself.
-                own if agent => p::str(v, "name").map(str::to_owned).or(own).unwrap_or_else(|| s.author.clone()),
-                own => own.unwrap_or_else(|| caller.principal.clone()),
-            };
+            let person = s.comment_name.as_deref().or_else(|| s.host_comment_identity.as_ref().map(|(_, name)| name.as_str()));
+            let caller = Caller::serving(origin, Role::Edit, person.filter(|_| by_agent(s)));
+            // An agent below the kit's own door ([`crate::Session::execute_as`]) may say what it is called,
+            // but not by a name of the person it works for or of somebody else who wrote here.
+            let persons = [Some(s.author.as_str()), s.comment_name.as_deref(), s.host_comment_identity.as_ref().map(|(_, name)| name.as_str())];
+            let others = |name: &str| s.doc.comments.values().any(|c| c.author == name && c.author_id != caller.principal);
+            let said = p::str(v, "name").map(str::trim).filter(|name| by_agent(s) && !persons.contains(&Some(*name)) && !others(name));
+            let name = caller.name.or_else(|| said.map(str::to_owned)).unwrap_or_else(|| caller.principal.clone());
             (caller.principal, name)
         }
         None => {

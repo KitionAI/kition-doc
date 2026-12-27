@@ -227,7 +227,6 @@ impl El {
     }
 }
 
-/// Parse XML bytes into the root element.
 /// UTF-16 LE/BE text with a byte-order mark as UTF-8 (`None` without one). Lossy: an unpaired
 /// surrogate becomes U+FFFD and a trailing odd byte is dropped. The result is at most 1.5× the input.
 fn utf16_to_utf8(bytes: &[u8]) -> Option<String> {
@@ -248,14 +247,65 @@ pub(crate) fn decoded(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
     }
 }
 
+fn xml_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    match utf16_to_utf8(bytes) {
+        Some(s) => s.into_bytes().into(),
+        None => bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes).into(),
+    }
+}
+
+/// Empty elements count towards the total but do not push the reader's stack.
+fn count_element(count: &mut usize, depth: usize, opens: bool) -> Result<(), &'static str> {
+    *count += 1;
+    if *count > MAX_ELEMENTS {
+        return Err("too many XML elements");
+    }
+    if opens && depth >= MAX_DEPTH {
+        return Err("XML nesting too deep");
+    }
+    Ok(())
+}
+
+/// Check the reader's limits without building a second tree. A package may use any
+/// part name, so recognise XML by its opening markup, including a byte-order mark.
+pub(crate) fn check_limits(bytes: &[u8]) -> Result<(), &'static str> {
+    let bytes = xml_bytes(bytes);
+    if !bytes.trim_ascii_start().starts_with(b"<") {
+        return Ok(());
+    }
+    let mut reader = quick_xml::Reader::from_reader(bytes.as_ref());
+    reader.config_mut().check_end_names = false;
+    let (mut count, mut depth) = (0, 0usize);
+    // Opaque parts can contain markup the kit does not read. Only enforce the two bounds here.
+    while let Ok(event) = reader.read_event() {
+        match event {
+            Event::Start(_) => {
+                count_element(&mut count, depth, true)?;
+                depth += 1;
+            }
+            Event::Empty(_) => {
+                count_element(&mut count, depth, false)?;
+                if depth == 0 {
+                    break;
+                }
+            }
+            Event::End(_) => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Parse XML bytes into the root element.
 pub fn parse(bytes: &[u8]) -> Result<El, DocxError> {
-    // UTF-16 (with a BOM) is transcoded to UTF-8; a UTF-8 BOM is stripped.
-    let transcoded = utf16_to_utf8(bytes);
-    let bytes = match &transcoded {
-        Some(s) => s.as_bytes(),
-        None => bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(bytes),
-    };
-    let mut r = NsReader::from_reader(bytes);
+    let bytes = xml_bytes(bytes);
+    let mut r = NsReader::from_reader(bytes.as_ref());
     {
         let c = r.config_mut();
         c.trim_text_start = false;
@@ -276,10 +326,7 @@ pub fn parse(bytes: &[u8]) -> Result<El, DocxError> {
         };
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
-                count += 1;
-                if count > MAX_ELEMENTS {
-                    return Err(DocxError::Limit("too many XML elements".into()));
-                }
+                count_element(&mut count, stack.len(), matches!(ev, Event::Start(_))).map_err(|why| DocxError::Limit(why.into()))?;
                 let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                 let name = match el_prefix {
                     Some(p) => format!("{p}:{local}"),
@@ -306,9 +353,6 @@ pub fn parse(bytes: &[u8]) -> Result<El, DocxError> {
                     el.attrs.push((aname, val));
                 }
                 if matches!(ev, Event::Start(_)) {
-                    if stack.len() >= MAX_DEPTH {
-                        return Err(DocxError::Limit("XML nesting too deep".into()));
-                    }
                     stack.push(el);
                 } else {
                     attach(&mut stack, &mut root, el);

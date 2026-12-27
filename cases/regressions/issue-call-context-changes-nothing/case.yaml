@@ -12,6 +12,8 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-doc-kit, test: acts }
+  - cargo-test: { package: kition-doc-kit, test: acts, filter: an_edit_answer_cannot_name_the_root_instead_of_the_reply }
+  - cargo-test: { package: kition-doc-kit, test: acts, filter: resolving_by_id_resolves_only_the_named_thread_under_both_selections }
 expected:
   - actual: out:cargo-test
     compare: exit

@@ -877,6 +877,58 @@ fn an_undo_of_more_than_the_kdm_state_holds_leaves_what_others_changed() {
     assert_holds(&s, "after both");
 }
 
+#[test]
+fn a_host_merge_or_restore_survives_undo_of_long_typing() {
+    for restore in [false, true] {
+        let mut s = Session::new(new_session().doc.clone());
+        caret_at(&mut s, 0, 0);
+        for _ in 0..1100 {
+            run(&mut s, "text.insert", json!({ "text": "x" }));
+        }
+        assert_eq!((s.undo_depth(), last_steps(&s)), (1, Some(1100)));
+        let base = s.version().unwrap();
+        let mut draft = s.kdm().unwrap().fork().unwrap();
+        let mut doc = draft.document().clone();
+        doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap().insert_text(0, "Host. ", &Default::default()).unwrap();
+        draft.record(&Origin::agent("agent:writer"), &doc).unwrap();
+        let host = Origin::system("host");
+        if restore {
+            s.restore_state(&draft.snapshot().unwrap(), &host).unwrap();
+        } else {
+            assert_eq!(s.merge_changes(&draft.export_changes(&base).unwrap(), &host).unwrap().0, None);
+        }
+        assert_eq!(para_text(&s, 1), "Host. Beta paragraph two.");
+        assert!(!s.can_undo());
+        assert!(!s.undo());
+        assert_eq!(para_text(&s, 1), "Host. Beta paragraph two.");
+        assert_holds(&s, "after the host's change");
+    }
+}
+
+#[test]
+fn redo_survives_another_authors_edit_or_preview() {
+    use kdm_model::kition_kit::kdm::UndoScope;
+
+    let mut s = Session::new(new_session().doc.clone());
+    caret_at(&mut s, 0, 0);
+    run(&mut s, "text.insert", json!({ "text": "Own. " }));
+    assert!(s.undo());
+    caret_at(&mut s, 1, 0);
+    s.execute_as("text.insert", &json!({ "text": "Agent. " }), &Origin::agent("agent:test")).unwrap();
+    assert!(s.can_redo() && s.redo());
+    assert_eq!(para_text(&s, 0), "Own. Alpha paragraph one.");
+    assert_eq!(para_text(&s, 1), "Agent. Beta paragraph two.");
+    assert!(s.undo_in(UndoScope::Agent));
+    caret_at(&mut s, 2, 0);
+    run(&mut s, "text.insert", json!({ "text": "Preview. " }));
+    assert!(s.take_back_step(s.undo_step()));
+    assert!(s.can_redo_in(UndoScope::Agent) && s.redo_in(UndoScope::Agent));
+    assert_eq!(para_text(&s, 0), "Own. Alpha paragraph one.");
+    assert_eq!(para_text(&s, 1), "Agent. Beta paragraph two.");
+    assert_eq!(para_text(&s, 2), "Gamma paragraph three.");
+    assert_holds(&s, "after both redos");
+}
+
 /// The value a dialog or a drag shows is taken back by its number: that step alone, whoever changed the
 /// document since, and it is not left to redo.
 #[test]

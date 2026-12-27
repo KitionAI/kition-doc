@@ -100,6 +100,41 @@ fn a_deleted_pictures_blob_lives_while_its_undo_step_does() {
 }
 
 #[test]
+fn a_picture_lives_until_its_authors_redo_is_gone() {
+    use kition_kit::kdm::{Origin, UndoScope};
+
+    let mut s = DocSession::create(&Document::new()).unwrap();
+    let picture = edited(&s, |d| {
+        d.add_media(PNG.to_vec(), "png");
+    });
+    let hash = kition_kit::session::sha256_hex(PNG);
+    s.record(&person("a"), &picture).unwrap();
+    assert!(s.undo().unwrap().0);
+    let writer = Origin::agent("agent:writer");
+    let agent = edited(&s, |d| type_at_start(d, 0, "Agent"));
+    s.record(&writer, &agent).unwrap();
+    assert!(s.can_redo());
+    let preview = edited(&s, |d| {
+        d.add_media(b"preview".to_vec(), "png");
+    });
+    let temporary = kition_kit::session::sha256_hex(b"preview");
+    s.record(&writer, &preview).unwrap();
+    assert!(s.blobs().0.contains_key(&temporary));
+    assert!(s.take_back_step(UndoScope::Agent).unwrap());
+    assert!(!s.blobs().0.contains_key(&temporary));
+    assert!(s.blobs().0.contains_key(&hash));
+    assert!(s.redo().unwrap().0);
+    assert!(s.assets().contains(&hash));
+    assert!(s.undo_in(UndoScope::Agent).unwrap().0);
+    assert!(s.undo().unwrap().0);
+    let own = edited(&s, |d| type_at_start(d, 0, "Person"));
+    s.record(&person("a"), &own).unwrap();
+    assert!(!s.can_redo());
+    assert!(s.can_redo_in(UndoScope::Agent));
+    assert!(!s.blobs().0.contains_key(&hash));
+}
+
+#[test]
 fn a_picture_whose_blob_arrives_after_its_changes_reads_empty_then_whole() {
     let mut doc = Document::new();
     doc.body = vec![common::para("One"), common::para("Two")];

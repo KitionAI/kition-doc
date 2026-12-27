@@ -16,6 +16,9 @@ steps:
   - cargo-test: { package: kition-doc-engine, test: kdm_bridge, filter: a_hosts_change_is_nobodys_undo_step }
   - cargo-test: { package: kition-doc-engine, test: kdm_bridge, filter: a_step_is_taken_back_by_its_number }
   - cargo-test: { package: kition-doc-engine, test: kdm_bridge, filter: an_undo_of_more_than_the_kdm_state_holds_leaves_what_others_changed }
+  - cargo-test: { package: kition-doc-engine, test: kdm_bridge, filter: a_host_merge_or_restore_survives_undo_of_long_typing }
+  - cargo-test: { package: kition-doc-engine, test: kdm_bridge, filter: redo_survives_another_authors_edit_or_preview }
+  - cargo-test: { package: kdm-model, test: session, filter: a_picture_lives_until_its_authors_redo_is_gone }
   - cargo-test: { package: kition-doc-kit, test: undo_steps }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }

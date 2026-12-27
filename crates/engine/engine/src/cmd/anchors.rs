@@ -331,18 +331,19 @@ fn object_named(s: &Session, id: &str) -> Option<ObjectId> {
     state.tool_ids().resolve(id, |object| state.exists(object)).ok()
 }
 
+fn range_start_and_length(value: &Value) -> (Option<usize>, Option<usize>) {
+    let range = value.get("range");
+    let bound = |key: &str| range.and_then(|r| r.get(key)).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+    let (start, end) = (bound("start"), bound("end"));
+    (start, start.zip(end).map(|(a, b)| b.saturating_sub(a)))
+}
+
 /// Where an anchor's range says it is now: its story, and where the range starts and ends in
 /// that story's flow (`None` for an anchor whose ids name nothing shown here).
 fn expected<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(StoryRef, Option<usize>, Option<usize>)> {
     let ids: Vec<&str> = value.get("ids").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let first = *ids.first()?;
-    let range = value.get("range");
-    let bound = |key: &str| range.and_then(|r| r.get(key)).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
-    let (start, end) = (bound("start"), bound("end"));
-    let length = match (start, end) {
-        (Some(start), Some(end)) => Some(end.saturating_sub(start)),
-        _ => None,
-    };
+    let (start, length) = range_start_and_length(value);
     if let Some(story) = story_of(first) {
         let flow = flows.of(s, story);
         let from = start.unwrap_or(0);
@@ -394,22 +395,33 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
         return Some((story, at, to.unwrap_or(at).clamp(at, len), true));
     }
     let n = quote.len();
-    // A quote as long as one may be is the beginning of what was selected: the range has the rest.
-    let rest = match (at, to) {
-        (Some(at), Some(to)) if cut => to.saturating_sub(at).saturating_sub(n),
-        _ => 0,
+    // A cut quote can have more after it. Count the original range from where the quote
+    // was found, since the objects at the old offsets need no longer be the same.
+    let range_from = |start: usize| {
+        if at == Some(start) {
+            return to;
+        }
+        let length = range_start_and_length(value).1?;
+        let &(para, off) = flow.at.get(start)?;
+        let p = s.doc.para(story, flow.paths.get(para)?)?;
+        let from = flow.starts.get(para)?.saturating_add(to_chars(p, off));
+        Some(range_end(s, flow, from, length))
     };
-    let end = |quoted: usize| quoted.saturating_add(rest).min(len);
+    let end = |start: usize, quoted: usize| {
+        // When the quote itself was edited, the rest still follows its matched tail.
+        let rest = if cut { range_from(start).unwrap_or(start).saturating_sub(start + n) } else { 0 };
+        quoted.saturating_add(rest).min(len)
+    };
     // Where the range says.
     if let Some(at) = at
         && flow.chars.get(at..at.saturating_add(n)) == Some(quote.as_slice())
     {
-        return Some((story, at, end(at + n), true));
+        return Some((story, at, end(at, at + n), true));
     }
     // The quote moved (edits before it, or offsets from a KDM state that has seen other edits):
     // its occurrence nearest where the range says.
     if let Some(i) = nearest(&flow.find_all(&quote), at) {
-        return Some((story, i, end(i + n), false));
+        return Some((story, i, end(i, i + n), false));
     }
     // Edited inside: its start and its end, around the edit, near where it was: the longest of
     // the quote's first and last characters (half of it, then fewer, at least 3) still there.
@@ -428,7 +440,7 @@ fn resolve<'s>(s: &'s Session, flows: &mut Flows<'s>, value: &Value) -> Option<(
             k /= 2;
         }
         match (head, tail) {
-            (Some((h, _)), Some((t, l))) if t >= h && t + l <= h + 2 * n + 32 => return Some((story, h, end(t + l), false)),
+            (Some((h, _)), Some((t, l))) if t >= h && t + l <= h + 2 * n + 32 => return Some((story, h, end(h, t + l), false)),
             (Some((h, l)), _) => return Some((story, h, h + l, false)),
             (None, Some((t, l))) => return Some((story, t, t + l, false)),
             (None, None) => {}

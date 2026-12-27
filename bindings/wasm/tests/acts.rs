@@ -46,13 +46,44 @@ fn commented(bytes: &[u8]) -> Vec<u8> {
     doc.save(None).unwrap()
 }
 
-/// `answer` without the ids of comments and threads, each session's own.
-fn without_comment_ids(answer: &str) -> String {
-    answer
-        .split('"')
-        .map(|text| ["thread:", "comment:"].into_iter().find(|kind| text.starts_with(kind)).unwrap_or(text))
-        .collect::<Vec<_>>()
-        .join("\"")
+/// The full answer, with each session's ids located in its own list. Only the id
+/// members can vary. In particular the root and a reply have different places.
+fn answer_by_place(doc: &mut DocDocument, command: &str, params: &Value, answer: &str) -> String {
+    let listed = doc.execute("comment.list", json!({})).unwrap();
+    let mut result: Value = serde_json::from_str(answer).unwrap();
+    let threads = listed.as_array().unwrap();
+    let i = threads.iter().position(|t| t["id"] == result["id"]).expect("the answered thread is listed");
+    assert!(result["id"].as_str().unwrap().starts_with("thread:"));
+    if command != "comment.edit" {
+        assert_eq!(result["id"], params["id"]);
+    }
+    result["id"] = json!(["thread", i]);
+    if matches!(command, "comment.edit" | "comment.reply") {
+        let comments = threads.get(i).unwrap()["comments"].as_array().unwrap();
+        let j = comments.iter().position(|c| c["id"] == result["comment"]).expect("the answered comment is in that thread");
+        assert!(result["comment"].as_str().unwrap().starts_with("comment:"));
+        if command == "comment.edit" {
+            assert_eq!(result["comment"], params["id"], "the edit names the requested reply");
+            assert_eq!(j, 1);
+        } else {
+            assert_eq!(j, 2, "the new reply follows the first answer");
+        }
+        assert_eq!(comments.get(j).unwrap()["body"], params["body"]);
+        result["comment"] = json!(["comment", i, j]);
+    }
+    result.to_string()
+}
+
+#[test]
+#[should_panic(expected = "the edit names the requested reply")]
+fn an_edit_answer_cannot_name_the_root_instead_of_the_reply() {
+    let mut doc = open(&commented(&fixture()));
+    let threads = doc.execute("comment.list", json!({})).unwrap();
+    let comments = &threads[0]["comments"];
+    let params = json!({ "id": comments[1]["id"], "body": "Edited" });
+    let mut answer = doc.execute("comment.edit", params.clone()).unwrap();
+    answer["comment"] = comments[0]["id"].clone();
+    answer_by_place(&mut doc, "comment.edit", &params, &answer.to_string());
 }
 
 /// The document as data, with whether it opens only with a password, and what the command answered.
@@ -400,6 +431,47 @@ fn no_command_depends_on_the_page_the_caret_was_last_seen_on() {
     println!("not deterministic, not compared: {unstable:?}");
 }
 
+fn different_selections(a: &mut DocDocument, b: &mut DocDocument) {
+    a.restore_editor_state(&state(sel(8, 0, 12), 0)).unwrap();
+    // The second run also has pending formatting at the caret (what typing takes).
+    let mut other = state(
+        json!({ "anchor": { "story": "body", "path": [5, 0, 1, 0], "off": 0 }, "focus": { "story": "body", "path": [5, 0, 1, 0], "off": 0 } }),
+        0,
+    );
+    other["pending"] = json!({ "bold": true });
+    b.restore_editor_state(&other).unwrap();
+}
+
+#[test]
+fn resolving_by_id_resolves_only_the_named_thread_under_both_selections() {
+    let mut made = open(&commented(&fixture()));
+    made.execute("select.range", json!({ "anchor": { "block": 8, "off": 0 }, "focus": { "block": 8, "off": 12 } })).unwrap();
+    made.execute("comment.add", json!({ "body": "Leave this open" })).unwrap();
+    let bytes = made.save(None).unwrap();
+    let resolve = |doc: &mut DocDocument, target: usize| {
+        let before = doc.execute("comment.list", json!({})).unwrap();
+        assert_eq!(before.as_array().unwrap().len(), 2);
+        assert_eq!(before[0]["comments"][0]["body"], "Which matter?");
+        assert_eq!(before[1]["comments"][0]["body"], "Leave this open");
+        assert_eq!(before[0]["resolved"], false);
+        assert_eq!(before[1]["resolved"], false);
+        let params = json!({ "id": before[target]["id"], "resolved": true });
+        let (answer, data) = outcome(doc, "comment.resolve", &params);
+        let result: Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(result, params);
+        let after = doc.execute("comment.list", json!({})).unwrap();
+        let mut expected = before;
+        expected[target]["resolved"] = json!(true);
+        assert_eq!(after, expected);
+        (answer_by_place(doc, "comment.resolve", &params, &answer), data)
+    };
+    for target in [0, 1] {
+        let (mut a, mut b) = (open(&bytes), open(&bytes));
+        different_selections(&mut a, &mut b);
+        assert_eq!(resolve(&mut a, target), resolve(&mut b, target));
+    }
+}
+
 #[test]
 fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selection() {
     if ran_on_a_pinned_clock("the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selection") {
@@ -475,14 +547,7 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         let mut a = open(bytes);
         let mut b = open(bytes);
         let (params_a, params_b) = (named(&mut a), named(&mut b));
-        a.restore_editor_state(&state(sel(8, 0, 12), 0)).unwrap();
-        // The second run also has pending formatting at the caret (what typing takes).
-        let mut other = state(
-            json!({ "anchor": { "story": "body", "path": [5, 0, 1, 0], "off": 0 }, "focus": { "story": "body", "path": [5, 0, 1, 0], "off": 0 } }),
-            0,
-        );
-        other["pending"] = json!({ "bold": true });
-        b.restore_editor_state(&other).unwrap();
+        different_selections(&mut a, &mut b);
         let echo = kition_doc_engine::cmd::family::family(id) == "design"
             || matches!(id.as_str(), "style.addToGallery" | "style.set" | "page.differentOddEven");
         let selection_echo = |doc: &mut DocDocument| {
@@ -493,12 +558,14 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         let (answer_a, data_a) = outcome(&mut a, id, &params_a);
         let (answer_b, data_b) = outcome(&mut b, id, &params_b);
         assert_eq!(data_a, data_b, "{id} changed the document differently by the selection");
-        let (answer_a, answer_b) = (without_comment_ids(&answer_a), without_comment_ids(&answer_b));
-        if on_comment {
+        let (answer_a, answer_b) = if on_comment {
             assert!(!answer_a.starts_with("error:") && !answer_b.starts_with("error:"), "{id}: {answer_a} {answer_b}");
             let (_, untouched) = outcome(&mut open(bytes), "file.text", &json!({}));
             assert_ne!(data_a, untouched, "{id} changes the comments");
-        }
+            (answer_by_place(&mut a, id, &params_a, &answer_a), answer_by_place(&mut b, id, &params_b, &answer_b))
+        } else {
+            (answer_a, answer_b)
+        };
         if id == "file.encrypt" {
             assert!(data_a.contains("\"encrypted\":true"), "{id} sets the password: {answer_a}");
         }

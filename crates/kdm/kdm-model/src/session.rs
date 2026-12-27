@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kition_doc_doc::Document;
-use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, OriginKind, Tx, UndoOutcome, UndoScope, Version};
+use kition_kit::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Tx, UndoOutcome, UndoScope, Version};
 use kition_kit::session::{BlobSource, Damage, KitModel, MemoryBlobs};
 
 use crate::blob_gc::{BlobIndex, Moved};
@@ -111,22 +111,18 @@ impl DocSession {
             self.kdm_state.transact(origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped, true).map(|_| ()));
         let changed = self.kdm_state.take_changed();
         if let Err(error) = result {
-            if !self.live {
-                self.index.collect_garbage(&mut self.blobs);
-            }
+            self.collect_garbage();
             return Err(kit_err(error));
         }
         let moved = self.index.update(&self.kdm_state, &changed);
         self.model.adopt(after.clone(), ids);
         let wrote = self.kdm_state.version() != before;
-        let undoable = wrote && !matches!(origin.kind, OriginKind::System | OriginKind::Import);
-        if undoable {
-            self.index.push_step(moved);
+        let scope = UndoScope::of(origin.kind).filter(|_| wrote);
+        if let Some(scope) = scope {
+            self.index.history(scope).push_step(moved);
         }
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
-        }
-        Ok(u32::from(undoable))
+        self.collect_garbage();
+        Ok(u32::from(scope.is_some()))
     }
 
     /// [`DocSession::record`] of a file whose format has no place for comments (`.html`, data
@@ -141,18 +137,14 @@ impl DocSession {
             self.kdm_state.transact(origin, |tx| write_changes_with(tx, &model.document, after, &mut ids, blobs, stripped, false).map(|_| ()));
         let changed = self.kdm_state.take_changed();
         if let Err(error) = result {
-            if !self.live {
-                self.index.collect_garbage(&mut self.blobs);
-            }
+            self.collect_garbage();
             return Err(kit_err(error));
         }
         self.index.update(&self.kdm_state, &changed);
         self.model.adopt(after.clone(), ids);
         let blobs: &dyn BlobSource = &self.blobs;
         self.model.reload(&self.kdm_state, blobs)?;
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
-        }
+        self.collect_garbage();
         Ok(())
     }
 
@@ -172,22 +164,18 @@ impl DocSession {
         let joined = match result {
             Ok(((), joined)) => joined,
             Err(error) => {
-                if !self.live {
-                    self.index.collect_garbage(&mut self.blobs);
-                }
+                self.collect_garbage();
                 return Err(kit_err(error));
             }
         };
         let moved = self.index.update(&self.kdm_state, &changed);
         self.model.adopt(after.clone(), ids);
         if joined.is_some() {
-            self.index.join_step(moved);
+            self.index.history(scope).join_step(moved);
         } else {
-            self.index.drop_step();
+            self.index.history(scope).drop_step();
         }
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
-        }
+        self.collect_garbage();
         Ok(joined)
     }
 
@@ -239,14 +227,12 @@ impl DocSession {
         let (damage, moved) = self.settle();
         if outcome.steps() > 0 {
             if undo {
-                self.index.undone(outcome.passed.len(), outcome.is_done(), moved);
+                self.index.history(scope).undone(outcome.passed.len(), outcome.is_done(), moved);
             } else {
-                self.index.redone(outcome.passed.len(), outcome.is_done(), moved);
+                self.index.history(scope).redone(outcome.passed.len(), outcome.is_done(), moved);
             }
         }
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
-        }
+        self.collect_garbage();
         Ok((outcome, damage?))
     }
 
@@ -257,11 +243,9 @@ impl DocSession {
         if !self.kdm_state.take_back_step(scope, step).map_err(kit_err)? {
             return Ok(false);
         }
-        let (damage, moved) = self.settle();
-        self.index.taken_back(moved);
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
-        }
+        let (damage, _) = self.settle();
+        self.index.history(scope).drop_step();
+        self.collect_garbage();
         damage.map(|_| true)
     }
 
@@ -276,31 +260,47 @@ impl DocSession {
     }
 
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
-        self.kdm_state.can_undo_in(scope) && (self.live || self.index.undo_steps() > 0)
+        self.kdm_state.can_undo_in(scope) && (self.live || self.steps_in(scope).0 > 0)
     }
 
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
-        self.kdm_state.can_redo_in(scope) && (self.live || self.index.redo_steps() > 0)
+        self.kdm_state.can_redo_in(scope) && (self.live || self.steps_in(scope).1 > 0)
     }
 
-    /// Keeps only the newest `undo` undo steps and the next `redo` redo steps reachable (the
-    /// engine history's own) and drops the blobs only older steps needed: the KDM state has no
-    /// limit of its own, so this is what keeps a long session's media bounded.
+    /// Even without an engine history, discard steps the shared state no longer holds.
+    fn collect_garbage(&mut self) {
+        self.retain_steps(usize::MAX, usize::MAX);
+    }
+
+    /// Limit each scope to its newest undo steps and next redo steps.
     pub fn retain_steps(&mut self, undo: usize, redo: usize) {
+        self.retain_steps_by(|_| (undo, redo));
+    }
+
+    /// Keep only steps reachable both in the engine's history and in the shared state.
+    pub fn retain_steps_by(&mut self, mut limits: impl FnMut(UndoScope) -> (usize, usize)) {
         // The SDK can regroup acknowledged transactions across the engine's typing steps.
         // Keep blobs reachable from its personal history for the duration of the live session.
         if self.live {
             return;
         }
-        self.index.retain(undo, redo);
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
+        for scope in [UndoScope::Person, UndoScope::Agent] {
+            let (undo, redo) = limits(scope);
+            self.index.history(scope).retain(undo.min(self.kdm_state.undo_depth(scope)), redo.min(self.kdm_state.redo_depth(scope)));
         }
+        self.index.collect_garbage(&mut self.blobs);
     }
 
-    /// Undo and redo steps reachable, as [`DocSession::retain_steps`] left them.
+    /// Undo and redo steps reachable in this scope.
+    pub fn steps_in(&self, scope: UndoScope) -> (usize, usize) {
+        self.index.steps(scope)
+    }
+
+    /// Total reachable steps across both scopes.
     pub fn steps(&self) -> (usize, usize) {
-        (self.index.undo_steps(), self.index.redo_steps())
+        let (undo, redo) = self.steps_in(UndoScope::Person);
+        let (other_undo, other_redo) = self.steps_in(UndoScope::Agent);
+        (undo + other_undo, redo + other_redo)
     }
 
     /// Imports remote or stored changes (their blobs added first, [`DocSession::add_blobs`]),
@@ -324,18 +324,13 @@ impl DocSession {
             // A refused import of a newer schema's changes leaves the state as it was but clears
             // the KDM state's undo history: drop the steps (and the blobs only they kept) too.
             if [UndoScope::Person, UndoScope::Agent].iter().all(|&scope| !self.kdm_state.can_undo_in(scope) && !self.kdm_state.can_redo_in(scope)) {
-                self.index.retain(0, 0);
-                if !self.live {
-                    self.index.collect_garbage(&mut self.blobs);
-                }
+                self.retain_steps(0, 0);
             }
             return Err(kit_err(error));
         }
         let (damage, _) = self.settle();
         self.index.imported();
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
-        }
+        self.collect_garbage();
         damage
     }
 
@@ -404,13 +399,11 @@ impl DocSession {
     fn took_in(&mut self, before: Version, scope: Option<UndoScope>) -> Result<(Option<UndoScope>, Damage)> {
         let scope = scope.filter(|_| self.kdm_state.version() != before);
         let (damage, moved) = self.settle();
-        if scope.is_some() {
-            self.index.push_step(moved);
+        if let Some(scope) = scope {
+            self.index.history(scope).push_step(moved);
         }
         self.index.imported();
-        if !self.live {
-            self.index.collect_garbage(&mut self.blobs);
-        }
+        self.collect_garbage();
         damage.map(|damage| (scope, damage))
     }
 

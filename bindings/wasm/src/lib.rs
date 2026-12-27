@@ -1208,6 +1208,8 @@ impl KitDocument for DocDocument {
         let mut state = fresh.editor_state();
         let after = fresh.session.borrow().doc.clone();
         self.session().reread_document(&after).map_err(|error| error.to_string())?;
+        // A change to an unknown entry alone leaves the shared version unchanged.
+        self.checkpoint_file = None;
         // What is saved next goes over the new file.
         let read = self.session.borrow().doc.clone();
         let opened = fresh.session.borrow().opened.numbered_as(read);

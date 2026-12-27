@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Redo brings back a person's edit and its pictures after an agent has edited another paragraph. An agent can also redo its edit after the person cancels a preview.
+- Accepting a suggestion on a long passage with a picture leaves the words after it alone, also when typing has moved the passage.
+- `file.compare` tells a field or an equation from the same words typed as text in the other document, even when the whole paragraph reads alike.
+- Saving a `.docx` or making a copy tells you which character the file cannot hold, or which part would have too many elements or be nested too deeply to open again.
+- A date chosen in a form keeps the time zone of the day it replaces also when the time is midnight.
 - The entries of a `.kdoc` that Kition Doc does not know are written back also after the file was opened with the state kept beside it, or read again because another program saved it.
 - A document that names a font of the computer by any of the font's names, in Simplified or Traditional Chinese or another language, is shown in it.
 - An agent's comment commands are the same as in every Kition kit: a thread goes on the paragraphs its `anchor` names (`{"ids": ["para:…"]}`, with a `range` for a part of one), one `id` names the thread or the comment a command is for, and `comment.list` answers `threads`. An agent changes the words of its own comments only, by a command on the text too, and its comments carry its own name.

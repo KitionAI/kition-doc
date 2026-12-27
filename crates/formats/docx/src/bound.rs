@@ -701,6 +701,7 @@ impl<'a> Shown<'a> {
                 // It shows a day: the time the data says beside one stays, and what is no day at all is
                 // not written over.
                 let time = match data.split_at_checked(10) {
+                    Some((day, time)) if iso_date(day).is_some() && is_time(time) => time,
                     _ if data.trim().is_empty() || self::day(data).is_some() => {
                         if self.date_as == "date" {
                             ""
@@ -708,7 +709,6 @@ impl<'a> Shown<'a> {
                             "T00:00:00"
                         }
                     }
-                    Some((day, time)) if iso_date(day).is_some() && is_time(time) => time,
                     _ => return None,
                 };
                 Some(format!("{year:04}-{month:02}-{day:02}{time}"))

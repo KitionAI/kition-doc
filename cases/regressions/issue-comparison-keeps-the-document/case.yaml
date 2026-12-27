@@ -26,6 +26,7 @@ steps:
       package: kition-doc-engine
       test: nothing_lost
       filter: a_comparison_
+  - cargo-test: { package: kition-doc-engine, test: nothing_lost, filter: matched_words_and_paragraphs_distinguish_objects_from_their_text }
   - cargo-test:
       package: kition-doc-engine
       test: nothing_lost

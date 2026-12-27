@@ -100,6 +100,21 @@ fn a_picture_is_a_reference_and_changes_carry_no_bytes() {
     assert_eq!(bytes, picture);
 }
 
+#[test]
+fn saving_and_copying_refuse_a_control_character_in_the_title() {
+    let fresh = DocDocument::create("Notes.docx", 0, 0).unwrap();
+    let opened = DocDocument::open("Notes.docx", &fresh.save(Some("Notes.docx")).unwrap()).unwrap();
+    for mut doc in [fresh, opened] {
+        doc.execute("file.properties", json!({ "set": { "title": "A\u{1}B" } })).unwrap();
+        for result in [doc.save(Some("Notes.docx")), doc.copy_as("Copy.docx")] {
+            let error = result.unwrap_err();
+            assert!(error.contains("U+0001") && error.contains("AB") && error.contains("no file was written"), "{error}");
+        }
+        doc.execute("file.properties", json!({ "set": { "title": "AB" } })).unwrap();
+        assert!(doc.save(Some("Notes.docx")).unwrap().starts_with(b"PK"));
+    }
+}
+
 /// The `Block` object ids of a `.kdoc` file's body, and its document id.
 fn kdoc_ids(file: &[u8]) -> (String, Vec<String>) {
     let content = kition_doc_kit::kdm_model::kdoc::read(file).unwrap().content;
@@ -246,6 +261,25 @@ fn a_kdoc_opened_with_its_stored_state_or_read_again_keeps_the_entries_too() {
     assert!(doc.reconcile_reread(&DocDocument::open(NAME, &with("later/other.bin")).unwrap()).unwrap());
     assert_eq!(entry(&doc.save(Some(NAME)).unwrap(), "later/other.bin"), [9, 8, 7, 0, 255]);
     assert!(says(&mut doc).contains("1 entry of the .kdoc"));
+}
+
+#[test]
+fn rereading_only_extra_entries_replaces_the_checkpoint_bytes() {
+    const NAME: &str = "Notes.kdoc";
+    let mut made = DocDocument::create(NAME, 0, 0).unwrap();
+    made.execute("text.insert", json!({ "text": "Harbour works" })).unwrap();
+    let mut container = kdm_model::kdoc::KDOC.read(&made.save(Some(NAME)).unwrap()).unwrap();
+    container.extra.push(("later/notes.bin".into(), vec![1]));
+    let first = kdm_model::kdoc::KDOC.write(&container).unwrap();
+    let mut opened = DocDocument::open(NAME, &first).unwrap();
+    let snapshot = opened.snapshot().unwrap();
+    let mut doc = DocDocument::open_with_kdm_state_keeping(NAME, &first, &snapshot, &opened.blobs().unwrap(), true).unwrap();
+    assert_eq!(doc.copy_as(NAME).unwrap(), first);
+    container.extra[0].1 = vec![2, 3];
+    let fresh = DocDocument::open(NAME, &kdm_model::kdoc::KDOC.write(&container).unwrap()).unwrap();
+    assert!(doc.reconcile_reread(&fresh).unwrap());
+    assert_eq!(entry(&doc.copy_as("Copy.kdoc").unwrap(), "later/notes.bin"), [2, 3]);
+    assert_eq!(entry(&doc.save(Some(NAME)).unwrap(), "later/notes.bin"), [2, 3]);
 }
 
 /// A Word document made of it has no place for them, and the answer says so.

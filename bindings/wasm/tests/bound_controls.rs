@@ -573,6 +573,18 @@ fn a_day_filled_in_keeps_the_time_beside_it() {
     assert_bound_no_more(&file, |doc| fill(doc, json!({"day": "2027-01-05"})), "day");
 }
 
+#[test]
+fn a_date_filled_at_midnight_keeps_utc() {
+    let data = |day: &str| format!("<f:form xmlns:f=\"urn:example:form\"><f:day>{day}T00:00:00Z</f:day></f:form>");
+    let date = "<w:date w:fullDate=\"2026-12-18T00:00:00Z\"><w:dateFormat w:val=\"d MMMM yyyy\"/><w:storeMappedDataAs w:val=\"dateTime\"/></w:date>";
+    let file = form_of(&[control("day", &form("day"), date, "18 December 2026")], &data("2026-12-18"));
+    let mut doc = open(&file);
+    fill(&mut doc, json!({ "day": "2027-01-05" }));
+    let saved = save(&doc);
+    assert!(is_bound(&saved[MAIN], "day"));
+    assert_eq!(saved[FORM], data("2027-01-05"));
+}
+
 /// Something between the words that is elsewhere is a change of formatted text.
 #[test]
 fn a_thing_moved_between_the_words_is_a_change() {

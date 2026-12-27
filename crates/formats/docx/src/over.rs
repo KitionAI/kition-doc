@@ -15,9 +15,9 @@ use kition_office_core::original::{self, File, Limits, Parts, Rules, free_name};
 
 use crate::names::{Names, all_para_ids, para_ids, without_para_ids};
 use crate::package::{
-    FONT_TABLE_PART, MAX_ENTRIES, MAX_TOTAL, PEOPLE_PART, Rels, THEME_PART, VBA_PROJECT_PART, readable, rel_is, rels_part, rt, zip_entries,
+    FONT_TABLE_PART, MAX_ENTRIES, MAX_TOTAL, PEOPLE_PART, Rels, THEME_PART, VBA_PROJECT_PART, check_parts, rel_is, rels_part, rt, zip_entries,
 };
-use crate::write::{Beside, KeptStyles, Written, write_as, written};
+use crate::write::{Beside, KeptStyles, Written, parts_of, write_as, written};
 use crate::{DocxError, Flavor};
 
 const UNPACKED: Limits = Limits { total: MAX_TOTAL, parts: MAX_ENTRIES };
@@ -75,7 +75,7 @@ pub fn write_over<K>(
     let was = crate::bound::Was { doc: &read, file: &theirs.parts, filled: &now.names.filled };
     loop {
         let doc = crate::bound::unbound(now.doc, &freed);
-        let (mut parts, names) = match theirs.over(Named { doc: &doc, ..now }, Named { doc: &read, ..base }, flavor, own_properties) {
+        let (mut parts, names) = match theirs.over(Named { doc: &doc, ..now }, Named { doc: &read, ..base }, flavor, own_properties)? {
             Over::Same => return Ok((file.bytes.to_vec(), Some(now.names.clone()))),
             Over::Alone => return write_as(now.doc, flavor).map(|bytes| (bytes, None)),
             Over::Parts(parts, names) => (parts, names),
@@ -84,7 +84,9 @@ pub fn write_over<K>(
         let settled = crate::bound::settle(&parts, &doc, Some(&was));
         if settled.left.is_subset(&freed) {
             settled.data.into_iter().for_each(|(name, bytes)| parts.put(&name, bytes));
-            readable(parts.names().filter_map(|name| Some((name, parts.get(name)?.len()))))?;
+            // What the file had and keeps was opened with it already, whatever is in it.
+            let as_it_was = |name: &str, bytes: &Vec<u8>| theirs.parts.get(name).is_some_and(|had| **had == *bytes);
+            check_parts(parts.names().filter_map(|name| parts.get(name).map(|bytes| (name, bytes.as_slice(), as_it_was(name, bytes)))))?;
             let bytes = parts.pack().map_err(|e| DocxError::Zip(e.to_string()))?;
             return Ok((bytes, Some(Names { filled: settled.filled, freed, ..*names })));
         }
@@ -108,7 +110,7 @@ pub fn reread(now: Named<'_>) -> Result<(Document, Names), DocxError> {
         Beside { macros: now.names.flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
     // The controls are others then, by other numbers.
     let free = crate::bound::unbound(now.doc, &now.names.freed);
-    let written = written(&free, now.names.flavor, beside, now.names, &KeptStyles::of(&free));
+    let written = written(&free, now.names.flavor, beside, now.names, &KeptStyles::of(&free))?;
     let (doc, _, read) = crate::read::read_named(&zip_entries(&written.entries)?)?;
     let called = |name: &str| written.stories.iter().find(|(_, own)| own == name).and_then(|(id, _)| now.names.stories.get(id)).cloned();
     let stories = read.stories.iter().filter_map(|(id, name)| Some((*id, called(name)?))).collect();
@@ -213,7 +215,7 @@ impl Theirs {
     }
 
     /// The parts of `now` over those of this file, which reads as `base` ([`write_over`]).
-    fn over(&self, now: Named<'_>, base: Named<'_>, flavor: Flavor, own_properties: bool) -> Over {
+    fn over(&self, now: Named<'_>, base: Named<'_>, flavor: Flavor, own_properties: bool) -> Result<Over, DocxError> {
         let names = self.names_of(now, base);
         let given = given(now.doc, base);
         let known = if given.new.is_empty() { Cow::Borrowed(base.doc) } else { Cow::Owned(without_para_ids(base.doc, &given.new)) };
@@ -224,17 +226,17 @@ impl Theirs {
         let threads = beside.threads || now.doc.comments.values().any(says_more);
         let [was, is] = KeptStyles::of_both(&known, now.doc);
         let as_read = Beside { macros: kind.macros(), ids: false, ..beside };
-        let before = self.placed(written(&known, kind, as_read, base.names, &was), base.names);
-        let after = self.placed(written(now.doc, kind, Beside { threads, ..beside }, &names, &is), &names);
-        let (Some(mut before), Some(after)) = (before, after) else { return Over::Alone };
+        let before = self.placed(parts_of(&known, kind, as_read, base.names, &was), base.names);
+        let after = self.placed(written(now.doc, kind, Beside { threads, ..beside }, &names, &is)?, &names);
+        let (Some(mut before), Some(after)) = (before, after) else { return Ok(Over::Alone) };
         // A file without styles gets those of the document once anything names one it did not before.
         if self.single(rt::STYLES).is_none() && !styles_named(&after.parts).is_subset(&styles_named(&before.parts)) {
-            let placed = self.placed(written(&known, kind, Beside { styles: false, ..as_read }, base.names, &was), base.names);
-            let Some(without) = placed else { return Over::Alone };
+            let placed = self.placed(parts_of(&known, kind, Beside { styles: false, ..as_read }, base.names, &was), base.names);
+            let Some(without) = placed else { return Ok(Over::Alone) };
             before = without;
         }
         if !own_properties && kind == flavor && before.parts.alike(&after.parts) {
-            return Over::Same;
+            return Ok(Over::Same);
         }
         let mut own = self.unmarked_comments(&before, &after, &names, &given.new);
         if own_properties {
@@ -244,7 +246,7 @@ impl Theirs {
         let rules = Rules { never: &never, own: &own, grammar: crate::grammar::of };
         let mut parts = original::over(&self.parts, &before.parts, &after.parts, &rules);
         if kind != flavor && !parts.set_type(&self.main, flavor.main_content_type()) {
-            return Over::Alone;
+            return Ok(Over::Alone);
         }
         let is_there = |name: &String| parts.get(name).is_some();
         let next = Names {
@@ -255,7 +257,7 @@ impl Theirs {
             paragraphs: all_para_ids(now.doc).difference(&given.left).copied().collect(),
             ..after.names
         };
-        Over::Parts(parts, Box::new(next))
+        Ok(Over::Parts(parts, Box::new(next)))
     }
 
     /// What the file calls the things of `now`, without the names of what went: a new header or

@@ -226,6 +226,11 @@ pub enum DocxError {
     /// The input exceeds a safety limit (size, nesting, element count).
     #[error("limit exceeded: {0}")]
     Limit(String),
+    /// An XML character that escaping would discard.
+    #[error(
+        "The text \"{near}\" has a control character (U+{code:04X}) this format cannot hold, so no file was written. Delete it or keep the document as a .kdoc."
+    )]
+    Unwritable { code: u32, near: String },
     /// The package would be larger than one that is read again, so it is not written.
     #[error("no file was written: {what} would be larger than the {limit} MB that can be opened again. Divide the document, or make it smaller")]
     TooLarge { what: String, limit: u64 },

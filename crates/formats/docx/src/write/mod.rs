@@ -213,12 +213,12 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
 /// Write a package of the given flavour (`.docx`, `.docm`, `.dotx`, `.dotm`).
 pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
-    let entries = |doc: &Document| written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries;
-    let mut parts = entries(doc);
+    let entries = |doc: &Document| written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).map(|parts| parts.entries);
+    let mut parts = entries(doc)?;
     // A bound control that shows something else than its data does would be shown with that.
     let left = crate::bound::settle(&parts, doc, None).left;
     if !left.is_empty() {
-        parts = entries(&crate::bound::unbound(doc, &left));
+        parts = entries(&crate::bound::unbound(doc, &left))?;
     }
     zip_entries(&parts)
 }
@@ -264,7 +264,15 @@ pub(crate) struct Written {
 
 /// The parts of a package of the given flavour, with the numbers `names` gives notes and comments and
 /// the styles that are written as a file had them.
-pub(crate) fn written(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept: &KeptStyles) -> Written {
+pub(crate) fn written(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept: &KeptStyles) -> Result<Written, DocxError> {
+    if let Some((c, near)) = crate::unwritable(doc) {
+        return Err(DocxError::Unwritable { code: u32::from(c), near });
+    }
+    Ok(parts_of(doc, flavor, beside, names, kept))
+}
+
+/// Also used for the old document when comparing parts. Only the new one has to be writable.
+pub(crate) fn parts_of(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept: &KeptStyles) -> Written {
     props::with_palette(doc.palette(), || write_package(doc, flavor, beside, names, kept))
 }
 

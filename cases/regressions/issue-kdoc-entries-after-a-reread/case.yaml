@@ -10,6 +10,7 @@ dimension: [data-safety]
 source: { kind: synthetic, from: a .kdoc with an entry of its own that the test makes, license: owned }
 input: []
 steps:
+  - cargo-test: { package: kition-doc-kit, test: file_formats, filter: rereading_only_extra_entries_replaces_the_checkpoint_bytes }
   - cargo-test: { package: kition-doc-kit, test: file_formats, filter: a_kdoc_opened_with_its_stored_state_or_read_again_keeps_the_entries_too }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }

@@ -20,6 +20,7 @@ source:
   license: owned
 input: []
 steps:
+  - cargo-test: { package: kition-doc-kit, test: bound_controls, filter: a_date_filled_at_midnight_keeps_utc }
   - cargo-test:
       package: kition-doc-kit
       test: bound_controls

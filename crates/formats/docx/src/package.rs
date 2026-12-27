@@ -492,14 +492,31 @@ fn readable_within<'a>(parts: impl Iterator<Item = (&'a str, usize)>, max_part: 
         return Err(too_large("it".to_owned(), max_total));
     }
     if count > MAX_ENTRIES {
-        return Err(DocxError::Limit(format!("a file of {count} parts could not be read again, so none was written")));
+        return Err(DocxError::Limit(format!(
+            "a file of {count} parts could not be read again, so none was written. Divide the document into smaller files."
+        )));
     }
     Ok(())
 }
 
-/// Build a zip from (name, bytes) entries. Refused when it could not be read again ([`readable`]).
+/// Check the final parts, after any markup and data kept from the original file have been put back. Each
+/// says whether it is as it was in that file, which was opened with it.
+pub fn check_parts<'a>(parts: impl Iterator<Item = (&'a str, &'a [u8], bool)>) -> Result<(), DocxError> {
+    let parts: Vec<_> = parts.collect();
+    readable(parts.iter().map(|&(name, bytes, _)| (name, bytes.len())))?;
+    for (name, bytes, _) in parts.into_iter().filter(|(.., as_it_was)| !as_it_was) {
+        if let Err(why) = xml::check_limits(bytes) {
+            return Err(DocxError::Limit(format!(
+                "the part {name} could not be opened again ({why}), so no file was written. Divide the document or simplify its layout."
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Build a zip from (name, bytes) entries. Refused when it could not be read again ([`check_parts`]).
 pub fn zip_entries(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, DocxError> {
-    readable(entries.iter().map(|(name, bytes)| (name.as_str(), bytes.len())))?;
+    check_parts(entries.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice(), false)))?;
     let mut zw = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(6));
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -581,6 +598,45 @@ mod tests {
         assert!(readable([("word/document.xml", 256 * 1024 * 1024), ("word/media/image1.png", 256 * 1024 * 1024)].into_iter()).is_ok());
         assert!(readable([("a", 200 << 20), ("b", 200 << 20), ("c", 200 << 20)].into_iter()).is_err());
         assert!(readable((0..=MAX_ENTRIES).map(|_| ("a", 0))).is_err());
+    }
+
+    #[test]
+    fn each_written_part_obeys_the_readers_xml_limits() {
+        use kition_office_core::original::{Limits, Parts, Source};
+
+        let nested = |depth| format!("{}<leaf/>{}", "<a>".repeat(depth), "</a>".repeat(depth)).into_bytes();
+        let deepest = nested(xml::MAX_DEPTH);
+        assert!(xml::parse(&deepest).is_ok());
+        assert!(zip_entries(&[("word/document.xml".into(), deepest)]).is_ok());
+        let deep = nested(xml::MAX_DEPTH + 1);
+        assert!(matches!(xml::parse(&deep), Err(DocxError::Limit(_))));
+        let error = zip_entries(&[("word/header1.xml".into(), deep)]).unwrap_err().to_string();
+        assert!(error.contains("word/header1.xml") && error.contains("nesting") && error.contains("no file was written"), "{error}");
+
+        // A part the reader leaves alone was opened as deep as it is: the file is saved with it.
+        let file = crate::write(&kition_doc_doc::Document::from_text("One")).unwrap();
+        let mut parts = Parts::unpack(&file, Limits { total: MAX_TOTAL, parts: MAX_ENTRIES }).unwrap();
+        let extra = nested(xml::MAX_DEPTH + 1);
+        parts.put("customXml/extra.xml", extra.clone());
+        let file = parts.pack().unwrap();
+        let (before, _, names) = crate::read_named(&file).unwrap();
+        let source = Source::read("docx", file, ());
+        let mut now = before.clone();
+        now.properties.title = "New".into();
+        let base = crate::Named { doc: &before, names: &names };
+        let (saved, _) = crate::write_over(crate::Named { doc: &now, ..base }, base, source.file().unwrap(), crate::Flavor::Document, false).unwrap();
+        let saved_parts = Parts::unpack(&saved, Limits { total: MAX_TOTAL, parts: MAX_ENTRIES }).unwrap();
+        assert!(saved_parts.get("customXml/extra.xml").is_some_and(|kept| **kept == extra));
+        assert_eq!(crate::read_named(&saved).unwrap().0.properties.title, "New");
+
+        // One root plus the reader's entire allowance of empty elements, well under the byte limit.
+        let mut many = b"<a>".to_vec();
+        for _ in 0..xml::MAX_ELEMENTS {
+            many.extend_from_slice(b"<x/>");
+        }
+        many.extend_from_slice(b"</a>");
+        let error = zip_entries(&[("word/document.xml".into(), many)]).unwrap_err().to_string();
+        assert!(error.contains("word/document.xml") && error.contains("elements") && error.contains("Divide"), "{error}");
     }
 
     #[test]

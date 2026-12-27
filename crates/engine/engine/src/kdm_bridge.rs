@@ -101,7 +101,7 @@ pub(crate) struct Link {
     imports: u64,
     /// The steps that left the history from between others, by number, with the KDM state steps each
     /// took: the KDM state still counts those ([`Session::trim_kdm`]).
-    passed: Vec<(u64, u32)>,
+    passed: Vec<(UndoScope, u64, u32)>,
     /// [`Session::set_document`] replaced the document since the last look.
     pub(crate) replaced: bool,
 }
@@ -442,13 +442,17 @@ impl Session {
         let result = write(&mut *kdm);
         let changed = kdm.version() != before_version;
         let follow = changed && (result.is_ok() || kdm.view_loaded());
+        let scope = result.as_ref().ok().and_then(|(scope, _)| *scope);
+        if changed && scope.is_none() {
+            self.link.imports = self.link.imports.saturating_add(1);
+            self.changed_by_others();
+        }
         let (before, sel) = (self.doc.clone(), self.sel.clone());
         if follow {
             self.follow_kdm(anchors);
         } else if changed {
             self.detach_kdm();
         }
-        let scope = result.as_ref().ok().and_then(|(scope, _)| *scope);
         if let (true, Some(scope)) = (follow, scope) {
             self.push_step(Undo { label: label.to_owned(), doc: before, sel, steps: Some(1), scope, number: 0, shared: false });
             // A new step clears its own history's redo, never the other scope's.
@@ -758,7 +762,7 @@ impl Session {
                     return true;
                 }
                 if let Some(steps) = u.steps.filter(|steps| *steps > 0 && undo) {
-                    self.link.passed.push((u.number, steps));
+                    self.link.passed.push((u.scope, u.number, steps));
                 }
                 if !u.shared && u.steps.is_some() {
                     std::sync::Arc::make_mut(u).steps = None;
@@ -789,7 +793,7 @@ impl Session {
                 if !held {
                     u.steps = None;
                     if undo && steps > 0 {
-                        self.link.passed.push((u.number, steps));
+                        self.link.passed.push((u.scope, u.number, steps));
                     }
                 }
             }
@@ -802,7 +806,7 @@ impl Session {
     pub(crate) fn drop_steps(&mut self, undo: bool, scope: UndoScope) {
         let stack = if undo { &mut self.history } else { &mut self.redo };
         if undo {
-            self.link.passed.extend(stack.iter().filter(|u| u.scope == scope).filter_map(|u| Some((u.number, u.steps?))));
+            self.link.passed.extend(stack.iter().filter(|u| u.scope == scope).filter_map(|u| Some((u.scope, u.number, u.steps?))));
         }
         stack.retain(|u| u.scope != scope);
         self.trim_kdm();
@@ -810,15 +814,17 @@ impl Session {
 
     /// Lets the KDM state forget the steps the history can no longer take, and their blobs.
     pub(crate) fn trim_kdm(&mut self) {
-        // A step that left the history from between others still counts for those below it.
-        let oldest = self.history.iter().find(|u| u.steps.is_some_and(|steps| steps > 0)).map_or(u64::MAX, |u| u.number);
-        self.link.passed.retain(|(number, _)| *number > oldest);
-        let passed = self.link.passed.iter().map(|(_, steps)| *steps as usize).fold(0usize, usize::saturating_add);
-        let sum = |v: &[std::sync::Arc<Undo>]| v.iter().map(|u| u.steps.unwrap_or(0) as usize).fold(0usize, usize::saturating_add);
-        let (undo, redo) = (sum(&self.history).saturating_add(passed), sum(&self.redo));
-        if let Some(kdm) = self.link.kdm.as_mut() {
-            kdm.retain_steps(undo, redo);
-        }
+        let Some(kdm) = self.link.kdm.as_mut() else { return };
+        kdm.retain_steps_by(|scope| {
+            // A step that left the history from between others still counts for those below it in its scope.
+            let held = |u: &&std::sync::Arc<Undo>| u.scope == scope && u.steps.is_some_and(|steps| steps > 0);
+            let oldest = self.history.iter().find(held).map_or(u64::MAX, |u| u.number);
+            self.link.passed.retain(|&(owner, number, _)| owner != scope || number > oldest);
+            let passed = self.link.passed.iter().filter(|(owner, _, _)| *owner == scope).map(|(_, _, steps)| *steps as usize);
+            let sum =
+                |stack: &[std::sync::Arc<Undo>]| stack.iter().filter(held).map(|u| u.steps.unwrap_or(0) as usize).fold(0usize, usize::saturating_add);
+            (passed.fold(sum(&self.history), usize::saturating_add), sum(&self.redo))
+        });
     }
 
     /// After [`Session::undo`] or [`Session::redo`] set the document to the step's own snapshot
@@ -828,7 +834,7 @@ impl Session {
     pub(crate) fn step_kdm(&mut self, steps: Option<u32>, undo: bool, scope: UndoScope, reference: &Document) -> bool {
         let Some(kdm) = self.link.kdm.as_mut() else { return false };
         let Some(steps) = steps else { return false };
-        let available = if undo { kdm.steps().0 } else { kdm.steps().1 };
+        let available = if undo { kdm.steps_in(scope).0 } else { kdm.steps_in(scope).1 };
         if usize::try_from(steps).unwrap_or(usize::MAX) > available {
             // The KDM state no longer counts the steps this one took (the history limit trimmed
             // them, a restore brought the step back): this and every older step undo from their
@@ -890,7 +896,7 @@ impl Session {
     /// How many steps of `scope` the KDM state holds, to undo or to redo one by one: it keeps fewer
     /// than the history, whose one step may be many of its (typing is one a key).
     fn steps_held(&self, undo: bool, scope: UndoScope) -> usize {
-        self.kdm().map_or(0, |kdm| match (kdm.steps(), kdm.kdm_state()) {
+        self.kdm().map_or(0, |kdm| match (kdm.steps_in(scope), kdm.kdm_state()) {
             ((steps, _), state) if undo => steps.min(state.undo_depth(scope)),
             ((_, steps), state) => steps.min(state.redo_depth(scope)),
         })
@@ -989,12 +995,12 @@ impl Session {
         {
             self.set_steps(last, top);
         }
+        let scope = self.undo_scope();
         if k > 0 {
-            for u in self.redo.iter_mut() {
+            for u in self.redo.iter_mut().filter(|u| u.scope == scope) {
                 std::sync::Arc::make_mut(u).steps = None;
             }
         }
-        let scope = self.undo_scope();
         let Some(kdm) = self.link.kdm.as_mut() else { return };
         let Ok((_, past)) = step_kdm_state(kdm, u32::try_from(k).unwrap_or(u32::MAX), true, scope) else {
             self.detach_kdm();
