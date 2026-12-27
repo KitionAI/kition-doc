@@ -364,8 +364,7 @@ fn the_blocks_give_every_place_a_position_counts() {
     let mut doc = written(&["ABCDEFGHI"]);
     let id = ids(&doc)[0].clone();
     let select = |from: usize, to: usize| json!({ "anchor": { "para": id, "off": from }, "focus": { "para": id, "off": to } });
-    agent(&mut doc, "select.range", select(0, 3));
-    agent(&mut doc, "comment.add", json!({ "body": "Which?" }));
+    agent(&mut doc, "comment.add", json!({ "anchor": { "ids": [id], "range": { "start": 0, "end": 3 } }, "body": "Which?" }));
     assert!(blocks(&doc)[0].get("objects").is_none(), "{}", blocks(&doc)[0]);
     doc.execute("select.range", select(3, 6)).unwrap();
     doc.execute("bookmark.insert", json!({ "name": "mark" })).unwrap();
@@ -531,7 +530,8 @@ fn an_anchor_given_back_is_the_place_it_came_from() {
     let third = beta_of(&mut doc, 2);
     let at = |doc: &mut DocDocument, id: &Value| {
         let threads = agent(doc, "comment.list", json!({}));
-        let thread = threads.as_array().unwrap().iter().find(|thread| thread["id"] == *id).unwrap_or_else(|| panic!("{id}: {threads}")).clone();
+        let thread =
+            threads["threads"].as_array().unwrap().iter().find(|thread| thread["id"] == *id).unwrap_or_else(|| panic!("{id}: {threads}")).clone();
         as_read(doc, &thread)["anchor"].clone()
     };
 

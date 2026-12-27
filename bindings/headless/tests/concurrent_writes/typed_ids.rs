@@ -243,7 +243,10 @@ async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
         Held {
             via: Via::Outside,
             family: "comment.add",
-            write: |s| step("comment.add", range(&s.beta, 0, 4), json!({ "body": "Mine" })),
+            write: |s| {
+                let anchor = json!({ "ids": [s.beta], "range": { "start": 0, "end": 4 } });
+                step("comment.add", Value::Null, json!({ "anchor": anchor, "body": "Mine" }))
+            },
             same: their_beta_text,
             names: beta,
         },
@@ -258,8 +261,9 @@ async fn every_kept_write_family_holds_what_it_reads_by_the_typed_id() {
         },
         Held {
             via: Via::Outside,
-            family: "comment.edit",
-            write: |s| step("comment.edit", Value::Null, json!({ "id": s.thread, "comment": s.comment, "body": "Mine" })),
+            // A comment by its own id (an agent edits its own alone, and this one is Ann's).
+            family: "comment.delete, one comment",
+            write: |s| step("comment.delete", Value::Null, json!({ "id": s.comment })),
             same: |s| vec![("comment.edit", json!({ "id": s.thread, "body": "Theirs" }))],
             names: |s| s.comment.clone(),
         },

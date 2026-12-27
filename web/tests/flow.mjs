@@ -139,7 +139,7 @@ try {
   const first = (await agent('file.inspect')).result.blocks[0].id
   const { result: anchor } = await agent('comment.anchor', {}, { on: [first] })
   const added = await agent('comment.add', { body: 'From a commenter', anchor })
-  const threads = async () => (await agent('comment.list')).result ?? []
+  const threads = async () => (await agent('comment.list')).result?.threads ?? []
   step('a commenter comments', !added.error && (await threads()).some((thread) => thread.comments[0].body === 'From a commenter'), added.error)
   step('the agent comment inherits the host identity', (await threads()).some((thread) => thread.comments[0].body === 'From a commenter' && thread.comments[0].author === 'dev-commenter'))
   await kit.getByTestId('doc-comments').click()

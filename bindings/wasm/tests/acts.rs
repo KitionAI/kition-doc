@@ -413,7 +413,7 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("footnote.options", json!({"footnoteFormat":"lowerRoman"})),
         ("citation.sources", json!({})),
         ("file.compare", json!({"text":"Title\nAlpha beta delta."})),
-        ("comment.edit", json!({"id":"thread:1","comment":"comment:1","body":"a\nb"})),
+        ("comment.edit", json!({"id":"comment:1","body":"a\nb"})),
         ("file.restrictEditing", json!({"mode":"comments"})),
         ("change.track", json!({})),
         ("style.delete", json!({"style":"Mine"})),

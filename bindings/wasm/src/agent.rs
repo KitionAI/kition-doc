@@ -1035,9 +1035,8 @@ mod tests {
             .map(|b| b["id"].clone())
             .collect();
         assert_eq!(tables, vec![table["id"].clone()], "the table's id after a row above");
-        let title = json!({ "anchor": { "para": ids[0], "off": 0 }, "focus": { "para": ids[0], "off": 5 } });
-        doc.execute_as("select.range", title, &agent).unwrap_or_else(|error| panic!("{error}"));
-        let comment = doc.execute_as("comment.add", json!({ "body": "Check" }), &agent).unwrap_or_else(|error| panic!("{error}"));
+        let title = json!({ "ids": [ids[0]], "range": { "start": 0, "end": 5 } });
+        let comment = doc.execute_as("comment.add", json!({ "anchor": title, "body": "Check" }), &agent).unwrap_or_else(|error| panic!("{error}"));
         assert!(comment["id"].as_str().is_some_and(|id| id.starts_with("thread:")), "{comment}");
     }
 

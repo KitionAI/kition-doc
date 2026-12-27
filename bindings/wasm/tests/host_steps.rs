@@ -47,7 +47,7 @@ fn a_hosts_steps_run_as_an_agents_do() {
 fn a_hosts_comment_names_paragraphs_as_an_agents_does() {
     let steps = json!([
         { "command": "paragraph.insert", "as": "intro", "params": { "after": "para:1F3542F4", "text": "Sales rose in every region." } },
-        { "command": "comment.add", "as": "asked", "on": ["$intro"], "params": { "body": "Every one?" } },
+        { "command": "comment.add", "as": "asked", "params": { "anchor": { "ids": ["$intro"] }, "body": "Every one?" } },
         { "command": "comment.reply", "params": { "id": "$asked", "body": "Yes." } },
         { "command": "comment.list", "params": {} },
     ]);

@@ -659,11 +659,11 @@ async fn a_plain_clipboard_paste_rests_on_the_properties_its_lines_copy() {
 }
 
 #[tokio::test]
-async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
+async fn deleting_a_comment_by_its_id_rests_on_the_formatting_it_discards() {
     let (bytes, _) = with_comment();
     let mut reread = DocDocument::open(FILE, &bytes).unwrap();
     let thread = reread.execute("comment.list", json!({})).unwrap();
-    let comment = thread[0]["id"].clone();
+    let comment = thread[0]["comments"][0]["id"].clone();
     let part = (0..32u64)
         .find(|part| {
             reread
@@ -686,13 +686,13 @@ async fn replacing_comment_text_rests_on_the_formatting_it_discards() {
                 same_server(&f, &steps).await;
             }
             let before = std::fs::read(f.root.join(FILE)).unwrap();
-            let result = f.run(Some(basis), json!([{ "command": "comment.edit", "params": { "id": comment, "body": "Replaced" } }])).await;
+            let result = f.run(Some(basis), json!([{ "command": "comment.delete", "params": { "id": comment } }])).await;
             if relevant {
                 conflict(&result.unwrap_err(), "changed");
                 assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
             } else {
                 result.unwrap();
-                assert!(f.disk().execute("comment.list", json!({})).unwrap().to_string().contains("Replaced"));
+                assert_eq!(f.disk().execute("comment.list", json!({})).unwrap(), json!([]));
             }
             f.close().await;
         }
@@ -1133,7 +1133,7 @@ async fn inspector_removals_rest_on_unanchored_comments_they_count() {
                 } else {
                     same_server(&f, &steps).await;
                 }
-                let params = if command == "file.removeHiddenContent" { json!({ "remove": ["hidden"] }) } else { json!({ "all": true }) };
+                let params = if command == "file.removeHiddenContent" { json!({ "remove": ["hidden"] }) } else { json!({ "id": threads[0]["id"] }) };
                 let result = f.run(Some(basis), json!([{ "command": command, "params": params }])).await;
                 if relevant {
                     conflict(&result.unwrap_err(), "changed");
@@ -3539,9 +3539,10 @@ async fn named_comment_operations_do_not_hold_the_body_caret() {
                 } else if case == "resolve" {
                     vec![(command, json!({ "id": root, "resolved": true }))]
                 } else {
-                    vec![("comment.edit", json!({ "id": root, "comment": reply, "body": "Peer reply" }))]
+                    vec![("comment.edit", json!({ "id": reply, "body": "Peer reply" }))]
                 };
-                if outside {
+                // An agent changes the words of its own comments alone: the reply is Bo's.
+                if outside || (necessary && case != "resolve") {
                     f.colleague(&steps);
                 } else {
                     same_server(&f, &steps).await;

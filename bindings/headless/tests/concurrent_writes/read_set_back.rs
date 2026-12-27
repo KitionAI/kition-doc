@@ -106,7 +106,7 @@ async fn structured_values_go_back_through_set_unchanged() {
     problems.extend(back(&f, json!({ "objects": [field] }), &["value"], &[]).await);
     // The comment thread and its comment.
     let listed = f.run(None, json!([{ "command": "comment.list", "params": {} }])).await.unwrap();
-    let threads: Vec<Value> = listed["completed"][0]["result"]
+    let threads: Vec<Value> = listed["completed"][0]["result"]["threads"]
         .as_array()
         .cloned()
         .unwrap_or_default()

@@ -59,8 +59,6 @@ const NAME_ALLOW: &[(&str, &str, &str)] = &[
     ("bookmark.insert", "name", "the new bookmark's name, made at the selection"),
     ("field.insertDocProperty", "name", "a document property by its name (title, author): a member of the root's `core` register"),
     ("edit.goto", "bookmark", "moves the caret only (no edit): navigation an agent's later step reads through the selection"),
-    ("comment.delete", "comment", "a comment's id as comment.list gives it (`comment:<id>`, its object's): `under` holds it by that id"),
-    ("comment.edit", "comment", "a comment's id as comment.list gives it (`comment:<id>`, its object's): `under` holds it by that id"),
     (
         "crossReference.insert",
         "target",

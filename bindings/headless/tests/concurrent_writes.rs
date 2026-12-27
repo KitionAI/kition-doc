@@ -214,6 +214,21 @@ pub fn agent_steps(steps: &mut Value, seen: &Places, comments: &[(String, String
             {
                 params.insert("id".into(), json!(tool));
             }
+            if command.starts_with("comment.") {
+                // Who writes is who calls, and a comment is named by its own id alone.
+                ["name", "author", "created"].iter().for_each(|key| drop(params.remove(*key)));
+                if let Some(comment) = params.remove("comment") {
+                    params.insert("id".into(), comment);
+                }
+            }
+            // A new thread's place is its `anchor`: here the text selected in the step before.
+            if command == "comment.add"
+                && !params.contains_key("anchor")
+                && let Some(chosen) = out.last().filter(|last| last["command"] == "select.range").map(|last| last["params"].clone())
+                && let Some((_, id, _)) = seen.iter().find(|(place, _, _)| json!(place) == json!([chosen["anchor"]["block"]]))
+            {
+                params.insert("anchor".into(), json!({ "ids": [id], "range": { "start": chosen["anchor"]["off"], "end": chosen["focus"]["off"] } }));
+            }
         }
         out.push(step);
     }

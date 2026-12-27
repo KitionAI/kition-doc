@@ -59,7 +59,9 @@ async fn a_thread_keeps_its_author_through_the_mirror_part() {
     let first = kits(&dir);
     let view = first.create_at(Caller::User, FILE, Map::new()).await.unwrap();
     // A headless session knows no person: the comment names its author (a user id) and their name.
-    let thread = json!({"body": "Check this before it ships.", "author": "user:ann", "name": "Ann Lee"});
+    let inspected = first.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", Map::new()).await.unwrap().result.unwrap();
+    let anchor = json!({ "ids": [inspected["blocks"][0]["id"]] });
+    let thread = json!({"anchor": anchor, "body": "Check this before it ships.", "author": "user:ann", "name": "Ann Lee"});
     let file = view.path.clone().unwrap();
     first.execute(Caller::User, view.kit_id, &view.document_id, "comment.add", params(thread)).await.unwrap();
     let written = comments(&first, &view).await;

@@ -969,8 +969,8 @@ fn a_deleted_answer_is_named_nowhere() {
     let mut doc = open(&file);
     assert!(save(&doc) == file);
     let all = run(&mut doc, "comment.list", json!({}));
-    let (thread, answer) = (&all[0]["id"], &all[0]["comments"][1]["id"]);
-    run(&mut doc, "comment.delete", json!({"id": thread, "comment": answer}));
+    let answer = &all[0]["comments"][1]["id"];
+    run(&mut doc, "comment.delete", json!({"id": answer}));
     let saved = save(&doc);
     let main = text(&saved, TEXT);
     assert!(!main.contains("w:id=\"2\"") && main.contains(&mark("commentReference", "1")), "{main}");

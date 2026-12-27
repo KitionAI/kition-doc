@@ -211,7 +211,6 @@ async fn a_command_that_would_take_the_paragraphs_between_is_refused() {
         ("paragraph.sort", json!({})),
         ("table.fromText", json!({})),
         ("link.insert", json!({ "url": "https://example.com" })),
-        ("comment.add", json!({ "body": "Look" })),
         ("format.state", json!({})),
     ] {
         let refused = match ws.run(command, params, on.clone()).await {

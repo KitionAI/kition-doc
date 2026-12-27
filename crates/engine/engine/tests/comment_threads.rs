@@ -523,14 +523,17 @@ fn a_comments_text_is_edited_only_by_its_author_and_any_editor_resolves_or_delet
     select(&mut a, 0, 6, 15);
     let own = run(&mut a, "comment.add", json!({ "body": "Dee's" }))["id"].clone();
     run(&mut a, "comment.edit", json!({ "id": own, "body": "Dee's, edited" }));
-    // An agent keeps its rights.
+    // Nor an agent's, which is not the person it works for (KitCommon CM-C12).
     let agent = kition_doc_engine::Origin::agent("agent:helper");
-    a.execute_as("comment.edit", &json!({ "id": cy, "body": "Fixed by the agent" }), &agent).unwrap_or_else(|e| panic!("{e}"));
+    for id in [&cy, &ann, &own] {
+        let error = a.execute_as("comment.edit", &json!({ "id": id, "body": "Fixed by the agent" }), &agent).err().unwrap_or_else(|| panic!("ran"));
+        assert!(error.to_string().contains("only its author"), "{error}");
+    }
     // Any comment is the editor's to resolve and delete.
     run(&mut a, "comment.resolve", json!({ "id": ann }));
     run(&mut a, "comment.delete", json!({ "id": ann }));
     let found = threads(&mut a);
-    assert!(found.iter().any(|t| bodies(t) == ["Fixed by the agent"]));
+    assert!(found.iter().any(|t| bodies(t) == ["Cy's"]));
     assert!(found.iter().any(|t| bodies(t) == ["Dee's, edited"]));
     run(&mut a, "comment.delete", json!({ "all": true }));
     assert!(threads(&mut a).is_empty());
