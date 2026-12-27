@@ -86,6 +86,17 @@ pub struct Missing {
     pub media: BTreeSet<String>,
     /// The package parts they are, by their keys in [`Document::passthrough`].
     pub parts: BTreeSet<String>,
+    /// The keys of the pictures and the parts each blob is, by its hash.
+    pub keys: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Missing {
+    /// The blob `reference` names is the picture or part `key`.
+    fn is_of(&mut self, reference: &Value, key: &str) {
+        if let Some(hash) = reference.as_str().and_then(kition_kit::kdm::asset::asset_hash_of) {
+            self.keys.entry(hash.to_owned()).or_default().insert(key.to_owned());
+        }
+    }
 }
 
 struct Reader<'r> {
@@ -166,8 +177,10 @@ pub(crate) fn read_with(
     };
     if let Value::Object(map) = kdm_state.get(&root, "passthrough")? {
         for (key, entry) in map {
-            let bytes = r.bytes(&entry.get("asset").cloned().unwrap_or(Value::Null)).unwrap_or_else(|| {
+            let asset = entry.get("asset").cloned().unwrap_or(Value::Null);
+            let bytes = r.bytes(&asset).unwrap_or_else(|| {
                 r.missing.parts.insert(key.clone());
+                r.missing.is_of(&asset, &key);
                 Arc::default()
             });
             doc.passthrough.insert(key, bytes);
@@ -175,8 +188,10 @@ pub(crate) fn read_with(
     }
     doc.settings.font_panoses = kition_doc_docx::font_panoses(&doc);
     for (key, object) in media {
-        let bytes = r.bytes(&kdm_state.get(&object, "asset")?).unwrap_or_else(|| {
+        let asset = kdm_state.get(&object, "asset")?;
+        let bytes = r.bytes(&asset).unwrap_or_else(|| {
             r.missing.media.insert(key.clone());
+            r.missing.is_of(&asset, &key);
             Arc::default()
         });
         doc.media.insert(key.clone(), bytes);

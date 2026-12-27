@@ -322,6 +322,16 @@ impl Session {
         }
     }
 
+    /// What of that is one of the assets `hashes`.
+    pub fn lacking_of(&self, hashes: &BTreeSet<String>) -> Lacking {
+        let Some(missing) = self.kdm().map(|kdm| kdm.model().missing()) else { return Lacking::default() };
+        let keys: BTreeSet<&String> = hashes.iter().filter_map(|hash| missing.keys.get(hash)).flatten().collect();
+        let mut lacking = self.lacking();
+        lacking.pictures.retain(|key| keys.contains(key));
+        lacking.parts.retain(|key| keys.contains(key));
+        lacking
+    }
+
     /// The pages (counted from 1) that show `pictures` (keys in [`Document::media`]), each picture
     /// by the first page it is on.
     pub fn pages_with(&mut self, pictures: &BTreeSet<String>) -> Vec<usize> {

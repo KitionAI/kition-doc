@@ -81,6 +81,18 @@ impl DocDocument {
         if written {
             self.left_out.borrow_mut().refused = refused;
         }
+        self.told(&lacking)
+    }
+
+    /// The same, of the assets `references` alone: what the host's store has not got, while others are
+    /// still on their way.
+    pub fn lacking_of(&self, references: &[String]) -> Value {
+        let hashes = references.iter().filter_map(|reference| kition_kit::kdm::asset::asset_hash_of(reference)).map(str::to_owned).collect();
+        let lacking = self.session.borrow().lacking_of(&hashes);
+        self.told(&lacking)
+    }
+
+    fn told(&self, lacking: &Lacking) -> Value {
         let pages = self.session().pages_with(&lacking.pictures);
         let names: Vec<&String> = lacking.pictures.iter().chain(&lacking.parts).collect();
         json!({ "pictures": lacking.pictures.len(), "pages": pages, "parts": lacking.parts.len(), "names": names })

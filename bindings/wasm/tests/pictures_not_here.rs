@@ -150,6 +150,10 @@ fn the_documents_own_word_file_is_never_held_back_by_a_picture() {
     assert_eq!(left_out(&doc, true)["pages"], json!([2]));
     assert!(doc.add_asset(&held[0].0, &held[0].1).unwrap());
     assert_eq!((&left_out(&doc, false)["pictures"], &left_out(&doc, true)["pictures"]), (&json!(1), &json!(2)));
+    // Of some of them alone: the one that came is not among them, and the other is.
+    assert_eq!(doc.lacking_of(std::slice::from_ref(&held[0].0)), json!({ "pictures": 0, "pages": [], "parts": 0, "names": [] }));
+    let other = doc.lacking_of(std::slice::from_ref(&held[1].0));
+    assert_eq!((&other["pictures"], &other["pages"]), (&json!(1), &json!([2])));
 
     // The next save has the pictures that came meanwhile.
     assert_eq!(saved(&doc.save(Some("Report.docx")).unwrap()).2.len(), 1);

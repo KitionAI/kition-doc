@@ -74,8 +74,8 @@ function document(held, lacked = []) {
       held.push(bytes)
       return waiting.delete(ref)
     },
-    lacking: async (refused, ofFile) => {
-      const names = [...new Set([...(ofFile ? written : waiting), ...refused])]
+    lacking: async (refused, ofFile, of) => {
+      const names = [...new Set([...(ofFile ? written : waiting), ...refused])].filter((ref) => !of || of.includes(ref))
       return { pictures: names.length, pages: names.length ? [2] : [], parts: 0, names }
     },
   }
@@ -322,6 +322,54 @@ test('a picture that is late, or that the host failed to give once, is not said 
   assert.deepEqual(await opened(async (ref) => (asked++ ? get(ref) : null)), { left: null, shown: 1, wanted: 0 })
   // A Word document holds its pictures: none of them lies in a workspace.
   assert.deepEqual(await opened(async () => null, 'Report.docx'), { left: null, shown: 0, wanted: 1 })
+})
+
+test('a picture that is not here is said while another is late, and only that one', async () => {
+  const third = new Uint8Array([0x89, 0x50, 7])
+  const store = host()
+  await store.put(OTHER)
+  const get = store.get
+  // One is not in the store, one takes long, and for one the host fails.
+  let give
+  const slow = new Promise((resolve) => (give = resolve))
+  store.get = async (ref) => {
+    if (ref === refOf(third)) throw new Error('the host is busy')
+    if (ref === refOf(OTHER)) await slow
+    return get(ref)
+  }
+  const engine = document([], [refOf(PNG), refOf(OTHER), refOf(third)])
+  let shown = 0
+  const assets = new DocAssets(store, engine, () => WAIT, async () => void shown++)
+  const left = await assets.notHere('Report.kdoc')
+  assert.deepEqual([left?.pictures, left?.names, shown], [1, [refOf(PNG)], 0])
+  // The notice goes when that one comes, and not for another.
+  let here = false
+  const all = assets.allHere().then(() => (here = true))
+  give()
+  await later(WAIT * 2)
+  assert.deepEqual([here, shown, await engine.wanted()], [false, 1, [refOf(PNG), refOf(third)]])
+  await store.put(PNG)
+  void assets.sync()
+  await all
+  assert.equal(shown, 2)
+  // The host failing is no answer that it has none: nothing is said of that one.
+  assert.equal(await new DocAssets(store, document([], [refOf(third)]), () => WAIT).notHere('Report.kdoc'), null)
+})
+
+test('a picture that came is shown while another is still waited for', async () => {
+  const store = host()
+  await store.put(OTHER)
+  const get = store.get
+  store.get = (ref) => (ref === refOf(PNG) ? never() : get(ref))
+  const engine = document([], [refOf(PNG), refOf(OTHER)])
+  let shown = 0
+  const assets = new DocAssets(store, engine, () => WAIT * 10, async () => void shown++)
+  let over = false
+  const synced = assets.sync().then((took) => ((over = true), took))
+  await later(WAIT * 4)
+  assert.deepEqual([over, shown], [false, 1])
+  assert.equal(await synced, true)
+  assert.equal(shown, 1, 'once')
 })
 
 test('what comes after all is shown, whoever asked for it, and the notice that it is missing goes', async () => {

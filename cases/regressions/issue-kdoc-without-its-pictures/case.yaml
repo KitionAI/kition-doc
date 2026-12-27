@@ -5,8 +5,10 @@ intent: >-
   A .kdoc names its pictures and holds none. Its file alone, copied or mailed out of the workspace
   it was made in, opens with their empty frames, and the editor says so as it opens: how many are
   not here, on which pages, and that a copy made with Send a Copy takes them along. One whose
-  pictures are read, late or not, says nothing, and neither does a document in another format. The
-  notice goes when the pictures come after all, and the pages show them.
+  pictures are read, late or not, says nothing, and neither does a document in another format. A
+  picture still on its way, or that the host failed to give, holds up neither the word on one that is
+  not here nor the drawing of one that came, and is not counted. The notice goes when the pictures come
+  after all, and the pages show them.
 layer: gate
 source:
   kind: synthetic

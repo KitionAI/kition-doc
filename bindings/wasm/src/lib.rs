@@ -1749,9 +1749,14 @@ pub mod web {
         /// What a file of the document lacks, as JSON `{"pictures", "pages", "parts", "names"}`
         /// ([`crate::DocDocument::lacking`]): of the document as it is, or with `written` of its own
         /// file as last written. `refused`: the references, as JSON, the host's store did not take.
-        pub fn lacking(&self, refused: &str, written: bool) -> String {
-            let refused: Vec<String> = serde_json::from_str(refused).unwrap_or_default();
-            self.0.lacking(&refused, written).to_string()
+        /// With `of`, references as JSON too, what of the document as it is is one of those alone.
+        pub fn lacking(&self, refused: &str, written: bool, of: Option<String>) -> String {
+            let references = |json: &str| serde_json::from_str::<Vec<String>>(json).unwrap_or_default();
+            match of {
+                Some(of) => self.0.lacking_of(&references(&of)),
+                None => self.0.lacking(&references(refused), written),
+            }
+            .to_string()
         }
 
         /// The parts of the file the document was opened from that could not be read and are not in

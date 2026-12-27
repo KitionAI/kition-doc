@@ -44,9 +44,10 @@ export type AssetEngine = {
   give(ref: string, bytes: Uint8Array): Promise<boolean>
   /**
    * What a file lacks: of the document as it is, or with `written` of its own file as last written.
-   * `refused`: the assets the host's store did not take, which lack in a `.kdoc` as well.
+   * `refused`: the assets the host's store did not take, which lack in a `.kdoc` as well. `of`: what
+   * the document lacks of these assets alone.
    */
-  lacking(refused: string[], written: boolean): Promise<LeftOut>
+  lacking(refused: string[], written: boolean, of?: string[]): Promise<LeftOut>
 }
 
 /**
@@ -60,6 +61,9 @@ export const PICTURES_WAIT_MS = 20_000
 
 /** How long after the host had no picture it is asked once more, in case it failed just then. */
 const ASK_AGAIN_MS = 2_000
+
+/** How long the pages wait to be drawn again with a picture that came, for others that come with it. */
+const SHOW_REST_MS = 50
 
 /** How many assets go to the host, and how many come from it, at once. */
 const AT_ONCE = 6
@@ -149,6 +153,11 @@ export class DocAssets {
   private readonly kept = new Set<string>()
   private readonly putting = handOver()
   private readonly getting = handOver()
+  /** What the host last said of each asset asked for: it gave it, has none, or failed to say. */
+  private readonly answers = new Map<string, 'here' | 'none' | 'failed'>()
+  /** What the person was told is not here (all the document lacks, when it is not known by asset). */
+  private gone: string[] | undefined
+  private soon: ReturnType<typeof setTimeout> | undefined
   /** How many times the engine took bytes, and how many of these the pages show. */
   private taken = 0
   private seen = 0
@@ -228,25 +237,49 @@ export class DocAssets {
   /**
    * What the document at `path` lacks as it opens, because the host's store does not have it; `null`
    * when that is nothing. A `.kdoc` names its pictures and holds none: its file alone, copied or
-   * mailed out of the workspace it was made in, opens without them. One that is only late is not
-   * missing: the store's answer is waited for, and one of none is asked for once more.
+   * mailed out of the workspace it was made in, opens without them. One that is only late, or that the
+   * host failed to give, is not missing: only the store's answer that it has none is, given twice. Those
+   * that are not here are said once a save would have waited for the others.
    */
   async notHere(path: string): Promise<LeftOut | null> {
     if (!namesItsPictures(path)) return null
-    await this.load()
-    if (!(await this.missing())) return null
-    await new Promise((next) => setTimeout(next, Math.min(ASK_AGAIN_MS, this.wait())))
-    await this.load()
-    return this.missing()
+    if (!this.store.keeps()) return this.missing()
+    const gone: string[] = []
+    const wanted = await this.engine.wanted().catch(() => [])
+    await new Promise<void>((said) => {
+      let waited = false
+      const all = Promise.all(wanted.map(async (ref) => {
+        if (await this.isGone(ref)) gone.push(ref)
+        if (waited && gone.length) said()
+      }))
+      void all.then(() => said())
+      void within(all, this.wait()).then(() => {
+        waited = true
+        if (gone.length) said()
+      })
+    })
+    await this.showTaken()
+    if (!gone.length) return null
+    this.gone = [...gone]
+    return this.missing(this.gone)
   }
 
-  /** Once the document lacks nothing any more, what was not here having come after all. */
+  /** Once the document has what it was said to lack, that having come after all. */
   async allHere(): Promise<void> {
     for (;;) {
       const next = new Promise<void>((arrived) => this.arrivals.push(arrived))
-      if (!(await this.missing())) return
+      if (!(await this.missing(this.gone))) return
       await next
     }
+  }
+
+  /** Whether the host's store has not got the asset: it says so, and once more a little later. */
+  private async isGone(ref: string): Promise<boolean> {
+    await this.ask(ref)
+    if (this.answers.get(ref) === 'here') return false
+    await new Promise((next) => setTimeout(next, Math.min(ASK_AGAIN_MS, this.wait())))
+    await this.ask(ref)
+    return this.answers.get(ref) === 'none'
   }
 
   /** Marks `ref` as kept in the host's store already (a picture kept before it was inserted). */
@@ -254,10 +287,18 @@ export class DocAssets {
     this.kept.add(ref)
   }
 
-  /** What the document lacks now, or `null`. */
-  private async missing(): Promise<LeftOut | null> {
-    const left = await this.engine.lacking([], false)
+  /** What the document lacks now (`of` these assets alone), or `null`. */
+  private async missing(of?: string[]): Promise<LeftOut | null> {
+    const left = await this.engine.lacking([], false, of)
     return left.pictures + left.parts > 0 ? left : null
+  }
+
+  /** Shows what came in a moment, whatever else is still waited for. */
+  private showSoon(): void {
+    this.soon ??= setTimeout(() => {
+      this.soon = undefined
+      void this.showTaken()
+    }, SHOW_REST_MS)
   }
 
   /** Has the pages show the bytes the engine took, once for all that came together. */
@@ -291,14 +332,21 @@ export class DocAssets {
   private async load(): Promise<void> {
     if (!this.store.keeps()) return
     const wanted = await this.engine.wanted().catch(() => [])
-    const get = async (ref: string) => {
-      const asset = await this.store.get(ref).catch(() => null)
-      if (!asset) return
-      this.kept.add(ref)
-      if (await this.engine.give(ref, new Uint8Array(asset.bytes)).catch(() => false)) this.taken++
-    }
-    await Promise.all(wanted.map((ref) => this.getting(ref, () => get(ref))))
+    await Promise.all(wanted.map((ref) => this.ask(ref)))
     await this.showTaken()
+  }
+
+  /** Asks the host for one asset the document shows and lacks, and hands it to the engine. */
+  private ask(ref: string): Promise<void> {
+    return this.getting(ref, async () => {
+      const answer = await this.store.get(ref).then((asset) => asset ?? ('none' as const), () => 'failed' as const)
+      this.answers.set(ref, typeof answer === 'string' ? answer : 'here')
+      if (typeof answer === 'string') return
+      this.kept.add(ref)
+      if (!(await this.engine.give(ref, new Uint8Array(answer.bytes)).catch(() => false))) return
+      this.taken++
+      this.showSoon()
+    })
   }
 }
 

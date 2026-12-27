@@ -253,7 +253,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
             bytes: (ref) => doc.invoke<Uint8Array>('assetBytes', ref),
             wanted: async () => JSON.parse(await doc.invoke<string>('wantedAssets')) as string[],
             give: (ref, bytes) => doc.invoke<boolean>('addAsset', ref, bytes),
-            lacking: async (refused, written) => JSON.parse(await doc.invoke<string>('lacking', JSON.stringify(refused), written)) as LeftOut,
+            lacking: async (refused, written, of) => JSON.parse(await doc.invoke<string>('lacking', JSON.stringify(refused), written, of && JSON.stringify(of))) as LeftOut,
           },
           assets.wait,
           () => showAssets.current('tool', [], true),
