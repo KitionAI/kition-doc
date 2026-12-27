@@ -6,7 +6,8 @@ intent: >-
   or in a table's cell, is still around all of it after the document is saved. Its field was left with
   an empty result, and updating it repeated the text. So are two that cross each other over the edge
   of a table, whatever field without its end stands beside them, and the runs of the field's code are
-  the file's, those of a field in that code, its lock and its empty result too.
+  the file's, those of a field in that code, its lock and its empty result too, also where that field
+  ends the code or begins it.
 layer: gate
 source:
   kind: synthetic
@@ -30,6 +31,10 @@ steps:
       package: kition-doc-docx
       test: kept_markup
       filter: a_field_in_a_code_keeps_its_runs_its_lock_and_its_empty_result
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: a_field_that_shows_nothing_stays_at_the_end_of_a_code
   - cargo-test:
       package: kition-doc-doc
       lib: true

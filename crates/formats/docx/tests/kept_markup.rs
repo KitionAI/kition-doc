@@ -707,3 +707,30 @@ fn a_field_in_a_code_keeps_its_runs_its_lock_and_its_empty_result() {
         assert!(xml.contains(there), "{} is there", there.get(..20).unwrap_or(there));
     }
 }
+
+/// A field that shows nothing is in the code of the one around it also where it ends that code, or begins
+/// it, and the code around it is in spaces alone.
+#[test]
+fn a_field_that_shows_nothing_stays_at_the_end_of_a_code() {
+    let mark = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+    let code = |text: &str| format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#);
+    let nested = [mark("begin"), code(" DOCPROPERTY part "), mark("separate"), mark("end")].concat();
+    let rest = [mark("separate"), "<w:r><w:t>one</w:t></w:r>".to_owned(), mark("end")].concat();
+    let ends = [" REF ", "\"begin\"", " DOCPROPERTY part ", "\"separate\"", "\"end\"", "\"separate\"", ">one<", "\"end\""];
+    let begins = ["\"begin\"", " DOCPROPERTY part ", "\"separate\"", "\"end\"", r" \h ", "\"separate\"", ">one<", "\"end\""];
+    for (inside, said) in [
+        ([code(" REF "), nested.clone(), code(" ")].concat(), ends),
+        ([code(" REF "), nested.clone()].concat(), ends),
+        ([code(" "), nested.clone(), code(r" \h ")].concat(), begins),
+    ] {
+        let body = format!("<w:p>{}{inside}{rest}</w:p>", mark("begin"));
+        let (doc, written) = round_trip(&package(&body, "", &[]));
+        let xml = part(&written, "word/document.xml").unwrap();
+        let mut left = xml.split_once("\"begin\"").unwrap().1;
+        for next in said {
+            left = left.split_once(next).unwrap_or_else(|| panic!("{next}: {xml}")).1;
+        }
+        assert_eq!(xml.matches("fldCharType=").count(), 6, "{xml}");
+        assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+    }
+}

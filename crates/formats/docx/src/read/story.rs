@@ -156,10 +156,12 @@ impl FieldState {
 
     /// The markup to keep with the field ([`WrapperKind::Field`]): what its start holds, or its whole
     /// code where that says more than the field does without it: a field nested in it with formatting,
-    /// data or a lock of its own, and for a range field any nested field and any formatting. With
+    /// data or a lock of its own, one that shows nothing at an end of the code, and for a range field any
+    /// nested field and any formatting. With
     /// `looks`, before each element that has not the field's formatting its own (`w:rPr`).
     fn mark(&self, looks: bool) -> Option<El> {
-        let formatted = !self.code().1.is_empty();
+        let (_, runs, fields) = self.code();
+        let formatted = !runs.is_empty();
         if self.nested.is_empty() && !(self.range && formatted) {
             return (!self.start.is_empty()).then(|| element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone()));
         }
@@ -170,7 +172,9 @@ impl FieldState {
             let start = markup.iter().find(|e| e.name == "w:fldChar");
             begins == 1 && start.is_some_and(|e| e.kids.is_empty() && e.attrs.len() == 1) && markup.iter().all(|e| e.name != "w:rPr" || *e == own)
         };
-        if self.range || formatted || !self.nested.iter().all(plain) {
+        // One at the end of the code that shows nothing has its place in this markup alone.
+        let placed = fields.len() == self.code_fields.len();
+        if self.range || formatted || !placed || !self.nested.iter().all(plain) {
             let mut code = self.code_markup();
             code.retain(|e| e.name != "w:rPr" || (looks && *e != own));
             return Some(element("w:r", &[], code));
