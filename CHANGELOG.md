@@ -53,6 +53,7 @@
 - Whole-word searches now check both ends of every alternative in a regular expression.
   Replace All for `cat|dog` used to change `catalog` and `hotdog` too.
 - A cross-reference to a bookmark that runs over more than one paragraph keeps its result when the document is saved. The field was left empty with the text after it, and updating the field in Word repeated that text.
+- Accept All and Reject All remove the paragraph breaks that were inserted or deleted and no others. Reject All joined two paragraphs of the document after a new one was typed with Enter, or after text was typed and removed again, and the paragraph that followed could lose its style and its content control; Accept All removed a break typed just before a deleted one.
 
 ## 0.2.2026122601
 

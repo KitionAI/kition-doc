@@ -1528,7 +1528,11 @@ impl Paragraph {
                 // That is the text's: a bookmark or another object before it has none of its own,
                 // and a paragraph of objects alone leaves the mark as it was.
                 if let Some(first) = self.text.get(a..b).and_then(|cut| cut.char_indices().find(|(_, c)| *c != OBJ)).map(|(at, _)| a + at) {
+                    // The mark's tracked insertion or deletion stays its own: the text's says
+                    // nothing about the paragraph break.
+                    let (ins, del) = (self.mark.ins, self.mark.del);
                     self.mark = self.props_of_char(first).clone();
+                    (self.mark.ins, self.mark.del) = (ins, del);
                 }
                 // A paragraph mark is no link (a save drops it).
                 self.mark.link = None;
