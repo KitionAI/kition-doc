@@ -154,6 +154,10 @@ pub(crate) struct Undo {
     pub(crate) scope: UndoScope,
     /// The step's own number ([`Session::undo_step`]), given as it goes onto the undo stack.
     pub(crate) number: u64,
+    /// Whether somebody else changed the document since the snapshot was taken (a host, a
+    /// collaborator, the other scope): the snapshot would take that back, so only the KDM state may
+    /// take this step.
+    pub(crate) shared: bool,
 }
 
 /// A document as a file holds it, and the password that file opens with.
@@ -454,6 +458,7 @@ impl Session {
             .map(|step| {
                 let mut step = (**step).clone();
                 step.steps = None;
+                step.shared = false;
                 Arc::new(step)
             })
             .collect();
@@ -463,6 +468,7 @@ impl Session {
             .map(|step| {
                 let mut step = (**step).clone();
                 step.steps = None;
+                step.shared = false;
                 Arc::new(step)
             })
             .collect();
@@ -727,7 +733,15 @@ impl Session {
             return;
         }
         let scope = self.undo_scope();
-        self.push_step(Undo { label: label.to_string(), doc: self.doc.clone(), sel: self.sel.clone(), steps: Some(0), scope, number: 0 });
+        self.push_step(Undo {
+            label: label.to_string(),
+            doc: self.doc.clone(),
+            sel: self.sel.clone(),
+            steps: Some(0),
+            scope,
+            number: 0,
+            shared: false,
+        });
         // A new step clears its own history's redo, never the other scope's.
         self.redo.retain(|u| u.scope != scope);
     }
@@ -739,6 +753,10 @@ impl Session {
     }
     pub(crate) fn push_step(&mut self, u: Undo) {
         let u = self.with_number(u);
+        // What the other scope has to redo was taken back before this step.
+        for other in self.redo.iter_mut().filter(|other| other.scope != u.scope && !other.shared) {
+            Arc::make_mut(other).shared = true;
+        }
         self.history.push(Arc::new(u));
         self.pushed = self.pushed.saturating_add(1);
         if self.depth > 0 {
@@ -772,7 +790,7 @@ impl Session {
             return;
         }
         let scope = self.undo_scope();
-        self.push_step(Undo { label: label.to_string(), doc, sel, steps: Some(0), scope, number: 0 });
+        self.push_step(Undo { label: label.to_string(), doc, sel, steps: Some(0), scope, number: 0, shared: false });
     }
     /// Make the next mutating command part of the previous undo step instead of a new one, so a
     /// drag that runs a command every frame is a single Undo. Call it on every frame of the drag
@@ -931,13 +949,20 @@ impl Session {
         if let Some(kdm) = self.live_history() {
             return kdm.can_undo_in(scope);
         }
-        self.history.iter().any(|u| u.scope == scope)
+        self.can_step(false, scope)
     }
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
         if let Some(kdm) = self.live_history() {
             return kdm.can_redo_in(scope);
         }
-        self.redo.iter().any(|u| u.scope == scope)
+        self.can_step(true, scope)
+    }
+    /// Whether `scope` has a step to take: one that somebody else's change came after, only while the
+    /// KDM state holds it.
+    fn can_step(&self, redo: bool, scope: UndoScope) -> bool {
+        let from = if redo { &self.redo } else { &self.history };
+        let Some((i, u)) = from.iter().enumerate().rev().find(|(_, u)| u.scope == scope) else { return false };
+        (i + 1 == from.len() && !u.shared) || self.holds(u.steps, !redo, scope)
     }
     pub fn undo_label(&self) -> Option<&str> {
         let scope = self.undo_scope();
@@ -1010,12 +1035,12 @@ impl Session {
         let scope = UndoScope::Person;
         let Some((i, u)) = self.history.iter().cloned().enumerate().rev().find(|(_, u)| u.scope == scope) else { return false };
         if let Some(steps) = u.steps
-            && self.holds_steps(steps, scope)
+            && self.holds(u.steps, true, scope)
         {
             if !self.take_back_kdm(steps, Some(&*u)) {
                 return false;
             }
-            self.history.remove(i);
+            self.take_from_under(true, i);
             self.trim_kdm();
             return true;
         }
@@ -1041,9 +1066,15 @@ impl Session {
             // and keep theirs.
             return self.step_under(redo, i, scope);
         }
+        if from.get(i).is_some_and(|u| u.shared && !self.holds(u.steps, !redo, scope)) {
+            // Only its snapshot is left of it, and somebody else changed the document since.
+            self.drop_steps(!redo, scope);
+            return false;
+        }
         let from = if redo { &mut self.redo } else { &mut self.history };
         let Some(u) = from.pop().map(Arc::unwrap_or_clone) else { return false };
         let reference = u.doc.clone();
+        let before = u.shared.then(|| (self.doc.clone(), self.sel.clone()));
         let cur = Undo {
             label: u.label.clone(),
             doc: std::mem::replace(&mut self.doc, u.doc),
@@ -1051,6 +1082,7 @@ impl Session {
             steps: u.steps,
             scope,
             number: 0,
+            shared: false,
         };
         if redo {
             let cur = self.with_number(cur);
@@ -1058,7 +1090,20 @@ impl Session {
         } else {
             self.redo.push(Arc::new(cur))
         }
-        self.step_kdm(u.steps, !redo, scope, &reference);
+        let stepped = self.step_kdm(u.steps, !redo, scope, &reference);
+        if let Some((doc, sel)) = before.filter(|_| !stepped) {
+            // The KDM state refused it, and its snapshot would take somebody else's change with it.
+            if redo {
+                self.history.pop()
+            } else {
+                self.redo.pop()
+            };
+            self.doc = doc;
+            self.sel = sel;
+            self.touch();
+            self.clamp_selection();
+            return false;
+        }
         self.touch();
         self.clamp_selection();
         if self.depth == 0 {
@@ -1074,10 +1119,9 @@ impl Session {
         let Some(steps) = from.get(i).and_then(|u| u.steps) else { return false };
         let before = self.doc.clone();
         let Some((taken, past)) = self.replay_kdm(steps, !redo, scope) else { return false };
-        let from = if redo { &mut self.redo } else { &mut self.history };
-        let u = Arc::unwrap_or_clone(from.remove(i));
+        let u = Arc::unwrap_or_clone(self.take_from_under(!redo, i));
         self.consume_older(!redo, scope, past);
-        let cur = Undo { label: u.label, doc: before, sel: self.sel.clone(), steps: Some(taken), scope, number: 0 };
+        let cur = Undo { label: u.label, doc: before, sel: self.sel.clone(), steps: Some(taken), scope, number: 0, shared: false };
         if redo {
             let cur = self.with_number(cur);
             self.history.push(Arc::new(cur))
