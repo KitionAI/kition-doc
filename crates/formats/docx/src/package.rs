@@ -471,8 +471,35 @@ pub fn relative(from: &str, to: &str) -> String {
     if s.split('/').next().is_some_and(|seg| seg.contains(':')) { format!("./{s}") } else { s }
 }
 
-/// Build a zip from (name, bytes) entries.
+/// Refuses to write a package [`Package::open`] would not read again: one with a part (or all its
+/// parts together) larger than it unpacks, or with more parts than it looks at.
+pub fn readable<'a>(parts: impl Iterator<Item = (&'a str, usize)>) -> Result<(), DocxError> {
+    readable_within(parts, MAX_PART, MAX_TOTAL)
+}
+
+fn readable_within<'a>(parts: impl Iterator<Item = (&'a str, usize)>, max_part: u64, max_total: u64) -> Result<(), DocxError> {
+    let too_large = |what: String, limit: u64| DocxError::TooLarge { what, limit: limit / (1024 * 1024) };
+    let (mut count, mut total) = (0usize, 0u64);
+    for (name, size) in parts {
+        let size = size as u64;
+        if size > max_part {
+            return Err(too_large(format!("its part {name}"), max_part));
+        }
+        count += 1;
+        total = total.saturating_add(size);
+    }
+    if total > max_total {
+        return Err(too_large("it".to_owned(), max_total));
+    }
+    if count > MAX_ENTRIES {
+        return Err(DocxError::Limit(format!("a file of {count} parts could not be read again, so none was written")));
+    }
+    Ok(())
+}
+
+/// Build a zip from (name, bytes) entries. Refused when it could not be read again ([`readable`]).
 pub fn zip_entries(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, DocxError> {
+    readable(entries.iter().map(|(name, bytes)| (name.as_str(), bytes.len())))?;
     let mut zw = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(6));
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -537,6 +564,23 @@ mod tests {
         assert!(matches!(Package::open_limited(&z, 1_000_000, 10_000_000), Err(DocxError::Limit(_))));
         assert!(matches!(Package::open_limited(&z, 10_000_000, 1_000_000), Err(DocxError::Limit(_))));
         assert!(Package::open_limited(&z, 10_000_000, 10_000_000).is_ok());
+    }
+
+    /// What is refused as it is written is what would not be read, by the same limits.
+    #[test]
+    fn a_package_that_could_not_be_read_again_is_not_written() {
+        let parts = [("word/document.xml", vec![b' '; 2_000_000]), ("word/styles.xml", vec![b' '; 1_000_000])];
+        let z = zip_of(&parts);
+        let sizes = || parts.iter().map(|(name, bytes)| (*name, bytes.len()));
+        for (part, total) in [(1_999_999, 10_000_000), (2_000_000, 2_999_999), (2_000_000, 3_000_000)] {
+            let (written, read) = (readable_within(sizes(), part, total), Package::open_limited(&z, part, total));
+            assert_eq!(written.is_ok(), read.is_ok(), "{part} {total}");
+        }
+        let refused = readable([("word/document.xml", 260 * 1024 * 1024)].into_iter()).unwrap_err().to_string();
+        assert!(refused.contains("word/document.xml") && refused.contains("256 MB") && refused.contains("no file was written"), "{refused}");
+        assert!(readable([("word/document.xml", 256 * 1024 * 1024), ("word/media/image1.png", 256 * 1024 * 1024)].into_iter()).is_ok());
+        assert!(readable([("a", 200 << 20), ("b", 200 << 20), ("c", 200 << 20)].into_iter()).is_err());
+        assert!(readable((0..=MAX_ENTRIES).map(|_| ("a", 0))).is_err());
     }
 
     #[test]

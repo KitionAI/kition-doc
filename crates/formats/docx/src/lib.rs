@@ -226,6 +226,9 @@ pub enum DocxError {
     /// The input exceeds a safety limit (size, nesting, element count).
     #[error("limit exceeded: {0}")]
     Limit(String),
+    /// The package would be larger than one that is read again, so it is not written.
+    #[error("no file was written: {what} would be larger than the {limit} MB that can be opened again. Divide the document, or make it smaller")]
+    TooLarge { what: String, limit: u64 },
     /// The package is readable but isn't a WordprocessingML document.
     #[error("not a Word document: {0}")]
     NotWord(String),

@@ -9,7 +9,9 @@ intent: >-
   hard the pen was pressed, the account of who wrote a comment or is mentioned in it, entries of the
   `.kdoc` this kit does not know) is said in the answer's `note`, and what a person would miss of that
   to the person who exports it in the editor. It is refused while pictures of the document are not
-  here, and where the text has a control character no Word document can hold. It takes the password
+  here, where the text, or anything else that is written beside it (a source's title, a property, a
+  comment's author), has a control character no Word document can hold, and where the file would be
+  larger than one that can be opened again. It takes the password
   of the document, and it is a copy, not the file the next save goes over. Before, the format was refused, so an agent that made a `.kdoc` had no way to hand it to
   anyone else.
 layer: gate
@@ -34,6 +36,8 @@ steps:
   - cargo-test: { package: kition-doc-kit, test: pictures_not_here, filter: no_export_goes_out_with_empty_pictures }
   - cargo-test: { package: kition-doc-engine, test: common_commands, filter: a_copy_made_during_a_save_is_not_the_file }
   - cargo-test: { package: kition-doc-engine, test: common_commands, filter: a_control_character_is_not_left_out_of_a_word_document }
+  - cargo-test: { package: kition-doc-engine, test: common_commands, filter: a_control_character_beside_the_text_is_not_left_out_either }
+  - cargo-test: { package: kition-doc-docx, lib: true, filter: a_package_that_could_not_be_read_again_is_not_written }
   - cargo-test: { package: kition-doc, test: export, filter: an_agent_turns_a_kdoc_into_a_word_document }
 expected:
   - actual: out:exit

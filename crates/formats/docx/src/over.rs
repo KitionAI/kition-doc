@@ -14,7 +14,9 @@ use kition_doc_doc::{Comment, Document, PartKind};
 use kition_office_core::original::{self, File, Limits, Parts, Rules, free_name};
 
 use crate::names::{Names, all_para_ids, para_ids, without_para_ids};
-use crate::package::{FONT_TABLE_PART, MAX_ENTRIES, MAX_TOTAL, PEOPLE_PART, Rels, THEME_PART, VBA_PROJECT_PART, rel_is, rels_part, rt, zip_entries};
+use crate::package::{
+    FONT_TABLE_PART, MAX_ENTRIES, MAX_TOTAL, PEOPLE_PART, Rels, THEME_PART, VBA_PROJECT_PART, readable, rel_is, rels_part, rt, zip_entries,
+};
 use crate::write::{Beside, KeptStyles, Written, write_as, written};
 use crate::{DocxError, Flavor};
 
@@ -82,6 +84,7 @@ pub fn write_over<K>(
         let settled = crate::bound::settle(&parts, &doc, Some(&was));
         if settled.left.is_subset(&freed) {
             settled.data.into_iter().for_each(|(name, bytes)| parts.put(&name, bytes));
+            readable(parts.names().filter_map(|name| Some((name, parts.get(name)?.len()))))?;
             let bytes = parts.pack().map_err(|e| DocxError::Zip(e.to_string()))?;
             return Ok((bytes, Some(Names { filled: settled.filled, freed, ..*names })));
         }
