@@ -188,8 +188,19 @@ fn direct_character_assignment(command: &str, params: &Value) -> bool {
             ))
 }
 
+/// A space before or after given in `paragraph.set` puts the one of the paragraph's style out of force (`cmd::para::space_as_given`): what
+/// it writes rests on the style, on those it is based on and on the defaults.
+fn gives_spacing(command: &str, params: &Value) -> bool {
+    command == "paragraph.set"
+        && params
+            .get("props")
+            .and_then(Value::as_object)
+            .is_some_and(|props| ["spaceBefore", "spaceAfter", "spaceBeforeLines", "spaceAfterLines"].iter().any(|name| props.contains_key(*name)))
+}
+
 /// These operations consume direct paragraph properties. They never resolve
 /// style definitions to decide the values they write (including their toggles).
+/// A space before or after is the exception ([`gives_spacing`]).
 fn direct_paragraph_properties(command: &str) -> bool {
     matches!(
         command,
@@ -1583,6 +1594,12 @@ impl DocDocument {
                 starts.push(p.props.style.clone().unwrap_or_else(|| "Normal".to_owned()));
                 starts.extend(p.runs.iter().filter_map(|run| run.props.style.clone()));
             }
+            // A style given with the spacing is the paragraph's by then.
+            if gives_spacing(command, params)
+                && let Some(style) = params.pointer("/props/style").and_then(Value::as_str).and_then(|name| doc.styles.find(name))
+            {
+                starts.push(style.id.clone());
+            }
             for start in starts {
                 let mut next = Some(start);
                 while let Some(id) = next.take() {
@@ -1797,10 +1814,12 @@ impl DocDocument {
         {
             under.premises.push(Premise::on(kition_doc_doc::ids::equation(uid).as_str()).fields(["value"]).positions(Vec::<String>::new()));
         }
-        // Replace in a header, footer or note searches that story only (`edit.rs` `search(s,
-        // story)`, the focus's): its paragraphs and the part's paragraph list. With `all` and no
-        // place given it searches every story (`replace_every`).
-        let every = params.get("all").and_then(Value::as_bool) == Some(true) && self.context_on.is_empty();
+        // Replace in a header, footer, note or comment searches that story only (`edit.rs` `search(s,
+        // story)`, the focus's): its paragraphs and the part's paragraph list. With `all`, no place
+        // given and the caret in no comment it searches every story a page shows (`replace_every`).
+        let in_comment = matches!(focus.story, StoryRef::Part(part)
+            if doc.parts.get(&part).is_some_and(|part| part.kind == kition_doc_engine::doc::PartKind::Comment));
+        let every = params.get("all").and_then(Value::as_bool) == Some(true) && self.context_on.is_empty() && !in_comment;
         let part_story = match focus.story {
             StoryRef::Part(part) if command == "edit.replace" && !every => Some(part),
             _ => None,
@@ -1811,6 +1830,11 @@ impl DocDocument {
             }
             part_premises(&session, Some(part), under);
         } else if reads_document(command) {
+            if command == "edit.replace" && every {
+                // Which headers and footers a page shows, and so what is searched
+                // (`Document::stories_on_pages`): the breaks' sections are their paragraphs'.
+                under.premises.push(Premise::on(ROOT).fields(["lastSection", "settings.evenOddHeaders"]).positions(Vec::<String>::new()));
+            }
             if family == "form" {
                 // A field is looked for in every story but the comments (`cmd::forms::controls`).
                 for (id, part) in &doc.parts {
@@ -1865,6 +1889,7 @@ impl DocDocument {
                 "format" if direct_character_assignment(command, params) => {}
                 "format" | "paragraph" => {
                     if family != "paragraph"
+                        || gives_spacing(command, params)
                         || !(direct_paragraph_properties(command) || disabling_list(command, params) || plain_paragraph_replacement(command, params))
                     {
                         for style in paragraph_styles() {

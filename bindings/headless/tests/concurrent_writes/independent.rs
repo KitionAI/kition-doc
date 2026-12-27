@@ -4236,3 +4236,59 @@ async fn a_table_stroke_rests_on_the_cells_at_its_point() {
     assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before);
     f.close().await;
 }
+
+/// What a replacement of every match searches depends on which headers the pages show: another program that
+/// turns on the header of the even pages or of a first one, its words unchanged, brings it in. The
+/// document's title is not searched, and holds nothing up.
+#[tokio::test]
+async fn replacing_every_match_rests_on_the_headers_the_pages_show() {
+    let mut doc = document();
+    let header = doc.execute("header.insert", json!({ "text": "About three" })).unwrap()["story"].clone();
+    let kept = json!({ "headers": { "default": null, "first": header, "even": header } });
+    doc.execute("page.pageSetup", json!({ "section": kept })).unwrap();
+    let bytes = doc.save(None).unwrap();
+    let write = json!([{ "command": "edit.replace", "params": { "text": "three", "replacement": "3", "all": true } }]);
+    for outside in [("page.differentOddEven", json!({ "value": true })), ("page.differentFirstPage", json!({ "value": true }))] {
+        let f = Fixture::with(Guard::Premise, &bytes);
+        let basis = f.basis().await;
+        f.colleague(&[outside]);
+        let error = f.run(Some(basis), write.clone()).await.unwrap_err();
+        conflict(&error, "changed");
+        f.close().await;
+    }
+    let f = Fixture::with(Guard::Premise, &bytes);
+    let basis = f.basis().await;
+    f.colleague(&[("file.properties", json!({ "set": { "title": "Three" } }))]);
+    f.run(Some(basis), write).await.unwrap();
+    assert_eq!(f.texts()[1], "Beta 3 four");
+    f.close().await;
+}
+
+/// A space before a paragraph puts the automatic one of its style out of force: another program that gives the
+/// style, or one it is based on, an automatic one after the agent read it makes another write of it.
+#[tokio::test]
+async fn a_space_given_rests_on_the_styles_it_is_given_over() {
+    let auto = |style: &str| ("style.set", json!({ "style": style, "paragraph": { "spaceBeforeAuto": true } }));
+    let mut doc = document();
+    doc.execute("select.range", json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 0 } })).unwrap();
+    doc.execute("style.add", json!({ "name": "Note", "basedOn": "Heading 1", "fromSelection": false })).unwrap();
+    let bytes = doc.save(None).unwrap();
+    let set = |block: usize, props: Value| json!([by_index(block, 0, 0), { "command": "paragraph.set", "params": { "props": props } }]);
+    for (style, write, holds) in [
+        ("Note", set(1, json!({ "spaceBefore": 6 })), true),
+        ("Heading 1", set(1, json!({ "spaceBefore": 6 })), true),
+        ("Heading 1", set(2, json!({ "style": "Note", "spaceBefore": 6 })), true),
+        ("Heading 2", set(1, json!({ "spaceBefore": 6 })), false),
+        ("Heading 1", set(1, json!({ "keepWithNext": true })), false),
+    ] {
+        let f = Fixture::with(Guard::Premise, &bytes);
+        let basis = f.basis().await;
+        f.colleague(&[auto(style)]);
+        let answer = f.run(Some(basis), write.clone()).await;
+        match holds {
+            true => conflict(&answer.expect_err(style), "changed"),
+            false => assert!(answer.is_ok(), "{style} {write}: {answer:?}"),
+        }
+        f.close().await;
+    }
+}
