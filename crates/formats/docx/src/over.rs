@@ -64,51 +64,34 @@ pub fn write_over<K>(
     flavor: Flavor,
     own_properties: bool,
 ) -> Result<(Vec<u8>, Option<Names>), DocxError> {
-    let alone = || write_as(now.doc, flavor).map(|bytes| (bytes, None));
-    let Some(theirs) = Parts::unpack(&file.bytes, UNPACKED).ok().and_then(Theirs::of) else { return alone() };
-    let names = theirs.names_of(now, base);
-    let given = given(now.doc, base);
-    let known = if given.new.is_empty() { Cow::Borrowed(base.doc) } else { Cow::Owned(without_para_ids(base.doc, &given.new)) };
-    // Both writings are of the file's kind: the main part says of itself which it is.
-    let kind = base.names.flavor;
-    let beside = theirs.beside(flavor.macros());
-    let says_more = |comment: &Comment| comment.parent.is_some() || comment.resolved || !comment.date_utc.is_empty();
-    let threads = beside.threads || now.doc.comments.values().any(says_more);
-    let [was, is] = KeptStyles::of_both(&known, now.doc);
-    let as_read = Beside { macros: kind.macros(), ids: false, ..beside };
-    let before = theirs.placed(written(&known, kind, as_read, base.names, &was), base.names);
-    let after = theirs.placed(written(now.doc, kind, Beside { threads, ..beside }, &names, &is), &names);
-    let (Some(mut before), Some(after)) = (before, after) else { return alone() };
-    // A file without styles gets those of the document once anything names one it did not before.
-    if theirs.single(rt::STYLES).is_none() && !styles_named(&after.parts).is_subset(&styles_named(&before.parts)) {
-        let placed = theirs.placed(written(&known, kind, Beside { styles: false, ..as_read }, base.names, &was), base.names);
-        let Some(without) = placed else { return alone() };
-        before = without;
-    }
-    if !own_properties && kind == flavor && before.parts.alike(&after.parts) {
-        return Ok((file.bytes.to_vec(), Some(now.names.clone())));
-    }
-    let mut own = theirs.unmarked_comments(&before, &after, &names, &given.new);
-    if own_properties {
-        own.extend(["core", "app", "custom"].map(|of| format!("docprops/{of}.xml")));
-    }
-    let never = [NEVER, if flavor.macros() { &[] } else { MACROS }].concat();
-    let rules = Rules { never: &never, own: &own, grammar: crate::grammar::of };
-    let mut parts = original::over(&theirs.parts, &before.parts, &after.parts, &rules);
-    if kind != flavor && !parts.set_type(&theirs.main, flavor.main_content_type()) {
-        return alone();
-    }
-    let is_there = |name: &String| parts.get(name).is_some();
-    let next = Names {
-        flavor,
-        stories: after.stories.into_iter().filter(|(_, name)| is_there(name)).collect(),
-        mentions: after.mentions.filter(is_there),
-        taken: BTreeSet::new(),
-        paragraphs: all_para_ids(now.doc).difference(&given.left).copied().collect(),
-        ..after.names
+    let Some(theirs) = Parts::unpack(&file.bytes, UNPACKED).ok().and_then(Theirs::of) else {
+        return write_as(now.doc, flavor).map(|bytes| (bytes, None));
     };
-    let bytes = parts.pack().map_err(|e| DocxError::Zip(e.to_string()))?;
-    Ok((bytes, Some(next)))
+    let was = crate::bound::Was { doc: base.doc, file: &theirs.parts, own_properties };
+    let mut doc = Cow::Borrowed(now.doc);
+    loop {
+        let (mut parts, names) = match theirs.over(Named { doc: &doc, ..now }, base, flavor, own_properties) {
+            Over::Same => return Ok((file.bytes.to_vec(), Some(now.names.clone()))),
+            Over::Alone => return write_as(now.doc, flavor).map(|bytes| (bytes, None)),
+            Over::Parts(parts, names) => (parts, names),
+        };
+        // What was filled in where the file shows other data of its own goes there too.
+        let left = crate::bound::settle(&mut parts, &doc, Some(&was));
+        if left.is_empty() || matches!(doc, Cow::Owned(_)) {
+            let bytes = parts.pack().map_err(|e| DocxError::Zip(e.to_string()))?;
+            return Ok((bytes, Some(*names)));
+        }
+        doc = Cow::Owned(crate::bound::unbound(&doc, &left));
+    }
+}
+
+/// A document over the file it was read from.
+enum Over {
+    /// It is that file.
+    Same,
+    /// The file is of a form that cannot be written over.
+    Alone,
+    Parts(Parts, Box<Names>),
 }
 
 /// `now` as a file of it reads, written and read back once, with the names the file it was read from
@@ -218,6 +201,52 @@ impl Theirs {
         let main = parts.spelled(&main)?.to_owned();
         let leads = leads(&parts, &main);
         Some(Theirs { parts, main, leads })
+    }
+
+    /// The parts of `now` over those of this file, which reads as `base` ([`write_over`]).
+    fn over(&self, now: Named<'_>, base: Named<'_>, flavor: Flavor, own_properties: bool) -> Over {
+        let names = self.names_of(now, base);
+        let given = given(now.doc, base);
+        let known = if given.new.is_empty() { Cow::Borrowed(base.doc) } else { Cow::Owned(without_para_ids(base.doc, &given.new)) };
+        // Both writings are of the file's kind: the main part says of itself which it is.
+        let kind = base.names.flavor;
+        let beside = self.beside(flavor.macros());
+        let says_more = |comment: &Comment| comment.parent.is_some() || comment.resolved || !comment.date_utc.is_empty();
+        let threads = beside.threads || now.doc.comments.values().any(says_more);
+        let [was, is] = KeptStyles::of_both(&known, now.doc);
+        let as_read = Beside { macros: kind.macros(), ids: false, ..beside };
+        let before = self.placed(written(&known, kind, as_read, base.names, &was), base.names);
+        let after = self.placed(written(now.doc, kind, Beside { threads, ..beside }, &names, &is), &names);
+        let (Some(mut before), Some(after)) = (before, after) else { return Over::Alone };
+        // A file without styles gets those of the document once anything names one it did not before.
+        if self.single(rt::STYLES).is_none() && !styles_named(&after.parts).is_subset(&styles_named(&before.parts)) {
+            let placed = self.placed(written(&known, kind, Beside { styles: false, ..as_read }, base.names, &was), base.names);
+            let Some(without) = placed else { return Over::Alone };
+            before = without;
+        }
+        if !own_properties && kind == flavor && before.parts.alike(&after.parts) {
+            return Over::Same;
+        }
+        let mut own = self.unmarked_comments(&before, &after, &names, &given.new);
+        if own_properties {
+            own.extend(["core", "app", "custom"].map(|of| format!("docprops/{of}.xml")));
+        }
+        let never = [NEVER, if flavor.macros() { &[] } else { MACROS }].concat();
+        let rules = Rules { never: &never, own: &own, grammar: crate::grammar::of };
+        let mut parts = original::over(&self.parts, &before.parts, &after.parts, &rules);
+        if kind != flavor && !parts.set_type(&self.main, flavor.main_content_type()) {
+            return Over::Alone;
+        }
+        let is_there = |name: &String| parts.get(name).is_some();
+        let next = Names {
+            flavor,
+            stories: after.stories.into_iter().filter(|(_, name)| is_there(name)).collect(),
+            mentions: after.mentions.filter(is_there),
+            taken: BTreeSet::new(),
+            paragraphs: all_para_ids(now.doc).difference(&given.left).copied().collect(),
+            ..after.names
+        };
+        Over::Parts(parts, Box::new(next))
     }
 
     /// What the file calls the things of `now`, without the names of what went: a new header or

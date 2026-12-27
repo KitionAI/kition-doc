@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- What is written in a content control that shows the document's own data (a cover page's title, a field of a form bound to a data part) is saved in the data too. Other office programs show the data, so the field had its old text there. A control whose data cannot take what it says now is no longer bound to it and keeps its text.
 - A document whose pictures are not where it is opened says so as it opens: a `.kdoc` names its pictures, so its file alone, copied or mailed, comes without them. The notice says how many are missing, on which pages, and that Send a Copy takes them along.
 - A `.docx` is saved with everything nobody changed as the file had it. Opened and saved, it is the same file byte for byte; with a word changed, the other paragraphs, styles, headers, notes and settings are as they were, with what this kit does not read. The whole document was written anew, without what the kit does not know.
 - The sources of a bibliography are saved in a `.docx`, where other office programs keep them, and read from files those made. They were lost on the first save, so a citation could not be updated or take another style after that. A source with an editor and no author is one without an author, and giving it one keeps the editor. One whose author is taken out stays without one, also when it names a director or a performer.

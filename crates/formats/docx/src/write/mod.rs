@@ -213,7 +213,15 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
 /// Write a package of the given flavour (`.docx`, `.docm`, `.dotx`, `.dotm`).
 pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
-    zip_entries(&written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries)
+    let entries = |doc: &Document| written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries;
+    let mut parts = entries(doc);
+    let left = crate::bound::settle(&mut parts, doc, None);
+    if !left.is_empty() {
+        let doc = crate::bound::unbound(doc, &left);
+        parts = entries(&doc);
+        crate::bound::settle(&mut parts, &doc, None);
+    }
+    zip_entries(&parts)
 }
 
 /// What the writer goes by beside the document: what the file it is written over has. With nothing

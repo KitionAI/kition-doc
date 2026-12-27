@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-bound-controls
+feature: doc.file.docx
+intent: >-
+  A content control that shows a value of the document's own data (a cover page's title or author,
+  a field of a form bound to a data part) is saved with that value in the data too, whether it was
+  filled in by a command or typed over, on every save. Other office programs show the data and not
+  the text of such a control, so what was written in Kition was gone when the file was opened
+  there. A control whose data cannot take what it says (text with formatting of its own, a path
+  that is not understood, a date in words) is bound no more and keeps its text, and one nobody
+  changed is left as the file had it.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: bound_controls
+  - cargo-test:
+      package: kition-doc-docx
+      lib: true
+      filter: bound
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-26"
