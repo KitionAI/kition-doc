@@ -236,6 +236,142 @@ fn a_comparison_keeps_what_a_changed_paragraph_holds() {
     assert_eq!((of(&rejected).text, of(&rejected).objects, of(&rejected).runs), (before.text, before.objects, before.runs));
 }
 
+/// Each changed paragraph of a stretch is compared with the one that stands in its place, so each keeps
+/// its picture and its style; when there are fewer of them, with the one it is most like.
+#[test]
+fn a_comparison_keeps_what_every_changed_paragraph_of_a_stretch_holds() {
+    let style = |s: &Session, block: usize| s.doc.para(StoryRef::Body, &Path::top(block)).unwrap().props.style.clone();
+    for (revised, changes, heading) in
+        [("Six\nSeven\nLast", 2, 0), ("The first line, longer\nLast", 2, 0), ("A line before\nThe first line!\nOther\nLast", 3, 1)]
+    {
+        let mut s = with_picture("The first line\nSecond\nLast", 5);
+        s.sel = kition_doc_engine::Selection::caret(Pos::body(0, 0));
+        run(&mut s, "paragraph.style", json!({ "style": "Heading1" }));
+        let (before, first) = (s.doc.body.clone(), style(&s, 0));
+        assert!(first.is_some());
+        assert_eq!(run(&mut s, "file.compare", json!({ "text": revised }))["changes"], changes, "{revised}");
+        let mut rejected = Session::new(s.doc.clone());
+        run(&mut s, "change.acceptAll", json!({}));
+        assert_eq!((paragraphs(&s).join("\n").as_str(), pictures(&s)), (revised, 1));
+        for block in 0..s.doc.body.len() {
+            let of = s.doc.para(StoryRef::Body, &Path::top(block)).unwrap();
+            assert_eq!((style(&s, block) == first, of.objects.len()), (block == heading, usize::from(block == heading)), "{revised}: {block}");
+        }
+        run(&mut rejected, "change.rejectAll", json!({}));
+        assert_eq!(rejected.doc.body, before, "{revised}");
+    }
+}
+
+/// A field or an equation in a changed word stays one: the words around it are what is another.
+#[test]
+fn a_comparison_keeps_the_fields_and_equations_in_a_changed_word() {
+    let field = |code: &str, result: &str| InlineObject::Field {
+        instr: code.into(),
+        result: result.into(),
+        locked: false,
+        code_runs: Vec::new(),
+        code_fields: Vec::new(),
+    };
+    let equation = InlineObject::Equation { linear: "x=1".into(), display: false, math: Default::default(), uid: 0 };
+    let with = |text: &str, objects: &[(usize, InlineObject)]| {
+        let mut p = Paragraph::with_text(text, Default::default());
+        // From the last to the first, so that the places before stay.
+        for (at, object) in objects.iter().rev() {
+            p.insert_object(*at, object.clone(), &Default::default()).unwrap();
+        }
+        let mut d = Document::from_text("");
+        d.body = vec![para_block(p)];
+        d
+    };
+    let of = |s: &Session| s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().clone();
+    let folder = std::env::temp_dir().join(format!("kition-doc-compare-fields-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("revised.docx");
+    std::fs::write(&path, kition_doc_engine::io::save_bytes("revised.docx", &with("By  there", &[(3, field("AUTHOR", "Ben"))])).unwrap()).unwrap();
+    let (page, pages) = (field("PAGE", "1"), field("NUMPAGES", "1"));
+    for (text, objects, revised, accepted, stays) in [
+        ("Page:", vec![(5, page.clone())], json!({ "text": "Sheet:1" }), "Sheet:1", vec![page.clone()]),
+        ("Given: here", vec![(6, equation.clone())], json!({ "text": "Taken:x=1 here" }), "Taken:x=1 here", vec![equation.clone()]),
+        (
+            "第页，共页",
+            vec![(3, page.clone()), (12, pages.clone())],
+            json!({ "text": "1、第1页，总共1页" }),
+            "1、第1页，总共1页",
+            vec![page.clone(), pages.clone()],
+        ),
+        // What it says is no part of another number.
+        ("Page:", vec![(5, page.clone())], json!({ "text": "Page:10" }), "Page:10", vec![]),
+        // The same field stays the field, whatever it said when the other document was saved.
+        ("By  here", vec![(3, field("AUTHOR", "Ann"))], json!({ "path": path }), "By Ann there", vec![field("AUTHOR", "Ann")]),
+    ] {
+        let mut s = Session::new(with(text, &objects));
+        let before = of(&s);
+        assert_eq!(run(&mut s, "file.compare", revised.clone())["changes"], 1, "{revised}");
+        let mut rejected = Session::new(s.doc.clone());
+        run(&mut s, "change.acceptAll", json!({}));
+        assert_eq!((of(&s).plain_text().as_str(), of(&s).objects), (accepted, stays), "{revised}");
+        run(&mut rejected, "change.rejectAll", json!({}));
+        assert_eq!((of(&rejected).text, of(&rejected).objects), (before.text, before.objects), "{revised}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A whole paragraph before a table that went, or came, leaves no blank one when that is settled.
+#[test]
+fn a_comparison_leaves_no_blank_paragraph_before_a_table() {
+    let folder = std::env::temp_dir().join(format!("kition-doc-compare-table-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("revised.docx");
+    let mut longer = with_table();
+    longer.body.insert(1, para_block(Paragraph::with_text("Before the table", Default::default())));
+    for (original, revised) in [(&longer, &with_table()), (&with_table(), &longer)] {
+        std::fs::write(&path, kition_doc_engine::io::save_bytes("revised.docx", revised).unwrap()).unwrap();
+        for (answer, left) in [("change.acceptAll", revised), ("change.rejectAll", original)] {
+            let mut s = Session::new(original.clone());
+            assert_eq!(run(&mut s, "file.compare", json!({ "path": path }))["changes"], 1);
+            run(&mut s, answer, json!({}));
+            assert_eq!(s.doc.plain_text(StoryRef::Body), left.plain_text(StoryRef::Body), "{answer}");
+            assert_eq!(s.doc.body.len(), left.body.len(), "{answer}");
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Two tables with the same words and another picture are not the same.
+#[test]
+fn a_comparison_counts_a_table_with_another_picture() {
+    let folder = std::env::temp_dir().join(format!("kition-doc-compare-picture-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = |name: &str, picture: &[u8]| {
+        let mut d = with_table();
+        d.media.insert("image1.png".into(), Arc::new(picture.to_vec()));
+        let Block::Table(table) = Arc::make_mut(&mut d.body[1]) else { panic!() };
+        let mut p = Paragraph::with_text("Seen", Default::default());
+        p.insert_object(0, InlineObject::new_image("image1.png", 20.0, 10.0), &Default::default()).unwrap();
+        table.rows[0].cells[0].blocks = vec![para_block(p)];
+        let path = folder.join(name);
+        std::fs::write(&path, kition_doc_engine::io::save_bytes(name, &d).unwrap()).unwrap();
+        path
+    };
+    // Two pictures that are not the same bytes; the second is the first with a byte after its end.
+    let one = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89".to_vec();
+    let other = [one.as_slice(), &[0][..]].concat();
+    let original = file("original.docx", &one);
+    for (revised, count) in [(file("same.docx", &one), 0), (file("other.docx", &other), 1)] {
+        let mut s = Session::new(kition_doc_engine::io::open_path(&original).unwrap());
+        assert_eq!(pictures_in_tables(&s), 1);
+        let answer = run(&mut s, "file.compare", json!({ "path": revised }));
+        assert_eq!((&answer["changes"], &answer["tablesNotCompared"]), (&json!(0), &json!(count)), "{revised:?}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+fn pictures_in_tables(s: &Session) -> usize {
+    let cells = s.doc.body.iter().filter_map(|b| b.as_table()).flat_map(|t| &t.rows).flat_map(|row| &row.cells);
+    let objects = cells.flat_map(|cell| &cell.blocks).filter_map(|b| b.as_para()).flat_map(|p| &p.objects);
+    objects.filter(|o| matches!(o, InlineObject::Image { .. })).count()
+}
+
 /// However long the document is, nothing of it is left out.
 #[test]
 fn a_long_document_is_compared_to_its_end() {

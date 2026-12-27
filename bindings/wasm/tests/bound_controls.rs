@@ -471,7 +471,9 @@ fn data_that_may_be_another_ones_is_not_written() {
     assert!(!is_bound(&saved[MAIN], "client") && saved.get(FORM).is_none_or(|is| is == data));
     // So it is where the other one says its id in another encoding, or says none that can be read.
     let says_it_too = two(FORM_ID, "{2}", text(FORM_ID));
-    for other in [utf16(&store(FORM_ID)), store(FORM_ID).replace("<ds:datastoreItem", "<ds:datastoreItem note='\u{e9}'").chars().map(|c| c as u8).collect()] {
+    for other in
+        [utf16(&store(FORM_ID)), store(FORM_ID).replace("<ds:datastoreItem", "<ds:datastoreItem note='\u{e9}'").chars().map(|c| c as u8).collect()]
+    {
         assert_bound_no_more(&with_part(&says_it_too, "customXml/itemProps2.xml", &other), change, "client");
     }
     let mut doc = open(&with_part(&says_it_too, "customXml/itemProps1.xml", &utf16(&store(FORM_ID))));

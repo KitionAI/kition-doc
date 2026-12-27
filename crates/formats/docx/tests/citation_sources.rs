@@ -230,7 +230,8 @@ fn another_citation_style_changes_nothing_else_of_the_list() {
 /// So it is in a part in UTF-16, with what there is beside its sources.
 #[test]
 fn another_citation_style_is_written_in_the_encoding_of_the_list() {
-    let list = SOURCES.replace("UTF-8", "UTF-16").replace("</b:Sources>", "<!-- by hand --><o:Shelf xmlns:o=\"urn:other\" row=\"\u{4e09}\"/></b:Sources>");
+    let list =
+        SOURCES.replace("UTF-8", "UTF-16").replace("</b:Sources>", "<!-- by hand --><o:Shelf xmlns:o=\"urn:other\" row=\"\u{4e09}\"/></b:Sources>");
     let mla = |list: &str| {
         let apa = r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA" Version="6""#;
         list.replace(apa, r#"SelectedStyle="\MLASeventhEditionOfficeOnline.xsl" StyleName="MLA" Version="7""#)

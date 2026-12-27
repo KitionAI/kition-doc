@@ -128,7 +128,11 @@ impl FieldState {
     /// (`w:rPr`).
     fn code_markup(&self) -> Vec<El> {
         let kind = ("w:fldCharType", "begin");
-        let begin = if self.locked { element("w:fldChar", &[kind, ("w:fldLock", "1")], self.start.clone()) } else { element("w:fldChar", &[kind], self.start.clone()) };
+        let begin = if self.locked {
+            element("w:fldChar", &[kind, ("w:fldLock", "1")], self.start.clone())
+        } else {
+            element("w:fldChar", &[kind], self.start.clone())
+        };
         let mut out = vec![look(&self.props), begin];
         let text = |out: &mut Vec<El>, from: usize, to: usize| {
             let mut at = 0;

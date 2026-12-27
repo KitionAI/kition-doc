@@ -4,8 +4,10 @@ feature: doc.review.track-changes
 intent: >-
   file.compare marks in the document what a revised version of it has otherwise, and leaves the rest
   of the document as it is: its tables stay where they are, and one that the other has otherwise is
-  counted in the answer; a changed paragraph keeps its pictures, notes and the look of its words; and
-  a document of more than 4,000 paragraphs is compared to its end. Every table was gone after a
+  counted in the answer, also when only its picture is another; a changed paragraph keeps its
+  pictures, notes, fields, equations and the look of its words, each paragraph of a changed stretch
+  compared with the one that stands in its place; a paragraph that went or came before a table leaves
+  no blank one; and a document of more than 4,000 paragraphs is compared to its end. Every table was gone after a
   comparison, a changed paragraph kept its words alone, and what came after 4,000 paragraphs was
   left out.
 layer: gate
@@ -19,6 +21,10 @@ steps:
       package: kition-doc-engine
       test: nothing_lost
       filter: a_comparison_keeps
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: a_comparison_
   - cargo-test:
       package: kition-doc-engine
       test: nothing_lost

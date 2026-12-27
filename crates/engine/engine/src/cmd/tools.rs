@@ -548,7 +548,7 @@ fn should_capitalize(word: &str, next: char) -> bool {
 /// marked: a table stays as it is, and so do the objects of a changed paragraph and the look of its
 /// words. The answer says how many tables are others in the revised one.
 fn compare(s: &mut Session, v: &Value) -> CmdResult {
-    let revised = if let Some(t) = p::str(v, "text") {
+    let mut revised = if let Some(t) = p::str(v, "text") {
         Document::from_text(t)
     } else if let Some(path) = p::str(v, "path") {
         crate::io::open_path(std::path::Path::new(path)).map_err(CmdError::Failed)?
@@ -564,55 +564,24 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
     // A paragraph by its text; a table stands for any other.
     let keys = |blocks: &Blocks| blocks.iter().map(|b| b.as_para().map(Paragraph::plain_text)).collect::<Vec<_>>();
     let old = std::mem::take(&mut s.doc.body);
-    let mut ops = lcs_ops(&keys(&old), &keys(&revised.body)).into_iter().peekable();
-    let (mut old, mut new) = (old.into_iter(), revised.body.into_iter());
-    let mut out = Blocks::new();
-    let (mut changes, mut tables) = (0usize, 0usize);
-    let mark = |block: &mut Arc<Block>, revision: &dyn Fn(&mut CharProps)| {
-        if let Block::Para(p) = Arc::make_mut(block) {
-            let len = p.len();
-            let _ = p.format(0, len, revision);
-            revision(&mut p.mark);
-            p.touch();
-        }
-    };
-    while let Some(op) = ops.next() {
+    let ops = lcs_ops(&keys(&old), &keys(&revised.body));
+    let (mut old, mut new) = (old.into_iter(), std::mem::take(&mut revised.body).into_iter());
+    let mut stretch = Stretch { ins, del, ..Default::default() };
+    for op in ops {
         match op {
             Op::Same => {
+                stretch.end();
                 if let (Some(a), Some(b)) = (old.next(), new.next()) {
-                    tables += usize::from(a.as_para().is_none() && !same_text(&a, &b));
-                    out.push(a);
+                    stretch.tables += usize::from(a.as_para().is_none() && !same_content((&s.doc, &*a), (&revised, &*b)));
+                    stretch.out.push(a);
                 }
             }
-            Op::Del => {
-                let Some(mut a) = old.next() else { continue };
-                if a.as_para().is_none() {
-                    tables += 1;
-                    out.push(a);
-                    continue;
-                }
-                changes += 1;
-                // A changed paragraph: diff its words.
-                let is_para = new.as_slice().first().is_some_and(|b| b.as_para().is_some());
-                let other = if is_para { ops.next_if_eq(&Op::Ins).and_then(|_| new.next()) } else { None };
-                match (other.as_deref().and_then(Block::as_para), Arc::make_mut(&mut a)) {
-                    (Some(b), Block::Para(a)) => word_diff(a, b, ins, del),
-                    _ => mark(&mut a, &|c| (c.ins, c.del) = (None, Some(del))),
-                }
-                out.push(a);
-            }
-            Op::Ins => {
-                let Some(mut b) = new.next() else { continue };
-                if b.as_para().is_none() {
-                    tables += 1;
-                    continue;
-                }
-                mark(&mut b, &|c| (c.ins, c.del) = (Some(ins), None));
-                out.push(b);
-                changes += 1;
-            }
+            Op::Del => stretch.old.extend(old.next()),
+            Op::Ins => stretch.new.extend(new.next()),
         }
     }
+    stretch.end();
+    let Stretch { mut out, changes, tables, .. } = stretch;
     // The last paragraph's end always stays: with paragraphs that came or went at the end of the
     // document, it is the break before each of them that did.
     let marks = |b: &Block| b.as_para().map(|p| (p.mark.ins, p.mark.del)).filter(|m| m.0 == Some(ins) || m.1 == Some(del));
@@ -639,19 +608,176 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"changes": changes, "tablesNotCompared": tables}))
 }
 
-/// Whether two blocks have the same text, tables cell for cell.
-fn same_text(a: &Block, b: &Block) -> bool {
-    let every = |a: &Blocks, b: &Blocks| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_text(a, b));
-    match (a, b) {
-        (Block::Para(a), Block::Para(b)) => a.plain_text() == b.plain_text(),
-        (Block::Table(a), Block::Table(b)) => {
-            a.rows.len() == b.rows.len()
-                && a.rows
+/// What came of two documents compared, and the stretch between two blocks that are the same which
+/// is being read: what the one has there, and the other.
+#[derive(Default)]
+struct Stretch {
+    ins: u32,
+    del: u32,
+    old: Vec<Arc<Block>>,
+    new: Vec<Arc<Block>>,
+    out: Blocks,
+    changes: usize,
+    /// The tables that are others.
+    tables: usize,
+}
+
+impl Stretch {
+    /// The stretch goes to what came of it: the paragraphs of the two that stand for each other are
+    /// compared word for word, and the others came or went whole.
+    fn end(&mut self) {
+        let (old, new) = (std::mem::take(&mut self.old), std::mem::take(&mut self.new));
+        // The tables of the document stay; those of the other are counted.
+        let came: Vec<Arc<Block>> = new.iter().filter(|b| b.as_para().is_some()).cloned().collect();
+        self.tables += new.len() - came.len();
+        let texts = |blocks: &[Arc<Block>]| blocks.iter().filter_map(|b| b.as_para()).map(Paragraph::plain_text).collect::<Vec<_>>();
+        let mut pairs = alike_in_order(&texts(&old), &texts(&came)).into_iter().peekable();
+        let mut came = came.into_iter().enumerate().peekable();
+        let mut at = 0;
+        for mut block in old {
+            if block.as_para().is_none() {
+                self.tables += 1;
+                self.out.push(block);
+                continue;
+            }
+            let pair = pairs.next_if(|(i, _)| *i == at).map(|(_, j)| j);
+            at += 1;
+            let Some(j) = pair else {
+                self.mark(&mut block, false);
+                self.out.push(block);
+                continue;
+            };
+            while let Some((_, b)) = came.next_if(|(i, _)| *i < j) {
+                self.came(b);
+            }
+            if let (Some((_, b)), Block::Para(a)) = (came.next(), Arc::make_mut(&mut block))
+                && let Some(b) = b.as_para()
+            {
+                self.changes += usize::from(word_diff(a, b, self.ins, self.del));
+            }
+            self.out.push(block);
+        }
+        for (_, b) in came {
+            self.came(b);
+        }
+    }
+
+    /// A paragraph of the other document that this one has not.
+    fn came(&mut self, mut block: Arc<Block>) {
+        self.mark(&mut block, true);
+        self.out.push(block);
+    }
+
+    /// A whole paragraph came, or went.
+    fn mark(&mut self, block: &mut Arc<Block>, came: bool) {
+        let revision = if came { (Some(self.ins), None) } else { (None, Some(self.del)) };
+        if let Block::Para(p) = Arc::make_mut(block) {
+            let len = p.len();
+            let _ = p.format(0, len, &|c| (c.ins, c.del) = revision);
+            (p.mark.ins, p.mark.del) = revision;
+            p.touch();
+        }
+        self.changes += 1;
+    }
+}
+
+/// The most pairs of paragraphs of one stretch looked at for which are most alike.
+const PAIRS: usize = 40_000;
+
+/// Which of `a` stands for which of `b`, in the order of both: every one of the fewer stands for one of
+/// the more, those that have the most in common for each other.
+fn alike_in_order(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
+    if a.len() == b.len() || a.len().saturating_mul(b.len()) > PAIRS {
+        return (0..a.len().min(b.len())).map(|i| (i, i)).collect();
+    }
+    // Two letters at a time, so that a text without blanks has words too.
+    let parts = |text: &String| text.chars().zip(text.chars().skip(1)).collect::<std::collections::HashSet<_>>();
+    let (few, many) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    let (few, many): (Vec<_>, Vec<_>) = (few.iter().map(parts).collect(), many.iter().map(parts).collect());
+    let alike = |i: usize, j: usize| match (few.get(i), many.get(j)) {
+        (Some(x), Some(y)) if !x.is_empty() || !y.is_empty() => 2000 * x.intersection(y).count() / (x.len() + y.len()),
+        _ => 0,
+    };
+    // `best[i][j]`: how much the few from `i` on have in common with those of the many from `j` on.
+    let spare = many.len() - few.len();
+    let mut best = vec![vec![0usize; many.len() + 1]; few.len() + 1];
+    let of = |best: &[Vec<usize>], i: usize, j: usize| best.get(i).and_then(|row| row.get(j)).copied().unwrap_or(0);
+    for i in (0..few.len()).rev() {
+        for j in (i..=i + spare).rev() {
+            let both = alike(i, j) + of(&best, i + 1, j + 1);
+            let value = if j < i + spare { both.max(of(&best, i, j + 1)) } else { both };
+            if let Some(cell) = best.get_mut(i).and_then(|row| row.get_mut(j)) {
+                *cell = value;
+            }
+        }
+    }
+    let (mut pairs, mut j) = (Vec::with_capacity(few.len()), 0);
+    for i in 0..few.len() {
+        // With as much in common, the last of what went and the first of what came.
+        while j < i + spare {
+            let (this, later) = (alike(i, j) + of(&best, i + 1, j + 1), of(&best, i, j + 1));
+            if this > later || (this == later && a.len() < b.len()) {
+                break;
+            }
+            j += 1;
+        }
+        pairs.push(if a.len() < b.len() { (i, j) } else { (j, i) });
+        j += 1;
+    }
+    pairs
+}
+
+/// Whether two blocks, each of its document, have the same in them: their text and the pictures, notes
+/// and other objects in it, tables cell for cell.
+fn same_content(a: (&Document, &Block), b: (&Document, &Block)) -> bool {
+    let every = |x: &Blocks, y: &Blocks| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_content((a.0, &**x), (b.0, &**y)));
+    match (a.1, b.1) {
+        (Block::Para(x), Block::Para(y)) => {
+            // The ends of a comment or a bookmark are not in the text.
+            let objects = |p: &Paragraph| p.objects.iter().filter(|o| !o.is_range_end()).cloned().collect::<Vec<_>>();
+            let (of_x, of_y) = (objects(x), objects(y));
+            x.plain_text() == y.plain_text() && of_x.len() == of_y.len() && of_x.iter().zip(&of_y).all(|(x, y)| same_object((a.0, x), (b.0, y)))
+        }
+        (Block::Table(x), Block::Table(y)) => {
+            x.rows.len() == y.rows.len()
+                && x.rows
                     .iter()
-                    .zip(&b.rows)
-                    .all(|(a, b)| a.cells.len() == b.cells.len() && a.cells.iter().zip(&b.cells).all(|(a, b)| every(&a.blocks, &b.blocks)))
+                    .zip(&y.rows)
+                    .all(|(x, y)| x.cells.len() == y.cells.len() && x.cells.iter().zip(&y.cells).all(|(x, y)| every(&x.blocks, &y.blocks)))
         }
         _ => false,
+    }
+}
+
+/// Whether two objects, each of its document, are the same but for the numbers the documents gave them:
+/// their pictures byte for byte, the words of their text boxes or their note, and the rest of them.
+fn same_object(a: (&Document, &InlineObject), b: (&Document, &InlineObject)) -> bool {
+    let pictures = |(of, object): (&Document, &InlineObject)| {
+        let mut all = Vec::new();
+        object.pictures(&mut |key| all.push(of.media.get(key).cloned().ok_or_else(|| key.to_string())));
+        all
+    };
+    let words = |(of, object): (&Document, &InlineObject)| {
+        let note = if let InlineObject::NoteRef { id, .. } = object { Some(*id) } else { None };
+        object.text_boxes().into_iter().chain(note).map(|id| of.plain_text(StoryRef::Part(id))).collect::<Vec<_>>()
+    };
+    let rest = |object: &InlineObject| serde_json::to_value(object).unwrap_or_default();
+    pictures(a) == pictures(b) && words(a) == words(b) && same_but_for_numbers(&rest(a.1), &rest(b.1))
+}
+
+/// Whether two stored values are the same but for the numbers a document gives (KitModel M12) and what
+/// a number loses when it is saved.
+fn same_but_for_numbers(a: &Value, b: &Value) -> bool {
+    const GIVEN: [&str; 5] = ["id", "uid", "media", "story", "connection"];
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) => {
+            let all = |of: &serde_json::Map<String, Value>| of.keys().filter(|key| !GIVEN.contains(&key.as_str())).count();
+            all(a) == all(b)
+                && a.iter().filter(|(key, _)| !GIVEN.contains(&key.as_str())).all(|(key, a)| b.get(key).is_some_and(|b| same_but_for_numbers(a, b)))
+        }
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_but_for_numbers(a, b)),
+        (Value::Number(a), Value::Number(b)) => a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(a, b)| (a - b).abs() < 0.01),
+        _ => a == b,
     }
 }
 
@@ -751,33 +877,36 @@ fn words(p: &Paragraph) -> Vec<(String, std::ops::Range<usize>)> {
 }
 
 /// Marks in `a` what is another in `b`: its words that went, and those that came, which look as the
-/// words they stand for.
-fn word_diff(a: &mut Paragraph, b: &Paragraph, ins: u32, del: u32) {
+/// words they stand for. Whether there was anything to mark.
+fn word_diff(a: &mut Paragraph, b: &Paragraph, ins: u32, del: u32) -> bool {
     let (is, others) = (words(a), words(b));
     let text = |words: &[(String, std::ops::Range<usize>)]| words.iter().map(|(word, _)| word.clone()).collect::<Vec<_>>();
     let (mut i, mut j) = (0, 0);
-    // What went, and the words that came after it.
-    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    // What went, and where in the other are the words that came after it.
+    let mut edits: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> = Vec::new();
     let mut open = false;
     for op in lcs_ops(&text(&is), &text(&others)) {
-        let at = is.get(i).map_or(a.text.len(), |(_, range)| range.start);
         if op == Op::Same {
             (i, j, open) = (i + 1, j + 1, false);
             continue;
         }
         if !std::mem::replace(&mut open, true) {
-            edits.push((at..at, String::new()));
+            let start = |words: &[(String, std::ops::Range<usize>)], at: usize, len: usize| words.get(at).map_or(len, |(_, range)| range.start);
+            let (from, of_other) = (start(&is, i, a.text.len()), start(&others, j, b.text.len()));
+            edits.push((from..from, of_other..of_other));
         }
-        let Some((range, came)) = edits.last_mut() else { continue };
+        let Some((went, came)) = edits.last_mut() else { continue };
         if op == Op::Del {
-            range.end = is.get(i).map_or(at, |(_, range)| range.end);
+            went.end = is.get(i).map_or(went.end, |(_, range)| range.end);
             i += 1;
         } else {
-            came.push_str(others.get(j).map_or("", |(word, _)| word));
+            came.end = others.get(j).map_or(came.end, |(_, range)| range.end);
             j += 1;
         }
     }
+    let edits: Vec<(std::ops::Range<usize>, String)> = edits.into_iter().flat_map(|(went, came)| around_objects(a, went, b, came)).collect();
     // From the last to the first, so that the places before stay.
+    let any = !edits.is_empty();
     for (range, came) in edits.into_iter().rev() {
         let look = a.props_of_replaced(range.clone()).unwrap_or_else(|| a.continuing_props(range.end));
         let _ = a.insert_text(range.end, &came, &CharProps { ins: Some(ins), del: None, fmt_change: None, ..look });
@@ -789,6 +918,79 @@ fn word_diff(a: &mut Paragraph, b: &Paragraph, ins: u32, del: u32) {
             from = (at + kition_doc_doc::para::OBJ.len_utf8()).min(range.end);
         }
     }
+    any
+}
+
+/// An object that says something (a field, an equation).
+struct Said<'a> {
+    /// Where what it says is in what the words around it say too, and where it is in the paragraph.
+    at: std::ops::Range<usize>,
+    place: usize,
+    object: &'a InlineObject,
+}
+
+/// What `p` says in `range`, and the objects that say some of it.
+fn said(p: &Paragraph, range: std::ops::Range<usize>) -> (String, Vec<Said<'_>>) {
+    let (mut all, mut objects) = (String::new(), Vec::new());
+    for (at, c) in p.text.get(range.clone()).unwrap_or_default().char_indices() {
+        if c != kition_doc_doc::para::OBJ {
+            all.push(c);
+        } else if let Some(object) = p.object_at(range.start + at).filter(|o| !o.plain_text().is_empty()) {
+            let from = all.len();
+            all.push_str(object.plain_text());
+            objects.push(Said { at: from..all.len(), place: range.start + at, object });
+        }
+    }
+    (all, objects)
+}
+
+/// The edits that make what `a` says in `went` what `b` says in `came`, around the fields and equations
+/// that are in both: one stays when the other has the same field there, or says there what it says.
+/// Each edit is what goes, and the words that come after it.
+fn around_objects(a: &Paragraph, went: std::ops::Range<usize>, b: &Paragraph, came: std::ops::Range<usize>) -> Vec<(std::ops::Range<usize>, String)> {
+    let (is, of_is) = said(a, went.clone());
+    let (other, of_other) = said(b, came);
+    // Neither in the middle of a number nor of a word.
+    let apart = |x: Option<char>, y: Option<char>| {
+        let word = |c: char| c.is_alphabetic() && u32::from(c) < 0x2E80;
+        !x.zip(y).is_some_and(|(x, y)| (x.is_ascii_digit() && y.is_ascii_digit()) || (word(x) && word(y)))
+    };
+    let both = |x: &mut dyn Iterator<Item = char>, y: &mut dyn Iterator<Item = char>| x.zip(y).take_while(|(x, y)| x == y).count();
+    let mut edits = Vec::new();
+    let mut edit = |went: std::ops::Range<usize>, was: Option<&str>, came: Option<&str>| {
+        if was != came {
+            edits.push((went, came.unwrap_or_default().to_string()));
+        }
+    };
+    // How far the two are read: in the paragraph, in what it says and in what the other says.
+    let (mut from, mut read, mut at) = (went.start, 0, 0);
+    for Said { at: range, place, object } in of_is {
+        let same_field = |o: &InlineObject| match (object, o) {
+            (InlineObject::Field { instr: x, .. }, InlineObject::Field { instr: y, .. }) => x.trim() == y.trim(),
+            (x, y) => x == y,
+        };
+        let text = object.plain_text();
+        let there = of_other.iter().find(|other| other.at.start >= at && same_field(other.object)).map(|other| other.at.clone());
+        let there = there.or_else(|| {
+            let rest = other.get(at..)?;
+            let found = rest.match_indices(text).map(|(i, _)| at + i..at + i + text.len()).filter(|found| {
+                let (before, after) = (other.get(..found.start).unwrap_or_default(), other.get(found.end..).unwrap_or_default());
+                apart(before.chars().next_back(), text.chars().next()) && apart(text.chars().next_back(), after.chars().next())
+            });
+            // Where the words around it are most alike; the first of those.
+            found.min_by_key(|found| {
+                let (before, after) = (is.get(read..range.start).unwrap_or_default(), is.get(range.end..).unwrap_or_default());
+                let alike = both(&mut before.chars().rev(), &mut other.get(at..found.start).unwrap_or_default().chars().rev())
+                    + both(&mut after.chars(), &mut other.get(found.end..).unwrap_or_default().chars());
+                std::cmp::Reverse(alike)
+            })
+        });
+        let Some(there) = there else { continue };
+        edit(from..place, is.get(read..range.start), other.get(at..there.start));
+        (from, read, at) = (place + kition_doc_doc::para::OBJ.len_utf8(), range.end, there.end);
+    }
+    edit(from..went.end, is.get(read..), other.get(at..));
+    edits
 }
 
 fn accessibility(s: &mut Session, _: &Value) -> CmdResult {

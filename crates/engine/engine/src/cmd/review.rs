@@ -623,12 +623,22 @@ fn resolve_para(
     // heading that Enter made two of stays the heading.
     let its_own = |p: &&Paragraph| (del.is_some() && accept) || p.run_ranges().any(|(r, c)| !r.is_empty() && c.ins.is_none());
     let own = s.doc.para(story, &next).filter(|_| empty).filter(its_own).map(|p| (p.props.clone(), p.wrap.clone()));
-    if ((del.is_some() && accept) || (ins.is_some() && !accept)) && super::join_next_para(s, story, path)? {
+    let goes = (del.is_some() && accept) || (ins.is_some() && !accept);
+    if goes && super::join_next_para(s, story, path)? {
         if let Some(own) = own {
             let p = s.doc.para_mut(story, path)?;
             (p.props, p.wrap) = own;
             p.touch();
         }
+        return Ok(());
+    }
+    // Before a table there is none to join: with nothing left of it, the paragraph goes itself. Between
+    // two tables it stays, and they stay two.
+    let table = |at: Option<usize>| at.and_then(|at| s.doc.block(story, &path.with_last(at))).is_some_and(|b| b.as_table().is_some());
+    let nothing = s.doc.para(story, path).is_some_and(|p| p.text.is_empty() && p.section.is_none() && p.wrap.is_empty());
+    let more = s.doc.block(story, &path.with_last(path.last().saturating_add(2))).is_some();
+    if goes && nothing && more && table(path.last().checked_add(1)) && !table(path.last().checked_sub(1)) {
+        s.doc.remove_block(story, path)?;
         return Ok(());
     }
     let para = s.doc.para_mut(story, path)?;
