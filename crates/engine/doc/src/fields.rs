@@ -1,7 +1,8 @@
 //! Range fields: a [`InlineObject::FieldStart`] … [`InlineObject::FieldEnd`] pair whose result is
 //! the ordinary content between the two markers, possibly spanning paragraphs (a Zotero
 //! bibliography). Pairs nest like brackets and never cross a block list: a pair opened in a
-//! table cell closes in that cell.
+//! table cell closes in that cell. A cross-reference alone may end in another one, as a file has
+//! it whose bookmark ends in a table: its two markers stay, and no [`FieldRange`] is made of them.
 //!
 //! A deletion that holds only one end keeps it while something of the result is left
 //! ([`Document::cut_field_ends`]). Editing can still leave a marker without its partner (the text of
@@ -27,10 +28,18 @@ pub struct FieldRange {
     pub depth: usize,
 }
 
+/// A marker without its partner in the same block list.
+struct Orphan {
+    path: Path,
+    off: usize,
+    /// The instruction of a start; none for an end.
+    starts: Option<String>,
+}
+
 #[derive(Default)]
 struct Scan {
     ranges: Vec<FieldRange>,
-    orphans: Vec<(Path, usize)>,
+    orphans: Vec<Orphan>,
 }
 
 fn scan(story: StoryRef, bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: &mut Scan) {
@@ -54,7 +63,7 @@ fn scan(story: StoryRef, bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: 
                                 let depth = open.len();
                                 out.ranges.push(FieldRange { instr, locked, start, end: Pos::new(story, path.clone(), off), depth });
                             }
-                            None => out.orphans.push((path.clone(), off)),
+                            None => out.orphans.push(Orphan { path: path.clone(), off, starts: None }),
                         },
                         _ => {}
                     }
@@ -74,12 +83,35 @@ fn scan(story: StoryRef, bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: 
         }
         prefix.pop();
     }
-    out.orphans.extend(open.into_iter().map(|(_, _, p)| (p.path, p.off)));
+    out.orphans.extend(open.into_iter().map(|(instr, _, p)| Orphan { path: p.path, off: p.off, starts: Some(instr) }));
+}
+
+/// Takes the two markers of each cross-reference that begins in one block list and ends in another
+/// out of `orphans`.
+fn pair_references(orphans: &mut Vec<Orphan>) {
+    orphans.sort_by(|a, b| a.path.cmp(&b.path).then(a.off.cmp(&b.off)));
+    let mut open: Vec<usize> = Vec::new();
+    let mut paired = vec![false; orphans.len()];
+    for (i, o) in orphans.iter().enumerate() {
+        match &o.starts {
+            Some(instr) if instr.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case("REF")) => open.push(i),
+            Some(_) => {}
+            None => {
+                if let Some(start) = open.pop() {
+                    paired[start] = true;
+                    paired[i] = true;
+                }
+            }
+        }
+    }
+    let mut paired = paired.into_iter();
+    orphans.retain(|_| !paired.next().unwrap_or(false));
 }
 
 fn scan_story(story: StoryRef, bl: &Blocks) -> Scan {
     let mut out = Scan::default();
     scan(story, bl, &mut Vec::new(), 0, &mut out);
+    pair_references(&mut out.orphans);
     out.ranges.sort_by(|a, b| a.start.path.cmp(&b.start.path).then(a.start.off.cmp(&b.start.off)));
     out
 }
@@ -104,10 +136,8 @@ impl Document {
         let mut removed = 0;
         for s in self.story_refs() {
             let Some(bl) = self.story(s) else { continue };
-            let mut orphans = scan_story(s, bl).orphans;
             // Last first, so earlier offsets in the same paragraph stay valid.
-            orphans.sort();
-            for (path, off) in orphans.into_iter().rev() {
+            for Orphan { path, off, .. } in scan_story(s, bl).orphans.into_iter().rev() {
                 if let Ok(p) = self.para_mut(s, &path)
                     && p.delete(off, off + OBJ.len_utf8()).is_ok()
                 {

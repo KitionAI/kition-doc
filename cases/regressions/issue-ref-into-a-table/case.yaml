@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-ref-into-a-table
+feature: doc.references.notes-toc
+intent: >-
+  A cross-reference (`REF`) whose result begins in one paragraph and ends in another one, in the text
+  or in a table's cell, is still around all of it after the document is saved. Its field was left with
+  an empty result, and updating it repeated the text.
+layer: gate
+source:
+  kind: synthetic
+  from: "A REF to a bookmark over two paragraphs, and one whose bookmark ends in a table, written by hand from the spec"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: a_cross_reference_stays_around_a_result_that_ends_in_another_paragraph
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

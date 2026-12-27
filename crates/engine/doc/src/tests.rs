@@ -323,6 +323,28 @@ fn orphan_field_markers_are_removed() {
     assert_eq!(d.plain_text(StoryRef::Body), "ab\ncd");
 }
 
+/// A cross-reference to a bookmark that ends in a table begins in the text and ends in a cell: both
+/// markers stay. Any other field begins and ends in one block list.
+#[test]
+fn a_cross_reference_may_end_in_a_table() {
+    let c = CharProps::default();
+    let marked = |instr: &str| {
+        let mut d = Document::from_text("See one\nafter");
+        d.body.insert(1, Arc::new(Block::Table(Table::new(1, 2, 200.0))));
+        d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(4, fs(instr), &c).unwrap();
+        d.para_mut(StoryRef::Body, &Path(vec![1, 0, 1, 0])).unwrap().insert_object(0, InlineObject::FieldEnd, &c).unwrap();
+        d
+    };
+    let mut d = marked(" REF two \\h ");
+    assert!(!d.has_unbalanced_field_ranges());
+    assert_eq!(d.balance_field_ranges(), 0);
+    assert_eq!(d.field_ranges(StoryRef::Body), [], "no range that a selection could take in");
+    assert_eq!(marked("HYPERLINK \"https://example.com\"").balance_field_ranges(), 2);
+    // Without its end the start is an orphan as every other one.
+    d.para_mut(StoryRef::Body, &Path(vec![1, 0, 1, 0])).unwrap().delete(0, 3).unwrap();
+    assert_eq!(d.balance_field_ranges(), 1);
+}
+
 #[test]
 fn custom_props_set_get_remove() {
     let mut d = Document::new();

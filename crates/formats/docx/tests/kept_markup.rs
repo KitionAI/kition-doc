@@ -552,3 +552,32 @@ fn a_cross_reference_over_two_paragraphs_keeps_its_code_and_its_data() {
         assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
     }
 }
+
+/// A cross-reference to a bookmark over several paragraphs, or over the beginning of a table, has a
+/// result that begins in one paragraph and ends in another one: the field is still around all of it
+/// when the document is saved.
+#[test]
+fn a_cross_reference_stays_around_a_result_that_ends_in_another_paragraph() {
+    let begin = r#"<w:p><w:r><w:t xml:space="preserve">See: </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF two \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>one</w:t></w:r></w:p>"#;
+    let end = r#"<w:p><w:r><w:t>beta</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>, and on</w:t></w:r></w:p>"#;
+    let grid = r#"<w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>"#;
+    let table = format!(r#"<w:tbl>{grid}<w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc><w:tc>{end}</w:tc></w:tr></w:tbl><w:p/>"#);
+    for body in [format!("{begin}{end}"), format!("{begin}{table}")] {
+        let (doc, written) = round_trip(&package(&body, "", &[]));
+        let xml = part(&written, "word/document.xml").unwrap();
+        let at = |s: &str| xml.find(s).unwrap_or_else(|| panic!("{s}: {xml}"));
+        let order = [
+            at(r#"fldCharType="begin""#),
+            at("REF two"),
+            at(r#"fldCharType="separate""#),
+            at(">one<"),
+            at("</w:p>"),
+            at(">beta<"),
+            at(r#"fldCharType="end""#),
+            at(">, and on<"),
+        ];
+        assert!(order.is_sorted(), "the result stays in the field: {xml}");
+        assert_eq!(xml.matches("fldCharType=").count(), 3, "{xml}");
+        assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+    }
+}
