@@ -94,7 +94,7 @@ fn the_agent_exports_every_declared_format_and_the_kit_writes_no_file() {
     let folder = HostFolder::new(&root).unwrap();
     kit.set_host(folder.host());
     let id = kit.open(OpenRequest { file: &folder.file("basic.docx").unwrap(), read_only: false, create: None }).unwrap().id;
-    let heads = [("pdf", b"%PDF-".as_slice()), ("png", b"\x89PNG".as_slice())];
+    let heads = [("pdf", b"%PDF-".as_slice()), ("png", b"\x89PNG".as_slice()), ("docx", b"PK".as_slice())];
     let declared: Vec<&str> = manifest["exports"].as_array().unwrap().iter().map(|entry| entry["extension"].as_str().unwrap()).collect();
     assert_eq!(declared, heads.iter().map(|(extension, _)| *extension).collect::<Vec<_>>());
     for (extension, head) in heads {

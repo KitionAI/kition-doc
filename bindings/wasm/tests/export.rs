@@ -136,7 +136,8 @@ fn the_manifest_declares_the_exports() {
         .iter()
         .map(|entry| (entry["extension"].as_str().unwrap(), entry["mime"].as_str().unwrap(), entry["command"].as_str().unwrap()))
         .collect();
-    assert_eq!(exports, [("pdf", "application/pdf", "file.export"), ("png", "image/png", "file.export")]);
+    let docx = ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "file.export");
+    assert_eq!(exports, [("pdf", "application/pdf", "file.export"), ("png", "image/png", "file.export"), docx]);
     assert_eq!(manifest["agent"]["export"], json!({ "command": "file.export", "data": "data" }));
     let mut doc = document();
     for (extension, mime, command) in exports {
