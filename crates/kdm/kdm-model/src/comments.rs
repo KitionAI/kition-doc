@@ -928,6 +928,28 @@ fn registers(
     Ok(out)
 }
 
+/// The number in `before` of each comment of `after` that was there. A file read again may number its
+/// comments anew, and the durable id it keeps says which is which; a comment that has none there keeps
+/// its number, unless that is another's by its durable id.
+fn numbers_before(before: &Document, after: &Document) -> HashMap<u32, u32> {
+    fn by_key(doc: &Document) -> HashMap<u32, Option<u32>> {
+        let mut out = HashMap::new();
+        for (id, c) in &doc.comments {
+            if let Some(key) = c.durable_key() {
+                out.entry(key).and_modify(|held| *held = None).or_insert(Some(*id));
+            }
+        }
+        out
+    }
+    let old = by_key(before);
+    let mut out: HashMap<u32, u32> = by_key(after).into_iter().filter_map(|(key, id)| Some((id?, old.get(&key).copied().flatten()?))).collect();
+    let taken: HashSet<u32> = out.values().copied().collect();
+    for id in after.comments.keys().filter(|id| before.comments.contains_key(id) && !taken.contains(id)) {
+        out.entry(*id).or_insert(*id);
+    }
+    out
+}
+
 /// Writes the comments of `after` (the view; `before` the view `ids` described) as threads, with
 /// `ids`' content objects already those of `after`; leaves `ids`' comment maps describing `after`.
 /// Answers whether it wrote.
@@ -983,12 +1005,12 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
     };
 
     // Comments: the same object while the comment is.
+    let was = before.map(|before| numbers_before(before, after)).unwrap_or_default();
     let mut comments: BTreeMap<u32, ObjectId> = BTreeMap::new();
     let mut fresh: Vec<u32> = Vec::new();
     for id in after.comments.keys() {
-        let existed = before.is_some_and(|b| b.comments.contains_key(id));
-        match old_comments.get(id) {
-            Some(object) if existed && tx.exists(object) => {
+        match was.get(id).and_then(|was| old_comments.get(was)) {
+            Some(object) if tx.exists(object) => {
                 comments.insert(*id, object.clone());
             }
             _ => fresh.push(*id),
@@ -998,13 +1020,12 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
     let mut threads: BTreeMap<u32, ObjectId> = BTreeMap::new();
     for (root, list) in &members {
         let Some(c) = after.comments.get(root) else { continue };
-        let kept = old_threads.get(root).filter(|t| comments.contains_key(root) && tx.exists(t)).cloned();
+        let old_root = was.get(root).copied();
+        let kept = old_root.and_then(|root| old_threads.get(&root)).filter(|t| comments.contains_key(root) && tx.exists(t)).cloned();
         // The comment that opened the thread is gone and an answer opens it now: the same thread.
         let kept = kept.or_else(|| {
-            let opened = before
-                .filter(|b| b.comments.contains_key(root))
-                .map(|b| root_of(b, *root))
-                .filter(|was| was != root && !after.comments.contains_key(was))?;
+            let old_root = old_root?;
+            let opened = before.map(|b| root_of(b, old_root)).filter(|opener| *opener != old_root && !was.values().any(|kept| kept == opener))?;
             old_threads.get(&opened).filter(|t| tx.exists(t) && !threads.values().any(|taken| taken == *t)).cloned()
         });
         if let Some(thread) = kept.as_ref().filter(|_| thread_unchanged(*root, list)) {
@@ -1086,7 +1107,7 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
             }
         }
         let body = plain(blocks);
-        let old = if is_new { "" } else { old_bodies.get(id).map_or("", String::as_str) };
+        let old = if is_new { "" } else { was.get(id).and_then(|was| old_bodies.get(was)).map_or("", String::as_str) };
         if body != old {
             write_text(tx, &object, "body", old, &body).map_err(kdm_err)?;
             wrote = true;
