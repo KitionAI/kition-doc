@@ -30,8 +30,7 @@ const until = async (check, tries = 150) => {
   }
   return false
 }
-// The host's calls (`comment.list`, `file.text`, `change.list`, and the agent's suggestions); what
-// Mia does is through the panel.
+// The host reads and moves the caret. Mia uses the panel.
 const run = (command, params = {}) => page.evaluate(async ({ command, params }) => (await window.mock.connection.ai.run([{ command, params }], false, { origin: 'system' })).completed[0]?.result, { command, params })
 
 /** The entries of a zip archive (stored or deflated): name to text. */
@@ -88,10 +87,14 @@ try {
     await kit.getByTestId('doc-find-bar-input').fill(text)
     await until(async () => /^[1-9]/.test((await kit.getByTestId('doc-find-bar-count').textContent()) ?? '') && (await run('file.selection'))?.text === text)
   }
-  // The agent's suggestion on `quote`: that it become `text`.
+  // The batch names the agent. The command names the selected text.
   const suggest = async (quote, body, text) => {
     await selectAsPerson(quote)
-    return (await run('comment.add', { body, author: 'agent:helper', name: 'Helper', suggest: { text } }))?.id
+    const anchor = await run('comment.anchor')
+    await page.evaluate((params) => window.mock.connection.model.batch({
+      origin: { kind: 'agent', principal: 'agent:helper', label: 'Helper' },
+      ops: [{ op: 'command', id: 'comment.add', params }],
+    }), { anchor, body, suggest: { text } })
   }
   const thread = (body) => kit.getByTestId('doc-comments-panel-thread').filter({ hasText: body }).first()
   const part = (body, id) => thread(body).getByTestId(id)

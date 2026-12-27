@@ -29,7 +29,7 @@
 //! A KDM state that refuses a write or an undo is left ([`Session::kdm_resets`]): the document keeps
 //! working from its own history snapshots, and the next edit makes a fresh KDM state.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use kdm_model::DocSession;
 use kdm_model::kition_kit::kdm::{ObjectId, Origin, OriginKind, UndoScope, Version};
@@ -52,6 +52,53 @@ fn kdm_error(error: impl std::fmt::Display) -> CmdError {
 
 fn no_kdm_state() -> CmdError {
     CmdError::Failed("the document has no KDM state and none could be made".into())
+}
+
+/// Restore the ids a `.docx` cannot store before comparing it with the open
+/// document. Comment numbers can change on save. Only a unique durable id
+/// identifies the same comment, and a different author name wins.
+pub fn reconcile_file_comments(before: &Document, read: &mut Document) -> bool {
+    fn by_durable_id(doc: &Document) -> HashMap<u32, Option<u32>> {
+        let mut ids = HashMap::new();
+        for (&id, comment) in &doc.comments {
+            if let Some(key) = comment.durable_key() {
+                ids.entry(key).and_modify(|held| *held = None).or_insert(Some(id));
+            }
+        }
+        ids
+    }
+
+    let mut changed = kition_doc_docx::reconcile_people(before, read);
+    let previous = by_durable_id(before);
+    for (key, id) in by_durable_id(read) {
+        let (Some(Some(was)), Some(id)) = (previous.get(&key), id) else { continue };
+        let (Some(old), Some(comment)) = (before.comments.get(was), read.comments.get(&id)) else { continue };
+        let author = comment.author_id.is_empty() && !old.author_id.is_empty() && comment.author == old.author;
+        let mentions = !old.mentions.is_empty()
+            && !comment.mentions.is_empty()
+            && before.plain_text(StoryRef::Part(old.part)) == read.plain_text(StoryRef::Part(comment.part));
+        if !author && !mentions {
+            continue;
+        }
+        let Some(comment) = read.comments.get_mut(&id) else { continue };
+        if author {
+            comment.author_id.clone_from(&old.author_id);
+            changed = true;
+        }
+        if mentions {
+            for mention in &mut comment.mentions {
+                if mention.person == mention.name
+                    && let Some(was) = old.mentions.iter().find(|m| m.start == mention.start && m.length == mention.length && m.name == mention.name)
+                    && !was.person.is_empty()
+                    && was.person != mention.person
+                {
+                    mention.person.clone_from(&was.person);
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed
 }
 
 /// What a file of the document would lack ([`Session::lacking`]).
@@ -582,8 +629,9 @@ impl Session {
         let mut kdm = DocSession::open_snapshot(snapshot, blobs).map_err(kdm_error)?;
         let file_core = loaded.as_ref().map(|doc| doc.properties.clone());
         let mut is_file = true;
+        let word_package = names.is_some();
         let opened = loaded.as_ref().zip(names).map(|(doc, names)| Opened::read(file, names, doc.clone())).unwrap_or_default();
-        if let Some(doc) = loaded {
+        if let Some(mut doc) = loaded {
             let mut unstamped = doc.clone();
             crate::session::copy_stamp(&kdm.document().properties, &mut unstamped.properties);
             // As the file alone opens: what has no id in it has the one its place there gives it, and
@@ -596,6 +644,9 @@ impl Session {
                 if file_unchanged {
                     is_file = false;
                 } else if kdm_model::holds_comments(name, file) {
+                    if word_package {
+                        reconcile_file_comments(kdm.document(), &mut doc);
+                    }
                     kdm.record(&Origin::system("import"), &doc).map_err(kdm_error)?;
                 } else {
                     // A format with no place for comments (`.html`): the stored comments are the

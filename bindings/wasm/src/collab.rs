@@ -523,10 +523,29 @@ impl kition_kit::comments::OwnComments for DocDocument {
 
 impl kition_kit::comments::CommentMembers for DocDocument {
     fn reconcile_comments(&mut self, part: &kition_kit::kdm::comments_part::KitionComments) -> Result<Value, String> {
+        use kition_kit::comments::{OwnComments, Restoration, restorations};
+
         // Every comment an object of the KDM state first: the part names them by their objects' ids.
         self.session().hold_comments().map_err(engine_error)?;
-        let changed = kition_kit::comments::reconcile_own(self, part).map_err(engine_error)?;
-        serde_json::to_value(if changed { Damage::Full } else { Damage::None }).map_err(engine_error)
+        let edits = restorations(&self.comment_list().map_err(engine_error)?, part).map_err(engine_error)?;
+        let mut edits: std::collections::HashMap<_, _> = edits.into_iter().map(|edit| (edit.id.clone(), edit)).collect();
+        // An unnamed writer's id is also the name in the file. The two lists
+        // show the same author even when the file has lost the principal.
+        {
+            let session = self.session.borrow();
+            for written in part.threads.iter().flat_map(|t| &t.comments).filter(|c| c.name.is_none() && !c.author.is_empty()) {
+                let Some(id) = kition_doc_engine::cmd::review::comment_by_key(&session, &written.id) else { continue };
+                if session.doc.comments.get(&id).is_some_and(|c| c.author_id.is_empty() && c.author == written.author) {
+                    let edit = edits.entry(written.id.clone()).or_insert_with_key(|id| Restoration { id: id.clone(), author: None, mentions: None });
+                    edit.author = Some(written.author.clone());
+                }
+            }
+        }
+        if edits.is_empty() {
+            return serde_json::to_value(Damage::None).map_err(engine_error);
+        }
+        self.restore_comments(&edits.into_values().collect::<Vec<_>>()).map_err(engine_error)?;
+        serde_json::to_value(Damage::Full).map_err(engine_error)
     }
 
     /// `edit`: no limit beyond the engine's own; `comment`: only comments are written, and only
@@ -735,6 +754,71 @@ mod tests {
         let blobs = doc.blobs().unwrap();
         let reopened = DocDocument::open_with_kdm_state("Document.docx", &bytes, &snapshot, &blobs).unwrap();
         assert_eq!(reopened.doc_id(), Some(id), "the reopened KDM state keeps the same document id");
+    }
+
+    #[test]
+    fn a_reread_keeps_comment_ids_without_trusting_a_name_alone() {
+        use kition_kit::comments::CommentMembers;
+
+        let name = "Document.docx";
+        let mut doc = DocDocument::open(name, &fixture()).unwrap();
+        doc.set_comment_identity("user:cy", "Cy");
+        doc.execute("edit.selectAll", json!({})).unwrap();
+        let mention = json!([{ "person": "user:ann", "name": "Ann", "start": 4, "length": 4 }]);
+        let thread = doc.execute("comment.add", json!({ "body": "Ask @Ann", "mentions": mention })).unwrap();
+        let agent = Origin::agent("person:local");
+        let reply = doc.execute_as("comment.reply", json!({ "id": thread["id"], "body": "On it" }), &agent).unwrap();
+        let edit = json!({ "id": reply["id"], "body": "Done" });
+        let threads = doc.execute("comment.list", json!({})).unwrap();
+        let part = json!({ "format": "kition-comments/1", "role": "mirror", "file": { "sha256": "0".repeat(64) }, "threads": threads });
+        let part = kition_kit::kdm::comments_part::parse(part.to_string().as_bytes()).unwrap();
+        let bytes = doc.save(None).unwrap();
+        doc.mark_saved();
+        let snapshot = doc.snapshot().unwrap();
+        let mut outside = DocDocument::open(name, &bytes).unwrap();
+        assert!(outside.execute_as("comment.edit", edit.clone(), &agent).unwrap_err().contains("somebody else's"));
+        outside.execute("text.insert", json!({ "text": "New " })).unwrap();
+        let changed = outside.save(None).unwrap();
+        outside.reconcile_comments(&part).unwrap();
+        outside.execute_as("comment.edit", edit.clone(), &agent).unwrap();
+        let mut fresh = DocDocument::open(name, &changed).unwrap();
+        fresh.carry_kdm_state_objects(&doc).unwrap();
+        assert!(!fresh.dirty() && !fresh.can_undo());
+        assert!(doc.reconcile_reread(&fresh).unwrap());
+        let mut reopened = DocDocument::open_with_kdm_state(name, &changed, &snapshot, &[]).unwrap();
+        for current in [&mut doc, &mut reopened] {
+            let listed = current.execute("comment.list", json!({})).unwrap();
+            let comments = &listed[0]["comments"];
+            assert_eq!(comments[0]["author"], "user:cy");
+            assert_eq!(comments[0]["mentions"][0]["person"], "user:ann");
+            assert_eq!(comments[1]["author"], "agent:local");
+            assert!(comments[1].get("name").is_none());
+            assert!(!current.session.borrow().doc.passthrough.contains_key("word/people.xml"));
+            current.execute_as("comment.edit", edit.clone(), &agent).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_new_author_or_a_reused_comment_number_gets_no_old_id() {
+        let name = "Document.docx";
+        let mut doc = DocDocument::open(name, &fixture()).unwrap();
+        doc.set_comment_identity("user:cy", "Cy");
+        doc.execute("comment.add", json!({ "body": "First" })).unwrap();
+        let bytes = doc.save(None).unwrap();
+        for renamed in [true, false] {
+            let mut read = DocDocument::open(name, &bytes).unwrap();
+            {
+                let mut session = read.session();
+                let comment = session.doc.comments.values_mut().next().unwrap();
+                if renamed {
+                    comment.author = "Ann".into();
+                } else {
+                    comment.durable_id = format!("{:08X}", u32::from_str_radix(&comment.durable_id, 16).unwrap() ^ 1);
+                }
+            }
+            read.carry_kdm_state_objects(&doc).unwrap();
+            assert!(read.session.borrow().doc.comments.values().next().unwrap().author_id.is_empty());
+        }
     }
 
     /// A `.docx` opened alone names its comments' authors and mentioned people by name only; the

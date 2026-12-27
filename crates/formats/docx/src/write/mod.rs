@@ -808,6 +808,40 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
 /// one to list.
 fn people_xml(doc: &Document, body: &[u8], entries: &[(String, Vec<u8>)]) -> Option<Vec<u8>> {
     let kept = doc.passthrough.get(PEOPLE_PART).filter(|b| !b.is_empty());
+    with_comment_authors(doc, kept.map(|b| b.as_slice()), |b| {
+        let parts: Vec<std::borrow::Cow<'_, str>> = std::iter::once(body)
+            .chain(entries.iter().filter(|(name, _)| name.starts_with("word/") && name.ends_with(".xml")).map(|(_, b)| b.as_slice()))
+            .map(String::from_utf8_lossy)
+            .collect();
+        kept_people(&String::from_utf8_lossy(b), |author| writes_in(&parts, author))
+    })
+}
+
+/// A save adds the authors listed by the comments to the file's people part.
+/// Keep the original part on reread only if both documents would add exactly
+/// those bytes. An outside change to an account or other markup stays in the part.
+pub fn reconcile_people(before: &Document, read: &mut Document) -> bool {
+    let was = before.passthrough.get(PEOPLE_PART);
+    let Some(now) = read.passthrough.get(PEOPLE_PART) else { return false };
+    if was == Some(now) || was.is_some_and(|b| b.is_empty()) {
+        return false;
+    }
+    let matches = |doc| {
+        let generated = with_comment_authors(doc, was.map(|b| b.as_slice()), |b| String::from_utf8_lossy(b).into_owned());
+        generated.as_deref() == Some(now.as_slice())
+    };
+    if !matches(before) || !matches(read) {
+        return false;
+    }
+    if let Some(bytes) = was {
+        read.passthrough.insert(PEOPLE_PART.into(), bytes.clone());
+    } else {
+        read.passthrough.remove(PEOPLE_PART);
+    }
+    true
+}
+
+fn with_comment_authors(doc: &Document, kept: Option<&[u8]>, keep: impl FnOnce(&[u8]) -> String) -> Option<Vec<u8>> {
     let listed: HashSet<String> = kept.map(|b| crate::people_accounts(b).into_keys().collect()).unwrap_or_default();
     let mut new: Vec<&str> = Vec::new();
     for c in doc.comments.values().filter(|c| c.in_people && !c.author.is_empty()) {
@@ -815,13 +849,7 @@ fn people_xml(doc: &Document, body: &[u8], entries: &[(String, Vec<u8>)]) -> Opt
             new.push(&c.author);
         }
     }
-    let kept = kept.map(|b| {
-        let parts: Vec<std::borrow::Cow<'_, str>> = std::iter::once(body)
-            .chain(entries.iter().filter(|(name, _)| name.starts_with("word/") && name.ends_with(".xml")).map(|(_, b)| b.as_slice()))
-            .map(String::from_utf8_lossy)
-            .collect();
-        kept_people(&String::from_utf8_lossy(b), |author| writes_in(&parts, author))
-    });
+    let kept = kept.map(keep);
     let kept = kept.filter(|text| text.contains("<w15:person") || !new.is_empty());
     if new.is_empty() {
         return kept.map(String::into_bytes);

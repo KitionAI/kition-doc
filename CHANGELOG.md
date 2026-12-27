@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After another program saves an open `.docx`, an agent can still edit its own comments. Reading the file again no longer reports the list of comment authors as an outside edit.
+- Joining two paragraphs no longer blocks an agent from formatting a drawing or replying to a comment elsewhere in the document.
 - Redo brings back a person's edit and its pictures after an agent has edited another paragraph. An agent can also redo its edit after the person cancels a preview.
 - Accepting a suggestion on a long passage with a picture leaves the words after it alone, also when typing has moved the passage.
 - `file.compare` tells a field or an equation from the same words typed as text in the other document, even when the whole paragraph reads alike.

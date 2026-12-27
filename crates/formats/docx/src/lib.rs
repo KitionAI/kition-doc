@@ -34,7 +34,7 @@ pub use names::Names;
 pub use over::{Named, reread, write_over};
 pub use package::{KeptPart, PEOPLE_PART, kept_part_info};
 pub use read::{chart_edited, chart_part, chart_part_items, read, stored_chart};
-pub use write::{write, write_as};
+pub use write::{reconcile_people, write, write_as};
 
 /// The PANOSE classification each font of `doc`'s kept font table declares
 /// (`Settings::font_panoses`): the table keeps them, so a stored document is given them back here.

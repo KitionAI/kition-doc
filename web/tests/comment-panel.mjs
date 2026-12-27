@@ -1,8 +1,7 @@
 // The comments panel's search, filters, sort and mentions, end to end, in a real browser against a
 // mocked host (tests/host/comments.html?as=editor&people): node tests/comment-panel.mjs [chromium|webkit]
-// The person is Mia Park (`user:mia`); the host finds people (`people.mention`) and is told who a
-// comment mentions (`people.notify`). Ann's and Bob's threads come in as an agent writes them
-// (`comment.add` with their names and times); Mia writes hers in the panel, mentioning Ann.
+// Mia Park (`user:mia`) mentions Ann in the panel. The host finds people (`people.mention`)
+// and receives mentions (`people.notify`). Ann and Bob write in their own sessions.
 // - Search narrows the list to the threads whose text says every word typed.
 // - The filters: open, resolved, all, and mine (the threads Mia wrote in or that mention her).
 // - Sort: in the document's order, or newest first.
@@ -36,8 +35,7 @@ const until = async (check, tries = 150) => {
   }
   return false
 }
-// The host's calls (`comment.list`, `file.selection`, and an agent's comments, with their writers'
-// names and times); everything Mia does is through the panel.
+// The host reads the document and resolves a thread. Mia uses the panel.
 const run = (command, params = {}) => page.evaluate(async ({ command, params }) => (await window.mock.connection.ai.run([{ command, params }], false, { origin: 'system' })).completed[0]?.result, { command, params })
 
 /** The entries of a zip archive (stored or deflated): name to text. */
@@ -90,10 +88,26 @@ try {
     await kit.getByTestId('doc-find-bar-input').fill(text)
     await until(async () => /^[1-9]/.test((await kit.getByTestId('doc-find-bar-count').textContent()) ?? '') && (await run('file.selection'))?.text === text)
   }
-  // An agent's thread on `text`, as `name` at `created`.
-  const agentThread = async (text, params) => {
+  // A host step writes as the host. Give each writer their own session on the same document.
+  const peerThread = async (text, { author, name, ...params }) => {
     await selectAsPerson(text)
-    return (await run('comment.add', params))?.id
+    const anchor = await run('comment.anchor')
+    return page.evaluate(async ({ author, name, params }) => {
+      const { default: init, DocDocument } = await import('/engine/kition_doc_kit.js')
+      await init()
+      const state = window.mock.connection.kdmState
+      const { changes, blobs } = await state.exportChanges(new ArrayBuffer(0))
+      const peer = DocDocument.openWithKdmState('Sample.docx', new Uint8Array(), new Uint8Array(changes), new Uint8Array(blobs))
+      try {
+        const since = peer.version()
+        peer.setCommentIdentity(author, name)
+        const { id } = JSON.parse(peer.execute('comment.add', JSON.stringify(params)))
+        await state.importChanges(peer.exportChanges(since).buffer, peer.blobs().buffer)
+        return id
+      } finally {
+        peer.free()
+      }
+    }, { author, name, params: { ...params, anchor } })
   }
   // The panel's threads as listed: each one's first comment.
   const listed = () => kit.locator('[data-testid="doc-comments-panel-thread"]').evaluateAll((threads) => threads.map((thread) => thread.querySelector('[data-testid="doc-comments-panel-thread-body"]')?.textContent ?? ''))
@@ -110,15 +124,15 @@ try {
   const thread = (start) => kit.getByTestId('doc-comments-panel-thread').filter({ hasText: start }).first()
   const marked = (where, person) => where.locator(`.kui-comment-mention[data-person="${person}"]`)
 
-  // Ann's, Bob's and a resolved thread of Bob's, as an agent writes them: their names, their times.
+  // Ann's thread and Bob's two threads, one resolved.
   const TITLE = 'Is the title final?'
   const LAMP = '@Mia Park can you bring one?'
   const SOURCE = 'Source for this?'
-  await agentThread('Northern Lights', { body: TITLE, author: 'user:ann', name: 'Ann Lee', created: '2020-01-01T09:00:00Z' })
-  await agentThread('A red flashlight', { body: LAMP, author: 'user:bob', name: 'Bob Stone', created: '2020-01-03T09:00:00Z', mentions: [{ person: 'user:mia', name: 'Mia Park', start: 0, length: 9 }] })
-  const resolved = await agentThread('nitrogen', { body: SOURCE, author: 'user:bob', name: 'Bob Stone', created: '2020-01-02T09:00:00Z' })
+  await peerThread('Northern Lights', { body: TITLE, author: 'user:ann', name: 'Ann Lee', created: '2020-01-01T09:00:00Z' })
+  await peerThread('A red flashlight', { body: LAMP, author: 'user:bob', name: 'Bob Stone', created: '2020-01-03T09:00:00Z', mentions: [{ person: 'user:mia', name: 'Mia Park', start: 0, length: 9 }] })
+  const resolved = await peerThread('nitrogen', { body: SOURCE, author: 'user:bob', name: 'Bob Stone', created: '2020-01-02T09:00:00Z' })
   await run('comment.resolve', { id: resolved })
-  step('three threads come in from an agent', (await comments()).length === 3, JSON.stringify(await comments()))
+  step('three threads come in from Ann and Bob', (await comments()).length === 3, JSON.stringify(await comments()))
 
   // Mia's thread, mentioning Ann: `@An` offers the host's Ann Lee.
   await selectAsPerson('charged particles')
@@ -137,7 +151,7 @@ try {
   step('it is Mia\'s', first(await threadOf('Please check'))?.author === 'user:mia', JSON.stringify(first(await threadOf('Please check'))))
   step('the panel marks the mention', await until(async () => (await marked(thread('Please check'), 'user:ann').textContent({ timeout: 1000 })) === '@Ann Lee'))
   step('the host is told once, of Ann', await until(async () => (await mock('notified')).length === 1) && JSON.stringify((await mock('notified'))[0]?.people) === JSON.stringify(['user:ann']) && (await mock('notified'))[0]?.message.includes(PLEASE), JSON.stringify(await mock('notified')))
-  step('an agent\'s mention of Mia is marked too', await until(async () => (await marked(thread('can you bring one'), 'user:mia').count()) === 1))
+  step('Bob\'s mention of Mia is marked too', await until(async () => (await marked(thread('can you bring one'), 'user:mia').count()) === 1))
 
   // Search: the threads whose text says every word typed (comment text, author, quoted text).
   await until(async () => (await listed()).length === 4)

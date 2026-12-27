@@ -21,6 +21,28 @@ fn answered(doc: &DocDocument, ids: &[Value], names: &[String]) -> BTreeMap<Stri
     answer.into_iter().map(|object| (object.id.as_str().unwrap().to_owned(), object.values.keys().cloned().collect())).collect()
 }
 
+#[test]
+fn a_joined_paragraph_still_answers_for_its_block() {
+    let mut doc = DocDocument::create("Report.docx", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "First" })).unwrap();
+    doc.execute("text.newParagraph", json!({})).unwrap();
+    doc.execute("text.insert", json!({ "text": "Second" })).unwrap();
+    let second = doc.execute("file.paragraph", json!({ "path": [1] })).unwrap();
+    let number = second["paragraph"]["props"]["paragraphId"].as_u64().unwrap();
+    let id = json!(format!("para:{number:08X}"));
+    doc.snapshot().unwrap();
+    let start = json!({ "block": 1, "off": 0 });
+    doc.execute("select.range", json!({ "anchor": start, "focus": start })).unwrap();
+    doc.execute("text.backspace", json!({})).unwrap();
+    let ids = std::slice::from_ref(&id);
+    assert_eq!(doc.gone(ids, &[]).unwrap(), ids);
+    let all = doc.derived(&[], &[]).unwrap();
+    let joined = all.iter().find(|item| item.id == id).unwrap();
+    assert!(declared()["Block"].iter().all(|name| joined.values.get(name) == Some(&Value::Null)));
+    let one = answered(&doc, ids, &["comments".into()]);
+    assert_eq!(one, BTreeMap::from([(id.as_str().unwrap().to_owned(), BTreeSet::from(["comments".into()]))]));
+}
+
 /// Paragraphs, a table with its rows and a footnote: what one kind of object has another has not, and
 /// that is answered too.
 #[test]

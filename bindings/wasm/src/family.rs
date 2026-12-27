@@ -2189,6 +2189,11 @@ impl DocDocument {
             let session = self.session.borrow();
             objects(&session.doc.body, 0, &mut held);
             session.doc.parts.values().for_each(|part| objects(&part.blocks, 0, &mut held));
+            // A joined paragraph still has a Block in the model. Its text and objects
+            // now appear in the preceding paragraph, so it has no values of its own.
+            if let Some(kdm) = session.kdm() {
+                held.extend(kdm.merged_paragraphs().into_iter().map(|id| ("Block", id)));
+            }
         }
         let wanted: std::collections::HashSet<&str> = ids.iter().filter_map(Value::as_str).collect();
         let mut at: std::collections::HashMap<Value, usize> = out.iter().enumerate().map(|(i, entry)| (entry.id.clone(), i)).collect();

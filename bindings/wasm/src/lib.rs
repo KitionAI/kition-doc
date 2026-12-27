@@ -1189,7 +1189,11 @@ impl KitDocument for DocDocument {
         self.restore_selection_state(saved)
     }
 
-    fn carry_kdm_state_objects(&mut self, _previous: &Self) -> Result<(), String> {
+    fn carry_kdm_state_objects(&mut self, previous: &Self) -> Result<(), String> {
+        if kition_doc_engine::io::is_word_package(&self.format) {
+            let previous = previous.session.borrow();
+            self.session().restore_comments(|doc| kition_doc_engine::kdm_bridge::reconcile_file_comments(&previous.doc, doc));
+        }
         self.validating_reread = true;
         Ok(())
     }

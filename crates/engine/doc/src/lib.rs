@@ -254,9 +254,8 @@ pub struct Part {
 pub struct Comment {
     /// Who wrote it, as people see them (`w:author`).
     pub author: String,
-    /// The principal id of who wrote it (Kition platform rule M23: a comment's `author` in the
-    /// KDM state), when it is not `author` itself: a comment a signed-in person made in Kition.
-    /// Empty for comments read from a file. Files do not keep it.
+    /// The writer's principal id in the shared document. An unnamed agent may also
+    /// show this id as its name. A `.docx` supplies only the name.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub author_id: String,
     pub initials: String,
@@ -294,6 +293,17 @@ pub struct Comment {
     /// Kept in Kition's own part of a `.docx`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggest: Option<Suggestion>,
+}
+
+impl Comment {
+    /// The numeric value of a valid durable id. Hex letter case does not matter.
+    pub fn durable_key(&self) -> Option<u32> {
+        let id = &self.durable_id;
+        (id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| u32::from_str_radix(id, 16).ok())
+            .flatten()
+            .filter(|v| *v > 0 && *v < 0x8000_0000)
+    }
 }
 
 /// A person a comment's text mentions: `@` and their `name` at `start` (UTF-16 units of the
@@ -1741,11 +1751,7 @@ impl Document {
     pub fn ensure_comment_ids(&mut self) -> bool {
         // Every comment with a durable id of its own, none twice (nearly always): nothing to do.
         let mut used = std::collections::HashSet::new();
-        let fine = self.comments.values().all(|c| {
-            c.durable_id.len() == 8
-                && c.durable_id.bytes().all(|b| b.is_ascii_hexdigit())
-                && u32::from_str_radix(&c.durable_id, 16).is_ok_and(|v| v > 0 && v < 0x8000_0000 && used.insert(v))
-        });
+        let fine = self.comments.values().all(|c| c.durable_key().is_some_and(|v| used.insert(v)));
         if fine {
             return false;
         }
@@ -1764,17 +1770,11 @@ impl Document {
     /// The durable id every comment has or gets ([`Self::ensure_comment_ids`]), as eight hex
     /// digits: what a session gives it and what a save writes for it (`commentsIds.xml`).
     pub fn comment_durable_ids(&self) -> BTreeMap<u32, String> {
-        fn valid(id: &str) -> Option<u32> {
-            (id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-                .then(|| u32::from_str_radix(id, 16).ok())
-                .flatten()
-                .filter(|v| *v > 0 && *v < 0x8000_0000)
-        }
         let mut used: std::collections::HashSet<u32> = std::collections::HashSet::new();
         let mut out: BTreeMap<u32, String> = BTreeMap::new();
         let mut missing: Vec<u32> = Vec::new();
         for (id, c) in &self.comments {
-            match valid(&c.durable_id) {
+            match c.durable_key() {
                 Some(v) if used.insert(v) => {
                     out.insert(*id, c.durable_id.clone());
                 }

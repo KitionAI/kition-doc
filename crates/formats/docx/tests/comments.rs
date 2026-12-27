@@ -260,6 +260,29 @@ fn a_thread_made_here_fills_every_comment_part() {
 }
 
 #[test]
+fn a_reread_keeps_outside_changes_to_the_people_part() {
+    use kition_doc_docx::{PEOPLE_PART, read, reconcile_people, write};
+
+    let mut before = thread_made_here();
+    let mut first = before.clone();
+    first.comments.remove(&1);
+    let original = part(&write(&first).unwrap(), PEOPLE_PART).unwrap();
+    before.passthrough.insert(PEOPLE_PART.into(), std::sync::Arc::new(original.into_bytes()));
+
+    let saved = write(&before).unwrap();
+    let mut again = read(&saved).unwrap();
+    let mut outside = again.clone();
+    assert!(reconcile_people(&before, &mut again));
+    assert_eq!(again.passthrough[PEOPLE_PART], before.passthrough[PEOPLE_PART]);
+    assert_eq!(part(&write(&again).unwrap(), PEOPLE_PART), part(&saved, PEOPLE_PART));
+
+    let edited = part(&saved, PEOPLE_PART).unwrap().replace("providerId=\"None\"", "providerId=\"AD\"");
+    outside.passthrough.insert(PEOPLE_PART.into(), std::sync::Arc::new(edited.clone().into_bytes()));
+    assert!(!reconcile_people(&before, &mut outside));
+    assert_eq!(outside.passthrough[PEOPLE_PART].as_slice(), edited.as_bytes());
+}
+
+#[test]
 fn a_new_author_joins_the_people_the_file_lists() {
     let w15 = r#"xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml""#;
     let people = format!(

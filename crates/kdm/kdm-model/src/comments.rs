@@ -1253,17 +1253,14 @@ pub(crate) fn read(
                 .unwrap_or_else(|| blocks_of(&body));
             let part = minters.parts.mint(known.parts.get(item).copied());
             doc.parts.insert(part, Part { kind: PartKind::Comment, blocks });
-            let (author, author_id) = match name {
-                Some(name) if name != author => (name, author),
-                Some(name) => (name, String::new()),
-                None => (author, String::new()),
-            };
             let parent = (n > 0).then(|| {
                 string(&props, "replyTo").and_then(|o| locals.comments.get(&o).copied()).filter(|p| local.contains(p) && p != id).unwrap_or(root)
             });
             let comment = Comment {
-                author,
-                author_id,
+                // A file supplies only the name. Keep the stored principal even when
+                // an unnamed agent uses its id as its display name.
+                author: name.unwrap_or_default(),
+                author_id: author,
                 initials: kdm_state.get(item, "initials")?.as_str().unwrap_or("").to_owned(),
                 date: string(&props, "date").unwrap_or_else(|| created.clone()),
                 parent,
