@@ -913,7 +913,7 @@ fn word_diff(a: &mut Paragraph, b: &Paragraph, ins: u32, del: u32) -> bool {
         for came in came.into_iter().rev() {
             let _ = match came {
                 Came::Text(text) => a.insert_text(range.end, &text, &look).map(|_| ()),
-                Came::Object(object) => a.insert_object(range.end, object, &look),
+                Came::Object(object) => a.insert_object(range.end, *object, &look),
             };
         }
         // An object that says nothing was not compared.
@@ -954,7 +954,7 @@ fn said(p: &Paragraph, range: std::ops::Range<usize>) -> (String, Vec<Said<'_>>)
 enum Came {
     Text(String),
     /// A field or an equation of the other document, as it is there.
-    Object(InlineObject),
+    Object(Box<InlineObject>),
 }
 
 /// What comes of `other`, with the objects `of`, from `range`: its words, and its fields and equations,
@@ -971,7 +971,7 @@ fn coming(other: &str, of: &[Said<'_>], range: std::ops::Range<usize>) -> Vec<Ca
             _ => continue,
         };
         if at.start >= read {
-            all.extend([text(read..at.start), Came::Object(object)]);
+            all.extend([text(read..at.start), Came::Object(Box::new(object))]);
             read = at.end;
         }
     }
