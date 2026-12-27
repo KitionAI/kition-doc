@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- What is written in a content control that shows the document's own data (a cover page's title, a field of a form bound to a data part) is saved in the data too. Other office programs show the data, so the field had its old text there. A control whose data cannot take what it says now is no longer bound to it and keeps its text.
+- What is written in a content control that shows the document's own data (a cover page's title, a field of a form bound to a data part) is saved in the data too. Other office programs show the data, so the field had its old text there. Where it is not sure which data a control shows, or what of it the words are, the control is no longer bound to it and keeps its text, and the data stays as it was.
 - Deleting all the words of a paragraph with Track Changes on leaves the paragraph when the change is accepted, and rejecting the words typed in an empty one leaves that one. The paragraph went with its words, or joined the next. What `file.compare` marks gives, accepted or rejected, the revised text or the original paragraph for paragraph.
 - A cross-reference whose result begins in one paragraph and ends in another, in a table's cell too, keeps its field around all of it. The field was left empty beside the text, which updating it then repeated.
 - A space before or after a paragraph given in points holds where the paragraph or its style had an automatic one or one in lines, on the page and in other office programs. They kept showing the other.

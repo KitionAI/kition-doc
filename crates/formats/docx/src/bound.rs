@@ -1,166 +1,164 @@
 //! Content controls bound to other data of the file (`w:dataBinding`, ECMA-376 §17.5.2.6): one of the
 //! document's properties, or an element of a custom XML part. An office program shows such a control
-//! with that data, whatever its text says, so what was filled in is written there too ([`settle`]).
-//! A control this cannot be done for is not bound any more, and shows its text ([`unbound`]).
+//! with that data, whatever its text says. What was filled in is written there too ([`settle`]), but
+//! only where all of it is sure: which element that is, that nothing else would be written over, and
+//! what the control says. Otherwise the data is left alone, and the control is not bound any more and
+//! shows its text ([`unbound`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
-use base64::Engine;
-use kition_doc_doc::{Block, Blocks, ContentControl, ControlKind, Document, InlineObject, Paragraph, PartKind, Wrapper};
+use kition_doc_doc::controls::{check_symbol, format_date, iso_date};
+use kition_doc_doc::props::{CellProps, RowProps, TableProps};
+use kition_doc_doc::{Block, Blocks, CharProps, ContentControl, ControlKind, Document, InlineObject, ParaProps, Paragraph, PartKind, Wrapper};
 use kition_office_core::original::Parts;
-use quick_xml::events::Event;
-use quick_xml::name::ResolveResult;
+use quick_xml::XmlVersion;
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::{PrefixDeclaration, ResolveResult};
 use quick_xml::reader::NsReader;
 
-use crate::package::{Rels, rels_part, rt};
-use crate::read::embed::standalone_xml;
-use crate::xml::{self, El, Node, esc};
+use crate::doc_id::{CUSTOM_XML, CUSTOM_XML_PROPS};
+use crate::package::{Rels, rel_is, rels_part, rt};
+use crate::xml::{self, El, esc, xml_char_ok};
 
-/// What `w:storeItemID` says of the document's properties, and of what a cover page asks for.
+/// What `w:storeItemID` says of the document's properties.
 const CORE: &str = "{6c3c8bc8-f283-45ae-878a-bab7291924a1}";
 const EXTENDED: &str = "{6668398d-a668-4e3e-a5eb-62b293d839f1}";
-const COVER_PAGE: &str = "{55af091b-3c7a-41e3-b477-f2fdaa23cfda}";
+/// The properties of the core part that are words, and there once at the most (ECMA-376 part 2, §11):
+/// one that is not there is made.
+const SINGLE: &[(&str, &str)] =
+    &[(DC, "title"), (DC, "subject"), (DC, "creator"), (DC, "description"), (CP, "keywords"), (CP, "category"), (CP, "contentStatus")];
+const DC: &str = "http://purl.org/dc/elements/1.1/";
+const CP: &str = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
+/// The namespaces of the parts that say which custom XML part is which.
+const DATASTORE: [&str; 2] =
+    ["http://schemas.openxmlformats.org/officeDocument/2006/customXml", "http://purl.oclc.org/ooxml/officeDocument/customXml"];
+const SIGNED: &str = "http://www.w3.org/2000/09/xmldsig#";
+const INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 /// Deepest nesting of tables followed.
 const MAX_DEPTH: usize = 16;
+/// Between the paragraphs of a control.
+const PARAGRAPH: char = '\u{2029}';
 
 /// The parts of a package, by their names.
 pub(crate) trait Package {
-    fn list(&self) -> Vec<String>;
     fn part(&self, name: &str) -> Option<&[u8]>;
-    fn give(&mut self, name: &str, bytes: Vec<u8>);
 }
 
 impl Package for Parts {
-    fn list(&self) -> Vec<String> {
-        self.names().map(str::to_owned).collect()
-    }
     fn part(&self, name: &str) -> Option<&[u8]> {
         self.get(name).map(|bytes| bytes.as_slice())
-    }
-    fn give(&mut self, name: &str, bytes: Vec<u8>) {
-        self.put(name, bytes);
     }
 }
 
 impl Package for Vec<(String, Vec<u8>)> {
-    fn list(&self) -> Vec<String> {
-        self.iter().map(|(name, _)| name.clone()).collect()
-    }
     fn part(&self, name: &str) -> Option<&[u8]> {
         self.iter().find(|(own, _)| own.eq_ignore_ascii_case(name)).map(|(_, bytes)| bytes.as_slice())
     }
-    fn give(&mut self, name: &str, bytes: Vec<u8>) {
-        if let Some((_, own)) = self.iter_mut().find(|(own, _)| own.eq_ignore_ascii_case(name)) {
-            *own = bytes;
-        }
-    }
 }
 
-/// The document as its file was read, and that file.
+/// The document as its file was read or last written, and that file.
 pub(crate) struct Was<'a> {
     pub(crate) doc: &'a Document,
     pub(crate) file: &'a Parts,
-    /// The new file has properties of its own, none of this one's.
-    pub(crate) own_properties: bool,
+    /// The controls filled in since the file was opened, whose data was written then.
+    pub(crate) filled: &'a BTreeSet<u32>,
 }
 
-/// Writes what the bound controls of `now` were filled in with to where `package`, the document as it
-/// is written, has the data they are bound to. A control that is as it was in the file (`was`) is left
-/// alone, also where the data is not what it shows; with no such file, one that shows the data is.
-/// Answers the controls that would show something else than they do here: this cannot be done for them.
-pub(crate) fn settle(package: &mut impl Package, now: &Document, was: Option<&Was<'_>>) -> HashSet<u32> {
-    let mut left = HashSet::new();
+/// What is to become of the bound controls of a document.
+#[derive(Default)]
+pub(crate) struct Settled {
+    /// The parts with data that change, as they are to be.
+    pub(crate) data: Vec<(String, Vec<u8>)>,
+    /// The controls that were filled in, and whose data says so.
+    pub(crate) filled: BTreeSet<u32>,
+    /// Those that are to be bound no more ([`unbound`]).
+    pub(crate) left: BTreeSet<u32>,
+}
+
+/// Sees to the bound controls of `now`, which is written as `package`. One that says what it did in the
+/// file (`was`) is left alone, also where the data is not what it shows. With no such file it is not
+/// known which of the two is newer: a control that shows its data is left alone, every other is `left`,
+/// and no data is written.
+pub(crate) fn settle(package: &impl Package, now: &Document, was: Option<&Was<'_>>) -> Settled {
+    let mut settled = Settled::default();
     let shown = shown(now);
     if shown.is_empty() {
-        return left;
+        return settled;
     }
     let before = was.map(|was| self::shown(was.doc)).unwrap_or_default();
     let stores = Stores::of(package);
-    // What each element is to hold, and the controls that say so.
-    let mut wanted: BTreeMap<(String, Vec<Step>), Vec<(u32, Option<String>)>> = BTreeMap::new();
-    // The elements that a control shows as they are, where it is not known what was changed.
-    let mut shows: BTreeSet<(String, Vec<Step>)> = BTreeSet::new();
+    // What each element is to say, by the controls that were filled in.
+    let mut said: BTreeMap<(&str, Place), Vec<(u32, String)>> = BTreeMap::new();
     for (id, one) in &shown {
-        let Some(binding) = &one.binding else {
-            // The way to its data is not one that is followed here.
-            if before.get(id).is_some_and(|before| !before.same(one)) {
-                left.insert(*id);
+        let found = stores.find(package, one.binding.as_ref());
+        let (Some(was), Some(before)) = (was, before.get(id)) else {
+            if !one.shows(&found) {
+                settled.left.insert(*id);
             }
             continue;
         };
-        let part = stores.part(package, binding);
-        // Without that data there is nothing it is shown with but its text. An office program makes
-        // that of a cover page itself.
-        if part.is_none() && binding.store != COVER_PAGE {
+        let same = before.same(one);
+        if same && !was.filled.contains(id) {
             continue;
         }
-        let data = part.as_deref().and_then(|part| value(package.part(part)?, &binding.steps));
-        let properties = [CORE, EXTENDED].contains(&binding.store.as_str());
-        let known = before.get(id);
-        let before = known.filter(|_| !(properties && was.is_some_and(|was| was.own_properties)));
-        let stays = match before {
-            Some(before) => before.same(one),
-            None => one.agrees(data.as_deref(), properties),
+        // Words in the place of a hint that still count as one are not told from it.
+        let hint = !same && before.control.showing_placeholder && one.control.showing_placeholder;
+        let place = match found {
+            Lead::There(part, place) if !hint => one.value(&place.data).map(|value| ((part, place), value)),
+            _ => None,
         };
-        let part = part.filter(|_| was.is_none() || known.is_some());
-        match part {
-            _ if stays && before.is_some() => {}
-            Some(part) if stays && data.is_some() && !one.control.showing_placeholder => _ = shows.insert((part, binding.steps.clone())),
-            _ if stays => {}
-            Some(part) => wanted.entry((part, binding.steps.clone())).or_default().push((*id, one.value(before, data.as_deref()))),
-            // The file has no such data, or no such control: a copy of one, whose data this is.
-            None => _ = left.insert(*id),
+        match place.filter(|((_, place), value)| place.writable || *value == place.data) {
+            Some((place, value)) => said.entry(place).or_default().push((*id, value)),
+            None => _ = settled.left.insert(*id),
         }
     }
-    for ((part, steps), said) in wanted {
-        // One value, and none that another shows already and did not change.
-        let alone =
-            !shows.contains(&(part.clone(), steps.clone())) && said.iter().all(|(_, value)| said.first().is_some_and(|(_, first)| value == first));
-        let first = said.first().and_then(|(_, value)| value.clone()).filter(|_| alone);
-        // The document says otherwise what this is, in its properties: both stay as they are said.
-        let is = |bytes: Option<&[u8]>| bytes.and_then(|bytes| value(bytes, &steps)).unwrap_or_default();
-        let other = was.filter(|was| !was.own_properties).is_some_and(|was| {
-            let written = is(package.part(&part));
-            first.as_ref() != Some(&written) && was.file.get(&part).is_some() && is(was.file.part(&part)) != written
-        });
-        let properties = stores.is_properties(&part);
-        let set = first.filter(|_| !other).and_then(|first| with_value(package.part(&part)?, &steps, &first, properties));
-        match set {
-            Some(bytes) => package.give(&part, bytes),
-            None => left.extend(said.iter().map(|(id, _)| *id)),
+    let file = was.map(|was| (was.file, Stores::of(was.file)));
+    let mut values: BTreeMap<&str, Vec<(Place, String)>> = BTreeMap::new();
+    for ((part, place), controls) in said {
+        let ids: Vec<u32> = controls.iter().map(|(id, _)| *id).collect();
+        let value = controls.first().map(|(_, value)| value.clone()).unwrap_or_default();
+        // The document says something else of itself than its file did: that was set on its own.
+        let set = || {
+            let binding = ids.first().and_then(|id| shown.get(id)?.binding.as_ref());
+            file.as_ref().is_some_and(|(file, stores)| match stores.find(*file, binding) {
+                Lead::There(_, was) => was.data != place.data,
+                _ => !place.data.is_empty(),
+            })
+        };
+        let one = controls.iter().all(|(_, other)| *other == value);
+        if one && value == place.data {
+            settled.filled.extend(ids);
+        } else if one && !set() {
+            settled.filled.extend(ids);
+            values.entry(part).or_default().push((place, value));
+        } else {
+            settled.left.extend(ids);
         }
     }
+    settled.data = values.into_iter().filter_map(|(part, values)| Some((part.to_owned(), with_values(package.part(part)?, &values)?))).collect();
     // Repeated rows are made anew from their data, so they stand for themselves once one of them does.
-    let inside = |one: &Shown| one.nested.iter().any(|id| left.contains(id));
+    let inside = |one: &Shown<'_>| one.nested.iter().any(|id| settled.left.contains(id));
     let around: Vec<u32> =
         shown.iter().filter(|(_, one)| one.control.kind == ControlKind::RepeatingSection && inside(one)).map(|(id, _)| *id).collect();
-    left.extend(around);
-    left
+    settled.left.extend(around);
+    settled
 }
 
-/// `doc` with the controls `ids` bound to nothing. What says that such a control shows a hint goes too:
-/// it was filled in.
-pub(crate) fn unbound(doc: &Document, ids: &HashSet<u32>) -> Document {
-    fn free(wrappers: &mut [Wrapper], ids: &HashSet<u32>) {
+/// `doc` with the controls `ids` bound to nothing.
+pub(crate) fn unbound<'a>(doc: &'a Document, ids: &BTreeSet<u32>) -> Cow<'a, Document> {
+    fn free(wrappers: &mut [Wrapper], ids: &BTreeSet<u32>) {
         for wrapper in wrappers.iter_mut().filter(|wrapper| ids.contains(&wrapper.id)) {
-            let Ok(mut root) = xml::parse(wrapper.xml.as_bytes()) else { continue };
-            for pr in root.kids.iter_mut() {
-                if let Node::El(pr) = pr
-                    && pr.name == "w:sdtPr"
-                {
-                    pr.kids.retain(|kid| !matches!(kid, Node::El(kid) if is_binding(kid)));
-                }
-            }
-            let Some(free) = standalone_xml(&root) else { continue };
-            wrapper.xml = free;
-            if let Some(control) = &mut wrapper.content_control {
-                control.showing_placeholder = false;
+            // From the last to the first, so that the places before stay.
+            for binding in bindings(&wrapper.xml).into_iter().rev() {
+                wrapper.xml.replace_range(binding, "");
             }
         }
     }
-    fn holds(block: &Block, ids: &HashSet<u32>, depth: usize) -> bool {
+    fn holds(block: &Block, ids: &BTreeSet<u32>, depth: usize) -> bool {
         let any = |wrappers: &[Wrapper]| wrappers.iter().any(|wrapper| ids.contains(&wrapper.id));
         match block {
             Block::Para(p) => any(&p.wrap) || any(&p.mark.sdt) || p.runs.iter().any(|run| any(&run.props.sdt)),
@@ -173,7 +171,7 @@ pub(crate) fn unbound(doc: &Document, ids: &HashSet<u32>) -> Document {
             }
         }
     }
-    fn clear(blocks: &mut Blocks, ids: &HashSet<u32>, depth: usize) {
+    fn clear(blocks: &mut Blocks, ids: &BTreeSet<u32>, depth: usize) {
         // The others stay shared.
         for block in blocks.iter_mut().filter(|block| holds(block, ids, depth)) {
             match Arc::make_mut(block) {
@@ -193,44 +191,95 @@ pub(crate) fn unbound(doc: &Document, ids: &HashSet<u32>) -> Document {
             }
         }
     }
+    if ids.is_empty() {
+        return Cow::Borrowed(doc);
+    }
     let mut doc = doc.clone();
     clear(&mut doc.body, ids, 0);
     doc.parts.values_mut().for_each(|part| clear(&mut part.blocks, ids, 0));
-    doc
+    Cow::Owned(doc)
 }
 
-fn is_binding(e: &El) -> bool {
-    matches!(e.name.as_str(), "w:dataBinding" | "w15:dataBinding")
+/// Where the bindings are in the XML of a content control, in their order.
+fn bindings(control: &str) -> Vec<Range<usize>> {
+    let mut reader = NsReader::from_str(control);
+    let (mut out, mut depth, mut open) = (Vec::new(), 0usize, None);
+    while let Some((from, event)) = read(&mut reader) {
+        let to = position(&reader);
+        // In the control's properties, which are in the control.
+        let is = |start: &BytesStart<'_>| depth == 2 && start.local_name().as_ref() == b"dataBinding";
+        match &event {
+            Event::Empty(start) if is(start) => out.push(from..to),
+            Event::Start(start) => {
+                open = open.or(is(start).then_some(from));
+                depth += 1;
+            }
+            Event::End(_) => {
+                depth = depth.saturating_sub(1);
+                if depth == 2
+                    && let Some(from) = open.take()
+                {
+                    out.push(from..to);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What is next in a text, and where that begins; `None` where the text cannot be read on.
+fn read<'a>(reader: &mut NsReader<&'a [u8]>) -> Option<(usize, Event<'a>)> {
+    let from = position(reader);
+    reader.read_event().ok().map(|event| (from, event))
+}
+
+fn position(reader: &NsReader<&[u8]>) -> usize {
+    usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX)
+}
+
+/// Whether a name is `local` in the namespace `space`.
+fn is_named((space, name): (ResolveResult<'_>, quick_xml::name::LocalName<'_>), spaces: &[&str], local: &str) -> bool {
+    let space = match &space {
+        ResolveResult::Bound(space) => space.as_ref(),
+        ResolveResult::Unbound => &[],
+        ResolveResult::Unknown(_) => return false,
+    };
+    name.as_ref() == local.as_bytes() && spaces.iter().any(|one| one.as_bytes() == space)
 }
 
 /// Where the data of a control is.
 struct Binding {
-    /// The id of the part (`w:storeItemID`), in lower case; empty where any part may have it.
+    /// The id of the part (`w:storeItemID`), in lower case; empty where it says none.
     store: String,
     steps: Vec<Step>,
 }
 
-/// A step to an element: its namespace and name, and which of those it is.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// A step to an element: its namespace and name, and which of those it is. `None` where the path does
+/// not say: there may be one alone.
 struct Step {
     space: String,
     name: String,
-    nth: usize,
+    nth: Option<usize>,
 }
 
 impl Binding {
     /// `None` where the way to the data is not from element to element.
     fn of(e: &El) -> Option<Binding> {
         let path = e.attr("w:xpath")?.trim();
+        // The text of an element that holds nothing else is the element's.
         let path = ["/text()[1]", "/text()"].iter().find_map(|end| path.strip_suffix(end)).unwrap_or(path);
         let spaces = prefixes(e.attr("w:prefixMappings").unwrap_or_default());
         let step = |step: &str| {
             let (name, nth) = match step.split_once('[') {
-                Some((name, nth)) => (name, nth.strip_suffix(']')?.trim().parse().ok().filter(|nth| *nth > 0)?),
-                None => (step, 1),
+                Some((name, nth)) => (name, Some(nth.strip_suffix(']')?.trim().parse().ok().filter(|nth| *nth > 0)?)),
+                None => (step, None),
             };
             let (prefix, name) = name.split_once(':').unwrap_or(("", name));
-            let plain = |name: &str| !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'));
+            let plain = |name: &str| {
+                name.starts_with(|c: char| c.is_alphabetic() || c == '_') && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            };
             let space = if prefix.is_empty() { String::new() } else { spaces.get(prefix)?.clone() };
             plain(name).then(|| Step { space, name: name.to_owned(), nth })
         };
@@ -241,24 +290,45 @@ impl Binding {
 
 /// The namespaces of `xmlns:ns0='urn:one' xmlns:ns1="urn:two"`, by their prefixes.
 fn prefixes(mappings: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for one in mappings.split("xmlns:").skip(1) {
-        let Some((prefix, rest)) = one.split_once('=') else { continue };
-        let rest = rest.trim_start();
-        let Some(quote) = rest.chars().next().filter(|c| matches!(c, '\'' | '"')) else { continue };
-        if let Some(space) = rest.get(1..).and_then(|rest| rest.split(quote).next()) {
-            out.insert(prefix.trim().to_owned(), space.to_owned());
-        }
-    }
-    out
+    let text = format!("<x {mappings}/>");
+    let Ok(Event::Empty(tag)) = NsReader::from_str(&text).read_event() else { return HashMap::new() };
+    let mapping = |attribute: quick_xml::events::attributes::Attribute<'_>| {
+        let Some(PrefixDeclaration::Named(prefix)) = attribute.key.as_namespace_binding() else { return None };
+        Some((String::from_utf8_lossy(prefix).into_owned(), attribute.normalized_value(XmlVersion::Implicit1_0).ok()?.into_owned()))
+    };
+    tag.attributes().flatten().filter_map(mapping).collect()
 }
 
 /// The parts with data, by what a binding calls them.
 struct Stores {
     core: Option<String>,
     extended: Option<String>,
-    /// The custom XML parts, each with its id in lower case.
+    /// The custom XML parts the document leads to, each with its id in lower case.
     custom: Vec<(String, String)>,
+}
+
+/// Where a binding leads.
+enum Lead<'a> {
+    /// To this place of this part.
+    There(&'a str, Place),
+    /// To nothing: there is no such part, or no such element in it.
+    Nothing,
+    /// That is not sure.
+    Unsure,
+}
+
+/// The place of an element's text in a part. What is written there is `open`, the text and `close`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    start: usize,
+    end: usize,
+    /// The tags around the text where the part has no such element, or it is one tag.
+    open: String,
+    close: String,
+    /// What the element says.
+    data: String,
+    /// Nothing else is changed when it says something else.
+    writable: bool,
 }
 
 impl Stores {
@@ -267,179 +337,388 @@ impl Stores {
             let root = package.part(&rels_part(name)).and_then(|bytes| xml::parse(bytes).ok());
             root.map(|root| Rels::of(&root, name)).unwrap_or_default()
         };
+        let inside = |name: &str, kind: &str| {
+            let mut parts: Vec<String> = Vec::new();
+            for lead in leads(name).list.into_iter().filter(|lead| !lead.external && rel_is(&lead.kind, kind)) {
+                if !parts.iter().any(|part| part.eq_ignore_ascii_case(&lead.target)) {
+                    parts.push(lead.target);
+                }
+            }
+            parts
+        };
+        let with_id = |part: String| {
+            let id = match inside(&part, CUSTOM_XML_PROPS).as_slice() {
+                [properties] => package.part(properties).and_then(store_id),
+                _ => None,
+            };
+            (part, id.unwrap_or_default())
+        };
         let root = leads("");
         let single = |kind: &str| root.by_type(kind).filter(|lead| !lead.external).map(|lead| lead.target.clone());
-        let mut custom = Vec::new();
-        for name in package.list().into_iter().filter(|name| !name.ends_with(".rels") && name != "[Content_Types].xml") {
-            let Some(props) = leads(&name).by_type(crate::doc_id::CUSTOM_XML_PROPS).filter(|lead| !lead.external).map(|lead| lead.target.clone())
-            else {
-                continue;
-            };
-            let item = package.part(&props).and_then(|bytes| xml::parse(bytes).ok());
-            let id = item.and_then(|item| item.attrs.into_iter().find(|(name, _)| name.rsplit(':').next() == Some("itemID")));
-            custom.push((name, id.map(|(_, id)| id.trim().to_ascii_lowercase()).unwrap_or_default()));
-        }
-        Stores { core: single(rt::CORE), extended: single(rt::APP), custom }
+        let custom = single(rt::OFFICE_DOC).map(|main| inside(&main, CUSTOM_XML)).unwrap_or_default();
+        Stores { core: single(rt::CORE), extended: single(rt::APP), custom: custom.into_iter().map(with_id).collect() }
     }
 
-    /// The part `binding` leads to.
-    fn part(&self, package: &impl Package, binding: &Binding) -> Option<String> {
-        match binding.store.as_str() {
-            CORE => self.core.clone(),
-            EXTENDED => self.extended.clone(),
-            // Any part that has such an element.
-            "" => self
-                .custom
-                .iter()
-                .map(|(name, _)| name)
-                .find(|name| package.part(name).and_then(|bytes| value(bytes, &binding.steps)).is_some())
-                .cloned(),
-            store => self.custom.iter().find(|(_, id)| id == store).map(|(name, _)| name.clone()),
+    /// Where `binding` leads in `package`, whose parts these are.
+    fn find(&self, package: &impl Package, binding: Option<&Binding>) -> Lead<'_> {
+        let Some(binding) = binding.filter(|binding| !binding.store.is_empty()) else { return Lead::Unsure };
+        let parts: Vec<&str> = match binding.store.as_str() {
+            CORE => self.core.as_deref().into_iter().collect(),
+            EXTENDED => self.extended.as_deref().into_iter().collect(),
+            store => self.custom.iter().filter(|(_, id)| id == store).map(|(part, _)| part.as_str()).collect(),
+        };
+        let part = match parts.as_slice() {
+            [] => return Lead::Nothing,
+            [part] => *part,
+            _ => return Lead::Unsure,
+        };
+        let text = package.part(part).and_then(|bytes| std::str::from_utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)).ok());
+        let Some(way) = text.and_then(|text| Way::through(text, &binding.steps)) else { return Lead::Unsure };
+        match way.to {
+            Some(place) => Lead::There(part, Place { writable: place.writable && !way.signed, ..place }),
+            // A property that is not there says nothing.
+            None if binding.store == CORE => Lead::There(part, way.property(&binding.steps)),
+            None if binding.store == EXTENDED => Lead::There(part, Place::none()),
+            None => Lead::Nothing,
+        }
+    }
+}
+
+/// The id a custom XML part has by its properties part (`ds:itemID`), in lower case.
+fn store_id(bytes: &[u8]) -> Option<String> {
+    let mut reader = NsReader::from_reader(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes));
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(start) | Event::Empty(start) => {
+                let names = reader.resolver();
+                if !is_named(names.resolve_element(start.name()), &DATASTORE, "datastoreItem") {
+                    return None;
+                }
+                let id = start.attributes().flatten().find(|own| is_named(names.resolve_attribute(own.key), &DATASTORE, "itemID"))?;
+                return Some(id.normalized_value(XmlVersion::Implicit1_0).ok()?.trim().to_ascii_lowercase());
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
+
+/// The way of some steps through a part.
+struct Way {
+    /// The element it ends in; `None` where there is none.
+    to: Option<Place>,
+    /// Something in the part is signed.
+    signed: bool,
+    /// The place before the end of the first element, where that is the way's and holds none of the
+    /// second step's name.
+    end: Option<usize>,
+}
+
+impl Way {
+    /// `None` where the text cannot be read, the steps lead to more than one element, or the one they
+    /// lead to holds something else than text.
+    fn through(text: &str, steps: &[Step]) -> Option<Way> {
+        let mut reader = NsReader::from_str(text);
+        let mut way = Way { to: None, signed: false, end: None };
+        // How deep it is, how many of the elements it is in are the way's, and how many of each step's
+        // name were there.
+        let (mut depth, mut gone, mut seen) = (0usize, 0usize, vec![0usize; steps.len()]);
+        // The element it ends in, while that is open.
+        let mut inside: Option<Place> = None;
+        loop {
+            let (from, event) = read(&mut reader)?;
+            let to = position(&reader);
+            if let Some(place) = &mut inside {
+                match &event {
+                    Event::Text(words) => place.data.push_str(&words.xml_content(XmlVersion::Implicit1_0).ok()?),
+                    Event::GeneralRef(name) => match name.resolve_char_ref().ok()? {
+                        Some(c) => place.data.push(c),
+                        None => place.data.push_str(resolve_predefined_entity(&name.decode().ok()?)?),
+                    },
+                    Event::End(_) => {
+                        place.end = from;
+                        way.to = inside.take();
+                    }
+                    _ => return None,
+                }
+            }
+            match &event {
+                Event::Decl(says) => {
+                    let utf8 = |name: &[u8]| name.eq_ignore_ascii_case(b"utf-8") || name.eq_ignore_ascii_case(b"us-ascii");
+                    if says.encoding().is_some_and(|name| !name.is_ok_and(|name| utf8(&name))) {
+                        return None;
+                    }
+                }
+                Event::DocType(_) => return None,
+                Event::Start(start) | Event::Empty(start) => {
+                    let closed = matches!(event, Event::Empty(_));
+                    let names = reader.resolver();
+                    way.signed |= is_named(names.resolve_element(start.name()), &[SIGNED], "Signature");
+                    let step = steps
+                        .get(gone)
+                        .filter(|step| depth == gone && is_named(names.resolve_element(start.name()), &[step.space.as_str()], &step.name));
+                    if let (Some(step), Some(seen)) = (step, seen.get_mut(gone)) {
+                        *seen += 1;
+                        if step.nth.is_none() && *seen > 1 {
+                            return None;
+                        }
+                        if step.nth.is_none_or(|nth| nth == *seen) {
+                            if gone + 1 == steps.len() {
+                                let mut place = Place { start: to, end: to, writable: true, ..Place::none() };
+                                for own in start.attributes() {
+                                    // It says of itself that it has no value.
+                                    place.writable &= !is_named(names.resolve_attribute(own.ok()?.key), &[INSTANCE], "nil");
+                                }
+                                if closed {
+                                    let tag = text.get(from..to)?.strip_suffix("/>")?.trim_end();
+                                    let name = std::str::from_utf8(start.name().as_ref()).ok()?.to_owned();
+                                    way.to = Some(Place { start: from, open: format!("{tag}>"), close: format!("</{name}>"), ..place });
+                                } else {
+                                    inside = Some(place);
+                                }
+                            }
+                            gone += usize::from(!closed);
+                        }
+                    }
+                    depth += usize::from(!closed);
+                    if depth > xml::MAX_DEPTH {
+                        return None;
+                    }
+                }
+                Event::End(_) => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        way.end = Some(from).filter(|_| gone == 1 && seen.get(1) == Some(&0));
+                    }
+                    if gone > depth {
+                        gone = depth;
+                        seen.iter_mut().skip(gone + 1).for_each(|seen| *seen = 0);
+                    }
+                }
+                Event::Eof => return (depth == 0 && !text.trim().is_empty()).then_some(way),
+                _ => {}
+            }
         }
     }
 
-    fn is_properties(&self, part: &str) -> bool {
-        [&self.core, &self.extended].into_iter().flatten().any(|name| name == part)
+    /// Where the property that is not there can be made; nowhere, unless it is one of [`SINGLE`].
+    fn property(&self, steps: &[Step]) -> Place {
+        let first = |step: &Step| step.nth.is_none_or(|nth| nth == 1);
+        match (steps, self.end) {
+            ([root, step], Some(end))
+                if first(root) && first(step) && !self.signed && SINGLE.contains(&(step.space.as_str(), step.name.as_str())) =>
+            {
+                let (open, close) = (format!("<{} xmlns=\"{}\">", step.name, step.space), format!("</{}>", step.name));
+                Place { start: end, end, open, close, writable: true, ..Place::none() }
+            }
+            _ => Place::none(),
+        }
     }
+}
+
+impl Place {
+    /// No element, and nowhere to make one.
+    fn none() -> Place {
+        Place { start: 0, end: 0, open: String::new(), close: String::new(), data: String::new(), writable: false }
+    }
+}
+
+/// The part with each of the `values`, which are in their order, in its place.
+fn with_values(bytes: &[u8], values: &[(Place, String)]) -> Option<Vec<u8>> {
+    let mark = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
+    let mut out = bytes.to_vec();
+    for (place, value) in values.iter().rev() {
+        let range = place.start + mark..place.end + mark;
+        out.get(range.clone())?;
+        out.splice(range, format!("{}{}{}", place.open, esc(value), place.close).into_bytes());
+    }
+    Some(out)
 }
 
 /// What a bound control shows.
-struct Shown {
-    control: ContentControl,
+struct Shown<'a> {
+    control: &'a ContentControl,
+    /// `None` where the way to its data is not one that is followed here.
     binding: Option<Binding>,
     /// How its data says a date (`w:storeMappedDataAs`).
     date_as: String,
-    /// Its text without what is deleted in it, a line for each paragraph.
+    /// What a check box shows as it is.
+    symbol: char,
+    /// Its text without what is deleted in it.
     text: String,
     /// The same without the text of the bound controls in it.
     own: String,
+    /// It is around whole paragraphs, the last of which ends its text.
+    paragraphs: bool,
     /// The controls in it.
     nested: Vec<u32>,
-    pictures: Vec<Arc<Vec<u8>>>,
+    pictures: Vec<&'a [u8]>,
     /// It holds something else than words: a field, a note.
     other: bool,
+    /// Something in it is inserted or deleted, which nobody accepted yet.
+    tracked: bool,
+    /// How it looks, for one that is not of words alone.
+    look: Vec<Look<'a>>,
 }
 
-impl Shown {
+/// A piece of what a control shows, with its formatting.
+#[derive(PartialEq)]
+enum Look<'a> {
+    Words(String, Box<CharProps>),
+    Object(&'a InlineObject),
+    Paragraph(Box<ParaProps>),
+    Cell(&'a CellProps),
+    Row(&'a RowProps),
+    Table(&'a TableProps, &'a [f32]),
+}
+
+impl<'a> Shown<'a> {
     /// `None` for one that is not bound.
-    fn of(wrapper: &Wrapper) -> Option<Shown> {
+    fn of(wrapper: &'a Wrapper) -> Option<Shown<'a>> {
         let control = wrapper.content_control.as_deref().filter(|_| wrapper.xml.contains("dataBinding"))?;
         let root = xml::parse(wrapper.xml.as_bytes()).ok()?;
         let pr = root.child("w:sdtPr")?;
-        let binding = Binding::of(pr.els().find(|e| is_binding(e))?);
+        let binding = Binding::of(pr.els().find(|e| matches!(e.name.as_str(), "w:dataBinding" | "w15:dataBinding"))?);
         let date_as = pr.child("w:date").and_then(|date| date.child_val("w:storeMappedDataAs")).unwrap_or("dateTime").to_owned();
-        let control = control.clone();
-        Some(Shown { control, binding, date_as, text: String::new(), own: String::new(), nested: Vec::new(), pictures: Vec::new(), other: false })
+        Some(Shown {
+            control,
+            binding,
+            date_as,
+            symbol: check_symbol(&wrapper.xml, control.checked),
+            text: String::new(),
+            own: String::new(),
+            paragraphs: false,
+            nested: Vec::new(),
+            pictures: Vec::new(),
+            other: false,
+            tracked: false,
+            look: Vec::new(),
+        })
     }
 
     /// Whether this shows what `is` does.
-    fn same(&self, is: &Shown) -> bool {
-        let of = |one: &Shown| (one.control.checked, one.control.date.clone());
+    fn same(&self, is: &Shown<'_>) -> bool {
         if is.control.kind == ControlKind::RepeatingSection {
             // What is in the bound controls in it is theirs.
             return self.own == is.own && self.nested == is.nested;
         }
-        let hint = self.control.showing_placeholder == is.control.showing_placeholder;
-        hint && self.text == is.text && self.pictures == is.pictures && of(self) == of(is)
+        let of = |one: &Shown<'_>| (one.control.showing_placeholder, one.control.checked, one.control.date.clone());
+        of(self) == of(is) && self.text == is.text && self.pictures == is.pictures && self.look == is.look
     }
 
-    /// Its text where that is one line of words.
-    fn line(&self) -> Option<&str> {
-        (!self.other && self.pictures.is_empty() && !self.text.contains(char::is_control)).then_some(self.text.as_str())
+    /// Its text, where that is words, tabs and line breaks alone.
+    fn words(&self) -> Option<&str> {
+        let is_word = |c: char| xml_char_ok(c) && !matches!(c, '\r' | PARAGRAPH);
+        (!self.other && !self.tracked && self.pictures.is_empty() && self.text.chars().all(is_word)).then_some(self.text.as_str())
     }
 
-    /// The item of a list whose name is shown.
+    /// The day a date control shows, where its whole text is that day in its own format.
+    fn day(&self) -> Option<(i32, u32, u32)> {
+        let day = day(self.control.date.as_deref()?)?;
+        (format_date(day, self.control.date_format.as_deref()) == self.words()?).then_some(day)
+    }
+
+    /// What the one item of a list says whose name is shown, where no other says the same.
     fn item(&self) -> Option<&str> {
-        let item = self.control.options.iter().find(|item| item.label == self.text)?;
-        Some(if item.value.is_empty() { &item.label } else { &item.value })
+        let words = self.words()?;
+        let one = |of: &dyn Fn(&kition_doc_doc::ControlOption) -> bool| {
+            let mut items = self.control.options.iter().filter(|item| of(item));
+            items.next().filter(|_| items.next().is_none())
+        };
+        let item = one(&|item| item.label == words)?;
+        one(&|other| other.value == item.value).filter(|item| !item.value.is_empty()).map(|item| item.value.as_str())
     }
 
-    /// What its data is to say; `before`, what it showed in the file. `None` where that cannot be told.
-    fn value(&self, before: Option<&Shown>, data: Option<&str>) -> Option<String> {
-        // One that still says that it shows a hint, with other words than the hint's, was typed in.
-        if self.control.showing_placeholder && before.is_none_or(|before| !before.control.showing_placeholder || before.text == self.text) {
+    /// Whether `data` is what it shows, for sure.
+    fn says(&self, data: &str) -> bool {
+        if self.control.showing_placeholder {
+            return data.is_empty();
+        }
+        match self.control.kind {
+            ControlKind::Text => self.words() == Some(data),
+            ControlKind::ComboBox | ControlKind::ListBox => match self.item() {
+                Some(value) => value == data,
+                None => self.words() == Some(data) && !self.control.options.iter().any(|item| item.label == data),
+            },
+            ControlKind::Date if self.date_as == "text" => self.words() == Some(data),
+            ControlKind::Date => self.day().is_some_and(|is| day(data) == Some(is)),
+            ControlKind::Checkbox => {
+                let is = if self.control.checked { ["1", "true"] } else { ["0", "false"] };
+                self.words() == Some(self.symbol.to_string().as_str()) && is.contains(&data)
+            }
+            ControlKind::Image | ControlKind::RichText | ControlKind::Group | ControlKind::RepeatingSection | ControlKind::Other => false,
+        }
+    }
+
+    /// What its data is to say, where it says `data` now. `None` where that cannot be told for sure.
+    fn value(&self, data: &str) -> Option<String> {
+        if self.says(data) {
+            return Some(data.to_owned());
+        }
+        if self.control.showing_placeholder {
             return Some(String::new());
         }
         match self.control.kind {
-            ControlKind::Text => self.line().map(str::to_owned),
-            ControlKind::ComboBox => self.item().or(self.line()).map(str::to_owned),
-            ControlKind::ListBox => self.item().map(str::to_owned),
-            ControlKind::Date if self.date_as == "text" => self.line().map(str::to_owned),
+            ControlKind::Text => self.words().map(str::to_owned),
+            ControlKind::ComboBox | ControlKind::ListBox => self.item().map(str::to_owned),
             ControlKind::Date => {
-                let day = self.control.date.as_deref().and_then(|date| date.get(..10))?;
-                let given = before.is_none_or(|before| before.control.date != self.control.date);
-                let time = if self.date_as == "date" { "" } else { "T00:00:00" };
-                (given && self.says(day)).then(|| format!("{day}{time}"))
+                let (year, month, day) = self.day()?;
+                Some(match self.date_as.as_str() {
+                    "text" => self.words()?.to_owned(),
+                    "date" => format!("{year:04}-{month:02}-{day:02}"),
+                    _ => format!("{year:04}-{month:02}-{day:02}T00:00:00"),
+                })
             }
             ControlKind::Checkbox => {
-                let given = before.is_none_or(|before| before.control.checked != self.control.checked);
-                let digit = data.is_some_and(|data| matches!(data.trim(), "0" | "1"));
-                let said = match (self.control.checked, digit) {
-                    (true, true) => "1",
-                    (false, true) => "0",
-                    (true, false) => "true",
-                    (false, false) => "false",
+                self.words().filter(|words| *words == self.symbol.to_string())?;
+                let other = match data {
+                    "0" => "1",
+                    "1" => "0",
+                    "false" => "true",
+                    "true" => "false",
+                    _ => return None,
                 };
-                given.then(|| said.to_owned())
+                Some(other.to_owned())
             }
-            ControlKind::Image => match self.pictures.as_slice() {
-                [picture] => Some(base64::engine::general_purpose::STANDARD.encode(picture.as_slice())),
-                _ => None,
-            },
-            ControlKind::RichText | ControlKind::Group | ControlKind::RepeatingSection | ControlKind::Other => None,
+            ControlKind::Image | ControlKind::RichText | ControlKind::Group | ControlKind::RepeatingSection | ControlKind::Other => None,
         }
     }
 
-    /// Whether the text has the year and the day of `day` (`2026-12-18`) in it.
-    fn says(&self, day: &str) -> bool {
-        let numbers: Vec<u32> = self.text.split(|c: char| !c.is_ascii_digit()).filter_map(|number| number.parse().ok()).collect();
-        let mut parts = day.split('-').map(|part| part.parse::<u32>().ok());
-        let (Some(Some(year)), Some(Some(_)), Some(Some(day)), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
-            return false;
-        };
-        (numbers.contains(&year) || numbers.contains(&(year % 100))) && numbers.contains(&day)
+    /// Whether an office program shows this with the data it is led to. Where there is none, it has
+    /// nothing but the text.
+    fn shows(&self, lead: &Lead<'_>) -> bool {
+        match lead {
+            Lead::There(_, place) => self.says(&place.data),
+            Lead::Nothing => true,
+            Lead::Unsure => false,
+        }
     }
 
-    /// Whether it shows what `data` says, as far as can be told. Properties that say nothing are the
-    /// same as none.
-    fn agrees(&self, data: Option<&str>, properties: bool) -> bool {
-        let data = match data {
-            Some(data) => data,
-            None if properties => "",
-            // An element that is not there is no data.
-            None => return true,
-        };
-        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if self.control.showing_placeholder {
-            return true;
-        }
-        match self.control.kind {
-            ControlKind::Text => self.line().is_some_and(|line| words(line) == words(data)),
-            ControlKind::ComboBox | ControlKind::ListBox => self.item() == Some(data.trim()) || words(&self.text) == words(data),
-            ControlKind::Date => words(&self.text) == words(data) || data.trim().get(..10).is_some_and(|day| self.says(day)),
-            ControlKind::Checkbox => matches!(data.trim(), "1" | "true") == self.control.checked,
-            ControlKind::Image => self.value(None, None).is_some_and(|is| is == data.split_whitespace().collect::<String>()),
-            ControlKind::RepeatingSection => true,
-            // Its data is a document of its own.
-            ControlKind::RichText | ControlKind::Group | ControlKind::Other => {
-                let letters = |text: &str| text.split_whitespace().collect::<String>();
-                let said = xml::parse(data.as_bytes()).ok().and_then(|root| root.find("w:body").map(El::deep_text));
-                letters(said.as_deref().unwrap_or(data)) == letters(&self.text)
-            }
-        }
+    /// Whether its data would have to say how it looks.
+    fn has_look(&self) -> bool {
+        matches!(self.control.kind, ControlKind::RichText | ControlKind::Group | ControlKind::Other)
     }
 }
 
+/// The day of `2026-12-18` or `2026-12-18T00:00:00Z`.
+fn day(date: &str) -> Option<(i32, u32, u32)> {
+    let (day, time) = date.split_at_checked(10)?;
+    matches!(time.strip_suffix('Z').unwrap_or(time), "" | "T00:00:00").then(|| iso_date(day))?
+}
+
 /// The bound controls of `doc` by their ids, with what they show.
-fn shown(doc: &Document) -> BTreeMap<u32, Shown> {
+fn shown(doc: &Document) -> BTreeMap<u32, Shown<'_>> {
     let mut found = Found { doc, all: BTreeMap::new() };
     for blocks in std::iter::once(&doc.body).chain(doc.parts.values().filter(|part| part.kind != PartKind::Comment).map(|part| &part.blocks)) {
         found.blocks(blocks, &mut Vec::new(), 0);
     }
-    let mut all: BTreeMap<u32, Shown> = found.all.into_iter().filter_map(|(id, one)| Some((id, one?))).collect();
-    for one in all.values_mut() {
+    let mut all: BTreeMap<u32, Shown<'_>> = found.all.into_iter().filter_map(|(id, one)| Some((id, one?))).collect();
+    for one in all.values_mut().filter(|one| one.paragraphs) {
+        // The end of the last paragraph, which nobody wrote.
         for text in [&mut one.text, &mut one.own] {
-            text.truncate(text.trim_end_matches('\n').len());
+            if text.ends_with(PARAGRAPH) {
+                text.pop();
+            }
         }
     }
     all
@@ -448,7 +727,7 @@ fn shown(doc: &Document) -> BTreeMap<u32, Shown> {
 struct Found<'a> {
     doc: &'a Document,
     /// Every control there is; `None` for one that is not bound.
-    all: BTreeMap<u32, Option<Shown>>,
+    all: BTreeMap<u32, Option<Shown<'a>>>,
 }
 
 impl<'a> Found<'a> {
@@ -462,10 +741,17 @@ impl<'a> Found<'a> {
                 }
                 Block::Table(t) if depth < MAX_DEPTH => {
                     around.extend(&t.wrap);
+                    self.enter(around);
+                    self.look(around, || Look::Table(&t.props, &t.grid));
                     for row in &t.rows {
                         let table = around.len();
                         around.extend(&row.wrap);
-                        row.cells.iter().for_each(|cell| self.blocks(&cell.blocks, around, depth + 1));
+                        self.enter(around);
+                        self.look(around, || Look::Row(&row.props));
+                        for cell in &row.cells {
+                            self.look(around, || Look::Cell(&cell.props));
+                            self.blocks(&cell.blocks, around, depth + 1);
+                        }
                         around.truncate(table);
                     }
                 }
@@ -486,19 +772,29 @@ impl<'a> Found<'a> {
                 self.enter(around);
             }
             let held: Vec<&InlineObject> = objects.by_ref().take(text.matches(kition_doc_doc::para::OBJ).count()).collect();
+            if props.ins.is_some() || props.del.is_some() {
+                self.each(around, |one| one.tracked = true);
+            }
             if !around.is_empty() && props.del.is_none() {
-                self.say(around, &text.replace(kition_doc_doc::para::OBJ, ""));
+                let words = text.replace(kition_doc_doc::para::OBJ, "");
+                self.say(around, &words);
+                self.look(around, || {
+                    let look = CharProps { sdt: Vec::new(), control: None, ins: None, del: None, fmt_change: None, ..props.clone() };
+                    Look::Words(words.clone(), Box::new(look))
+                });
                 held.into_iter().for_each(|object| self.object(around, object));
             }
             around.truncate(outside);
         }
         if !around.is_empty() {
-            self.say(around, "\n");
+            self.say(around, &PARAGRAPH.to_string());
+            self.each(around, |one| one.paragraphs = true);
+            self.look(around, || Look::Paragraph(Box::new(ParaProps { para_id: None, control: None, fmt_change: None, ..p.props.clone() })));
         }
     }
 
     /// The controls `around` a place are there, each in those before it.
-    fn enter(&mut self, around: &[&Wrapper]) {
+    fn enter(&mut self, around: &[&'a Wrapper]) {
         for (at, wrapper) in around.iter().enumerate().filter(|(_, wrapper)| wrapper.content_control.is_some()) {
             self.all.entry(wrapper.id).or_insert_with(|| Shown::of(wrapper));
             for outer in around.iter().take(at) {
@@ -507,6 +803,14 @@ impl<'a> Found<'a> {
                 {
                     outer.nested.push(wrapper.id);
                 }
+            }
+        }
+    }
+
+    fn each(&mut self, around: &[&Wrapper], f: impl Fn(&mut Shown<'a>)) {
+        for wrapper in around {
+            if let Some(Some(one)) = self.all.get_mut(&wrapper.id) {
+                f(one);
             }
         }
     }
@@ -525,201 +829,107 @@ impl<'a> Found<'a> {
         }
     }
 
-    fn object(&mut self, around: &[&Wrapper], object: &InlineObject) {
+    fn look(&mut self, around: &[&Wrapper], look: impl Fn() -> Look<'a>) {
+        self.each(around, |one| {
+            if !one.has_look() {
+                return;
+            }
+            match (one.look.last_mut(), look()) {
+                // Two runs that look alike are one.
+                (Some(Look::Words(words, of)), Look::Words(more, is)) if *of == is => words.push_str(&more),
+                (_, look) => one.look.push(look),
+            }
+        });
+    }
+
+    fn object(&mut self, around: &[&Wrapper], object: &'a InlineObject) {
         let picture = match object {
-            InlineObject::Image { media, .. } => self.doc.media.get(media).cloned(),
+            InlineObject::Image { media, .. } => self.doc.media.get(media).map(|bytes| bytes.as_slice()),
             _ => None,
         };
         let mark = match object {
             InlineObject::Opaque { xml, text, .. } => xml.is_empty() && text.is_empty(),
             object => object.is_range_end() || matches!(object, InlineObject::BookmarkStart { .. } | InlineObject::CommentStart { .. }),
         };
-        for wrapper in around {
-            if let Some(Some(one)) = self.all.get_mut(&wrapper.id) {
-                match &picture {
-                    Some(picture) => one.pictures.push(Arc::clone(picture)),
-                    None => one.other |= !mark,
-                }
-            }
-        }
-    }
-}
-
-/// Where an element is in a text: its start tag, what is in it, and whether it is one tag.
-struct Place {
-    tag: Range<usize>,
-    inside: Range<usize>,
-    closed: bool,
-}
-
-/// Where the way to an element ends.
-enum End {
-    There(Place),
-    /// What it would be in is there: the place before the end of that.
-    In(usize),
-}
-
-/// The element `steps` lead to. `None` where they lead to none, or the text cannot be read.
-fn find(text: &str, steps: &[Step]) -> Option<End> {
-    let mut reader = NsReader::from_str(text);
-    // How deep it is, how many of the steps are gone, and how many elements of the next one were there.
-    let (mut depth, mut gone, mut seen) = (0usize, 0usize, 0usize);
-    let mut tag: Option<Range<usize>> = None;
-    loop {
-        let from = usize::try_from(reader.buffer_position()).ok()?;
-        let (space, event) = reader.read_resolved_event().ok()?;
-        let (start, closed) = match &event {
-            Event::Start(start) => (Some(start), false),
-            Event::Empty(start) => (Some(start), true),
-            _ => (None, false),
-        };
-        let is_next = start.is_some_and(|start| {
-            let space = match &space {
-                ResolveResult::Bound(space) => space.as_ref(),
-                _ => &[],
-            };
-            depth == gone && steps.get(gone).is_some_and(|step| step.space.as_bytes() == space && start.local_name().as_ref() == step.name.as_bytes())
+        self.each(around, |one| match picture {
+            Some(picture) => one.pictures.push(picture),
+            None => one.other |= !mark,
         });
-        let done = matches!(event, Event::Eof);
-        let ends = matches!(event, Event::End(_));
-        let starts = start.is_some();
-        let to = usize::try_from(reader.buffer_position()).ok()?;
-        if done {
-            return None;
-        }
-        if is_next {
-            seen += 1;
-            if steps.get(gone).is_some_and(|step| step.nth == seen) {
-                let last = gone + 1 == steps.len();
-                match (last, closed) {
-                    (true, true) => return Some(End::There(Place { tag: from..to, inside: to..to, closed: true })),
-                    (false, true) => return None,
-                    (last, false) => {
-                        (gone, seen) = (gone + 1, 0);
-                        if last {
-                            tag = Some(from..to);
-                        }
-                    }
-                }
-            }
-        }
-        if starts && !closed {
-            depth += 1;
-        } else if ends {
-            depth = depth.checked_sub(1)?;
-            if depth < gone {
-                return match tag {
-                    Some(tag) => Some(End::There(Place { inside: tag.end..from, tag, closed: false })),
-                    None => (gone + 1 == steps.len()).then_some(End::In(from)),
-                };
-            }
+        if !mark {
+            self.look(around, || Look::Object(object));
         }
     }
-}
-
-fn utf8(bytes: &[u8]) -> Option<&str> {
-    std::str::from_utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)).ok()
-}
-
-/// The text of the element `steps` lead to; `None` where there is none, or it holds others.
-fn value(bytes: &[u8], steps: &[Step]) -> Option<String> {
-    let text = utf8(bytes)?;
-    let Some(End::There(place)) = find(text, steps) else { return None };
-    let inside = xml::parse(format!("<text>{}</text>", text.get(place.inside)?).as_bytes()).ok()?;
-    inside.els().next().is_none().then(|| inside.text())
-}
-
-/// The part with `value` in the element `steps` lead to; one of the document's `properties` that is not
-/// there is made.
-fn with_value(bytes: &[u8], steps: &[Step], value: &str, properties: bool) -> Option<Vec<u8>> {
-    let text = utf8(bytes)?;
-    let mut out = text.to_owned();
-    match find(text, steps)? {
-        End::There(place) => {
-            self::value(bytes, steps)?;
-            let mut tag = text.get(place.tag.clone())?.to_owned();
-            // It says of itself that it has none.
-            for nil in ["nil=\"true\"", "nil=\"1\"", "nil='true'", "nil='1'"] {
-                if let Some(at) = tag.find(&format!(":{nil}"))
-                    && let Some(from) = tag.get(..at).and_then(|before| before.rfind(char::is_whitespace))
-                {
-                    tag.replace_range(from..at + 1 + nil.len(), "");
-                }
-            }
-            let name = tag.strip_prefix('<')?.split(|c: char| c.is_whitespace() || matches!(c, '/' | '>')).next()?.to_owned();
-            if place.closed {
-                let open = tag.strip_suffix("/>")?.trim_end().to_owned();
-                out.replace_range(place.tag, &format!("{open}>{}</{name}>", esc(value)));
-            } else {
-                out.replace_range(place.inside, &esc(value));
-                out.replace_range(place.tag, &tag);
-            }
-        }
-        End::In(at) if properties => {
-            let step = steps.last()?;
-            out.insert_str(at, &format!("<{0} xmlns=\"{1}\">{2}</{0}>", step.name, esc(&step.space), esc(value)));
-        }
-        End::In(_) => return None,
-    }
-    Some(out.into_bytes())
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
-    fn binding(path: &str) -> Option<Binding> {
-        let e = El {
-            name: "w:dataBinding".into(),
-            attrs: vec![
-                ("w:prefixMappings".into(), "xmlns:a='urn:a' xmlns:b=\"urn:b\"".into()),
-                ("w:xpath".into(), path.into()),
-                ("w:storeItemID".into(), "{ABC}".into()),
-            ],
-            kids: Vec::new(),
-        };
-        Binding::of(&e)
+    fn steps(path: &str) -> Option<Vec<Step>> {
+        let mappings = "xmlns:ns0='urn:one' xmlns:ns1=\"urn:two\"";
+        let binding = format!("<w:dataBinding w:prefixMappings=\"{}\" w:xpath=\"{}\" w:storeItemID=\"{{A}}\"/>", esc(mappings), esc(path));
+        Binding::of(&xml::parse(binding.as_bytes()).unwrap()).map(|binding| binding.steps)
     }
 
-    fn set(text: &str, path: &str, value: &str, properties: bool) -> Option<String> {
-        with_value(text.as_bytes(), &binding(path).unwrap().steps, value, properties).map(|bytes| String::from_utf8(bytes).unwrap())
-    }
-
-    /// The element a path leads to is found by the namespaces, whatever the part calls them, and by
-    /// which of its name it is; nothing beside it changes.
+    /// The path of a bound control leads from element to element, or nowhere.
     #[test]
-    fn a_value_is_set_where_the_path_leads() {
-        let part = r#"<?xml version="1.0"?><!-- kept --><x:form xmlns:x="urn:a" xmlns="urn:b"><row><name>One</name></row><row n='2'><name >Two</name><name/></row><other xmlns=""/></x:form>"#;
-        let at = |path: &str| value(part.as_bytes(), &binding(path).unwrap().steps);
-        assert_eq!(at("/a:form[1]/b:row[1]/b:name[1]").as_deref(), Some("One"));
-        assert_eq!(at("/a:form/b:row[2]/b:name/text()[1]").as_deref(), Some("Two"));
-        assert_eq!(at("/a:form[1]/other[1]").as_deref(), Some(""));
-        assert_eq!(at("/a:form[1]/b:row[1]"), None, "it holds others");
-        assert_eq!(at("/a:form[1]/b:row[3]/b:name[1]"), None);
-        assert_eq!(at("/a:form[1]/a:row[1]/b:name[1]"), None);
-        assert_eq!(set(part, "/a:form[1]/b:row[2]/b:name[1]", "Q & A", false).unwrap(), part.replace(">Two<", ">Q &amp; A<"));
-        assert_eq!(set(part, "/a:form[1]/b:row[2]/b:name[2]", "New", false).unwrap(), part.replace("<name/>", "<name>New</name>"));
-        assert_eq!(set(part, "/a:form[1]/b:row[1]/b:name[2]", "New", false), None, "only a property is made");
-    }
-
-    #[test]
-    fn an_element_without_a_value_gets_one() {
-        let part = r#"<f xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><s xsi:nil="true" kind="x"/></f>"#;
-        let is = set(part, "/f[1]/s[1]", "Done", false).unwrap();
-        assert_eq!(is, r#"<f xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><s kind="x">Done</s></f>"#);
-        let made = set(r#"<x:p xmlns:x="urn:a"><x:q/></x:p>"#, "/a:p[1]/b:title[1]", "New", true).unwrap();
-        assert_eq!(made, r#"<x:p xmlns:x="urn:a"><x:q/><title xmlns="urn:b">New</title></x:p>"#);
-        assert_eq!(value(made.as_bytes(), &binding("/a:p[1]/b:title[1]").unwrap().steps).as_deref(), Some("New"));
-    }
-
-    #[test]
-    fn a_path_that_is_no_way_from_element_to_element_is_none() {
-        for path in ["", "a:form", "//a:form", "/a:form/@n", "/c:form", "/a:form[last()]", "/a:form[0]", "/*[1]"] {
-            assert!(binding(path).is_none(), "{path}");
+    fn a_path_to_anything_but_an_element_is_none() {
+        let said = |path: &str| steps(path).map(|steps| steps.into_iter().map(|step| (step.space, step.name, step.nth)).collect::<Vec<_>>());
+        let step = |space: &str, name: &str, nth| (space.to_owned(), name.to_owned(), nth);
+        let own = vec![step("urn:one", "form", Some(1)), step("urn:two", "last-name", None)];
+        for path in ["/ns0:form[1]/ns1:last-name", " /ns0:form[1]/ns1:last-name/text() ", "/ns0:form[1]/ns1:last-name/text()[1]"] {
+            assert_eq!(said(path), Some(own.clone()), "{path}");
         }
-        assert_eq!(binding("/a:form").unwrap().store, "{abc}");
-        for broken in ["", "<a", "<f><s></f>", "text"] {
-            assert_eq!(value(broken.as_bytes(), &binding("/f[1]/s[1]").unwrap().steps), None, "{broken}");
+        assert_eq!(said("/form"), Some(vec![step("", "form", None)]));
+        for path in [
+            "",
+            "/",
+            "form",
+            "//form",
+            "/form/@id",
+            "/form/*",
+            "/form[@id='1']",
+            "/form[0]",
+            "/form[last()]",
+            "/form/text()[2]",
+            "/form/name/..",
+            "/form/name | /form/title",
+            "/ns2:form",
+        ] {
+            assert_eq!(said(path), None, "{path}");
+        }
+    }
+
+    /// An element is written over where it is the one the path leads to and holds nothing but its text.
+    #[test]
+    fn the_place_of_the_data_is_one_element_with_text_alone() {
+        let place = |text: &str, path: &str| {
+            Way::through(text, &steps(path).unwrap()).map(|way| way.to.map(|to| (text[to.start..to.end].to_owned(), to.data)))
+        };
+        let says = |own: &str, data: &str| Some(Some((own.to_owned(), data.to_owned())));
+        let form = "<form xmlns='urn:one'><n>a &amp; b</n><n>c</n><o/></form>";
+        for (path, is) in [
+            ("/ns0:form/ns0:n[1]", says("a &amp; b", "a & b")),
+            ("/ns0:form/ns0:n[2]", says("c", "c")),
+            ("/ns0:form/ns0:o", says("<o/>", "")),
+            ("/ns0:form/ns0:n[3]", Some(None)),
+            ("/ns0:form/ns0:m", Some(None)),
+            ("/ns1:form/ns0:o", Some(None)),
+            // Which of the two is not said, and the form is no text.
+            ("/ns0:form/ns0:n", None),
+            ("/ns0:form", None),
+        ] {
+            assert_eq!(place(form, path), is, "{path}");
+        }
+        for text in [
+            "<form><n>a<b/></n></form>",
+            "<form><n>a<!-- b --></n></form>",
+            "<form><n><![CDATA[a]]></n></form>",
+            "<form><n>a</n>",
+            "<!DOCTYPE form><form><n>a</n></form>",
+        ] {
+            assert_eq!(place(text, "/form/n"), None, "{text}");
         }
     }
 }

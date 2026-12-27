@@ -12,6 +12,7 @@
 
 pub mod bidi;
 pub mod color;
+pub mod controls;
 pub mod docprops;
 pub mod drawing;
 pub mod edit;

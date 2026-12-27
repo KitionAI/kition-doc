@@ -164,7 +164,12 @@ pub fn insert_at(s: &mut Session, at: &Pos, mut frag: Fragment) -> Result<Pos, C
             });
         }
     }
-    Ok(s.doc.insert_fragment(at, &frag)?)
+    let end = s.doc.insert_fragment(at, &frag)?;
+    let first = if end.path == at.path { end.clone() } else { Pos { off: usize::MAX, ..at.clone() } };
+    if first.off > at.off {
+        super::forms::has_words(&mut s.doc, at, &first);
+    }
+    Ok(end)
 }
 
 /// Every paragraph in a block, tables included (bounded depth).

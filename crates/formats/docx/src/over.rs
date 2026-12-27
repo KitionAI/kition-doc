@@ -67,21 +67,25 @@ pub fn write_over<K>(
     let Some(theirs) = Parts::unpack(&file.bytes, UNPACKED).ok().and_then(Theirs::of) else {
         return write_as(now.doc, flavor).map(|bytes| (bytes, None));
     };
-    let was = crate::bound::Was { doc: base.doc, file: &theirs.parts, own_properties };
-    let mut doc = Cow::Borrowed(now.doc);
+    // What an earlier save bound to nothing is not bound there.
+    let mut freed = now.names.freed.clone();
+    let read = crate::bound::unbound(base.doc, &freed);
+    let was = crate::bound::Was { doc: &read, file: &theirs.parts, filled: &now.names.filled };
     loop {
-        let (mut parts, names) = match theirs.over(Named { doc: &doc, ..now }, base, flavor, own_properties) {
+        let doc = crate::bound::unbound(now.doc, &freed);
+        let (mut parts, names) = match theirs.over(Named { doc: &doc, ..now }, Named { doc: &read, ..base }, flavor, own_properties) {
             Over::Same => return Ok((file.bytes.to_vec(), Some(now.names.clone()))),
             Over::Alone => return write_as(now.doc, flavor).map(|bytes| (bytes, None)),
             Over::Parts(parts, names) => (parts, names),
         };
         // What was filled in where the file shows other data of its own goes there too.
-        let left = crate::bound::settle(&mut parts, &doc, Some(&was));
-        if left.is_empty() || matches!(doc, Cow::Owned(_)) {
+        let settled = crate::bound::settle(&parts, &doc, Some(&was));
+        if settled.left.is_subset(&freed) {
+            settled.data.into_iter().for_each(|(name, bytes)| parts.put(&name, bytes));
             let bytes = parts.pack().map_err(|e| DocxError::Zip(e.to_string()))?;
-            return Ok((bytes, Some(*names)));
+            return Ok((bytes, Some(Names { filled: settled.filled, freed, ..*names })));
         }
-        doc = Cow::Owned(crate::bound::unbound(&doc, &left));
+        freed.extend(settled.left);
     }
 }
 
@@ -99,12 +103,14 @@ enum Over {
 pub fn reread(now: Named<'_>) -> Result<(Document, Names), DocxError> {
     let beside =
         Beside { macros: now.names.flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
-    let written = written(now.doc, now.names.flavor, beside, now.names, &KeptStyles::of(now.doc));
+    // The controls are others then, by other numbers.
+    let free = crate::bound::unbound(now.doc, &now.names.freed);
+    let written = written(&free, now.names.flavor, beside, now.names, &KeptStyles::of(&free));
     let (doc, _, read) = crate::read::read_named(&zip_entries(&written.entries)?)?;
     let called = |name: &str| written.stories.iter().find(|(_, own)| own == name).and_then(|(id, _)| now.names.stories.get(id)).cloned();
     let stories = read.stories.iter().filter_map(|(id, name)| Some((*id, called(name)?))).collect();
     let theirs = now.names.clone();
-    let names = Names { stories, notes: read.notes, comments: read.comments, ..theirs };
+    let names = Names { stories, notes: read.notes, comments: read.comments, filled: BTreeSet::new(), freed: BTreeSet::new(), ..theirs };
     Ok((doc, names))
 }
 

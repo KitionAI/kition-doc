@@ -215,11 +215,10 @@ pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
     let entries = |doc: &Document| written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries;
     let mut parts = entries(doc);
-    let left = crate::bound::settle(&mut parts, doc, None);
+    // A bound control that shows something else than its data does would be shown with that.
+    let left = crate::bound::settle(&parts, doc, None).left;
     if !left.is_empty() {
-        let doc = crate::bound::unbound(doc, &left);
-        parts = entries(&doc);
-        crate::bound::settle(&mut parts, &doc, None);
+        parts = entries(&crate::bound::unbound(doc, &left));
     }
     zip_entries(&parts)
 }

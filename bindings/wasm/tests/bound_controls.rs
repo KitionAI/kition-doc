@@ -93,21 +93,37 @@ fn body() -> String {
     .concat()
 }
 
-fn file() -> Vec<u8> {
-    file_with(FORM_DATA)
+fn relationships(list: &[(&str, &str, &str)]) -> String {
+    let one = |(id, kind, target): &(&str, &str, &str)| {
+        let base = if kind.starts_with("metadata") { "package" } else { "officeDocument" };
+        format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/{base}/2006/relationships/{kind}\" Target=\"{target}\"/>")
+    };
+    format!(
+        "{HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}</Relationships>",
+        list.iter().map(one).collect::<String>()
+    )
 }
 
-fn file_with(data: &str) -> Vec<u8> {
-    let relationships = |list: &[(&str, &str, &str)]| {
-        let one = |(id, kind, target): &(&str, &str, &str)| {
-            let base = if kind.starts_with("metadata") { "package" } else { "officeDocument" };
-            format!("<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/{base}/2006/relationships/{kind}\" Target=\"{target}\"/>")
-        };
-        format!(
-            "{HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{}</Relationships>",
-            list.iter().map(one).collect::<String>()
-        )
-    };
+fn main_part(body: &str) -> String {
+    format!("{HEAD}<w:document {W}><w:body>{body}</w:body></w:document>")
+}
+
+/// A file with these controls alone, and this data.
+fn form_of(controls: &[String], data: &str) -> Vec<u8> {
+    file_with(&[(MAIN, main_part(&controls.concat())), (FORM, data.to_owned())])
+}
+
+/// The properties part of a custom XML part with the id `id`.
+fn store(id: &str) -> String {
+    format!("{HEAD}<ds:datastoreItem ds:itemID=\"{id}\" xmlns:ds=\"http://schemas.openxmlformats.org/officeDocument/2006/customXml\"/>")
+}
+
+fn file() -> Vec<u8> {
+    file_with(&[])
+}
+
+/// The file with other `parts`.
+fn file_with(other: &[(&str, String)]) -> Vec<u8> {
     let word = "application/vnd.openxmlformats-officedocument.wordprocessingml";
     let types: String = [
         (MAIN, format!("{word}.document.main+xml")),
@@ -120,7 +136,7 @@ fn file_with(data: &str) -> Vec<u8> {
     .map(|(name, kind)| format!("<Override PartName=\"/{name}\" ContentType=\"{kind}\"/>"))
     .collect();
     let title = bound(CORE_ID, "/cp:coreProperties[1]/dc:title[1]");
-    let files: Vec<(&str, String)> = vec![
+    let mut files: Vec<(&str, String)> = vec![
         (
             "[Content_Types].xml",
             format!(
@@ -131,7 +147,7 @@ fn file_with(data: &str) -> Vec<u8> {
             "_rels/.rels",
             relationships(&[("rId1", "officeDocument", MAIN), ("rId2", "metadata/core-properties", CORE), ("rId3", "extended-properties", APP)]),
         ),
-        (MAIN, format!("{HEAD}<w:document {W}><w:body>{}</w:body></w:document>", body())),
+        (MAIN, main_part(&body())),
         ("word/_rels/document.xml.rels", relationships(&[("rId1", "header", "header1.xml"), ("rId2", "customXml", "../customXml/item1.xml")])),
         ("word/header1.xml", format!("{HEAD}<w:hdr {W}><w:p>{}</w:p></w:hdr>", inline("top", &title, "<w:text/>", &run_of("Annual report")))),
         (
@@ -146,13 +162,16 @@ fn file_with(data: &str) -> Vec<u8> {
                 "{HEAD}<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Company>Port office</Company></Properties>"
             ),
         ),
-        (FORM, data.to_owned()),
+        (FORM, FORM_DATA.to_owned()),
         ("customXml/_rels/item1.xml.rels", relationships(&[("rId1", "customXmlProps", "itemProps1.xml")])),
-        (
-            "customXml/itemProps1.xml",
-            format!("{HEAD}<ds:datastoreItem ds:itemID=\"{FORM_ID}\" xmlns:ds=\"http://schemas.openxmlformats.org/officeDocument/2006/customXml\"/>"),
-        ),
+        ("customXml/itemProps1.xml", store(FORM_ID)),
     ];
+    for (name, text) in other {
+        match files.iter_mut().find(|(own, _)| own == name) {
+            Some((_, own)) => own.clone_from(text),
+            None => files.push((*name, text.clone())),
+        }
+    }
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, text) in files {
         out.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
@@ -211,7 +230,7 @@ fn what_is_filled_in_is_written_to_the_data_too() {
     let mut doc = open(&file);
     fill(
         &mut doc,
-        json!({"title": "Harbour & quay", "subject": "Repairs", "company": "Dock office", "client": "Grace Hopper", "city": "osl", "day": "2027-01-05", "agreed": true, "status": "Open", "goods": "Labour"}),
+        json!({"title": "Harbour & quay", "subject": "Repairs", "company": "Dock office", "client": "Grace Hopper", "city": "osl", "day": "2027-01-05", "agreed": true, "goods": "Labour"}),
     );
     let saved = save(&doc);
     let (main, core, app, data) = (&saved[MAIN], &saved[CORE], &saved[APP], &saved[FORM]);
@@ -222,7 +241,6 @@ fn what_is_filled_in_is_written_to_the_data_too() {
         .replace(">ber<", ">osl<")
         .replace("2026-12-18", "2027-01-05")
         .replace(">false<", ">true<")
-        .replace(" xsi:nil=\"true\"/>", ">Open</f:status>")
         .replace("Stone", "Labour");
     assert_eq!(data, &is);
     for tag in ["title", "subject", "company", "client", "city", "day", "agreed", "status", "terms", "old", "far", "goods"] {
@@ -233,7 +251,7 @@ fn what_is_filled_in_is_written_to_the_data_too() {
     // Opened again, the controls and the properties say the same.
     let mut again = open(&doc.save(Some(NAME)).unwrap());
     let read = run(&mut again, "form.listFields", json!({})).to_string();
-    for value in ["Harbour & quay", "Repairs", "Grace Hopper", "\"value\":\"osl\"", "2027-01-05", "Open", "Labour"] {
+    for value in ["Harbour & quay", "Repairs", "Grace Hopper", "\"value\":\"osl\"", "2027-01-05", "Labour"] {
         assert!(read.contains(value), "{value}: {read}");
     }
 }
@@ -287,9 +305,24 @@ fn a_control_whose_data_cannot_be_written_is_bound_no_more() {
     assert!(!is_bound(&saved[MAIN], "title") && !is_bound(&saved["word/header1.xml"], "top"), "{}", saved[MAIN]);
     assert!(saved[CORE].contains("<dc:title>Annual report</dc:title>"), "{}", saved[CORE]);
     // Data that is more than words is not written over.
-    let mut doc = open(&file_with("<f:form xmlns:f=\"urn:example:form\"><f:client>Ada Lovelace<f:x/></f:client></f:form>"));
-    replace(&mut doc, "Lovelace", "Byron");
-    assert!(!is_bound(&save(&doc)[MAIN], "client"));
+    let text = [control("client", &form("client"), "<w:text/>", "Ada Lovelace")];
+    let inside = ["Ada Lovelace<f:x/>", "Ada <!-- her name -->Lovelace", "<?by hand?>Ada Lovelace", "<![CDATA[Ada Lovelace]]>"];
+    for data in inside.map(|inside| format!("<f:form xmlns:f=\"urn:example:form\"><f:client>{inside}</f:client></f:form>")) {
+        assert_bound_no_more(&form_of(&text, &data), |doc| replace(doc, "Lovelace", "Byron"), "client");
+    }
+}
+
+/// After `change` the control `tag` of `file` is bound to nothing, and nothing in the data changed.
+fn assert_bound_no_more(file: &[u8], change: impl Fn(&mut DocDocument), tag: &str) {
+    let before = parts(file);
+    let mut doc = open(file);
+    assert!(is_bound(&before[MAIN], tag));
+    change(&mut doc);
+    let saved = save(&doc);
+    assert!(!is_bound(&saved[MAIN], tag), "{}", control_of(&saved[MAIN], tag));
+    for name in before.keys().filter(|name| name.starts_with("customXml/")) {
+        assert_eq!(saved[name], before[name], "{name}");
+    }
 }
 
 /// Saved and changed again, also back to what it was, the data goes with the text.
@@ -312,22 +345,272 @@ fn every_save_writes_the_data_anew() {
     }
 }
 
-/// Written with no file to go by (from a `.kdoc`), a control is as it is shown: the data goes with its
-/// text, and where another control shows that data as it is, this one is bound no more.
-#[test]
-fn without_its_file_a_control_shows_what_it_showed() {
-    let mut doc = open(&file());
-    fill(&mut doc, json!({"title": "Harbour", "client": "Grace Hopper"}));
+/// Opens what `doc` is as a `.kdoc`, which knows nothing of the file.
+fn through_a_kdoc(doc: &DocDocument) -> DocDocument {
     let stored = doc.save(Some("Cover.kdoc")).unwrap();
     let mut again = DocDocument::open("Cover.kdoc", &stored).unwrap();
     // The parts it names, from the host's store.
     for reference in again.wanted_assets() {
         assert!(again.add_asset(&reference, &doc.asset_bytes(&reference)).unwrap(), "{reference}");
     }
-    let saved = save(&again);
+    again
+}
+
+/// Written with no file to go by (from a `.kdoc`) nothing says whether the text or the data is the newer
+/// one: a control that shows its data stays as it is, another is bound no more, and no data is written.
+#[test]
+fn without_its_file_a_control_shows_what_it_showed() {
+    let mut doc = open(&file());
+    fill(&mut doc, json!({"title": "Harbour", "client": "Grace Hopper"}));
+    let saved = save(&through_a_kdoc(&doc));
     let main = &saved[MAIN];
-    assert!(saved[FORM].contains(">Grace Hopper<") && is_bound(main, "client"), "{}", saved[FORM]);
-    assert!(is_bound(main, "city") && is_bound(main, "day") && is_bound(main, "goods"), "{main}");
-    // The header still says the old title.
-    assert!(!is_bound(main, "title") && saved[CORE].contains("Annual report"), "{main}");
+    assert_eq!(saved[FORM], FORM_DATA);
+    assert!(saved[CORE].contains("Annual report"), "{}", saved[CORE]);
+    for tag in ["city", "day", "agreed", "goods", "far", "status"] {
+        assert!(is_bound(main, tag), "{tag} shows its data");
+    }
+    // The data of `old` was changed after its text was. The new file has no company of its own.
+    for tag in ["title", "client", "old", "terms", "company"] {
+        assert!(!is_bound(main, tag), "{tag} shows something else, or that cannot be told");
+    }
+    assert!(main.contains("Grace Hopper") && main.contains("As it was<") && main.contains("Port office"), "{main}");
+    // Nor where the way to the data is not followed here.
+    let text = [control("client", &bound(FORM_ID, "/f:form[1]/@client"), "<w:text/>", "Ada")];
+    let mut doc = open(&form_of(&text, "<f:form xmlns:f=\"urn:example:form\" client=\"Ada\"/>"));
+    replace(&mut doc, "Ada", "Grace");
+    assert!(!is_bound(&save(&through_a_kdoc(&doc))[MAIN], "client"));
+}
+
+/// A part is found by its id, which one part the document leads to has: by nothing else is it sure
+/// that the data is this control's.
+#[test]
+fn data_that_may_be_another_ones_is_not_written() {
+    let data = "<f:form xmlns:f=\"urn:example:form\"><f:client>Ada Lovelace</f:client></f:form>";
+    let text = |store: &str| main_part(&control("client", &bound(store, "/f:form[1]/f:client[1]"), "<w:text/>", "Ada Lovelace"));
+    let two = |first: &str, second: &str, main: String| {
+        file_with(&[
+            (MAIN, main),
+            (FORM, data.to_owned()),
+            ("customXml/itemProps1.xml", store(first)),
+            (
+                "word/_rels/document.xml.rels",
+                relationships(&[
+                    ("rId1", "header", "header1.xml"),
+                    ("rId2", "customXml", "../customXml/item1.xml"),
+                    ("rId3", "customXml", "../customXml/item2.xml"),
+                ]),
+            ),
+            ("customXml/item2.xml", data.to_owned()),
+            ("customXml/_rels/item2.xml.rels", relationships(&[("rId1", "customXmlProps", "itemProps2.xml")])),
+            ("customXml/itemProps2.xml", store(second)),
+        ])
+    };
+    let change = |doc: &mut DocDocument| replace(doc, "Lovelace", "Byron");
+    assert_bound_no_more(&two("{1}", "{2}", text("")), change, "client");
+    assert_bound_no_more(&two(FORM_ID, FORM_ID, text(FORM_ID)), change, "client");
+    // An id that another vocabulary says, and one of a part that only stands in the package.
+    let other = store(FORM_ID).replace("2006/customXml", "2006/other");
+    assert_bound_no_more(&file_with(&[(MAIN, text(FORM_ID)), (FORM, data.to_owned()), ("customXml/itemProps1.xml", other)]), change, "client");
+    let alone = relationships(&[("rId1", "header", "header1.xml")]);
+    let mut doc = open(&file_with(&[(MAIN, text(FORM_ID)), (FORM, data.to_owned()), ("word/_rels/document.xml.rels", alone)]));
+    change(&mut doc);
+    let saved = save(&doc);
+    // (A part that nothing leads to is none of the document, and goes.)
+    assert!(!is_bound(&saved[MAIN], "client") && saved.get(FORM).is_none_or(|is| is == data));
+    // With another beside it, the one that has the id is written.
+    let mut doc = open(&two("{2}", FORM_ID, text(FORM_ID)));
+    change(&mut doc);
+    let saved = save(&doc);
+    assert!(is_bound(&saved[MAIN], "client"));
+    assert_eq!((saved[FORM].as_str(), &saved["customXml/item2.xml"]), (data, &data.replace("Lovelace", "Byron")));
+}
+
+/// Data that is signed, that says of itself that it is none, or that is of an encoding of its own stays
+/// as it is, and so does what only looks like such a mark.
+#[test]
+fn data_that_says_more_of_itself_is_left() {
+    let form = |more: &str, client: &str| {
+        format!(
+            "<f:form xmlns:f=\"urn:example:form\" xmlns:v=\"urn:v\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">{client}{more}</f:form>"
+        )
+    };
+    let text = [control("client", &self::form("client"), "<w:text/>", "Ada Lovelace")];
+    let change = |doc: &mut DocDocument| replace(doc, "Lovelace", "Byron");
+    let plain = "<f:client>Ada Lovelace</f:client>";
+    let signature = "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><SignatureValue>x</SignatureValue></Signature>";
+    assert_bound_no_more(&form_of(&text, &form(signature, plain)), change, "client");
+    assert_bound_no_more(&form_of(&text, &form("", "<f:client i:nil = 'true'/>")), change, "client");
+    assert_bound_no_more(&form_of(&text, &format!("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>{}", form("", plain))), change, "client");
+    let data = form("<f:Signature/>", "<f:client v:nil=\"1\" f:note=' x:nil=\"1\"'>Ada Lovelace</f:client>");
+    let mut doc = open(&form_of(&text, &data));
+    change(&mut doc);
+    let saved = save(&doc);
+    assert_eq!(saved[FORM], data.replace("Lovelace", "Byron"));
+    assert!(is_bound(&saved[MAIN], "client"));
+}
+
+/// A date is written where the whole of it is shown in the control's format, and an item of a list where
+/// one alone has that name.
+#[test]
+fn a_value_is_written_where_it_is_told_for_sure() {
+    let date = |format: &str| {
+        format!("<w:date w:fullDate=\"2026-01-18T00:00:00Z\"><w:dateFormat w:val=\"{format}\"/><w:storeMappedDataAs w:val=\"dateTime\"/></w:date>")
+    };
+    let data = "<f:form xmlns:f=\"urn:example:form\"><f:day>2026-01-18T00:00:00</f:day><f:room>a</f:room><f:agreed>no</f:agreed></f:form>";
+    let day = |format: &str, shown: &str| form_of(&[control("day", &form("day"), &date(format), shown)], data);
+    // The month alone was typed over: the control still holds the old date.
+    assert_bound_no_more(&day("d MMMM yyyy", "18 January 2026"), |doc| replace(doc, "January", "February"), "day");
+    assert_bound_no_more(
+        &day("d MMMM yyyy", "18 January 2026"),
+        |doc| {
+            fill(doc, json!({"day": "2026-03-18"}));
+            replace(doc, "March", "April");
+        },
+        "day",
+    );
+    // A format without the day is the whole of what it shows.
+    let mut doc = open(&day("MMMM yyyy", "January 2026"));
+    fill(&mut doc, json!({"day": "2026-03-01"}));
+    let saved = save(&doc);
+    assert_eq!(saved[FORM], data.replace("2026-01-18", "2026-03-01"));
+    assert!(is_bound(&saved[MAIN], "day") && saved[MAIN].contains("March 2026"));
+    let room = "<w:dropDownList><w:listItem w:displayText=\"Hall\" w:value=\"a\"/><w:listItem w:displayText=\"Office\" w:value=\"b\"/><w:listItem w:displayText=\"Office\" w:value=\"c\"/></w:dropDownList>";
+    assert_bound_no_more(&form_of(&[control("room", &form("room"), room, "Hall")], data), |doc| replace(doc, "Hall", "Office"), "room");
+    // A check box whose data is neither yes nor no in one of the two ways, and one with words in it.
+    let check = "<w14:checkbox><w14:checked w14:val=\"0\"/></w14:checkbox>";
+    assert_bound_no_more(
+        &form_of(&[control("agreed", &form("agreed"), check, "\u{2610}")], data),
+        |doc| fill(doc, json!({"agreed": true})),
+        "agreed",
+    );
+    let words = form_of(&[control("agreed", &form("agreed"), check, "\u{2610}")], &data.replace(">no<", ">0<"));
+    assert_bound_no_more(&words, |doc| replace(doc, "\u{2610}", "as agreed"), "agreed");
+}
+
+/// Line breaks and tabs are written as they are, and a control that has them and nobody changed stays.
+#[test]
+fn lines_and_tabs_are_words_too() {
+    let data = "<f:form xmlns:f=\"urn:example:form\"><f:client>Ada\nLovelace</f:client><f:city>One</f:city></f:form>";
+    let lines = "<w:r><w:t>Ada</w:t><w:br/><w:t>Lovelace</w:t></w:r>";
+    let body = [
+        format!("<w:p>{}</w:p>", inline("client", &form("client"), "<w:text w:multiLine=\"1\"/>", lines)),
+        control("city", &form("city"), "<w:text w:multiLine=\"1\"/>", "One"),
+    ];
+    let mut doc = open(&form_of(&body, data));
+    fill(&mut doc, json!({"city": "First\tline\nSecond\n"}));
+    let saved = save(&doc);
+    assert!(is_bound(&saved[MAIN], "client") && is_bound(&saved[MAIN], "city"), "{}", saved[MAIN]);
+    assert_eq!(saved[FORM], data.replace(">One<", ">First&#9;line&#10;Second&#10;<"));
+    // With no file to go by, too.
+    let mut doc = open(&form_of(&body, data));
+    replace(&mut doc, "One", "One");
+    assert!(is_bound(&save(&through_a_kdoc(&doc))[MAIN], "client"));
+}
+
+/// Words in the place of a hint are a value, however they come there.
+#[test]
+fn words_in_the_place_of_a_hint_are_no_hint() {
+    let changes: [&dyn Fn(&mut DocDocument); 3] = [
+        &|doc| replace(doc, "[Subject]", "Repairs"),
+        &|doc| {
+            run(doc, "edit.find", json!({"text": "[Subject]"}));
+            run(doc, "text.insert", json!({"text": "Repairs"}));
+        },
+        &|doc| {
+            run(doc, "edit.find", json!({"text": "[Subject]"}));
+            run(doc, "edit.replace", json!({"replacement": "Repairs"}));
+        },
+    ];
+    for change in changes {
+        let mut doc = open(&file());
+        assert!(control_of(&save(&doc)[MAIN], "subject").contains("showingPlcHdr"));
+        change(&mut doc);
+        let read = run(&mut doc, "form.listFields", json!({})).to_string();
+        assert!(read.contains("\"Repairs\""), "{read}");
+        let saved = save(&doc);
+        let is = control_of(&saved[MAIN], "subject");
+        assert!(!is.contains("showingPlcHdr") || is.contains("showingPlcHdr w:val=\"0\""), "{is}");
+        assert!(is.contains("dataBinding ") && saved[CORE].contains(">Repairs</"), "{is} {}", saved[CORE]);
+    }
+}
+
+/// What is said of the document itself is not written over by a control that nobody changed, and stays
+/// where a control was filled in with something else.
+#[test]
+fn a_property_set_on_its_own_stays() {
+    let creator = control("by", &bound(CORE_ID, "/cp:coreProperties[1]/dc:creator[1]"), "<w:text/>", "R. Lee");
+    let with = file_with(&[(MAIN, main_part(&format!("{creator}{}", body())))]);
+    // The author is taken out; the control says who it was.
+    let mut doc = open(&with);
+    run(&mut doc, "file.removeHiddenContent", json!({"remove": ["properties"]}));
+    let saved = save(&doc);
+    assert!(!saved[CORE].contains("R. Lee"), "{}", saved[CORE]);
+    assert!(is_bound(&saved[MAIN], "by"));
+    // Then filled in: the property stays out.
+    replace(&mut doc, "R. Lee", "M. Lee");
+    let saved = save(&doc);
+    assert!(!saved[CORE].contains("Lee") && saved[MAIN].contains("M. Lee") && !is_bound(&saved[MAIN], "by"), "{}", saved[CORE]);
+    // Another title, by the document's properties.
+    let mut doc = open(&with);
+    run(&mut doc, "file.properties", json!({"set": {"title": "Quay"}}));
+    let saved = save(&doc);
+    assert!(saved[CORE].contains("<dc:title>Quay</dc:title>") && is_bound(&saved[MAIN], "title"), "{}", saved[CORE]);
+}
+
+/// What was filled in before a save counts after it as well.
+#[test]
+fn two_controls_of_one_element_are_told_apart_after_a_save() {
+    let text = [control("one", &form("client"), "<w:text/>", "Ada"), control("two", &form("client"), "<w:text/>", "Ada")];
+    let data = "<f:form xmlns:f=\"urn:example:form\"><f:client>Ada</f:client></f:form>";
+    let mut doc = open(&form_of(&text, data));
+    fill(&mut doc, json!({"one": "Grace"}));
+    let saved = save(&doc);
+    doc.mark_saved();
+    assert!(saved[FORM].contains("Grace") && is_bound(&saved[MAIN], "one") && is_bound(&saved[MAIN], "two"));
+    fill(&mut doc, json!({"two": "Mary"}));
+    let saved = save(&doc);
+    doc.mark_saved();
+    let main = &saved[MAIN];
+    assert!(!is_bound(main, "one") && !is_bound(main, "two") && main.contains("Grace") && main.contains("Mary"), "{main}");
+    let data = saved[FORM].clone();
+    assert!(data.contains("Grace"), "{data}");
+    // They stay so: what they are filled in with later is no matter of the data.
+    fill(&mut doc, json!({"one": "Ida", "two": "Ida"}));
+    let saved = save(&doc);
+    assert_eq!(saved[FORM], data);
+    assert!(!is_bound(&saved[MAIN], "one") && saved[MAIN].matches("Ida").count() == 2, "{}", saved[MAIN]);
+}
+
+/// Bound text with formatting is shown with that of its data: another look is a change too.
+#[test]
+fn another_look_of_bound_text_with_formatting_is_a_change() {
+    let mut doc = open(&file());
+    run(&mut doc, "edit.find", json!({"text": "Thirty"}));
+    run(&mut doc, "format.italic", json!({}));
+    let saved = save(&doc);
+    assert!(!is_bound(&saved[MAIN], "terms"), "{}", control_of(&saved[MAIN], "terms"));
+    assert_eq!(saved[FORM], FORM_DATA);
+    // In one of words alone it is not.
+    let mut doc = open(&file());
+    run(&mut doc, "edit.find", json!({"text": "Lovelace"}));
+    run(&mut doc, "format.italic", json!({}));
+    assert!(is_bound(&save(&doc)[MAIN], "client"));
+}
+
+/// The one of a title that is not there is made, no second one, and nothing a file does not know.
+#[test]
+fn a_property_is_made_once() {
+    let one = |path: &str| {
+        let text = control("one", &bound(CORE_ID, path), "<w:showingPlcHdr/><w:text/>", "[One]");
+        let mut doc = open(&file_with(&[(MAIN, main_part(&text))]));
+        fill(&mut doc, json!({"one": "Harbour"}));
+        let saved = save(&doc);
+        (is_bound(&saved[MAIN], "one"), saved[CORE].clone())
+    };
+    let (is_bound, core) = one("/cp:coreProperties[1]/cp:category[1]");
+    assert!(is_bound && core.contains(">Harbour</"), "{core}");
+    for path in ["/cp:coreProperties[1]/dc:title[2]", "/cp:coreProperties[1]/cp:version[1]", "/cp:coreProperties[1]/dc:nothing[1]"] {
+        let (is_bound, core) = one(path);
+        assert!(!is_bound && !core.contains("Harbour"), "{path}: {core}");
+    }
 }

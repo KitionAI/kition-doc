@@ -6,9 +6,11 @@ intent: >-
   a field of a form bound to a data part) is saved with that value in the data too, whether it was
   filled in by a command or typed over, on every save. Other office programs show the data and not
   the text of such a control, so what was written in Kition was gone when the file was opened
-  there. A control whose data cannot take what it says (text with formatting of its own, a path
-  that is not understood, a date in words) is bound no more and keeps its text, and one nobody
-  changed is left as the file had it.
+  there. The data is written only where it is sure which text of it the control shows, that nothing
+  else is written over and what the control says; otherwise (another part with the same id, a
+  signed part, text with formatting of its own, a date in words, a file opened without what it was)
+  the control is bound no more and keeps its text, and the data stays as it was. One nobody changed
+  is left as the file had it.
 layer: gate
 source:
   kind: synthetic

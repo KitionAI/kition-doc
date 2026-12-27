@@ -187,7 +187,8 @@ footers and the package's properties. What it does not make is kept as the file 
   whose value the model holds, that element without its value, so each value is written back in
   its place. A control bound to the document's data (`w:dataBinding`: its properties, or a custom XML
   part) shows a value kept there, which other programs show instead of its content: a save writes a
-  changed content into the data too, and takes the binding off a control whose data cannot say it
+  changed content into the data too where it is sure which element that is, that it holds nothing but
+  text and what the control says, and else takes the binding off and leaves the data alone
   (`crates/formats/docx/src/bound.rs`). A table of contents' control is the writer's own.
 - What else the file says of its content that the model does not hold is a `Wrapper` as well, on
   the text, block, table row or section it belongs to (`WrapperKind`; `crates/formats/docx/src/marks.rs`),

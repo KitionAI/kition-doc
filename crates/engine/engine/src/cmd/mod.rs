@@ -388,7 +388,9 @@ fn write_text(s: &mut Session, text: &str, split: Split) -> Result<(), CmdError>
         first = false;
         let part = part.replace('\u{000B}', "\n");
         if !part.is_empty() {
-            at = s.doc.insert_text(&at, &part, &props)?;
+            let end = s.doc.insert_text(&at, &part, &props)?;
+            forms::has_words(&mut s.doc, &at, &end);
+            at = end;
         }
     }
     dress_drop_cap(s, &a, letter)?;

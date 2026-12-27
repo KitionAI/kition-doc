@@ -37,6 +37,10 @@ pub struct Names {
     pub(crate) normal: Option<String>,
     /// The part of Kition's own with what comments mention and suggest.
     pub(crate) mentions: Option<String>,
+    /// The bound controls filled in since the file was opened, whose data says so there, and those
+    /// that are bound to nothing there any more ([`crate::bound`]).
+    pub(crate) filled: BTreeSet<u32>,
+    pub(crate) freed: BTreeSet<u32>,
 }
 
 impl Names {
