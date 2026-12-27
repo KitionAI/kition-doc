@@ -188,6 +188,9 @@ fn direct_character_assignment(command: &str, params: &Value) -> bool {
             ))
 }
 
+/// How many styles a command names one by one; where there are more, the whole map of them is named.
+const NAMED_STYLES: usize = 64;
+
 /// A space before or after given in `paragraph.set` puts the one of the paragraph's style out of force (`cmd::para::space_as_given`): what
 /// it writes rests on the style, on those it is based on and on the defaults.
 fn gives_spacing(command: &str, params: &Value) -> bool {
