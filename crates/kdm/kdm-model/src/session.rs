@@ -40,6 +40,10 @@ impl std::fmt::Debug for DocSession {
     }
 }
 
+/// The undo steps each scope of the KDM state keeps: one a key somebody types, where the engine's history has one
+/// for all they typed in one go.
+const UNDO_STEPS: usize = 1000;
+
 impl DocSession {
     /// An isolated KDM state with the same local view identities and retained blobs.
     pub fn fork(&self) -> Result<Self> {
@@ -60,6 +64,7 @@ impl DocSession {
         })
         .map_err(kit_err)?;
         kdm_state.take_changed();
+        kdm_state.set_undo_limit(UNDO_STEPS);
         let index = BlobIndex::build(&kdm_state);
         let model = DocModel::from_parts(document.clone(), ids);
         Ok(Self { kdm_state, live: false, received: 0, model, blobs, index, stripped: Stripped::default() })
@@ -70,6 +75,7 @@ impl DocSession {
     pub fn open_snapshot(bytes: &[u8], blobs: MemoryBlobs) -> Result<Self> {
         let mut kdm_state = KdmState::load(DocModel::schema(), bytes, ActorId::random()).map_err(kit_err)?;
         kdm_state.take_changed();
+        kdm_state.set_undo_limit(UNDO_STEPS);
         let model = DocModel::load(&kdm_state, &blobs)?;
         let index = BlobIndex::build(&kdm_state);
         let mut session = Self { kdm_state, live: false, received: 0, model, blobs, index, stripped: Stripped::default() };

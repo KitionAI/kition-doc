@@ -565,9 +565,10 @@ fn indent(s: &Session, block: usize) -> Option<f32> {
     s.doc.para_at(&Pos::body(block, 0)).and_then(|p| p.props.indent_left)
 }
 
-/// More steps than the KDM state keeps in one scope (100): the newest undo through the KDM state, the
-/// older ones from the history's snapshots. The document is exactly what it was at every step, it
-/// stays what its KDM state holds, and the KDM state is kept; redo comes back the same way.
+/// More steps than a KDM state keeps in one scope unless it is told to keep more (100): the document is
+/// exactly what it was at every step, it stays what its KDM state holds, and the KDM state is kept; redo
+/// comes back the same way. A step longer than what it keeps is undone from the history's snapshots:
+/// `an_undo_of_more_than_the_kdm_state_holds_leaves_what_others_changed`.
 #[test]
 fn an_undo_past_the_kdm_states_step_limit_is_exact_and_keeps_the_kdm_state() {
     let mut s = new_session();
@@ -814,47 +815,61 @@ fn an_undo_of_more_than_the_kdm_state_holds_leaves_what_others_changed() {
         ]
     };
 
+    // As much as somebody types in one go is undone beside what others changed.
+    let mut s = Session::new(new_session().doc.clone());
+    typed(&mut s, 0, 300);
+    insert(&mut s, &host);
+    assert!(s.can_undo() && s.undo());
+    assert_eq!(texts(&s), after(0, 0));
+    assert_holds(&s, "after an undo of 300 keys");
+
     // Alone in the document, the whole step is undone, however long it is.
     let mut s = Session::new(new_session().doc.clone());
-    typed(&mut s, 0, 150);
+    typed(&mut s, 0, 1100);
+    let as_typed = canonical(&s.doc);
     assert!(s.can_undo() && s.undo());
     assert_eq!(para_text(&s, 0), "Alpha paragraph one.");
+    assert_holds(&s, "undone from the history");
+    assert!(s.can_redo() && s.redo());
+    assert!(canonical(&s.doc) == as_typed);
+    assert_holds(&s, "redone from the history");
+    assert_eq!(s.kdm_resets(), 0);
 
     // A host's change after it.
     let mut s = Session::new(new_session().doc.clone());
-    typed(&mut s, 0, 150);
+    typed(&mut s, 0, 1100);
     insert(&mut s, &host);
     assert!(!s.can_undo() && !s.undo());
-    assert_eq!(texts(&s), after(150, 0));
+    assert_eq!(texts(&s), after(1100, 0));
 
     // One that the KDM state let go of only later: what it still holds is undone, and then no more.
     let mut s = Session::new(new_session().doc.clone());
-    typed(&mut s, 0, 90);
+    typed(&mut s, 0, 900);
     insert(&mut s, &host);
-    typed(&mut s, 1, 60);
+    typed(&mut s, 1, 600);
     assert!(s.can_undo() && s.undo());
-    assert_eq!(texts(&s), after(90, 0));
+    assert_eq!(texts(&s), after(900, 0));
     assert!(!s.can_undo() && !s.undo());
-    assert_eq!(texts(&s), after(90, 0));
+    assert_eq!(texts(&s), after(900, 0));
     assert!(s.can_redo() && s.redo());
-    assert_eq!(texts(&s), after(90, 60));
+    assert_eq!(texts(&s), after(900, 600));
     assert_holds(&s, "after the redo");
 
     // A collaborator's.
     let mut s = Session::new(new_session().doc.clone());
-    typed(&mut s, 0, 150);
+    typed(&mut s, 0, 1100);
     let mut other = peer(&mut s);
     insert(&mut other, &Origin::person("person:local"));
     send(&mut other, &mut s);
     assert!(!s.can_undo() && !s.undo());
-    assert_eq!(texts(&s), after(150, 0));
+    assert_eq!(texts(&s), after(1100, 0));
 
     // An agent's, which is still the agent's to undo.
     let mut s = Session::new(new_session().doc.clone());
-    typed(&mut s, 0, 150);
+    typed(&mut s, 0, 1100);
     insert(&mut s, &agent);
     assert!(!s.can_undo() && !s.undo());
-    assert_eq!((texts(&s), s.kdm_resets()), (after(150, 0), 0));
+    assert_eq!((texts(&s), s.kdm_resets()), (after(1100, 0), 0));
     s.execute_as("edit.undo", &json!({}), &agent).unwrap();
     assert_eq!(para_text(&s, 2), "Gamma paragraph three.");
     assert!(s.can_undo() && s.undo());
