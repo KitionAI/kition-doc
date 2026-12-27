@@ -209,6 +209,24 @@ test('saves asked for while one waits are that one, and another\'s goes after it
   assert.equal(await next, 'saved')
 })
 
+test('a save that must write does so also when it joined one that waits, and each hears whether all is kept', async () => {
+  let arrive
+  const saves = new Saves(() => new Promise((resolve) => (arrive = resolve)))
+  const asked = []
+  const save = (kept) => async (options) => (asked.push(options), kept)
+  const autosave = saves.own(save(false), true)
+  const host = saves.own(save(true), false, true)
+  arrive()
+  assert.deepEqual(await Promise.all([autosave, host]), [false, false])
+  assert.deepEqual(asked, [{ auto: false, always: true }])
+  // The next one is its own, and a page that goes away asks the same at once.
+  const next = saves.own(save(true), true)
+  arrive()
+  assert.equal(await next, true)
+  assert.equal(await new Saves(async () => undefined, () => true).own(save(false), false, true), false)
+  assert.deepEqual(asked.slice(1), [{ auto: true, always: false }, { auto: false, always: true }])
+})
+
 test('the host\'s save and an agent\'s wait as well, and an agent\'s other steps do not', async () => {
   const handlers = new Map()
   const peer = { handle: (method, handler) => void handlers.set(method, handler) }

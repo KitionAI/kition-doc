@@ -278,7 +278,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       return answer
     }
   }, [loadAssets, runNow])
-  const save = useCallback<typeof saveNow>((options) => assets.saves.own(saveNow, options?.auto === true), [assets, saveNow])
+  const save = useCallback<typeof saveNow>((options) => assets.saves.own(saveNow, options?.auto === true, options?.always === true), [assets, saveNow])
   const saveCheckpoint = useCallback<typeof checkpointNow>((checkpoint) => assets.saves.after(() => checkpointNow(checkpoint)), [assets, checkpointNow])
   const session = { ...leased, run, save, saveCheckpoint }
   const ownEditor = useKitEditorState(session, host, t, 'doc', phrase)

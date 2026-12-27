@@ -392,7 +392,7 @@ export class Saves {
   /** The last save that waits, behind which the next goes; none once the wait is over. */
   private last: Promise<unknown> | null = null
   /** The editor's own save, until it begins. */
-  private asked: { auto: boolean; done: Promise<void> } | null = null
+  private asked: { auto: boolean; always: boolean; done: Promise<boolean> } | null = null
   private readonly load: () => Promise<unknown>
   private readonly hurried: () => boolean
 
@@ -412,18 +412,23 @@ export class Saves {
     return turn
   }
 
-  /** The editor's own save (Save, the autosave): asked for again before it began, it is that one; one person asking makes it theirs. */
-  own(save: (options: { auto: boolean }) => Promise<void>, auto: boolean): Promise<void> {
-    if (this.hurried()) return save({ auto })
+  /**
+   * The editor's own save (Save, the autosave): asked for again before it began, it is that one; one
+   * person asking makes it theirs, and one that writes `always` makes it write. Answers as `save`
+   * does: whether the document data is kept too.
+   */
+  own(save: (options: { auto: boolean; always: boolean }) => Promise<boolean>, auto: boolean, always = false): Promise<boolean> {
+    if (this.hurried()) return save({ auto, always })
     if (this.asked) {
       this.asked.auto &&= auto
+      this.asked.always ||= always
       return this.asked.done
     }
-    const asked = { auto, done: Promise.resolve() }
+    const asked = { auto, always, done: Promise.resolve(true) }
     this.asked = asked
     asked.done = this.after(() => {
       this.asked = null
-      return save({ auto: asked.auto })
+      return save({ auto: asked.auto, always: asked.always })
     })
     return asked.done
   }
