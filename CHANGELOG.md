@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026122801
+
 - An agent is no longer offered the commands it could never run: the ones that open, save, compare, combine or insert a file by its path, `image.change`, and the recipients and the end of a mail merge. The first refusal says what it uses instead. `text.insertFromFile` first asked for a place in the text, and was then refused.
 - After another program saves an open `.docx`, an agent can still edit its own comments. Reading the file again no longer reports the list of comment authors as an outside edit.
 - Joining two paragraphs no longer blocks an agent from formatting a drawing or replying to a comment elsewhere in the document.
