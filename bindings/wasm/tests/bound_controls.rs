@@ -9,6 +9,7 @@ use std::io::{Cursor, Read, Write};
 
 use kition_doc_kit::DocDocument;
 use kition_kit::KitDocument;
+use kition_kit::tools::{KitTools, ToolMods, ToolRequest};
 use serde_json::{Value, json};
 
 const NAME: &str = "Cover.docx";
@@ -379,6 +380,32 @@ fn without_its_file_a_control_shows_what_it_showed() {
     let mut doc = open(&form_of(&text, "<f:form xmlns:f=\"urn:example:form\" client=\"Ada\"/>"));
     replace(&mut doc, "Ada", "Grace");
     assert!(!is_bound(&save(&through_a_kdoc(&doc))[MAIN], "client"));
+}
+
+/// An export of it as a Word document says how many controls that is, to an agent in the answer and to
+/// the person at the editor in a notice. Of the open file itself nothing is lost.
+#[test]
+fn an_export_says_which_controls_show_their_data_no_more() {
+    let controls = [control("client", &form("client"), "<w:text/>", "Ada Lovelace"), control("terms", &form("terms"), "<w:text/>", "Thirty days")];
+    let mut doc = open(&form_of(&controls, FORM_DATA));
+    fill(&mut doc, json!({"client": "Grace Hopper"}));
+    let export = |doc: &mut DocDocument| run(doc, "file.export", json!({"format": "docx"}));
+    let asked = |doc: &mut DocDocument| -> Vec<(String, Value)> {
+        let requests = doc.state(0.0, 0.0, ToolMods::default(), 1.0).requests;
+        requests
+            .into_iter()
+            .filter_map(|request| match request {
+                ToolRequest::Dialog { name, params } => Some((name, params)),
+                _ => None,
+            })
+            .collect()
+    };
+    let answer = export(&mut doc);
+    assert!(answer.get("note").is_none() && asked(&mut doc).is_empty(), "{answer}");
+    let mut again = through_a_kdoc(&doc);
+    let answer = export(&mut again);
+    assert_eq!(answer["note"], "The .docx does not hold the data that 1 content control showed: the text is there, and is tied to it no more.");
+    assert_eq!(asked(&mut again), [("wordWithout".to_owned(), json!({"macros": false, "controls": 1}))]);
 }
 
 /// A part is found by its id, which one part the document leads to has: by nothing else is it sure

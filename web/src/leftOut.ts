@@ -1,8 +1,8 @@
 /**
  * What a person reads of the pictures a file lacks (assets.ts): the notice after a save of the
  * document's own file, why a copy was not written, and the notice as a document opens where its
- * pictures are not. All say on which pages to look. And the notice as a damaged file opens: what
- * could not be read of it.
+ * pictures are not. All say on which pages to look. The notice as a damaged file opens: what could
+ * not be read of it. And the one after a Word document was made of a document that holds more.
  */
 import type { LeftOut } from './assets'
 
@@ -37,6 +37,15 @@ export function openedElsewhere(t: Strings, left: LeftOut) {
 /** Why a copy was not written. */
 export function copyWithout(t: Strings, left: LeftOut) {
   return said(t, left, ['copyWithoutOne', 'copyWithoutPictures', 'copyWithoutParts'])
+}
+
+/** The notice after a Word document was made: what of the document it does not hold (`file.export`'s `note`, for a person). */
+export function wordWithout(t: Strings, macros: boolean, controls: number) {
+  const what = [
+    ...(macros ? [t('wordWithoutMacros')] : []),
+    ...(controls ? [t(controls === 1 ? 'wordWithoutControl' : 'wordWithoutControls', { count: controls })] : []),
+  ]
+  return { title: t('wordWithout'), description: what.join(' ') }
 }
 
 /** What the parts of a file hold, by their names: the first that fits. */

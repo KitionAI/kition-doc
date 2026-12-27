@@ -813,16 +813,16 @@ features:
     cases: [doc.assets/no-bytes-in-batches, regressions/issue-export-waits-for-pictures, regressions/issue-save-not-held-back-by-picture, regressions/issue-kdoc-without-its-pictures]
     since: "2026-12-03"
   - id: doc.file.export-print
-    title: "Export to PDF and PNG, and print"
+    title: "Export to PDF, PNG and DOCX, and print"
     dimension: [conversion, fidelity]
     priority: P1
     status: partial
     commands: [file.export, file.print]
     paths: [crates/engine/engine/src/cmd/file.rs, bindings/wasm/src/files.rs, web/src/exportFile.ts, web/src/App.tsx, web/tests/export.mjs, web/tests/common.mjs]
     target: "Word"
-    gap: File › Export… (the editor frame's export dialog) writes PDF and PNG through the host (regressions/issue-export-through-host); Print… runs through the host's print (`file.print` answers the PDF) and has no editor case, and no case reopens an exported file.
+    gap: File › Export… (the editor frame's export dialog) writes PDF, PNG and DOCX through the host (regressions/issue-export-through-host); Print… runs through the host's print (`file.print` answers the PDF) and has no editor case, and no case reopens an exported PDF.
     since: "2026-11-17"
-    cases: [regressions/issue-export-bytes, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions]
+    cases: [regressions/issue-export-bytes, regressions/issue-export-kdoc-as-docx, regressions/issue-export-through-host, regressions/issue-agent-export-handoff, regressions/issue-pdf-pages-without-deletions]
   - id: doc.file.info
     title: "Properties, info, options, user name, encryption, protection, accessibility, inspection, compatibility and sharing"
     dimension: [function, security]

@@ -28,6 +28,7 @@ mod watermark;
 mod write;
 mod xml;
 
+pub use bound::bound_controls;
 pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt, encrypt, encrypt_with_spin_count, is_encrypted};
 pub use names::Names;
 pub use over::{Named, reread, write_over};

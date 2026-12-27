@@ -92,6 +92,11 @@
       "extension": "png",
       "mime": "image/png",
       "command": "file.export"
+    },
+    {
+      "extension": "docx",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "command": "file.export"
     }
   ],
   "capabilities": [

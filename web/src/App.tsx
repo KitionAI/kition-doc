@@ -38,7 +38,7 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
-import { copyWithout, openedElsewhere, openedWithout } from './leftOut'
+import { copyWithout, openedElsewhere, openedWithout, wordWithout } from './leftOut'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -267,7 +267,17 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   const loadAssets = useCallback(async () => void await docAssets?.beforeSave(), [docAssets])
   assets.open = docAssets && { assets: docAssets, load: loadAssets }
   const { run: runNow, save: saveNow, saveCheckpoint: checkpointNow } = leased
-  const run = useMemo(() => waitsForAssets(runNow, loadAssets), [loadAssets, runNow])
+  // The engine's requests wait in the tool's next answer: asked for after a run that may make one.
+  const refreshTools = useRef<() => void>(() => undefined)
+  const run = useMemo<typeof runNow>(() => {
+    const waiting = waitsForAssets(runNow, loadAssets)
+    return async (command, ...rest) => {
+      const answer = await waiting(command, ...rest)
+      // The export dialog and the copies run it here: what the file does not hold is such a request.
+      if (command === 'file.export') refreshTools.current()
+      return answer
+    }
+  }, [loadAssets, runNow])
   const save = useCallback<typeof saveNow>((options) => assets.saves.own(saveNow, options?.auto === true), [assets, saveNow])
   const saveCheckpoint = useCallback<typeof checkpointNow>((checkpoint) => assets.saves.after(() => checkpointNow(checkpoint)), [assets, checkpointNow])
   const session = { ...leased, run, save, saveCheckpoint }
@@ -327,8 +337,6 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   const personActed = useRef<(now?: boolean) => void>(() => undefined)
   // What the dialogs a person asks for open (dialogs/asks.ts); filled in below, once the parts exist.
   const asks = useRef<AskContext | null>(null)
-  // The engine's requests wait in the tool's next answer: asked for after a run that may make one.
-  const refreshTools = useRef<() => void>(() => undefined)
   // What the commands' buttons are greyed by beyond the engine's own conditions.
   const greyed = useRef<(id: string) => boolean>(() => false)
   // A run the editor does its own way first (Next Footnote with none), and what follows a run (a notice).
@@ -667,6 +675,10 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     // The status bar's zoom menu.
     zoom: () => document.querySelector<HTMLButtonElement>('[data-testid=kit-zoom-menu]')?.click(),
     tell: (key) => void toast('info', t(key)),
+    wordWithout: (macros, controls) => {
+      const { title, description } = wordWithout(t, macros, controls)
+      toast('warning', title, description)
+    },
     close: () => host.close(),
     comment: () => void ownEditor.run('comment.add'),
     commentsPane: () => void ownEditor.run('view.comments'),
@@ -716,6 +728,12 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       return answer
     })
   }
+  /** The document as a Word document: `file.export`, which also says what that does not hold. */
+  const wordCopy = async () => {
+    const answer = await session.run('file.export', { format: 'docx' })
+    if (answer == null) throw new Error(t('copyNotMade'))
+    return Uint8Array.from(atob((JSON.parse(answer) as { data: string }).data), (byte) => byte.charCodeAt(0))
+  }
   /** Writes the document in `extension`'s format beside it, through the host, and says where. */
   const writeCopy = async (extension: string): Promise<string | null> => {
     if (!doc || !docAssets) return null
@@ -724,8 +742,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       // The copy holds the pictures, or names them (.kdoc) for a host that holds them all.
       await loadAssets()
       await completeForCopy(docAssets, extension === 'kdoc', (left) => copyWithout(t, left))
-      const bytes = await doc.invoke<Uint8Array>('bytesAs', `document.${extension}`)
-      const written = await host.exportFile(exportPath(path, name, extension), bytes)
+      const written = await host.exportFile(exportPath(path, name, extension), extension === 'docx' ? await wordCopy() : await doc.invoke<Uint8Array>('bytesAs', `document.${extension}`))
       toast('success', t('copyWritten', { name: written.slice(written.lastIndexOf('/') + 1) }))
       // Saved as the kit's own format: the person goes on in the new file, in this tab (the host
       // replaces the tab only for a file this frame just wrote; the .docx stays as last saved).

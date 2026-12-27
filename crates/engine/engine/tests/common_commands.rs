@@ -8,7 +8,7 @@
 
 use base64::Engine as _;
 use kition_doc_engine::Session;
-use kition_doc_engine::doc::{Document, Pos};
+use kition_doc_engine::doc::{Document, Pos, StoryRef};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
@@ -42,6 +42,24 @@ fn save_copy_returns_the_working_document_and_preserves_the_session() {
     assert_eq!(copy.paragraph_count(), s.doc.paragraph_count());
     assert_eq!((s.rev(), s.path.clone(), s.dirty, s.sel.clone()), before);
     assert!(s.run("file.saveCopy", &json!({"path": "copy.docx"})).is_err());
+}
+
+/// A copy is not the file: one made after a save, before the host said that reached the file, is not what
+/// the next save goes over.
+#[test]
+fn a_copy_made_during_a_save_is_not_the_file() {
+    let file = run(&mut Session::new(Document::from_text("One")), "file.saveCopy", json!({}))["data"].clone();
+    for (command, params) in [("file.export", json!({ "format": "docx" })), ("file.saveCopy", json!({}))] {
+        let mut s = Session::new(Document::new());
+        run(&mut s, "file.open", json!({ "path": "Letter.docx", "data": file }));
+        run(&mut s, "edit.replace", json!({ "text": "One", "replacement": "Two", "all": true }));
+        s.file_bytes("Letter.docx", &s.doc).unwrap();
+        run(&mut s, "edit.replace", json!({ "text": "Two", "replacement": "Three", "all": true }));
+        let copy = kition_doc_engine::io::open_bytes("copy.docx", &bytes(&run(&mut s, command, params))).unwrap();
+        assert_eq!(copy.plain_text(StoryRef::Body), "Three");
+        s.opened.saved();
+        assert_eq!(s.opened.reads().unwrap().plain_text(StoryRef::Body), "Two", "{command}");
+    }
 }
 
 #[test]

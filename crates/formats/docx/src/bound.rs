@@ -706,6 +706,12 @@ fn day(date: &str) -> Option<(i32, u32, u32)> {
     matches!(time.strip_suffix('Z').unwrap_or(time), "" | "T00:00:00").then(|| iso_date(day))?
 }
 
+/// How many content controls of `doc` show data of the file, one of its properties or an element of a
+/// custom XML part.
+pub fn bound_controls(doc: &Document) -> usize {
+    shown(doc).len()
+}
+
 /// The bound controls of `doc` by their ids, with what they show.
 fn shown(doc: &Document) -> BTreeMap<u32, Shown<'_>> {
     let mut found = Found { doc, all: BTreeMap::new() };

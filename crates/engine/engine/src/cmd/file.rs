@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
         // agent's `doc_export` get the file as base64, and the host writes it as a new file; the
         // engine writes no file by path.
         CommandSpec::new("file.export", "Export", "File › Export", export_file)
-            .params(r#"{"format": "pdf|png", "pages"?: string (a range from 1, such as 1-3,5), "scale"?: number (PNG: pixels per point, 0.1 to 8; 2 by default)}"#)
+            .params(r#"{"format": "pdf|png|docx", "pages"?: string (PDF and PNG: a range from 1, such as 1-3,5), "scale"?: number (PNG: pixels per point, 0.1 to 8; 2 by default)} → {format, extension, mime, bytes, data (base64), note? (DOCX: what of the document the file does not hold)}"#)
             .pure(),
         // Printing (KitCommon CM-F15): the pages as the PDF the editor hands to the host's print.
         CommandSpec::new("file.print", "Print", "File", print_file)
@@ -579,19 +579,112 @@ fn save_copy(s: &mut Session, v: &Value) -> CmdResult {
         return Err(crate::disk::refusal("Saving a copy by its path"));
     }
     s.has_its_pictures(true)?;
-    let bytes = s.file_bytes("document.docx", &s.doc).map_err(CmdError::Failed)?;
-    file_answer("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes)
+    let bytes = s.copy_bytes(WORD_COPY).and_then(|bytes| s.with_password(WORD_COPY, bytes)).map_err(CmdError::Failed)?;
+    file_answer("docx", DOCX_MIME, bytes)
 }
 
-/// `file.export`: the document as PDF (every page, or `pages`), or one page as PNG (the one
-/// `pages` names, else the caret's), answered as base64 (`data`) without writing a file or
-/// changing the document. A parameter that does not apply to the format is refused (KitCommon
-/// CM-F3).
+/// The media type of a Word document (`.docx`).
+const DOCX_MIME: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/// A copy as one; the host names the file.
+const WORD_COPY: &str = "document.docx";
+
+/// What of a document a `.docx` of it does not hold.
+#[derive(Default)]
+struct NotInWord {
+    macros: bool,
+    /// The content controls that show data of the document, and do not in the file: it is not sure
+    /// there which data that is (`crates/formats/docx/src/bound.rs`).
+    controls: usize,
+    /// The pen strokes pressed harder in one place than in another.
+    strokes: usize,
+    /// The comments of people with an account, who are in the file by name alone.
+    comments: usize,
+}
+
+impl NotInWord {
+    /// Of the document, `file` being its copy, without a password.
+    fn of(s: &Session, file: &[u8]) -> Self {
+        let bound = kition_doc_docx::bound_controls(&s.doc);
+        let kept = if bound == 0 { 0 } else { kition_doc_docx::read(file).map_or(bound, |read| kition_doc_docx::bound_controls(&read)) };
+        let stories = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|part| StoryRef::Part(*part)));
+        let strokes = stories
+            .flat_map(|story| s.doc.para_paths(story).into_iter().map(move |path| (story, path)))
+            .filter_map(|(story, path)| s.doc.para(story, &path))
+            .flat_map(|paragraph| &paragraph.objects)
+            .map(pressed)
+            .sum();
+        NotInWord {
+            macros: kition_doc_docx::has_macros(&s.doc),
+            controls: bound.saturating_sub(kept),
+            strokes,
+            comments: s.doc.comments.values().filter(|comment| !comment.author_id.is_empty()).count(),
+        }
+    }
+
+    /// As an agent reads it, and a person who gets the answer.
+    fn note(&self) -> Option<String> {
+        let some = |n: usize, one: &str, more: &str| match n {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            n => Some(format!("{n} {more}")),
+        };
+        let left: Vec<String> = [
+            self.macros.then(|| "the document's macros".to_owned()),
+            some(self.controls, "content control", "content controls")
+                .map(|n| format!("the data that {n} showed: the text is there, and is tied to it no more")),
+            some(self.strokes, "pen stroke", "pen strokes").map(|n| format!("the pressure of {n}")),
+            some(self.comments, "comment", "comments").map(|n| format!("the account of who wrote {n}: the name is there")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!left.is_empty()).then(|| format!("The .docx does not hold {}.", left.join("; ")))
+    }
+}
+
+/// How many strokes of `object` were pressed harder in one place than in another: a file has the line
+/// alone.
+fn pressed(object: &InlineObject) -> usize {
+    match object {
+        InlineObject::Group { children, .. } => children.iter().map(|child| pressed(&child.obj)).sum(),
+        object => usize::from(object.ink().is_some_and(|stroke| {
+            let mut pressures = stroke.points.iter().map(|[.., pressure]| pressure);
+            pressures.next().is_some_and(|first| pressures.any(|pressure| pressure != first))
+        })),
+    }
+}
+
+/// `file.export` as a `.docx`: the document as the Word document a save would write, with a `note` of
+/// what it does not hold. The person at the editor is told what of that they would miss.
+fn export_word(s: &mut Session, v: &Value) -> CmdResult {
+    if let Some(name) = ["pages", "scale"].into_iter().find(|name| v.get(name).is_some_and(|value| !value.is_null())) {
+        return Err(CmdError::Params(format!("`{name}` does not apply to docx, which holds the whole document")));
+    }
+    s.has_its_pictures(true)?;
+    let bytes = s.copy_bytes(WORD_COPY).map_err(CmdError::Failed)?;
+    let left = NotInWord::of(s, &bytes);
+    let mut answer = file_answer("docx", DOCX_MIME, s.with_password(WORD_COPY, bytes).map_err(CmdError::Failed)?)?;
+    if let Some(note) = left.note() {
+        answer["note"] = json!(note);
+    }
+    if left.macros || left.controls > 0 {
+        s.ui_requests.push(json!({"open": "wordWithout", "macros": left.macros, "controls": left.controls}));
+    }
+    Ok(answer)
+}
+
+/// `file.export`: the document as PDF (every page, or `pages`), one page as PNG (the one
+/// `pages` names, else the caret's), or the whole of it as a Word document, answered as base64
+/// (`data`) without writing a file or changing the document. A parameter that does not apply to the
+/// format is refused (KitCommon CM-F3).
 fn export_file(s: &mut Session, v: &Value) -> CmdResult {
     if v.get("path").is_some_and(|path| !path.is_null()) {
         return Err(crate::disk::refusal("Exporting to a file by its path"));
     }
     let format = p::req_str(v, "format")?.to_ascii_lowercase();
+    if format == "docx" {
+        return export_word(s, v);
+    }
     let pages = p::str(v, "pages").filter(|pages| !pages.trim().is_empty());
     s.has_its_pictures(false)?;
     match format.as_str() {
@@ -623,7 +716,7 @@ fn export_file(s: &mut Session, v: &Value) -> CmdResult {
             }
             Ok(answer)
         }
-        other => Err(CmdError::Params(format!("`format` must be `pdf` or `png`, not `{other}`"))),
+        other => Err(CmdError::Params(format!("`format` must be `pdf`, `png` or `docx`, not `{other}`"))),
     }
 }
 

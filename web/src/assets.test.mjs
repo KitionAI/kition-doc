@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { DocAssets, PicturesMissing, PicturesUnavailable, Saves, answersAfter, completeForCopy, keepPicture, ownFile, pictureMime, waitsForAssets } from './assets.ts'
-import { copyWithout, openedElsewhere, openedWithout, savedWithout } from './leftOut.ts'
+import { copyWithout, openedElsewhere, openedWithout, savedWithout, wordWithout } from './leftOut.ts'
 import { CATALOGS } from './strings.ts'
 
 const refOf = (bytes) => `kition-asset:${createHash('sha256').update(bytes).digest('hex')}`
@@ -345,6 +345,15 @@ test('what comes after all is shown, whoever asked for it, and the notice that i
   assert.deepEqual([here, shown, await engine.wanted()], [true, 1, []])
   assert.equal(await assets.sync(), false)
   assert.equal(shown, 1, 'drawn again once')
+})
+
+test('the notice after a Word document was made says in plain words what it does not hold', () => {
+  const said = (locale, macros, controls) => wordWithout(says(locale), macros, controls).description
+  assert.equal(said('en-US', true, 0), 'Its macros are left out.')
+  assert.equal(said('en-US', false, 1), '1 control keeps its text, but not its link to the data it shows.')
+  assert.equal(said('en-US', true, 2), 'Its macros are left out. 2 controls keep their text, but not their link to the data they show.')
+  assert.match(said('zh-CN', true, 2), /宏没有写进去。.*有 2 个控件/)
+  for (const locale of ['en-US', 'zh-CN']) assert.ok(wordWithout(says(locale), true, 0).title)
 })
 
 test('the notice as a damaged file opens says in plain words what the document lacks of it', () => {

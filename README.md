@@ -75,7 +75,7 @@ Every sample is built with Doc's own commands. [See all of them](https://github.
 
 | Opens | Creates | Exports |
 | --- | --- | --- |
-| `.docx`, `.kdoc`, `.dotx`, `.dotm` (edits and saves them; a new document from a `.dotx` or `.dotm` is a `.docx`); `.html`, `.htm` (to read) | `.docx`, `.kdoc` | `.pdf`, `.png` |
+| `.docx`, `.kdoc`, `.dotx`, `.dotm` (edits and saves them; a new document from a `.dotx` or `.dotm` is a `.docx`); `.html`, `.htm` (to read) | `.docx`, `.kdoc` | `.pdf`, `.png`, `.docx` |
 
 ## Quick start
 

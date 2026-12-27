@@ -10,6 +10,7 @@ use std::path::Path;
 
 use kition_doc_kit::DocDocument;
 use kition_headless::{Headless, HostFolder, KitInfo};
+use kition_kit::KitDocument;
 use kition_kit_server::protocol::Origin;
 use kition_kit_server::{KitBackend, OpenRequest};
 use serde_json::{Map, Value, json};
@@ -45,6 +46,37 @@ fn guide_hands_the_exported_pdf_to_deepseek_harness() {
     assert_eq!(export["format"], "pdf");
     assert!(export["to"].as_str().unwrap().ends_with(".pdf"));
     assert_eq!(present["files"][0]["path"], export["to"]);
+}
+
+/// An agent hands on a `.kdoc` as a Word document: the bytes are a file that opens with the same text, and
+/// the answer says what it does not hold.
+#[test]
+fn an_agent_turns_a_kdoc_into_a_word_document() {
+    let root = std::env::temp_dir().join(format!("kition-doc-agent-word-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let root = std::fs::canonicalize(root).unwrap();
+    let mut made = DocDocument::create("Plan.kdoc", 0, 0).unwrap();
+    made.execute("text.insert", json!({ "text": "The quay wall is to be repaired" })).unwrap();
+    made.execute(
+        "select.range",
+        json!({ "anchor": { "story": "body", "path": [0], "off": 4 }, "focus": { "story": "body", "path": [0], "off": 8 } }),
+    )
+    .unwrap();
+    made.execute("comment.add", json!({ "body": "Which one?", "author": "person:ada", "name": "Ada" })).unwrap();
+    std::fs::write(root.join("Plan.kdoc"), made.save(None).unwrap()).unwrap();
+
+    let mut kit = Headless::<DocDocument>::new(KitInfo::from_manifest(MANIFEST, &[], kition_doc_kit::context::EDITOR_STATE).unwrap());
+    let folder = HostFolder::new(&root).unwrap();
+    kit.set_host(folder.host());
+    let id = kit.open(OpenRequest { file: &folder.file("Plan.kdoc").unwrap(), read_only: false, create: None }).unwrap().id;
+    let answer = kit.execute(&id, "file.export", params(json!({ "format": "docx" })), Origin::Agent).unwrap().result.unwrap();
+    assert_eq!(answer["note"], "The .docx does not hold the account of who wrote 1 comment: the name is there.");
+    let mut word = DocDocument::open("Plan.docx", &decode(answer["data"].as_str().unwrap())).unwrap();
+    assert!(word.execute("file.inspect", json!({})).unwrap().to_string().contains("The quay wall is to be repaired"));
+    let threads = word.execute("comment.list", json!({})).unwrap().to_string();
+    assert!(threads.contains("Which one?") && threads.contains("Ada"), "{threads}");
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

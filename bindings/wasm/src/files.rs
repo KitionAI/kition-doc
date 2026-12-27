@@ -44,8 +44,8 @@ pub fn refuse_for_agent(command: &str) -> Result<(), String> {
     if names_files || AGENT_EXCLUDED.contains(&command) {
         return Err(format!(
             "`{command}` reaches files by path or starts a program, and this kit works only on files of its workspace, through its \
-             host: it is not available to the agent. The host opens, saves and exports the document (`file.export` answers PDF or \
-             PNG as data); a picture is drawing.insert {{\"kind\": \"picture\", \"picture\": {{\"path\"}}}} (a file of the \
+             host: it is not available to the agent. The host opens, saves and exports the document (`file.export` answers PDF, \
+             PNG or a Word document as data); a picture is drawing.insert {{\"kind\": \"picture\", \"picture\": {{\"path\"}}}} (a file of the \
              workspace), a mail merge list is data (`mailMerge.recipients {{\"rows\"}}`)"
         ));
     }

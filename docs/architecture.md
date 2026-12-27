@@ -51,7 +51,8 @@ A document is a `.docx` (new documents are `.docx`, `kit.json`'s first `creates`
 autosaved and saved as a `.docx`, which carries no Kition identity) or a `.kdoc` (Kition Doc's own format,
 for an explicit choice and for Kition One). File › Save as Kition Document writes a `.kdoc` beside
 an open `.docx`, File › Export › Word Document a `.docx` beside an open `.kdoc`
-(`web/src/App.tsx`, through the host's `exportFile`). Opening a `.docx` asks nothing about
+(`web/src/App.tsx`, through the host's `exportFile`; the `.docx` is `file.export`'s, as the export
+dialog and an agent run it, which says what a `.docx` does not hold). Opening a `.docx` asks nothing about
 converting it.
 
 ### `.kdoc`

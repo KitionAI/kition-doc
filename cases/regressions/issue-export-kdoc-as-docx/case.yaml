@@ -1,0 +1,32 @@
+format: 1
+id: regressions/issue-export-kdoc-as-docx
+feature: doc.file.export-print
+intent: >-
+  A `.kdoc` is exported as a `.docx`, by an agent (`doc_export`) and from File › Export, and the
+  file opens with the same paragraphs, tables, drawings and comments. What a `.docx` does not hold
+  of the document (its macros, the data a content control showed when it is not sure which it was,
+  how hard the pen was pressed, the account of who wrote a comment) is said in the answer's `note`,
+  and what a person would miss of that to the person who exports it in the editor. It is refused
+  while pictures of the document are not here, and it is a copy, not the file the next save goes
+  over. Before, the format was refused, so an agent that made a `.kdoc` had no way to hand it to
+  anyone else.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: a user's report that an agent cannot export a document of Kition's own format (2026-12-23)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: export, filter: a_kdoc_is_exported_as_a_word_document_that_opens_the_same }
+  - cargo-test: { package: kition-doc-kit, test: export, filter: an_export_as_a_word_document_says_what_it_leaves_out }
+  - cargo-test: { package: kition-doc-kit, test: bound_controls, filter: an_export_says_which_controls_show_their_data_no_more }
+  - cargo-test: { package: kition-doc-kit, test: unchanged_parts, filter: macros_left_out_of_one_file_are_in_the_next }
+  - cargo-test: { package: kition-doc-kit, test: pictures_not_here, filter: no_export_goes_out_with_empty_pictures }
+  - cargo-test: { package: kition-doc-engine, test: common_commands, filter: a_copy_made_during_a_save_is_not_the_file }
+  - cargo-test: { package: kition-doc, test: export, filter: an_agent_turns_a_kdoc_into_a_word_document }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

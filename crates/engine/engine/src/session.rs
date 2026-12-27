@@ -762,6 +762,15 @@ impl Session {
     /// and with the document's password.
     pub fn file_bytes(&self, name: &str, doc: &Document) -> Result<Vec<u8>, String> {
         let bytes = self.opened.write(doc, name)?.map_or_else(|| crate::io::save_bytes(name, doc), Ok)?;
+        self.with_password(name, bytes)
+    }
+    /// The document as a copy for the host to write beside its file, as [`Session::file_bytes`] but
+    /// without the document's password ([`Session::with_password`]). No save goes over it.
+    pub fn copy_bytes(&self, name: &str) -> Result<Vec<u8>, String> {
+        self.opened.copy(&self.doc, name)?.map_or_else(|| crate::io::save_bytes(name, &self.doc), Ok)
+    }
+    /// `bytes`, the document as the file `name` names, which opens with the document's password alone.
+    pub fn with_password(&self, name: &str, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
         crate::io::with_password(name, bytes, self.password.as_ref().map(crate::io::Password::as_str))
     }
     /// A save wrote the document as its KDM state holds it (a `.kdoc`, which has no save stamp).

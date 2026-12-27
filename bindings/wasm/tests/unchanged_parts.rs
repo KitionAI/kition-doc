@@ -1005,6 +1005,11 @@ fn macros_left_out_of_one_file_are_in_the_next() {
     assert_eq!(parts(&saved).get("word/vbaProject.bin").map(Vec::as_slice), Some(&b"a project"[..]));
     assert!(text(&saved, "[Content_Types].xml").contains("macroEnabled.main+xml"));
     assert!(text(&saved, "word/_rels/document.xml.rels").contains("vbaProject.bin"));
+    // The one it is exported as has none either, and the answer says so.
+    let answer = run(&mut doc, "file.export", json!({"format": "docx"}));
+    let exported = base64::engine::general_purpose::STANDARD.decode(answer["data"].as_str().unwrap()).unwrap();
+    assert!(!parts(&exported).contains_key("word/vbaProject.bin"));
+    assert_eq!(answer["note"], "The .docx does not hold the document's macros.");
 }
 
 /// Opened by the command an editor has for it, the file is the file as well.

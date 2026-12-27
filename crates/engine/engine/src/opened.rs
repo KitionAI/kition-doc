@@ -100,6 +100,13 @@ impl Opened {
         Ok(Some(bytes.to_vec()))
     }
 
+    /// [`Self::write`] for a copy beside the file, which the next save does not go over, also when it is
+    /// made between a save and the host's word that it reached the file.
+    pub fn copy(&self, doc: &Document, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.settle();
+        self.clone().write(doc, name)
+    }
+
     /// `doc`, a new document made from the one of this file, as the Word package `name` names: the
     /// text, pictures and styles that are the same are the file's, what the file says of itself is
     /// not.

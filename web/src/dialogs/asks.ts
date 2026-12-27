@@ -33,6 +33,8 @@ export type AskContext = {
   zoom: () => void
   /** A notice: what the host does instead (opening, saving under another name). */
   tell: (key: string) => void
+  /** What of the document the Word document just made does not hold (its macros, how many controls' data). */
+  wordWithout: (macros: boolean, controls: number) => void
   /** Closes the document (the host's). */
   close: () => void
   /** The comments panel's new thread on the selection (the editor frame's). */
@@ -64,6 +66,7 @@ export const ENGINE_REQUESTS: Record<string, string[]> = {
   close: ['file.close'],
   options: ['file.options'],
   openFile: ['file.open'],
+  wordWithout: ['file.export'],
 }
 
 /** The engine's requests: what each opens. */
@@ -88,6 +91,7 @@ export const REQUESTS: Record<string, (context: AskContext, params: Record<strin
   options: (c) => c.tell('askOptions'),
   newWindow: (c) => c.tell('askNewWindow'),
   split: (c) => c.tell('askSplit'),
+  wordWithout: (c, params) => c.wordWithout(params.macros === true, typeof params.controls === 'number' ? params.controls : 0),
   // Not the engine's commands': the binding asks for it when a person Cmd+clicks a link.
   openUrl: (c, params) => {
     if (typeof params.url === 'string') c.openUrl(params.url)

@@ -43,9 +43,10 @@ fn without_its_pictures() -> (DocDocument, Vec<(String, Vec<u8>)>) {
 #[test]
 fn no_export_goes_out_with_empty_pictures() {
     let (mut doc, held) = without_its_pictures();
-    let exports: [(&str, Value); 4] = [
+    let exports: [(&str, Value); 5] = [
         ("file.export", json!({ "format": "pdf" })),
         ("file.export", json!({ "format": "png" })),
+        ("file.export", json!({ "format": "docx" })),
         ("file.print", json!({})),
         ("file.saveCopy", json!({})),
     ];
