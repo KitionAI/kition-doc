@@ -12,7 +12,7 @@ source: { kind: synthetic, from: "Replace All from the text, in lists, after a f
 input: []
 steps:
   - cargo-test: { package: kition-doc-engine, test: replace_all }
-  - cargo-test: { package: kition-doc-kit, test: acts, filter: a_replace_in_paragraphs_apart_leaves_those_between }
+  - cargo-test: { package: kition-doc-kit, test: acts, filter: a_replace_in_ }
 expected:
   - { actual: "out:cargo-test", compare: exit, value: 0 }
 timeout_s: 300

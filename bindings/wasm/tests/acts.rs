@@ -136,6 +136,30 @@ fn a_replace_in_paragraphs_apart_leaves_those_between() {
     }
 }
 
+/// A table named is all its cells: Replace looks in each of them, and not in the text around it.
+#[test]
+fn a_replace_in_a_table_named_looks_in_every_cell() {
+    let mut doc = DocDocument::create("a.docx", 612, 792).unwrap();
+    doc.execute("text.insert", json!({ "text": "XX above" })).unwrap();
+    doc.execute("text.newParagraph", json!({})).unwrap();
+    doc.execute("table.insert", json!({ "rows": 2, "columns": 2 })).unwrap();
+    for cell in ["XX one", "two", "XX three", "XX four"] {
+        doc.execute("text.insert", json!({ "text": cell })).unwrap();
+        if cell != "XX four" {
+            doc.execute("text.tab", json!({})).unwrap();
+        }
+    }
+    let table = body_ids(&doc).into_iter().find(|id| id.starts_with("table:")).unwrap();
+    doc.set_context(&CallContext { on: vec![json!(table)], part: None, time: None }).unwrap();
+    let params = json!({ "text": "XX", "replacement": "YY", "all": true });
+    let answer = doc.execute_as("edit.replace", params, &kition_doc_engine::Origin::agent("agent:test")).unwrap();
+    assert_eq!(answer["replaced"], json!(3), "{answer}");
+    let text = String::from_utf8(doc.save(Some("a.json")).unwrap()).unwrap();
+    for words in ["XX above", "YY one", "YY three", "YY four"] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+}
+
 /// A step refused part-way leaves nothing of itself. The page of the first named paragraph has room
 /// for the margins, the page of the last one has not: neither section gets them, and the next Undo
 /// takes back the edit before the refused one.

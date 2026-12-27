@@ -317,6 +317,7 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
             .syntax(syntax::Config::new().case_insensitive(!f.match_case))
             .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))
             .build(pat)
+            .map_err(|e| e.to_string())
     };
     // The expression is one by itself before the word boundaries go around it: `cat)|(dog` is none,
     // and between them it would be another.
