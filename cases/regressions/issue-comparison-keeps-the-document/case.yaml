@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-comparison-keeps-the-document
+feature: doc.review.track-changes
+intent: >-
+  file.compare marks in the document what a revised version of it has otherwise, and leaves the rest
+  of the document as it is: its tables stay where they are, and one that the other has otherwise is
+  counted in the answer; a changed paragraph keeps its pictures, notes and the look of its words; and
+  a document of more than 4,000 paragraphs is compared to its end. Every table was gone after a
+  comparison, a changed paragraph kept its words alone, and what came after 4,000 paragraphs was
+  left out.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: a_comparison_keeps
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: a_long_document_is_compared_to_its_end
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 120
+since: "2026-12-26"

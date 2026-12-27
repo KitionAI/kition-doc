@@ -1,9 +1,11 @@
 //! Tools and the long tail: Repeat, AutoCorrect, Compare, accessibility checker,
 //! document inspector, restrict editing, versions, Quick Parts, and more.
 
+use std::sync::Arc;
+
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{CharProps, NumRef};
-use kition_doc_doc::{Block, Document, Paragraph, Pos, RevisionKind, StoryRef, para_block};
+use kition_doc_doc::{Block, Blocks, Document, Paragraph, Pos, RevisionKind, StoryRef, para_block};
 use serde_json::{Value, json};
 
 use super::{delete_selection, sel_result};
@@ -542,7 +544,9 @@ fn should_capitalize(word: &str, next: char) -> bool {
 }
 
 /// Compare the current document (original) with a revised one: the result shows the
-/// differences as tracked insertions and deletions.
+/// differences as tracked insertions and deletions. Text is compared, and that of the document alone is
+/// marked: a table stays as it is, and so do the objects of a changed paragraph and the look of its
+/// words. The answer says how many tables are others in the revised one.
 fn compare(s: &mut Session, v: &Value) -> CmdResult {
     let revised = if let Some(t) = p::str(v, "text") {
         Document::from_text(t)
@@ -551,75 +555,104 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
     } else {
         return Err(CmdError::Params("`path` or `text` of the revised document is required".into()));
     };
-    let old: Vec<Paragraph> = s.doc.body.iter().filter_map(|b| b.as_para().cloned()).collect();
-    let new: Vec<Paragraph> = revised.body.iter().filter_map(|b| b.as_para().cloned()).collect();
     let author = "Compare".to_string();
     let date = super::now_iso();
     s.doc.revisions.push(kition_doc_doc::Revision { kind: RevisionKind::Insert, author: author.clone(), date: date.clone() });
     let ins = (s.doc.revisions.len() - 1) as u32;
     s.doc.revisions.push(kition_doc_doc::Revision { kind: RevisionKind::Delete, author, date });
     let del = (s.doc.revisions.len() - 1) as u32;
-    let ops = lcs_ops(&old.iter().map(|p| p.plain_text()).collect::<Vec<_>>(), &new.iter().map(|p| p.plain_text()).collect::<Vec<_>>());
-    let mut out: Vec<Paragraph> = Vec::new();
-    let (mut i, mut j) = (0usize, 0usize);
-    let mut changes = 0usize;
-    let mut k = 0;
-    while k < ops.len() {
-        match ops.get(k) {
-            Some(Op::Same) => {
-                if let Some(p) = old.get(i) {
-                    out.push(p.clone());
+    // A paragraph by its text; a table stands for any other.
+    let keys = |blocks: &Blocks| blocks.iter().map(|b| b.as_para().map(Paragraph::plain_text)).collect::<Vec<_>>();
+    let old = std::mem::take(&mut s.doc.body);
+    let mut ops = lcs_ops(&keys(&old), &keys(&revised.body)).into_iter().peekable();
+    let (mut old, mut new) = (old.into_iter(), revised.body.into_iter());
+    let mut out = Blocks::new();
+    let (mut changes, mut tables) = (0usize, 0usize);
+    let mark = |block: &mut Arc<Block>, revision: &dyn Fn(&mut CharProps)| {
+        if let Block::Para(p) = Arc::make_mut(block) {
+            let len = p.len();
+            let _ = p.format(0, len, revision);
+            revision(&mut p.mark);
+            p.touch();
+        }
+    };
+    while let Some(op) = ops.next() {
+        match op {
+            Op::Same => {
+                if let (Some(a), Some(b)) = (old.next(), new.next()) {
+                    tables += usize::from(a.as_para().is_none() && !same_text(&a, &b));
+                    out.push(a);
                 }
-                i += 1;
-                j += 1;
-                k += 1;
             }
-            Some(Op::Del) if matches!(ops.get(k + 1), Some(Op::Ins)) => {
+            Op::Del => {
+                let Some(mut a) = old.next() else { continue };
+                if a.as_para().is_none() {
+                    tables += 1;
+                    out.push(a);
+                    continue;
+                }
+                changes += 1;
                 // A changed paragraph: diff its words.
-                let (a, b) = (old.get(i).cloned().unwrap_or_default(), new.get(j).cloned().unwrap_or_default());
-                out.push(word_diff(&a, &b, ins, del));
-                changes += 1;
-                i += 1;
-                j += 1;
-                k += 2;
+                let is_para = new.as_slice().first().is_some_and(|b| b.as_para().is_some());
+                let other = if is_para { ops.next_if_eq(&Op::Ins).and_then(|_| new.next()) } else { None };
+                match (other.as_deref().and_then(Block::as_para), Arc::make_mut(&mut a)) {
+                    (Some(b), Block::Para(a)) => word_diff(a, b, ins, del),
+                    _ => mark(&mut a, &|c| (c.ins, c.del) = (None, Some(del))),
+                }
+                out.push(a);
             }
-            Some(Op::Del) => {
-                let mut p = old.get(i).cloned().unwrap_or_default();
-                let len = p.len();
-                let _ = p.format(0, len, &|c| c.del = Some(del));
-                (p.mark.ins, p.mark.del) = (None, Some(del));
-                out.push(p);
+            Op::Ins => {
+                let Some(mut b) = new.next() else { continue };
+                if b.as_para().is_none() {
+                    tables += 1;
+                    continue;
+                }
+                mark(&mut b, &|c| (c.ins, c.del) = (Some(ins), None));
+                out.push(b);
                 changes += 1;
-                i += 1;
-                k += 1;
             }
-            Some(Op::Ins) => {
-                let mut p = new.get(j).cloned().unwrap_or_default();
-                let len = p.len();
-                let _ = p.format(0, len, &|c| c.ins = Some(ins));
-                (p.mark.ins, p.mark.del) = (Some(ins), None);
-                out.push(p);
-                changes += 1;
-                j += 1;
-                k += 1;
-            }
-            None => break,
         }
     }
     // The last paragraph's end always stays: with paragraphs that came or went at the end of the
     // document, it is the break before each of them that did.
-    let whole = out.iter().rev().take_while(|p| p.mark.ins == Some(ins) || p.mark.del == Some(del)).count();
+    let marks = |b: &Block| b.as_para().map(|p| (p.mark.ins, p.mark.del)).filter(|m| m.0 == Some(ins) || m.1 == Some(del));
+    let whole = out.iter().rev().map_while(|b| marks(b)).count();
     for at in out.len() - whole..out.len() {
-        let marks = out.get_mut(at).map(|p| (p.mark.ins.take(), p.mark.del.take())).unwrap_or_default();
-        if let Some(before) = at.checked_sub(1).and_then(|at| out.get_mut(at)) {
-            before.mark.ins = marks.0.or(before.mark.ins);
-            before.mark.del = marks.1.or(before.mark.del);
+        let Some(own) = out.get(at).and_then(|b| marks(b)) else { continue };
+        let mut set = |at: usize, f: &dyn Fn(&mut CharProps)| {
+            if let Some(Block::Para(p)) = out.get_mut(at).map(Arc::make_mut) {
+                f(&mut p.mark);
+                p.touch();
+            }
+        };
+        set(at, &|mark| (mark.ins, mark.del) = (None, None));
+        if let Some(before) = at.checked_sub(1) {
+            set(before, &|mark| (mark.ins, mark.del) = (own.0.or(mark.ins), own.1.or(mark.del)));
         }
     }
-    s.doc.body = out.into_iter().map(para_block).collect();
+    s.doc.body = out;
     s.doc.ensure_nonempty();
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
-    Ok(json!({"changes": changes}))
+    if tables > 0 {
+        s.status = format!("{tables} tables are not the same and were not compared.");
+    }
+    Ok(json!({"changes": changes, "tablesNotCompared": tables}))
+}
+
+/// Whether two blocks have the same text, tables cell for cell.
+fn same_text(a: &Block, b: &Block) -> bool {
+    let every = |a: &Blocks, b: &Blocks| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_text(a, b));
+    match (a, b) {
+        (Block::Para(a), Block::Para(b)) => a.plain_text() == b.plain_text(),
+        (Block::Table(a), Block::Table(b)) => {
+            a.rows.len() == b.rows.len()
+                && a.rows
+                    .iter()
+                    .zip(&b.rows)
+                    .all(|(a, b)| a.cells.len() == b.cells.len() && a.cells.iter().zip(&b.cells).all(|(a, b)| every(&a.blocks, &b.blocks)))
+        }
+        _ => false,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -629,9 +662,42 @@ enum Op {
     Ins,
 }
 
-/// LCS edit script between two sequences (bounded size).
+/// The longest stretches compared at once ([`lcs_ops`]).
+const COMPARED: usize = 4000;
+
+/// An edit script between two sequences: that of their longest common subsequence, found for
+/// [`COMPARED`] of each at a time, after what is the same at the beginning and before what is at the end.
 fn lcs_ops<T: PartialEq>(a: &[T], b: &[T]) -> Vec<Op> {
-    let (n, m) = (a.len().min(4000), b.len().min(4000));
+    fn alike<'a, T: PartialEq + 'a>(a: impl Iterator<Item = &'a T>, b: impl Iterator<Item = &'a T>) -> usize {
+        a.zip(b).take_while(|(a, b)| a == b).count()
+    }
+    let (mut a, mut b, mut ops) = (a, b, Vec::with_capacity(a.len().max(b.len())));
+    while !a.is_empty() && !b.is_empty() {
+        let start = alike(a.iter(), b.iter());
+        ops.extend(std::iter::repeat_n(Op::Same, start));
+        (a, b) = (a.get(start..).unwrap_or_default(), b.get(start..).unwrap_or_default());
+        let end = alike(a.iter().rev(), b.iter().rev());
+        let (rest_a, rest_b) = (a.len() - end, b.len() - end);
+        let (i, j) = lcs(a.get(..rest_a.min(COMPARED)).unwrap_or_default(), b.get(..rest_b.min(COMPARED)).unwrap_or_default(), &mut ops);
+        if i == rest_a || j == rest_b {
+            ops.extend(std::iter::repeat_n(Op::Del, rest_a - i));
+            ops.extend(std::iter::repeat_n(Op::Ins, rest_b - j));
+            ops.extend(std::iter::repeat_n(Op::Same, end));
+            return ops;
+        }
+        (a, b) = (a.get(i..).unwrap_or_default(), b.get(j..).unwrap_or_default());
+    }
+    ops.extend(std::iter::repeat_n(Op::Del, a.len()));
+    ops.extend(std::iter::repeat_n(Op::Ins, b.len()));
+    ops
+}
+
+/// The script between `a` and `b` as far as the end of the first of them; how much of each that is.
+fn lcs<T: PartialEq>(a: &[T], b: &[T], ops: &mut Vec<Op>) -> (usize, usize) {
+    let (n, m) = (a.len(), b.len());
+    if n == 0 || m == 0 {
+        return (0, 0);
+    }
     let mut t = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
@@ -646,7 +712,6 @@ fn lcs_ops<T: PartialEq>(a: &[T], b: &[T]) -> Vec<Op> {
         }
     }
     let (mut i, mut j) = (0, 0);
-    let mut ops = Vec::new();
     while i < n && j < m {
         if a.get(i) == b.get(j) {
             ops.push(Op::Same);
@@ -660,52 +725,70 @@ fn lcs_ops<T: PartialEq>(a: &[T], b: &[T]) -> Vec<Op> {
             j += 1;
         }
     }
-    ops.extend(std::iter::repeat_n(Op::Del, n - i));
-    ops.extend(std::iter::repeat_n(Op::Ins, m - j));
-    ops
+    (i, j)
 }
 
-fn tokens(s: &str) -> Vec<String> {
-    let mut v = Vec::new();
-    let mut cur = String::new();
-    for c in s.chars() {
-        cur.push(c);
-        if c == ' ' {
-            v.push(std::mem::take(&mut cur));
+/// The words of `p`, each with the blank after it, and where they are in its text. What an object says
+/// (a field) is in its word; one that says nothing is in the word it stands before.
+fn words(p: &Paragraph) -> Vec<(String, std::ops::Range<usize>)> {
+    let (mut all, mut word, mut from) = (Vec::new(), String::new(), 0);
+    let mut objects = p.objects.iter();
+    for (at, c) in p.text.char_indices() {
+        match c {
+            kition_doc_doc::para::OBJ => word.push_str(objects.next().map_or("", InlineObject::plain_text)),
+            c => word.push(c),
+        }
+        if word.ends_with(' ') {
+            let end = at + c.len_utf8();
+            all.push((std::mem::take(&mut word), from..end));
+            from = end;
         }
     }
-    if !cur.is_empty() {
-        v.push(cur);
+    if !word.is_empty() {
+        all.push((word, from..p.text.len()));
     }
-    v
+    all
 }
 
-fn word_diff(a: &Paragraph, b: &Paragraph, ins: u32, del: u32) -> Paragraph {
-    let (ta, tb) = (tokens(&a.plain_text()), tokens(&b.plain_text()));
-    let ops = lcs_ops(&ta, &tb);
-    let mut p = Paragraph::new();
-    p.props = b.props.clone();
-    let base = a.runs.first().map(|r| r.props.clone()).unwrap_or_default();
+/// Marks in `a` what is another in `b`: its words that went, and those that came, which look as the
+/// words they stand for.
+fn word_diff(a: &mut Paragraph, b: &Paragraph, ins: u32, del: u32) {
+    let (is, others) = (words(a), words(b));
+    let text = |words: &[(String, std::ops::Range<usize>)]| words.iter().map(|(word, _)| word.clone()).collect::<Vec<_>>();
     let (mut i, mut j) = (0, 0);
-    for op in ops {
-        let at = p.len();
-        match op {
-            Op::Same => {
-                let _ = p.insert_text(at, ta.get(i).map(String::as_str).unwrap_or(""), &base);
-                i += 1;
-                j += 1;
-            }
-            Op::Del => {
-                let _ = p.insert_text(at, ta.get(i).map(String::as_str).unwrap_or(""), &CharProps { del: Some(del), ..base.clone() });
-                i += 1;
-            }
-            Op::Ins => {
-                let _ = p.insert_text(at, tb.get(j).map(String::as_str).unwrap_or(""), &CharProps { ins: Some(ins), ..base.clone() });
-                j += 1;
-            }
+    // What went, and the words that came after it.
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    let mut open = false;
+    for op in lcs_ops(&text(&is), &text(&others)) {
+        let at = is.get(i).map_or(a.text.len(), |(_, range)| range.start);
+        if op == Op::Same {
+            (i, j, open) = (i + 1, j + 1, false);
+            continue;
+        }
+        if !std::mem::replace(&mut open, true) {
+            edits.push((at..at, String::new()));
+        }
+        let Some((range, came)) = edits.last_mut() else { continue };
+        if op == Op::Del {
+            range.end = is.get(i).map_or(at, |(_, range)| range.end);
+            i += 1;
+        } else {
+            came.push_str(others.get(j).map_or("", |(word, _)| word));
+            j += 1;
         }
     }
-    p
+    // From the last to the first, so that the places before stay.
+    for (range, came) in edits.into_iter().rev() {
+        let look = a.props_of_replaced(range.clone()).unwrap_or_else(|| a.continuing_props(range.end));
+        let _ = a.insert_text(range.end, &came, &CharProps { ins: Some(ins), del: None, fmt_change: None, ..look });
+        // An object that says nothing was not compared.
+        let stays: Vec<usize> = a.object_offsets().into_iter().filter(|at| a.object_at(*at).is_none_or(|o| o.plain_text().is_empty())).collect();
+        let mut from = range.start;
+        for at in stays.into_iter().filter(|at| range.contains(at)).chain([range.end]) {
+            let _ = a.format(from, at, &|c| c.del = Some(del));
+            from = (at + kition_doc_doc::para::OBJ.len_utf8()).min(range.end);
+        }
+    }
 }
 
 fn accessibility(s: &mut Session, _: &Value) -> CmdResult {
