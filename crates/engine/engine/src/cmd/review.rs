@@ -619,7 +619,10 @@ fn resolve_para(
         .para(story, path)
         .is_some_and(|p| p.text.chars().all(|c| c == kition_doc_doc::para::OBJ) && p.objects.iter().all(InlineObject::is_field_end));
     let next = path.with_last(path.last().saturating_add(1));
-    let own = s.doc.para(story, &next).filter(|_| empty && del.is_some() && accept).map(|p| (p.props.clone(), p.wrap.clone()));
+    // So it is with an inserted one that goes, when the next has text of the document: an empty
+    // heading that Enter made two of stays the heading.
+    let its_own = |p: &&Paragraph| (del.is_some() && accept) || p.run_ranges().any(|(r, c)| !r.is_empty() && c.ins.is_none());
+    let own = s.doc.para(story, &next).filter(|_| empty).filter(its_own).map(|p| (p.props.clone(), p.wrap.clone()));
     if ((del.is_some() && accept) || (ins.is_some() && !accept)) && super::join_next_para(s, story, path)? {
         if let Some(own) = own {
             let p = s.doc.para_mut(story, path)?;

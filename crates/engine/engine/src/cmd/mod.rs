@@ -438,17 +438,16 @@ fn break_para(s: &mut Session, at: &Pos) -> Result<Pos, CmdError> {
             p.mark = CharProps::default();
         }
     }
-    if s.doc.settings.track_changes {
-        let rid = new_revision(s, RevisionKind::Insert);
-        let p = s.doc.para_mut(at.story, &at.path)?;
-        // The new break is inserted, and not the one a deletion marked (that one moved on).
-        (p.mark.ins, p.mark.del) = (Some(rid), None);
-        // The paragraph after the split ends with the original mark: it keeps that mark's
-        // revisions, never those of the text at the split point (which would credit the split
-        // to the author who inserted that text).
-        let t = s.doc.para_mut(new.story, &new.path)?;
-        (t.mark.ins, t.mark.del) = mark_revs;
-    }
+    // The new break is a tracked insertion or none, and not the one a revision marked: that one
+    // moved on.
+    let inserted = s.doc.settings.track_changes.then(|| new_revision(s, RevisionKind::Insert));
+    let p = s.doc.para_mut(at.story, &at.path)?;
+    (p.mark.ins, p.mark.del) = (inserted, None);
+    // The paragraph after the split ends with the original mark: it keeps that mark's
+    // revisions, never those of the text at the split point (which would credit the split
+    // to the author who inserted that text).
+    let t = s.doc.para_mut(new.story, &new.path)?;
+    (t.mark.ins, t.mark.del) = mark_revs;
     Ok(new)
 }
 

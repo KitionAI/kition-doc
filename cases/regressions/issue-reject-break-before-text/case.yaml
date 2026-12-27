@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-reject-break-before-text
+feature: doc.review.track-changes
+intent: >-
+  Rejecting a paragraph put in before a heading leaves the heading its level, its content controls
+  and its id, and an empty heading that Enter made two of stays the heading. A break made with
+  changes not tracked is no change, and a tracked one beside it stays with the text it is after.
+  A paragraph that `file.compare` finds in one of the documents alone comes or goes whole.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: "Paragraphs put in before a heading, and breaks made while changes are not tracked", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: tracked_breaks }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-26"

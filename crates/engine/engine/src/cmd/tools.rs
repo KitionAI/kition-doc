@@ -587,6 +587,7 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
                 let mut p = old.get(i).cloned().unwrap_or_default();
                 let len = p.len();
                 let _ = p.format(0, len, &|c| c.del = Some(del));
+                (p.mark.ins, p.mark.del) = (None, Some(del));
                 out.push(p);
                 changes += 1;
                 i += 1;
@@ -596,12 +597,23 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
                 let mut p = new.get(j).cloned().unwrap_or_default();
                 let len = p.len();
                 let _ = p.format(0, len, &|c| c.ins = Some(ins));
+                (p.mark.ins, p.mark.del) = (Some(ins), None);
                 out.push(p);
                 changes += 1;
                 j += 1;
                 k += 1;
             }
             None => break,
+        }
+    }
+    // The last paragraph's end always stays: with paragraphs that came or went at the end of the
+    // document, it is the break before each of them that did.
+    let whole = out.iter().rev().take_while(|p| p.mark.ins == Some(ins) || p.mark.del == Some(del)).count();
+    for at in out.len() - whole..out.len() {
+        let marks = out.get_mut(at).map(|p| (p.mark.ins.take(), p.mark.del.take())).unwrap_or_default();
+        if let Some(before) = at.checked_sub(1).and_then(|at| out.get_mut(at)) {
+            before.mark.ins = marks.0.or(before.mark.ins);
+            before.mark.del = marks.1.or(before.mark.del);
         }
     }
     s.doc.body = out.into_iter().map(para_block).collect();
