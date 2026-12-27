@@ -48,6 +48,8 @@
 - A text file in GB 18030 (GBK, GB2312), Big5 or Shift JIS, and a web page declaring one, open with their text. They opened as Western European letters, and a save wrote those.
 - Read Aloud is off in the editor, which has nothing to speak with: it stopped as it started. The editor's page is titled Doc.
 - A photo takes a third less memory while it is decoded for the page.
+- Four tests of font substitution, line spacing and rotated text now use the kit's fonts
+  independently of the fonts installed on the machine. The editor's font selection is unchanged.
 
 ## 0.2.2026122601
 

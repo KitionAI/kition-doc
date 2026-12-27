@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-host-fonts-in-fixtures
+feature: doc.layout.font-substitution
+intent: >-
+  A test of a missing family, line widths or rotated text sees the fonts supplied
+  with the kit even when the machine has the requested fonts. Its lookups leave
+  fonts registered by other tests available to them.
+layer: gate
+dimension: fidelity
+source: { kind: synthetic, from: "Doc tests on a Windows machine with Chinese fonts installed", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-fonts, filter: repository_fonts_are_local_to_the_test }
+  - cargo-test: { package: kition-doc-engine, test: layout_rules, filter: latin_text_of_a_missing_font_keeps_its_widths }
+  - cargo-test: { package: kition-doc-kit, filter: the_font_box_lists_fonts_and_says_what_draws_them }
+  - cargo-test: { package: kition-doc-layout, filter: justified_lines_shrink_spaces_in_compatibility_mode_15 }
+  - cargo-test: { package: kition-doc-render, filter: turned_cell_text_is_painted_turned }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+since: "2026-12-26"

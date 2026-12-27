@@ -221,6 +221,7 @@ fn closing_marks_hang_where_they_are_kerned() {
 
 #[test]
 fn latin_text_of_a_missing_font_keeps_its_widths() {
+    let _fonts = kition_doc_fonts::repository_fonts_only();
     // The widths of "W", "2", "i" and a space, in em, of two fonts whose widths are known.
     for (family, widths) in [("FangSong", [0.471, 0.495, 0.389, 0.449, 0.389]), ("SimHei", [0.92, 0.58, 0.25, 0.5, 0.25])] {
         let named = format!(r#"<w:rFonts w:hint="eastAsia" w:ascii="{family}" w:hAnsi="{family}" w:eastAsia="{family}"/>"#);
