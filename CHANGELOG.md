@@ -50,6 +50,8 @@
 - A photo takes a third less memory while it is decoded for the page.
 - Four tests of font substitution, line spacing and rotated text now use the kit's fonts
   independently of the fonts installed on the machine. The editor's font selection is unchanged.
+- Whole-word searches now check both ends of every alternative in a regular expression.
+  Replace All for `cat|dog` used to change `catalog` and `hotdog` too.
 
 ## 0.2.2026122601
 

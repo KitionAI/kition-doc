@@ -450,6 +450,24 @@ fn find_replace() {
 }
 
 #[test]
+fn whole_word_find_and_replace_bound_every_alternative() {
+    let mut s = s();
+    let original = "catalog cat hotdog dog";
+    run(&mut s, "file.setText", json!({"text": original}));
+    let query = json!({"text": "cat|dog", "regex": true, "wholeWord": true});
+    assert_eq!(run(&mut s, "edit.find", query.clone())["count"], 2);
+    assert_eq!(run(&mut s, "edit.advancedFind", query.clone())["count"], 2);
+    let mut replace = query;
+    replace["all"] = json!(true);
+    replace["replacement"] = json!("pet");
+    assert_eq!(run(&mut s, "edit.replace", replace)["replaced"], 2);
+    assert_eq!(text(&s), "catalog pet hotdog pet");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(text(&s), original);
+    assert_eq!(run(&mut s, "edit.find", json!({"text": "cat|dog", "regex": true, "wholeWord": false}))["count"], 4);
+}
+
+#[test]
 fn replace_under_track_changes_skips_deleted_text() {
     // Replace marks the match deleted and leaves it in the text; the next
     // step must not find it again, or Replace never advances.
