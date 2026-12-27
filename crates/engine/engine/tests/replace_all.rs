@@ -228,3 +228,21 @@ fn a_footer_without_a_match_keeps_the_caret_and_its_formatting() {
     let bold = |s: &Session, story| s.doc.para(story, &Path::top(0)).unwrap().runs.iter().any(|run| run.props.bold == Some(true));
     assert!(!bold(&s, StoryRef::Body));
 }
+
+/// A line break in what goes in makes a paragraph in every story, from the last match to the first, and
+/// from a footer without a match the caret stays where it is.
+#[test]
+fn a_break_makes_a_paragraph_in_every_story() {
+    let (mut s, footer, note) = report();
+    s.doc.para_mut(footer, &Path::top(0)).unwrap().delete(6, 11).unwrap();
+    let caret = kition_doc_engine::Selection::caret(Pos::new(footer, Path::top(0), 6));
+    s.sel = caret.clone();
+    let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "A\rB", "all": true }));
+    assert_eq!(answer["replaced"], json!(3), "{answer}");
+    for (story, want) in [(StoryRef::Body, "In A\nB and A\nB.\nLast"), (footer, "Report"), (note, "Since A\nB")] {
+        assert_eq!(s.doc.plain_text(story), want);
+    }
+    assert_eq!(s.sel, caret);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "In 2025 and 2025.\nLast", "one step");
+}
