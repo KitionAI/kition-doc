@@ -251,7 +251,7 @@ fn what_is_filled_in_is_written_to_the_data_too() {
     let mut doc = open(&file);
     fill(
         &mut doc,
-        json!({"title": "Harbour & quay", "subject": "Repairs", "company": "Dock office", "client": "Grace Hopper", "city": "osl", "day": "2027-01-05", "agreed": true, "goods": "Labour"}),
+        json!({"title": "Harbour & quay", "subject": "Repairs", "company": "Dock office", "client": "Grace Hopper", "city": "osl", "day": "2027-01-05", "agreed": true, "status": "Open", "goods": "Labour"}),
     );
     let saved = save(&doc);
     let (main, core, app, data) = (&saved[MAIN], &saved[CORE], &saved[APP], &saved[FORM]);
@@ -264,15 +264,17 @@ fn what_is_filled_in_is_written_to_the_data_too() {
         .replace(">false<", ">true<")
         .replace("Stone", "Labour");
     assert_eq!(data, &is);
-    for tag in ["title", "subject", "company", "client", "city", "day", "agreed", "status", "terms", "old", "far", "goods"] {
+    for tag in ["title", "subject", "company", "client", "city", "day", "agreed", "terms", "old", "far", "goods"] {
         assert!(is_bound(main, tag), "{tag} is bound: {}", control_of(main, tag));
     }
+    // The status says of itself that it has no value (`xsi:nil`): that stays, and so do the words.
+    assert!(!is_bound(main, "status") && main.contains(">Open<") && data.contains("<f:status xsi:nil=\"true\"/>"), "{main}");
     // The header shows the title of the data there; nobody wrote in it.
     assert_eq!(saved["word/header1.xml"], before["word/header1.xml"]);
     // Opened again, the controls and the properties say the same.
     let mut again = open(&doc.save(Some(NAME)).unwrap());
     let read = run(&mut again, "form.listFields", json!({})).to_string();
-    for value in ["Harbour & quay", "Repairs", "Grace Hopper", "\"value\":\"osl\"", "2027-01-05", "Labour"] {
+    for value in ["Harbour & quay", "Repairs", "Grace Hopper", "\"value\":\"osl\"", "2027-01-05", "Open", "Labour"] {
         assert!(read.contains(value), "{value}: {read}");
     }
 }
@@ -387,14 +389,17 @@ fn without_its_file_a_control_shows_what_it_showed() {
     let main = &saved[MAIN];
     assert_eq!(saved[FORM], FORM_DATA);
     assert!(saved[CORE].contains("Annual report"), "{}", saved[CORE]);
-    for tag in ["city", "day", "agreed", "goods", "far", "status"] {
+    for tag in ["city", "day", "agreed", "goods", "status"] {
         assert!(is_bound(main, tag), "{tag} shows its data");
     }
-    // The data of `old` was changed after its text was. The new file has no company of its own.
-    for tag in ["title", "client", "old", "terms", "company"] {
+    // The data of `old` was changed after its text was. The new file has no company of its own, and the
+    // part `far` is led to is in no file.
+    for tag in ["title", "client", "old", "terms", "company", "far"] {
         assert!(!is_bound(main, tag), "{tag} shows something else, or that cannot be told");
     }
-    assert!(main.contains("Grace Hopper") && main.contains("As it was<") && main.contains("Port office"), "{main}");
+    for words in ["Harbour", "Grace Hopper", "As it was<", "Thirty days", "Port office", "Nowhere"] {
+        assert!(main.contains(words), "{words}: {main}");
+    }
     // Nor where the way to the data is not followed here.
     let text = [control("client", &bound(FORM_ID, "/f:form[1]/@client"), "<w:text/>", "Ada")];
     let mut doc = open(&form_of(&text, "<f:form xmlns:f=\"urn:example:form\" client=\"Ada\"/>"));
