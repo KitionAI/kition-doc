@@ -136,7 +136,9 @@ fn an_agents_byline_comes_from_its_caller_also_in_a_docx() {
     let saved = comments(&threads(&mut reopened)[0]);
     for (at, name) in [(3, "agent:helper"), (4, "Proofreader"), (5, "agent:helper")] {
         assert_eq!(listed[at]["author"], "agent:helper");
-        assert_eq!(listed[at]["name"], name);
+        // An agent that says no name is listed by its id alone; a Word file has only names.
+        let own = Some(name).filter(|name| *name != "agent:helper");
+        assert_eq!(listed[at].get("name").and_then(Value::as_str), own);
         assert_eq!(saved[at]["name"], name);
     }
 }
