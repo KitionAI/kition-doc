@@ -345,6 +345,30 @@ fn a_cross_reference_may_end_in_a_table() {
     assert_eq!(d.balance_field_ranges(), 1);
 }
 
+/// Two cross-references that cross at the edge of a table: the first begins in the text and ends in a
+/// cell, the second begins in that cell and ends in the text after it. Each keeps its two markers.
+#[test]
+fn two_cross_references_may_cross_a_table_s_edge() {
+    let c = CharProps::default();
+    let mut d = Document::from_text("See one\nafter");
+    d.body.insert(1, Arc::new(Block::Table(Table::new(1, 2, 200.0))));
+    let cell = Path(vec![1, 0, 1, 0]);
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(4, fs("REF a"), &c).unwrap();
+    let p = d.para_mut(StoryRef::Body, &cell).unwrap();
+    p.insert_object(0, InlineObject::FieldEnd, &c).unwrap();
+    p.insert_object(3, fs("REF b"), &c).unwrap();
+    d.para_mut(StoryRef::Body, &Path::top(2)).unwrap().insert_object(0, InlineObject::FieldEnd, &c).unwrap();
+    assert_eq!(d.field_ranges(StoryRef::Body), []);
+    assert_eq!(d.balance_field_ranges(), 0);
+    // A field in the first one's own paragraph is a range of its own.
+    let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    p.insert_object(7, fs("ADDIN x"), &c).unwrap();
+    p.insert_object(11, InlineObject::FieldEnd, &c).unwrap();
+    let ranges = d.field_ranges(StoryRef::Body);
+    assert_eq!((ranges.len(), ranges[0].instr.as_str(), ranges[0].start.off, ranges[0].end.off), (1, "ADDIN x", 7, 11));
+    assert_eq!(d.balance_field_ranges(), 0);
+}
+
 #[test]
 fn custom_props_set_get_remove() {
     let mut d = Document::new();

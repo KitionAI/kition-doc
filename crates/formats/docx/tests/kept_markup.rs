@@ -581,3 +581,79 @@ fn a_cross_reference_stays_around_a_result_that_ends_in_another_paragraph() {
         assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
     }
 }
+
+/// Two of them that cross at the edge of a table stay the two they are.
+#[test]
+fn two_cross_references_that_cross_a_table_s_edge_stay() {
+    let run = |inside: &str| format!("<w:r>{inside}</w:r>");
+    let mark = |kind: &str| run(&format!(r#"<w:fldChar w:fldCharType="{kind}"/>"#));
+    let start = |name: &str| format!("{}{}{}", mark("begin"), run(&format!("<w:instrText>REF {name}</w:instrText>")), mark("separate"));
+    let text = |text: &str| run(&format!("<w:t>{text}</w:t>"));
+    let body = format!(
+        r#"<w:p>{}{}</w:p><w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p>{}{}{}{}</w:p></w:tc></w:tr></w:tbl><w:p>{}{}{}</w:p>"#,
+        start("a"),
+        text("one"),
+        text("two"),
+        mark("end"),
+        start("b"),
+        text("three"),
+        text("four"),
+        mark("end"),
+        text("five"),
+    );
+    let (doc, written) = round_trip(&package(&body, "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    let marks: Vec<&str> = xml.split("fldCharType=\"").skip(1).map(|rest| rest.split('"').next().unwrap()).collect();
+    assert_eq!(marks, ["begin", "separate", "end", "begin", "separate", "end"], "{xml}");
+    let at = |s: &str| xml.find(s).unwrap_or_else(|| panic!("{s}: {xml}"));
+    assert!([at("REF a"), at(">one<"), at(">two<"), at("REF b"), at(">three<"), at(">four<"), at(">five<")].is_sorted(), "{xml}");
+    assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+}
+
+/// The code of a cross-reference over paragraphs is written in the runs it had.
+#[test]
+fn the_code_of_a_cross_reference_over_paragraphs_keeps_its_runs() {
+    let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF </w:instrText></w:r><w:r><w:rPr><w:b/><w:color w:val="FF0000"/></w:rPr><w:instrText>two</w:instrText></w:r><w:r><w:instrText xml:space="preserve"> \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let (doc, written) = round_trip(&package(body, "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    let runs: Vec<(bool, &str)> = xml
+        .split("<w:r>")
+        .filter(|run| run.contains("<w:instrText"))
+        .map(|run| (run.contains(r#"<w:color w:val="FF0000"/>"#), run.split("</w:instrText>").next().unwrap().rsplit('>').next().unwrap()))
+        .collect();
+    assert_eq!(runs, [(false, " REF "), (true, "two"), (false, " \\h ")], "{xml}");
+    assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+}
+
+/// A field in the code of a cross-reference over paragraphs stays there, and the result around it.
+#[test]
+fn a_field_in_the_code_of_a_cross_reference_over_paragraphs_stays() {
+    let mark = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+    let code = |text: &str| format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#);
+    let words = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let field = [mark("begin"), code(" REF "), mark("begin"), code(" DOCPROPERTY part "), mark("separate"), words("two"), mark("end")].concat();
+    let rest = [code(r" \h "), mark("separate"), words("one")].concat();
+    let body = format!("<w:p>{field}{rest}</w:p><w:p>{}{}</w:p>", words("beta"), mark("end"));
+    let (doc, written) = round_trip(&package(&body, "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    let said = [
+        "\"begin\"",
+        " REF ",
+        "\"begin\"",
+        " DOCPROPERTY part ",
+        "\"separate\"",
+        ">two<",
+        "\"end\"",
+        r" \h ",
+        "\"separate\"",
+        ">one<",
+        ">beta<",
+        "\"end\"",
+    ];
+    let mut rest = xml.as_str();
+    for next in said {
+        rest = rest.split_once(next).unwrap_or_else(|| panic!("{next}: {xml}")).1;
+    }
+    assert_eq!(xml.matches("fldCharType=").count(), 6, "{xml}");
+    assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+}

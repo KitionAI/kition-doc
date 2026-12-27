@@ -9,6 +9,8 @@
 //! the result all deleted with one end). Such orphans are harmless in the model and in layout;
 //! writers call [`Document::balance_field_ranges`] so a saved file always has whole fields.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::para::OBJ;
 use crate::{Block, Blocks, Document, InlineObject, Path, Pos, StoryRef};
 
@@ -28,45 +30,47 @@ pub struct FieldRange {
     pub depth: usize,
 }
 
-/// A marker without its partner in the same block list.
-struct Orphan {
+/// A marker, in the reading order of its story.
+struct Marker {
     path: Path,
     off: usize,
-    /// The instruction of a start; none for an end.
-    starts: Option<String>,
+    /// The instruction of a start, and whether it is locked; none for an end.
+    starts: Option<(String, bool)>,
+}
+
+impl Marker {
+    /// The block list it is in.
+    fn list(&self) -> &[u32] {
+        self.path.0.split_last().map_or(&[], |(_, list)| list)
+    }
+
+    /// Whether it starts a cross-reference.
+    fn is_reference(&self) -> bool {
+        self.starts.as_ref().is_some_and(|(instr, _)| instr.split_whitespace().next().is_some_and(|word| word.eq_ignore_ascii_case("REF")))
+    }
 }
 
 #[derive(Default)]
 struct Scan {
     ranges: Vec<FieldRange>,
-    orphans: Vec<Orphan>,
+    orphans: Vec<Marker>,
 }
 
-fn scan(story: StoryRef, bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: &mut Scan) {
+fn markers(bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: &mut Vec<Marker>) {
     if depth > MAX_DEPTH {
         return;
     }
-    // Open starts: (index into out.ranges once closed is unknown, so keep the data here).
-    let mut open: Vec<(String, bool, Pos)> = Vec::new();
     for (i, b) in bl.iter().enumerate() {
         prefix.push(u32::try_from(i).unwrap_or(u32::MAX));
         match &**b {
             Block::Para(p) => {
-                let path = Path(prefix.clone());
                 for off in p.object_offsets() {
-                    match p.object_at(off) {
-                        Some(InlineObject::FieldStart { instr, locked }) => {
-                            open.push((instr.clone(), *locked, Pos::new(story, path.clone(), off)));
-                        }
-                        Some(InlineObject::FieldEnd) => match open.pop() {
-                            Some((instr, locked, start)) => {
-                                let depth = open.len();
-                                out.ranges.push(FieldRange { instr, locked, start, end: Pos::new(story, path.clone(), off), depth });
-                            }
-                            None => out.orphans.push(Orphan { path: path.clone(), off, starts: None }),
-                        },
-                        _ => {}
-                    }
+                    let starts = match p.object_at(off) {
+                        Some(InlineObject::FieldStart { instr, locked }) => Some((instr.clone(), *locked)),
+                        Some(InlineObject::FieldEnd) => None,
+                        _ => continue,
+                    };
+                    out.push(Marker { path: Path(prefix.clone()), off, starts });
                 }
             }
             Block::Table(t) => {
@@ -74,7 +78,7 @@ fn scan(story: StoryRef, bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: 
                     for (c, cell) in row.cells.iter().enumerate() {
                         prefix.push(u32::try_from(r).unwrap_or(u32::MAX));
                         prefix.push(u32::try_from(c).unwrap_or(u32::MAX));
-                        scan(story, &cell.blocks, prefix, depth + 1, out);
+                        markers(&cell.blocks, prefix, depth + 1, out);
                         prefix.pop();
                         prefix.pop();
                     }
@@ -83,36 +87,79 @@ fn scan(story: StoryRef, bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: 
         }
         prefix.pop();
     }
-    out.orphans.extend(open.into_iter().map(|(instr, _, p)| Orphan { path: p.path, off: p.off, starts: Some(instr) }));
 }
 
-/// Takes the two markers of each cross-reference that begins in one block list and ends in another
-/// out of `orphans`.
-fn pair_references(orphans: &mut Vec<Orphan>) {
-    orphans.sort_by(|a, b| a.path.cmp(&b.path).then(a.off.cmp(&b.off)));
-    let mut open: Vec<usize> = Vec::new();
-    let mut paired = vec![false; orphans.len()];
-    for (i, o) in orphans.iter().enumerate() {
-        match &o.starts {
-            Some(instr) if instr.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case("REF")) => open.push(i),
-            Some(_) => {}
-            None => {
-                if let Some(start) = open.pop() {
-                    paired[start] = true;
-                    paired[i] = true;
-                }
-            }
+/// The pairs of `markers` in reading order, as a file has them: an end closes the last start that is
+/// open. `None` where one is left alone, or a field that is no cross-reference goes from one block list
+/// to another: something was edited.
+fn in_order(markers: &[Marker]) -> Option<Vec<(usize, usize)>> {
+    let (mut open, mut pairs) = (Vec::new(), Vec::new());
+    for (i, marker) in markers.iter().enumerate() {
+        if marker.starts.is_some() {
+            open.push((i, marker));
+            continue;
+        }
+        let (start, of) = open.pop()?;
+        if of.list() != marker.list() && !of.is_reference() {
+            return None;
+        }
+        pairs.push((start, i));
+    }
+    open.is_empty().then_some(pairs)
+}
+
+/// The pairs of `markers` in each block list by itself, and those of the cross-references that are
+/// left, which begin in one list and end in another.
+fn in_lists(markers: &[Marker]) -> Vec<(usize, usize)> {
+    let mut open: HashMap<&[u32], Vec<usize>> = HashMap::new();
+    let (mut pairs, mut paired) = (Vec::new(), HashSet::new());
+    for (i, marker) in markers.iter().enumerate() {
+        let open = open.entry(marker.list()).or_default();
+        if marker.starts.is_some() {
+            open.push(i);
+        } else if let Some(start) = open.pop() {
+            pairs.push((start, i));
+            paired.extend([start, i]);
         }
     }
-    let mut paired = paired.into_iter();
-    orphans.retain(|_| !paired.next().unwrap_or(false));
+    let mut references = Vec::new();
+    for (i, marker) in markers.iter().enumerate().filter(|(i, _)| !paired.contains(i)) {
+        if marker.is_reference() {
+            references.push(i);
+        } else if marker.starts.is_none()
+            && let Some(start) = references.pop()
+        {
+            pairs.push((start, i));
+        }
+    }
+    pairs
 }
 
 fn scan_story(story: StoryRef, bl: &Blocks) -> Scan {
+    let mut all = Vec::new();
+    markers(bl, &mut Vec::new(), 0, &mut all);
     let mut out = Scan::default();
-    scan(story, bl, &mut Vec::new(), 0, &mut out);
-    pair_references(&mut out.orphans);
-    out.ranges.sort_by(|a, b| a.start.path.cmp(&b.start.path).then(a.start.off.cmp(&b.start.off)));
+    let mut pairs = in_order(&all).unwrap_or_else(|| in_lists(&all));
+    pairs.sort_unstable();
+    // The whole fields of a list that are open around the next one.
+    let mut around: Vec<(usize, usize)> = Vec::new();
+    let mut paired = vec![false; all.len()];
+    for (start, end) in pairs {
+        for at in [start, end] {
+            if let Some(paired) = paired.get_mut(at) {
+                *paired = true;
+            }
+        }
+        let (Some(from), Some(to)) = (all.get(start), all.get(end)) else { continue };
+        let Some((instr, locked)) = from.starts.clone().filter(|_| from.list() == to.list()) else { continue };
+        around.retain(|(_, end)| *end > start);
+        let depth = around.iter().filter(|(other, _)| all.get(*other).is_some_and(|other| other.list() == from.list())).count();
+        around.push((start, end));
+        let at = |marker: &Marker| Pos::new(story, marker.path.clone(), marker.off);
+        out.ranges.push(FieldRange { instr, locked, start: at(from), end: at(to), depth });
+    }
+    let mut paired = paired.into_iter();
+    out.orphans = all.into_iter().filter(|_| !paired.next().unwrap_or(false)).collect();
     out
 }
 
@@ -137,7 +184,7 @@ impl Document {
         for s in self.story_refs() {
             let Some(bl) = self.story(s) else { continue };
             // Last first, so earlier offsets in the same paragraph stay valid.
-            for Orphan { path, off, .. } in scan_story(s, bl).orphans.into_iter().rev() {
+            for Marker { path, off, .. } in scan_story(s, bl).orphans.into_iter().rev() {
                 if let Ok(p) = self.para_mut(s, &path)
                     && p.delete(off, off + OBJ.len_utf8()).is_ok()
                 {

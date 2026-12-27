@@ -6,7 +6,7 @@ mod math;
 mod props;
 mod story;
 
-pub(crate) use props::KEPT_RUN_PROPS;
+pub(crate) use props::{KEPT_RUN_PROPS, rpr};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

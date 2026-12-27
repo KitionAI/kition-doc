@@ -99,7 +99,7 @@ impl FieldState {
         let start = self.instr.len();
         self.push_code(result, &field.props);
         self.code_fields.push(CodeField { start, len: self.instr.len() - start, instr });
-        let mut markup = field.code_markup();
+        let mut markup = field.code_markup(false);
         if !result.is_empty() {
             markup.push(element("w:fldChar", &[("w:fldCharType", "separate")], Vec::new()));
             markup.push(text_element("w:t", result));
@@ -108,12 +108,26 @@ impl FieldState {
         self.nested.push(markup);
     }
 
-    /// The field from its start to the end of its code, one element a run.
-    fn code_markup(&self) -> Vec<El> {
+    /// The field from its start to the end of its code, one element a run; with `looks`, before one
+    /// that has not the field's formatting its own (`w:rPr`).
+    fn code_markup(&self, looks: bool) -> Vec<El> {
         let mut out = vec![element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone())];
-        let text = |out: &mut Vec<El>, from: usize, to: usize| {
+        let piece = |out: &mut Vec<El>, from: usize, to: usize, look: Option<El>| {
             if let Some(piece) = self.instr.get(from..to).filter(|p| !p.is_empty()) {
+                out.extend(look);
                 out.push(text_element("w:instrText", piece));
+            }
+        };
+        let text = |out: &mut Vec<El>, from: usize, to: usize| {
+            if !looks {
+                return piece(out, from, to, None);
+            }
+            let mut at = 0;
+            for run in &self.code_runs {
+                let end = at + run.len;
+                let look = Some(&run.props).filter(|props| **props != self.props).map(look);
+                piece(out, at.max(from), end.min(to), look);
+                at = end;
             }
         };
         let mut at = 0;
@@ -131,8 +145,10 @@ impl FieldState {
     fn mark(&self) -> Option<El> {
         let begins = |m: &Vec<El>| m.iter().filter(|e| e.attr("w:fldCharType") == Some("begin")).count();
         let deep = |m: &Vec<El>| begins(m) > 1 || m.first().is_some_and(|e| !e.kids.is_empty());
-        if self.nested.iter().any(|m| self.range || deep(m)) {
-            return Some(element("w:r", &[], self.code_markup()));
+        // The start of a range field has no runs of its code.
+        let looks = self.range && !self.code().1.is_empty();
+        if looks || self.nested.iter().any(|m| self.range || deep(m)) {
+            return Some(element("w:r", &[], self.code_markup(looks)));
         }
         (!self.start.is_empty()).then(|| element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone()))
     }
@@ -163,6 +179,15 @@ impl FieldState {
         }
         (code.to_string(), runs, code_fields)
     }
+}
+
+/// The formatting `props` as its element (`w:rPr`).
+fn look(props: &CharProps) -> El {
+    let mut w = crate::xml::W::new();
+    crate::write::rpr(&mut w, props);
+    let spaces: String = crate::xml::NAMESPACES.iter().map(|(prefix, uri)| format!(" xmlns:{prefix}=\"{uri}\"")).collect();
+    let run = [format!("<w:r{spaces}>").into_bytes(), w.into_bytes(), b"</w:r>".to_vec()].concat();
+    crate::xml::parse(&run).ok().and_then(|run| run.child("w:rPr").cloned()).unwrap_or_else(|| element("w:rPr", &[], Vec::new()))
 }
 
 /// Fields kept as ranges: those whose result is formatted text in its own right, often several

@@ -80,7 +80,8 @@ pub(crate) fn id_of(wrappers: &[Wrapper], kind: WrapperKind) -> Option<u32> {
 pub(crate) enum FieldMark {
     /// What the field's start holds beside its type (`w:ffData`, `w:fldData`), as XML.
     Start(String),
-    /// The field from its start to the end of its code, one element a run.
+    /// The field from its start to the end of its code, one element a run; before one that has not the
+    /// field's formatting its own (`w:rPr`).
     Code(Vec<El>),
 }
 

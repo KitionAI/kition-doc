@@ -4,7 +4,8 @@ feature: doc.references.notes-toc
 intent: >-
   A cross-reference (`REF`) whose result begins in one paragraph and ends in another one, in the text
   or in a table's cell, is still around all of it after the document is saved. Its field was left with
-  an empty result, and updating it repeated the text.
+  an empty result, and updating it repeated the text. So are two that cross each other over the edge
+  of a table, and the runs of the field's code are the file's.
 layer: gate
 source:
   kind: synthetic
@@ -16,6 +17,14 @@ steps:
       package: kition-doc-docx
       test: kept_markup
       filter: a_cross_reference_stays_around_a_result_that_ends_in_another_paragraph
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: two_cross_references_that_cross_a_table_s_edge_stay
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: the_code_of_a_cross_reference_over_paragraphs_keeps_its_runs
 expected:
   - actual: out:cargo-test
     compare: exit

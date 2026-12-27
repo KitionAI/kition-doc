@@ -897,8 +897,17 @@ impl Writer<'_> {
         match marks::field_mark(&props.sdt, instr) {
             // The code as the file had it, with the fields nested in it and their data.
             Some(FieldMark::Code(els)) => {
+                let mut look = None;
                 for (i, e) in els.iter().enumerate() {
                     match e.name.as_str() {
+                        // The formatting of the next.
+                        "w:rPr" => look = Some(e.to_xml()),
+                        "w:instrText" if look.is_some() => {
+                            w.open("w:r", &[]);
+                            w.raw(&look.take().unwrap_or_default());
+                            w.leaf(tag, &[("xml:space", "preserve")], &e.text());
+                            w.close("w:r");
+                        }
                         "w:instrText" => run(w, &|w| w.leaf(tag, &[("xml:space", "preserve")], &e.text())),
                         "w:t" => run(w, &|w| w.words(if del { "w:delText" } else { "w:t" }, &e.text())),
                         _ if i == 0 => begin(w, &e.els().map(crate::xml::El::to_xml).collect::<String>()),
