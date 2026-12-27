@@ -1,0 +1,17 @@
+format: 1
+id: regressions/issue-whole-word-expression
+feature: doc.edit.find-replace
+intent: >-
+  A whole-word search reads a regular expression as it is by itself. What is no expression is
+  refused and nothing is replaced: between the word boundaries `cat)|(dog` would be one, with
+  other words in it. One that ends in a comment is taken.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: "Regular expressions with and without word boundaries around them", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, filter: a_whole_word_search_takes_the_expression_by_itself }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-26"

@@ -467,6 +467,27 @@ fn whole_word_find_and_replace_bound_every_alternative() {
     assert_eq!(run(&mut s, "edit.find", json!({"text": "cat|dog", "regex": true, "wholeWord": false}))["count"], 4);
 }
 
+/// The word boundaries go around the expression as it is by itself: they make none of what is no
+/// expression, and one that ends in a comment stays one.
+#[test]
+fn a_whole_word_search_takes_the_expression_by_itself() {
+    let mut s = s();
+    let original = "catalog hotdog cat";
+    run(&mut s, "file.setText", json!({"text": original}));
+    let broken = json!({"text": "cat)|(dog", "regex": true, "wholeWord": true, "all": true, "replacement": "pet"});
+    for command in ["edit.find", "edit.replace"] {
+        let mut params = broken.clone();
+        if command == "edit.find" {
+            params = json!({"text": params["text"], "regex": true, "wholeWord": true});
+        }
+        let error = s.run(command, &params).unwrap_err().to_string();
+        assert!(error.contains("`cat)|(dog` is not a regular expression"), "{command}: {error}");
+        assert_eq!(text(&s), original, "{command}");
+    }
+    let commented = json!({"text": "(?x) cat # an animal", "regex": true, "wholeWord": true});
+    assert_eq!(run(&mut s, "edit.find", commented)["count"], 1);
+}
+
 #[test]
 fn replace_under_track_changes_skips_deleted_text() {
     // Replace marks the match deleted and leaves it in the text; the next

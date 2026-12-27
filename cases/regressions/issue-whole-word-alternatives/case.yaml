@@ -6,7 +6,7 @@ intent: >-
   regular expression. Searching for cat|dog as whole words must leave catalog and hotdog alone.
 layer: gate
 source:
-  kind: issue
+  kind: synthetic
   from: "A whole-word search with alternatives in a paragraph"
   license: owned
 input: []

@@ -312,17 +312,25 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
         return Ok(Vec::new());
     }
     let pat = if f.regex { f.query.clone() } else { regex::escape(&f.query) };
-    let pat = if f.whole_word { format!(r"\b(?:{pat})\b") } else { pat };
-    let re = meta::Regex::builder()
-        .syntax(syntax::Config::new().case_insensitive(!f.match_case))
-        .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))
-        .build(&pat)
-        .map_err(|e| {
-            CmdError::Params(format!(
-                "`text` `{}` is not a regular expression ({e}); write one such as \"colou?r\" or \"[0-9]+\", or leave `regex` off to find the text as it is",
-                f.query
-            ))
-        })?;
+    let build = |pat: &str| {
+        meta::Regex::builder()
+            .syntax(syntax::Config::new().case_insensitive(!f.match_case))
+            .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))
+            .build(pat)
+    };
+    // The expression is one by itself before the word boundaries go around it: `cat)|(dog` is none,
+    // and between them it would be another.
+    let mut re = build(&pat);
+    if f.whole_word && re.is_ok() {
+        // A comment at the end of an expression with `(?x)` goes on to the end of the line.
+        re = build(&format!(r"\b(?:{pat})\b")).or_else(|_| build(&format!("\\b(?:{pat}\n)\\b")));
+    }
+    let re = re.map_err(|e| {
+        CmdError::Params(format!(
+            "`text` `{}` is not a regular expression ({e}); write one such as \"colou?r\" or \"[0-9]+\", or leave `regex` off to find the text as it is",
+            f.query
+        ))
+    })?;
     // An object's anchor (U+FFFC: a picture, a shape, an equation) is matched only by a pattern
     // that names it (otherwise `.+` would replace a paragraph's equation with the text).
     let names_objects = f.query.contains('\u{FFFC}') || f.query.to_ascii_lowercase().contains("fffc");
