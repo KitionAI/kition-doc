@@ -1585,7 +1585,8 @@ impl DocDocument {
             }
         }
         // The selected paragraphs' styles with the styles they are based on (the formatting a
-        // toggle or a relative change resolves), each once.
+        // toggle or a relative change resolves), each once; none when they are too many to name one by
+        // one: the whole map of styles holds them then ([`crate::place::every_style`]).
         let paragraph_styles = || {
             let mut styles: Vec<String> = Vec::new();
             // The paragraphs' styles, and the character styles their runs take.
@@ -1603,14 +1604,17 @@ impl DocDocument {
             for start in starts {
                 let mut next = Some(start);
                 while let Some(id) = next.take() {
-                    if styles.contains(&id) || styles.len() > 64 {
+                    if styles.contains(&id) {
                         break;
+                    }
+                    if styles.len() == NAMED_STYLES {
+                        return None;
                     }
                     next = doc.styles.styles.iter().find(|s| s.id == id).and_then(|s| s.based_on.clone());
                     styles.push(id);
                 }
             }
-            styles
+            Some(styles)
         };
         // The styles are held whole only where nothing narrower holds the styles the command
         // resolves (a style by name, a paragraph's style chain: `place::style_premise`).
@@ -1783,7 +1787,11 @@ impl DocDocument {
                     if !p.props.numbering.is_some_and(|n| n.num != 0) {
                         let mut style = p.props.style.as_deref().unwrap_or("Normal");
                         let mut seen = Vec::new();
-                        while !seen.contains(&style) && seen.len() < 64 {
+                        while !seen.contains(&style) {
+                            if seen.len() == NAMED_STYLES {
+                                under.premises.push(crate::place::every_style());
+                                break;
+                            }
                             seen.push(style);
                             under.premises.push(crate::place::style_premise(&doc.styles, style));
                             let Some(parent) = doc.styles.get(style).and_then(|s| s.based_on.as_deref()) else { break };
@@ -1795,7 +1803,11 @@ impl DocDocument {
             }
         }
         if resolves_styles && !matches!(family, "format" | "paragraph") {
-            for style in paragraph_styles() {
+            let styles = paragraph_styles();
+            if styles.is_none() {
+                under.premises.push(crate::place::every_style());
+            }
+            for style in styles.unwrap_or_default() {
                 under.premises.push(crate::place::style_premise(&doc.styles, &style));
                 if let Some(next) = doc.styles.styles.iter().find(|s| s.id == style).and_then(|s| s.next.clone()) {
                     under.premises.push(crate::place::style_premise(&doc.styles, &next));
@@ -1892,8 +1904,9 @@ impl DocDocument {
                         || gives_spacing(command, params)
                         || !(direct_paragraph_properties(command) || disabling_list(command, params) || plain_paragraph_replacement(command, params))
                     {
-                        for style in paragraph_styles() {
-                            under.premises.push(crate::place::style_premise(&doc.styles, &style));
+                        match paragraph_styles() {
+                            Some(styles) => under.premises.extend(styles.iter().map(|style| crate::place::style_premise(&doc.styles, style))),
+                            None => under.premises.push(crate::place::every_style()),
                         }
                         under.premises.push(
                             Premise::on(ROOT)

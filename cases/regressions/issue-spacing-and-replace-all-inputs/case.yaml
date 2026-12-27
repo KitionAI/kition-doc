@@ -3,7 +3,7 @@ id: regressions/issue-spacing-and-replace-all-inputs
 feature: doc.agent.guard
 intent: >-
   A space before or after given with paragraph.set rests on the styles it is given over, whose
-  automatic one it puts out of force, and edit.replace with all on which headers and footers the
+  automatic one it puts out of force, however many the paragraphs have, and edit.replace with all on which headers and footers the
   pages show. Another program that changed one of these since the agent read the document makes the
   write refuse; another style or the document's title do not.
 layer: gate
@@ -14,6 +14,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::a_space_given_rests_on_the_styles_it_is_given_over" }
+  - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::a_space_given_over_very_many_styles_rests_on_the_last_too" }
   - cargo-test: { package: kition-doc, test: concurrent_writes, filter: "independent::replacing_every_match_rests_on_the_headers_the_pages_show" }
 expected:
   - actual: out:cargo-test

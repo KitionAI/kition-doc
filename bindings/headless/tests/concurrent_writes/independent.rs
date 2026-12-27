@@ -4292,3 +4292,29 @@ async fn a_space_given_rests_on_the_styles_it_is_given_over() {
         f.close().await;
     }
 }
+
+/// However many styles the paragraphs have, the space given over them rests on each and on what it is
+/// based on: past what is named one by one, on all of them.
+#[tokio::test]
+async fn a_space_given_over_very_many_styles_rests_on_the_last_too() {
+    const STYLES: usize = 70;
+    let mut doc = document();
+    doc.execute("select.range", json!({ "anchor": { "block": 0, "off": 0 }, "focus": { "block": 0, "off": 0 } })).unwrap();
+    doc.execute("style.add", json!({ "name": "Late", "fromSelection": false })).unwrap();
+    for n in 0..STYLES {
+        let based_on = if n + 1 == STYLES { "Late" } else { "Normal" };
+        doc.execute("style.add", json!({ "name": format!("Own {n}"), "basedOn": based_on, "fromSelection": false })).unwrap();
+        doc.execute("text.newParagraph", json!({})).unwrap();
+        doc.execute("paragraph.style", json!({ "style": format!("Own {n}") })).unwrap();
+    }
+    let bytes = doc.save(None).unwrap();
+    let write = json!([
+        { "command": "select.range", "params": { "anchor": { "block": 1, "off": 0 }, "focus": { "block": STYLES, "off": 0 } } },
+        { "command": "paragraph.set", "params": { "props": { "spaceBefore": 6 } } }
+    ]);
+    let f = Fixture::with(Guard::Premise, &bytes);
+    let basis = f.basis().await;
+    f.colleague(&[("style.set", json!({ "style": "Late", "paragraph": { "spaceBeforeAuto": true } }))]);
+    conflict(&f.run(Some(basis), write).await.unwrap_err(), "changed");
+    f.close().await;
+}

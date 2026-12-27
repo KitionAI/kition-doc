@@ -1186,6 +1186,11 @@ pub(crate) fn style_premise(styles: &kition_doc_engine::doc::StyleSheet, name: &
     Premise::on(ROOT).fields(fields).positions(Vec::<String>::new())
 }
 
+/// The premise on every style: the root's whole `styles` map.
+pub(crate) fn every_style() -> Premise {
+    Premise::on(ROOT).fields(["styles"]).positions(Vec::<String>::new())
+}
+
 /// What a step with `on` rests on of the paragraphs it names, by its command.
 #[derive(Clone, Copy)]
 enum OnFamily {
