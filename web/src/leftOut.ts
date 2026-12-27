@@ -1,7 +1,8 @@
 /**
  * What a person reads of the pictures a file lacks (assets.ts): the notice after a save of the
- * document's own file, and why a copy was not written. Both say on which pages to look. And the
- * notice as a damaged file opens: what could not be read of it.
+ * document's own file, why a copy was not written, and the notice as a document opens where its
+ * pictures are not. All say on which pages to look. And the notice as a damaged file opens: what
+ * could not be read of it.
  */
 import type { LeftOut } from './assets'
 
@@ -26,6 +27,11 @@ function said(t: Strings, left: LeftOut, [one, more, parts]: [string, string, st
 /** The notice after a save: what the file lacks, and that the next save tries again. */
 export function savedWithout(t: Strings, left: LeftOut) {
   return { title: said(t, left, ['savedWithoutOne', 'savedWithoutPictures', 'savedWithoutParts']), description: t('savedWithoutNext') }
+}
+
+/** The notice as a document opens without what it names: how many pictures, and how to get them. */
+export function openedElsewhere(t: Strings, left: LeftOut) {
+  return { title: said(t, left, ['notHereOne', 'notHerePictures', 'notHereParts']), description: t('notHereNext') }
 }
 
 /** Why a copy was not written. */

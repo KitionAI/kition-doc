@@ -38,7 +38,7 @@ import { CONTEXT_TABS, HOST_FILE_COMMANDS, PICTURE_OFF, describe } from './doc'
 import { CommentMarks, CommentPlacesOf, marksOf, type CommentPlaces } from './CommentMarks'
 import { anchorOf } from './hostAnchors'
 import { DocAssets, completeForCopy, waitsForAssets, type AssetStore, type LeftOut, type PageAssets } from './assets'
-import { copyWithout, openedWithout } from './leftOut'
+import { copyWithout, openedElsewhere, openedWithout } from './leftOut'
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
@@ -288,6 +288,19 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     const rest = window.setTimeout(sync, ASSET_REST_MS)
     return () => window.clearTimeout(rest)
   }, [assetContent, docAssets, syncAssets])
+  // A document whose file alone was copied or mailed opens without its pictures: the person is told
+  // once, before they work on it or send it on, and how it comes with them.
+  useEffect(() => {
+    let open = true
+    void docAssets?.notHere().then((left) => {
+      if (!open || !left) return
+      const { title, description } = openedElsewhere(t, left)
+      toast('warning', title, description)
+    }).catch(() => undefined)
+    return () => {
+      open = false
+    }
+  }, [docAssets, t])
   // A damaged file opens without what could not be read of it: the person is told what, once.
   const toldUnread = useRef('')
   useEffect(() => {

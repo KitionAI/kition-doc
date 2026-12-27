@@ -257,6 +257,10 @@ file lacks is said and not hidden: the engine keeps what it wrote the file witho
 document's summary tells an agent. A copy, an export and a print are refused instead: one that lacks
 a picture looks done and is not.
 
+A `.kdoc` alone, copied or mailed out of the workspace it was made in, comes without its pictures: they
+go along in the package the host makes (Send a Copy). Opened where the store has not got them, the
+editor says so, with the pages (`DocAssets.notHere`).
+
 ## Where the hand's gestures live
 
 What a person does with the mouse and the keys is handled in the engine's crate for the editor,

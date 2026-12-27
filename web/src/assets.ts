@@ -15,7 +15,8 @@
  * - A save of the document's own file waits for the pictures still on their way, `PICTURES_WAIT_MS`
  *   at most ([`Saves`], [`ownFile`]), and is never held back by one: what a person wrote is
  *   saved, and they are told once which pictures the file lacks. A `.kdoc` only names its pictures,
- *   so it lacks those the host's store did not take too.
+ *   so it lacks those the host's store did not take too. One that opens where the store has not got
+ *   them (its file alone was copied or mailed) says so at once ([`DocAssets.notHere`]).
  * - A copy, an export and a print wait the same ([`waitsForAssets`]), and are refused while a
  *   picture is missing ([`completeForCopy`], the engine for its own commands): one that lacks a
  *   picture looks done and is not.
@@ -207,6 +208,17 @@ export class DocAssets {
     const news = left.names.some((name) => !this.told.has(name))
     this.told = new Set(left.names)
     return news ? left : null
+  }
+
+  /**
+   * What the document lacks as it opens, once the host's store had its time to give it; `null` when
+   * that is nothing. A `.kdoc` names its pictures and holds none: its file alone, copied or mailed
+   * out of the workspace it was made in, opens without them.
+   */
+  async notHere(): Promise<LeftOut | null> {
+    await within(this.load(), this.wait())
+    const left = await this.engine.lacking([], false)
+    return left.pictures + left.parts > 0 ? left : null
   }
 
   /** Marks `ref` as kept in the host's store already (a picture kept before it was inserted). */

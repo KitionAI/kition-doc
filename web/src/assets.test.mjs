@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { DocAssets, PicturesMissing, PicturesUnavailable, Saves, answersAfter, completeForCopy, keepPicture, ownFile, pictureMime, waitsForAssets } from './assets.ts'
-import { copyWithout, openedWithout, savedWithout } from './leftOut.ts'
+import { copyWithout, openedElsewhere, openedWithout, savedWithout } from './leftOut.ts'
 import { CATALOGS } from './strings.ts'
 
 const refOf = (bytes) => `kition-asset:${createHash('sha256').update(bytes).digest('hex')}`
@@ -279,6 +279,31 @@ test('the notice after a save counts the pictures and names their pages, in both
   assert.match(savedWithout(says('en-US'), left(0, [], 2)).title, /attached content/)
   assert.equal(savedWithout(says('zh-CN'), left(2, [1, 3])).title, '已保存，但文件里缺 2 张图片（第 1、3 页）')
   for (const locale of ['en-US', 'zh-CN']) assert.ok(savedWithout(says(locale), left(1, [2])).description)
+})
+
+test('a .kdoc that opens where its pictures are not says so, and one whose pictures are there says nothing', async () => {
+  const words = { 'en-US': '1 picture of this document is not here (page 2)', 'zh-CN': '这里没有这个文档的 1 张图片（第 2 页）' }
+  // Mailed or copied as a file: the store of the workspace it is opened in never had its picture, or
+  // the host keeps none at all, or never answers.
+  const silent = host()
+  silent.get = never
+  for (const store of [host(), host(false), silent]) {
+    const left = await new DocAssets(store, document([], [refOf(OTHER)]), () => WAIT).notHere()
+    assert.equal(left?.pictures, 1)
+    for (const [locale, title] of Object.entries(words)) {
+      const t = (key, params = {}) => Object.entries(params).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), CATALOGS[locale][key])
+      assert.equal(openedElsewhere(t, left).title, title)
+      assert.match(openedElsewhere(t, left).description, /Send a Copy|发送副本/)
+    }
+  }
+  // Where it was made, or unpacked from a copy sent with its pictures: they are read, late or not.
+  const store = host()
+  await store.put(OTHER)
+  const get = store.get
+  store.get = async (ref) => (await later(5), get(ref))
+  const engine = document([PNG], [refOf(OTHER)])
+  assert.equal(await new DocAssets(store, engine, () => WAIT).notHere(), null)
+  assert.deepEqual(await engine.wanted(), [], 'and shown')
 })
 
 test('the notice as a damaged file opens says in plain words what the document lacks of it', () => {

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-kdoc-without-its-pictures
+feature: doc.assets
+intent: >-
+  A .kdoc names its pictures and holds none. Its file alone, copied or mailed out of the workspace
+  it was made in, opens with their empty frames, and the editor says so as it opens: how many are
+  not here, on which pages, and that a copy made with Send a Copy takes them along. One whose
+  pictures are read, late or not, says nothing.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, --test, web/src/assets.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"
