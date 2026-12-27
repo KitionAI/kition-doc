@@ -235,8 +235,8 @@ impl DocDocument {
             self.refuse_plain(command, &params)?;
             crate::agent::resolve(&self.session.borrow().doc, command, params)?
         } else {
-            // A host's step is in the editor's form here, but it is no person's.
-            if origin.kind != kition_kit::kdm::OriginKind::Person {
+            // A host's step and another person's are in the editor's form here, but not the own person's.
+            if !kition_doc_engine::cmd::review::is_own_person(&self.session.borrow(), origin) {
                 crate::comments::refuse_writer(command, &params)?;
             }
             params

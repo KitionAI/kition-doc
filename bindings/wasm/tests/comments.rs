@@ -188,20 +188,22 @@ fn a_page_reread_keeps_the_stored_comments() {
     assert!(String::from_utf8_lossy(&saved).contains("talk about today"), "the page's own change is taken");
 }
 
-/// Who writes a comment, and when, is a person's to give (CM-C5): a host's step that gives one is
-/// refused before anything is written, and writes as the host without it.
+/// Who writes a comment, and when, is the own person's to give (CM-C5): a host's step and another
+/// person's that give one are refused before anything is written, and write as themselves without it.
 #[test]
 fn a_hosts_step_gives_no_writer_and_no_time() {
-    let mut doc = first();
-    select_words(&mut doc, 0, 6);
-    let host = kition_kit::kdm::Origin::system("host");
-    for (key, value) in [("author", "user:ann"), ("name", "Ann"), ("created", "2020-01-01T09:00:00Z")] {
-        let refused = doc.execute_as("comment.add", json!({ "body": "Which words?", key: value }), &host).unwrap_err();
-        assert!(refused.starts_with("invalid-params:") && refused.contains(&format!("`{key}`")), "{refused}");
-        assert!(threads(&mut doc).is_empty(), "{key}: nothing is written");
+    use kition_kit::kdm::Origin;
+    for caller in [Origin::system("host"), Origin::person("user:bob")] {
+        let mut doc = first();
+        select_words(&mut doc, 0, 6);
+        for (key, value) in [("author", "user:ann"), ("name", "Ann"), ("created", "2020-01-01T09:00:00Z")] {
+            let refused = doc.execute_as("comment.add", json!({ "body": "Which words?", key: value }), &caller).unwrap_err();
+            assert!(refused.starts_with("invalid-params:") && refused.contains(&format!("`{key}`")), "{refused}");
+            assert!(threads(&mut doc).is_empty(), "{key}: nothing is written");
+        }
+        doc.execute_as("comment.add", json!({ "body": "Which words?" }), &caller).unwrap_or_else(|error| panic!("{error}"));
+        let comment = &threads(&mut doc)[0]["comments"][0];
+        assert_ne!(comment["author"], json!("user:ann"));
+        assert_ne!(comment["created"], json!("2020-01-01T09:00:00Z"));
     }
-    doc.execute_as("comment.add", json!({ "body": "Which words?" }), &host).unwrap_or_else(|error| panic!("{error}"));
-    let comment = &threads(&mut doc)[0]["comments"][0];
-    assert_ne!(comment["author"], json!("user:ann"));
-    assert_ne!(comment["created"], json!("2020-01-01T09:00:00Z"));
 }

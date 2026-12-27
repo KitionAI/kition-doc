@@ -1,7 +1,7 @@
 //! Review tab: comments, track changes, word count, spelling (via the proofing hook).
 
 use kdm_model::kition_kit::comments::{self as kition_comments, COMMENT, Caller, Role, THREAD, author_of, comment_id, thread_id};
-use kdm_model::kition_kit::kdm::OriginKind;
+use kdm_model::kition_kit::kdm::{Origin, OriginKind};
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Block, Comment, Paragraph, PartKind, Pos, RevisionKind, StoryRef, para_block};
 use serde_json::{Value, json};
@@ -1572,10 +1572,13 @@ pub(super) const LOCAL_PERSON: &str = "person:local";
 /// person of the page. A person of another origin is somebody else, who writes as themselves and
 /// never under this one's name.
 fn is_local_person(s: &Session) -> bool {
-    s.origin.as_ref().is_none_or(|origin| {
-        let signed_in = identity(s).0;
-        origin.kind == OriginKind::Person && (origin.principal == LOCAL_PERSON || (!signed_in.is_empty() && origin.principal == signed_in))
-    })
+    s.origin.as_ref().is_none_or(|origin| is_own_person(s, origin))
+}
+
+/// Whether `origin` is the session's own person ([`is_local_person`]).
+pub fn is_own_person(s: &Session, origin: &Origin) -> bool {
+    let signed_in = identity(s).0;
+    origin.kind == OriginKind::Person && (origin.principal == LOCAL_PERSON || (!signed_in.is_empty() && origin.principal == signed_in))
 }
 
 /// Whether a comment command may name who writes (`author`, `name`): the session's own person's, in a
