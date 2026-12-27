@@ -799,7 +799,10 @@ fn entry(s: &Session, all: &[Control], c: &Control, v: &Value) -> Result<Change,
         }
         (ControlKind::Date, Value::String(t)) => {
             let date = iso_date(t).ok_or(Rejection::WrongKind)?;
-            Ok(Change { date: Some(Some(format!("{t}T00:00:00Z"))), ..text(format_date(date, cc.date_format.as_deref())) })
+            // The control shows a day, and the day is what is filled in: a time it holds beside one stays.
+            let held = cc.date.as_deref().and_then(|held| held.split_at_checked(10)).filter(|(day, _)| iso_date(day).is_some());
+            let time = held.map(|(_, time)| time).filter(|time| time.starts_with('T')).unwrap_or("T00:00:00Z");
+            Ok(Change { date: Some(Some(format!("{t}{time}"))), ..text(format_date(date, cc.date_format.as_deref())) })
         }
         (ControlKind::Image, Value::Object(reference)) => {
             let hash = reference

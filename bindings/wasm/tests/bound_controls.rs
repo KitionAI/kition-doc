@@ -546,6 +546,33 @@ fn an_emptied_control_takes_no_data_it_did_not_show() {
     assert_eq!(saved[FORM], data("<f:client></f:client>"));
 }
 
+/// A date control shows a day: the time its data says beside one is no less there when a day is filled in,
+/// be it the day it shows or another one.
+#[test]
+fn a_day_filled_in_keeps_the_time_beside_it() {
+    let data = |day: &str| format!("<f:form xmlns:f=\"urn:example:form\"><f:day>{day}</f:day></f:form>");
+    for (full, says) in [
+        ("2026-12-18T10:30:00Z", "2026-12-18T10:30:00"),
+        ("2026-12-18T00:00:00Z", "2026-12-18T10:30:00"),
+        ("2026-12-18T10:30:00Z", "2026-12-18T10:30:00.5+01:00"),
+    ] {
+        let date = format!("<w:date w:fullDate=\"{full}\"><w:dateFormat w:val=\"d MMMM yyyy\"/><w:storeMappedDataAs w:val=\"dateTime\"/></w:date>");
+        let file = form_of(&[control("day", &form("day"), &date, "18 December 2026")], &data(says));
+        for day in ["2026-12-18", "2027-01-05"] {
+            let mut doc = open(&file);
+            fill(&mut doc, json!({ "day": day }));
+            let saved = save(&doc);
+            assert!(is_bound(&saved[MAIN], "day"), "{day}: {}", saved[MAIN]);
+            assert_eq!(saved[FORM], data(&says.replace("2026-12-18", day)));
+            assert!(saved[MAIN].contains(&format!("w:fullDate=\"{}\"", full.replace("2026-12-18", day))), "{day}: {}", saved[MAIN]);
+        }
+    }
+    // What is no day is not known to be what the control showed.
+    let date = "<w:date w:fullDate=\"2026-12-18T00:00:00Z\"><w:dateFormat w:val=\"d MMMM yyyy\"/><w:storeMappedDataAs w:val=\"dateTime\"/></w:date>";
+    let file = form_of(&[control("day", &form("day"), date, "18 December 2026")], &data("the third Friday"));
+    assert_bound_no_more(&file, |doc| fill(doc, json!({"day": "2027-01-05"})), "day");
+}
+
 /// Something between the words that is elsewhere is a change of formatted text.
 #[test]
 fn a_thing_moved_between_the_words_is_a_change() {

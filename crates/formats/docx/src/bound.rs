@@ -642,9 +642,9 @@ impl<'a> Shown<'a> {
         Some(if self.text.contains(PARAGRAPH) { Cow::Owned(self.text.replace(PARAGRAPH, "\n")) } else { Cow::Borrowed(&self.text) })
     }
 
-    /// The day a date control shows, where its whole text is that day in its own format.
+    /// The day a date control shows, where its whole text is that day in its own format, which says no time.
     fn day(&self) -> Option<(i32, u32, u32)> {
-        let day = day(self.control.date.as_deref()?)?;
+        let day = iso_date(self.control.date.as_deref()?.get(..10)?)?;
         (format_date(day, self.control.date_format.as_deref()) == self.words()?).then_some(day)
     }
 
@@ -695,11 +695,23 @@ impl<'a> Shown<'a> {
             ControlKind::ComboBox | ControlKind::ListBox => self.item().map(str::to_owned),
             ControlKind::Date => {
                 let (year, month, day) = self.day()?;
-                Some(match self.date_as.as_str() {
-                    "text" => self.words()?.into_owned(),
-                    "date" => format!("{year:04}-{month:02}-{day:02}"),
-                    _ => format!("{year:04}-{month:02}-{day:02}T00:00:00"),
-                })
+                if self.date_as == "text" {
+                    return self.words().map(Cow::into_owned);
+                }
+                // It shows a day: the time the data says beside one stays, and what is no day at all is
+                // not written over.
+                let time = match data.split_at_checked(10) {
+                    _ if data.trim().is_empty() || self::day(data).is_some() => {
+                        if self.date_as == "date" {
+                            ""
+                        } else {
+                            "T00:00:00"
+                        }
+                    }
+                    Some((day, time)) if iso_date(day).is_some() && is_time(time) => time,
+                    _ => return None,
+                };
+                Some(format!("{year:04}-{month:02}-{day:02}{time}"))
             }
             ControlKind::Checkbox => {
                 self.words().filter(|words| **words == *self.symbol.to_string())?;
@@ -732,6 +744,13 @@ impl<'a> Shown<'a> {
 fn day(date: &str) -> Option<(i32, u32, u32)> {
     let (day, time) = date.split_at_checked(10)?;
     matches!(time.strip_suffix('Z').unwrap_or(time), "" | "T00:00:00").then(|| iso_date(day))?
+}
+
+/// Whether `text` is what stands behind the day in `2026-12-18T10:30:00Z`.
+fn is_time(text: &str) -> bool {
+    text.strip_prefix('T').is_some_and(|time| {
+        time.starts_with(|c: char| c.is_ascii_digit()) && time.chars().all(|c| c.is_ascii_digit() || matches!(c, ':' | '.' | '+' | '-' | 'Z'))
+    })
 }
 
 /// How many content controls of `doc` show data of the file, one of its properties or an element of a

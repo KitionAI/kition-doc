@@ -11,7 +11,8 @@ intent: >-
   signed part, text with formatting of its own, a date in words, a file opened without what it was)
   the control is bound no more and keeps its text, and the data stays as it was. So it is where one
   of several controls of one element cannot be told, and where a control is emptied that did not show
-  all its data says. One nobody changed is left as the file had it.
+  all its data says. The time that stands beside a day in the data is kept when another day is chosen.
+  One nobody changed is left as the file had it.
 layer: gate
 source:
   kind: synthetic
