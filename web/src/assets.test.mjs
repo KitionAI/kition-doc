@@ -294,6 +294,16 @@ test('a .kdoc that opens where its pictures are not says so, and one whose pictu
       assert.match(openedElsewhere(t, left).description, /Send a Copy|发送副本/)
     }
   }
+  // The host has not answered yet, however long that takes: nothing is said. Once it answers that it has
+  // none, that is.
+  const silent = host()
+  let answer
+  const answered = new Promise((resolve) => (answer = resolve))
+  silent.get = () => answered
+  const asked = new DocAssets(silent, document([], [refOf(OTHER)]), () => WAIT).notHere('Report.kdoc')
+  assert.equal(await Promise.race([asked, later(WAIT * 4).then(() => 'waits')]), 'waits')
+  answer(null)
+  assert.equal((await asked)?.pictures, 1)
   // Where it was made, or unpacked from a copy sent with its pictures: they are read, late or not.
   const store = host()
   await store.put(OTHER)
