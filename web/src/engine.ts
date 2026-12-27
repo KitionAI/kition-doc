@@ -28,5 +28,7 @@ export function engineManifest(host: HostConnection): KitModuleManifest {
     ],
     // What a commenter's read-only session runs (kit.json `collaboration.comments.commands`).
     commentCommands: kit.collaboration.comments.commands,
+    // The panel names a comment by its own id (`comment:…`).
+    sharedComments: kit.collaboration.comments.shared,
   }
 }

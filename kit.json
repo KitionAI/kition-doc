@@ -433,7 +433,8 @@
         "comment.resolve",
         "comment.delete",
         "comment.move"
-      ]
+      ],
+      "shared": true
     }
   },
   "objectModel": {

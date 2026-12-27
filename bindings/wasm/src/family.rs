@@ -641,9 +641,9 @@ fn selected_drawings<'d>(
 }
 
 /// The comment a comment command acts on, as its handler resolves it
-/// (`review.rs` `thread_param`, `comment_param`, `comment_at_caret`): the one its `comment` names,
-/// else the first comment of the thread its `id` names, else, for Delete and Resolve, the one the
-/// selection is in.
+/// (`review.rs` `thread_param`, `comment_param`, `comment_at_caret`), of a call as the engine takes it
+/// (`comments::to_engine`): the one its `comment` names, else the first comment of the thread its
+/// `id` names, else, for Delete and Resolve, the one the selection is in.
 fn named_comment(session: &kition_doc_engine::Session, command: &str, params: &Value) -> Option<u32> {
     use kition_doc_engine::cmd::review;
     let given = |key: &str| params.get(key).is_some_and(|v| !v.is_null());
@@ -673,13 +673,22 @@ fn anchored_in(doc: &Document, id: u32) -> Option<u32> {
     None
 }
 
-/// What finding a step's `anchor` rests on: it is found in its story read as one text
-/// (`anchors.rs` `range_of`), so every paragraph's text there. Nothing for a step without one.
+/// What finding a step's `anchor` rests on: one that quotes its words is found in its story read as
+/// one text (`anchors.rs` `range_of`), so every paragraph's text there; one that names only
+/// paragraphs, and characters of them, is where it says, so the text of those. Nothing for a step
+/// without one.
 fn anchor_premises(session: &kition_doc_engine::Session, params: &Value, under: &mut Under) {
-    if let Some((a, _)) = params.get("anchor").and_then(|anchor| kition_doc_engine::cmd::anchors::range_of(session, anchor)) {
-        for id in story_paragraphs(&session.doc, a.story) {
-            under.premises.push(Premise::on(id.as_str()).fields(["text"]).positions(Vec::<String>::new()));
-        }
+    let Some(anchor) = params.get("anchor") else { return };
+    let Some((a, b)) = kition_doc_engine::cmd::anchors::range_of(session, anchor) else { return };
+    let quoted = anchor.get("quote").and_then(Value::as_str).is_some_and(|quote| !quote.is_empty());
+    let found: Vec<String> = if quoted {
+        story_paragraphs(&session.doc, a.story)
+    } else {
+        let between = session.doc.para_paths(a.story).into_iter().filter(|path| *path >= a.path && *path <= b.path);
+        between.filter_map(|path| session.doc.para(a.story, &path)?.props.para_id.map(kition_doc_doc::ids::paragraph)).collect()
+    };
+    for id in found {
+        under.premises.push(Premise::on(id.as_str()).fields(["text"]).positions(Vec::<String>::new()));
     }
 }
 
@@ -689,6 +698,9 @@ fn anchor_premises(session: &kition_doc_engine::Session, params: &Value, under: 
 /// holds its comments (`comments`) and its first comment's resolved flag (`resolved`).
 fn comment_premises(session: &kition_doc_engine::Session, command: &str, params: &Value, under: &mut Under) {
     use kition_doc_engine::cmd::review;
+    // A comment no thread holds: the command refuses it, and rests on nothing.
+    let Ok(params) = crate::comments::to_engine(session, command, params.clone()) else { return };
+    let params = &params;
     // Document Inspector's Remove Comments deletes every thread and every comment's text.
     if (command == "file.removeHiddenContent" && params.get("remove").and_then(Value::as_array).is_some_and(|r| r.iter().any(|v| v == "comments")))
         || (command == "comment.delete" && params.get("all") == Some(&Value::Bool(true)))
@@ -719,8 +731,10 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
         return;
     }
     let root = review::thread_root(session, id);
-    // `comment.delete` without a `comment` deletes the whole thread its `id` is in.
-    let id = if command == "comment.delete" && params.get("comment").is_none() { root } else { id };
+    // `comment.delete` without a `comment` deletes the whole thread its `id` is in, as does the
+    // thread's only comment; its first by its own id leaves the answers.
+    let whole = command == "comment.delete" && (params.get("comment").is_none() || !comments.values().any(|c| c.parent == Some(id)) && id == root);
+    let id = if whole { root } else { id };
     let comment = |id: u32, fields: &[&str], under: &mut Under| {
         if let Some(tool) = comments.contains_key(&id).then(|| review::comment_tool_id(session, id)).flatten() {
             under.premises.push(Premise::on(tool.as_str()).fields(fields.iter().copied()).positions(Vec::<String>::new()));
@@ -781,8 +795,8 @@ fn comment_premises(session: &kition_doc_engine::Session, command: &str, params:
                 }
             }
         }
-        "comment.delete" if id == root => {
-            thread(&["comments"], under);
+        "comment.delete" if whole => {
+            thread(&["resolved", "anchor", "comments"], under);
             thread_comments(session, root, under);
         }
         // A reply, and the replies that answer it (they answer its parent from now on); Delete

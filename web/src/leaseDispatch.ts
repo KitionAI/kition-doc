@@ -9,6 +9,8 @@ export type LeaseKit = {
   kitLeases: (host: HostConnection) => KitLeases
   withObjectLease: (host: HostConnection, scope: string | null, edit: () => void | Promise<void>, options?: LeaseOptions) => Promise<LeaseOutcome>
   colourOf: (principalId: string, color?: string) => string
+  /** The error of a command that was not run, with the `reason` the protocol gives one. */
+  notRun: (message: string, reason: 'read-only' | 'cancelled') => Error
 }
 
 export async function commandScopes(doc: KitEngine, command: string, params: Record<string, unknown>) {
@@ -20,12 +22,13 @@ export async function agentCommandScopes(doc: KitEngine, command: string, params
   return JSON.parse(await doc.invoke<string>('agentCommandScopes', command, JSON.stringify(params))) as string[]
 }
 
-/** Runs `edit` while this session holds every one of `scopes`; a refusal of any runs nothing. */
-async function guarded<T>(kit: LeaseKit, host: HostConnection, scopes: string[], edit: () => Promise<T | null>, options?: LeaseOptions): Promise<T | null> {
+/** Runs `edit` while this session holds every one of `scopes`; a refusal of any runs nothing, and is told to `refused`. */
+async function guarded<T>(kit: LeaseKit, host: HostConnection, scopes: string[], edit: () => Promise<T | null>, options?: LeaseOptions, refused?: (why: Refusal) => void): Promise<T | null> {
   let result: T | null = null
   const acquire = async (i: number): Promise<void> => {
     if (i === scopes.length) { result = await edit(); return }
-    await kit.withObjectLease(host, scopes[i]!, () => acquire(i + 1), options)
+    const outcome = await kit.withObjectLease(host, scopes[i]!, () => acquire(i + 1), options)
+    if (!outcome.granted) refused?.(outcome as Refusal)
   }
   await acquire(0)
   return result
@@ -71,11 +74,21 @@ export function leaseDispatch(host: HostConnection, session: Pick<Session, 'doc'
   let blocked = false
   const release = () => { finish?.(); finish = null; held = [] }
   const command: Session['run'] = (id, params = {}, damage, options = {}) => {
+    const comment = id.startsWith('comment.')
+    // Accept and Reject write no comment.
+    const writes = comment && id !== 'comment.accept' && id !== 'comment.reject'
     const edit = async () => {
       const scopes = await commandScopes(doc, id, params)
-      return guarded(kit, host, scopes, () => run(id, params, damage, { ...options, inOrder: true }), {
-        permission: id.startsWith('comment.') ? 'comment' : 'edit',
-      })
+      let refusal = null as Refusal | null
+      const result = await guarded(kit, host, scopes, () => run(id, params, damage, { ...options, inOrder: true }), {
+        permission: comment ? 'comment' : 'edit',
+      }, why => { refusal = why })
+      // A comment that was not written fails for who sent it, so nobody it mentions is told of it.
+      // The person has been told why already: `cancelled` says so.
+      if (refusal && writes) {
+        throw kit.notRun(t(refusal.reason === 'unavailable' ? 'leaseUnreachable' : 'leaseHeldSomeone'), refusal.reason === 'read-only' ? 'read-only' : 'cancelled')
+      }
+      return result
     }
     return options.inOrder ? edit() : inOrder(edit)
   }

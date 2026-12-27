@@ -43,6 +43,7 @@ function fakeHost() {
   const kit = {
     kitLeases: () => store,
     colourOf: (principal, color) => color ?? `colour-of-${principal}`,
+    notRun: (message, reason) => Object.assign(new Error(message), { data: { reason } }),
     withObjectLease: async (_host, scope, edit) => {
       const outcome = await store.acquire(scope)
       if (!outcome.granted) return outcome
@@ -144,4 +145,39 @@ test('a press that takes no lease (text) is not confirmed at the release', async
   const dispatch = leaseDispatch(host, session, strings('en-US'), kit)
   await drag(dispatch, () => { state.reachable = false })
   assert.deepEqual(sent, ['down', 'drag', 'up'])
+})
+
+/** A session whose commands take `scopes` and record what ran. */
+function commandSession(scopes) {
+  const { session } = fakeSession([])
+  const ran = []
+  session.doc = { invoke: async () => JSON.stringify(scopes) }
+  session.run = async id => { ran.push(id); return '{}' }
+  return { session, ran }
+}
+
+test('a comment whose thread someone else holds is not written, and says so to who sent it', async () => {
+  const { host, kit, state } = fakeHost()
+  const { session, ran } = commandSession(['thread:4'])
+  const dispatch = leaseDispatch(host, session, strings('en-US'), kit)
+  state.leases = [{ scope: 'thread:4', holder: ANN }]
+  await assert.rejects(dispatch.run('comment.reply', { id: 'thread:4', body: 'Hello' }), error => error.data.reason === 'cancelled')
+  state.leases = []
+  state.reachable = false
+  await assert.rejects(dispatch.run('comment.edit', { id: 'comment:5', body: 'Hello' }), error => error.data.reason === 'cancelled')
+  assert.deepEqual(ran, [])
+  // The next one runs.
+  state.reachable = true
+  assert.equal(await dispatch.run('comment.reply', { id: 'thread:4', body: 'Hello' }), '{}')
+  assert.deepEqual(ran, ['comment.reply'])
+})
+
+test('another command whose lease is refused answers nothing, as before', async () => {
+  const { host, kit, state } = fakeHost()
+  const { session, ran } = commandSession(['frame:7'])
+  const dispatch = leaseDispatch(host, session, strings('en-US'), kit)
+  state.leases = [{ scope: 'frame:7', holder: ANN }]
+  assert.equal(await dispatch.run('frame.delete', {}), null)
+  assert.equal(await dispatch.run('comment.accept', { id: 'thread:4' }), null)
+  assert.deepEqual(ran, [])
 })

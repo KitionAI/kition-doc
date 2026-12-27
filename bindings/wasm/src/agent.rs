@@ -8,7 +8,7 @@
 //!   an agent nor run them for one, and say what to use instead).
 //! - [`check`]: the forms an agent call may not use: a paragraph by its index or path (only by its
 //!   id, `{"para": "para:…", "off": n}`), an object by a JSON number (only by the string the reads
-//!   answer), `id` and `ids` crossed, a comment by its session number, a style by its name, a line
+//!   answer), `id` and `ids` crossed, a comment another way than every kit names one ([`crate::comments`]), a style by its name, a line
 //!   break inside `text.insert`, a drawing object resized or turned with the picture commands
 //!   (`arrange.bounds`, `arrange.rotate`, `arrange.rotation`, `image.size` name pictures only: the
 //!   declaration cannot say "for some objects"), and the selection the call did not set: a command
@@ -510,25 +510,12 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
             }
         }
     }
-    if command.starts_with("comment.") {
-        // `id` names a thread, `comment` one of its comments, each by the id comment.list answers.
-        for (name, prefix, what) in [("id", "thread:", "a thread"), ("comment", "comment:", "a comment")] {
-            if let Some(value) = params.get(name).filter(|value| !value.is_null())
-                && !value.as_str().is_some_and(|id| id.starts_with(prefix))
-            {
-                return refuse(format!("`{name}` is {value}: name {what} by the id comment.list answers (`{prefix}…`)"));
-            }
-        }
-        // An anchor is given back whole, its range with the paragraphs' ids. Without the range it is
-        // one written by hand, and which occurrence of its quote was meant is not said.
-        let anchor = params.get("anchor");
-        let whole = anchor.and_then(|anchor| anchor.get("range")).and_then(|range| range.get("start")).is_some_and(Value::is_u64);
-        let ids = anchor.filter(|_| !whole).and_then(|anchor| anchor.get("ids")).and_then(Value::as_array);
-        if let Some(id) = ids.into_iter().flatten().find(|id| id.as_str().is_some_and(|id| id.starts_with("para:"))) {
-            return refuse(format!(
-                "`anchor.ids` holds {id} and `anchor` has no `range`: give `anchor` whole, as comment.anchor or comment.list answers it; a paragraph's id goes in `on`, or in a select.range step before comment.add or comment.anchor"
-            ));
-        }
+    crate::comments::check(command, params)?;
+    if matches!(command, "comment.accept" | "comment.reject")
+        && let Some(value) = params.get("id").filter(|value| !value.is_null())
+        && !value.as_str().is_some_and(|id| id.starts_with("thread:"))
+    {
+        return refuse(format!("`id` is {value}: name a thread by the id comment.list answers (`thread:…`)"));
     }
     if command == "text.insert" && params.get("text").and_then(Value::as_str).is_some_and(|text| text.contains(['\n', '\r', '\u{2029}', '\u{b}'])) {
         return refuse(
@@ -543,9 +530,8 @@ pub fn check(doc: &Document, command: &str, params: &Value, named: Named) -> Res
     style_by_id(doc, command, params).map_err(|what| format!("invalid_params: {command}: {what}"))?;
     let names_objects = ["ids", "id"].iter().any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
     if needs_place(command, params) && !named.on && !named.selected && !names_objects {
-        let anchor = if command == "comment.add" { ", or give `anchor` as comment.anchor or comment.list answers it" } else { "" };
         return refuse(format!(
-            "this call has not named where it acts: put a select.range step before it in the same call ({{\"anchor\": {POSITION}, \"focus\": {POSITION}}}; a caret is a range whose anchor and focus are equal), or give the step \"on\": [\"<paragraph id>\"] for whole paragraphs{anchor}; {WHERE_PARAGRAPH_IDS}"
+            "this call has not named where it acts: put a select.range step before it in the same call ({{\"anchor\": {POSITION}, \"focus\": {POSITION}}}; a caret is a range whose anchor and focus are equal), or give the step \"on\": [\"<paragraph id>\"] for whole paragraphs; {WHERE_PARAGRAPH_IDS}"
         ));
     }
     Ok(())
@@ -764,11 +750,6 @@ pub fn answer(doc: &Document, command: &str, mut answer: Value) -> Value {
             let cells = id.as_str().and_then(|id| table_cells(doc, id)).unwrap_or(Value::Null);
             json!({ "id": id, "cells": cells })
         }
-        // A thread and a comment by the ids comment.list gives them (`thread:<id>`, `comment:<id>`).
-        "comment.add" => json!({ "id": answer.get("id").cloned().unwrap_or(Value::Null) }),
-        "comment.reply" => {
-            json!({ "id": answer.get("comment").cloned().unwrap_or(Value::Null), "thread": answer.get("id").cloned().unwrap_or(Value::Null) })
-        }
         // What the document keeps for itself is no property an agent writes back ([`kept_members`]).
         "format.state" | "paragraph.dialog" => {
             if let Some(props) = answer.get_mut("props").and_then(Value::as_object_mut) {
@@ -786,7 +767,7 @@ pub fn answer(doc: &Document, command: &str, mut answer: Value) -> Value {
             }
             answer
         }
-        _ => answer,
+        _ => crate::comments::answer(command, answer),
     }
 }
 

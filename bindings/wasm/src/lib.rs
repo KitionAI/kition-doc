@@ -17,6 +17,7 @@ mod aim;
 mod bands;
 mod check;
 pub mod collab;
+mod comments;
 mod composing;
 pub mod context;
 mod context_menu;
@@ -1066,6 +1067,7 @@ impl KitDocument for DocDocument {
     fn agent_commands(&self) -> Vec<KitCommand> {
         let mut commands = self.commands();
         commands.retain(|command| crate::agent::allowed(&command.id) && !crate::files::AGENT_EXCLUDED.contains(&command.id.as_str()));
+        comments::declare(&mut commands, true);
         commands
     }
 
@@ -1099,6 +1101,8 @@ impl KitDocument for DocDocument {
         }
         kition_kit::files::declare(&mut commands, files::FILES);
         describe::describe(&mut commands);
+        // Whoever calls a kit a host serves calls it as an agent does.
+        comments::declare(&mut commands, files::served());
         for command in &mut commands {
             if let Some(schema) = command.schema.as_mut() {
                 params::complete(&command.id, schema);

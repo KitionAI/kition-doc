@@ -231,6 +231,7 @@ impl DocDocument {
             params
         };
         self.refuse_unknown(command, &params)?;
+        let params = self.comment_named(command, params)?;
         self.clipboard_gate(command, &params, agent)?;
         let params = self.resolved(command, params);
         self.aim(command, &params)?;
@@ -254,6 +255,18 @@ impl DocDocument {
             return Ok(crate::agent::answer(&self.session.borrow().doc, command, answer));
         }
         Ok(answer)
+    }
+
+    /// The call of a comment command as the engine takes it ([`crate::comments::to_engine`]). The ids
+    /// of comments and of an anchor's paragraphs are those of the KDM state's objects, so there is one
+    /// first.
+    fn comment_named(&self, command: &str, params: Value) -> Result<Value, String> {
+        let by_object = matches!(command, "comment.edit" | "comment.delete")
+            || matches!(command, "comment.add" | "comment.move") && params.get("anchor").is_some_and(Value::is_object);
+        if by_object {
+            self.session().hold_comments().map_err(engine_error)?;
+        }
+        crate::comments::to_engine(&self.session.borrow(), command, params)
     }
 
     /// The blobs a change needs: none, an empty bundle. A picture or a kept package part is a

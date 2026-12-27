@@ -1,6 +1,7 @@
 //! Review tab: comments, track changes, word count, spelling (via the proofing hook).
 
-use kdm_model::kition_kit::comments::{COMMENT, Caller, Role, THREAD, comment_id, thread_id};
+use kdm_model::kition_kit::comments::{self as kition_comments, COMMENT, Caller, Role, THREAD, author_of, comment_id, thread_id};
+use kdm_model::kition_kit::kdm::OriginKind;
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::{Block, Comment, Paragraph, PartKind, Pos, RevisionKind, StoryRef, para_block};
 use serde_json::{Value, json};
@@ -429,8 +430,9 @@ fn content_blocks(doc: &kition_doc_doc::Document) -> impl Iterator<Item = &std::
 }
 
 /// After an edit that is no comment command, comments follow what happened to their text: a
-/// thread whose text the edit deleted whole (its markers now side by side, or both gone) is
-/// deleted with its replies, in the edit's own undo step; a range that lost one end keeps the
+/// thread whose text a person's edit deleted whole (its markers now side by side, or both gone) is
+/// deleted with its replies, in the edit's own undo step, and one whose text an agent, a host or an
+/// extension deleted stays without a range (`orphaned`, KitCommon CM-C4); a range that lost one end keeps the
 /// rest, to the end (or from the start) of the paragraph its other end is in. A reply's own range
 /// deleted leaves the reply in its thread. Only the blocks the edit changed are read.
 pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Document) {
@@ -483,9 +485,13 @@ pub(crate) fn follow_comment_ranges(s: &mut Session, before: &kition_doc_doc::Do
 }
 
 /// Deletes comments `gone` whose text went: a thread with its replies; a reply's own range only
-/// (the reply stays in its thread).
+/// (the reply stays in its thread). What nobody but a person deletes is a person's words: when the
+/// text went by another's edit (an agent's, a host's), every thread stays, without a range.
 fn delete_threads(s: &mut Session, mut gone: Vec<u32>) -> Result<(), CmdError> {
     gone.sort_unstable();
+    if !s.by_person() {
+        return remove_anchors(s, &gone);
+    }
     let (roots, replies): (Vec<u32>, Vec<u32>) = gone.into_iter().partition(|id| thread_root(s, *id) == *id);
     remove_anchors(s, &replies)?;
     let thread: Vec<u32> = s.doc.comments.keys().copied().filter(|id| roots.contains(&thread_root(s, *id))).collect();
@@ -1439,12 +1445,15 @@ fn comment_ends(s: &Session) -> std::collections::HashMap<u32, (Option<Pos>, Opt
 /// `comment.list`: each thread (in the order of its range in the document, then the ones without
 /// a range) with its comments, as KitCommon's `comment.list` answers them. A thread's anchor is
 /// one structure (`{ ids, field, range, page, quote }`, as `comment.anchor` makes one for the
-/// selection); a thread whose range is gone from the content is `orphaned`. `resolved` and
-/// `author` (a principal id or a shown name) narrow the list.
+/// selection); a thread whose range is gone from the content is `orphaned`, its anchor the `quote`
+/// it was on where that is known. `resolved` and `author` (a principal id, or for a person a shown
+/// name too) narrow the list.
 fn threads(s: &mut Session, v: &Value) -> CmdResult {
     let ends = comment_ends(s);
     let only_resolved = p::bool(v, "resolved");
     let only_author = p::str(v, "author").filter(|a| !a.is_empty()).map(str::to_owned);
+    // Whose a comment is is told by its principal: a name is a person's way to look.
+    let by_name = s.by_person();
     // Each thread's anchor first (finding its page lays the document out, once; each story's text
     // is read once for them all).
     let layout = s.layout();
@@ -1492,13 +1501,13 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
         thread.extend(members.get(&root).into_iter().flatten().filter(|id| **id != root));
         let comments: Vec<Value> = thread.into_iter().filter_map(comment_json).collect();
         if let Some(author) = &only_author
-            && !comments.iter().any(|c| c["author"] == author.as_str() || c["name"] == author.as_str())
+            && !comments.iter().any(|c| c["author"] == author.as_str() || (by_name && c["name"] == author.as_str()))
         {
             continue;
         }
         let mut thread = json!({
             "id": thread_key(s, root),
-            "anchor": anchor.clone().unwrap_or_else(|| json!({})),
+            "anchor": anchor.clone().unwrap_or_else(|| words_it_was_on(s, root)),
             "resolved": c.resolved,
             "comments": comments,
         });
@@ -1508,6 +1517,17 @@ fn threads(s: &mut Session, v: &Value) -> CmdResult {
         out.push(thread);
     }
     Ok(Value::Array(out))
+}
+
+/// The anchor of thread `root`, whose range is gone from the content: the words it was on, as the
+/// KDM state keeps them (`{ quote }`), or nothing where they are not known.
+fn words_it_was_on(s: &Session, root: u32) -> Value {
+    let quote = s
+        .thread_object(root)
+        .and_then(|thread| s.kdm()?.kdm_state().get(thread, "anchor").ok())
+        .and_then(|anchor| anchor.get("quote")?.as_str().map(str::to_owned))
+        .filter(|quote| !quote.is_empty());
+    quote.map_or_else(|| json!({}), |quote| json!({ "quote": quote }))
 }
 
 /// Every comment as `comment.list` names and shows it (`comment:<object id>`, `author`, `name`, `body`,
@@ -1541,63 +1561,94 @@ fn identity(s: &Session) -> (&str, &str) {
     s.host_comment_identity.as_ref().map_or(("", s.author.as_str()), |(id, name)| (id.as_str(), name.as_str()))
 }
 
-/// Whether a comment command may name who writes (`author`, `name`): an agent's, an extension's
-/// or the host's own call, or any call in a session the host gave no identity. A person in a
-/// session with the host's identity writes as that identity, whatever the call says (D5).
+/// The principal of the person of a page whose host signed nobody in ([`crate::kdm_bridge::local_person`]).
+pub(super) const LOCAL_PERSON: &str = "person:local";
+
+/// Whether the running command is the session's own person's: the one the host signed in, or the
+/// person of the page. A person of another origin is somebody else, who writes as themselves and
+/// never under this one's name.
+fn is_local_person(s: &Session) -> bool {
+    s.origin.as_ref().is_none_or(|origin| {
+        let signed_in = identity(s).0;
+        origin.kind == OriginKind::Person && (origin.principal == LOCAL_PERSON || (!signed_in.is_empty() && origin.principal == signed_in))
+    })
+}
+
+/// Whether a comment command may name who writes (`author`, `name`): an extension's or the host's
+/// own call, an agent's below the kit's own door ([`crate::Session::execute_as`]; the kit refuses
+/// it there), or the person's in a session the host gave no identity. A person in a session with
+/// the host's identity writes as that identity, whatever the call says (D5), and a person of
+/// another origin as who that origin says.
 fn names_its_writer(s: &Session) -> bool {
-    s.host_comment_identity.is_none() || s.origin.as_ref().is_some_and(|o| o.kind != kdm_model::kition_kit::kdm::OriginKind::Person)
+    if s.by_person() { s.host_comment_identity.is_none() && is_local_person(s) } else { true }
 }
 
-/// Whether comment `c` is the session's identity's own: by its principal id, or, for a comment
-/// that has none (read from a file, or written by name only), by the name people see: the
-/// session's, or the editor's person's (`setCommentName`, KitCommon CM-C12).
+/// Whether the running command is an agent's.
+fn by_agent(s: &Session) -> bool {
+    s.origin.as_ref().is_some_and(|origin| origin.kind == OriginKind::Agent)
+}
+
+/// Whether comment `c` is the caller's own ([`kition_kit::comments::is_own`], KitCommon CM-C12): by
+/// the principal the caller writes as ([`author_of`]; an agent is not the person it acts for), and
+/// for the session's own person a comment that names no principal (read from a file, or written by
+/// name only) by the name people see: the session's, or the editor's person's (`setCommentName`).
 fn is_own(s: &Session, c: &Comment) -> bool {
-    let (principal, name) = identity(s);
-    if !c.author_id.is_empty() {
-        return !principal.is_empty() && c.author_id == principal;
+    let name = Some(c.author.as_str()).filter(|name| !name.is_empty());
+    if !is_local_person(s) {
+        let who = s.origin.as_ref().map(author_of).unwrap_or_default();
+        return !who.is_empty() && kition_comments::is_own(&c.author_id, name, &who, None);
     }
-    (!name.is_empty() && c.author == name)
-        || (!principal.is_empty() && c.author == principal)
-        || (names_its_person(s) && s.comment_name.as_deref().is_some_and(|own| !c.author.is_empty() && c.author == own))
+    let (principal, shown) = identity(s);
+    let who = if principal.is_empty() { LOCAL_PERSON } else { principal };
+    let names = [Some(shown).filter(|name| !name.is_empty()), s.comment_name.as_deref()];
+    kition_comments::is_own(&c.author_id, name, who, None) || (c.author_id.is_empty() && names.into_iter().flatten().any(|own| name == Some(own)))
 }
 
-/// Whether the running call is the person's (not an agent's or an extension's), whose name the
-/// editor gave (`setCommentName`): an agent keeps its own name.
-fn names_its_person(s: &Session) -> bool {
-    s.origin.as_ref().is_none_or(|o| o.kind == kdm_model::kition_kit::kdm::OriginKind::Person)
-}
-
-/// Refuses a change to comments `ids` that are not the session's own when the document is open
-/// for commenting only: a commenter edits and deletes only their own comments; an editor any (D4).
+/// Refuses a change to comments `ids` that are not all the caller's own when the document is open
+/// for commenting only: a commenter edits, deletes and moves only their own comments; an editor any
+/// (D4).
 fn may_change(s: &Session, ids: &[u32], what: &str) -> Result<(), CmdError> {
     if !s.comment_only {
         return Ok(());
     }
-    if ids.iter().filter_map(|id| s.doc.comments.get(id)).all(|c| is_own(s, c)) {
-        return Ok(());
+    let Some(theirs) = ids.iter().copied().find(|id| s.doc.comments.get(id).is_some_and(|c| !is_own(s, c))) else { return Ok(()) };
+    if by_agent(s) {
+        return Err(CmdError::Params(format!(
+            "{what}: {} is somebody else's, and the document is open for commenting only: only its author deletes or moves it; comment.reply answers it",
+            comment_tool_id(s, theirs).unwrap_or_else(|| "a comment of the thread".into())
+        )));
     }
     Err(CmdError::Disabled(format!("{what}: the document is open for commenting only, and a commenter changes only their own comments")))
 }
 
-/// Refuses an edit of comment `id`'s text by anyone but its author: a person in a session with the
-/// host's identity edits only their own comments, an editor too (D4); a commenter without one only
-/// their own as well. An agent's, an extension's or the host's own call keeps its rights.
+/// Refuses an edit of comment `id`'s text by anyone but its author: an agent, and a person in a
+/// session with the host's identity, edits only its own comments, an editor too (D4); a commenter
+/// without an identity only their own as well. An extension's or the host's own call keeps its rights.
 fn may_edit(s: &Session, id: u32) -> Result<(), CmdError> {
+    let theirs = s.doc.comments.get(&id).is_some_and(|c| !is_own(s, c));
+    if by_agent(s) && theirs {
+        return Err(CmdError::Params(format!(
+            "comment.edit: {} is somebody else's: only its author changes its text; comment.reply answers it",
+            comment_tool_id(s, id).unwrap_or_else(|| "the comment".into())
+        )));
+    }
     may_change(s, &[id], "comment.edit")?;
-    if !names_its_writer(s) && s.doc.comments.get(&id).is_some_and(|c| !is_own(s, c)) {
+    if !names_its_writer(s) && theirs {
         return Err(CmdError::Disabled("comment.edit: a comment's text is edited only by its author".into()));
     }
     Ok(())
 }
 
 /// Who writes a comment: `name` (shown) and the principal id `author` (when it is not the name),
-/// from the call where it may name them ([`names_its_writer`]), else the session's identity. An
+/// from the call where it may name them ([`names_its_writer`]), else the session's identity, or for
+/// a person the host gave none the principal of the command's origin. An
 /// agent's call that names no one writes as the agent (`kition_kit::comments::Caller::serving`):
 /// its principal, and its own name, or the person's on a step the editor runs for them (an
-/// `ai/run` origin, which names no agent).
+/// `ai/run` origin, which names no agent). A person of another origin writes as that origin's
+/// principal, whose name this session does not know.
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
     let given = if names_its_writer(s) { (p::str(v, "author"), p::str(v, "name")) } else { (None, None) };
-    let agent = s.origin.as_ref().filter(|o| o.kind == kdm_model::kition_kit::kdm::OriginKind::Agent);
+    let agent = s.origin.as_ref().filter(|o| o.kind == OriginKind::Agent);
     let (author, name) = match (given, agent) {
         ((Some(principal), name), _) => (principal.to_owned(), name.unwrap_or("").to_owned()),
         ((None, Some(name)), _) => (String::new(), name.to_owned()),
@@ -1607,10 +1658,17 @@ fn writer(s: &Session, v: &Value) -> (String, String, String) {
             let caller = Caller::serving(origin, Role::Edit, person);
             (caller.principal, caller.name.unwrap_or_else(|| s.author.clone()))
         }
-        ((None, None), None) => {
-            let (author, name) = identity(s);
-            (author.to_owned(), name.to_owned())
-        }
+        ((None, None), None) => match &s.origin {
+            Some(origin) if s.by_person() && !is_local_person(s) => (origin.principal.clone(), origin.principal.clone()),
+            origin => {
+                let (author, name) = identity(s);
+                let author = match origin {
+                    Some(origin) if author.is_empty() && s.by_person() => origin.principal.as_str(),
+                    _ => author,
+                };
+                (author.to_owned(), name.to_owned())
+            }
+        },
     };
     let created = p::str(v, "created").filter(|c| !c.is_empty()).map(str::to_owned).unwrap_or_else(now_iso);
     let author = if author == name { String::new() } else { author };
@@ -1919,8 +1977,43 @@ fn resolve_thread(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({ "id": thread_key(s, root), "resolved": resolved }))
 }
 
-/// `comment.delete`: a reply, or the whole thread (its first comment, with its replies and range),
-/// or with `all` every thread.
+/// The thread of `ids`, which `root` opens, is opened by its first reply from now on: that takes the
+/// thread's range and whether it is resolved, and the other replies answer it.
+fn open_with_the_first_reply(s: &mut Session, root: u32, ids: &[u32]) -> Result<(), CmdError> {
+    let Some(first) = ids.iter().copied().find(|id| *id != root) else { return Ok(()) };
+    // A reply read from a file has a range of its own; the thread's takes its place.
+    if comment_ends(s).contains_key(&root) {
+        remove_anchors(s, &[first])?;
+        rename_anchors(s, root, first)?;
+    }
+    let resolved = s.doc.comments.get(&root).is_some_and(|c| c.resolved);
+    for (id, c) in s.doc.comments.iter_mut() {
+        if *id == first {
+            c.parent = None;
+            c.resolved = resolved;
+        } else if c.parent == Some(root) {
+            c.parent = Some(first);
+        }
+    }
+    Ok(())
+}
+
+/// Makes the range markers of comment `from` those of comment `to`, where they are.
+fn rename_anchors(s: &mut Session, from: u32, to: u32) -> Result<(), CmdError> {
+    let ends = comment_ends(s).get(&from).cloned().unwrap_or_default();
+    for (at, start) in [(ends.1, false), (ends.0, true)] {
+        let Some(at) = at else { continue };
+        let para = s.doc.para_mut(at.story, &at.path)?;
+        let props = para.props_of_char(at.off).clone();
+        para.delete(at.off, at.off + kition_doc_doc::para::OBJ.len_utf8())?;
+        let marker = if start { InlineObject::CommentStart { id: to } } else { InlineObject::CommentEnd { id: to } };
+        s.doc.insert_object(&at, marker, &props)?;
+    }
+    Ok(())
+}
+
+/// `comment.delete`: one comment (`comment`; the thread stays with the others, its range too), or
+/// the whole thread with its range, or with `all` every thread.
 fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
     if p::bool(v, "all").unwrap_or(false) {
         if s.comment_only {
@@ -1932,10 +2025,12 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
         return Ok(json!({ "deleted": deleted }));
     }
     let root = named_thread(s, v, true)?;
-    let comment = if v.get("comment").is_some_and(|c| !c.is_null()) { comment_param(s, v, "comment")? } else { root };
-    if comment == root {
-        let mut ids: Vec<u32> = s.doc.comments.keys().copied().filter(|id| thread_root(s, *id) == root).collect();
-        ids.sort_unstable();
+    let named = if v.get("comment").is_some_and(|c| !c.is_null()) { Some(comment_param(s, v, "comment")?) } else { None };
+    let mut ids: Vec<u32> = s.doc.comments.keys().copied().filter(|id| thread_root(s, *id) == root).collect();
+    ids.sort_unstable();
+    let answered = ids.iter().any(|id| *id != root);
+    let comment = named.unwrap_or(root);
+    if comment == root && (named.is_none() || !answered) {
         // A thread goes with its replies: a commenter deletes it only when every comment is theirs.
         may_change(s, &ids, "comment.delete")?;
         let deleted: Vec<Value> = ids.iter().map(|id| comment_key(s, *id)).collect();
@@ -1946,6 +2041,13 @@ fn delete_from_thread(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("`comment` is not in this thread".into()));
     }
     may_change(s, &[comment], "comment.delete")?;
+    if comment == root {
+        // The words the thread began with go; the answers stay, the first of them opening it.
+        let deleted = comment_key(s, root);
+        open_with_the_first_reply(s, root, &ids)?;
+        remove_comments(s, &[root])?;
+        return Ok(json!({ "deleted": [deleted] }));
+    }
     // Its own replies answer the thread from now on.
     let parent = s.doc.comments.get(&comment).and_then(|c| c.parent);
     for c in s.doc.comments.values_mut() {
@@ -1969,6 +2071,9 @@ fn move_thread(s: &mut Session, v: &Value) -> CmdResult {
     }
     // Where the range goes, counted in the story's text without this thread's markers.
     let (from, to) = (super::anchors::index_of(s, &a), super::anchors::index_of(s, &b));
+    // A commenter moves a thread only when every comment in it is theirs.
+    let ids: Vec<u32> = s.doc.comments.keys().copied().filter(|id| thread_root(s, *id) == root).collect();
+    may_change(s, &ids, "comment.move")?;
     remove_anchors(s, &[root])?;
     let (Some(a), Some(b)) = (super::anchors::pos_at(s, a.story, from), super::anchors::pos_at(s, a.story, to)) else {
         return Err(CmdError::Params("`anchor`: no such place in the document".into()));

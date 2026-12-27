@@ -31,7 +31,8 @@
 //!   another paragraph, `only` (`start` or `end`) for a file's range with one end only, `ranks`
 //!   (`{start, end}`: the order of each end among the comment anchors at one place),
 //!   `startMarks`/`endMarks` (the anchors' run properties). A reply's own range is the same pair in its `props` (`anchor`, `anchorProps`).
-//!   A comment with no range is anchored on the document (`{ids: ["document"]}`).
+//!   A comment with no range is anchored on the document (`{ids: ["document"]}`), with the text it
+//!   was on (`quote`) once that text is gone from the document.
 //!
 //! Reading places each anchor back into its paragraph: at its range while the text there still
 //! reads its quote (of a range across paragraphs, the part in the first), the end of a range
@@ -530,6 +531,17 @@ fn relocated(stored: &Value, texts: &HashMap<ObjectId, Vec<char>>) -> Value {
     out
 }
 
+/// The anchor of a thread with no range in the content: on the document, with the words `stored`
+/// says it was on, so a thread whose text is gone still says what it was about.
+fn placeless(stored: &Value) -> Value {
+    let mut anchor = Map::new();
+    anchor.insert("ids".into(), json!([root_id().as_str()]));
+    if let Some(quote) = stored.get("quote").filter(|quote| quote.as_str().is_some_and(|quote| !quote.is_empty())) {
+        anchor.insert("quote".into(), quote.clone());
+    }
+    Value::Object(anchor)
+}
+
 /// `fresh`, or `stored` when that places the range at the same place.
 fn keep_stored(stored: &Value, fresh: Value, texts: &HashMap<ObjectId, Vec<char>>) -> Value {
     if !stored.is_null() && (same_json(stored, &fresh) || same_json(&relocated(stored, texts), &fresh)) { stored.clone() } else { fresh }
@@ -594,8 +606,8 @@ fn ranges_only(tx: &mut Tx<'_>, same: &Same<'_>, after: &Document, ids: &Ids, ob
         if root == *id {
             let Some(thread) = ids.threads.get(id) else { continue };
             crate::counters::thread_anchor();
-            let (fresh_anchor, fresh_props) = anchor(*id)?.unwrap_or_else(|| (json!({ "ids": [root_id().as_str()] }), None));
             let stored = tx.get(thread, "anchor")?;
+            let (fresh_anchor, fresh_props) = anchor(*id)?.unwrap_or_else(|| (placeless(&stored), None));
             wrote |= set(tx, thread, "anchor", keep_stored(&stored, fresh_anchor, &placed.texts))?;
             wrote |= set(tx, thread, ANCHOR_PROPS, fresh_props.unwrap_or(Value::Null))?;
             continue;
@@ -987,17 +999,25 @@ pub(crate) fn write(tx: &mut Tx<'_>, before: Option<&Document>, after: &Document
     for (root, list) in &members {
         let Some(c) = after.comments.get(root) else { continue };
         let kept = old_threads.get(root).filter(|t| comments.contains_key(root) && tx.exists(t)).cloned();
+        // The comment that opened the thread is gone and an answer opens it now: the same thread.
+        let kept = kept.or_else(|| {
+            let opened = before
+                .filter(|b| b.comments.contains_key(root))
+                .map(|b| root_of(b, *root))
+                .filter(|was| was != root && !after.comments.contains_key(was))?;
+            old_threads.get(&opened).filter(|t| tx.exists(t) && !threads.values().any(|taken| taken == *t)).cloned()
+        });
         if let Some(thread) = kept.as_ref().filter(|_| thread_unchanged(*root, list)) {
             threads.insert(*root, thread.clone());
             continue;
         }
         crate::counters::thread_anchor();
-        let (fresh_anchor, fresh_props) = anchor(*root)?.unwrap_or_else(|| (json!({ "ids": [root_id().as_str()] }), None));
+        let stored = kept.as_ref().map(|thread| tx.get(thread, "anchor")).transpose()?.unwrap_or(Value::Null);
+        let (fresh_anchor, fresh_props) = anchor(*root)?.unwrap_or_else(|| (placeless(&stored), None));
         // Its first comment's durable id, which the `.docx` keeps (`w16cid:durableId`).
         let thread_id = if c.durable_id.is_empty() { Value::Null } else { json!(c.durable_id) };
         let thread = match kept {
             Some(thread) => {
-                let stored = tx.get(&thread, "anchor")?;
                 wrote |= set(tx, &thread, "anchor", keep_stored(&stored, fresh_anchor, &placed.texts))?;
                 wrote |= set(tx, &thread, ANCHOR_PROPS, fresh_props.unwrap_or(Value::Null))?;
                 wrote |= set(tx, &thread, "resolved", json!(c.resolved))?;

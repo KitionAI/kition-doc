@@ -228,7 +228,7 @@ fn deleted_reply() -> Result<DocDocument, String> {
     let thread = add(&mut doc, "Which costs?", ANN)?;
     let wrong = reply(&mut doc, &thread, "A reply posted by mistake.", BO)?;
     reply(&mut doc, &thread, "Travel and rent.", BO)?;
-    run(&mut doc, "comment.delete", json!({ "id": thread, "comment": wrong }))?;
+    run(&mut doc, "comment.delete", json!({ "id": wrong }))?;
     Ok(doc)
 }
 
@@ -483,7 +483,7 @@ fn editor_session() -> Result<DocDocument, String> {
         .ok_or("Bo's reply is not there")?;
     select(&mut doc, &body(), &[1], 7, 16)?;
     run(&mut doc, "comment.add", json!({ "body": "Dee's own thread." }))?;
-    run(&mut doc, "comment.delete", json!({ "id": ann, "comment": bo }))?;
+    run(&mut doc, "comment.delete", json!({ "id": bo }))?;
     run(&mut doc, "comment.reply", json!({ "id": ann, "body": "Dee closes this." }))?;
     run(&mut doc, "comment.resolve", json!({ "id": ann }))?;
     if doc.execute("comment.edit", json!({ "id": ann, "body": "Dee rewrote Ann." })).is_ok() {

@@ -1307,7 +1307,8 @@ impl Session {
             return Err(CmdError::Disabled(format!("{id}: the document is open for commenting only")));
         }
         if mutates && self.comment_view && is_comment_command(id) {
-            return Err(CmdError::Disabled(format!("{id}: the document is open for viewing only")));
+            // In the words of every kit's comment commands (`read-only: …`, KitCommon CM-C12).
+            return Err(CmdError::Failed(format!("read-only: {id} changes comments, and this document is open to view only")));
         }
         // Read Mode: what the person does edits nothing (the bar says so).
         if mutates && self.depth <= 1 && self.read_mode_refuses(id) {

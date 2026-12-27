@@ -1,0 +1,24 @@
+format: 1
+id: doc.review.comments/agent
+feature: doc.review.comments
+intent: >-
+  An agent runs the seven comment commands as in every kit (KitCommon CM-C2a), through the shared
+  contract, in a Word document and in a .kdoc: it lists, starts, answers, edits, resolves, moves and
+  deletes threads by their ids and their paragraphs' anchors, its comments are its own and carry its
+  own name and the time they were written, it changes the words of no other's, a thread whose
+  paragraph it deletes stays with the words it was on, and an undo takes back only its own write.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: conformance/basic.docx, conformance/basic.kdoc
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc, test: comments_ready }
+  - cargo-test: { package: kition-doc-engine, test: comment_callers }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"

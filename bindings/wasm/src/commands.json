@@ -1319,15 +1319,11 @@
   }
  },
  "comment.delete": {
-  "description": "Deletes a comment thread with its range, one reply of it, or every thread.",
+  "description": "Deletes one comment, a comment thread with its range, or every thread.",
   "params": {
    "id": {
     "type": "string",
-    "description": "The thread: its id as comment.list gives it, `thread:<id>`; by default the one the selection is in."
-   },
-   "comment": {
-    "type": "string",
-    "description": "One reply: its id as comment.list gives it, `comment:<id>`; without it the whole thread."
+    "description": "A comment's id as comment.list gives it, `comment:<id>`, or a thread's, `thread:<id>`, to delete it whole; by default the thread the selection is in."
    },
    "all": {
     "type": "boolean",
@@ -1336,16 +1332,12 @@
   }
  },
  "comment.edit": {
-  "description": "Replaces a comment's text: the thread's first comment, or the one `comment` names.",
+  "description": "Replaces a comment's text.",
   "params": {
    "id": {
     "type": "string",
     "required": true,
-    "description": "The thread: its id as comment.list gives it, `thread:<id>`."
-   },
-   "comment": {
-    "type": "string",
-    "description": "One comment of the thread: its id as comment.list gives it, `comment:<id>`; its first by default."
+    "description": "The comment: its id as comment.list gives it, `comment:<id>`."
    },
    "body": {
     "type": "string",

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An agent's comment commands are the same as in every Kition kit: a thread goes on the paragraphs its `anchor` names (`{"ids": ["para:…"]}`, with a `range` for a part of one), one `id` names the thread or the comment a command is for, and `comment.list` answers `threads`. An agent changes the words of its own comments only, and its comments carry its own name.
+- Deleting the first comment of a thread leaves its answers, in the same thread and at the same place. An agent that deletes the text a thread is on leaves the thread, which still says the words it was on.
+- Nobody a comment mentions is told of it when it was not written, because someone else is changing its thread.
 - A `.kdoc` can be exported as a Word document (`.docx`) by an agent (`doc_export`), as a person could from File › Export, and from the export dialog. The answer says what a `.docx` does not hold of the document: macros, the data some content controls showed, the image of a picture that was damaged, the signature of the file it was opened from, a pen's pressure, the accounts of who wrote a comment and whom it mentions, content of a newer version. The editor tells the person of all but the pen and the accounts. A text with a control character, which a `.docx` cannot hold, is refused by name. The format was refused.
 - `drawing.ink` keeps how hard the pen was pressed at each point. Every point had the same pressure.
 - What is written in a content control that shows the document's own data (a cover page's title, a field of a form bound to a data part) is saved in the data too. Other office programs show the data, so the field had its old text there. Where it is not sure which data a control shows, or what of it the words are, the control is no longer bound to it and keeps its text, and the data stays as it was.

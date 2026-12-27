@@ -646,7 +646,13 @@ impl NotInWord {
             pictures: kition_doc_docx::empty_pictures(&s.doc),
             signature: s.opened.is_signed() && !kition_doc_docx::is_signed(file),
             strokes,
-            comments: s.doc.comments.values().filter(|comment| !comment.author_id.is_empty()).count(),
+            // The person of a page nobody signed in to has no account to leave out.
+            comments: s
+                .doc
+                .comments
+                .values()
+                .filter(|comment| !comment.author_id.is_empty() && comment.author_id != super::review::LOCAL_PERSON)
+                .count(),
             mentions: s.doc.comments.values().filter(|comment| mentions(comment)).count(),
             entries: s.unknown_entries,
         })

@@ -140,8 +140,8 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   `{"para": "para:…", "start": 0, "end": 5}` selects that text of one paragraph (equal ends are a
   caret). A range across paragraphs is a `select.range` step earlier in the same call. A drawing
   object or picture is named in the command's `ids`, never in `on`. A command that acts at the
-  caret without either is refused: the editor's caret is not yours. `comment.add` takes an `anchor`
-  instead, whole, as `comment.list` or `comment.anchor` answers it.
+  caret without either is refused: the editor's caret is not yours. A comment
+  thread's place is its `anchor` instead (below).
 - Paragraphs between two that `on` names are not named, and stay as they are. A command that sets
   formatting (`format.set`, `paragraph.set`) acts on the named ones alone, wherever each is, table
   cells too; one that sets the page (`page.pageSetup`, `page.columns`, `page.borders`) on the
@@ -162,18 +162,26 @@ For a page image, use `"format":"png"` and a `.png` destination, then present th
   them; Doc and its previews do not draw them yet.
 - Page size and margins are in **points** (`page.section` answers them, `page.pageSetup` sets them).
 
-## Comments: mentions and suggestions
+## Comments
 
+- **Where**: `comment.add` and `comment.move` take the place as `anchor`: whole paragraphs,
+  `{"ids": ["para:1A2B3C4D"]}`; characters of one, `{"ids": ["para:1A2B3C4D"], "range": {"start":
+  0, "end": 5}}`; or the anchor `comment.list` answers, whole. The selection and `on` are not used.
+- **What**: `id` names it, as `comment.list` answers it: a thread (`thread:…`) in `comment.reply`,
+  `comment.resolve` and `comment.move`, a comment (`comment:…`) in `comment.edit`, either in
+  `comment.delete`. You edit only your own comments; answer the others with `comment.reply`.
+- Who writes and when are not yours to give: a comment of yours carries your name.
+- A thread whose text you delete stays, `orphaned`, with the `quote` it was on.
 - **Mention** someone in a comment: write `@` and their name in the text, and give `mentions`, one
   `{"person": "<principal id>", "name": "<name>", "start": n, "length": n}` for each, `start` and
   `length` in UTF-16 units of the text (JavaScript's string indexes), where the text says `@` and
-  the name: `comment.add {"body": "@Ann Lee, please check", "mentions": [{"person": "user:ann",
-  "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that does not say `@Name` (letter case
-  aside) is refused. `comment.reply` and `comment.edit` take them too; an edit replaces the
-  comment's mentions, so give `mentions` with every `comment.edit` (without it, the comment
-  mentions no one). `comment.list` answers each comment's `mentions`.
-- **Suggest** a change of the commented text: `comment.add {"body": "Shorter?", "suggest": {"text":
-  "new words"}}` on the selection (`""` suggests deleting it). It is a comment like any other; the
+  the name: `comment.add {"anchor": {"ids": ["para:1A2B3C4D"]}, "body": "@Ann Lee, please check",
+  "mentions": [{"person": "user:ann", "name": "Ann Lee", "start": 0, "length": 8}]}`. A range that
+  does not say `@Name` (letter case aside) is refused. `comment.reply` and `comment.edit` take them
+  too; an edit replaces the comment's mentions, so give `mentions` with every `comment.edit`
+  (without it, the comment mentions no one). `comment.list` answers each comment's `mentions`.
+- **Suggest** a change of the commented text: `comment.add {"anchor": …, "body": "Shorter?",
+  "suggest": {"text": "new words"}}` (`""` suggests deleting it). It is a comment like any other; the
   suggestion (`suggest: {text, quote, outcome?}` in `comment.list`) is applied only when an editor
   runs `comment.accept {"id": "thread:…"}`: the commented text becomes the suggested text as a
   tracked change by who suggested it, and the thread is resolved. `comment.reject` resolves the
@@ -358,7 +366,7 @@ whose handlers read the same things; it is not always one namespace):
 | the reference commands (`toc`, `footnote`, `endnote`, `caption`, `citation`, `bibliography`, `tableOfFigures`, `index`, `tableOfAuthorities`, `field.updateAll`) and `mailMerge` | every paragraph's text and properties and the document |
 | `form` (`form.fill`, `form.reset`, `form.addField`, `form.setProps`, `form.deleteField`, `form.removeField`) | every paragraph's text and properties and the parts: a field is found by its name in every story |
 | `change`, `spelling`, `file.compare`, `file.combine`, `file.restrictEditing` | the tracked-change commands: the document's revisions and comments; Track Changes and Restrict Editing: the settings |
-| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Resolve, Delete, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
+| the other `comment` commands (`comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.delete`, `comment.move`, `comment.accept`, `comment.reject`; without `id`, Accept and Reject act on the thread the selection is in) | the comments; Accept: also the thread's text and the document's tracked changes |
 | the section commands of `page` (`page.pageSetup`, `page.columns`, `page.break`, …), and the commands that find the selection's section (`page.borders`, `arrange.align`, `table.autofit`, `table.fromText`, `header.insert`, `footer.insert`, `header.remove`, `headerFooter.position`) | the last section's properties, the selected paragraphs' properties, and the section breaks from the selection to the end of its section |
 | `arrange.align`, `arrange.wrap`, `shape.effects`, `image` on the objects their `ids` name | the object (`arrange`: where it is and how it wraps; `shape.effects`: its geometry, fill, stroke, effects and text); `image`: the media; and the drawing objects and pictures of the selected paragraphs as a whole, so another program's rotation, resize or crop of one refuses |
 | `theme`, `page.color`, `page.watermark`, `page.borders` | the page colour and the watermark: the settings; the paragraph spacing: the styles; the others: the whole document's content |
