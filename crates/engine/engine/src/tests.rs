@@ -2218,6 +2218,7 @@ fn edits_undone_to_the_save_leave_nothing_unsaved() {
         // A save that did not reach the file changes nothing about what the file holds.
         insert(&mut s, "Lost ");
         save(&mut s);
+        s.save_dropped();
         insert(&mut s, "Four ");
         run(&mut s, "edit.undo", json!({}));
         assert!(s.dirty, "the file never got the last save");
