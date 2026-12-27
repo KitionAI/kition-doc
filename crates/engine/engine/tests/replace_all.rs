@@ -164,3 +164,67 @@ fn a_separator_makes_a_paragraph_of_a_list() {
         }
     }
 }
+
+/// With the caret in a comment, that comment alone.
+#[test]
+fn in_a_comment_that_comment_alone() {
+    let (mut s, footer, _) = report();
+    let comment = s.doc.parts.iter().find(|(_, part)| part.kind == PartKind::Comment).map(|(id, _)| StoryRef::Part(*id)).unwrap();
+    s.sel = kition_doc_engine::Selection::caret(Pos::new(comment, Path::top(0), 0));
+    let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
+    assert_eq!(answer["replaced"], json!(1), "{answer}");
+    assert_eq!((s.doc.plain_text(comment).as_str(), s.doc.plain_text(footer).as_str()), ("Why 2026?", "Report 2025"));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "In 2025 and 2025.\nLast");
+}
+
+/// What is in a content control whose content is locked stays, and that is said.
+#[test]
+fn not_in_a_control_whose_content_is_locked() {
+    for tracking in [false, true] {
+        let (mut s, footer, _) = report();
+        s.sel = kition_doc_engine::Selection { anchor: Pos::body(0, 3), focus: Pos::body(0, 7) };
+        run(&mut s, "form.addField", json!({ "kind": "text", "name": "year" }));
+        run(&mut s, "form.setProps", json!({ "field": "year", "readOnly": true }));
+        run(&mut s, "change.track", json!({ "value": tracking }));
+        s.sel = kition_doc_engine::Selection::caret(Pos::body(1, 2));
+        let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
+        assert_eq!((&answer["replaced"], &answer["remaining"]), (&json!(3), &json!(1)), "{answer}");
+        assert_eq!(s.status, "All done. We made 3 replacements. 1 more are in content that is locked, and stay as they are.");
+        // A match that is in it in part.
+        let answer = run(&mut s, "edit.replace", json!({ "text": "In 2025", "replacement": "By then", "all": true }));
+        assert_eq!((&answer["replaced"], &answer["remaining"]), (&json!(0), &json!(1)), "{answer}");
+        run(&mut s, "change.acceptAll", json!({}));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "In 2025 and 2026.\nLast", "tracking {tracking}");
+        assert_eq!(s.doc.plain_text(footer), "Report 2026");
+    }
+}
+
+/// More matches than are found at once are not left in silence.
+#[test]
+fn what_is_left_is_counted() {
+    let mut s = Session::new(Document::from_text(&vec!["a".repeat(100); 1001].join("\n")));
+    let answer = run(&mut s, "edit.replace", json!({ "text": "a", "replacement": "b", "all": true }));
+    assert_eq!((&answer["replaced"], &answer["remaining"], &answer["count"]), (&json!(100_000), &json!(100), &json!(100)));
+    assert_eq!(s.status, "All done. We made 100000 replacements. There are 100 more: replace all again.");
+    let answer = run(&mut s, "edit.replace", json!({ "text": "a", "replacement": "b", "all": true }));
+    assert_eq!((&answer["replaced"], &answer["remaining"]), (&json!(100), &Value::Null));
+}
+
+/// From a footer that has no match the caret stays where it is, and so does the formatting chosen for
+/// what is typed there: no match gets it.
+#[test]
+fn a_footer_without_a_match_keeps_the_caret_and_its_formatting() {
+    let (mut s, footer, _) = report();
+    s.doc.para_mut(footer, &Path::top(0)).unwrap().delete(6, 11).unwrap();
+    let caret = kition_doc_engine::Selection::caret(Pos::new(footer, Path::top(0), 6));
+    s.sel = caret.clone();
+    run(&mut s, "change.track", json!({ "value": true }));
+    run(&mut s, "format.bold", json!({}));
+    let chosen = s.pending.clone();
+    assert!(chosen.is_some());
+    let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
+    assert_eq!(answer["replaced"], json!(3), "{answer}");
+    assert_eq!((&s.sel, &s.pending), (&caret, &chosen));
+    let bold = |s: &Session, story| s.doc.para(story, &Path::top(0)).unwrap().runs.iter().any(|run| run.props.bold == Some(true));
+    assert!(!bold(&s, StoryRef::Body));
+}

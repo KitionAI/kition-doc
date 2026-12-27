@@ -188,6 +188,14 @@ impl Place {
         }
     }
 
+    /// Whether some of the words `from..to` of one paragraph are in this place.
+    pub(crate) fn has_some_of(&self, from: &Pos, to: &Pos) -> bool {
+        match self {
+            Place::Runs { story, path, start, end } => *story == from.story && *path == from.path && *start < to.off && from.off < *end,
+            _ => self.contains(&Place::Runs { story: from.story, path: from.path.clone(), start: from.off, end: to.off }),
+        }
+    }
+
     /// Where it starts, for putting places in document order.
     fn key(&self) -> ((u8, u32), Path, usize) {
         match self {

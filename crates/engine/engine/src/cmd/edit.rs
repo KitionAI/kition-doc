@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"text"?: string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool, "in"?: "main|selection", "highlight"?: bool}"#)
             .pure(),
         CommandSpec::new("edit.replace", "Replace", "Home › Editing", replace).key("Mod+H").params(
-            r#"{"text": string, "replacement": string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool, "all"?: bool (every match)} → {count, current, replaced}"#,
+            r#"{"text": string, "replacement": string, "matchCase"?: bool, "wholeWord"?: bool, "regex"?: bool, "all"?: bool (every match)} → {count, current, replaced, remaining? (matches that stay as they are: in content that is locked, or more than are replaced at once)}"#,
         ),
         CommandSpec::new("edit.goto", "Go To", "Home › Editing › Find", goto)
             .key("Mod+Alt+G / F5")
@@ -306,10 +306,19 @@ fn paste_text(s: &mut Session, v: &Value) -> CmdResult {
 /// boundaries and anchors see the neighbouring live text, not the deleted text.
 /// Otherwise Replace would find its own deleted text again.
 pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, CmdError> {
+    matches(s, story).map(|(found, _)| found)
+}
+
+/// The most matches of one story that are found at once.
+const MOST: usize = 100_000;
+
+/// The matches of the find state in `story` ([`search`]), and how many more than [`MOST`] there are.
+fn matches(s: &Session, story: StoryRef) -> Result<(Vec<(Pos, Pos)>, usize), CmdError> {
     use regex_automata::{Input, meta, util::syntax};
     let f = &s.find;
+    let (mut out, mut more) = (Vec::new(), 0);
     if f.query.is_empty() {
-        return Ok(Vec::new());
+        return Ok((out, more));
     }
     let pat = if f.regex { f.query.clone() } else { regex::escape(&f.query) };
     let build = |pat: &str| {
@@ -335,7 +344,6 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
     // An object's anchor (U+FFFC: a picture, a shape, an equation) is matched only by a pattern
     // that names it (otherwise `.+` would replace a paragraph's equation with the text).
     let names_objects = f.query.contains('\u{FFFC}') || f.query.to_ascii_lowercase().contains("fffc");
-    let mut out = Vec::new();
     for path in s.doc.para_paths(story) {
         let Some(p) = s.doc.para(story, &path) else { continue };
         let live = p.searched(true);
@@ -347,15 +355,16 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
                 if !names_objects && live.text.get(m.start()..m.end()).is_some_and(|t| t.contains('\u{FFFC}')) {
                     continue;
                 }
+                if out.len() == MOST {
+                    more += 1;
+                    continue;
+                }
                 let (a, b) = live.place(m.start(), m.end());
                 out.push((Pos { story, path: path.clone(), off: a }, Pos { story, path: path.clone(), off: b }));
-                if out.len() >= 100_000 {
-                    return Ok(out);
-                }
             }
         }
     }
-    Ok(out)
+    Ok((out, more))
 }
 
 fn read_opts(s: &mut Session, v: &Value) {
@@ -515,11 +524,13 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
         return replace_every(s);
     }
     let story = s.sel.focus.story;
-    let mut results = search(s, story)?;
+    let (mut results, mut more) = matches(s, story)?;
     let place = if s.named {
         let paragraphs = std::mem::take(&mut s.named_paragraphs);
+        let (a, b) = s.sel.ordered();
+        // Where the place ends before them, those that were not looked at are not in it.
+        more = if results.last().is_some_and(|(_, y)| *y <= b) { more } else { 0 };
         if paragraphs.is_empty() {
-            let (a, b) = s.sel.ordered();
             results.retain(|(x, y)| *x >= a && *y <= b);
         } else {
             // A match is in one paragraph.
@@ -566,34 +577,45 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
         answer["replaced"] = json!(1);
         return Ok(answer);
     }
-    replace_matches(s, results)
+    replace_matches(s, results, more)
 }
 
 /// Replaces every match of the search in the whole document, wherever the caret is: in the text, its
 /// notes, headers, footers and text boxes, but not in the comments, which are what people said of it,
-/// nor in what no page shows.
+/// nor in what no page shows. With the caret in a comment, in that comment alone.
 fn replace_every(s: &mut Session) -> CmdResult {
     let story = s.sel.focus.story;
     let comment = |id: u32| s.doc.parts.get(&id).is_some_and(|part| part.kind == kition_doc_doc::PartKind::Comment);
-    let mut stories = s.doc.stories_on_pages();
-    stories.retain(|other| !matches!(other, StoryRef::Part(id) if comment(*id)));
+    let is_comment = |story: &StoryRef| matches!(story, StoryRef::Part(id) if comment(*id));
+    let mut stories = if is_comment(&story) { vec![story] } else { s.doc.stories_on_pages() };
+    stories.retain(|other| *other == story || !is_comment(other));
     // They are replaced from the last to the first: the caret ends in its own story.
     stories.sort_by_key(|other| *other != story);
-    let mut results = Vec::new();
+    let (mut results, mut more) = (Vec::new(), 0);
     for story in stories {
-        results.extend(search(s, story)?);
+        let (found, others) = matches(s, story)?;
+        results.extend(found);
+        more += others;
     }
-    replace_matches(s, results)
+    replace_matches(s, results, more)
 }
 
-/// Replaces `results`, matches of the search, those of each story in order.
-fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
+/// Replaces `results`, matches of the search, those of each story in order, but not in a control whose
+/// content is locked. `more`: how many others there are, which stay.
+fn replace_matches(s: &mut Session, mut results: Vec<(Pos, Pos)>, more: usize) -> CmdResult {
     let story = s.sel.focus.story;
     let with = s.find.replace.clone();
+    let locked: Vec<_> = super::forms::controls(&s.doc).into_iter().filter(|c| c.control.read_only).map(|c| c.place).collect();
+    let all = results.len();
+    results.retain(|(a, b)| !locked.iter().any(|place| place.has_some_of(a, b)));
     let n = results.len();
-    let before = s.sel.clone();
     // Single Replace interprets paragraph and manual breaks as edits, not literal characters.
     let type_each = s.doc.settings.track_changes || with.contains(['\r', '\u{2029}', '\u{000B}']);
+    let locked = all - n;
+    // The formatting chosen for what is typed next is not that of the matches. It is there again
+    // where the caret stays: a match typed over in its story takes that along.
+    let moves = type_each && results.iter().any(|(a, _)| a.story == story);
+    let (sel, pending) = (s.sel.clone(), s.pending.take());
     // Replace from the end so earlier positions stay valid.
     for (a, b) in results.into_iter().rev() {
         if type_each {
@@ -604,22 +626,31 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
         let props = super::replacing_props(s, &a, &b);
         let letter = super::replaced_drop_cap(s, &a, &b);
         s.doc.delete_range(&a, &b)?;
-        s.doc.insert_text(&a, &with, &props)?;
+        let end = s.doc.insert_text(&a, &with, &props)?;
+        super::forms::has_words(&mut s.doc, &a, &end);
         super::dress_drop_cap(s, &a, letter)?;
     }
-    // Without a match in the caret's story, the caret is where it was.
-    if s.sel.focus.story != story {
-        s.sel = before;
+    if !moves {
+        (s.sel, s.pending) = (sel, pending);
     }
     s.status = if s.named {
         format!("All done. We made {n} replacements there; the rest of the document was not searched.")
     } else {
         format!("All done. We made {n} replacements.")
     };
+    if locked > 0 {
+        s.status.push_str(&format!(" {locked} more are in content that is locked, and stay as they are."));
+    }
+    if more > 0 {
+        s.status.push_str(&format!(" There are {more} more: replace all again."));
+    }
     s.find.results = search(s, story)?;
     s.find.current = 0;
     let mut answer = found(s, false);
     answer["replaced"] = json!(n);
+    if locked + more > 0 {
+        answer["remaining"] = json!(locked + more);
+    }
     Ok(answer)
 }
 

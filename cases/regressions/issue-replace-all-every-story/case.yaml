@@ -6,7 +6,9 @@ intent: >-
   notes and text boxes, tracked or not, as one undo step; comments stay as people wrote them. Its
   answer counts every replacement. What no page shows (the footer of a section that went, a deleted
   text box, a note without its mark, the header of a first page or of even pages while the option
-  for it is off) is neither changed nor counted. An agent that names a place replaces in that one.
+  for it is off) is neither changed nor counted. An agent that names a place replaces in that one,
+  and a person in a comment in that comment. What is left, in a content control whose content is
+  locked or beyond what one step takes, is counted and said.
 layer: gate
 source:
   kind: synthetic
