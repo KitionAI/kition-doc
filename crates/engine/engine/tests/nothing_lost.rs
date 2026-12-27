@@ -289,6 +289,13 @@ fn a_comparison_keeps_the_fields_and_equations_in_a_changed_word() {
     let path = folder.join("revised.docx");
     std::fs::write(&path, kition_doc_engine::io::save_bytes("revised.docx", &with("By  there", &[(3, field("AUTHOR", "Ben"))])).unwrap()).unwrap();
     let (page, pages) = (field("PAGE", "1"), field("NUMPAGES", "1"));
+    let moved = folder.join("moved.docx");
+    std::fs::write(
+        &moved,
+        kition_doc_engine::io::save_bytes("moved.docx", &with("keep these Page: end  too", &[(16, page.clone()), (21, field("AUTHOR", "Ben"))]))
+            .unwrap(),
+    )
+    .unwrap();
     for (text, objects, revised, accepted, stays) in [
         ("Page:", vec![(5, page.clone())], json!({ "text": "Sheet:1" }), "Sheet:1", vec![page.clone()]),
         ("Given: here", vec![(6, equation.clone())], json!({ "text": "Taken:x=1 here" }), "Taken:x=1 here", vec![equation.clone()]),
@@ -303,6 +310,14 @@ fn a_comparison_keeps_the_fields_and_equations_in_a_changed_word() {
         ("Page:", vec![(5, page.clone())], json!({ "text": "Page:10" }), "Page:10", vec![]),
         // The same field stays the field, whatever it said when the other document was saved.
         ("By  here", vec![(3, field("AUTHOR", "Ann"))], json!({ "path": path }), "By Ann there", vec![field("AUTHOR", "Ann")]),
+        // One that stands elsewhere there, or that this document has not, is a field where it comes.
+        (
+            "Page: keep these end",
+            vec![(5, page.clone())],
+            json!({ "path": moved }),
+            "keep these Page:1 end Ben too",
+            vec![page.clone(), field("AUTHOR", "Ben")],
+        ),
     ] {
         let mut s = Session::new(with(text, &objects));
         let before = of(&s);

@@ -904,12 +904,18 @@ fn word_diff(a: &mut Paragraph, b: &Paragraph, ins: u32, del: u32) -> bool {
             j += 1;
         }
     }
-    let edits: Vec<(std::ops::Range<usize>, String)> = edits.into_iter().flat_map(|(went, came)| around_objects(a, went, b, came)).collect();
+    let edits: Vec<(std::ops::Range<usize>, Vec<Came>)> = edits.into_iter().flat_map(|(went, came)| around_objects(a, went, b, came)).collect();
     // From the last to the first, so that the places before stay.
     let any = !edits.is_empty();
     for (range, came) in edits.into_iter().rev() {
         let look = a.props_of_replaced(range.clone()).unwrap_or_else(|| a.continuing_props(range.end));
-        let _ = a.insert_text(range.end, &came, &CharProps { ins: Some(ins), del: None, fmt_change: None, ..look });
+        let look = CharProps { ins: Some(ins), del: None, fmt_change: None, ..look };
+        for came in came.into_iter().rev() {
+            let _ = match came {
+                Came::Text(text) => a.insert_text(range.end, &text, &look).map(|_| ()),
+                Came::Object(object) => a.insert_object(range.end, object, &look),
+            };
+        }
         // An object that says nothing was not compared.
         let stays: Vec<usize> = a.object_offsets().into_iter().filter(|at| a.object_at(*at).is_none_or(|o| o.plain_text().is_empty())).collect();
         let mut from = range.start;
@@ -944,10 +950,44 @@ fn said(p: &Paragraph, range: std::ops::Range<usize>) -> (String, Vec<Said<'_>>)
     (all, objects)
 }
 
+/// What comes into a paragraph.
+enum Came {
+    Text(String),
+    /// A field or an equation of the other document, as it is there.
+    Object(InlineObject),
+}
+
+/// What comes of `other`, with the objects `of`, from `range`: its words, and its fields and equations,
+/// which are no words.
+fn coming(other: &str, of: &[Said<'_>], range: std::ops::Range<usize>) -> Vec<Came> {
+    let text = |range: std::ops::Range<usize>| Came::Text(other.get(range).unwrap_or_default().to_owned());
+    let (mut all, mut read) = (Vec::new(), range.start);
+    for Said { at, object, .. } in of.iter().filter(|said| said.at.end <= range.end) {
+        let object = match object {
+            field @ InlineObject::Field { .. } => (*field).clone(),
+            InlineObject::Equation { linear, display, math, .. } => {
+                InlineObject::Equation { linear: linear.clone(), display: *display, math: math.clone(), uid: 0 }
+            }
+            _ => continue,
+        };
+        if at.start >= read {
+            all.extend([text(read..at.start), Came::Object(object)]);
+            read = at.end;
+        }
+    }
+    all.push(text(read..range.end));
+    all
+}
+
 /// The edits that make what `a` says in `went` what `b` says in `came`, around the fields and equations
 /// that are in both: one stays when the other has the same field there, or says there what it says.
-/// Each edit is what goes, and the words that come after it.
-fn around_objects(a: &Paragraph, went: std::ops::Range<usize>, b: &Paragraph, came: std::ops::Range<usize>) -> Vec<(std::ops::Range<usize>, String)> {
+/// Each edit is what goes, and what comes after it.
+fn around_objects(
+    a: &Paragraph,
+    went: std::ops::Range<usize>,
+    b: &Paragraph,
+    came: std::ops::Range<usize>,
+) -> Vec<(std::ops::Range<usize>, Vec<Came>)> {
     let (is, of_is) = said(a, went.clone());
     let (other, of_other) = said(b, came);
     // Neither in the middle of a number nor of a word.
@@ -957,9 +997,9 @@ fn around_objects(a: &Paragraph, went: std::ops::Range<usize>, b: &Paragraph, ca
     };
     let both = |x: &mut dyn Iterator<Item = char>, y: &mut dyn Iterator<Item = char>| x.zip(y).take_while(|(x, y)| x == y).count();
     let mut edits = Vec::new();
-    let mut edit = |went: std::ops::Range<usize>, was: Option<&str>, came: Option<&str>| {
-        if was != came {
-            edits.push((went, came.unwrap_or_default().to_string()));
+    let mut edit = |went: std::ops::Range<usize>, was: Option<&str>, came: std::ops::Range<usize>| {
+        if was != other.get(came.clone()) {
+            edits.push((went, coming(&other, &of_other, came)));
         }
     };
     // How far the two are read: in the paragraph, in what it says and in what the other says.
@@ -986,10 +1026,10 @@ fn around_objects(a: &Paragraph, went: std::ops::Range<usize>, b: &Paragraph, ca
             })
         });
         let Some(there) = there else { continue };
-        edit(from..place, is.get(read..range.start), other.get(at..there.start));
+        edit(from..place, is.get(read..range.start), at..there.start);
         (from, read, at) = (place + kition_doc_doc::para::OBJ.len_utf8(), range.end, there.end);
     }
-    edit(from..went.end, is.get(read..), other.get(at..));
+    edit(from..went.end, is.get(read..), at..other.len());
     edits
 }
 

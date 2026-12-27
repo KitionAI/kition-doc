@@ -6,7 +6,8 @@ intent: >-
   of the document as it is: its tables stay where they are, and one that the other has otherwise is
   counted in the answer, also when only its picture is another; a changed paragraph keeps its
   pictures, notes, fields, equations and the look of its words, each paragraph of a changed stretch
-  compared with the one that stands in its place; a paragraph that went or came before a table leaves
+  compared with the one that stands in its place; a field or an equation that the revised version has
+  elsewhere, or that this one has not, comes as a field or an equation; a paragraph that went or came before a table leaves
   no blank one; and a document of more than 4,000 paragraphs is compared to its end. Every table was gone after a
   comparison, a changed paragraph kept its words alone, and what came after 4,000 paragraphs was
   left out.
