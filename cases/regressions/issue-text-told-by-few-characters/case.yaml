@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-text-told-by-few-characters
+feature: doc.file.documents
+intent: >-
+  A text file that is not Unicode and has few characters above ASCII opens as what it is: one or
+  two Chinese characters in Big5 are Chinese, also beside Latin words and where GB 18030 has
+  characters with the same bytes, and a word of Central Europe or in Cyrillic is read as Western
+  letters, as a longer text of theirs is, and not as Chinese.
+layer: gate
+source:
+  kind: synthetic
+  from: texts the tests encode
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-formats
+      filter: charset
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"
