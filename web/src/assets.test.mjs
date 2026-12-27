@@ -414,6 +414,17 @@ test('the notice after a Word document was made says in plain words what it does
   for (const locale of ['en-US', 'zh-CN']) assert.ok(wordWithout(says(locale), true, 0).title)
 })
 
+test('the notice after a Word document was made names empty pictures, the signature and unknown content', () => {
+  const said = (locale, lacks) => wordWithout(says(locale), false, 0, lacks).description
+  assert.equal(said('en-US', { pictures: 1 }), '1 picture is an empty frame, as in this document.')
+  assert.equal(
+    said('en-US', { pictures: 2, signature: true, entries: 3 }),
+    '2 pictures are empty frames, as in this document. It is not signed: the signature was of the file as it was. Some content that Kition Doc does not know is left out.',
+  )
+  assert.equal(said('en-US', { pictures: 0, signature: false, entries: 0 }), '')
+  assert.match(said('zh-CN', { pictures: 2, signature: true, entries: 1 }), /有 2 张图片只有空框.*签名.*不认识的内容/)
+})
+
 test('the notice as a damaged file opens says in plain words what the document lacks of it', () => {
   const said = (locale, names) => openedWithout(says(locale), names).description
   assert.match(said('en-US', ['word/media/image1.png']), /without 1 picture\./)

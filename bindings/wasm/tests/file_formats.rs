@@ -216,6 +216,23 @@ fn a_kdoc_keeps_entries_it_does_not_know() {
     assert_eq!(entry(&saved, "later/notes.bin"), [9, 8, 7, 0, 255]);
 }
 
+/// A Word document made of it has no place for them, and the answer says so.
+#[test]
+fn an_export_says_that_it_has_not_the_entries_it_does_not_know() {
+    let mut doc = DocDocument::create("Notes.kdoc", 0, 0).unwrap();
+    doc.execute("text.insert", json!({ "text": "Harbour works" })).unwrap();
+    let plain = doc.save(Some("Notes.kdoc")).unwrap();
+    let mut container = kdm_model::kdoc::KDOC.read(&plain).unwrap();
+    container.extra.push(("later/notes.bin".into(), vec![9, 8, 7, 0, 255]));
+    let newer = kdm_model::kdoc::KDOC.write(&container).unwrap();
+    let note = |file: &[u8]| {
+        let mut doc = DocDocument::open("Notes.kdoc", file).unwrap();
+        doc.execute("file.export", json!({ "format": "docx" })).unwrap().get("note").cloned()
+    };
+    assert_eq!(note(&plain), None);
+    assert_eq!(note(&newer), Some(json!("The .docx does not hold 1 entry of the .kdoc that Kition Doc does not know.")));
+}
+
 /// `doc.file.convert/docx-kdoc-docx`: a `.docx` saved as a `.kdoc` and that exported as a `.docx`
 /// keeps its text, its picture, its comment and the parts kept as the file had them.
 #[test]

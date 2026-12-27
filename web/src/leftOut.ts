@@ -40,11 +40,21 @@ export function copyWithout(t: Strings, left: LeftOut) {
   return said(t, left, ['copyWithoutOne', 'copyWithoutPictures', 'copyWithoutParts'])
 }
 
+/** What else a Word document does not hold: how many pictures' images, the file's signature, how many unknown entries of the `.kdoc`. */
+export interface WordLacks {
+  pictures?: number
+  signature?: boolean
+  entries?: number
+}
+
 /** The notice after a Word document was made: what of the document it does not hold (`file.export`'s `note`, for a person). */
-export function wordWithout(t: Strings, macros: boolean, controls: number) {
+export function wordWithout(t: Strings, macros: boolean, controls: number, { pictures = 0, signature = false, entries = 0 }: WordLacks = {}) {
   const what = [
     ...(macros ? [t('wordWithoutMacros')] : []),
     ...(controls ? [t(controls === 1 ? 'wordWithoutControl' : 'wordWithoutControls', { count: controls })] : []),
+    ...(pictures ? [t(pictures === 1 ? 'wordWithoutPicture' : 'wordWithoutPictures', { count: pictures })] : []),
+    ...(signature ? [t('wordWithoutSignature')] : []),
+    ...(entries ? [t('wordWithoutEntries')] : []),
   ]
   return { title: t('wordWithout'), description: what.join(' ') }
 }

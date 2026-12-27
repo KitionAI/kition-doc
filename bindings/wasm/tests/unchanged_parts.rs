@@ -1012,6 +1012,34 @@ fn macros_left_out_of_one_file_are_in_the_next() {
     assert_eq!(answer["note"], "The .docx does not hold the document's macros.");
 }
 
+/// A signature is of the file as it was: exported with nothing changed it is that file, and signed; changed,
+/// the Word document is not signed, and the answer says so.
+#[test]
+fn an_export_says_that_a_changed_document_is_signed_no_more() {
+    let mut all = parts(&small(&paragraph("", "One"), &[], &[]));
+    let origin = "<Relationship Id=\"signed\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/origin\" Target=\"_xmlsignatures/origin.sigs\"/></Relationships>";
+    let kind = "<Default Extension=\"sigs\" ContentType=\"application/vnd.openxmlformats-package.digital-signature-origin\"/></Types>";
+    for (name, was, is) in [("_rels/.rels", "</Relationships>", origin), ("[Content_Types].xml", "</Types>", kind)] {
+        let text = String::from_utf8(all.get(name).unwrap().clone()).unwrap();
+        assert!(text.contains(was), "{text}");
+        all.insert(name.to_owned(), text.replace(was, is).into_bytes());
+    }
+    all.insert("_xmlsignatures/origin.sigs".to_owned(), Vec::new());
+    let file = package(all.iter().map(|(name, data)| (name.as_str(), data.clone())).collect());
+
+    let mut doc = open(&file);
+    let export = |doc: &mut DocDocument| {
+        let answer = run(doc, "file.export", json!({"format": "docx"}));
+        (base64::engine::general_purpose::STANDARD.decode(answer["data"].as_str().unwrap()).unwrap(), answer["note"].clone())
+    };
+    let (exported, note) = export(&mut doc);
+    assert!(exported == file && note.is_null(), "{note}");
+    replace(&mut doc, "One", "Two");
+    let (exported, note) = export(&mut doc);
+    assert!(!text(&exported, "_rels/.rels").contains("digital-signature"));
+    assert_eq!(note, "The .docx does not hold the digital signature of the file it was opened from, which was of that file as it was.");
+}
+
 /// Opened by the command an editor has for it, the file is the file as well.
 #[test]
 fn a_file_opened_by_command_is_saved_as_it_was() {

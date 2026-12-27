@@ -677,6 +677,7 @@ impl KitDocument for DocDocument {
             session.dirty = false;
             // Its format, which takes no password (`file.encrypt`).
             session.path = Some(name.into());
+            session.unknown_entries = file.extra.len();
             return Ok(Self { kdoc_extra: file.extra, ..Self::from_session(session).named(name) });
         }
         let Opening { doc, unread, file, .. } = kition_doc_engine::io::open_file(name, bytes, None)?;

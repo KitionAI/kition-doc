@@ -209,6 +209,9 @@ pub struct Session {
     /// The parts of the file the document was opened from that could not be read and are not in it,
     /// by name (a damaged file; [`crate::io::open_file`]).
     pub unread_parts: Vec<String>,
+    /// How many entries of the `.kdoc` the document was read from are none this kit knows: they stay in
+    /// a `.kdoc`, and no other file has them.
+    pub unknown_entries: usize,
     /// The Word file the document was read from or last written to, which a save goes over.
     pub opened: crate::opened::Opened,
     pub dirty: bool,
@@ -543,6 +546,7 @@ impl Session {
             read_aloud: Default::default(),
             password: None,
             unread_parts: Vec::new(),
+            unknown_entries: 0,
             opened: Default::default(),
             column: None,
             column_mode: false,
@@ -970,6 +974,7 @@ impl Session {
         self.doc.assign_object_ids();
         self.password = None;
         self.unread_parts.clear();
+        self.unknown_entries = 0;
         self.opened = Default::default();
         self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
         self.pending = None;
@@ -1019,6 +1024,7 @@ impl Session {
             path: _,
             // Of the file opened, like its path.
             unread_parts: _,
+            unknown_entries: _,
             opened: _,
             dirty,
             clipboard: _,

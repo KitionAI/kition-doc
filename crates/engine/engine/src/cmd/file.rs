@@ -1,6 +1,7 @@
 //! File tab (Backstage): new, open, save, export, print, properties; document inspection.
 
-use kition_doc_doc::{Block, Document, InlineObject, Path, Pos, StoryRef};
+use kition_doc_doc::drawing::{INK_PRESSURE, InkStroke};
+use kition_doc_doc::{Block, Comment, Document, InlineObject, Path, Pos, StoryRef};
 use kition_doc_layout::Shown;
 use serde_json::{Value, json};
 
@@ -578,9 +579,21 @@ fn save_copy(s: &mut Session, v: &Value) -> CmdResult {
     if v.get("path").is_some_and(|path| !path.is_null()) {
         return Err(crate::disk::refusal("Saving a copy by its path"));
     }
-    s.has_its_pictures(true)?;
-    let bytes = s.copy_bytes(WORD_COPY).and_then(|bytes| s.with_password(WORD_COPY, bytes)).map_err(CmdError::Failed)?;
+    let bytes = word_bytes(s).and_then(|bytes| s.with_password(WORD_COPY, bytes).map_err(CmdError::Failed))?;
     file_answer("docx", DOCX_MIME, bytes)
+}
+
+/// The document as a Word document beside its file, without its password. Refused when it would lack a
+/// picture still to come, or a character the person wrote.
+fn word_bytes(s: &mut Session) -> Result<Vec<u8>, CmdError> {
+    s.has_its_pictures(true)?;
+    if let Some((c, near)) = kition_doc_docx::unwritable(&s.doc) {
+        return Err(CmdError::Failed(format!(
+            "The text \"{near}\" has a control character no Word document can hold (U+{:04X}), so no file was written: delete it, or keep the document as a .kdoc",
+            u32::from(c)
+        )));
+    }
+    s.copy_bytes(WORD_COPY).map_err(CmdError::Failed)
 }
 
 /// The media type of a Word document (`.docx`).
@@ -595,17 +608,30 @@ struct NotInWord {
     /// The content controls that show data of the document, and do not in the file: it is not sure
     /// there which data that is (`crates/formats/docx/src/bound.rs`).
     controls: usize,
-    /// The pen strokes pressed harder in one place than in another.
+    /// The pictures the document has no data of (they were damaged in the file it came from).
+    pictures: usize,
+    /// The signature of the file the document was opened from.
+    signature: bool,
+    /// The pen strokes whose pressure is not the one a stroke has that says none.
     strokes: usize,
     /// The comments of people with an account, who are in the file by name alone.
     comments: usize,
+    /// The comments that mention such a person.
+    mentions: usize,
+    /// What else the `.kdoc` holds that this kit does not know.
+    entries: usize,
 }
 
 impl NotInWord {
-    /// Of the document, `file` being its copy, without a password.
-    fn of(s: &Session, file: &[u8]) -> Self {
+    /// Of the document, `file` being its copy, without a password. An error when that cannot be read.
+    fn of(s: &Session, file: &[u8]) -> Result<Self, CmdError> {
         let bound = kition_doc_docx::bound_controls(&s.doc);
-        let kept = if bound == 0 { 0 } else { kition_doc_docx::read(file).map_or(bound, |read| kition_doc_docx::bound_controls(&read)) };
+        let kept = match bound {
+            0 => 0,
+            _ => kition_doc_docx::read(file).map(|read| kition_doc_docx::bound_controls(&read)).map_err(|error| {
+                CmdError::Failed(format!("The Word document made of this one cannot be read again ({error}), so no file was written"))
+            })?,
+        };
         let stories = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|part| StoryRef::Part(*part)));
         let strokes = stories
             .flat_map(|story| s.doc.para_paths(story).into_iter().map(move |path| (story, path)))
@@ -613,12 +639,17 @@ impl NotInWord {
             .flat_map(|paragraph| &paragraph.objects)
             .map(pressed)
             .sum();
-        NotInWord {
+        let mentions = |comment: &Comment| comment.mentions.iter().any(|mention| !mention.person.is_empty() && mention.person != mention.name);
+        Ok(NotInWord {
             macros: kition_doc_docx::has_macros(&s.doc),
             controls: bound.saturating_sub(kept),
+            pictures: kition_doc_docx::empty_pictures(&s.doc),
+            signature: s.opened.is_signed() && !kition_doc_docx::is_signed(file),
             strokes,
             comments: s.doc.comments.values().filter(|comment| !comment.author_id.is_empty()).count(),
-        }
+            mentions: s.doc.comments.values().filter(|comment| mentions(comment)).count(),
+            entries: s.unknown_entries,
+        })
     }
 
     /// As an agent reads it, and a person who gets the answer.
@@ -632,8 +663,12 @@ impl NotInWord {
             self.macros.then(|| "the document's macros".to_owned()),
             some(self.controls, "content control", "content controls")
                 .map(|n| format!("the data that {n} showed: the text is there, and is tied to it no more")),
+            some(self.pictures, "picture", "pictures").map(|n| format!("the image of {n}, which this document has not either: the frame is there")),
+            self.signature.then(|| "the digital signature of the file it was opened from, which was of that file as it was".to_owned()),
             some(self.strokes, "pen stroke", "pen strokes").map(|n| format!("the pressure of {n}")),
             some(self.comments, "comment", "comments").map(|n| format!("the account of who wrote {n}: the name is there")),
+            some(self.mentions, "comment", "comments").map(|n| format!("the account of whom {n} mentioned: the name is there")),
+            some(self.entries, "entry", "entries").map(|n| format!("{n} of the .kdoc that Kition Doc does not know")),
         ]
         .into_iter()
         .flatten()
@@ -642,15 +677,15 @@ impl NotInWord {
     }
 }
 
-/// How many strokes of `object` were pressed harder in one place than in another: a file has the line
-/// alone.
+/// How many strokes of `object` say how hard the pen was pressed: a file has the line alone, which is
+/// read with the pressure of a stroke that says none.
 fn pressed(object: &InlineObject) -> usize {
     match object {
         InlineObject::Group { children, .. } => children.iter().map(|child| pressed(&child.obj)).sum(),
-        object => usize::from(object.ink().is_some_and(|stroke| {
-            let mut pressures = stroke.points.iter().map(|[.., pressure]| pressure);
-            pressures.next().is_some_and(|first| pressures.any(|pressure| pressure != first))
-        })),
+        object => {
+            let said = |stroke: &InkStroke| stroke.points.iter().any(|[.., pressure]| (pressure - INK_PRESSURE).abs() > 1e-6);
+            usize::from(object.ink().is_some_and(said))
+        }
     }
 }
 
@@ -660,15 +695,20 @@ fn export_word(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(name) = ["pages", "scale"].into_iter().find(|name| v.get(name).is_some_and(|value| !value.is_null())) {
         return Err(CmdError::Params(format!("`{name}` does not apply to docx, which holds the whole document")));
     }
-    s.has_its_pictures(true)?;
-    let bytes = s.copy_bytes(WORD_COPY).map_err(CmdError::Failed)?;
-    let left = NotInWord::of(s, &bytes);
+    let bytes = word_bytes(s)?;
+    let left = NotInWord::of(s, &bytes)?;
     let mut answer = file_answer("docx", DOCX_MIME, s.with_password(WORD_COPY, bytes).map_err(CmdError::Failed)?)?;
     if let Some(note) = left.note() {
         answer["note"] = json!(note);
     }
-    if left.macros || left.controls > 0 {
-        s.ui_requests.push(json!({"open": "wordWithout", "macros": left.macros, "controls": left.controls}));
+    if left.macros || left.controls > 0 || left.pictures > 0 || left.signature || left.entries > 0 {
+        let mut request = json!({"open": "wordWithout", "macros": left.macros, "controls": left.controls});
+        for (name, n) in [("pictures", left.pictures), ("signature", usize::from(left.signature)), ("entries", left.entries)] {
+            if n > 0 {
+                request[name] = json!(n);
+            }
+        }
+        s.ui_requests.push(request);
     }
     Ok(answer)
 }

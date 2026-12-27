@@ -1,3 +1,4 @@
+import type { WordLacks } from '../leftOut'
 import { openDialog, type DocDialogKind } from './store'
 
 /**
@@ -33,8 +34,8 @@ export type AskContext = {
   zoom: () => void
   /** A notice: what the host does instead (opening, saving under another name). */
   tell: (key: string) => void
-  /** What of the document the Word document just made does not hold (its macros, how many controls' data). */
-  wordWithout: (macros: boolean, controls: number) => void
+  /** What of the document the Word document just made does not hold (its macros, how many controls' data, and the rest). */
+  wordWithout: (macros: boolean, controls: number, lacks: WordLacks) => void
   /** Closes the document (the host's). */
   close: () => void
   /** The comments panel's new thread on the selection (the editor frame's). */
@@ -91,7 +92,14 @@ export const REQUESTS: Record<string, (context: AskContext, params: Record<strin
   options: (c) => c.tell('askOptions'),
   newWindow: (c) => c.tell('askNewWindow'),
   split: (c) => c.tell('askSplit'),
-  wordWithout: (c, params) => c.wordWithout(params.macros === true, typeof params.controls === 'number' ? params.controls : 0),
+  wordWithout: (c, params) => {
+    const count = (value: unknown) => (typeof value === 'number' ? value : 0)
+    c.wordWithout(params.macros === true, count(params.controls), {
+      pictures: count(params.pictures),
+      signature: count(params.signature) > 0,
+      entries: count(params.entries),
+    })
+  },
   // Not the engine's commands': the binding asks for it when a person Cmd+clicks a link.
   openUrl: (c, params) => {
     if (typeof params.url === 'string') c.openUrl(params.url)

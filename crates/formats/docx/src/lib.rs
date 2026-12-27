@@ -126,6 +126,65 @@ pub fn has_macros(doc: &kition_doc_doc::Document) -> bool {
     doc.passthrough.get(package::VBA_PROJECT_PART).is_some_and(|bytes| !bytes.is_empty())
 }
 
+/// Whether the Word package `package` is signed: a signature is of the file as it was, so no save of a
+/// changed document has it.
+pub fn is_signed(package: &[u8]) -> bool {
+    package::Package::open(package).is_ok_and(|package| package.rels("").list.iter().any(|rel| rel.kind.contains("digital-signature")))
+}
+
+/// How many of the pictures `doc` shows have no data in it, and are no links to a picture elsewhere: a file
+/// written of it has their frames, empty.
+pub fn empty_pictures(doc: &kition_doc_doc::Document) -> usize {
+    let empty = |key: &str| doc.media.get(key).is_none_or(|bytes| bytes.is_empty());
+    let mut of: std::collections::BTreeSet<&str> = doc.shown_media().into_iter().filter(|key| empty(key)).collect();
+    if of.is_empty() {
+        return 0;
+    }
+    for story in doc.shown_stories() {
+        for paragraph in doc.para_paths(story).iter().filter_map(|path| doc.para(story, path)) {
+            for (at, object) in paragraph.object_offsets().into_iter().zip(&paragraph.objects) {
+                object.pictures(&mut |key| {
+                    if of.contains(key) && marks::picture_link(&paragraph.props_of_char(at).sdt, key).is_some() {
+                        of.remove(key);
+                    }
+                });
+            }
+        }
+    }
+    of.len()
+}
+
+/// The first character of `doc` that no Word document can hold (a control character, which XML has not),
+/// with some of the text it is in.
+pub fn unwritable(doc: &kition_doc_doc::Document) -> Option<(char, String)> {
+    // A page's and a column's break are written as what they are.
+    let wrong = |c: &char| !xml::xml_char_ok(*c) && !matches!(*c, kition_doc_doc::para::PAGE_BREAK | kition_doc_doc::para::COLUMN_BREAK);
+    let in_text = |text: &str| {
+        let at = text.chars().position(|c| wrong(&c))?;
+        let near = text.chars().skip(at.saturating_sub(20)).take(40).filter(|c| xml::xml_char_ok(*c) && *c != kition_doc_doc::para::OBJ);
+        Some((text.chars().nth(at)?, near.collect::<String>()))
+    };
+    fn walk(value: &serde_json::Value, found: &dyn Fn(&str) -> Option<(char, String)>) -> Option<(char, String)> {
+        match value {
+            serde_json::Value::String(text) => found(text),
+            serde_json::Value::Array(all) => all.iter().find_map(|value| walk(value, found)),
+            serde_json::Value::Object(all) => all.values().find_map(|value| walk(value, found)),
+            _ => None,
+        }
+    }
+    let stories = std::iter::once(kition_doc_doc::StoryRef::Body).chain(doc.parts.keys().map(|part| kition_doc_doc::StoryRef::Part(*part)));
+    for story in stories {
+        for paragraph in doc.para_paths(story).iter().filter_map(|path| doc.para(story, path)) {
+            let objects = || paragraph.objects.iter().filter_map(|object| serde_json::to_value(object).ok()).find_map(|value| walk(&value, &in_text));
+            if let Some(found) = in_text(&paragraph.text).or_else(objects) {
+                return Some(found);
+            }
+        }
+    }
+    let comments = doc.comments.values().filter_map(|comment| serde_json::to_value(comment).ok());
+    comments.chain(serde_json::to_value(&doc.properties).ok()).find_map(|value| walk(&value, &in_text))
+}
+
 /// Errors from reading or writing a DOCX package.
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum DocxError {

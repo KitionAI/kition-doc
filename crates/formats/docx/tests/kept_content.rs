@@ -241,6 +241,21 @@ fn a_linked_picture_keeps_its_place_and_address() {
     assert_eq!(target(&written, &attr(&xml, "a:blip", "r:link")), address);
     assert_eq!(bytes_of(&written, &format!("word/{}", target(&written, &attr(&xml, "a:blip", "r:embed")))).unwrap(), PNG);
 
+    // Without its image, a linked picture is what it was in the other file; one that is not linked is an empty
+    // frame.
+    let mut without = doc.clone();
+    without.media.clear();
+    assert_eq!((kition_doc_docx::empty_pictures(&doc), kition_doc_docx::empty_pictures(&without)), (0, 0));
+    let stored = package(
+        &format!("<w:p>{}</w:p>", picture(r#"<a:blip r:embed="rId6"/>"#)),
+        &[("rId6", "image", "media/image1.png", false)],
+        &[("word/media/image1.png", PNG)],
+    );
+    let mut without = kition_doc_docx::read(&stored).unwrap();
+    assert_eq!(kition_doc_docx::empty_pictures(&without), 0);
+    without.media.clear();
+    assert_eq!(kition_doc_docx::empty_pictures(&without), 1);
+
     // Another picture put in its place is not linked.
     doc.media.insert("other.png".into(), std::sync::Arc::new(PNG.to_vec()));
     if let InlineObject::Image { media, .. } = &mut first(&mut doc).objects[0] {

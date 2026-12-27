@@ -62,6 +62,22 @@ fn a_copy_made_during_a_save_is_not_the_file() {
     }
 }
 
+/// A character no Word document can hold is not left out of one without a word: no file is written, and
+/// the refusal names the character and the words it is in. A page break is no such character.
+#[test]
+fn a_control_character_is_not_left_out_of_a_word_document() {
+    for (command, params) in [("file.export", json!({ "format": "docx" })), ("file.saveCopy", json!({}))] {
+        let mut s = Session::new(Document::from_text("The quay\u{1}wall"));
+        let refused = s.run(command, &params).unwrap_err().to_string();
+        assert!(refused.contains("U+0001") && refused.contains("The quay") && refused.contains("no file was written"), "{command}: {refused}");
+        run(&mut s, "edit.selectAll", json!({}));
+        run(&mut s, "text.insert", json!({ "text": "The quay wall" }));
+        let whole = kition_doc_engine::io::open_bytes("copy.docx", &bytes(&run(&mut s, command, params))).unwrap();
+        assert_eq!(whole.plain_text(StoryRef::Body), "The quay wall");
+    }
+    assert!(bytes(&run(&mut three_pages(), "file.export", json!({ "format": "docx" }))).starts_with(b"PK"));
+}
+
 #[test]
 fn export_takes_pages_and_refuses_what_does_not_apply_to_the_format() {
     let mut s = three_pages();

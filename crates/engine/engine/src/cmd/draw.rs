@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use kition_doc_doc::drawing::{DrawingKind, InkStroke, InkTool, MAX_INK_PER_PAGE, MAX_INK_POINTS};
+use kition_doc_doc::drawing::{DrawingKind, INK_PRESSURE, InkStroke, InkTool, MAX_INK_PER_PAGE, MAX_INK_POINTS};
 use kition_doc_doc::para::{Anchor, Float, InlineObject, OBJ, Wrap};
 use kition_doc_doc::props::Rgb;
 use kition_doc_doc::{CharProps, Pos, StoryRef};
@@ -155,7 +155,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
         CommandSpec::new("ink.stroke", "Draw Ink", "Draw › Pens", stroke).params(
-            r##"{"page": n, "points": [[x, y], …] (page points, at most 5000), "tool"?: "pen|pencil|highlighter", "color"?: {"rgb": "#RRGGBB"}, "width"?: pt}"##,
+            r##"{"page": n, "points": [[x, y, pressure?], …] (page points, at most 5000; the pressure 0 to 1), "tool"?: "pen|pencil|highlighter", "color"?: {"rgb": "#RRGGBB"}, "width"?: pt}"##,
         ),
         CommandSpec::new("ink.erase", "Erase Ink", "Draw › Tools", erase).params(r#"{"page": n, "x": pt, "y": pt}"#),
         CommandSpec::new("ink.hide", "Hide Ink", "Review › Ink", |s, v| {
@@ -282,7 +282,7 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
     let pg = layout.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {page}")))?;
     let (pw, ph) = (pg.w.max(1.0), pg.h.clamp(1.0, 1e5));
     // Points on the page; NaN, infinities and malformed entries are dropped.
-    let pts: Vec<[f32; 2]> = v
+    let pts: Vec<([f32; 2], f64)> = v
         .get("points")
         .and_then(Value::as_array)
         .ok_or_else(|| CmdError::Params("`points` ([[x, y], …]) is required".into()))?
@@ -291,22 +291,23 @@ fn stroke(s: &mut Session, v: &Value) -> CmdResult {
         .filter_map(|pt| {
             let a = pt.as_array()?;
             let (x, y) = (a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32);
-            (x.is_finite() && y.is_finite()).then(|| [x.clamp(0.0, pw), y.clamp(0.0, ph)])
+            let pressure = a.get(2).and_then(Value::as_f64).unwrap_or(INK_PRESSURE);
+            (x.is_finite() && y.is_finite()).then(|| ([x.clamp(0.0, pw), y.clamp(0.0, ph)], pressure))
         })
         .collect();
-    let first = *pts.first().ok_or_else(|| CmdError::Params("`points` has no usable point".into()))?;
+    let (first, _) = *pts.first().ok_or_else(|| CmdError::Params("`points` has no usable point".into()))?;
     if ink_on(s, &layout, page).len() >= MAX_INK_PER_PAGE {
         return Err(CmdError::Failed(format!("page {page} already has {MAX_INK_PER_PAGE} ink strokes")));
     }
     // The frame: the points' bounds, grown by half the width so the stroke's ends fit.
     let pad = width / 2.0;
     let (mut x0, mut y0, mut x1, mut y1) = (first[0], first[1], first[0], first[1]);
-    for [x, y] in &pts {
+    for ([x, y], _) in &pts {
         (x0, y0, x1, y1) = (x0.min(*x), y0.min(*y), x1.max(*x), y1.max(*y));
     }
     let (fx, fy) = (x0 - pad, y0 - pad);
     let (fw, fh) = ((x1 - x0 + width).max(1.0), (y1 - y0 + width).max(1.0));
-    let local: Vec<[f64; 3]> = pts.iter().map(|[x, y]| [f64::from(x - fx), f64::from(y - fy), 0.5]).collect();
+    let local: Vec<[f64; 3]> = pts.iter().map(|([x, y], pressure)| [f64::from(x - fx), f64::from(y - fy), *pressure]).collect();
     let wrap = if tool == InkTool::Highlighter { Wrap::BehindText } else { Wrap::InFrontOfText };
     let color = kition_office_core::model::Color::rgb(color.into());
     let mut obj = InlineObject::new_shape(DrawingKind::Ink, kition_doc_doc::drawing::rect(), fw, fh);

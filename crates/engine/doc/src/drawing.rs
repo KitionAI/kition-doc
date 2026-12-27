@@ -226,6 +226,9 @@ pub fn picture_effects(e: &Effects, bytes: Option<&[u8]>) -> Effects {
     }
 }
 
+/// The pressure of a point that says none.
+pub const INK_PRESSURE: f64 = 0.5;
+
 /// An ink stroke through `points` (shape-local points), sanitized: non-finite points dropped,
 /// coordinates clamped, at most [`MAX_INK_POINTS`], each point's pressure 0..1.
 pub fn ink_stroke(tool: InkTool, color: Option<kition_office_core::model::Color>, width: f64, points: Vec<[f64; 3]>) -> InkStroke {

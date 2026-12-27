@@ -125,6 +125,12 @@ impl Opened {
         Ok((doc, Opened { source: RefCell::new(Source::read("", file.bytes.clone(), known)), ..Opened::default() }))
     }
 
+    /// Whether the file is signed, which a file of the changed document is not.
+    #[must_use]
+    pub fn is_signed(&self) -> bool {
+        self.source.borrow().file().is_some_and(|file| kition_doc_docx::is_signed(&file.bytes))
+    }
+
     /// What the file reads as, as the open document calls its things.
     #[must_use]
     pub fn reads(&self) -> Option<Document> {

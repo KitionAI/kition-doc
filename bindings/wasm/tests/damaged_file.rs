@@ -37,6 +37,22 @@ fn report() -> Vec<u8> {
     doc.save(Some("Report.docx")).unwrap()
 }
 
+/// Exported as a Word document it has the picture's frame, and the answer says that this is empty.
+#[test]
+fn an_export_says_which_pictures_are_empty() {
+    let whole = report();
+    let export = |file: &[u8]| {
+        let mut doc = DocDocument::open("Report.docx", file).unwrap();
+        doc.execute("caret.docStart", json!({})).unwrap();
+        doc.execute("text.insert", json!({ "text": "Still here. " })).unwrap();
+        doc.execute("file.export", json!({ "format": "docx" })).unwrap()
+    };
+    assert!(export(&whole).get("note").is_none());
+    let answer = export(&damaged(&whole, &picture_of(&whole)));
+    let note = answer.get("note").and_then(serde_json::Value::as_str);
+    assert_eq!(note, Some("The .docx does not hold the image of 1 picture, which this document has not either: the frame is there."));
+}
+
 #[test]
 fn a_damaged_picture_is_said_as_the_document_opens() {
     let whole = report();
