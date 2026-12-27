@@ -61,12 +61,16 @@ pub fn declared(b: &[u8]) -> Option<&'static Encoding> {
 /// One alone beside an ASCII letter is taken for accented letters. `mixed`: not one that begins as the
 /// most usual Chinese characters do in Big5, where Western text has a sign (`¤`, `¦`, `¬`); but then
 /// some pair has to be one that no Western text has ([`is_western`]), or nothing is told by them.
+///
+/// In Big5 one pair alone in the text tells nothing either when it is a currency sign and a letter (`¤A`).
 fn reads_as(b: &[u8], encoding: &'static Encoding, mixed: bool) -> f32 {
     let (mut common, mut kana, mut all, mut sure) = (0u32, 0u32, 0u32, !mixed);
     let mut i = 0;
     // The character of two bytes before, or whether an ASCII letter is: an accented letter or two
     // within a Latin word are a pair of bytes between ASCII letters.
     let (mut before, mut letter) = (None, false);
+    // The one pair there is, or whether there are several.
+    let (mut one, mut several) = (None, false);
     while let Some(&lead) = b.get(i) {
         if lead < 0x80 {
             (before, letter) = (None, lead.is_ascii_alphabetic());
@@ -85,6 +89,7 @@ fn reads_as(b: &[u8], encoding: &'static Encoding, mixed: bool) -> f32 {
         let usual = mixed && matches!(lead, 0xA4 | 0xA6 | 0xAC);
         let alone = before.is_none() && next < 0x80 && (letter || next.is_ascii_alphabetic()) && !usual;
         let here = (lead, trail);
+        several |= one.replace(here).is_some_and(|other| other != here);
         let after = b.get(i + 3).filter(|trail| next >= 0x80 && **trail >= 0x40).map(|trail| (next, *trail));
         let touches = before.is_some_and(|before| !is_unit(before, here)) || after.is_some_and(|after| !is_unit(here, after));
         let sign = if mixed { is_western(here) } else { is_sign(here) };
@@ -103,23 +108,28 @@ fn reads_as(b: &[u8], encoding: &'static Encoding, mixed: bool) -> f32 {
         (before, letter) = ((step == 2).then_some(here), false);
         i += step;
     }
+    let currency = encoding == BIG5 && !several && one.is_some_and(|(lead, trail)| lead == 0xA4 && trail.is_ascii_alphabetic());
     // Japanese is not written without kana; an English text's curly quotes read as ideographs.
-    if all == 0 || !sure || (encoding == SHIFT_JIS && kana * 10 < all) {
+    if all == 0 || !sure || currency || (encoding == SHIFT_JIS && kana * 10 < all) {
         return 0.0;
     }
     common as f32 / all as f32
 }
 
 /// Whether the pair is also what Western text has: a sign or an accented capital before an ASCII
-/// character (`°C`, `µm`, `½c`, `År`), or two signs (`§§`, `½°`). Not after `¤` (0xA4), which no
+/// character (`°C`, `µm`, `½c`, `År`), or two signs (`§§`, `½°`). Not after `¤` (0xA4), which hardly a
 /// text puts before a letter: the most usual Chinese characters begin with it in Big5.
 fn is_sign((lead, trail): (u8, u8)) -> bool {
     matches!(lead, 0xA5..=0xC6) && (trail < 0x80 || (lead < 0xC0 && matches!(trail, 0xA5..=0xBF)))
 }
 
 /// Whether Western text has the pair in some place: before an ASCII character any sign (`¬p`, `a¦b`,
-/// `¤a`), two signs only where [`is_sign`] says so and the first is none of those three.
+/// `¤a`), two signs only where [`is_sign`] says so and the first is none of those three. No text has a yen
+/// sign or a diaeresis before a letter (`¥k`, `¨k`), nor `¦` or `§` before a line or a wave (`¦~`, `§_`).
 fn is_western((lead, trail): (u8, u8)) -> bool {
+    if matches!((lead, trail), (0xA5 | 0xA8, b'A'..=b'Z' | b'a'..=b'z') | (0xA6 | 0xA7, b'_' | b'~')) {
+        return false;
+    }
     trail < 0x80 || (is_sign((lead, trail)) && !matches!(lead, 0xA4 | 0xA6 | 0xAC))
 }
 
@@ -133,6 +143,8 @@ fn is_unit(first: (u8, u8), second: (u8, u8)) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use encoding_rs::{WINDOWS_1250, WINDOWS_1251};
+
     use super::*;
 
     fn bytes(text: &str, encoding: &'static Encoding) -> Vec<u8> {
@@ -216,11 +228,20 @@ mod tests {
         }
     }
 
-    /// A Chinese character here and there between Latin words, where one of them has bytes that no
-    /// Western text has.
+    /// A Chinese character here and there between Latin words, or by itself, where one of them has bytes
+    /// that no Western text has.
     #[test]
     fn a_character_here_and_there_tells_the_encoding() {
-        for text in ["Word\u{6587}", "Word\u{6709}, Excel\u{662f}", "Word \u{6587}, Excel\u{662f}, \u{5e74}: 2026", "\u{5317}\u{4eac}"] {
+        for text in [
+            "Word\u{6587}",
+            "Word\u{6709}, Excel\u{662f}",
+            "Word \u{6587}, Excel\u{662f}, \u{5e74}: 2026",
+            "\u{5317}\u{4eac}",
+            "1. \u{662f}\r\n2. \u{5426}\r\n",
+            "\u{5e74}: 2026",
+            "\u{7537}/F",
+            "\u{53f3}",
+        ] {
             assert_eq!(decode(&bytes(text, BIG5)), text);
         }
         for text in ["\u{8054}\u{901a}", "\u{8c22}\u{8c22}", "\u{7b2c}1\u{7ae0}", "\u{56fe}", "\u{8bb0}\u{5f55}", "\u{5426}", "\u{5907}\u{6ce8}: 5"] {
@@ -254,8 +275,21 @@ mod tests {
     /// A sign before a letter is no Chinese character either: `not p`, a broken bar, a currency.
     #[test]
     fn a_sign_before_a_letter_is_none() {
-        for text in ["\u{ac}p v q", "x = \u{ac}y", "\u{ac}A and B", "a\u{a6}b", "\u{ac}P v \u{ac}O", "\u{a4}uro"] {
+        for text in ["\u{ac}p v q", "x = \u{ac}y", "\u{ac}A and B", "a\u{a6}b", "\u{ac}P v \u{ac}O", "\u{a4}uro", "\u{a4}A", "5 \u{a4}A\r\n"] {
             assert_eq!(decode(&bytes(text, WINDOWS_1252)), text);
+        }
+    }
+
+    /// Words of Central Europe or in Cyrillic: read as Western letters, as a longer text of theirs is.
+    #[test]
+    fn a_short_word_of_another_alphabet_is_not_chinese() {
+        // Report number 5; a name and a small word.
+        let cyrillic = ["\u{417}\u{410}\u{41a}\u{410}\u{417} \u{2116} 5", "\u{415}\u{412}\u{410}, \u{434}\u{430}"];
+        for (encoding, texts) in [(WINDOWS_1250, &["\u{c1}RV\u{cd}ZT\u{170}R\u{150}"][..]), (WINDOWS_1251, &cyrillic[..])] {
+            for text in texts {
+                let bytes = bytes(text, encoding);
+                assert_eq!(decode(&bytes), decode_as(&bytes, WINDOWS_1252), "{text}");
+            }
         }
     }
 

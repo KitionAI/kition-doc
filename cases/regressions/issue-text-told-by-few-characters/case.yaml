@@ -4,8 +4,9 @@ feature: doc.file.documents
 intent: >-
   A text file that is not Unicode and has few characters above ASCII opens as what it is: a word of
   Chinese in Big5 is Chinese, also beside Latin words, and so is one in GB 18030, which goes before
-  Big5 where the bytes are those of both. A sign of Western Europe before a letter (`¬A and B`) has
-  the bytes of one Chinese character, and is the sign.
+  Big5 where the bytes are those of both. A sign of Western Europe before a letter (`¬A and B`, `¤A`)
+  has the bytes of one Chinese character, and is the sign; one no Western text writes so (`¥k`, `§_`)
+  is the character.
 layer: gate
 source:
   kind: synthetic
