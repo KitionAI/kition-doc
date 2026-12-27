@@ -52,6 +52,7 @@
   independently of the fonts installed on the machine. The editor's font selection is unchanged.
 - Whole-word searches now check both ends of every alternative in a regular expression.
   Replace All for `cat|dog` used to change `catalog` and `hotdog` too.
+- A cross-reference to a bookmark that runs over more than one paragraph keeps its result when the document is saved. The field was left empty with the text after it, and updating the field in Word repeated that text.
 
 ## 0.2.2026122601
 

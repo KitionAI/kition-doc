@@ -194,6 +194,10 @@ fn text_element(name: &str, text: &str) -> El {
     El { name: name.into(), attrs: vec![("xml:space".into(), "preserve".into())], kids: vec![crate::xml::Node::Text(text.into())] }
 }
 
+fn is_ref_instr(instr: &str) -> bool {
+    instr.split_whitespace().next().is_some_and(|k| k.eq_ignore_ascii_case("REF"))
+}
+
 /// The field that buffers content now: the innermost one that isn't a range field, unless it
 /// has spilled (then content goes straight into the paragraph).
 fn sink(sc: &mut StoryCtx) -> Option<&mut FieldState> {
@@ -1047,7 +1051,8 @@ impl Reader<'_> {
     }
 
     /// At a paragraph end, open fields can't keep buffering: emit them (empty result) and
-    /// let the rest of their result flow as ordinary text.
+    /// let the rest of their result flow as ordinary text. A `REF` to a bookmark that runs over
+    /// paragraphs stays around all of its result instead, as a range field.
     fn spill_fields(&mut self, sc: &mut StoryCtx, pb: &mut PB) {
         for f in sc.fields.iter_mut() {
             if f.spilled || f.range {
@@ -1055,8 +1060,15 @@ impl Reader<'_> {
             }
             f.spilled = true;
             let (instr, code_runs, code_fields) = f.code();
+            // A range keeps the instruction's text alone: a `REF` with fields in it is not one.
+            f.range = f.phase == Phase::Result && code_fields.is_empty() && is_ref_instr(&instr);
             let props = self.field_props(f);
-            pb.push_obj(InlineObject::Field { instr, result: String::new(), locked: f.locked, code_runs, code_fields }, &props);
+            let obj = if f.range {
+                InlineObject::FieldStart { instr, locked: f.locked }
+            } else {
+                InlineObject::Field { instr, result: String::new(), locked: f.locked, code_runs, code_fields }
+            };
+            pb.push_obj(obj, &props);
             for (it, p) in f.buf.drain(..) {
                 match it {
                     Item::Text(t) => pb.push_text(&t, &p),

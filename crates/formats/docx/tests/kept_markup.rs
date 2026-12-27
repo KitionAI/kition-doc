@@ -504,3 +504,24 @@ fn a_texts_properties_are_written_in_the_order_of_the_standard() {
     let names: Vec<&str> = xml[start..].split("<w:").skip(3).map(|e| e.split([' ', '/', '>']).next().unwrap_or_default()).take(7).collect();
     assert_eq!(names, ["sz", "szCs", "shd", "fitText", "vertAlign", "lang", "eastAsianLayout"], "{xml}");
 }
+
+/// A cross-reference to a bookmark that runs over a paragraph mark: its result does too.
+#[test]
+fn a_cross_reference_over_two_paragraphs_keeps_its_field_around_both() {
+    let body = r#"<w:p><w:r><w:t xml:space="preserve">See: </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF two </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let (doc, written) = round_trip(&package(body, "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    let at = |s: &str| xml.find(s).unwrap_or_else(|| panic!("{s}: {xml}"));
+    let order = [
+        at(r#"fldCharType="begin""#),
+        at(" REF two "),
+        at(r#"fldCharType="separate""#),
+        at(">one<"),
+        at("</w:p>"),
+        at(">beta<"),
+        at(r#"fldCharType="end""#),
+    ];
+    assert!(order.is_sorted(), "the result stays inside the field: {xml}");
+    assert_eq!(xml.matches("fldCharType=").count(), 3, "{xml}");
+    assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+}
