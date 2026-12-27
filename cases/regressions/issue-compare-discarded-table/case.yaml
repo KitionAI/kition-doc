@@ -1,7 +1,7 @@
 format: 1
 id: regressions/issue-compare-discarded-table
 feature: doc.agent.guard
-intent: Compare and Combine refuse stale discarded table contents before reaching the existing agent file gate; unrelated titles pass the guard and reach that gate.
+intent: Compare and Combine are the person's commands. An agent is refused before the document is read, whatever another writer changed in it, and the document stays as it was.
 layer: gate
 tags: [agents]
 source: { kind: probe, from: a review of the case expectations, license: owned }

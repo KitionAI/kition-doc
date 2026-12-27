@@ -940,6 +940,13 @@ async fn converting_all_equations_rests_on_value_only_edits() {
     }
 }
 
+/// Comparing and combining are a person's (`agent.editorOnly`): refused before the document is looked
+/// at, whatever another writer did to it, naming what an agent uses instead.
+fn kept_for_a_person(error: &Value) {
+    assert_eq!(error["error"]["code"], "unknown-command", "{error}");
+    assert!(error["error"]["message"].as_str().unwrap().contains("change.track"), "{error}");
+}
+
 #[tokio::test]
 async fn comparing_rests_on_the_table_contents_it_discards() {
     let bytes = super::holds::table_document();
@@ -961,12 +968,10 @@ async fn comparing_rests_on_the_table_contents_it_discards() {
                 } else {
                     same_server(&f, &steps).await;
                 }
+                let before = f.texts();
                 let error = f.run(Some(basis), json!([{ "command": command, "params": { "text": "Revised" } }])).await.unwrap_err();
-                if relevant {
-                    conflict(&error, "changed");
-                } else {
-                    assert_eq!(error["error"]["code"], "command-failed", "{error}");
-                }
+                kept_for_a_person(&error);
+                assert_eq!(f.texts(), before, "{command}");
                 f.close().await;
             }
         }
@@ -1646,7 +1651,6 @@ async fn typing_autoformats_rest_on_numbering_and_the_previous_border() {
 
 #[tokio::test]
 async fn comparing_rests_on_body_paragraphs_and_not_document_properties() {
-    let mut failures = Vec::new();
     for outside in [false, true] {
         for command in ["file.compare", "file.combine"] {
             for relevant in [true, false] {
@@ -1665,23 +1669,13 @@ async fn comparing_rests_on_body_paragraphs_and_not_document_properties() {
                 } else {
                     same_server(&f, &steps).await;
                 }
-                let result = f.run(Some(basis), json!([{ "command": command, "params": { "text": TEXTS.join("\n") } }])).await;
-                if relevant {
-                    match result {
-                        Ok(_) => failures.push(format!("{command} applied after body formatting changed; outside={outside}")),
-                        Err(error) => conflict(&error, "changed"),
-                    }
-                } else {
-                    let error = result.unwrap_err();
-                    assert_eq!(error["error"]["code"], "command-failed", "{error}");
-                    assert!(error["error"]["message"].as_str().unwrap().contains("command disabled"), "{error}");
-                    assert_eq!(f.texts(), TEXTS);
-                }
+                let error = f.run(Some(basis), json!([{ "command": command, "params": { "text": TEXTS.join("\n") } }])).await.unwrap_err();
+                kept_for_a_person(&error);
+                assert_eq!(f.texts(), TEXTS, "{command}");
                 f.close().await;
             }
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[tokio::test]
