@@ -270,7 +270,7 @@ pub struct Session {
     fonts_sought: bool,
     /// Picture edits: edited media key → original media key (Reset Picture).
     pub originals: std::collections::HashMap<String, String>,
-    /// Last mutating command (Repeat).
+    /// Last mutating command (Repeat), of those that are not a comment's.
     pub last_command: Option<(String, Value)>,
     /// Whether an agent ran `last_command`.
     pub last_command_by_agent: bool,
@@ -1518,7 +1518,8 @@ impl Session {
                 _ => {}
             }
         }
-        if mutates && !matches!(id, "edit.undo" | "edit.redo" | "edit.repeat") {
+        // A comment is no command to repeat: whoever repeats it would write what somebody else said.
+        if mutates && !matches!(id, "edit.undo" | "edit.redo" | "edit.repeat") && !is_comment_command(id) {
             self.previous_command = self.last_command.replace((id.to_string(), params.clone()));
             self.last_command_by_agent = self.origin.as_ref().is_some_and(|origin| origin.kind == kdm_model::kition_kit::kdm::OriginKind::Agent);
         }
@@ -1586,6 +1587,11 @@ impl Session {
             (Ok(_), Some(before)) if crate::cmd::forms::outside_fields(&self.doc) != before => {
                 Err(CmdError::Disabled(format!("{id}: the document is restricted to filling in its fields; only their content can change")))
             }
+            (result, _) => result,
+        };
+        // Typed in a comment that is not its caller's: the words are its author's to change.
+        let result = match (result, &before_doc) {
+            (Ok(answer), Some((before, ..))) => crate::cmd::review::may_have_edited(self, id, before).map(|()| answer),
             (result, _) => result,
         };
         match &result {

@@ -2,8 +2,8 @@
 //! person of the page, a person of another origin, a commenter; and what stays of a thread whose
 //! text, or whose first comment, is deleted (case `doc.review.comments/agent`).
 
-use kition_doc_engine::doc::Document;
-use kition_doc_engine::{Origin, Session};
+use kition_doc_engine::doc::{Document, Path, Pos, StoryRef};
+use kition_doc_engine::{Origin, Selection, Session};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
@@ -133,4 +133,90 @@ fn a_person_of_another_origin_writes_as_themselves() {
     let authors: Vec<Value> = comments(&threads(&mut s)[0]).iter().map(|c| c["author"].clone()).collect();
     assert_eq!(authors, [json!("person:ann"), json!("person:bo")]);
     assert!(s.execute_as("comment.edit", &json!({ "id": thread, "body": "x" }), &bo).is_err(), "Ann's words are Ann's");
+}
+
+/// Selects the words of the comment that says `body`, from `from` to `to`.
+fn select_in(s: &mut Session, body: &str, from: usize, to: usize) {
+    let part = s.doc.comments.values().map(|c| c.part).find(|part| s.doc.plain_text(StoryRef::Part(*part)) == body).unwrap();
+    let at = |off| Pos { story: StoryRef::Part(part), path: Path::top(0), off };
+    s.sel = Selection { anchor: at(from), focus: at(to) };
+}
+
+/// The words of a comment are its author's by every command: an agent, a person of another origin and
+/// the person the host signed in type in, delete from, replace in and repeat in their own alone. Its
+/// formatting is no words, and the person whose document it is, with nobody signed in, edits every one.
+#[test]
+fn a_command_on_text_changes_nobody_elses_comment() {
+    let agent = Origin::agent("agent:helper");
+    let bo = Origin::person("user:bo");
+    let dee = Origin::person("person:dee");
+    let edits = [("text.insert", json!({ "text": "No" })), ("text.delete", json!({})), ("text.backspace", json!({})), ("edit.repeat", json!({}))];
+    for (who, signed_in) in [(&agent, false), (&agent, true), (&bo, false), (&bo, true), (&dee, true)] {
+        let (mut s, thread) = commented();
+        if signed_in {
+            s.host_comment_identity = Some(("person:dee".into(), "Dee".into()));
+        }
+        run(&mut s, "edit.find", json!({ "text": "Alpha" }));
+        // What `edit.repeat` repeats below.
+        run_as(&mut s, who, "text.insert", json!({ "text": "Alpha" }));
+        for (command, params) in &edits {
+            select_in(&mut s, "Because.", 0, 7);
+            let error = s.execute_as(command, params, who).unwrap_err().to_string();
+            assert!(error.contains("only") && error.contains("its author"), "{command}: {error}");
+            assert_eq!(bodies(&threads(&mut s)[0]), ["Why beta?", "Because.", "I agree."], "{command} by {who:?}");
+        }
+        select_in(&mut s, "Because.", 0, 7);
+        run_as(&mut s, who, "format.bold", json!({}));
+        // Each types in a comment of its own.
+        run_as(&mut s, who, "comment.reply", json!({ "id": thread, "body": "Mine" }));
+        select_in(&mut s, "Mine", 4, 4);
+        run_as(&mut s, who, "text.insert", json!({ "text": " too" }));
+        assert_eq!(bodies(&threads(&mut s)[0]), ["Why beta?", "Because.", "I agree.", "Mine too"], "{who:?}");
+    }
+    let (mut s, _) = commented();
+    select_in(&mut s, "Because.", 0, 7);
+    run(&mut s, "text.insert", json!({ "text": "Since" }));
+    assert_eq!(bodies(&threads(&mut s)[0]), ["Why beta?", "Since.", "I agree."]);
+}
+
+/// A comment is not repeated: whoever asks for it would write what somebody else said, under that name.
+#[test]
+fn a_comment_is_not_what_repeat_repeats() {
+    let agent = Origin::agent("agent:helper");
+    let mut s = Session::new(Document::new());
+    run(&mut s, "text.insert", json!({ "text": "Alpha beta gamma." }));
+    run(&mut s, "edit.find", json!({ "text": "beta" }));
+    let thread = run(&mut s, "comment.add", json!({ "body": "Why beta?", "author": "user:ann", "name": "Ann" }))["id"].clone();
+    run(&mut s, "comment.reply", json!({ "id": thread, "body": "Because.", "author": "user:bo", "name": "Bo" }));
+    let end = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().text.len();
+    s.sel = Selection::caret(Pos::body(0, end));
+    run_as(&mut s, &agent, "edit.repeat", json!({}));
+    assert_eq!(threads(&mut s).iter().map(bodies).collect::<Vec<_>>(), [["Why beta?", "Because."]]);
+    // It repeats what was done before the comments.
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "Alpha beta gamma.Alpha beta gamma.");
+}
+
+/// Only the session's own person writes as the one the host signed in, or as whom a call names: an
+/// agent is the agent, and the host's own call is the host's.
+#[test]
+fn nobody_writes_under_the_name_of_the_person_signed_in() {
+    let agent = Origin::agent("agent:helper");
+    let host = Origin::system("host");
+    for identity in [None, Some(("person:ann".to_owned(), "Ann".to_owned()))] {
+        let mut s = Session::new(Document::new());
+        s.host_comment_identity = identity;
+        run(&mut s, "text.insert", json!({ "text": "Alpha beta gamma." }));
+        run(&mut s, "edit.find", json!({ "text": "beta" }));
+        let anchor = run(&mut s, "comment.anchor", json!({}));
+        for origin in [&agent, &host] {
+            let named = json!({ "body": "Look", "anchor": anchor, "author": "person:ann", "name": "Ann" });
+            let unnamed = json!({ "body": "Look", "anchor": anchor });
+            for params in [unnamed, named] {
+                let id = run_as(&mut s, origin, "comment.add", params.clone())["id"].clone();
+                let thread = threads(&mut s).into_iter().find(|thread| thread["id"] == id).unwrap();
+                let who = if origin.kind == agent.kind { "agent:helper" } else { origin.principal.as_str() };
+                assert_eq!(comments(&thread)[0]["author"], json!(who), "{params}");
+            }
+        }
+    }
 }

@@ -1574,13 +1574,11 @@ fn is_local_person(s: &Session) -> bool {
     })
 }
 
-/// Whether a comment command may name who writes (`author`, `name`): an extension's or the host's
-/// own call, an agent's below the kit's own door ([`crate::Session::execute_as`]; the kit refuses
-/// it there), or the person's in a session the host gave no identity. A person in a session with
-/// the host's identity writes as that identity, whatever the call says (D5), and a person of
-/// another origin as who that origin says.
+/// Whether a comment command may name who writes (`author`, `name`): the session's own person's, in a
+/// session the host gave no identity. A person in a session with the host's identity writes as that
+/// identity, whatever the call says (D5), and anybody else as who its origin says ([`writer`]).
 fn names_its_writer(s: &Session) -> bool {
-    if s.by_person() { s.host_comment_identity.is_none() && is_local_person(s) } else { true }
+    s.host_comment_identity.is_none() && is_local_person(s)
 }
 
 /// Whether the running command is an agent's.
@@ -1621,57 +1619,100 @@ fn may_change(s: &Session, ids: &[u32], what: &str) -> Result<(), CmdError> {
     Err(CmdError::Disabled(format!("{what}: the document is open for commenting only, and a commenter changes only their own comments")))
 }
 
-/// Refuses an edit of comment `id`'s text by anyone but its author: an agent, and a person in a
-/// session with the host's identity, edits only its own comments, an editor too (D4); a commenter
-/// without an identity only their own as well. An extension's or the host's own call keeps its rights.
-fn may_edit(s: &Session, id: u32) -> Result<(), CmdError> {
+/// Refuses a change (`what`, the command) of comment `id`'s text by anyone but its author, an editor
+/// too (D4, KitCommon CM-C12). The person whose document it is, in a session the host gave no identity,
+/// edits every comment; a commenter without an identity only their own.
+fn may_edit(s: &Session, id: u32, what: &str) -> Result<(), CmdError> {
     let theirs = s.doc.comments.get(&id).is_some_and(|c| !is_own(s, c));
     if by_agent(s) && theirs {
         return Err(CmdError::Params(format!(
-            "comment.edit: {} is somebody else's: only its author changes its text; comment.reply answers it",
+            "{what}: {} is somebody else's: only its author changes its text; comment.reply answers it",
             comment_tool_id(s, id).unwrap_or_else(|| "the comment".into())
         )));
     }
-    may_change(s, &[id], "comment.edit")?;
+    may_change(s, &[id], what)?;
     if !names_its_writer(s) && theirs {
-        return Err(CmdError::Disabled("comment.edit: a comment's text is edited only by its author".into()));
+        return Err(CmdError::Disabled(format!("{what}: a comment's text is edited only by its author")));
     }
     Ok(())
 }
 
-/// Who writes a comment: `name` (shown) and the principal id `author` (when it is not the name),
-/// from the call where it may name them ([`names_its_writer`]), else the session's identity, or for
-/// a person the host gave none the principal of the command's origin. An
-/// agent's call that names no one writes as the agent (`kition_kit::comments::Caller::serving`):
-/// its principal, and its own name, or the person's on a step the editor runs for them (an
-/// `ai/run` origin, which names no agent). A person of another origin writes as that origin's
-/// principal, whose name this session does not know.
+/// Refuses what command `what` did to the document, which was `before`, when it changed the words of a
+/// comment its caller may not edit ([`may_edit`]): typing, deleting, replacing and pasting in a comment
+/// change it as `comment.edit` does. Its formatting is no words.
+pub(crate) fn may_have_edited(s: &Session, what: &str, before: &kition_doc_doc::Document) -> Result<(), CmdError> {
+    // Not the commands on comments, which say it themselves; another document in place of this one; what
+    // takes back its caller's own step; or an answer to a change that is there, whose author made it.
+    let other = ["comment.", "file.", "change."].iter().any(|family| what.starts_with(family)) || matches!(what, "edit.undo" | "edit.redo");
+    if other || names_its_writer(s) {
+        return Ok(());
+    }
+    // The words of a story: what each paragraph says, and what of it is there with every deletion accepted.
+    let words = |doc: &kition_doc_doc::Document, part: u32| -> Vec<(String, String)> {
+        let said = |p: &Paragraph| {
+            let mut left = p.text.clone();
+            p.deleted_ranges().into_iter().rev().for_each(|range| left.replace_range(range, ""));
+            (p.text.clone(), left)
+        };
+        doc.para_paths(StoryRef::Part(part)).iter().filter_map(|path| doc.para(StoryRef::Part(part), path)).map(said).collect()
+    };
+    for (id, comment) in &s.doc.comments {
+        let Some(was) = before.comments.get(id) else { continue };
+        let same = match (before.parts.get(&was.part), s.doc.parts.get(&comment.part)) {
+            (Some(old), Some(new)) => {
+                old.blocks.len() == new.blocks.len() && old.blocks.iter().zip(&new.blocks).all(|(old, new)| std::sync::Arc::ptr_eq(old, new))
+            }
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if same {
+            continue;
+        }
+        if words(before, was.part) != words(&s.doc, comment.part) {
+            may_edit(s, *id, what)?;
+        }
+    }
+    Ok(())
+}
+
+/// Who writes a comment: the name people see, the principal id (when it is not the name) and the time.
+/// The session's own person is who the call names where it may ([`names_its_writer`]), else the
+/// session's identity, or for one the host gave none the principal of the command's origin. Everybody
+/// else, an agent, a person of another origin, the host itself, writes as their origin says
+/// ([`kition_kit::comments::Caller::serving`]), whatever the call names: an agent as the agent, under its
+/// own name, or the person's on a step the editor runs for them (an `ai/run` origin, which names no
+/// agent).
 fn writer(s: &Session, v: &Value) -> (String, String, String) {
-    let given = if names_its_writer(s) { (p::str(v, "author"), p::str(v, "name")) } else { (None, None) };
-    let agent = s.origin.as_ref().filter(|o| o.kind == OriginKind::Agent);
-    let (author, name) = match (given, agent) {
-        ((Some(principal), name), _) => (principal.to_owned(), name.unwrap_or("").to_owned()),
-        ((None, Some(name)), _) => (String::new(), name.to_owned()),
-        ((None, None), Some(origin)) => {
+    let (author, name) = match s.origin.as_ref().filter(|_| !is_local_person(s)) {
+        Some(origin) => {
+            let agent = by_agent(s);
             let (_, own) = identity(s);
             let person = s.comment_name.as_deref().or(Some(own).filter(|own| !own.is_empty()));
-            let caller = Caller::serving(origin, Role::Edit, person);
-            (caller.principal, caller.name.unwrap_or_else(|| s.author.clone()))
+            let caller = Caller::serving(origin, Role::Edit, person.filter(|_| agent));
+            let name = match caller.name {
+                // What an agent below the kit's own door ([`crate::Session::execute_as`]) calls itself.
+                own if agent => p::str(v, "name").map(str::to_owned).or(own).unwrap_or_else(|| s.author.clone()),
+                own => own.unwrap_or_else(|| caller.principal.clone()),
+            };
+            (caller.principal, name)
         }
-        ((None, None), None) => match &s.origin {
-            Some(origin) if s.by_person() && !is_local_person(s) => (origin.principal.clone(), origin.principal.clone()),
-            origin => {
-                let (author, name) = identity(s);
-                let author = match origin {
-                    Some(origin) if author.is_empty() && s.by_person() => origin.principal.as_str(),
-                    _ => author,
-                };
-                (author.to_owned(), name.to_owned())
+        None => {
+            let given = |key: &str| p::str(v, key).filter(|_| names_its_writer(s));
+            match (given("author"), given("name")) {
+                (Some(principal), name) => (principal.to_owned(), name.unwrap_or("").to_owned()),
+                (None, Some(name)) => (String::new(), name.to_owned()),
+                (None, None) => {
+                    let (author, name) = identity(s);
+                    let author = match &s.origin {
+                        Some(origin) if author.is_empty() => origin.principal.as_str(),
+                        _ => author,
+                    };
+                    (author.to_owned(), name.to_owned())
+                }
             }
-        },
+        }
     };
     let created = p::str(v, "created").filter(|c| !c.is_empty()).map(str::to_owned).unwrap_or_else(now_iso);
-    let author = if author == name { String::new() } else { author };
+    let author = if author == name && !by_agent(s) { String::new() } else { author };
     (name, author, created)
 }
 
@@ -1943,7 +1984,7 @@ fn edit_comment(s: &mut Session, v: &Value) -> CmdResult {
     if thread_root(s, id) != root {
         return Err(CmdError::Params("`comment` is not in this thread".into()));
     }
-    may_edit(s, id)?;
+    may_edit(s, id, "comment.edit")?;
     let text = body(v)?;
     let mentions = mentions_param(v, &text)?;
     let part = s

@@ -5,7 +5,8 @@ intent: >-
   An agent runs the seven comment commands as in every kit (KitCommon CM-C2a), through the shared
   contract, in a Word document and in a .kdoc: it lists, starts, answers, edits, resolves, moves and
   deletes threads by their ids and their paragraphs' anchors, its comments are its own and carry its
-  own name and the time they were written, it changes the words of no other's, a thread whose
+  own name and the time they were written, it changes the words of no other's, by no command on the
+  text either, nobody writes under the name of the person signed in, a thread whose
   paragraph it deletes stays with the words it was on, and an undo takes back only its own write.
 layer: gate
 dimension: ai

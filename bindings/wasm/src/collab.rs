@@ -260,7 +260,7 @@ impl DocDocument {
     /// The call of a comment command as the engine takes it ([`crate::comments::to_engine`]). The ids
     /// of comments and of an anchor's paragraphs are those of the KDM state's objects, so there is one
     /// first.
-    fn comment_named(&self, command: &str, params: Value) -> Result<Value, String> {
+    pub(crate) fn comment_named(&self, command: &str, params: Value) -> Result<Value, String> {
         let by_object = matches!(command, "comment.edit" | "comment.delete")
             || matches!(command, "comment.add" | "comment.move") && params.get("anchor").is_some_and(Value::is_object);
         if by_object {
