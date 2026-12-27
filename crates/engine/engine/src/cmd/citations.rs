@@ -12,6 +12,11 @@ use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 /// The citation styles, by the word the commands take and answer (shown in capitals by the editor).
 pub const STYLES: [&str; 4] = ["apa", "mla", "chicago", "ieee"];
 
+/// The style of the document's citations and bibliography.
+pub fn style(s: &Session) -> &str {
+    &s.bib_style
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("citation.sources", "Manage Sources", "References › Citations & Bibliography", sources)
@@ -710,7 +715,7 @@ mod tests {
             let err = s.run("citation.style", &json!({"style": old})).unwrap_err().to_string();
             assert!(err.contains("apa, mla, chicago, ieee") && err.contains(&format!("`{old}`")), "{err}");
         }
-        assert_eq!(s.bib_style, "apa");
+        assert_eq!(style(&s), "apa");
     }
 
     #[test]
