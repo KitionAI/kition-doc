@@ -1,4 +1,4 @@
-//! Replace All from the text changes the whole document; from a header, footer or note, that one.
+//! Replace All changes the whole document, wherever the caret is.
 
 use kition_doc_engine::Session;
 use kition_doc_engine::doc::para::NoteKind;
@@ -63,15 +63,16 @@ fn not_in_what_nothing_shows() {
     }
 }
 
-/// The person is told the rest was not searched.
+/// Where the caret stays.
 #[test]
-fn from_a_footer_that_footer() {
+fn from_a_footer_the_whole_document_too() {
     let (mut s, footer, note) = report();
     s.sel = kition_doc_engine::Selection::caret(Pos::new(footer, Path::top(0), 0));
     let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
-    assert_eq!(answer["replaced"], json!(1), "{answer}");
-    assert_eq!((s.doc.plain_text(footer).as_str(), s.doc.plain_text(note).as_str()), ("Report 2026", "Since 2025"));
-    assert!(s.status.contains("the rest of the document was not searched"), "{}", s.status);
+    assert_eq!(answer["replaced"], json!(4), "{answer}");
+    assert_eq!((s.doc.plain_text(footer).as_str(), s.doc.plain_text(note).as_str()), ("Report 2026", "Since 2026"));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "In 2026 and 2026.\nLast");
+    assert_eq!((s.sel.focus.story, s.status.as_str()), (footer, "All done. We made 4 replacements."));
 }
 
 /// The header or footer of a first page or of the even pages is one only while the option for it is

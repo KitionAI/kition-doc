@@ -2777,8 +2777,8 @@ fn with_header() -> (Vec<u8>, u64) {
     (bytes, part)
 }
 
-/// False refusal (parts without a tool id): Replace All with the caret in a header
-/// searches that story only (`edit.rs` `replace_all`, `search(s, story)`), and a part had no tool
+/// False refusal (parts without a tool id): Replace All in a header that the step's `on` names
+/// searches that story only (`edit.rs` `replace_named`, `search(s, story)`), and a part had no tool
 /// id, so the write held every paragraph and the whole root. Now a part is named by what a save
 /// keeps (a header by its section and slot: `part:header-1-default`): the write rests on the
 /// header's paragraphs and paragraph list. A paragraph another agent or program adds to the
@@ -2786,12 +2786,10 @@ fn with_header() -> (Vec<u8>, u64) {
 #[tokio::test]
 async fn replace_all_in_a_header_rests_on_the_header() {
     let (bytes, part) = with_header();
-    let at = json!({ "story": { "part": part }, "path": [0], "off": 0 });
-    // An agent names a part's position by its number with `caret.set` (its `story` takes one).
-    let write = json!([
-        { "command": "caret.set", "params": { "pos": at } },
-        { "command": "edit.replace", "params": { "text": "note", "replacement": "N", "all": true } }
-    ]);
+    let read = json!({ "path": [0], "story": { "part": part } });
+    let answer = DocDocument::open(FILE, &bytes).unwrap().execute("file.paragraph", read).unwrap();
+    let header = format!("para:{:08X}", answer["paragraph"]["props"]["paragraphId"].as_u64().unwrap());
+    let write = json!([{ "command": "edit.replace", "on": [header], "params": { "text": "note", "replacement": "N", "all": true } }]);
     let end = json!({ "story": { "part": part }, "path": [0], "off": 12 });
     for outside in [false, true] {
         let f = Fixture::with(Guard::Premise, &bytes);
@@ -2817,6 +2815,33 @@ async fn replace_all_in_a_header_rests_on_the_header() {
         }
         f.run(Some(basis), write.clone()).await.unwrap();
         assert!(f.texts()[3].starts_with("New "), "outside {outside}: {:?}", f.texts());
+        f.close().await;
+    }
+}
+
+/// Replace All without a place searches the whole document, from a header as from the text: another
+/// writer's text in the body is searched too, so the write rests on it and must refuse.
+#[tokio::test]
+async fn replace_all_from_a_header_rests_on_the_whole_document() {
+    let (bytes, part) = with_header();
+    let at = json!({ "story": { "part": part }, "path": [0], "off": 0 });
+    // An agent names a part's position by its number with `caret.set` (its `story` takes one).
+    let write = json!([
+        { "command": "caret.set", "params": { "pos": at } },
+        { "command": "edit.replace", "params": { "text": "note", "replacement": "N", "all": true } }
+    ]);
+    for outside in [false, true] {
+        let f = Fixture::with(Guard::Premise, &bytes);
+        let basis = f.basis().await;
+        if outside {
+            f.colleague(&type_at(3, 0, "A note. "));
+        } else {
+            same_server(&f, &type_at(3, 0, "A note. ")).await;
+        }
+        let before = std::fs::read(f.root.join(FILE)).unwrap();
+        let error = f.run(Some(basis), write.clone()).await.unwrap_err();
+        assert_eq!(error["error"]["code"], "conflict", "outside {outside}: {error}");
+        assert_eq!(std::fs::read(f.root.join(FILE)).unwrap(), before, "a refused write leaves the file as it was");
         f.close().await;
     }
 }
