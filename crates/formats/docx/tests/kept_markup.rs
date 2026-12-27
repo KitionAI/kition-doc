@@ -657,3 +657,53 @@ fn a_field_in_the_code_of_a_cross_reference_over_paragraphs_stays() {
     assert_eq!(xml.matches("fldCharType=").count(), 6, "{xml}");
     assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
 }
+
+/// A field in a field's code keeps the formatting of its runs, its lock, and its place for a result
+/// that is empty, also where the result around it runs over paragraphs. One whose code is too long to be
+/// kept beside such a result is there all the same.
+#[test]
+fn a_field_in_a_code_keeps_its_runs_its_lock_and_its_empty_result() {
+    let run = |look: &str, inner: &str| format!("<w:r>{look}{inner}</w:r>");
+    let mark = |kind: &str| run("", &format!(r#"<w:fldChar w:fldCharType="{kind}"/>"#));
+    let code = |look: &str, text: &str| run(look, &format!(r#"<w:instrText xml:space="preserve">{text}</w:instrText>"#));
+    let red = r#"<w:rPr><w:color w:val="FF0000"/></w:rPr>"#;
+    let locked = run("", r#"<w:fldChar w:fldCharType="begin" w:fldLock="1"/>"#);
+    let inner = [locked, code("", " DOCPROPERTY "), code(red, "part"), code("", " "), mark("separate"), mark("end")].concat();
+    let words = |text: &str| run("", &format!("<w:t>{text}</w:t>"));
+    let field = |inner: &str, between: &str| {
+        let start = [mark("begin"), code("", " REF two"), inner.to_owned(), code("", r" \h "), mark("separate"), words("one")].concat();
+        format!("<w:p>{start}{between}{}{}</w:p>", words("beta"), mark("end"))
+    };
+    for between in ["", "</w:p><w:p>"] {
+        let (doc, written) = round_trip(&package(&field(&inner, between), "", &[]));
+        let xml = part(&written, "word/document.xml").unwrap();
+        assert_eq!(xml.matches("fldCharType=").count(), 6, "{xml}");
+        let mut rest = xml.as_str();
+        for next in [
+            "\"begin\"",
+            " REF two",
+            "w:fldLock=\"1\"",
+            " DOCPROPERTY ",
+            "FF0000",
+            ">part<",
+            "\"separate\"",
+            "\"end\"",
+            r" \h ",
+            "\"separate\"",
+            "one",
+            "beta",
+            "\"end\"",
+        ] {
+            rest = rest.split_once(next).unwrap_or_else(|| panic!("{next}: {xml}")).1;
+        }
+        assert_eq!(xml.matches("FF0000").count(), 1, "{xml}");
+        assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+    }
+    let long = format!("DOCPROPERTY {}", "x".repeat(1_100_000));
+    let inner = [mark("begin"), code("", &long), mark("separate"), words("2"), mark("end")].concat();
+    let (_, written) = round_trip(&package(&field(&inner, "</w:p><w:p>"), "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    for there in [long.as_str(), "REF two", ">one<", ">beta<"] {
+        assert!(xml.contains(there), "{} is there", there.get(..20).unwrap_or(there));
+    }
+}

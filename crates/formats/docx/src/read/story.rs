@@ -99,34 +99,44 @@ impl FieldState {
         let start = self.instr.len();
         self.push_code(result, &field.props);
         self.code_fields.push(CodeField { start, len: self.instr.len() - start, instr });
-        let mut markup = field.code_markup(false);
-        if !result.is_empty() {
-            markup.push(element("w:fldChar", &[("w:fldCharType", "separate")], Vec::new()));
-            markup.push(text_element("w:t", result));
+        let mut markup = field.code_markup();
+        let mut add = |look: &El, e: El| markup.extend([look.clone(), e]);
+        let own = look(&field.props);
+        if field.phase == Phase::Result {
+            add(&own, element("w:fldChar", &[("w:fldCharType", "separate")], Vec::new()));
+            // Its result, one text for the words that look alike.
+            let mut texts: Vec<(&CharProps, String)> = Vec::new();
+            for (item, props) in &field.buf {
+                let text = match item {
+                    Item::Text(text) => text.as_str(),
+                    Item::Obj(object) => object.plain_text(),
+                };
+                match texts.last_mut() {
+                    Some((of, before)) if *of == props => before.push_str(text),
+                    _ => texts.push((props, text.to_owned())),
+                }
+            }
+            for (props, text) in texts.into_iter().filter(|(_, text)| !text.is_empty()) {
+                add(&look(props), text_element("w:t", &text));
+            }
         }
-        markup.push(element("w:fldChar", &[("w:fldCharType", "end")], Vec::new()));
+        add(&own, element("w:fldChar", &[("w:fldCharType", "end")], Vec::new()));
         self.nested.push(markup);
     }
 
-    /// The field from its start to the end of its code, one element a run; with `looks`, before one
-    /// that has not the field's formatting its own (`w:rPr`).
-    fn code_markup(&self, looks: bool) -> Vec<El> {
-        let mut out = vec![element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone())];
-        let piece = |out: &mut Vec<El>, from: usize, to: usize, look: Option<El>| {
-            if let Some(piece) = self.instr.get(from..to).filter(|p| !p.is_empty()) {
-                out.extend(look);
-                out.push(text_element("w:instrText", piece));
-            }
-        };
+    /// The field from its start to the end of its code, one element a run, each after its formatting
+    /// (`w:rPr`).
+    fn code_markup(&self) -> Vec<El> {
+        let kind = ("w:fldCharType", "begin");
+        let begin = if self.locked { element("w:fldChar", &[kind, ("w:fldLock", "1")], self.start.clone()) } else { element("w:fldChar", &[kind], self.start.clone()) };
+        let mut out = vec![look(&self.props), begin];
         let text = |out: &mut Vec<El>, from: usize, to: usize| {
-            if !looks {
-                return piece(out, from, to, None);
-            }
             let mut at = 0;
             for run in &self.code_runs {
                 let end = at + run.len;
-                let look = Some(&run.props).filter(|props| **props != self.props).map(look);
-                piece(out, at.max(from), end.min(to), look);
+                if let Some(piece) = self.instr.get(at.max(from)..end.min(to)).filter(|piece| !piece.is_empty()) {
+                    out.extend([look(&run.props), text_element("w:instrText", piece)]);
+                }
                 at = end;
             }
         };
@@ -140,15 +150,26 @@ impl FieldState {
         out
     }
 
-    /// The markup to keep with the field ([`WrapperKind::Field`]): what its start holds, or its
-    /// whole code when a field nested there would lose something without it.
-    fn mark(&self) -> Option<El> {
-        let begins = |m: &Vec<El>| m.iter().filter(|e| e.attr("w:fldCharType") == Some("begin")).count();
-        let deep = |m: &Vec<El>| begins(m) > 1 || m.first().is_some_and(|e| !e.kids.is_empty());
-        // The start of a range field has no runs of its code.
-        let looks = self.range && !self.code().1.is_empty();
-        if looks || self.nested.iter().any(|m| self.range || deep(m)) {
-            return Some(element("w:r", &[], self.code_markup(looks)));
+    /// The markup to keep with the field ([`WrapperKind::Field`]): what its start holds, or its whole
+    /// code where that says more than the field does without it: a field nested in it with formatting,
+    /// data or a lock of its own, and for a range field any nested field and any formatting. With
+    /// `looks`, before each element that has not the field's formatting its own (`w:rPr`).
+    fn mark(&self, looks: bool) -> Option<El> {
+        let formatted = !self.code().1.is_empty();
+        if self.nested.is_empty() && !(self.range && formatted) {
+            return (!self.start.is_empty()).then(|| element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone()));
+        }
+        let own = look(&self.props);
+        // Nothing is said of one that a field with this code alone is not written with.
+        let plain = |markup: &Vec<El>| {
+            let begins = markup.iter().filter(|e| e.attr("w:fldCharType") == Some("begin")).count();
+            let start = markup.iter().find(|e| e.name == "w:fldChar");
+            begins == 1 && start.is_some_and(|e| e.kids.is_empty() && e.attrs.len() == 1) && markup.iter().all(|e| e.name != "w:rPr" || *e == own)
+        };
+        if self.range || formatted || !self.nested.iter().all(plain) {
+            let mut code = self.code_markup();
+            code.retain(|e| e.name != "w:rPr" || (looks && *e != own));
+            return Some(element("w:r", &[], code));
         }
         (!self.start.is_empty()).then(|| element("w:fldChar", &[("w:fldCharType", "begin")], self.start.clone()))
     }
@@ -1010,16 +1031,20 @@ impl Reader<'_> {
         if !f.spilled && !nested_in_instr && is_range_instr(&f.instr) {
             f.range = true;
             let obj = InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked };
-            let props = self.field_props(f);
+            let (props, _) = self.field_props(f);
             self.emit_obj(sc, pb, obj, &props);
         }
     }
 
-    /// The formatting a field's object takes, with the markup kept with it.
-    fn field_props(&mut self, f: &FieldState) -> CharProps {
+    /// The formatting a field's object takes, with the markup kept with it, and whether that could be
+    /// kept: markup that is too long is without the formatting of its parts, or there is none.
+    fn field_props(&mut self, f: &FieldState) -> (CharProps, bool) {
         let mut props = f.props.clone();
-        props.sdt.extend(f.mark().and_then(|e| self.mark(&e)));
-        props
+        let Some(whole) = f.mark(true) else { return (props, true) };
+        let kept = self.mark(&whole).or_else(|| self.mark(&f.mark(false)?));
+        let is_kept = kept.is_some();
+        props.sdt.extend(kept);
+        (props, is_kept)
     }
 
     fn end_field(&mut self, sc: &mut StoryCtx, pb: &mut PB) {
@@ -1046,7 +1071,7 @@ impl Reader<'_> {
             f.range = true;
         }
         if f.range {
-            let props = self.field_props(&f);
+            let (props, _) = self.field_props(&f);
             self.emit_obj(sc, pb, InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked }, &props);
             for (item, props) in std::mem::take(&mut f.buf) {
                 match item {
@@ -1073,7 +1098,7 @@ impl Reader<'_> {
             return;
         }
         let obj = InlineObject::Field { instr, result, locked: f.locked, code_runs, code_fields };
-        let props = self.field_props(&f);
+        let (props, _) = self.field_props(&f);
         self.emit_obj(sc, pb, obj, &props);
     }
 
@@ -1089,7 +1114,12 @@ impl Reader<'_> {
             let (instr, code_runs, code_fields) = f.code();
             // The fields in its code are in the markup kept with its start ([`FieldState::mark`]).
             f.range = f.phase == Phase::Result && is_ref_instr(&instr);
-            let props = self.field_props(f);
+            let (mut props, kept) = self.field_props(f);
+            if f.range && !kept {
+                // Too much is in its code to be kept beside it: a field that holds its own code.
+                f.range = false;
+                props = self.field_props(f).0;
+            }
             let obj = if f.range {
                 InlineObject::FieldStart { instr, locked: f.locked }
             } else {
