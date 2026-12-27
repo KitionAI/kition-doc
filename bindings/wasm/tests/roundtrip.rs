@@ -568,6 +568,25 @@ fn tracked_changes_survive_save_and_reopen() {
     assert_survives_save_and_reopen(&mut doc);
 }
 
+/// A paragraph whose words were all deleted while changes are tracked, and an empty one something was
+/// typed in: the file says that the words came or went, and not the paragraphs.
+#[test]
+fn an_emptied_paragraph_is_still_one_in_the_file() {
+    for (answer, left) in [("change.acceptAll", ["One", "", "New", "Four"]), ("change.rejectAll", ["One", "Two", "", "Four"])] {
+        let mut doc = new_document();
+        write_paragraphs(&mut doc, &["One", "Two", "", "Four"]);
+        exec(&mut doc, "change.track", json!({ "value": true }));
+        select(&mut doc, &[1], 0, 3);
+        exec(&mut doc, "text.delete", json!({}));
+        caret(&mut doc, &[2], 0);
+        exec(&mut doc, "text.insert", json!({ "text": "New" }));
+        let mut doc = DocDocument::open(NAME, &doc.save(Some(NAME)).unwrap()).unwrap();
+        assert_eq!(changes(&mut doc), json!([["delete", "", "Two"], ["insert", "", "New"]]));
+        exec(&mut doc, answer, json!({}));
+        assert_eq!(texts(&mut doc), left, "{answer}");
+    }
+}
+
 #[test]
 fn notes_captions_and_contents_levels_survive_save_and_reopen() {
     let mut doc = new_document();

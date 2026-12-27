@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-emptied-paragraph-keeps-its-mark
+feature: doc.review.track-changes
+intent: >-
+  With changes tracked, deleting all the words of a paragraph deletes the words and not the
+  paragraph: accepted, the paragraph is there and empty. Words typed in an empty paragraph and
+  rejected leave that paragraph. So does the document saved and opened again. What file.compare
+  marks gives the revised text when it is accepted and the original one when it is rejected,
+  paragraph for paragraph, also where paragraphs came or went at the end.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: an_emptied_paragraph_is_still_one_in_the_file
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

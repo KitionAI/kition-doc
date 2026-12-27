@@ -80,3 +80,62 @@ fn text_too_big_for_a_table_is_not_converted() {
     run(&mut s, "table.fromText", json!({ "separator": "tab" }));
     assert_eq!(s.doc.body[0].as_table().unwrap().rows[0].cells.len(), 63);
 }
+
+fn paragraphs(s: &Session) -> Vec<String> {
+    s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).collect()
+}
+
+/// With changes tracked, all the words of a paragraph deleted are the words and not the paragraph:
+/// accepted, it is there and empty, and rejected, it has its words again.
+#[test]
+fn a_paragraph_emptied_while_tracking_stays() {
+    for (answer, left) in [("change.acceptAll", ["One", "", "Three"]), ("change.rejectAll", ["One", "Two", "Three"])] {
+        let mut s = Session::new(Document::from_text("One\nTwo\nThree"));
+        run(&mut s, "change.track", json!({ "value": true }));
+        select(&mut s, 1, 0, 3);
+        run(&mut s, "text.delete", json!({}));
+        assert_eq!(paragraphs(&s), ["One", "Two", "Three"], "marked");
+        run(&mut s, answer, json!({}));
+        assert_eq!(paragraphs(&s), left, "{answer}");
+    }
+}
+
+/// Words typed in an empty paragraph while changes are tracked, and rejected: the paragraph was there.
+#[test]
+fn an_empty_paragraph_stays_when_the_words_typed_in_it_are_rejected() {
+    for (answer, left) in [("change.acceptAll", ["One", "Two", "Three"]), ("change.rejectAll", ["One", "", "Three"])] {
+        let mut s = Session::new(Document::from_text("One\n\nThree"));
+        run(&mut s, "change.track", json!({ "value": true }));
+        select(&mut s, 1, 0, 0);
+        run(&mut s, "text.insert", json!({ "text": "Two" }));
+        run(&mut s, answer, json!({}));
+        assert_eq!(paragraphs(&s), left, "{answer}");
+    }
+}
+
+/// What `file.compare` marks is the difference: accepted, the document is the revised one, and
+/// rejected, it is the original, paragraph for paragraph.
+#[test]
+fn a_comparison_accepted_is_the_revised_text_and_rejected_the_original() {
+    let texts = [
+        "One\nTwo\nThree",
+        "One\nThree",
+        "Two\nThree",
+        "One\nTwo",
+        "One",
+        "One\n\nThree",
+        "One\nTwo\nThree\nFour\nFive",
+        "Zero\nOne\nTwo\nThree",
+        "One\nOther\nThree",
+    ];
+    for original in texts {
+        for revised in texts {
+            for (answer, left) in [("change.acceptAll", revised), ("change.rejectAll", original)] {
+                let mut s = Session::new(Document::from_text(original));
+                run(&mut s, "file.compare", json!({ "text": revised }));
+                run(&mut s, answer, json!({}));
+                assert_eq!(paragraphs(&s).join("\n"), left, "{original:?} against {revised:?}, {answer}");
+            }
+        }
+    }
+}
