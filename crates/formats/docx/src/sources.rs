@@ -6,6 +6,7 @@
 //! shows (editors, an edition, the day a page was read), and that stays.
 
 use kition_doc_doc::{Document, Source};
+use quick_xml::events::Event;
 
 use crate::doc_id::CUSTOM_XML;
 use crate::package::{KEPT_PARTS, rel_is};
@@ -13,8 +14,9 @@ use crate::xml::{self, El, Node, esc};
 
 /// The bibliography's namespace, `b` in this crate's names.
 pub(crate) const NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography";
-/// The `ds:itemID` of a part made here.
-const ITEM_ID: &str = "{0D5E3A71-52C4-4B0F-8E29-6B697469736F}";
+/// The `ds:itemID` of a part made here, without the end that makes it another where one has it.
+const ITEM_ID: &str = "{0D5E3A71-52C4-4B0F-8E29-";
+const ITEM_ID_END: u64 = 0x6B69_7469_736F;
 
 /// The citation styles as a file names them: Kition's word, the stylesheet office programs write
 /// them with, its name and its version.
@@ -49,7 +51,7 @@ fn texts(s: &mut Source) -> [&mut String; 8] {
 
 /// The document's sources and the style of its citations as the file has them.
 pub(crate) fn read(doc: &mut Document) {
-    if let Some((_, root)) = kept(doc) {
+    if let Some((_, _, root)) = kept(doc) {
         doc.sources = sources(&root);
         doc.settings.citation_style = style(&root).map(str::to_owned);
     }
@@ -58,23 +60,34 @@ pub(crate) fn read(doc: &mut Document) {
 /// The citation style a file names, by its name or else by its stylesheet; `None` for one Kition
 /// does not have, which stays in the file as it is until another is chosen.
 fn style(root: &El) -> Option<&'static str> {
-    let name = root.attr("StyleName").filter(|name| !name.trim().is_empty());
-    let sheet = || root.attr("SelectedStyle").map(|path| path.rsplit(['\\', '/']).next().unwrap_or(path));
-    let name = name.or_else(sheet)?.trim().to_ascii_lowercase();
-    STYLES.iter().map(|[word, ..]| *word).find(|word| name.starts_with(word))
+    let says = |name: &str| root.attr(name).map(|text| text.trim().to_ascii_lowercase()).filter(|text| !text.is_empty());
+    let file = |path: &str| path.rsplit(['\\', '/']).next().map(str::to_ascii_lowercase);
+    let name = says("StyleName");
+    let sheet = says("SelectedStyle").as_deref().and_then(file);
+    let is = |[word, own, ..]: &&[&str; 4]| match &name {
+        // `APA`, `APA Fifth Edition`, `IEEE - Reference Order`; a style of someone's own begins as it likes.
+        Some(name) => name
+            .strip_prefix(word)
+            .is_some_and(|rest| matches!(rest, "" | " 2006" | " - reference order") || (rest.starts_with(' ') && rest.ends_with(" edition"))),
+        None => sheet.is_some() && (sheet == file(own) || sheet == Some(format!("{word}.xsl"))),
+    };
+    STYLES.iter().find(is).map(|[word, ..]| *word)
 }
 
 /// The part to write when the document's sources or its citation style are not the ones its file had:
 /// the name of the file's part to put it in, if it has one, and its bytes.
 pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
-    let (name, root) = match kept(doc) {
-        Some((name, root)) => (Some(name), root),
-        None => (None, El { name: "b:Sources".into(), ..Default::default() }),
+    let (name, bytes, root) = match kept(doc) {
+        Some((name, bytes, root)) => (Some(name), bytes, root),
+        None => (None, &[][..], El { name: "b:Sources".into(), ..Default::default() }),
     };
     let chosen = doc.settings.citation_style.as_deref().filter(|word| style(&root) != Some(word));
     let chosen = chosen.and_then(|word| STYLES.iter().find(|[name, ..]| *name == word));
-    if sources(&root) == doc.sources && chosen.is_none() {
-        return None;
+    if sources(&root) == doc.sources {
+        let [_, named @ ..] = chosen?;
+        if let Some(bytes) = std::str::from_utf8(bytes).ok().and_then(|text| styled(text, named)) {
+            return Some((name, bytes.into_bytes()));
+        }
     }
     let mut old: Vec<&El> = root.els().filter(|e| e.name == "b:Source").collect();
     let mut out = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{}<b:Sources"#, "\n");
@@ -108,23 +121,68 @@ pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
     Some((name, out.into_bytes()))
 }
 
-/// The properties part of a part made here.
-pub(crate) fn props_xml() -> Vec<u8> {
+/// The part `text` with the citation style `named` in the first element's tag, and all else as it is.
+/// `None` where that is no tag of a part with sources.
+fn styled(text: &str, named: &[&str; 3]) -> Option<String> {
+    let mut reader = quick_xml::Reader::from_str(text);
+    let (from, to) = loop {
+        let from = usize::try_from(reader.buffer_position()).ok()?;
+        match reader.read_event().ok()? {
+            Event::Start(_) | Event::Empty(_) => break (from, usize::try_from(reader.buffer_position()).ok()?),
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    let tag = text.get(from..to)?;
+    let mut end = tag.strip_suffix("/>").or(tag.strip_suffix('>'))?.trim_end().len();
+    let mut out = tag.to_owned();
+    // The attributes, from the last to the first, so that the places before stay.
+    let mut own = Vec::new();
+    let mut at = tag.find(char::is_whitespace).unwrap_or(end);
+    while let Some(equals) = tag.get(at..end).and_then(|rest| rest.find('=')) {
+        let name = tag.get(at..at + equals)?.trim();
+        let value = tag.get(at + equals + 1..end)?;
+        let open = value.find(['"', '\''])?;
+        let quote = value.get(open..)?.chars().next()?;
+        let start = at + equals + 1 + open + 1;
+        at = start + tag.get(start..end)?.find(quote)?;
+        own.push((name, start..at));
+        at += 1;
+    }
+    for (name, range) in own.iter().rev() {
+        if let Some((_, value)) = STYLE_ATTRIBUTES.iter().zip(named).find(|(own, _)| *own == name) {
+            let value = esc(value);
+            end = end + value.len() - range.len();
+            out.replace_range(range.clone(), &value);
+        }
+    }
+    let missing = STYLE_ATTRIBUTES.iter().zip(named).filter(|(name, _)| !own.iter().any(|(own, _)| own == *name));
+    out.insert_str(end, &missing.map(|(name, value)| format!(r#" {name}="{}""#, esc(value))).collect::<String>());
+    Some([text.get(..from)?, &out, text.get(to..)?].concat())
+}
+
+/// The properties part of a part made here, by an id that none of the `others` in the package says.
+pub(crate) fn props_xml<'a>(others: impl Iterator<Item = &'a [u8]> + Clone) -> Vec<u8> {
+    let says = |bytes: &[u8], id: &str| bytes.windows(id.len()).any(|window| window.eq_ignore_ascii_case(id.as_bytes()));
+    let ids = (ITEM_ID_END..).map(|end| format!("{ITEM_ID}{end:012X}}}"));
+    let id = ids.into_iter().find(|id| !others.clone().any(|bytes| says(bytes, id))).unwrap_or_default();
     format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>{}<ds:datastoreItem ds:itemID="{ITEM_ID}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>{}<ds:datastoreItem ds:itemID="{id}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs><ds:schemaRef ds:uri="{NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>"#,
         "\n"
     )
     .into_bytes()
 }
 
-/// The file's part that holds sources, among those kept as it had them, and its name.
-fn kept(doc: &Document) -> Option<(String, El)> {
+/// The file's part that holds sources, among those kept as it had them: its name, its bytes and what
+/// they say.
+fn kept(doc: &Document) -> Option<(String, &[u8], El)> {
     let parts = doc.passthrough.get(KEPT_PARTS)?;
     String::from_utf8_lossy(parts).lines().find_map(|line| {
         let mut fields = line.split('\t').skip(1);
         let (kind, part) = (fields.next()?, fields.next()?);
-        let root = xml::parse(doc.passthrough.get(part).filter(|_| rel_is(kind, CUSTOM_XML))?).ok()?;
-        (root.name == "b:Sources").then(|| (part.to_owned(), root))
+        let bytes = doc.passthrough.get(part).filter(|_| rel_is(kind, CUSTOM_XML))?.as_slice();
+        let root = xml::parse(bytes).ok()?;
+        (root.name == "b:Sources").then(|| (part.to_owned(), bytes, root))
     })
 }
 

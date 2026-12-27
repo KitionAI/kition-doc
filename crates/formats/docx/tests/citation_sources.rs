@@ -19,6 +19,10 @@ fn file() -> Vec<u8> {
 }
 
 fn file_with(sources: &str) -> Vec<u8> {
+    file_of(sources, PROPS)
+}
+
+fn file_of(sources: &str, props: &str) -> Vec<u8> {
     let body = concat!(
         r#"<w:p><w:r><w:t xml:space="preserve">Teams share. </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
         r#"<w:r><w:instrText xml:space="preserve"> CITATION Che21 \p 12 \l 1033 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
@@ -38,7 +42,7 @@ fn file_with(sources: &str) -> Vec<u8> {
             format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/customXml" Target="../customXml/item1.xml"/></Relationships>"#),
         ),
         ("customXml/item1.xml", sources.to_owned()),
-        ("customXml/itemProps1.xml", PROPS.to_owned()),
+        ("customXml/itemProps1.xml", props.to_owned()),
         (
             "customXml/_rels/item1.xml.rels",
             format!(r#"<Relationships {RELS}><Relationship Id="rId1" Type="{OFFICE}/customXmlProps" Target="itemProps1.xml"/></Relationships>"#),
@@ -183,4 +187,66 @@ fn the_citation_style_is_saved_and_read_back() {
     d.settings.citation_style = Some("mla".into());
     let again = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
     assert_eq!(again.settings.citation_style.as_deref(), Some("mla"));
+}
+
+/// Another style is three attributes: the rest of the part stays byte for byte, with what Kition does not
+/// know of it.
+#[test]
+fn another_citation_style_changes_nothing_else_of_the_list() {
+    let part = |styled: &str| {
+        format!(
+            "<?xml version=\"1.0\"?><!-- by hand -->\r\n<x:Sources  xmlns:x=\"http://schemas.openxmlformats.org/officeDocument/2006/bibliography\" {styled} xmlns:i='http://www.w3.org/2001/XMLSchema-instance' xmlns:o=\"urn:other\" o:kept='a > b' ><x:Source i:type=\"o:Old\"><x:Tag>Che21</x:Tag><!-- kept --><o:Shelf o:row=\"3\"/></x:Source></x:Sources >\n"
+        )
+    };
+    let mla = r#"SelectedStyle="\MLASeventhEditionOfficeOnline.xsl" StyleName='MLA' Version="7""#;
+    let file = file_with(&part(r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName='APA' Version="6""#));
+    let mut d = kition_doc_docx::read(&file).unwrap();
+    d.settings.citation_style = Some("mla".into());
+    assert_eq!(items(&kition_doc_docx::write(&d).unwrap())[0].1, part(mla));
+    // One the list does not have is written after the others.
+    let mut d = kition_doc_docx::read(&file_with(&part("Version='6'"))).unwrap();
+    d.settings.citation_style = Some("mla".into());
+    let list = items(&kition_doc_docx::write(&d).unwrap())[0].1.clone();
+    let added = r#" SelectedStyle="\MLASeventhEditionOfficeOnline.xsl" StyleName="MLA""#;
+    assert_eq!(list, part("Version='7'").replace("o:kept='a > b' >", &format!("o:kept='a > b'{added} >")));
+}
+
+/// A style of someone's own is none of Kition's, though its name begins as one: another can be chosen.
+#[test]
+fn a_style_that_begins_as_another_is_not_that_one() {
+    for (sheet, name) in [(r"\MLAHouse.xsl", "MLAHouse"), (r"\MLA House.xsl", "MLA House"), (r"\MLAHouse.xsl", "")] {
+        let own = format!(r#"SelectedStyle="{sheet}" StyleName="{name}""#);
+        let list = SOURCES.replace(r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA" Version="6""#, &own);
+        let mut d = kition_doc_docx::read(&file_with(&list)).unwrap();
+        assert_eq!(d.settings.citation_style, None, "{own}");
+        d.settings.citation_style = Some("mla".into());
+        let list = items(&kition_doc_docx::write(&d).unwrap())[0].1.clone();
+        assert!(list.contains(r#" StyleName="MLA""#) && !list.contains("House"), "{list}");
+    }
+}
+
+/// A new list of sources has an id that no other part of the file has, also where one has the usual.
+#[test]
+fn a_new_list_of_sources_has_an_id_of_its_own() {
+    let id = |props: &str| props.split("itemID=\"").nth(1).unwrap().split('"').next().unwrap().to_owned();
+    let mut d = Document::from_text("Ports grow.");
+    d.sources = vec![source("Oko19", "Quays")];
+    let properties = |bytes: &[u8]| {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let names: Vec<String> = zip.file_names().filter(|name| name.starts_with("customXml/itemProps")).map(str::to_owned).collect();
+        let mut ids = Vec::new();
+        for name in names {
+            let mut text = String::new();
+            zip.by_name(&name).unwrap().read_to_string(&mut text).unwrap();
+            ids.push(id(&text));
+        }
+        ids
+    };
+    let usual = properties(&kition_doc_docx::write(&d).unwrap())[0].clone();
+    let taken = PROPS.replace(&id(PROPS), &usual.to_ascii_lowercase());
+    let mut other = kition_doc_docx::read(&file_of("<form xmlns=\"urn:form\"/>", &taken)).unwrap();
+    other.sources.clone_from(&d.sources);
+    let ids = properties(&kition_doc_docx::write(&other).unwrap());
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert!(!ids[0].eq_ignore_ascii_case(&ids[1]), "{ids:?}");
 }

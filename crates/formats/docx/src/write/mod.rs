@@ -664,7 +664,10 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
     if let Some((kept, bytes)) = crate::sources::part(doc) {
         match wr.embeds.parts.iter_mut().find(|(name, ..)| kept.as_deref() == Some(name.as_str())) {
             Some((_, old, ..)) => *old = bytes,
-            None => own.push((bytes, crate::sources::props_xml())),
+            None => {
+                let others = wr.embeds.parts.iter().map(|(_, bytes, ..)| bytes.as_slice()).filter(|bytes| bytes.len() < 64 * 1024);
+                own.push((bytes, crate::sources::props_xml(others)));
+            }
         }
     }
     let free =
