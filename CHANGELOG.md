@@ -6,6 +6,7 @@
 - Deleting all the words of a paragraph with Track Changes on leaves the paragraph when the change is accepted, and rejecting the words typed in an empty one leaves that one. The paragraph went with its words, or joined the next. What `file.compare` marks gives, accepted or rejected, the revised text or the original paragraph for paragraph.
 - A cross-reference whose result begins in one paragraph and ends in another, in a table's cell too, keeps its field around all of it. The field was left empty beside the text, which updating it then repeated.
 - A space before or after a paragraph given in points holds where the paragraph or its style had an automatic one or one in lines, on the page and in other office programs. They kept showing the other.
+- Rejecting an empty paragraph that was put in before a heading leaves the heading one. It became an ordinary paragraph.
 - The citation style is saved in a `.docx`, where other office programs keep it, and read from files those made. A file opened again had APA whatever was chosen.
 - A paragraph parted at a dropped letter, or with other text in the letter's place, is saved in a `.docx` with the lines it has. It got the letter's tall line, and joined the next paragraph where a whole word was dropped.
 - A document whose pictures are not where it is opened says so as it opens: a `.kdoc` names its pictures, so its file alone, copied or mailed, comes without them. The notice says how many are missing, on which pages, and that Send a Copy takes them along.

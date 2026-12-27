@@ -4,7 +4,8 @@ feature: doc.review.track-changes
 intent: >-
   With changes tracked, deleting all the words of a paragraph deletes the words and not the
   paragraph: accepted, the paragraph is there and empty. Words typed in an empty paragraph and
-  rejected leave that paragraph. So does the document saved and opened again. What file.compare
+  rejected leave that paragraph, and rejecting an empty paragraph put in before a heading leaves the
+  heading one. So does the document saved and opened again. What file.compare
   marks gives the revised text when it is accepted and the original one when it is rejected,
   paragraph for paragraph, also where paragraphs came or went at the end.
 layer: gate

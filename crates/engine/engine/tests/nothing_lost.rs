@@ -4,7 +4,7 @@
 
 use kition_doc_engine::Session;
 use kition_doc_engine::doc::para::InlineObject;
-use kition_doc_engine::doc::{Document, Pos, StoryRef};
+use kition_doc_engine::doc::{Document, Path, Pos, StoryRef};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, v: Value) -> Value {
@@ -138,4 +138,19 @@ fn a_comparison_accepted_is_the_revised_text_and_rejected_the_original() {
             }
         }
     }
+}
+
+/// An empty paragraph that came before a heading and is rejected leaves the heading one.
+#[test]
+fn a_heading_stays_one_when_the_empty_paragraph_before_it_is_rejected() {
+    let mut s = Session::new(Document::from_text("Heading\nText"));
+    select(&mut s, 0, 0, 0);
+    run(&mut s, "paragraph.style", json!({ "style": "Heading1" }));
+    let heading = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().props.clone();
+    assert!(heading.style.is_some());
+    run(&mut s, "file.compare", json!({ "text": "\nHeading\nText" }));
+    assert_eq!(paragraphs(&s), ["", "Heading", "Text"]);
+    run(&mut s, "change.rejectAll", json!({}));
+    assert_eq!(paragraphs(&s), ["Heading", "Text"]);
+    assert_eq!(s.doc.para(StoryRef::Body, &Path::top(0)).unwrap().props, heading);
 }
