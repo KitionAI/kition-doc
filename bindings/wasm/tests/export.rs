@@ -53,8 +53,8 @@ fn exports_one_page_as_a_png_at_a_scale() {
 #[test]
 fn refuses_a_format_or_page_it_cannot_write() {
     let mut doc = document();
-    let error = doc.execute("file.export", json!({ "format": "docx" })).unwrap_err();
-    assert!(error.contains("pdf") && error.contains("png"), "{error}");
+    let error = doc.execute("file.export", json!({ "format": "odt" })).unwrap_err();
+    assert!(error.contains("pdf") && error.contains("png") && error.contains("docx"), "{error}");
     let error = doc.execute("file.export", json!({ "format": "png", "pages": "9" })).unwrap_err();
     assert!(error.contains("no page 9"), "{error}");
     assert!(doc.execute("file.export", json!({})).is_err(), "a format is required");
