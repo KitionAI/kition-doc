@@ -8,7 +8,7 @@
 
 use base64::Engine as _;
 use kition_doc_engine::Session;
-use kition_doc_engine::doc::{Document, Pos, StoryRef};
+use kition_doc_engine::doc::{Block, Document, InlineObject, Pos, PropValue, Source, StoryRef, Table};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
@@ -76,6 +76,65 @@ fn a_control_character_is_not_left_out_of_a_word_document() {
         assert_eq!(whole.plain_text(StoryRef::Body), "The quay wall");
     }
     assert!(bytes(&run(&mut three_pages(), "file.export", json!({ "format": "docx" }))).starts_with(b"PK"));
+}
+
+/// So it is with all else a person wrote that the file says: a source of the bibliography, a property of
+/// the document, a link's address, a style's name, in a table too. There a page break is one that is lost,
+/// and in what a field shows it is a page break.
+#[test]
+fn a_control_character_beside_the_text_is_not_left_out_either() {
+    type Put = fn(&mut Document, &str);
+    fn first(doc: &mut Document) -> &mut kition_doc_engine::doc::Paragraph {
+        let block = doc.body.iter_mut().map(std::sync::Arc::make_mut);
+        let paragraph = block.map(|block| match block {
+            Block::Para(p) => p,
+            Block::Table(t) => match std::sync::Arc::make_mut(&mut t.rows[0].cells[0].blocks[0]) {
+                Block::Para(p) => p,
+                Block::Table(_) => panic!("a paragraph"),
+            },
+        });
+        paragraph.into_iter().next().unwrap()
+    }
+    let places: [(&str, Put); 6] = [
+        ("a source", |doc, text| doc.sources.push(Source { tag: "Quay".into(), title: text.into(), ..Default::default() })),
+        ("a property", |doc, text| doc.properties.title = text.into()),
+        ("a property of its own", |doc, text| _ = doc.properties.custom.insert("Quay".into(), PropValue::Text(text.into()))),
+        ("a link", |doc, text| first(doc).runs[0].props.link = Some(text.into())),
+        ("a bookmark", |doc, text| {
+            let name = InlineObject::BookmarkStart { name: text.into() };
+            _ = first(doc).insert_object(0, name, &Default::default());
+        }),
+        ("a style", |doc, text| doc.styles.get_mut("Normal").unwrap().name = text.into()),
+    ];
+    for table in [false, true] {
+        for (place, put) in &places {
+            for c in ['\u{1}', '\u{FFFE}', '\u{C}'] {
+                let mut doc = Document::from_text("The quay wall");
+                if table {
+                    let mut around = Table::new(1, 1, 100.0);
+                    around.rows[0].cells[0].blocks = std::mem::take(&mut doc.body);
+                    doc.body = vec![std::sync::Arc::new(Block::Table(around))];
+                    doc.ensure_nonempty();
+                }
+                put(&mut doc, &format!("Old{c}Harbour"));
+                let mut s = Session::new(doc);
+                let refused = s.run("file.export", &json!({ "format": "docx" })).unwrap_err().to_string();
+                assert!(refused.contains(&format!("U+{:04X}", u32::from(c))) && refused.contains("OldHarbour"), "{place}: {refused}");
+            }
+        }
+    }
+    let mut doc = Document::from_text("Page ");
+    let shown = |result: &str| InlineObject::Field {
+        instr: "QUOTE".into(),
+        result: result.into(),
+        locked: false,
+        code_runs: Vec::new(),
+        code_fields: Vec::new(),
+    };
+    first(&mut doc).insert_object(5, shown("one\u{C}two"), &Default::default()).unwrap();
+    let exported = bytes(&run(&mut Session::new(doc), "file.export", json!({ "format": "docx" })));
+    let read = kition_doc_engine::io::open_bytes("copy.docx", &exported).unwrap();
+    assert!(read.plain_text(StoryRef::Body).contains("one\u{C}two"), "{:?}", read.plain_text(StoryRef::Body));
 }
 
 #[test]

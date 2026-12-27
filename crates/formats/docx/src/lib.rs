@@ -155,34 +155,57 @@ pub fn empty_pictures(doc: &kition_doc_doc::Document) -> usize {
 }
 
 /// The first character of `doc` that no Word document can hold (a control character, which XML has not),
-/// with some of the text it is in.
+/// with some of the text it is in: in its paragraphs, and in all else that is written of it.
 pub fn unwritable(doc: &kition_doc_doc::Document) -> Option<(char, String)> {
-    // A page's and a column's break are written as what they are.
-    let wrong = |c: &char| !xml::xml_char_ok(*c) && !matches!(*c, kition_doc_doc::para::PAGE_BREAK | kition_doc_doc::para::COLUMN_BREAK);
-    let in_text = |text: &str| {
-        let at = text.chars().position(|c| wrong(&c))?;
+    type Found = Option<(char, String)>;
+    /// In a paragraph (and in what a field shows there) a page's and a column's break are written as what
+    /// they are.
+    fn in_text(text: &str, breaks: bool) -> Found {
+        let is_break = |c: char| breaks && matches!(c, kition_doc_doc::para::PAGE_BREAK | kition_doc_doc::para::COLUMN_BREAK);
+        let at = text.chars().position(|c| !xml::xml_char_ok(c) && !is_break(c))?;
         let near = text.chars().skip(at.saturating_sub(20)).take(40).filter(|c| xml::xml_char_ok(*c) && *c != kition_doc_doc::para::OBJ);
         Some((text.chars().nth(at)?, near.collect::<String>()))
-    };
-    fn walk(value: &serde_json::Value, found: &dyn Fn(&str) -> Option<(char, String)>) -> Option<(char, String)> {
+    }
+    fn walk(value: &serde_json::Value) -> Found {
         match value {
-            serde_json::Value::String(text) => found(text),
-            serde_json::Value::Array(all) => all.iter().find_map(|value| walk(value, found)),
-            serde_json::Value::Object(all) => all.values().find_map(|value| walk(value, found)),
+            serde_json::Value::String(text) => in_text(text, false),
+            serde_json::Value::Array(all) => all.iter().find_map(walk),
+            serde_json::Value::Object(all) => all.iter().find_map(|(name, value)| match value {
+                serde_json::Value::String(text) if name == "result" && all.contains_key("code") => in_text(text, true),
+                value => in_text(name, false).or_else(|| walk(value)),
+            }),
             _ => None,
         }
     }
-    let stories = std::iter::once(kition_doc_doc::StoryRef::Body).chain(doc.parts.keys().map(|part| kition_doc_doc::StoryRef::Part(*part)));
-    for story in stories {
-        for paragraph in doc.para_paths(story).iter().filter_map(|path| doc.para(story, path)) {
-            let objects = || paragraph.objects.iter().filter_map(|object| serde_json::to_value(object).ok()).find_map(|value| walk(&value, &in_text));
-            if let Some(found) = in_text(&paragraph.text).or_else(objects) {
-                return Some(found);
+    let inside = |value: serde_json::Result<serde_json::Value>| walk(&value.ok()?);
+    let paragraph = |p: &kition_doc_doc::Paragraph| {
+        in_text(&p.text, true).or_else(|| inside(serde_json::to_value((&p.objects, &p.runs, &p.props, &p.mark, &p.section, &p.wrap))))
+    };
+    fn blocks(all: &kition_doc_doc::Blocks, paragraph: &dyn Fn(&kition_doc_doc::Paragraph) -> Found) -> Found {
+        all.iter().find_map(|block| match &**block {
+            kition_doc_doc::Block::Para(p) => paragraph(p),
+            kition_doc_doc::Block::Table(t) => {
+                let own = serde_json::to_value((&t.props, &t.wrap)).ok();
+                own.and_then(|own| walk(&own)).or_else(|| {
+                    t.rows.iter().find_map(|row| {
+                        let own = serde_json::to_value((&row.props, &row.wrap)).ok();
+                        let cell = |cell: &kition_doc_doc::Cell| {
+                            let own = serde_json::to_value(&cell.props).ok();
+                            own.and_then(|own| walk(&own)).or_else(|| blocks(&cell.blocks, paragraph))
+                        };
+                        own.and_then(|own| walk(&own)).or_else(|| row.cells.iter().find_map(cell))
+                    })
+                })
             }
-        }
+        })
     }
-    let comments = doc.comments.values().filter_map(|comment| serde_json::to_value(comment).ok());
-    comments.chain(serde_json::to_value(&doc.properties).ok()).find_map(|value| walk(&value, &in_text))
+    let stories = std::iter::once(&doc.body).chain(doc.parts.values().map(|part| &part.blocks));
+    stories.into_iter().find_map(|story| blocks(story, &paragraph)).or_else(|| {
+        let comments = doc.comments.values().find_map(|comment| inside(serde_json::to_value(comment)));
+        comments
+            .or_else(|| inside(serde_json::to_value((&doc.properties, &doc.custom_props_kept, &doc.sources))))
+            .or_else(|| inside(serde_json::to_value((&doc.styles, &doc.numbering, &doc.settings, &doc.last_section, &doc.theme))))
+    })
 }
 
 /// Errors from reading or writing a DOCX package.

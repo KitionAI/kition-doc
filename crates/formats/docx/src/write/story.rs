@@ -860,6 +860,10 @@ impl Writer<'_> {
                             flush(w, &mut buf);
                             w.empty("w:br", &[]);
                         }
+                        kition_doc_doc::para::PAGE_BREAK | kition_doc_doc::para::COLUMN_BREAK => {
+                            flush(w, &mut buf);
+                            w.empty("w:br", &[("w:type", if c == kition_doc_doc::para::PAGE_BREAK { "page" } else { "column" })]);
+                        }
                         c if (c as u32) < 0x20 || c == kition_doc_doc::para::OBJ => {}
                         c => buf.push(c),
                     }
