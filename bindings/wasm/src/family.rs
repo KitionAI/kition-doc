@@ -279,11 +279,13 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         | "table.draw"
         | "table.fromText"
         | "table.quick" => &["lastSection"],
-        "field.updateAll" => &["lastSection", "lists", "numbering", "sources", "styles"],
+        "field.updateAll" => &["lastSection", "lists", "numbering", "settings.citationStyle", "sources", "styles"],
         "toc.insert" | "toc.update" => &["lastSection", "lists", "numbering", "styles"],
         "image.insert" => &["lastSection", "media"],
         "footer.edit" | "header.edit" | "footer.insert" | "header.insert" | "pageNumber.insert" => &["lastSection", "parts"],
-        "bibliography.insert" | "citation.style" | "tableOfFigures.update" | "index.update" => &["lastSection", "sources", "styles"],
+        "bibliography.insert" | "citation.style" | "tableOfFigures.update" | "index.update" => {
+            &["lastSection", "settings.citationStyle", "sources", "styles"]
+        }
         "theme.styleSet"
         | "theme.set"
         | "theme.colors"
@@ -314,7 +316,8 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         "drawing.delete" | "drawing.text" | "textBox.insert" | "text.insertFromFile" | "artText.insert" | "endnote.insert" | "footnote.insert" => {
             &["parts"]
         }
-        "citation.insert" | "citation.sources" => &["sources"],
+        "citation.insert" => &["settings.citationStyle", "sources"],
+        "citation.sources" => &["sources"],
         "theme.paragraphSpacing"
         | "format.allCaps"
         | "format.bold"

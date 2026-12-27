@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-citation-style-in-docx
+feature: doc.references.citations-index
+intent: >-
+  The citation style chosen (APA, MLA, Chicago, IEEE) is part of the document: it is saved in a
+  .docx beside the sources, where other office programs keep it, read from files those made,
+  undone with the command that chose it, and the same after the file is opened again. A style
+  Kition does not write stays in the file as it was.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: citation_sources
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: the_citation_style_survives_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

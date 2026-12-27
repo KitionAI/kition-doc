@@ -12,9 +12,9 @@ use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 /// The citation styles, by the word the commands take and answer (shown in capitals by the editor).
 pub const STYLES: [&str; 4] = ["apa", "mla", "chicago", "ieee"];
 
-/// The style of the document's citations and bibliography.
+/// The style of the document's citations and bibliography, `apa` when it names none.
 pub fn style(s: &Session) -> &str {
-    &s.bib_style
+    s.doc.settings.citation_style.as_deref().unwrap_or(STYLES[0])
 }
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -28,13 +28,13 @@ pub fn specs() -> Vec<CommandSpec> {
                 .iter()
                 .find(|x| **x == st)
                 .ok_or_else(|| CmdError::Params(format!("citation.style: `style` is one of {}; got `{st}`", STYLES.join(", "))))?;
-            s.bib_style = st.to_string();
+            s.doc.settings.citation_style = Some((*st).to_string());
             update_citations(s)?;
-            Ok(json!({"style": s.bib_style}))
+            Ok(json!({"style": st}))
         })
         .params(r#"{"style": "apa|mla|chicago|ieee"}"#),
         CommandSpec::new("bibliography.insert", "Bibliography", "References › Citations & Bibliography", |s, v| {
-            let title = p::str(v, "title").unwrap_or(if s.bib_style == "mla" { "Works Cited" } else { "References" }).to_string();
+            let title = p::str(v, "title").unwrap_or(if style(s) == "mla" { "Works Cited" } else { "References" }).to_string();
             generated_list(s, "BIBLIOGRAPHY", &title)?;
             sel_result(s)
         })
@@ -270,7 +270,7 @@ fn citation(s: &mut Session, v: &Value) -> CmdResult {
     };
     let end = s.doc.insert_object(
         &at,
-        InlineObject::Field { instr, result: cite(&src, &s.bib_style, n, &pages), locked: false, code_runs: Vec::new(), code_fields: Vec::new() },
+        InlineObject::Field { instr, result: cite(&src, style(s), n, &pages), locked: false, code_runs: Vec::new(), code_fields: Vec::new() },
         &props,
     )?;
     s.sel = Selection::caret(end);
@@ -311,7 +311,7 @@ fn citing(doc: &Document) -> Vec<(StoryRef, Path)> {
 
 /// Refresh CITATION results and generated lists; a locked field keeps the result it has.
 pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
-    let style = s.bib_style.clone();
+    let style = style(s).to_string();
     for (story, path) in citing(&s.doc) {
         let Some(p) = s.doc.para(story, &path) else { continue };
         let updates: Vec<(usize, String)> = p
@@ -424,7 +424,7 @@ fn page_of(s: &mut Session, pos: &Pos) -> u32 {
 /// Entry lines (text, hanging indent) for a generated list.
 fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
     if kind.starts_with("BIBLIOGRAPHY") {
-        let style = s.bib_style.clone();
+        let style = style(s).to_string();
         let cited: Vec<String> = citing(&s.doc)
             .iter()
             .filter_map(|(story, path)| s.doc.para(*story, path))
@@ -715,6 +715,11 @@ mod tests {
             let err = s.run("citation.style", &json!({"style": old})).unwrap_err().to_string();
             assert!(err.contains("apa, mla, chicago, ieee") && err.contains(&format!("`{old}`")), "{err}");
         }
+        assert_eq!(style(&s), "apa");
+        // The style is the document's: undoing the choice takes it back with the words.
+        s.run("citation.style", &json!({"style": "ieee"})).unwrap();
+        assert_eq!(style(&s), "ieee");
+        s.run("edit.undo", &json!({})).unwrap();
         assert_eq!(style(&s), "apa");
     }
 

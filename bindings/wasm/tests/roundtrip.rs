@@ -681,6 +681,24 @@ fn bibliography_sources_survive_save_and_reopen() {
     assert_eq!(texts(&mut reopened), ["Teams share offices(Chen)", "Closing(Rivera)"]);
 }
 
+/// The citation style chosen is the document's: what is cited after it is opened again looks as what
+/// was there, in either file.
+#[test]
+fn the_citation_style_survives_save_and_reopen() {
+    for name in ["Offices.docx", "Offices.kdoc"] {
+        let mut doc = new_document();
+        write_paragraphs(&mut doc, &["Teams share offices", "Closing"]);
+        caret_at_end(&mut doc, 0);
+        let chen = json!({ "tag": "Chen2021", "kind": "book", "author": "Chen, Mei", "title": "Shared Spaces", "year": "2021" });
+        exec(&mut doc, "citation.insert", json!({ "source": chen }));
+        exec(&mut doc, "citation.style", json!({ "style": "mla" }));
+        let mut again = DocDocument::open(name, &doc.save(Some(name)).unwrap()).unwrap();
+        caret_at_end(&mut again, 1);
+        exec(&mut again, "citation.insert", json!({ "tag": "Chen2021", "pages": "7" }));
+        assert_eq!(texts(&mut again), ["Teams share offices(Chen)", "Closing(Chen 7)"], "{name}");
+    }
+}
+
 #[test]
 fn figure_index_and_authority_tables_survive_save_and_reopen() {
     let mut doc = new_document();

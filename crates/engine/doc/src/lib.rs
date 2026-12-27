@@ -515,6 +515,10 @@ pub struct Settings {
     pub watermark: Option<Watermark>,
     pub footnote_format: section::NumFormat,
     pub endnote_format: section::NumFormat,
+    /// How citations and the bibliography are written: `apa`, `mla`, `chicago` or `ieee`. `None`
+    /// when nobody chose one, or the file names another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub citation_style: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protection: Option<String>,
     /// Word compatibility mode the document is laid out in (`compatibilityMode`): 15 for Word
@@ -770,6 +774,7 @@ impl Default for Settings {
             watermark: None,
             footnote_format: section::NumFormat::Decimal,
             endnote_format: section::NumFormat::LowerRoman,
+            citation_style: None,
             protection: None,
             compat_mode: COMPAT_MODE_CURRENT,
             grid_h: DEFAULT_GRID,

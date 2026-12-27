@@ -205,7 +205,7 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `passthrough` | json | members `*` | optional, read-only, Package parts a `.docx` had that the kit does not read (embedded objects, custom XML, ...), by part name, written back as they were. |
 | `properties` | json | [`office.DocProps`](https://github.com/KitionAI/kition-sdk/blob/main/docs/platform/shared-types.md#officedocprops) | optional |
 | `revisions` | list | `Revision` |  |
-| `settings` | json | members `trackChanges`, `defaultTab`, `evenOddHeaders`, `mirrorMargins`, `autoHyphenation`, `pageColor`, `watermark`, `footnoteFormat` and 10 more | optional, Document-wide settings. |
+| `settings` | json | members `trackChanges`, `defaultTab`, `evenOddHeaders`, `mirrorMargins`, `autoHyphenation`, `pageColor`, `watermark`, `footnoteFormat` and 11 more | optional, Document-wide settings. |
 | `sources` | json | array of object: `tag`, `kind`, `author`, `title`, `year`, `publisher`, `city`, `journal` and 3 more | optional, Bibliography sources. |
 | `styleDefaults` | json | members `defaultMarks`, `defaultParagraph` | optional, The document's default run and paragraph properties. |
 | `styles` | map | entries `*` | The styles, keyed by style id (`<id>#<n>` for a later style with the same id). |
@@ -259,6 +259,7 @@ Generated from the kit's `model/schema.json` (`kit.doc`, schema version 1). The 
 | `watermark` | object: `text`, `fontFamily`, `color`, `diagonal`, `semitransparent` |  |  | A text watermark. |
 | `footnoteFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
 | `endnoteFormat` | one of `decimal`, `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `ordinal`, `cardinalText`, `ordinalText`, `decimalZero`, `bullet`, `none`, `chineseCounting` and 5 more |  | required |  |
+| `citationStyle` | one of `apa`, `mla`, `chicago`, `ieee` |  |  | How citations and the bibliography are written; without it, as `apa`. |
 | `protection` | string |  |  | The editing restriction a `.docx` gave (`readOnly`, `comments`, `trackedChanges`, `forms`). |
 | `compatMode` | integer |  | required | The `.docx` compatibility mode (15 for the current one). |
 | `gridHorizontal` | number | points | required | The drawing grid's horizontal spacing. |

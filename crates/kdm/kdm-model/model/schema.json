@@ -97,6 +97,11 @@
                 "ideographDigital"
               ]
             },
+            "citationStyle": {
+              "values": ["apa", "mla", "chicago", "ieee"],
+              "description": "How citations and the bibliography are written; without it, as `apa`.",
+              "optional": true
+            },
             "protection": {
               "kind": "string",
               "description": "The editing restriction a `.docx` gave (`readOnly`, `comments`, `trackedChanges`, `forms`).",

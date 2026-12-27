@@ -268,8 +268,6 @@ pub struct Session {
     /// Quick Parts / AutoText entries.
     pub building_blocks: std::collections::BTreeMap<String, Fragment>,
     pub autosave: bool,
-    /// Citation style: `apa`, `mla`, `chicago` or `ieee` (`cmd::citations::STYLES`).
-    pub bib_style: String,
     /// Mail merge data source and preview.
     pub merge: crate::cmd::mailings::MergeState,
     /// Requests from commands to the UI (open a dialog, scroll…), drained by the front end.
@@ -456,7 +454,6 @@ impl Session {
         fork.autocorrect_user = self.autocorrect_user.clone();
         fork.versions = self.versions.clone();
         fork.building_blocks = self.building_blocks.clone();
-        fork.bib_style = self.bib_style.clone();
         fork.merge = self.merge.clone();
         fork.prefs = self.prefs.clone();
         fork.math = self.math.clone();
@@ -536,7 +533,6 @@ impl Session {
             versions: Vec::new(),
             building_blocks: Default::default(),
             autosave: true,
-            bib_style: "apa".into(),
             merge: Default::default(),
             ui_requests: Vec::new(),
             math: None,
@@ -1046,7 +1042,6 @@ impl Session {
             versions: _,
             building_blocks: _,
             autosave: _,
-            bib_style: _,
             merge: _,
             ui_requests: _,
             document_id: _,

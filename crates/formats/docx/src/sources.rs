@@ -16,6 +16,17 @@ pub(crate) const NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocu
 /// The `ds:itemID` of a part made here.
 const ITEM_ID: &str = "{0D5E3A71-52C4-4B0F-8E29-6B697469736F}";
 
+/// The citation styles as a file names them: Kition's word, the stylesheet office programs write
+/// them with, its name and its version.
+const STYLES: [[&str; 4]; 4] = [
+    ["apa", r"\APASixthEditionOfficeOnline.xsl", "APA", "6"],
+    ["mla", r"\MLASeventhEditionOfficeOnline.xsl", "MLA", "7"],
+    ["chicago", r"\CHICAGO.XSL", "Chicago", "16"],
+    ["ieee", r"\IEEE2006OfficeOnline.xsl", "IEEE", "2006"],
+];
+/// The attributes of the list of sources that name the style.
+const STYLE_ATTRIBUTES: [&str; 3] = ["SelectedStyle", "StyleName", "Version"];
+
 /// The elements that hold each text of a source ([`texts`]), the usual one first.
 const ELEMENTS: [&[&str]; 8] = [
     &["b:Title", "b:InternetSiteTitle"],
@@ -36,26 +47,44 @@ fn texts(s: &mut Source) -> [&mut String; 8] {
     [&mut s.title, &mut s.year, &mut s.publisher, &mut s.city, &mut s.journal, &mut s.volume, &mut s.pages, &mut s.url]
 }
 
-/// The document's sources as the file has them.
+/// The document's sources and the style of its citations as the file has them.
 pub(crate) fn read(doc: &mut Document) {
     if let Some((_, root)) = kept(doc) {
         doc.sources = sources(&root);
+        doc.settings.citation_style = style(&root).map(str::to_owned);
     }
 }
 
-/// The part to write when the document's sources are not the ones its file had: the name of the
-/// file's part to put it in, if it has one, and its bytes.
+/// The citation style a file names, by its name or else by its stylesheet; `None` for one Kition
+/// does not have, which stays in the file as it is until another is chosen.
+fn style(root: &El) -> Option<&'static str> {
+    let name = root.attr("StyleName").filter(|name| !name.trim().is_empty());
+    let sheet = || root.attr("SelectedStyle").map(|path| path.rsplit(['\\', '/']).next().unwrap_or(path));
+    let name = name.or_else(sheet)?.trim().to_ascii_lowercase();
+    STYLES.iter().map(|[word, ..]| *word).find(|word| name.starts_with(word))
+}
+
+/// The part to write when the document's sources or its citation style are not the ones its file had:
+/// the name of the file's part to put it in, if it has one, and its bytes.
 pub(crate) fn part(doc: &Document) -> Option<(Option<String>, Vec<u8>)> {
     let (name, root) = match kept(doc) {
         Some((name, root)) => (Some(name), root),
         None => (None, El { name: "b:Sources".into(), ..Default::default() }),
     };
-    if sources(&root) == doc.sources {
+    let chosen = doc.settings.citation_style.as_deref().filter(|word| style(&root) != Some(word));
+    let chosen = chosen.and_then(|word| STYLES.iter().find(|[name, ..]| *name == word));
+    if sources(&root) == doc.sources && chosen.is_none() {
         return None;
     }
     let mut old: Vec<&El> = root.els().filter(|e| e.name == "b:Source").collect();
     let mut out = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{}<b:Sources"#, "\n");
-    for (name, value) in root.attrs.iter().filter(|(name, _)| !name.contains(':')) {
+    if let Some([_, named @ ..]) = chosen {
+        for (name, value) in STYLE_ATTRIBUTES.iter().zip(named) {
+            out.push_str(&format!(r#" {name}="{value}""#));
+        }
+    }
+    let replaced = |name: &str| chosen.is_some() && STYLE_ATTRIBUTES.contains(&name);
+    for (name, value) in root.attrs.iter().filter(|(name, _)| !name.contains(':') && !replaced(name)) {
         out.push_str(&format!(r#" {name}="{}""#, esc(value)));
     }
     out.push_str(&format!(r#" xmlns:b="{NAMESPACE}" xmlns="{NAMESPACE}">"#));

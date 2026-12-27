@@ -141,3 +141,46 @@ fn new_sources_are_written_and_read_back() {
     assert_eq!(items(&kition_doc_docx::write(&again).unwrap()), items(&bytes), "a second save writes the same part");
     assert!(items(&kition_doc_docx::write(&Document::from_text("None")).unwrap()).is_empty());
 }
+
+/// The style of the citations is the list's: read from the file by its name or its stylesheet,
+/// written where the file has it when another is chosen, and left as it is when it is one Kition
+/// does not have.
+#[test]
+fn the_citation_style_is_saved_and_read_back() {
+    let named = |from: &str| SOURCES.replace(r#"SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA" Version="6""#, from);
+    let mut d = kition_doc_docx::read(&file()).unwrap();
+    assert_eq!(d.settings.citation_style.as_deref(), Some("apa"));
+    for (word, name) in [("mla", "MLA"), ("chicago", "Chicago"), ("ieee", "IEEE"), ("apa", "APA")] {
+        d.settings.citation_style = Some(word.into());
+        let bytes = kition_doc_docx::write(&d).unwrap();
+        let items = items(&bytes);
+        assert_eq!(items.len(), 1, "{word}: {items:?}");
+        assert_eq!(items[0].1.matches("StyleName=").count(), 1, "{word}: {}", items[0].1);
+        assert!(items[0].1.contains(&format!(r#" StyleName="{name}""#)), "{word}: {}", items[0].1);
+        assert!(items[0].1.contains("<b:Edition>2</b:Edition>"), "{word}: the sources stay");
+        let again = kition_doc_docx::read(&bytes).unwrap();
+        assert_eq!((again.settings.citation_style.as_deref(), &again.sources), (Some(word), &d.sources));
+    }
+
+    for (attributes, word) in [
+        (r#"SelectedStyle="\MLA.XSL""#, Some("mla")),
+        (r#"SelectedStyle="\IEEE.XSL" StyleName="IEEE - Reference Order""#, Some("ieee")),
+        (r#"SelectedStyle="\GostName.XSL" StyleName="GOST - Name Sort""#, None),
+        ("", None),
+    ] {
+        let file = file_with(&named(attributes));
+        let mut d = kition_doc_docx::read(&file).unwrap();
+        assert_eq!(d.settings.citation_style.as_deref(), word, "{attributes}");
+        assert_eq!(items(&kition_doc_docx::write(&d).unwrap())[0].1, named(attributes), "nobody chose another");
+        // Another source leaves the style alone.
+        d.sources.push(source("Oko19", "Quays"));
+        let list = items(&kition_doc_docx::write(&d).unwrap())[0].1.clone();
+        assert!(attributes.split_inclusive('"').all(|piece| list.contains(piece.trim())) && list.contains("Oko19"), "{list}");
+    }
+
+    // One chosen before there is any source, in a document that was no file.
+    let mut d = Document::from_text("Ports grow.");
+    d.settings.citation_style = Some("mla".into());
+    let again = kition_doc_docx::read(&kition_doc_docx::write(&d).unwrap()).unwrap();
+    assert_eq!(again.settings.citation_style.as_deref(), Some("mla"));
+}
