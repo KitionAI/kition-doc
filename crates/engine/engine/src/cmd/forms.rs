@@ -1466,14 +1466,23 @@ pub fn update_wrappers(doc: &mut Document, id: u32, f: &dyn Fn(&mut ContentContr
     });
 }
 
-/// Words were put from `from` to `to`, in one paragraph: a control around them that showed its
-/// placeholder has a value now.
+/// Words were put from `from` to `to`, in one paragraph: a control around them, their table or its row
+/// that showed its placeholder has a value now.
 pub(crate) fn has_words(doc: &mut Document, from: &Pos, to: &Pos) {
     fn hints(wrappers: &[Wrapper]) -> impl Iterator<Item = u32> + '_ {
         wrappers.iter().filter(|w| w.content_control.as_deref().is_some_and(|cc| cc.showing_placeholder)).map(|w| w.id)
     }
     let Some(p) = doc.para_at(from) else { return };
     let mut ids: Vec<u32> = hints(&p.wrap).collect();
+    // The tables it is in, by a table's place, its row and its cell in turn, and the controls around
+    // those and their rows.
+    for depth in (1..from.path.0.len()).step_by(3) {
+        let path = from.path.0.get(..depth).map(|path| Path(path.to_vec()));
+        if let (Some(Block::Table(t)), Some(row)) = (path.and_then(|path| doc.block(from.story, &path)), from.path.0.get(depth)) {
+            ids.extend(hints(&t.wrap));
+            ids.extend(t.rows.get(*row as usize).into_iter().flat_map(|row| hints(&row.wrap)));
+        }
+    }
     for (_, props) in p.run_ranges().filter(|(range, _)| range.start < to.off && from.off < range.end) {
         ids.extend(hints(&props.sdt));
     }

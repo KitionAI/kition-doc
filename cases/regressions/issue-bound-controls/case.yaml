@@ -9,8 +9,9 @@ intent: >-
   there. The data is written only where it is sure which text of it the control shows, that nothing
   else is written over and what the control says; otherwise (another part with the same id, a
   signed part, text with formatting of its own, a date in words, a file opened without what it was)
-  the control is bound no more and keeps its text, and the data stays as it was. One nobody changed
-  is left as the file had it.
+  the control is bound no more and keeps its text, and the data stays as it was. So it is where one
+  of several controls of one element cannot be told, and where a control is emptied that did not show
+  all its data says. One nobody changed is left as the file had it.
 layer: gate
 source:
   kind: synthetic

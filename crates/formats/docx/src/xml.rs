@@ -240,6 +240,14 @@ fn utf16_to_utf8(bytes: &[u8]) -> Option<String> {
     Some(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect())
 }
 
+/// The text of a part, by its byte-order mark in UTF-16 or else in UTF-8; `None` where that is neither.
+pub(crate) fn decoded(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
+    match utf16_to_utf8(bytes) {
+        Some(text) => Some(text.into()),
+        None => std::str::from_utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)).ok().map(Into::into),
+    }
+}
+
 pub fn parse(bytes: &[u8]) -> Result<El, DocxError> {
     // UTF-16 (with a BOM) is transcoded to UTF-8; a UTF-8 BOM is stripped.
     let transcoded = utf16_to_utf8(bytes);

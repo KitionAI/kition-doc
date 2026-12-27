@@ -11,6 +11,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use kition_doc_doc::controls::{check_symbol, format_date, iso_date};
+use kition_doc_doc::para::OBJ;
 use kition_doc_doc::props::{CellProps, RowProps, TableProps};
 use kition_doc_doc::{Block, Blocks, CharProps, ContentControl, ControlKind, Document, InlineObject, ParaProps, Paragraph, PartKind, Wrapper};
 use kition_office_core::original::Parts;
@@ -92,7 +93,8 @@ pub(crate) fn settle(package: &impl Package, now: &Document, was: Option<&Was<'_
     let before = was.map(|was| self::shown(was.doc)).unwrap_or_default();
     let stores = Stores::of(package);
     // What each element is to say, by the controls that were filled in.
-    let mut said: BTreeMap<(&str, Place), Vec<(u32, String)>> = BTreeMap::new();
+    // One of them that cannot be told, `None`, speaks for the others there too.
+    let mut said: BTreeMap<(&str, Place), Vec<(u32, Option<String>)>> = BTreeMap::new();
     for (id, one) in &shown {
         let found = stores.find(package, one.binding.as_ref());
         let (Some(was), Some(before)) = (was, before.get(id)) else {
@@ -107,20 +109,20 @@ pub(crate) fn settle(package: &impl Package, now: &Document, was: Option<&Was<'_
         }
         // Words in the place of a hint that still count as one are not told from it.
         let hint = !same && before.control.showing_placeholder && one.control.showing_placeholder;
-        let place = match found {
-            Lead::There(part, place) if !hint => one.value(&place.data).map(|value| ((part, place), value)),
-            _ => None,
+        let Lead::There(part, place) = found else {
+            settled.left.insert(*id);
+            continue;
         };
-        match place.filter(|((_, place), value)| place.writable || *value == place.data) {
-            Some((place, value)) => said.entry(place).or_default().push((*id, value)),
-            None => _ = settled.left.insert(*id),
-        }
+        let value = if hint { None } else { one.value(&place.data, before) };
+        let value = value.filter(|value| place.writable || *value == place.data);
+        said.entry((part, place)).or_default().push((*id, value));
     }
     let file = was.map(|was| (was.file, Stores::of(was.file)));
     let mut values: BTreeMap<&str, Vec<(Place, String)>> = BTreeMap::new();
     for ((part, place), controls) in said {
         let ids: Vec<u32> = controls.iter().map(|(id, _)| *id).collect();
-        let value = controls.first().map(|(_, value)| value.clone()).unwrap_or_default();
+        let value = controls.first().and_then(|(_, value)| value.clone());
+        let value = value.filter(|value| controls.iter().all(|(_, other)| other.as_ref() == Some(value)));
         // The document says something else of itself than its file did: that was set on its own.
         let set = || {
             let binding = ids.first().and_then(|id| shown.get(id)?.binding.as_ref());
@@ -129,14 +131,13 @@ pub(crate) fn settle(package: &impl Package, now: &Document, was: Option<&Was<'_
                 _ => !place.data.is_empty(),
             })
         };
-        let one = controls.iter().all(|(_, other)| *other == value);
-        if one && value == place.data {
-            settled.filled.extend(ids);
-        } else if one && !set() {
-            settled.filled.extend(ids);
-            values.entry(part).or_default().push((place, value));
-        } else {
-            settled.left.extend(ids);
+        match value {
+            Some(value) if value == place.data => settled.filled.extend(ids),
+            Some(value) if !set() => {
+                settled.filled.extend(ids);
+                values.entry(part).or_default().push((place, value));
+            }
+            _ => settled.left.extend(ids),
         }
     }
     settled.data = values.into_iter().filter_map(|(part, values)| Some((part.to_owned(), with_values(package.part(part)?, &values)?))).collect();
@@ -303,8 +304,9 @@ fn prefixes(mappings: &str) -> HashMap<String, String> {
 struct Stores {
     core: Option<String>,
     extended: Option<String>,
-    /// The custom XML parts the document leads to, each with its id in lower case.
-    custom: Vec<(String, String)>,
+    /// The custom XML parts the document leads to, each with its id in lower case: empty for one that
+    /// has none, `None` where that cannot be told.
+    custom: Vec<(String, Option<String>)>,
 }
 
 /// Where a binding leads.
@@ -333,29 +335,31 @@ struct Place {
 
 impl Stores {
     fn of(package: &impl Package) -> Stores {
-        let leads = |name: &str| {
-            let root = package.part(&rels_part(name)).and_then(|bytes| xml::parse(bytes).ok());
-            root.map(|root| Rels::of(&root, name)).unwrap_or_default()
+        // `None` where the part that says so cannot be read.
+        let leads = |name: &str| match package.part(&rels_part(name)) {
+            Some(bytes) => xml::parse(bytes).ok().map(|root| Rels::of(&root, name)),
+            None => Some(Rels::default()),
         };
         let inside = |name: &str, kind: &str| {
             let mut parts: Vec<String> = Vec::new();
-            for lead in leads(name).list.into_iter().filter(|lead| !lead.external && rel_is(&lead.kind, kind)) {
+            for lead in leads(name)?.list.into_iter().filter(|lead| !lead.external && rel_is(&lead.kind, kind)) {
                 if !parts.iter().any(|part| part.eq_ignore_ascii_case(&lead.target)) {
                     parts.push(lead.target);
                 }
             }
-            parts
+            Some(parts)
         };
         let with_id = |part: String| {
-            let id = match inside(&part, CUSTOM_XML_PROPS).as_slice() {
-                [properties] => package.part(properties).and_then(store_id),
+            let id = match inside(&part, CUSTOM_XML_PROPS).as_deref() {
+                Some([]) => Some(String::new()),
+                Some([properties]) => package.part(properties).and_then(store_id),
                 _ => None,
             };
-            (part, id.unwrap_or_default())
+            (part, id)
         };
-        let root = leads("");
+        let root = leads("").unwrap_or_default();
         let single = |kind: &str| root.by_type(kind).filter(|lead| !lead.external).map(|lead| lead.target.clone());
-        let custom = single(rt::OFFICE_DOC).map(|main| inside(&main, CUSTOM_XML)).unwrap_or_default();
+        let custom = single(rt::OFFICE_DOC).and_then(|main| inside(&main, CUSTOM_XML)).unwrap_or_default();
         Stores { core: single(rt::CORE), extended: single(rt::APP), custom: custom.into_iter().map(with_id).collect() }
     }
 
@@ -365,7 +369,9 @@ impl Stores {
         let parts: Vec<&str> = match binding.store.as_str() {
             CORE => self.core.as_deref().into_iter().collect(),
             EXTENDED => self.extended.as_deref().into_iter().collect(),
-            store => self.custom.iter().filter(|(_, id)| id == store).map(|(part, _)| part.as_str()).collect(),
+            // One whose id cannot be told may have this one.
+            _ if self.custom.iter().any(|(_, id)| id.is_none()) => return Lead::Unsure,
+            store => self.custom.iter().filter(|(_, id)| id.as_deref() == Some(store)).map(|(part, _)| part.as_str()).collect(),
         };
         let part = match parts.as_slice() {
             [] => return Lead::Nothing,
@@ -384,9 +390,11 @@ impl Stores {
     }
 }
 
-/// The id a custom XML part has by its properties part (`ds:itemID`), in lower case.
+/// The id a custom XML part has by its properties part (`ds:itemID`), in lower case; empty where that
+/// says none, `None` where it cannot be read.
 fn store_id(bytes: &[u8]) -> Option<String> {
-    let mut reader = NsReader::from_reader(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes));
+    let text = xml::decoded(bytes)?;
+    let mut reader = NsReader::from_str(&text);
     loop {
         match reader.read_event().ok()? {
             Event::Start(start) | Event::Empty(start) => {
@@ -394,7 +402,8 @@ fn store_id(bytes: &[u8]) -> Option<String> {
                 if !is_named(names.resolve_element(start.name()), &DATASTORE, "datastoreItem") {
                     return None;
                 }
-                let id = start.attributes().flatten().find(|own| is_named(names.resolve_attribute(own.key), &DATASTORE, "itemID"))?;
+                let id = start.attributes().flatten().find(|own| is_named(names.resolve_attribute(own.key), &DATASTORE, "itemID"));
+                let Some(id) = id else { return Some(String::new()) };
                 return Some(id.normalized_value(XmlVersion::Implicit1_0).ok()?.trim().to_ascii_lowercase());
             }
             Event::Eof => return None,
@@ -526,6 +535,12 @@ impl Place {
 /// The part with each of the `values`, which are in their order, in its place.
 fn with_values(bytes: &[u8], values: &[(Place, String)]) -> Option<Vec<u8>> {
     let mark = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
+    let ascii = in_ascii(bytes.get(mark..)?);
+    let esc = |value: &str| {
+        let value = esc(value);
+        let named = |c: char| if c.is_ascii() { c.to_string() } else { format!("&#{};", u32::from(c)) };
+        if ascii { value.chars().map(named).collect() } else { value }
+    };
     let mut out = bytes.to_vec();
     for (place, value) in values.iter().rev() {
         let range = place.start + mark..place.end + mark;
@@ -533,6 +548,12 @@ fn with_values(bytes: &[u8], values: &[(Place, String)]) -> Option<Vec<u8>> {
         out.splice(range, format!("{}{}{}", place.open, esc(value), place.close).into_bytes());
     }
     Some(out)
+}
+
+/// Whether a part says that it is in ASCII, where every other character is written by its number.
+fn in_ascii(bytes: &[u8]) -> bool {
+    let mut reader = NsReader::from_reader(bytes);
+    matches!(reader.read_event(), Ok(Event::Decl(says)) if says.encoding().is_some_and(|name| name.is_ok_and(|name| name.eq_ignore_ascii_case(b"us-ascii"))))
 }
 
 /// What a bound control shows.
@@ -544,12 +565,15 @@ struct Shown<'a> {
     date_as: String,
     /// What a check box shows as it is.
     symbol: char,
-    /// Its text without what is deleted in it.
+    /// Its text without what is deleted in it, and with a sign ([`OBJ`]) for each thing between the
+    /// words that is on the page.
     text: String,
     /// The same without the text of the bound controls in it.
     own: String,
     /// It is around whole paragraphs, the last of which ends its text.
     paragraphs: bool,
+    /// It is around a table, or rows of one.
+    cells: bool,
     /// The controls in it.
     nested: Vec<u32>,
     pictures: Vec<&'a [u8]>,
@@ -588,6 +612,7 @@ impl<'a> Shown<'a> {
             text: String::new(),
             own: String::new(),
             paragraphs: false,
+            cells: false,
             nested: Vec::new(),
             pictures: Vec::new(),
             other: false,
@@ -606,10 +631,15 @@ impl<'a> Shown<'a> {
         of(self) == of(is) && self.text == is.text && self.pictures == is.pictures && self.look == is.look
     }
 
-    /// Its text, where that is words, tabs and line breaks alone.
-    fn words(&self) -> Option<&str> {
-        let is_word = |c: char| xml_char_ok(c) && !matches!(c, '\r' | PARAGRAPH);
-        (!self.other && !self.tracked && self.pictures.is_empty() && self.text.chars().all(is_word)).then_some(self.text.as_str())
+    /// Its text, where that is words, tabs and line breaks alone. The paragraphs of a control that takes
+    /// several lines are its lines.
+    fn words(&self) -> Option<Cow<'_, str>> {
+        let lines = self.control.kind == ControlKind::Text && self.control.multiline && !self.cells;
+        let is_word = |c: char| if c == PARAGRAPH { lines } else { xml_char_ok(c) && c != '\r' };
+        if self.other || self.tracked || !self.pictures.is_empty() || !self.text.chars().all(is_word) {
+            return None;
+        }
+        Some(if self.text.contains(PARAGRAPH) { Cow::Owned(self.text.replace(PARAGRAPH, "\n")) } else { Cow::Borrowed(&self.text) })
     }
 
     /// The day a date control shows, where its whole text is that day in its own format.
@@ -635,42 +665,44 @@ impl<'a> Shown<'a> {
             return data.is_empty();
         }
         match self.control.kind {
-            ControlKind::Text => self.words() == Some(data),
+            ControlKind::Text => self.words().as_deref() == Some(data),
             ControlKind::ComboBox | ControlKind::ListBox => match self.item() {
                 Some(value) => value == data,
-                None => self.words() == Some(data) && !self.control.options.iter().any(|item| item.label == data),
+                None => self.words().as_deref() == Some(data) && !self.control.options.iter().any(|item| item.label == data),
             },
-            ControlKind::Date if self.date_as == "text" => self.words() == Some(data),
+            ControlKind::Date if self.date_as == "text" => self.words().as_deref() == Some(data),
             ControlKind::Date => self.day().is_some_and(|is| day(data) == Some(is)),
             ControlKind::Checkbox => {
                 let is = if self.control.checked { ["1", "true"] } else { ["0", "false"] };
-                self.words() == Some(self.symbol.to_string().as_str()) && is.contains(&data)
+                self.words().as_deref() == Some(self.symbol.to_string().as_str()) && is.contains(&data)
             }
             ControlKind::Image | ControlKind::RichText | ControlKind::Group | ControlKind::RepeatingSection | ControlKind::Other => false,
         }
     }
 
-    /// What its data is to say, where it says `data` now. `None` where that cannot be told for sure.
-    fn value(&self, data: &str) -> Option<String> {
+    /// What its data is to say, where it says `data` now and this showed what `before` does. `None` where
+    /// that cannot be told for sure.
+    fn value(&self, data: &str, before: &Shown<'_>) -> Option<String> {
         if self.says(data) {
             return Some(data.to_owned());
         }
         if self.control.showing_placeholder {
-            return Some(String::new());
+            // It was emptied: the data goes with what it showed, where that was all the data says.
+            return (self.control.kind != ControlKind::Checkbox && before.says(data)).then(String::new);
         }
         match self.control.kind {
-            ControlKind::Text => self.words().map(str::to_owned),
+            ControlKind::Text => self.words().map(Cow::into_owned),
             ControlKind::ComboBox | ControlKind::ListBox => self.item().map(str::to_owned),
             ControlKind::Date => {
                 let (year, month, day) = self.day()?;
                 Some(match self.date_as.as_str() {
-                    "text" => self.words()?.to_owned(),
+                    "text" => self.words()?.into_owned(),
                     "date" => format!("{year:04}-{month:02}-{day:02}"),
                     _ => format!("{year:04}-{month:02}-{day:02}T00:00:00"),
                 })
             }
             ControlKind::Checkbox => {
-                self.words().filter(|words| *words == self.symbol.to_string())?;
+                self.words().filter(|words| **words == *self.symbol.to_string())?;
                 let other = match data {
                     "0" => "1",
                     "1" => "0",
@@ -684,14 +716,10 @@ impl<'a> Shown<'a> {
         }
     }
 
-    /// Whether an office program shows this with the data it is led to. Where there is none, it has
-    /// nothing but the text.
+    /// Whether it is sure that the data this is led to is what it shows. Where there is none, no one can
+    /// tell what the text was taken from.
     fn shows(&self, lead: &Lead<'_>) -> bool {
-        match lead {
-            Lead::There(_, place) => self.says(&place.data),
-            Lead::Nothing => true,
-            Lead::Unsure => false,
-        }
+        matches!(lead, Lead::There(_, place) if self.says(&place.data))
     }
 
     /// Whether its data would have to say how it looks.
@@ -748,11 +776,13 @@ impl<'a> Found<'a> {
                 Block::Table(t) if depth < MAX_DEPTH => {
                     around.extend(&t.wrap);
                     self.enter(around);
+                    self.each(around, |one| one.cells = true);
                     self.look(around, || Look::Table(&t.props, &t.grid));
                     for row in &t.rows {
                         let table = around.len();
                         around.extend(&row.wrap);
                         self.enter(around);
+                        self.each(around, |one| one.cells = true);
                         self.look(around, || Look::Row(&row.props));
                         for cell in &row.cells {
                             self.look(around, || Look::Cell(&cell.props));
@@ -777,18 +807,21 @@ impl<'a> Found<'a> {
             if !props.sdt.is_empty() {
                 self.enter(around);
             }
-            let held: Vec<&InlineObject> = objects.by_ref().take(text.matches(kition_doc_doc::para::OBJ).count()).collect();
+            let held: Vec<&InlineObject> = objects.by_ref().take(text.matches(OBJ).count()).collect();
             if props.ins.is_some() || props.del.is_some() {
                 self.each(around, |one| one.tracked = true);
             }
             if !around.is_empty() && props.del.is_none() {
-                let words = text.replace(kition_doc_doc::para::OBJ, "");
-                self.say(around, &words);
-                self.look(around, || {
-                    let look = CharProps { sdt: Vec::new(), control: None, ins: None, del: None, fmt_change: None, ..props.clone() };
-                    Look::Words(words.clone(), Box::new(look))
-                });
-                held.into_iter().for_each(|object| self.object(around, object));
+                let look = CharProps { sdt: Vec::new(), control: None, ins: None, del: None, fmt_change: None, ..props.clone() };
+                // Each thing between the words is where it is.
+                let mut held = held.into_iter();
+                for (at, words) in text.split(OBJ).enumerate() {
+                    if let Some(object) = (at > 0).then(|| held.next()).flatten() {
+                        self.object(around, object);
+                    }
+                    self.say(around, words);
+                    self.look(around, || Look::Words(words.to_owned(), Box::new(look.clone())));
+                }
             }
             around.truncate(outside);
         }
@@ -862,6 +895,7 @@ impl<'a> Found<'a> {
             None => one.other |= !mark,
         });
         if !mark {
+            self.say(around, &OBJ.to_string());
             self.look(around, || Look::Object(object));
         }
     }

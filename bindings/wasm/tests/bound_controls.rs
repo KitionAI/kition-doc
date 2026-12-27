@@ -185,11 +185,31 @@ fn parts(bytes: &[u8]) -> BTreeMap<String, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
     let part = |i| {
         let mut entry = zip.by_index(i).unwrap();
-        let mut text = String::new();
-        entry.read_to_string(&mut text).unwrap();
-        (entry.name().to_owned(), text)
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        (entry.name().to_owned(), String::from_utf8_lossy(&bytes).into_owned())
     };
     (0..zip::ZipArchive::new(Cursor::new(bytes)).unwrap().len()).map(part).collect()
+}
+
+/// `file` with `bytes` as its part `name`, which are of another encoding.
+fn with_part(file: &[u8], name: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut own = Vec::new();
+        entry.read_to_end(&mut own).unwrap();
+        out.start_file(entry.name(), zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(if entry.name() == name { bytes } else { &own }).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// `text`, which says that it is in UTF-8, in UTF-16 with its byte-order mark.
+fn utf16(text: &str) -> Vec<u8> {
+    let text = text.replace("UTF-8", "UTF-16");
+    std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect()
 }
 
 fn open(bytes: &[u8]) -> DocDocument {
@@ -444,6 +464,14 @@ fn data_that_may_be_another_ones_is_not_written() {
     let saved = save(&doc);
     // (A part that nothing leads to is none of the document, and goes.)
     assert!(!is_bound(&saved[MAIN], "client") && saved.get(FORM).is_none_or(|is| is == data));
+    // So it is where the other one says its id in another encoding, or says none that can be read.
+    let says_it_too = two(FORM_ID, "{2}", text(FORM_ID));
+    for other in [utf16(&store(FORM_ID)), store(FORM_ID).replace("<ds:datastoreItem", "<ds:datastoreItem note='\u{e9}'").chars().map(|c| c as u8).collect()] {
+        assert_bound_no_more(&with_part(&says_it_too, "customXml/itemProps2.xml", &other), change, "client");
+    }
+    let mut doc = open(&with_part(&says_it_too, "customXml/itemProps1.xml", &utf16(&store(FORM_ID))));
+    change(&mut doc);
+    assert_eq!(save(&doc)[FORM], data.replace("Lovelace", "Byron"), "an id in another encoding is one");
     // With another beside it, the one that has the id is written.
     let mut doc = open(&two("{2}", FORM_ID, text(FORM_ID)));
     change(&mut doc);
@@ -474,6 +502,73 @@ fn data_that_says_more_of_itself_is_left() {
     let saved = save(&doc);
     assert_eq!(saved[FORM], data.replace("Lovelace", "Byron"));
     assert!(is_bound(&saved[MAIN], "client"));
+}
+
+/// A part that says it is in ASCII stays in it: another character is written by its number.
+#[test]
+fn data_in_ascii_stays_in_ascii() {
+    let data = "<?xml version=\"1.0\" encoding=\"US-ASCII\"?><f:form xmlns:f=\"urn:example:form\"><f:client>Ada Lovelace</f:client></f:form>";
+    let mut doc = open(&form_of(&[control("client", &form("client"), "<w:text/>", "Ada Lovelace")], data));
+    fill(&mut doc, json!({"client": "Chlo\u{e9} & \u{5b89}"}));
+    let saved = save(&doc);
+    assert_eq!(saved[FORM], data.replace("Ada Lovelace", "Chlo&#233; &amp; &#23433;"));
+    assert!(is_bound(&saved[MAIN], "client"));
+    let mut again = open(&doc.save(Some(NAME)).unwrap());
+    assert!(run(&mut again, "form.listFields", json!({})).to_string().contains("Chlo\u{e9} & \u{5b89}"));
+}
+
+/// Emptied, a control empties its data only where that was all it showed: not the formatting beside the
+/// words of one with formatted text, nor the hour a date was at.
+#[test]
+fn an_emptied_control_takes_no_data_it_did_not_show() {
+    let reset = |doc: &mut DocDocument| _ = run(doc, "form.reset", json!({}));
+    let terms = [control("terms", &form("terms"), "", "Thirty days")];
+    let data = |inside: &str| format!("<f:form xmlns:f=\"urn:example:form\">{inside}</f:form>");
+    let formatted = data("<f:terms>&lt;pkg&gt;Thirty days, of which ten are at no cost&lt;/pkg&gt;</f:terms>");
+    assert_bound_no_more(&form_of(&terms, &formatted), reset, "terms");
+    assert_bound_no_more(&form_of(&terms, &formatted), |doc| fill(doc, json!({"terms": ""})), "terms");
+    let date = "<w:date w:fullDate=\"2026-12-18T10:30:00Z\"><w:dateFormat w:val=\"d MMMM yyyy\"/><w:storeMappedDataAs w:val=\"dateTime\"/></w:date>";
+    let day = [control("day", &form("day"), date, "18 December 2026")];
+    assert_bound_no_more(&form_of(&day, &data("<f:day>2026-12-18T10:30:00</f:day>")), reset, "day");
+    // What was all of it goes.
+    let client = [control("client", &form("client"), "<w:text/>", "Ada Lovelace")];
+    let mut doc = open(&form_of(&client, &data("<f:client>Ada Lovelace</f:client>")));
+    reset(&mut doc);
+    let saved = save(&doc);
+    assert!(is_bound(&saved[MAIN], "client"), "{}", saved[MAIN]);
+    assert_eq!(saved[FORM], data("<f:client></f:client>"));
+}
+
+/// Something between the words that is elsewhere is a change of formatted text.
+#[test]
+fn a_thing_moved_between_the_words_is_a_change() {
+    let field = "<w:fldSimple w:instr=\" PAGE \"><w:r><w:rPr><w:b/></w:rPr><w:t>1</w:t></w:r></w:fldSimple>";
+    let inside = format!("{}{field}{}", run_of("Ada"), run_of("Byron"));
+    let text = [format!("<w:p>{}</w:p>", inline("terms", &form("terms"), "", &inside))];
+    let move_it = |doc: &mut DocDocument| {
+        replace(doc, "Byron", "");
+        replace(doc, "Ada", "AdaByron");
+    };
+    assert_bound_no_more(&form_of(&text, FORM_DATA), move_it, "terms");
+}
+
+/// The hint of a control around a row, or around a whole table, is none when words take its place.
+#[test]
+fn words_in_a_row_or_a_table_that_was_a_hint() {
+    let cell = format!("<w:tr><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p>{}</w:p></w:tc></w:tr>", run_of("[Goods]"));
+    let table = |rows: &str| {
+        format!("<w:tbl><w:tblPr><w:tblW w:w=\"4000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid>{rows}</w:tbl>")
+    };
+    let hint = |inside: &str| inline("goods", &form("city"), "<w:showingPlcHdr/><w:text/>", inside);
+    for around in [table(&hint(&cell)), hint(&table(&cell))] {
+        let mut doc = open(&form_of(&[around, "<w:p/>".to_owned()], &FORM_DATA.replace("<f:city>ber</f:city>", "<f:city/>")));
+        assert!(control_of(&save(&doc)[MAIN], "goods").contains("showingPlcHdr"));
+        replace(&mut doc, "[Goods]", "Stone");
+        let saved = save(&doc);
+        let is = control_of(&saved[MAIN], "goods");
+        assert!(!is.contains("showingPlcHdr") || is.contains("showingPlcHdr w:val=\"0\""), "{is}");
+        assert!(is.contains("dataBinding ") && saved[FORM].contains("<f:city>Stone</f:city>"), "{is} {}", saved[FORM]);
+    }
 }
 
 /// A date is written where the whole of it is shown in the control's format, and an item of a list where
@@ -528,6 +623,14 @@ fn lines_and_tabs_are_words_too() {
     let saved = save(&doc);
     assert!(is_bound(&saved[MAIN], "client") && is_bound(&saved[MAIN], "city"), "{}", saved[MAIN]);
     assert_eq!(saved[FORM], data.replace(">One<", ">First&#9;line&#10;Second&#10;<"));
+    // In one around paragraphs each line is one.
+    let around = inline("client", &form("client"), "<w:text w:multiLine=\"1\"/>", &format!("<w:p>{}</w:p>", run_of("One")));
+    let one = "<f:form xmlns:f=\"urn:example:form\"><f:client>One</f:client></f:form>";
+    let mut doc = open(&form_of(&[around, "<w:p/>".to_owned()], one));
+    fill(&mut doc, json!({"client": "First\nSecond"}));
+    let saved = save(&doc);
+    assert!(is_bound(&saved[MAIN], "client") && saved[MAIN].contains(">First</w:t>") && saved[MAIN].contains(">Second</w:t>"), "{}", saved[MAIN]);
+    assert_eq!(saved[FORM], one.replace("One", "First&#10;Second"));
     // With no file to go by, too.
     let mut doc = open(&form_of(&body, data));
     replace(&mut doc, "One", "One");
@@ -606,6 +709,18 @@ fn two_controls_of_one_element_are_told_apart_after_a_save() {
     let saved = save(&doc);
     assert_eq!(saved[FORM], data);
     assert!(!is_bound(&saved[MAIN], "one") && saved[MAIN].matches("Ida").count() == 2, "{}", saved[MAIN]);
+}
+
+/// Of two controls of one element that were both filled in, one whose value cannot be told speaks for
+/// the element too: the data is not what the other one says alone.
+#[test]
+fn a_control_that_cannot_be_told_keeps_the_data_from_the_others() {
+    let text = [control("one", &form("client"), "<w:text/>", "Ada"), control("two", &form("client"), "", "Ada")];
+    let data = "<f:form xmlns:f=\"urn:example:form\"><f:client>Ada</f:client></f:form>";
+    let both = |doc: &mut DocDocument| fill(doc, json!({"one": "Grace", "two": "Mary"}));
+    for tag in ["one", "two"] {
+        assert_bound_no_more(&form_of(&text, data), both, tag);
+    }
 }
 
 /// Bound text with formatting is shown with that of its data: another look is a change too.
