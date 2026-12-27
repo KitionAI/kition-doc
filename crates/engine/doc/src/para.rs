@@ -892,6 +892,10 @@ impl InlineObject {
     pub fn is_range_end(&self) -> bool {
         self.is_comment_marker() || self.bookmark().is_some()
     }
+    /// Whether this is an end of a range field ([`crate::fields`]).
+    pub fn is_field_end(&self) -> bool {
+        matches!(self, InlineObject::FieldStart { .. } | InlineObject::FieldEnd)
+    }
     /// The text this object contributes to plain-text extraction.
     pub fn plain_text(&self) -> &str {
         match self {

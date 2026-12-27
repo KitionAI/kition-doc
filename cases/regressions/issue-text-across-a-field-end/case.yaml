@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-text-across-a-field-end
+feature: doc.edit.find-replace
+intent: >-
+  The ends of a field around text of the document (a link, a cross-reference over two
+  paragraphs) show nothing, so a phrase is found across one. What is replaced or deleted across
+  it, with changes tracked or not, leaves the field around the rest of its result, and a field
+  around that one stays whole; the end went with the text, and the field with it on the next
+  save.
+layer: gate
+dimension: function
+source: { kind: synthetic, from: "Links and cross-references whose result is text of the document", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: field_ends }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-26"

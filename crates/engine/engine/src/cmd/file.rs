@@ -304,7 +304,7 @@ fn delete_stretch(s: &mut Session, story: StoryRef, from: &Path, to: &Path) -> R
             p.touch();
         }
     }
-    // The one end of a comment or a bookmark whose other end is outside them.
+    // The one end of a comment, a bookmark or a field whose other end is outside them.
     let len = s.doc.para(story, to).map_or(0, |p| p.len());
     let markers = s.doc.kept_markers_in(&at(from, 0), &at(to, len));
     if let Some(next) = s.doc.para(story, &after).cloned() {
@@ -323,7 +323,7 @@ fn delete_stretch(s: &mut Session, story: StoryRef, from: &Path, to: &Path) -> R
     close_up(s, story, markers, para_before.as_ref(), next.as_ref())
 }
 
-/// Puts `markers`, of the comments and bookmarks with one end in deleted paragraphs, around what is
+/// Puts `markers`, of the comments, bookmarks and fields with one end in deleted paragraphs, around what is
 /// left of their text: an end at the end of the paragraph before, `before`, and a start at the start of
 /// the next text, `next`. With no such paragraph it goes to the other one, as do both ends of a comment
 /// whose text is all gone, side by side.
@@ -343,7 +343,7 @@ fn close_up(
     let mut last = before.map(|path| Pos { story, path: path.clone(), off: s.doc.para(story, path).map_or(0, |p| p.len()) });
     let mut first = next.map(|path| Pos { story, path: path.clone(), off: 0 });
     for ((marker, props), both) in markers.into_iter().zip(both) {
-        let start = matches!(marker, InlineObject::CommentStart { .. } | InlineObject::BookmarkStart { .. });
+        let start = matches!(marker, InlineObject::CommentStart { .. } | InlineObject::BookmarkStart { .. } | InlineObject::FieldStart { .. });
         let to = if first.is_some() && (last.is_none() || (start && !both)) { &mut first } else { &mut last };
         if let Some(at) = to {
             *at = s.doc.insert_object(at, marker, &props)?;

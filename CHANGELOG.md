@@ -56,6 +56,7 @@
 - Accept All and Reject All remove the paragraph breaks that were inserted or deleted and no others. Reject All joined two paragraphs of the document after a new one was typed with Enter, or after text was typed and removed again, and the paragraph that followed could lose its style and its content control; Accept All removed a break typed just before a deleted one.
 - Replace All now creates the same paragraphs and manual line breaks as replacing matches
   one at a time. With Track Changes off, it used to insert the break characters as plain text.
+- Find and Replace find a phrase across the end of a link or of another field around text (`works now` where `the works` is a link). What is replaced or deleted across it, with changes tracked or not, leaves the field around the rest of its result. The field was gone after the next save.
 
 ## 0.2.2026122601
 

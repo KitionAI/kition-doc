@@ -379,14 +379,15 @@ impl Document {
     }
 
     /// The markers in `a..b` (same story) that a deletion of its text keeps, in document order, with
-    /// their run properties: those of comments' ranges, and the one end of a bookmark whose other end
-    /// is outside.
+    /// their run properties: those of comments' ranges, the one end of a bookmark whose other end is
+    /// outside, and that of a range field with something of its result left outside.
     pub fn kept_markers_in(&self, a: &Pos, b: &Pos) -> Vec<(InlineObject, CharProps)> {
         let paths = if a.path == b.path { vec![a.path.clone()] } else { self.paths_between(a, b) };
+        let fields = self.cut_field_ends(a, b);
         let mut out = Vec::new();
         for path in paths {
             let Some(p) = self.para(a.story, &path) else { continue };
-            if !p.objects.iter().any(|o| o.is_comment_marker() || o.bookmark().is_some()) {
+            if !p.objects.iter().any(|o| o.is_range_end() || o.is_field_end()) {
                 continue;
             }
             let from = if path == a.path { a.off } else { 0 };
@@ -394,7 +395,9 @@ impl Document {
             for off in p.object_offsets() {
                 if off >= from
                     && off < to
-                    && let Some(o) = p.object_at(off).filter(|o| o.is_comment_marker() || o.bookmark().is_some())
+                    && let Some(o) = p
+                        .object_at(off)
+                        .filter(|o| o.is_range_end() || (o.is_field_end() && fields.iter().any(|end| end.path == path && end.off == off)))
                 {
                     out.push((o.clone(), p.props_of_char(off).clone()));
                 }
@@ -407,11 +410,50 @@ impl Document {
         out
     }
 
+    /// The ends in `a..b` of range fields with their other end outside, in document order: those a
+    /// deletion of `a..b` keeps. A field with nothing of its result left goes, and so does one whose
+    /// end alone is deleted (Backspace right after it).
+    pub fn cut_field_ends(&self, a: &Pos, b: &Pos) -> Vec<Pos> {
+        if a.story != b.story || a.path.parent() != b.path.parent() {
+            return Vec::new();
+        }
+        let holds_one =
+            self.paths_between(a, b).iter().any(|path| self.para(a.story, path).is_some_and(|p| p.objects.iter().any(InlineObject::is_field_end)));
+        if !holds_one || (a.path == b.path && !self.shows_something(a, b)) {
+            return Vec::new();
+        }
+        let within = |at: &Pos| at >= a && at < b;
+        let mut out: Vec<Pos> = self
+            .field_ranges(a.story)
+            .into_iter()
+            .filter_map(|field| match (within(&field.start), within(&field.end)) {
+                (false, true) => self.shows_something(&field.start, a).then_some(field.end),
+                (true, false) => self.shows_something(b, &field.end).then_some(field.start),
+                _ => None,
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Whether `a..b` holds a character or an object that is on the page.
+    fn shows_something(&self, a: &Pos, b: &Pos) -> bool {
+        self.paths_between(a, b).iter().any(|path| {
+            let Some(p) = self.para(a.story, path) else { return false };
+            let from = if *path == a.path { a.off } else { 0 };
+            let to = if *path == b.path { b.off } else { p.len() };
+            let shown = |at: usize, c: char| c != crate::para::OBJ || p.object_at(at).is_some_and(|o| !o.is_marker());
+            p.text.get(from..to).is_some_and(|text| text.char_indices().any(|(i, c)| shown(from + i, c)))
+        })
+    }
+
     /// Delete `a..b`. Returns the position where the deletion collapsed to. Comment range markers
     /// in it are not deleted with the text: they close up at that position, the starts before it
     /// and the ends after it, so a comment keeps what is left of its range (and text typed there
     /// goes into it). A comment's text all deleted leaves its two markers side by side. A bookmark
-    /// with one end in it keeps what is left of its range in the same way; one all in it goes.
+    /// with one end in it keeps what is left of its range in the same way; one all in it goes. A
+    /// range field with one end in it keeps what is left of its result ([`Self::cut_field_ends`]), and
+    /// the position is before that end.
     pub fn delete_range(&mut self, a: &Pos, b: &Pos) -> Result<Pos> {
         let (a, b) = order(a, b);
         if a == b {
@@ -422,6 +464,7 @@ impl Document {
         if markers.is_empty() {
             return Ok(at);
         }
+        // The ends of fields have no names and pair by their order: they stay in it, the starts too.
         let (starts, ends): (Vec<_>, Vec<_>) =
             markers.into_iter().partition(|(o, _)| matches!(o, InlineObject::CommentStart { .. } | InlineObject::BookmarkStart { .. }));
         for (o, props) in starts {

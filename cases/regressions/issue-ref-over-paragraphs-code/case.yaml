@@ -1,0 +1,16 @@
+format: 1
+id: regressions/issue-ref-over-paragraphs-code
+feature: doc.references.notes-toc
+intent: >-
+  A cross-reference (`REF`) whose result runs over a paragraph mark stays around all of it when
+  its code has a field in it too, and keeps that field and the data its start holds.
+layer: gate
+dimension: conversion
+source: { kind: synthetic, from: "A REF with a field in its code and one with data in its start, over two paragraphs, rebuilt by hand", license: owned }
+input: []
+steps:
+  - cargo-test: { package: kition-doc-docx, test: kept_markup, filter: a_cross_reference_over_two_paragraphs_keeps_its_code_and_its_data }
+expected:
+  - { actual: "out:cargo-test", compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-26"

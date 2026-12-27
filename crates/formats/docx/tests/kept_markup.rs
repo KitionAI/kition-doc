@@ -525,3 +525,30 @@ fn a_cross_reference_over_two_paragraphs_keeps_its_field_around_both() {
     assert_eq!(xml.matches("fldCharType=").count(), 3, "{xml}");
     assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
 }
+
+/// So it does when its code has a field in it, and what its start holds stays with it.
+#[test]
+fn a_cross_reference_over_two_paragraphs_keeps_its_code_and_its_data() {
+    let run = |inner: &str| format!("<w:r>{inner}</w:r>");
+    let mark = |kind: &str| run(&format!(r#"<w:fldChar w:fldCharType="{kind}"/>"#));
+    let code = |text: &str| run(&format!(r#"<w:instrText xml:space="preserve">{text}</w:instrText>"#));
+    let data = r#"<w:fldChar w:fldCharType="begin"><w:fldData xml:space="preserve">QUJD</w:fldData></w:fldChar>"#;
+    let nested = [mark("begin"), code(" DOCVARIABLE target "), mark("separate"), run("<w:t>two</w:t>"), mark("end")].concat();
+    for (start, inner, ends) in [(run(data), "two".to_owned(), 3), (mark("begin"), String::new(), 6)] {
+        let code = if inner.is_empty() { [code(" REF "), nested.clone(), code(" ")].concat() } else { code(&format!(" REF {inner} ")) };
+        let body = format!(
+            r#"<w:p>{start}{code}{}<w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>beta</w:t></w:r>{}<w:r><w:t>!</w:t></w:r></w:p>"#,
+            mark("separate"),
+            mark("end")
+        );
+        let (doc, written) = round_trip(&package(&body, "", &[]));
+        let xml = part(&written, "word/document.xml").unwrap();
+        assert_eq!(xml.matches("fldCharType=").count(), ends, "{xml}");
+        assert_eq!(xml.contains("QUJD"), ends == 3, "{xml}");
+        assert_eq!(xml.contains(" DOCVARIABLE target "), ends == 6, "{xml}");
+        let at = |s: &str| xml.rfind(s).unwrap_or_else(|| panic!("{s}: {xml}"));
+        let order = [at(r#"fldCharType="separate""#), at(">one<"), at(">beta<"), at(r#"fldCharType="end""#), at(">!<")];
+        assert!(order.is_sorted(), "the result stays inside the field: {xml}");
+        assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+    }
+}

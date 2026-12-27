@@ -35,9 +35,9 @@ impl Searched {
 }
 
 impl Paragraph {
-    /// The text a search reads: without the markers of comments and bookmarks, which no reader sees,
-    /// so a phrase is found whichever end of one is inside it; with `live`, without tracked
-    /// deletions too.
+    /// The text a search reads: without the ends of comments, bookmarks and range fields, which no
+    /// reader sees, so a phrase is found whichever end of one is inside it; with `live`, without
+    /// tracked deletions too.
     pub fn searched(&self, live: bool) -> Searched {
         let mut out = Searched { text: String::with_capacity(self.text.len()), pieces: Vec::new() };
         let mut k = 0usize;
@@ -50,7 +50,7 @@ impl Paragraph {
                 k += usize::from(ch == OBJ);
                 if deleted {
                     (open, cut) = (false, true);
-                } else if object.is_some_and(|o| o.is_comment_marker() || o.bookmark().is_some()) {
+                } else if object.is_some_and(|o| o.is_range_end() || o.is_field_end()) {
                     open = false;
                 } else {
                     if !open {

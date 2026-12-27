@@ -194,6 +194,7 @@ fn text_element(name: &str, text: &str) -> El {
     El { name: name.into(), attrs: vec![("xml:space".into(), "preserve".into())], kids: vec![crate::xml::Node::Text(text.into())] }
 }
 
+/// Whether `instr` is a `REF` field's, a cross-reference to the text of a bookmark.
 fn is_ref_instr(instr: &str) -> bool {
     instr.split_whitespace().next().is_some_and(|k| k.eq_ignore_ascii_case("REF"))
 }
@@ -1060,8 +1061,7 @@ impl Reader<'_> {
             }
             f.spilled = true;
             let (instr, code_runs, code_fields) = f.code();
-            // A range keeps the instruction's text alone: a `REF` with fields in it is not one.
-            f.range = f.phase == Phase::Result && code_fields.is_empty() && is_ref_instr(&instr);
+            f.range = f.phase == Phase::Result && is_ref_instr(&instr);
             let props = self.field_props(f);
             let obj = if f.range {
                 InlineObject::FieldStart { instr, locked: f.locked }

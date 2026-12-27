@@ -886,7 +886,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.edit.find-replace/save-reopen, regressions/issue-replace-says-saved, regressions/issue-replace-all-every-story, regressions/issue-whole-word-alternatives, regressions/issue-replace-all-breaks, regressions/issue-whole-word-expression]
+    cases: [doc.edit.find-replace/save-reopen, regressions/issue-replace-says-saved, regressions/issue-replace-all-every-story, regressions/issue-whole-word-alternatives, regressions/issue-replace-all-breaks, regressions/issue-whole-word-expression, regressions/issue-text-across-a-field-end]
     since: "2026-11-17"
   - id: doc.format.character
     title: "Character formatting: font, size, colour, highlight, effects, case, spacing, scale and position"
@@ -1097,7 +1097,7 @@ features:
     paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs]
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code]
     since: "2026-11-17"
   - id: doc.references.citations-index
     title: "Citations, bibliography, tables of figures and authorities, and index"

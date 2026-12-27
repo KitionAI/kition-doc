@@ -3,9 +3,10 @@
 //! bibliography). Pairs nest like brackets and never cross a block list: a pair opened in a
 //! table cell closes in that cell.
 //!
-//! Editing can leave a marker without its partner (deleting a selection that holds only one
-//! end). Such orphans are harmless in the model and in layout; writers call
-//! [`Document::balance_field_ranges`] so a saved file always has whole fields.
+//! A deletion that holds only one end keeps it while something of the result is left
+//! ([`Document::cut_field_ends`]). Editing can still leave a marker without its partner (the text of
+//! the result all deleted with one end). Such orphans are harmless in the model and in layout;
+//! writers call [`Document::balance_field_ranges`] so a saved file always has whole fields.
 
 use crate::para::OBJ;
 use crate::{Block, Blocks, Document, InlineObject, Path, Pos, StoryRef};

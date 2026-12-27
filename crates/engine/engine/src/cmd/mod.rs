@@ -232,12 +232,15 @@ pub fn join_next_para(s: &mut Session, story: StoryRef, path: &kition_doc_doc::P
 pub(crate) fn track_delete(s: &mut Session, a: &Pos, b: &Pos) -> Result<Pos, CmdError> {
     let rid = new_revision(s, RevisionKind::Delete);
     let author = s.author.clone();
-    // Remove text this author inserted (it never existed for the reader); mark the rest.
+    // Remove text this author inserted (it never existed for the reader); mark the rest. The one end
+    // of a field whose other end is outside stays, as without tracking.
+    let field_ends = s.doc.cut_field_ends(a, b);
     let paths = s.doc.paths_between(a, b);
     for path in paths.iter().rev() {
         let Some(p) = s.doc.para(a.story, path) else { continue };
         let from = if *path == a.path { a.off } else { 0 };
         let to = if *path == b.path { b.off } else { p.len() };
+        let stay: Vec<usize> = field_ends.iter().filter(|at| at.path == *path).map(|at| at.off).collect();
         // Text already deleted keeps its deletion (and its author).
         let ranges: Vec<(usize, usize, bool)> = p
             .run_ranges()
@@ -246,6 +249,7 @@ pub(crate) fn track_delete(s: &mut Session, a: &Pos, b: &Pos) -> Result<Pos, Cmd
                 let own = c.ins.and_then(|i| s.doc.revisions.get(i as usize)).is_some_and(|rv| rv.author == author);
                 (r.start.max(from), r.end.min(to), own)
             })
+            .flat_map(|(x, y, own)| around(x, y, &stay).into_iter().map(move |(x, y)| (x, y, own)))
             .collect();
         let para = s.doc.para_mut(a.story, path)?;
         for (x, y, own) in ranges.into_iter().rev() {
@@ -274,6 +278,19 @@ pub(crate) fn track_delete(s: &mut Session, a: &Pos, b: &Pos) -> Result<Pos, Cmd
         }
     }
     Ok(a.clone())
+}
+
+/// What `x..y` of a paragraph's text is without the objects at `stay`, in order.
+fn around(x: usize, y: usize, stay: &[usize]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = x;
+    for &at in stay.iter().filter(|at| (x..y).contains(at)) {
+        out.push((from, at));
+        from = at + kition_doc_doc::para::OBJ.len_utf8();
+    }
+    out.push((from, y));
+    out.retain(|(x, y)| x < y);
+    out
 }
 
 /// The formatting `text` written in the place of `a..b` takes: that of the text it replaces
