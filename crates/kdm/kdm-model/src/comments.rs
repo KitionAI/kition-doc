@@ -929,8 +929,8 @@ fn registers(
 }
 
 /// The number in `before` of each comment of `after` that was there. A file read again may number its
-/// comments anew, and the durable id it keeps says which is which; a comment that has none there keeps
-/// its number, unless that is another's by its durable id.
+/// comments anew, and the durable id it keeps says which is which. One that has no such id, there or
+/// here, keeps its number, unless that is another's by its durable id.
 fn numbers_before(before: &Document, after: &Document) -> HashMap<u32, u32> {
     fn by_key(doc: &Document) -> HashMap<u32, Option<u32>> {
         let mut out = HashMap::new();
@@ -941,11 +941,16 @@ fn numbers_before(before: &Document, after: &Document) -> HashMap<u32, u32> {
         }
         out
     }
-    let old = by_key(before);
-    let mut out: HashMap<u32, u32> = by_key(after).into_iter().filter_map(|(key, id)| Some((id?, old.get(&key).copied().flatten()?))).collect();
+    let (old, new) = (by_key(before), by_key(after));
+    let mut out: HashMap<u32, u32> = new.iter().filter_map(|(key, id)| Some(((*id)?, old.get(key).copied().flatten()?))).collect();
     let taken: HashSet<u32> = out.values().copied().collect();
-    for id in after.comments.keys().filter(|id| before.comments.contains_key(id) && !taken.contains(id)) {
-        out.entry(*id).or_insert(*id);
+    // A comment whose durable id is its own is that one, not another of the same number.
+    let own = |keys: &HashMap<u32, Option<u32>>, c: &Comment| c.durable_key().is_some_and(|key| keys.get(&key).is_some_and(Option::is_some));
+    for (id, c) in &after.comments {
+        let Some(was) = before.comments.get(id).filter(|_| !taken.contains(id)) else { continue };
+        if !(own(&old, was) && own(&new, c)) {
+            out.entry(*id).or_insert(*id);
+        }
     }
     out
 }

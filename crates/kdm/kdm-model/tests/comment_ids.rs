@@ -182,3 +182,26 @@ fn mentions_and_suggestions_replicate_and_save() {
     assert_eq!(again.comments[&1].mentions, by_name);
     assert_eq!(again.comments[&1].suggest.as_ref().map(|s| (s.text.as_str(), s.outcome.as_str())), Some(("Commented!", "rejected")));
 }
+
+/// A file read again may number its comments anew: each is the one of its durable id. Another comment
+/// under the number of one that is gone is another object.
+#[test]
+fn a_file_read_again_keeps_each_comment_by_its_durable_id() {
+    let blobs = SharedBlobs::default();
+    let mut d = document();
+    d.comments.get_mut(&2).unwrap_or_else(|| panic!("reply")).durable_id = "0000AAA2".into();
+    let mut s = first(&d, &blobs);
+    let ids = s.model().ids().clone();
+    edit(&mut s, &blobs, |d| {
+        let (thread, mut reply) = (d.comments[&1].clone(), d.comments[&2].clone());
+        reply.parent = Some(2);
+        d.comments = std::collections::BTreeMap::from([(2, thread), (3, reply)]).into();
+    });
+    let now = s.model().ids().clone();
+    assert_eq!((&now.threads[&2], &now.comments[&2], &now.comments[&3]), (&ids.threads[&1], &ids.comments[&1], &ids.comments[&2]));
+
+    edit(&mut s, &blobs, |d| d.comments.get_mut(&3).unwrap_or_else(|| panic!("reply")).durable_id = "0000CCC3".into());
+    let last = s.model().ids().clone();
+    assert_eq!(last.comments[&2], ids.comments[&1]);
+    assert_ne!(last.comments[&3], ids.comments[&2], "another comment of the same number");
+}
