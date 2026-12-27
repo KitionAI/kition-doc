@@ -37,7 +37,25 @@ fn body_ids(doc: &DocDocument) -> Vec<String> {
     doc.inspect().unwrap()["blocks"].as_array().unwrap().iter().filter_map(|b| b["id"].as_str().map(str::to_owned)).collect()
 }
 
-/// The document as data, and what the command answered.
+/// `bytes` with a thread on the first words of its second paragraph, and an answer in it.
+fn commented(bytes: &[u8]) -> Vec<u8> {
+    let mut doc = open(bytes);
+    doc.execute("select.range", json!({ "anchor": { "block": 1, "off": 0 }, "focus": { "block": 1, "off": 9 } })).unwrap();
+    let thread = doc.execute("comment.add", json!({ "body": "Which matter?" })).unwrap()["id"].clone();
+    doc.execute("comment.reply", json!({ "id": thread, "body": "The one at hand." })).unwrap();
+    doc.save(None).unwrap()
+}
+
+/// `answer` without the ids of comments and threads, each session's own.
+fn without_comment_ids(answer: &str) -> String {
+    answer
+        .split('"')
+        .map(|text| ["thread:", "comment:"].into_iter().find(|kind| text.starts_with(kind)).unwrap_or(text))
+        .collect::<Vec<_>>()
+        .join("\"")
+}
+
+/// The document as data, with whether it opens only with a password, and what the command answered.
 fn outcome(doc: &mut DocDocument, command: &str, params: &Value) -> (String, String) {
     let answer = match doc.execute(command, params.clone()) {
         Ok(value) => value.to_string(),
@@ -54,8 +72,14 @@ fn outcome(doc: &mut DocDocument, command: &str, params: &Value) -> (String, Str
             _ => {}
         }
     }
+    // Nobody writes a document with a password in a format that has no place for one.
+    let encrypted = doc.encrypted();
+    if encrypted {
+        doc.execute("file.encrypt", json!({ "password": null })).unwrap();
+    }
     let mut data: Value = serde_json::from_slice(&doc.save(Some("a.json")).unwrap()).unwrap();
     undated(&mut data);
+    data["encrypted"] = json!(encrypted);
     (answer, data.to_string())
 }
 
@@ -321,21 +345,28 @@ fn on_and_select_range_count_unicode_scalar_values() {
     assert_eq!(doc.execute("file.selection", json!({})).unwrap()["text"], json!("日本語😀 and more"));
 }
 
+/// Runs the test `name` on a pinned clock ([`EPOCH`]) when this process has another: `false` in the one that
+/// has it, where the test goes on. A test cannot set an environment variable in its own process (that is
+/// `unsafe`), so this runs the test binary again with only that test selected.
+fn ran_on_a_pinned_clock(name: &str) -> bool {
+    if std::env::var("SOURCE_DATE_EPOCH").as_deref() == Ok(EPOCH) {
+        return false;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env("SOURCE_DATE_EPOCH", EPOCH)
+        .output()
+        .unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "the inner test ran: {stdout}");
+    println!("{stdout}");
+    true
+}
+
 #[test]
 fn no_command_depends_on_the_page_the_caret_was_last_seen_on() {
-    // A test cannot set an environment variable in its own process (that is `unsafe`), so it runs
-    // this test binary again with the clock pinned and only this test selected.
-    if std::env::var("SOURCE_DATE_EPOCH").as_deref() != Ok(EPOCH) {
-        let name = "no_command_depends_on_the_page_the_caret_was_last_seen_on";
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", name, "--nocapture", "--test-threads=1"])
-            .env("SOURCE_DATE_EPOCH", EPOCH)
-            .output()
-            .unwrap();
-        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        assert!(out.status.success(), "{stdout}\n{stderr}");
-        assert!(stdout.contains("1 passed"), "the inner test ran: {stdout}");
-        println!("{stdout}");
+    if ran_on_a_pinned_clock("no_command_depends_on_the_page_the_caret_was_last_seen_on") {
         return;
     }
     let bytes = fixture();
@@ -371,8 +402,12 @@ fn no_command_depends_on_the_page_the_caret_was_last_seen_on() {
 
 #[test]
 fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selection() {
-    let bytes = fixture();
-    let doc = open(&bytes);
+    if ran_on_a_pinned_clock("the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selection") {
+        return;
+    }
+    let plain = fixture();
+    let threads = commented(&plain);
+    let doc = open(&plain);
     let free: Vec<String> = doc.commands().into_iter().filter(|c| c.reads.is_empty()).map(|c| c.id).collect();
     assert!(!free.is_empty());
     let calls = [
@@ -392,8 +427,8 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("style.set", json!({ "style": "Heading1", "name": "Agent heading" })),
         // The commands the independent reading found read no editor state, with the
         // reading's parameters.
-        ("comment.reply", json!({"id":"thread:0","body":"ok"})),
-        ("comment.resolve", json!({"id":"thread:0","resolved":false})),
+        ("comment.reply", json!({"body":"ok"})),
+        ("comment.resolve", json!({"resolved":true})),
         ("file.setText", json!({"text":"x\ny"})),
         ("drawing.arrange", json!({"ids":["shape:7"],"order":"front"})),
         ("file.encrypt", json!({"password":"pw"})),
@@ -413,7 +448,7 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
         ("footnote.options", json!({"footnoteFormat":"lowerRoman"})),
         ("citation.sources", json!({})),
         ("file.compare", json!({"text":"Title\nAlpha beta delta."})),
-        ("comment.edit", json!({"id":"comment:1","body":"a\nb"})),
+        ("comment.edit", json!({"body":"a\nb"})),
         ("file.restrictEditing", json!({"mode":"comments"})),
         ("change.track", json!({})),
         ("style.delete", json!({"style":"Mine"})),
@@ -426,8 +461,20 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
     ];
     for id in &free {
         let params = calls.iter().find(|(command, _)| command == id).map(|(_, params)| params.clone()).unwrap_or_else(|| panic!("{id}: no call"));
-        let mut a = open(&bytes);
-        let mut b = open(&bytes);
+        // A command on comments acts on a thread that is there, or on the answer in it, by the id it has.
+        let on_comment = id.starts_with("comment.");
+        let bytes = if on_comment { &threads } else { &plain };
+        let named = |doc: &mut DocDocument| {
+            let mut params = params.clone();
+            if on_comment {
+                let thread = doc.execute("comment.list", json!({})).unwrap()[0].clone();
+                params["id"] = if id == "comment.edit" { thread["comments"][1]["id"].clone() } else { thread["id"].clone() };
+            }
+            params
+        };
+        let mut a = open(bytes);
+        let mut b = open(bytes);
+        let (params_a, params_b) = (named(&mut a), named(&mut b));
         a.restore_editor_state(&state(sel(8, 0, 12), 0)).unwrap();
         // The second run also has pending formatting at the caret (what typing takes).
         let mut other = state(
@@ -443,9 +490,18 @@ fn the_commands_that_declare_no_reads_give_the_same_result_whatever_the_selectio
             json!({ "anchor": selection["anchor"], "focus": selection["focus"] }).to_string()
         };
         let (echo_a, echo_b) = (selection_echo(&mut a), selection_echo(&mut b));
-        let (answer_a, data_a) = outcome(&mut a, id, &params);
-        let (answer_b, data_b) = outcome(&mut b, id, &params);
+        let (answer_a, data_a) = outcome(&mut a, id, &params_a);
+        let (answer_b, data_b) = outcome(&mut b, id, &params_b);
         assert_eq!(data_a, data_b, "{id} changed the document differently by the selection");
+        let (answer_a, answer_b) = (without_comment_ids(&answer_a), without_comment_ids(&answer_b));
+        if on_comment {
+            assert!(!answer_a.starts_with("error:") && !answer_b.starts_with("error:"), "{id}: {answer_a} {answer_b}");
+            let (_, untouched) = outcome(&mut open(bytes), "file.text", &json!({}));
+            assert_ne!(data_a, untouched, "{id} changes the comments");
+        }
+        if id == "file.encrypt" {
+            assert!(data_a.contains("\"encrypted\":true"), "{id} sets the password: {answer_a}");
+        }
         // The selection a command answers is the one it set, not one it read.
         if echo {
             // Metadata writes echo the unchanged selection for the UI. Check
