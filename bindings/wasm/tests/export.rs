@@ -114,15 +114,26 @@ fn a_kdoc_is_exported_as_a_word_document_that_opens_the_same() {
 fn an_export_as_a_word_document_says_what_it_leaves_out() {
     let mut doc = notes();
     let ink = |points: Value| json!({ "strokes": [{ "points": points }], "placement": { "page": "page:1" } });
+    doc.execute("drawing.ink", ink(json!([[100, 60], [140, 80], [180, 60]]))).unwrap();
+    assert!(export_as_word(&mut doc).get("note").is_none(), "a stroke that says no pressure");
     doc.execute("drawing.ink", ink(json!([[100, 100, 0.4], [140, 120, 0.4], [180, 100, 0.4]]))).unwrap();
-    assert!(export_as_word(&mut doc).get("note").is_none(), "pressed the same all along");
+    assert_eq!(export_as_word(&mut doc)["note"], "The .docx does not hold the pressure of 1 pen stroke.", "pressed the same all along, and lighter");
     doc.execute("drawing.ink", ink(json!([[100, 200, 0.2], [140, 220, 0.9], [180, 200, 0.4]]))).unwrap();
+    let pressures = |doc: &kition_doc_doc::Document| -> Vec<Vec<f64>> {
+        let strokes = doc.shapes().into_iter().filter_map(|(_, object)| object.ink().map(|ink| ink.points.iter().map(|point| point[2]).collect()));
+        let mut all: Vec<Vec<f64>> = strokes.collect();
+        all.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        all
+    };
+    let kept = read("Notes.kdoc", &doc.save(Some("Notes.kdoc")).unwrap());
+    assert_eq!(pressures(&kept), [vec![0.2, 0.9, 0.4], vec![0.4; 3], vec![0.5; 3]], "the document has them");
     let end = |off: u32| json!({ "story": "body", "path": [0], "off": off });
     doc.execute("select.range", json!({ "anchor": end(0), "focus": end(7) })).unwrap();
     doc.execute("comment.add", json!({ "body": "Which one?", "author": "person:ada", "name": "Ada" })).unwrap();
     let answer = export_as_word(&mut doc);
-    assert_eq!(answer["note"], "The .docx does not hold the pressure of 1 pen stroke; the account of who wrote 1 comment: the name is there.");
+    assert_eq!(answer["note"], "The .docx does not hold the pressure of 2 pen strokes; the account of who wrote 1 comment: the name is there.");
     let is = read("Notes.docx", &bytes(&answer));
+    assert_eq!(pressures(&is), vec![vec![0.5; 3]; 3], "the lines are there, pressed alike");
     let comments: Vec<(&str, String)> =
         is.comments.values().map(|comment| (comment.author.as_str(), is.plain_text(StoryRef::Part(comment.part)))).collect();
     assert_eq!(comments, [("Ada", "Which one?".to_owned())]);
