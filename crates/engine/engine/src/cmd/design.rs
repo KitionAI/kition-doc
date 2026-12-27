@@ -209,9 +209,10 @@ fn para_spacing(s: &mut Session, v: &Value) -> CmdResult {
         "double" => (0.0, 8.0, 2.0),
         _ => (0.0, 8.0, 1.15),
     };
-    s.doc.styles.default_para.space_before = Some(before);
-    s.doc.styles.default_para.space_after = Some(after);
-    s.doc.styles.default_para.line_spacing = Some(LineSpacing::Multiple(line));
+    let all = &mut s.doc.styles.default_para;
+    (all.space_before, all.space_before_lines, all.space_before_auto) = (Some(before), None, None);
+    (all.space_after, all.space_after_lines, all.space_after_auto) = (Some(after), None, None);
+    all.line_spacing = Some(LineSpacing::Multiple(line));
     sel_result(s)
 }
 

@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-space-given-beside-automatic
+feature: doc.format.paragraph
+intent: >-
+  A space before or after given in points takes the place of an automatic one and of one in lines,
+  which the paragraph or its style had: the page shows the space given, and so does the saved
+  .docx in other office programs, which prefer the automatic one. The same for a style and for a
+  table style.
+layer: gate
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: unchanged_parts
+      filter: a_space_given_takes_the_place_of_an_automatic_one
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

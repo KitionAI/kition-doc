@@ -908,7 +908,7 @@ features:
     paths: [crates/engine/engine/src/cmd/para.rs, web/src/ribbon/HomeTab.tsx, crates/engine/engine/src/tests_bidi.rs, crates/engine/engine/src/cmd/review.rs, crates/engine/layout/src/tests_east_asian_justify.rs]
     target: "Word"
     gap: Save and reopen as .docx is proven by command for alignment, indent and line spacing; the feature's other commands are covered by engine tests only.
-    cases: [doc.format.paragraph/save-reopen, regressions/issue-east-asian-justify, regressions/issue-justified-mixed-line, regressions/issue-paragraph-box-corners]
+    cases: [doc.format.paragraph/save-reopen, regressions/issue-east-asian-justify, regressions/issue-justified-mixed-line, regressions/issue-paragraph-box-corners, regressions/issue-space-given-beside-automatic]
     since: "2026-11-17"
   - id: doc.lists.bullets-numbering
     title: "Bullets, numbering, multilevel lists and list levels"

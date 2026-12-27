@@ -5,7 +5,7 @@ use kition_doc_doc::props::{
     ALIGN_LAST_WORDS, Align, AlignLast, Border, BorderStyle, Borders, JUSTIFY_BY_WORDS, JustifyBy, LineSpacing, NumRef, ParaProps, TabAlign,
     TabLeader, TabStop,
 };
-use kition_doc_doc::styles::{Style, StyleKind};
+use kition_doc_doc::styles::{Style, StyleKind, StyleSheet};
 use kition_doc_doc::{Block, Pos};
 use serde_json::{Value, json};
 
@@ -178,7 +178,8 @@ pub fn specs() -> Vec<CommandSpec> {
                 let current = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.style.as_deref());
                 props.style = Some(given_style(s, &name, current)?);
             }
-            fmt(s, &|p| p.overlay(&props))
+            let styles = s.doc.styles.clone();
+            fmt(s, &|p| overlay_own(p, &props, &styles))
         })
         .params(r#"{"props": ParaProps}"#),
         CommandSpec::new("paragraph.dialog", "Paragraph Settings", "Home › Paragraph", dialog)
@@ -242,28 +243,50 @@ pub fn fmt(s: &mut Session, f: &dyn Fn(&mut ParaProps)) -> CmdResult {
 }
 
 fn point_spacing(s: &mut Session, before: Option<f32>, after: Option<f32>) -> CmdResult {
+    let in_range = |v: Option<f32>| v.map(|v| v.clamp(0.0, 1584.0));
+    let patch = ParaProps { space_before: in_range(before), space_after: in_range(after), ..Default::default() };
     let styles = s.doc.styles.clone();
-    fmt(s, &|properties| {
-        let inherited = styles.resolve_para(properties);
-        if let Some(value) = before {
-            properties.space_before = Some(value.clamp(0.0, 1584.0));
-            if inherited.space_before_lines.is_some_and(|lines| lines > 0) {
-                properties.space_before_lines = Some(0);
-            }
-            if inherited.space_before_auto {
-                properties.space_before_auto = Some(false);
-            }
+    fmt(s, &|p| overlay_own(p, &patch, &styles))
+}
+
+/// Overlays `patch` on a paragraph's own properties.
+fn overlay_own(p: &mut ParaProps, patch: &ParaProps, styles: &StyleSheet) {
+    p.overlay(patch);
+    let base = p.style.clone();
+    space_as_given(p, patch, base, styles);
+}
+
+/// Overlays `patch` on the paragraph properties of a style based on `base`.
+pub(crate) fn overlay_style(p: &mut ParaProps, patch: &ParaProps, base: Option<String>, styles: &StyleSheet) {
+    p.overlay(patch);
+    space_as_given(p, patch, base, styles);
+}
+
+/// A space before or after that `patch` gives in points or in lines is the one that counts: the
+/// automatic one goes, and with points the one in lines, which the page would show instead. Where
+/// the style `base` has them they are put out of force.
+fn space_as_given(p: &mut ParaProps, patch: &ParaProps, base: Option<String>, styles: &StyleSheet) {
+    let inherited = styles.resolve_para(&ParaProps { style: base, ..Default::default() });
+    let settle = |points: bool, given: (Option<u32>, Option<bool>), own: (&mut Option<u32>, &mut Option<bool>), inherited: (Option<u32>, bool)| {
+        if points && given.0.is_none() {
+            *own.0 = inherited.0.filter(|lines| *lines > 0).map(|_| 0);
         }
-        if let Some(value) = after {
-            properties.space_after = Some(value.clamp(0.0, 1584.0));
-            if inherited.space_after_lines.is_some_and(|lines| lines > 0) {
-                properties.space_after_lines = Some(0);
-            }
-            if inherited.space_after_auto {
-                properties.space_after_auto = Some(false);
-            }
+        if (points || given.0.is_some()) && given.1.is_none() {
+            *own.1 = inherited.1.then_some(false);
         }
-    })
+    };
+    settle(
+        patch.space_before.is_some(),
+        (patch.space_before_lines, patch.space_before_auto),
+        (&mut p.space_before_lines, &mut p.space_before_auto),
+        (inherited.space_before_lines, inherited.space_before_auto),
+    );
+    settle(
+        patch.space_after.is_some(),
+        (patch.space_after_lines, patch.space_after_auto),
+        (&mut p.space_after_lines, &mut p.space_after_auto),
+        (inherited.space_after_lines, inherited.space_after_auto),
+    );
 }
 
 /// `a` is the alignment as seen on the page (the buttons): in a right-to-left paragraph
@@ -865,12 +888,13 @@ fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
         para.style = named(para.style.take(), &now.para.style)?;
     }
     let name = p::str(v, "name").map(str::to_string);
+    let (base, styles) = (now.based_on.clone(), s.doc.styles.clone());
     let st = s.doc.styles.get_mut(&id).ok_or_else(|| no_style(&id))?;
     if let Some(c) = chr {
         crate::cmd::format::overlay_fonts(&mut st.chr, &c);
     }
     if let Some(pp) = para {
-        st.para.overlay(&pp);
+        overlay_style(&mut st.para, &pp, base, &styles);
     }
     if let Some(n) = next {
         st.next = Some(n);

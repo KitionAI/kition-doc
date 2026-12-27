@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kition_doc_doc::Color;
 use kition_doc_doc::props::{Border, BorderStyle, Borders, CharProps, ParaProps};
-use kition_doc_doc::styles::{Style, StyleKind, TableStyleParts, TableStyleProps};
+use kition_doc_doc::styles::{Style, StyleKind, StyleSheet, TableStyleParts, TableStyleProps};
 use kition_doc_doc::{Block, Table};
 use serde_json::{Value, json};
 
@@ -74,7 +74,7 @@ fn build_new(s: &Session, v: &Value) -> Result<Style, CmdError> {
     };
     let id = s.doc.styles.new_id(&name);
     let mut st = Style { id, name, kind: StyleKind::Table, based_on, priority: Some(99), ..Default::default() };
-    edit(&mut st, v)?;
+    edit(&mut st, v, &s.doc.styles)?;
     Ok(st)
 }
 
@@ -135,7 +135,7 @@ fn build_modified(s: &Session, v: &Value) -> Result<Style, CmdError> {
     if let Some(b) = based_on {
         st.based_on = Some(b);
     }
-    edit(&mut st, v)?;
+    edit(&mut st, v, &s.doc.styles)?;
     Ok(st)
 }
 
@@ -259,7 +259,7 @@ fn apply(s: &mut Session, id: &str) -> Result<(), CmdError> {
 }
 
 /// Apply the formatting params to `st`.
-fn edit(st: &mut Style, v: &Value) -> Result<(), CmdError> {
+fn edit(st: &mut Style, v: &Value, styles: &StyleSheet) -> Result<(), CmdError> {
     let mut parts = st.table.take().unwrap_or_default();
     if let Some(r) = v.get("wholeTable") {
         region(r, &mut parts.fill, &mut st.chr, &mut parts.borders)?;
@@ -312,7 +312,7 @@ fn edit(st: &mut Style, v: &Value) -> Result<(), CmdError> {
         p::para_names(pp, "paragraph")?;
     }
     if let Some(pp) = p::props::<ParaProps>(v, "paragraph", crate::cmd::para::PARA_TAKES)? {
-        st.para.overlay(&pp);
+        crate::cmd::para::overlay_style(&mut st.para, &pp, st.based_on.clone(), styles);
         st.para.style = None;
         st.para.numbering = None;
     }

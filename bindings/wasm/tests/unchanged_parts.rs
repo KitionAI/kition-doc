@@ -562,6 +562,39 @@ fn what_the_file_says_in_other_words_does_not_stay_beside_the_new() {
     assert!(looks.contains("<w:i/>"), "{looks}");
 }
 
+/// A space given in points is the space there is: what the file says of an automatic one, or of one
+/// in lines, goes with it, and stays in the paragraphs nobody changed.
+#[test]
+fn a_space_given_takes_the_place_of_an_automatic_one() {
+    let spaced = |text: &str| {
+        let spacing = "<w:pPr><w:spacing w:before=\"100\" w:beforeLines=\"50\" w:beforeAutospacing=\"1\" w:after=\"100\" w:afterLines=\"50\" w:afterAutospacing=\"1\" w:line=\"300\"/></w:pPr>";
+        paragraph(spacing, text)
+    };
+    let file = small(&[spaced("Stone"), spaced("Labour"), spaced("Paint")].concat(), &[], &[]);
+    for (command, params) in [
+        ("paragraph.set", json!({"props": {"spaceBefore": 12}})),
+        ("paragraph.spacing", json!({"before": 12})),
+        ("paragraph.set", json!({"props": {"spaceAfter": 12}})),
+    ] {
+        let mut doc = open(&file);
+        run(&mut doc, "select.text", json!({"text": "Labour"}));
+        run(&mut doc, command, params.clone());
+        let main = text(&save(&doc), "word/document.xml");
+        // What it says of the space on the other side stays, in whatever order.
+        let (given, other) = if params["props"]["spaceAfter"].is_null() { ("before", "after") } else { ("after", "before") };
+        let said = main.split("<w:spacing ").nth(2).unwrap().split("/>").next().unwrap();
+        let has = |what: &str| format!(" {said} ").contains(&format!(" w:{what}\" "));
+        assert!(has(&format!("{given}=\"240")) && has("line=\"300"), "{command}: {said}");
+        assert!(!said.contains(&format!("{given}Lines")) && !said.contains(&format!("{given}Autospacing")), "{command}: {said}");
+        for left in ["=\"100", "Lines=\"50", "Autospacing=\"1"] {
+            assert!(has(&format!("{other}{left}")), "{command}, {left}: {said}");
+        }
+        for other in ["Stone", "Paint"] {
+            assert!(main.contains(&spaced(other)), "{command}, {other}: {main}");
+        }
+    }
+}
+
 /// What the document has no place for, in a paragraph, a cell, a section and the settings: it stays
 /// when something else changed, and when the words beside it did.
 #[test]
