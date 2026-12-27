@@ -973,11 +973,11 @@ impl FontDb {
         self.revision.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Sets the families the host can lend (engine contract E9b), each with its name in another
-    /// language when the font has one. From then on a text is drawn in the family it names, or the
+    /// Sets the families the host can lend (engine contract E9b), each with every name the font
+    /// gives it in other languages. From then on a text is drawn in the family it names, or the
     /// first of its stand-ins, that the host has: the face is asked for once a text needs it
     /// ([`FontDb::ask_host`]).
-    pub fn set_lendable(&self, families: Vec<(String, Option<String>)>) {
+    pub fn set_lendable(&self, families: Vec<(String, Vec<String>)>) {
         let mut lendable = self.lendable.write().unwrap_or_else(|e| e.into_inner());
         if lendable.families() == families {
             return;
@@ -988,7 +988,7 @@ impl FontDb {
     }
 
     /// The families the host can lend ([`FontDb::set_lendable`]).
-    pub fn lendable(&self) -> Vec<(String, Option<String>)> {
+    pub fn lendable(&self) -> Vec<(String, Vec<String>)> {
         self.lendable.read().unwrap_or_else(|e| e.into_inner()).families().to_vec()
     }
 
@@ -1067,9 +1067,9 @@ impl FontDb {
             return None;
         }
         let lendable = self.lendable.read().unwrap_or_else(|e| e.into_inner());
-        let (family, local_name) = lendable.find(family)?;
+        let (family, local_names) = lendable.find(family)?;
         let face = HostFace { family: family.clone(), bold: style_weight(style) >= 600.0, italic: style_italic(style) };
-        to_come::host_face(&self.wants, face, local_name.as_deref())
+        to_come::host_face(&self.wants, face, local_names)
     }
 
     /// Moves whenever faces are added, the installed-font catalog changes or a font still to come is

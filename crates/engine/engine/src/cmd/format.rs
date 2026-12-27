@@ -766,8 +766,8 @@ fn font_list(s: &Session) -> Value {
         }
         let east_asian = kition_doc_fonts::word::is_east_asian_family(name);
         let shown = kition_doc_fonts::word::shown_family(name, east_asian);
-        // A family the host lends, with its name in another language when the font has one.
-        match lendable.iter().find(|(family, _)| family.eq_ignore_ascii_case(name)).and_then(|(_, local)| local.as_deref()) {
+        // A family the host lends, with its name in another language when the font has one (the first).
+        match lendable.iter().find(|(family, _)| family.eq_ignore_ascii_case(name)).and_then(|(_, local)| local.first()) {
             Some(local) => out.push(json!({ "name": name, "group": group, "eastAsian": east_asian, "shown": shown, "localName": local })),
             None => out.push(json!({ "name": name, "group": group, "eastAsian": east_asian, "shown": shown })),
         }

@@ -865,7 +865,7 @@ impl KitDocument for DocDocument {
                 italic: Some(face.italic),
             });
             let listed: std::collections::HashSet<String> =
-                lendable.iter().flat_map(|(family, local_name)| std::iter::once(family).chain(local_name)).map(|name| name.to_lowercase()).collect();
+                lendable.iter().flat_map(|(family, local_names)| std::iter::once(family).chain(local_names)).map(|name| name.to_lowercase()).collect();
             let named = kition_doc_engine::cmd::format::used_fonts(&self.session.borrow());
             let unlisted = named.into_iter().filter(|name| !listed.contains(&name.to_lowercase())).map(kition_kit::fonts::FontUse::family);
             return needed.chain(unlisted).collect();
@@ -917,7 +917,7 @@ impl KitDocument for DocDocument {
     /// The families the host can lend: the Font box offers them (`font.list`, group `available`),
     /// and text is drawn in them once they are lent.
     fn set_font_families(families: &[kition_kit::fonts::FontFamilyEntry]) {
-        kition_doc_fonts::FontDb::global().set_lendable(families.iter().map(|entry| (entry.font_family.clone(), entry.local_name.clone())).collect());
+        kition_doc_fonts::FontDb::global().set_lendable(families.iter().map(|entry| (entry.font_family.clone(), entry.local_names.clone())).collect());
     }
 
     /// What is wrong with the document (KHP A21): see [`check`].

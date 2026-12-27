@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A document that names a font of the computer by any of the font's names, in Simplified or Traditional Chinese or another language, is shown in it.
 - An agent's comment commands are the same as in every Kition kit: a thread goes on the paragraphs its `anchor` names (`{"ids": ["para:…"]}`, with a `range` for a part of one), one `id` names the thread or the comment a command is for, and `comment.list` answers `threads`. An agent changes the words of its own comments only, and its comments carry its own name.
 - Deleting the first comment of a thread leaves its answers, in the same thread and at the same place. An agent that deletes the text a thread is on leaves the thread, which still says the words it was on.
 - Nobody a comment mentions is told of it when it was not written, because someone else is changing its thread.

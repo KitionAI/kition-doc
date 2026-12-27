@@ -209,8 +209,8 @@ fn lend(db: &FontDb, fonts: &[TestFont]) -> usize {
     db.add_lent_fonts(fonts.iter().map(|font| (font.build(), Vec::new())).collect())
 }
 
-fn family(name: &str, local_name: Option<&str>) -> (String, Option<String>) {
-    (name.to_owned(), local_name.map(str::to_owned))
+fn family(name: &str, local_name: Option<&str>) -> (String, Vec<String>) {
+    (name.to_owned(), local_name.map(str::to_owned).into_iter().collect())
 }
 
 fn asked(db: &FontDb) -> Vec<(String, bool, bool)> {

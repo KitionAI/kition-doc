@@ -10,7 +10,7 @@ use kition_kit::fonts::{FontFamilyEntry, FontFile, FontUse};
 use serde_json::json;
 
 fn entry(family: &str, local_name: Option<&str>) -> FontFamilyEntry {
-    FontFamilyEntry { font_family: family.into(), local_name: local_name.map(str::to_owned) }
+    FontFamilyEntry { font_family: family.into(), local_names: local_name.map(str::to_owned).into_iter().collect() }
 }
 
 fn face(family: &str, weight: u16) -> FontUse {

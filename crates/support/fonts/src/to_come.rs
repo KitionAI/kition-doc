@@ -174,7 +174,7 @@ pub(crate) fn package_faces(wants: &Arc<Mutex<Wants>>) -> Vec<Arc<FontFace>> {
 }
 
 /// The host's `face`, to come; `None` once it was asked for it.
-pub(crate) fn host_face(wants: &Arc<Mutex<Wants>>, face: HostFace, local_name: Option<&str>) -> Option<Arc<FontFace>> {
+pub(crate) fn host_face(wants: &Arc<Mutex<Wants>>, face: HostFace, local_names: &[String]) -> Option<Arc<FontFace>> {
     let mut held = lock(wants);
     if !held.offers || held.asked.contains(&face) {
         return None;
@@ -185,7 +185,7 @@ pub(crate) fn host_face(wants: &Arc<Mutex<Wants>>, face: HostFace, local_name: O
             family: face.family.clone(),
             style: style.to_owned(),
             legacy_family: face.family.clone(),
-            aliases: local_name.map(str::to_owned).into_iter().collect(),
+            aliases: local_names.to_vec(),
             weight: if face.bold { 700.0 } else { 400.0 },
             italic: face.italic,
         };
@@ -194,29 +194,29 @@ pub(crate) fn host_face(wants: &Arc<Mutex<Wants>>, face: HostFace, local_name: O
     held.faces.entry(face.clone()).or_insert_with(make).clone()
 }
 
-/// The families the host can lend, found by either of their names.
+/// The families the host can lend, each found by any of its names.
 #[derive(Default)]
 pub(crate) struct Lendable {
-    families: Vec<(String, Option<String>)>,
+    families: Vec<(String, Vec<String>)>,
     by_name: HashMap<String, usize>,
 }
 
 impl Lendable {
-    pub fn new(families: Vec<(String, Option<String>)>) -> Self {
+    pub fn new(families: Vec<(String, Vec<String>)>) -> Self {
         let mut by_name = HashMap::new();
-        for (at, (family, local_name)) in families.iter().enumerate() {
-            for name in std::iter::once(family).chain(local_name) {
+        for (at, (family, local_names)) in families.iter().enumerate() {
+            for name in std::iter::once(family).chain(local_names) {
                 by_name.entry(name.to_lowercase()).or_insert(at);
             }
         }
         Self { families, by_name }
     }
 
-    pub fn families(&self) -> &[(String, Option<String>)] {
+    pub fn families(&self) -> &[(String, Vec<String>)] {
         &self.families
     }
 
-    pub fn find(&self, name: &str) -> Option<&(String, Option<String>)> {
+    pub fn find(&self, name: &str) -> Option<&(String, Vec<String>)> {
         if self.families.is_empty() {
             return None;
         }

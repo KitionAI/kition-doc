@@ -1860,7 +1860,7 @@ fn the_document_names_its_fonts_and_the_font_box_offers_the_lent_ones() {
 
     DocDocument::set_font_families(&[kition_kit::fonts::FontFamilyEntry {
         font_family: "Lent Test Hei".into(),
-        local_name: Some("借来的黑体".into()),
+        local_names: vec!["借来的黑体".into(), "借來的黑體".into()],
     }]);
     let list = doc.execute("font.list", json!({})).unwrap();
     let hei = list["fonts"].as_array().unwrap().iter().find(|f| f["name"] == "Lent Test Hei").cloned().unwrap_or(Value::Null);
