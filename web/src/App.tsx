@@ -675,8 +675,8 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     // The status bar's zoom menu.
     zoom: () => document.querySelector<HTMLButtonElement>('[data-testid=kit-zoom-menu]')?.click(),
     tell: (key) => void toast('info', t(key)),
-    wordWithout: (macros, controls) => {
-      const { title, description } = wordWithout(t, macros, controls)
+    wordWithout: (macros, controls, lacks) => {
+      const { title, description } = wordWithout(t, macros, controls, lacks)
       toast('warning', title, description)
     },
     close: () => host.close(),
@@ -971,7 +971,9 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   // of several pages is named after its page.
   const pageNow = (state?.page ?? 0) + 1
   const pageCount = state?.pages.length ?? 1
+  const formatLabels = useMemo(() => ({ docx: t('wordDocument') }), [t])
   const exportOptions: ExportOptions = {
+    formatLabels,
     scopes: [
       { id: 'all', label: t('exportAllPages'), formats: SCOPE_FORMATS.all },
       { id: 'current', label: t('exportCurrentPage'), formats: SCOPE_FORMATS.current, params: () => scopeParams('current', pageNow) },

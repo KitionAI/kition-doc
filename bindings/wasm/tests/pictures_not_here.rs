@@ -21,6 +21,12 @@ fn base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// The file an answer brings.
+fn bytes(answer: &Value) -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.decode(answer["data"].as_str().unwrap()).unwrap()
+}
+
 fn run(doc: &mut DocDocument, id: &str, params: Value) -> Value {
     doc.execute(id, params).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
@@ -68,15 +74,26 @@ fn no_export_goes_out_with_empty_pictures() {
     assert!(doc.add_asset(&held[0].0, &held[0].1).unwrap());
     waiting(&mut doc, "1 picture of this document");
     assert!(doc.add_asset(&held[1].0, &held[1].1).unwrap());
-    for (id, params) in &exports {
-        assert!(run(&mut doc, id, params.clone())["bytes"].as_u64().unwrap() > 0, "{id}");
-    }
-    let back = kition_doc_kit::kdm_model::decode("Report.docx", &doc.save(Some("Report.docx")).unwrap()).unwrap();
-    let mut media: Vec<Vec<u8>> = back.media.values().map(|bytes| bytes.to_vec()).collect();
-    media.sort();
     let mut whole: Vec<Vec<u8>> = held.into_iter().map(|(_, bytes)| bytes).collect();
     whole.sort();
-    assert_eq!(media, whole, "both pictures are in the file");
+    let media = |file: &[u8]| {
+        let back = kition_doc_kit::kdm_model::decode("Report.docx", file).unwrap();
+        let mut media: Vec<Vec<u8>> = back.media.values().map(|bytes| bytes.to_vec()).collect();
+        media.sort();
+        media
+    };
+    let mut word = 0;
+    for (id, params) in &exports {
+        let answer = run(&mut doc, id, params.clone());
+        assert!(answer["bytes"].as_u64().unwrap() > 0, "{id}");
+        if answer["extension"] == "docx" {
+            assert!(answer.get("note").is_none(), "{id}: {answer}");
+            assert_eq!(media(&bytes(&answer)), whole, "{id}: both pictures are in the Word document made");
+            word += 1;
+        }
+    }
+    assert_eq!(word, 2, "the export and the copy");
+    assert_eq!(media(&doc.save(Some("Report.docx")).unwrap()), whole, "both pictures are in the file");
 }
 
 /// A picture that cannot be had is no dead end: deleted, the document exports.

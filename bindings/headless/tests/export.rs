@@ -64,7 +64,9 @@ fn an_agent_turns_a_kdoc_into_a_word_document() {
     )
     .unwrap();
     made.execute("comment.add", json!({ "body": "Which one?", "author": "person:ada", "name": "Ada" })).unwrap();
-    std::fs::write(root.join("Plan.kdoc"), made.save(None).unwrap()).unwrap();
+    let kdoc = made.save(Some("Plan.kdoc")).unwrap();
+    assert!(kition_doc_kit::kdm_model::kdoc::KDOC.read(&kdoc).is_ok(), "a .kdoc, not a Word document of that name");
+    std::fs::write(root.join("Plan.kdoc"), kdoc).unwrap();
 
     let mut kit = Headless::<DocDocument>::new(KitInfo::from_manifest(MANIFEST, &[], kition_doc_kit::context::EDITOR_STATE).unwrap());
     let folder = HostFolder::new(&root).unwrap();

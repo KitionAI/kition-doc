@@ -63,10 +63,17 @@ try {
     await kit.getByTestId('doc-export-dialog-export').click()
   }
   await kit.getByTestId('ribbon-tab-File').click()
-  step('the File menu offers one Export ›, PDF and PNG in its dialog', (await kit.getByTestId('doc-file-export-menu').count()) === 1)
+  step('the File menu offers one Export ›', (await kit.getByTestId('doc-file-export-menu').count()) === 1)
   step('no export command of one format in the File menu', (await kit.locator('[data-testid^="doc-cmd-file.export"]').count()) === 0)
   // File is a menu now, not a tab: close it before the next opens it.
   await page.keyboard.press('Escape')
+
+  await openExport()
+  const choices = []
+  for (const format of ['pdf', 'png', 'docx']) choices.push(await kit.getByTestId(`doc-export-dialog-format-${format}`).allTextContents())
+  step('the dialog offers PDF, PNG and Word Document', JSON.stringify(choices) === '[["PDF"],["PNG"],["Word Document"]]', JSON.stringify(choices))
+  await kit.getByTestId('doc-export-dialog-cancel').click()
+  await dialog.waitFor({ state: 'hidden' })
 
   await exportAs('pdf', 'all')
   await until(async () => (await head('Sample.pdf')) != null || (await toasts('error')) !== '')
@@ -102,6 +109,16 @@ try {
   const typed = await page.evaluate((start) => window.devHost.exportNames.slice(start), requested.length)
   step('changing from PNG to PDF exports once with the typed stem and the new extension',
     JSON.stringify(typed) === '["Review proof.pdf"]' && (await head('Review proof.pdf'))?.startsWith('%PDF-'), JSON.stringify(typed))
+
+  // A Word document is the whole document: no scope to choose, and the file is a package.
+  await openExport()
+  await kit.getByTestId('doc-export-dialog-format-docx').click()
+  step('a Word document takes no scope', (await kit.locator('[data-testid^="doc-export-dialog-scope-"]').count()) === 0)
+  await name.fill('Handed on')
+  await kit.getByTestId('doc-export-dialog-export').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await until(async () => (await head('Handed on.docx')) != null)
+  step('Export Word Document writes a .docx through the host', (await head('Handed on.docx'))?.startsWith('PK'), `${await head('Handed on.docx')} files ${await names()}`)
 
   // The host refuses the write: the editor shows its error in the dialog, which stays open, and
   // claims nothing.
