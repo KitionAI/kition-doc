@@ -240,6 +240,9 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     () => ({ keeps: () => hostKeepsAssets(host), put: (bytes, mime, name) => putAsset(host, bytes, mime, name), get: (ref) => getAsset(host, ref) }),
     [host],
   )
+  // Bytes handed over change what the pages show: the editor takes the engine's new state.
+  const showAssets = useRef(leased.tool)
+  showAssets.current = leased.tool
   const docAssets = useMemo(
     () =>
       doc
@@ -253,19 +256,15 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
             lacking: async (refused, written) => JSON.parse(await doc.invoke<string>('lacking', JSON.stringify(refused), written)) as LeftOut,
           },
           assets.wait,
+          () => showAssets.current('tool', [], true),
         )
         : null,
     [assetStore, assets, doc],
   )
   const settleTool = leased.tool
-  // Bytes handed over change what the pages show: the editor takes the engine's new state.
-  const shown = useCallback(async (took: Promise<boolean> | undefined) => {
-    if (await took) await settleTool('tool', [], true)
-  }, [settleTool])
-  const syncAssets = useCallback(() => shown(docAssets?.sync()), [docAssets, shown])
   // What is written out waits for the pictures on their way, for a while: a save, a file or a print
   // that holds them.
-  const loadAssets = useCallback(() => shown(docAssets?.beforeSave()), [docAssets, shown])
+  const loadAssets = useCallback(async () => void await docAssets?.beforeSave(), [docAssets])
   assets.open = docAssets && { assets: docAssets, load: loadAssets }
   const { run: runNow, save: saveNow, saveCheckpoint: checkpointNow } = leased
   const run = useMemo(() => waitsForAssets(runNow, loadAssets), [loadAssets, runNow])
@@ -279,7 +278,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
   const assetContent = doc?.info.kdmState?.join(',') ?? 'none'
   useEffect(() => {
     if (!docAssets) return undefined
-    const sync = () => void syncAssets()
+    const sync = () => void docAssets.sync().catch(() => undefined)
     // At once for the document as it opens; after an edit, once the typing rests.
     if (assetContent === 'none') {
       sync()
@@ -287,20 +286,22 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     }
     const rest = window.setTimeout(sync, ASSET_REST_MS)
     return () => window.clearTimeout(rest)
-  }, [assetContent, docAssets, syncAssets])
+  }, [assetContent, docAssets])
   // A document whose file alone was copied or mailed opens without its pictures: the person is told
-  // once, before they work on it or send it on, and how it comes with them.
+  // once, before they work on it or send it on, and how it comes with them. The notice goes when they came.
   useEffect(() => {
     let open = true
-    void docAssets?.notHere().then((left) => {
+    void docAssets?.notHere(host.init.document.path).then(async (left) => {
       if (!open || !left) return
       const { title, description } = openedElsewhere(t, left)
-      toast('warning', title, description)
+      const notice = toast('warning', title, description)
+      await docAssets.allHere()
+      toast.dismiss(notice)
     }).catch(() => undefined)
     return () => {
       open = false
     }
-  }, [docAssets, t])
+  }, [docAssets, host, t])
   // A damaged file opens without what could not be read of it: the person is told what, once.
   const toldUnread = useRef('')
   useEffect(() => {

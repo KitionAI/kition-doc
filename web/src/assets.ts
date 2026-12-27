@@ -16,7 +16,8 @@
  *   at most ([`Saves`], [`ownFile`]), and is never held back by one: what a person wrote is
  *   saved, and they are told once which pictures the file lacks. A `.kdoc` only names its pictures,
  *   so it lacks those the host's store did not take too. One that opens where the store has not got
- *   them (its file alone was copied or mailed) says so at once ([`DocAssets.notHere`]).
+ *   them (its file alone was copied or mailed) says so at once ([`DocAssets.notHere`]), until they
+ *   come after all ([`DocAssets.allHere`]).
  * - A copy, an export and a print wait the same ([`waitsForAssets`]), and are refused while a
  *   picture is missing ([`completeForCopy`], the engine for its own commands): one that lacks a
  *   picture looks done and is not.
@@ -56,6 +57,9 @@ export type LeftOut = { pictures: number; pages: number[]; parts: number; names:
 
 /** How long a save, a copy or a print waits in all for pictures still on their way. */
 export const PICTURES_WAIT_MS = 20_000
+
+/** How long after the host had no picture it is asked once more, in case it failed just then. */
+const ASK_AGAIN_MS = 2_000
 
 /** How many assets go to the host, and how many come from it, at once. */
 const AT_ONCE = 6
@@ -145,8 +149,12 @@ export class DocAssets {
   private readonly kept = new Set<string>()
   private readonly putting = handOver()
   private readonly getting = handOver()
-  /** How many times the engine took bytes. */
+  /** How many times the engine took bytes, and how many of these the pages show. */
   private taken = 0
+  private seen = 0
+  private showing: Promise<unknown> = Promise.resolve()
+  /** Who waits for the next bytes the engine takes. */
+  private arrivals: Array<() => void> = []
   /** What is left of a save's time to wait. */
   private left: number
   /** What the person was told the file lacks. */
@@ -154,19 +162,25 @@ export class DocAssets {
   private readonly store: AssetStore
   private readonly engine: AssetEngine
   private readonly wait: () => number
+  private readonly show: () => Promise<unknown>
 
-  /** `wait`: how long a save may wait for pictures now. */
-  constructor(store: AssetStore, engine: AssetEngine, wait: () => number = () => PICTURES_WAIT_MS) {
+  /**
+   * `wait`: how long a save may wait for pictures now. `show`: draws the document again, with the
+   * bytes the engine took; called whoever asked for them, and when they came later than that.
+   */
+  constructor(store: AssetStore, engine: AssetEngine, wait: () => number = () => PICTURES_WAIT_MS, show: () => Promise<unknown> = async () => {}) {
     this.store = store
     this.engine = engine
     this.wait = wait
+    this.show = show
     this.left = wait()
   }
 
   /** Hands every asset over, both ways; answers whether the engine took bytes (what it shows changed). */
   async sync(): Promise<boolean> {
     const before = this.taken
-    await Promise.all([this.keep(), this.load()])
+    await within(Promise.all([this.keep(), this.load()]), this.wait())
+    await this.showTaken()
     return this.taken !== before
   }
 
@@ -181,6 +195,7 @@ export class DocAssets {
     this.left = this.wait()
     void this.keep()
     await this.patiently(this.load())
+    await this.showTaken()
     return this.taken !== before
   }
 
@@ -211,19 +226,48 @@ export class DocAssets {
   }
 
   /**
-   * What the document lacks as it opens, once the host's store had its time to give it; `null` when
-   * that is nothing. A `.kdoc` names its pictures and holds none: its file alone, copied or mailed
-   * out of the workspace it was made in, opens without them.
+   * What the document at `path` lacks as it opens, because the host's store does not have it; `null`
+   * when that is nothing. A `.kdoc` names its pictures and holds none: its file alone, copied or
+   * mailed out of the workspace it was made in, opens without them. One that is only late is not
+   * missing: the store's answer is waited for, and one of none is asked for once more.
    */
-  async notHere(): Promise<LeftOut | null> {
-    await within(this.load(), this.wait())
-    const left = await this.engine.lacking([], false)
-    return left.pictures + left.parts > 0 ? left : null
+  async notHere(path: string): Promise<LeftOut | null> {
+    if (!namesItsPictures(path)) return null
+    await this.load()
+    if (!(await this.missing())) return null
+    await new Promise((next) => setTimeout(next, Math.min(ASK_AGAIN_MS, this.wait())))
+    await this.load()
+    return this.missing()
+  }
+
+  /** Once the document lacks nothing any more, what was not here having come after all. */
+  async allHere(): Promise<void> {
+    for (;;) {
+      const next = new Promise<void>((arrived) => this.arrivals.push(arrived))
+      if (!(await this.missing())) return
+      await next
+    }
   }
 
   /** Marks `ref` as kept in the host's store already (a picture kept before it was inserted). */
   keptAlready(ref: string): void {
     this.kept.add(ref)
+  }
+
+  /** What the document lacks now, or `null`. */
+  private async missing(): Promise<LeftOut | null> {
+    const left = await this.engine.lacking([], false)
+    return left.pictures + left.parts > 0 ? left : null
+  }
+
+  /** Has the pages show the bytes the engine took, once for all that came together. */
+  private showTaken(): Promise<unknown> {
+    if (this.taken !== this.seen) {
+      this.seen = this.taken
+      this.showing = this.show().catch(() => undefined)
+      this.arrivals.splice(0).forEach((arrived) => arrived())
+    }
+    return this.showing
   }
 
   private async patiently(work: Promise<unknown>): Promise<void> {
@@ -254,6 +298,7 @@ export class DocAssets {
       if (await this.engine.give(ref, new Uint8Array(asset.bytes)).catch(() => false)) this.taken++
     }
     await Promise.all(wanted.map((ref) => this.getting(ref, () => get(ref))))
+    await this.showTaken()
   }
 }
 

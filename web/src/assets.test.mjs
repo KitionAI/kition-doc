@@ -284,11 +284,9 @@ test('the notice after a save counts the pictures and names their pages, in both
 test('a .kdoc that opens where its pictures are not says so, and one whose pictures are there says nothing', async () => {
   const words = { 'en-US': '1 picture of this document is not here (page 2)', 'zh-CN': '这里没有这个文档的 1 张图片（第 2 页）' }
   // Mailed or copied as a file: the store of the workspace it is opened in never had its picture, or
-  // the host keeps none at all, or never answers.
-  const silent = host()
-  silent.get = never
-  for (const store of [host(), host(false), silent]) {
-    const left = await new DocAssets(store, document([], [refOf(OTHER)]), () => WAIT).notHere()
+  // the host keeps none at all.
+  for (const store of [host(), host(false)]) {
+    const left = await new DocAssets(store, document([], [refOf(OTHER)]), () => WAIT).notHere('Report.kdoc')
     assert.equal(left?.pictures, 1)
     for (const [locale, title] of Object.entries(words)) {
       const t = (key, params = {}) => Object.entries(params).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), CATALOGS[locale][key])
@@ -302,8 +300,51 @@ test('a .kdoc that opens where its pictures are not says so, and one whose pictu
   const get = store.get
   store.get = async (ref) => (await later(5), get(ref))
   const engine = document([PNG], [refOf(OTHER)])
-  assert.equal(await new DocAssets(store, engine, () => WAIT).notHere(), null)
+  assert.equal(await new DocAssets(store, engine, () => WAIT).notHere('Report.kdoc'), null)
   assert.deepEqual(await engine.wanted(), [], 'and shown')
+})
+
+test('a picture that is late, or that the host failed to give once, is not said to be missing', async () => {
+  const store = host()
+  await store.put(OTHER)
+  const get = store.get
+  const opened = async (answers, path = 'Report.kdoc') => {
+    store.get = answers
+    const engine = document([], [refOf(OTHER)])
+    let shown = 0
+    const left = new DocAssets(store, engine, () => WAIT, async () => void shown++).notHere(path)
+    return { left: await Promise.race([left, later(WAIT * 4).then(() => 'waits')]), shown, wanted: (await engine.wanted()).length }
+  }
+  // Later than a save waits, without an answer yet, and after an answer of none.
+  assert.deepEqual(await opened(async (ref) => (await later(WAIT * 2), get(ref))), { left: null, shown: 1, wanted: 0 })
+  assert.deepEqual(await opened(never), { left: 'waits', shown: 0, wanted: 1 })
+  let asked = 0
+  assert.deepEqual(await opened(async (ref) => (asked++ ? get(ref) : null)), { left: null, shown: 1, wanted: 0 })
+  // A Word document holds its pictures: none of them lies in a workspace.
+  assert.deepEqual(await opened(async () => null, 'Report.docx'), { left: null, shown: 0, wanted: 1 })
+})
+
+test('what comes after all is shown, whoever asked for it, and the notice that it is missing goes', async () => {
+  const store = host()
+  const engine = document([], [refOf(OTHER)])
+  let shown = 0
+  const assets = new DocAssets(store, engine, () => WAIT, async () => void shown++)
+  assert.equal((await assets.notHere('Report.kdoc'))?.pictures, 1)
+  let here = false
+  const all = assets.allHere().then(() => (here = true))
+  assert.equal(await assets.sync(), false)
+  await later(0)
+  assert.deepEqual([here, shown], [false, 0])
+  // It is there now, and slower than the save that asks for it waits.
+  await store.put(OTHER)
+  const get = store.get
+  store.get = async (ref) => (await later(WAIT * 2), get(ref))
+  assert.equal(await assets.beforeSave(), false)
+  assert.equal(shown, 0)
+  await all
+  assert.deepEqual([here, shown, await engine.wanted()], [true, 1, []])
+  assert.equal(await assets.sync(), false)
+  assert.equal(shown, 1, 'drawn again once')
 })
 
 test('the notice as a damaged file opens says in plain words what the document lacks of it', () => {
