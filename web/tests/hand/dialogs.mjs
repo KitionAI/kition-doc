@@ -44,7 +44,17 @@ const selectBeta = async (e) => {
 }
 const dialog = (e, id) => e.kit.getByTestId(id)
 const shown = async (e, id) => assert(await e.until(() => dialog(e, id).isVisible(), 40), `${id} opens`)
-const gone = async (e, id) => assert(await e.until(async () => (await dialog(e, id).count()) === 0, 40), `${id} closes`)
+/** The dialog closes `after` what the person did; when it does not, the message has what there is to see of it. */
+const gone = async (e, id, after) => {
+  if (await e.until(async () => (await dialog(e, id).count()) === 0, 40)) return
+  const seen = await e.frame().evaluate((id) => {
+    const ok = document.querySelector(`[data-testid="${id}-ok"]`)
+    const texts = (selector) => [...document.querySelectorAll(selector)].map((item) => item.textContent)
+    const keyboard = document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName
+    return { ok: ok && !ok.disabled, keyboard, lists: document.querySelectorAll('[role=listbox]').length, toasts: texts('.kui-toast') }
+  }, id)
+  assert.fail(`${id} closes after ${after} (${JSON.stringify(seen)})`)
+}
 /** The element with the keyboard: its test id. */
 const focused = (e) => e.frame().evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null)
 const threads = (e) => e.read('comment.list')
@@ -60,7 +70,7 @@ const list = [
     assert.equal(await size.inputValue(), '12', 'the dialog starts from the selection')
     await size.fill('13')
     await e.kit.getByTestId('doc-font-dialog-ok').click()
-    await gone(e, 'doc-font-dialog')
+    await gone(e, 'doc-font-dialog', 'OK')
     assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontSize === 13), 'the selection is 13 pt')
     assert.equal((await e.selection())?.text, 'beta', 'the selection stays')
     await e.page.keyboard.press('ControlOrMeta+z')
@@ -76,15 +86,17 @@ const list = [
     await e.kit.getByTestId('doc-font-dialog-ea').fill('黑体')
     assert.equal(await e.kit.getByTestId('doc-font-dialog-size').inputValue(), '小三', 'entering the Chinese font keeps the typed size')
     await e.kit.getByTestId('doc-font-dialog-ok').click()
-    await gone(e, 'doc-font-dialog')
+    await gone(e, 'doc-font-dialog', 'OK')
     assert(await e.until(async () => (await e.read('format.state'))?.effective?.fontSize === 15), `小三 is 15 pt (${JSON.stringify(await e.read('format.state'))}, ${await dialog(e, 'doc-font-dialog').count()})`)
     const runs = (await e.paragraph(0))?.paragraph?.runs ?? []
     assert(JSON.stringify(runs).includes('黑体'), `the Chinese font is the selection's (${JSON.stringify(runs).slice(0, 300)})`)
     // Escape drops a dialog with nothing changed.
     await e.page.keyboard.press('ControlOrMeta+d')
     await shown(e, 'doc-font-dialog')
+    // It is drawn a moment before it takes the keyboard: Escape is pressed in it.
+    assert(await e.until(async () => ((await focused(e)) ?? '').startsWith('doc-font-dialog-')), `a field of the dialog has the keyboard (${await focused(e)})`)
     await e.page.keyboard.press('Escape')
-    await gone(e, 'doc-font-dialog')
+    await gone(e, 'doc-font-dialog', 'Escape')
   }],
   ['paragraph-dialog', async (e) => {
     await plain(e)
@@ -97,7 +109,7 @@ const list = [
     await e.kit.getByTestId('doc-paragraph-dialog-by-unit').selectOption('char')
     await e.kit.getByTestId('doc-paragraph-dialog-by').fill('2')
     await e.kit.getByTestId('doc-paragraph-dialog-ok').click()
-    await gone(e, 'doc-paragraph-dialog')
+    await gone(e, 'doc-paragraph-dialog', 'OK')
     assert(await e.until(async () => (await e.paragraph(1))?.resolved?.indentFirstLine === 24), `2 characters of 12 pt text are 24 pt (${(await e.paragraph(1))?.resolved?.indentFirstLine})`)
     assert.equal((await e.paragraph(0))?.resolved?.indentFirstLine ?? 0, 0, 'the other paragraph is as it was')
     await e.page.keyboard.press('ControlOrMeta+z')
@@ -117,7 +129,7 @@ const list = [
     await e.kit.getByTestId('doc-paragraph-dialog-before').fill('6')
     assert.equal(await e.kit.getByTestId('doc-paragraph-dialog-left').inputValue(), '36', 'entering the space before keeps the left indent')
     await e.kit.getByTestId('doc-paragraph-dialog-ok').click()
-    await gone(e, 'doc-paragraph-dialog')
+    await gone(e, 'doc-paragraph-dialog', 'OK')
     assert(await e.until(async () => (await e.paragraph(0))?.resolved?.indentLeft === 36), 'Layout › Indents sets the left indent')
     assert.equal((await e.paragraph(0))?.resolved?.spaceBefore, 6, 'and the space before, in the same OK')
   }],
@@ -178,7 +190,7 @@ const list = [
     assert.equal(await e.kit.getByTestId('doc-link-dialog-text').inputValue(), 'beta', 'the selected text is the link text')
     await e.page.keyboard.type('example.com')
     await e.page.keyboard.press('Enter')
-    await gone(e, 'doc-link-dialog')
+    await gone(e, 'doc-link-dialog', 'Enter')
     assert(await e.until(async () => JSON.stringify((await e.paragraph(0))?.paragraph?.runs ?? []).includes('https://example.com')), 'the selected word is a link')
     assert.equal((await e.paragraphs())[0], 'alpha beta gamma', 'its text is the same')
   }],
@@ -294,7 +306,7 @@ const list = [
     const undo = (await e.details()).canUndo
     await e.kit.getByTestId('doc-table-properties-align').selectOption('center')
     await e.kit.getByTestId('doc-table-properties-ok').click()
-    await gone(e, 'doc-table-properties')
+    await gone(e, 'doc-table-properties', 'OK')
     assert(await e.until(async () => (await e.read('table.properties'))?.align === 'center'), 'the table is centred')
     assert.equal(undo, true)
   }],
@@ -307,7 +319,7 @@ const list = [
     await shown(e, 'doc-word-count')
     assert(await e.until(async () => (await e.kit.getByTestId('doc-word-count-words').textContent()) === '6'), `the words are counted (${await e.kit.getByTestId('doc-word-count-words').textContent()})`)
     await e.kit.getByTestId('doc-word-count-ok').click()
-    await gone(e, 'doc-word-count')
+    await gone(e, 'doc-word-count', 'OK')
     await e.kit.getByTestId('ribbon-tab-home').click()
   }],
   ['zh-dialog-labels', async () => {
@@ -323,7 +335,7 @@ const list = [
         const english = labels.map((label) => label.trim()).filter((label) => label && /[A-Za-z]{2,}/.test(label) && !/[一-鿿]/.test(label))
         assert.deepEqual(english, [], `${id}: no English field names in Chinese (${labels.join(' / ')})`)
         await zh.page.keyboard.press('Escape')
-        await gone(zh, id)
+        await gone(zh, id, 'Escape')
       }
     } finally {
       await zh.close()
