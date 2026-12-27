@@ -369,6 +369,47 @@ fn two_cross_references_may_cross_a_table_s_edge() {
     assert_eq!(d.balance_field_ranges(), 0);
 }
 
+/// A field without its end, before or after them, takes nothing from the two: it goes alone. A pair in
+/// one block list is one whatever is left in a cell between its ends.
+#[test]
+fn a_marker_left_alone_takes_none_of_another_field() {
+    let c = CharProps::default();
+    let cell = Path(vec![1, 0, 1, 0]);
+    let end = InlineObject::FieldEnd;
+    // Each `(paragraph, marker)` at the end of what is there.
+    let with = |markers: &[(&Path, InlineObject)]| {
+        let mut d = Document::from_text("See one\nafter");
+        d.body.insert(1, Arc::new(Block::Table(Table::new(1, 2, 200.0))));
+        for (path, marker) in markers {
+            let p = d.para_mut(StoryRef::Body, path).unwrap();
+            let at = p.len();
+            p.insert_object(at, marker.clone(), &c).unwrap();
+        }
+        d
+    };
+    let left = |d: &Document| {
+        let of = |path: &Path| d.para(StoryRef::Body, path).unwrap().objects.clone();
+        [of(&Path::top(0)), of(&cell), of(&Path::top(2))]
+    };
+    let (first, last) = (Path::top(0), Path::top(2));
+    let two = [(&first, fs("REF a")), (&cell, end.clone()), (&cell, fs("REF b")), (&last, end.clone())];
+    for lost in [fs("ADDIN x"), fs("REF x")] {
+        let mut d = with(&[&two[..], &[(&last, lost.clone())][..]].concat());
+        assert_eq!(d.balance_field_ranges(), 1);
+        assert_eq!(left(&d), left(&with(&two)), "after them: {lost:?}");
+        let mut d = with(&[&[(&first, lost.clone())][..], &two[..]].concat());
+        assert_eq!(d.balance_field_ranges(), 1);
+        assert_eq!(left(&d), left(&with(&two)), "before them: {lost:?}");
+    }
+    let whole = [(&first, fs("REF a")), (&last, end.clone())];
+    for lost in [end.clone(), fs("REF x"), fs("ADDIN x")] {
+        let mut d = with(&[whole[0].clone(), (&cell, lost.clone()), whole[1].clone()]);
+        assert_eq!(d.balance_field_ranges(), 1);
+        assert_eq!(left(&d), left(&with(&whole)), "{lost:?}");
+        assert_eq!(d.field_ranges(StoryRef::Body).len(), 1);
+    }
+}
+
 #[test]
 fn custom_props_set_get_remove() {
     let mut d = Document::new();

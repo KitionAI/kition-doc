@@ -9,8 +9,6 @@
 //! the result all deleted with one end). Such orphans are harmless in the model and in layout;
 //! writers call [`Document::balance_field_ranges`] so a saved file always has whole fields.
 
-use std::collections::{HashMap, HashSet};
-
 use crate::para::OBJ;
 use crate::{Block, Blocks, Document, InlineObject, Path, Pos, StoryRef};
 
@@ -89,41 +87,54 @@ fn markers(bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: &mut Vec<Marke
     }
 }
 
-/// The pairs of `markers` in reading order, as a file has them: an end closes the last start that is
-/// open. `None` where one is left alone, or a field that is no cross-reference goes from one block list
-/// to another: something was edited.
-fn in_order(markers: &[Marker]) -> Option<Vec<(usize, usize)>> {
-    let (mut open, mut pairs) = (Vec::new(), Vec::new());
+/// The pairs of `markers`, which are in reading order, as a file has them: an end closes the last start
+/// that is open. A field that is no cross-reference ends in its own block list alone.
+///
+/// Where something was edited one may be left without its partner. It takes none from the others: only a
+/// pair that alone goes from one list to another gives way to one in a list, and cross-references are
+/// made of what is left then.
+fn in_order(markers: &[Marker]) -> Vec<(usize, usize)> {
+    let list = |at: usize| markers.get(at).map_or(&[][..], Marker::list);
+    let (mut open, mut left, mut pairs): (Vec<usize>, Vec<usize>, Vec<(usize, usize)>) = Default::default();
     for (i, marker) in markers.iter().enumerate() {
-        if marker.starts.is_some() {
-            open.push((i, marker));
-            continue;
-        }
-        let (start, of) = open.pop()?;
-        if of.list() != marker.list() && !of.is_reference() {
-            return None;
-        }
-        pairs.push((start, i));
-    }
-    open.is_empty().then_some(pairs)
-}
-
-/// The pairs of `markers` in each block list by itself, and those of the cross-references that are
-/// left, which begin in one list and end in another.
-fn in_lists(markers: &[Marker]) -> Vec<(usize, usize)> {
-    let mut open: HashMap<&[u32], Vec<usize>> = HashMap::new();
-    let (mut pairs, mut paired) = (Vec::new(), HashSet::new());
-    for (i, marker) in markers.iter().enumerate() {
-        let open = open.entry(marker.list()).or_default();
         if marker.starts.is_some() {
             open.push(i);
-        } else if let Some(start) = open.pop() {
-            pairs.push((start, i));
-            paired.extend([start, i]);
+            continue;
+        }
+        let start = loop {
+            let Some((at, last)) = open.last().and_then(|at| Some((*at, markers.get(*at)?))) else { break None };
+            if last.list() == marker.list() || last.is_reference() {
+                break open.pop();
+            }
+            // It may end after this one, but not once its cell is over.
+            if marker.path.0.starts_with(last.list()) {
+                break None;
+            }
+            left.push(at);
+            open.pop();
+        };
+        match start {
+            Some(start) => pairs.push((start, i)),
+            None => left.push(i),
         }
     }
+    left.extend(open);
+    let crossing: Vec<(usize, usize)> = pairs.iter().copied().filter(|(start, end)| list(*start) != list(*end)).collect();
+    for (start, end) in crossing.iter().copied() {
+        let begins = |at: usize| markers.get(at).is_some_and(|marker| marker.starts.is_some());
+        let before = left.iter().copied().filter(|at| begins(*at) && *at < start && list(*at) == list(end)).max();
+        let after = left.iter().copied().filter(|at| !begins(*at) && *at > end && list(*at) == list(start)).min();
+        let Some(to) = before.map(|at| (at, end)).or(after.map(|at| (start, at))) else { continue };
+        let alone = crossing.iter().all(|other| *other == (start, end) || other.1 < to.0 || other.0 > to.1);
+        if alone && let Some(pair) = pairs.iter_mut().find(|pair| **pair == (start, end)) {
+            *pair = to;
+            left.retain(|at| *at != to.0 && *at != to.1);
+            left.push(if to.0 == start { end } else { start });
+        }
+    }
+    left.sort_unstable();
     let mut references = Vec::new();
-    for (i, marker) in markers.iter().enumerate().filter(|(i, _)| !paired.contains(i)) {
+    for (i, marker) in left.into_iter().filter_map(|i| Some((i, markers.get(i)?))) {
         if marker.is_reference() {
             references.push(i);
         } else if marker.starts.is_none()
@@ -139,7 +150,7 @@ fn scan_story(story: StoryRef, bl: &Blocks) -> Scan {
     let mut all = Vec::new();
     markers(bl, &mut Vec::new(), 0, &mut all);
     let mut out = Scan::default();
-    let mut pairs = in_order(&all).unwrap_or_else(|| in_lists(&all));
+    let mut pairs = in_order(&all);
     pairs.sort_unstable();
     // The whole fields of a list that are open around the next one.
     let mut around: Vec<(usize, usize)> = Vec::new();
