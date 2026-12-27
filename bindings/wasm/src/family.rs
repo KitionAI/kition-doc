@@ -1798,9 +1798,11 @@ impl DocDocument {
             under.premises.push(Premise::on(kition_doc_doc::ids::equation(uid).as_str()).fields(["value"]).positions(Vec::<String>::new()));
         }
         // Replace in a header, footer or note searches that story only (`edit.rs` `search(s,
-        // story)`, the focus's): its paragraphs and the part's paragraph list.
+        // story)`, the focus's): its paragraphs and the part's paragraph list. With `all` and no
+        // place given it searches every story (`replace_every`).
+        let every = params.get("all").and_then(Value::as_bool) == Some(true) && self.context_on.is_empty();
         let part_story = match focus.story {
-            StoryRef::Part(part) if command == "edit.replace" => Some(part),
+            StoryRef::Part(part) if command == "edit.replace" && !every => Some(part),
             _ => None,
         };
         if let Some(part) = part_story {

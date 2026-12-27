@@ -1208,6 +1208,31 @@ impl Document {
             .flat_map(|set| [set.default, set.first, set.even])
             .flatten()
             .collect();
+        self.stories_with(&named)
+    }
+
+    /// The stories a page can show: [`Document::shown_stories`] without the headers and footers
+    /// kept for a first page or for even pages where no page has them, the option for that being off.
+    pub fn stories_on_pages(&self) -> Vec<StoryRef> {
+        let mut used = std::collections::BTreeSet::new();
+        // A section without one of its own shows the one of the section before it.
+        let (mut headers, mut footers) = (section::HeaderSet::default(), section::HeaderSet::default());
+        for (_, section) in self.sections() {
+            for (set, own) in [(&mut headers, section.headers), (&mut footers, section.footers)] {
+                set.default = own.default.or(set.default);
+                set.first = own.first.or(set.first);
+                set.even = own.even.or(set.even);
+                used.extend(set.default);
+                used.extend(set.first.filter(|_| section.title_page));
+                used.extend(set.even.filter(|_| self.settings.even_odd_headers));
+            }
+        }
+        self.stories_with(&used)
+    }
+
+    /// The body, the comments, the headers and footers of `named`, and the text boxes and notes
+    /// these lead to.
+    fn stories_with(&self, named: &std::collections::BTreeSet<u32>) -> Vec<StoryRef> {
         let roots = std::iter::once(StoryRef::Body)
             .chain(
                 self.parts

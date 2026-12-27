@@ -74,6 +74,29 @@ fn from_a_footer_that_footer() {
     assert!(s.status.contains("the rest of the document was not searched"), "{}", s.status);
 }
 
+/// The header or footer of a first page or of the even pages is one only while the option for it is
+/// on: off, no page has it and nobody sees what was replaced there. A section without one of its own
+/// has that of the section before it.
+#[test]
+fn a_header_no_page_has_stays_as_it_is() {
+    for (first, even) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (mut s, ..) = report();
+        let text = |t: &str| vec![para_block(kition_doc_engine::doc::Paragraph::with_text(t, Default::default()))];
+        let [on_first, on_even] = [PartKind::Header, PartKind::Footer].map(|kind| s.doc.add_part(kind, text("Kept 2025")));
+        let mut section = s.doc.last_section.clone();
+        (section.headers.first, section.footers.even, section.title_page) = (Some(on_first), Some(on_even), false);
+        s.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().section = Some(Box::new(section));
+        s.doc.last_section.title_page = first;
+        s.doc.settings.even_odd_headers = even;
+        s.sel = kition_doc_engine::Selection::caret(Pos::body(1, 2));
+        let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
+        assert_eq!(answer["replaced"], json!(4 + usize::from(first) + usize::from(even)), "{first} {even}: {answer}");
+        for (part, on) in [(on_first, first), (on_even, even)] {
+            assert_eq!(s.doc.plain_text(StoryRef::Part(part)), if on { "Kept 2026" } else { "Kept 2025" }, "{first} {even}");
+        }
+    }
+}
+
 /// An agent's too, which has no match selected and gives no place.
 #[test]
 fn an_agent_s_replaces_in_every_story_without_a_place() {

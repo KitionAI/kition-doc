@@ -569,21 +569,19 @@ fn replace_named(s: &mut Session, v: &Value) -> CmdResult {
     replace_matches(s, results)
 }
 
-/// Replaces every match of the search. From the text, in the whole document: its notes, headers,
-/// footers and text boxes as well, but not the comments, which are what people said of it, nor what
-/// nothing shows any more. From one of those, in that one.
+/// Replaces every match of the search in the whole document, wherever the caret is: in the text, its
+/// notes, headers, footers and text boxes, but not in the comments, which are what people said of it,
+/// nor in what no page shows.
 fn replace_every(s: &mut Session) -> CmdResult {
     let story = s.sel.focus.story;
-    // The caret's story last, so the caret ends in it.
-    let mut stories = Vec::new();
-    if story == StoryRef::Body {
-        let comment = |id: &u32| s.doc.parts.get(id).is_some_and(|part| part.kind == kition_doc_doc::PartKind::Comment);
-        stories.extend(s.doc.shown_stories().into_iter().filter(|other| matches!(other, StoryRef::Part(id) if !comment(id))));
-    }
-    stories.push(story);
+    let comment = |id: u32| s.doc.parts.get(&id).is_some_and(|part| part.kind == kition_doc_doc::PartKind::Comment);
+    let mut stories = s.doc.stories_on_pages();
+    stories.retain(|other| !matches!(other, StoryRef::Part(id) if comment(*id)));
+    // They are replaced from the last to the first: the caret ends in its own story.
+    stories.sort_by_key(|other| *other != story);
     let mut results = Vec::new();
-    for other in stories.iter().rev() {
-        results.extend(search(s, *other)?);
+    for story in stories {
+        results.extend(search(s, story)?);
     }
     replace_matches(s, results)
 }
@@ -613,9 +611,10 @@ fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>) -> CmdResult {
     if s.sel.focus.story != story {
         s.sel = before;
     }
-    s.status = match story {
-        StoryRef::Body => format!("All done. We made {n} replacements."),
-        StoryRef::Part(_) => format!("All done. We made {n} replacements in this part; the rest of the document was not searched."),
+    s.status = if s.named {
+        format!("All done. We made {n} replacements there; the rest of the document was not searched.")
+    } else {
+        format!("All done. We made {n} replacements.")
     };
     s.find.results = search(s, story)?;
     s.find.current = 0;
