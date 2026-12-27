@@ -205,20 +205,31 @@ pub(crate) const MAX_KEPT_PROPS: usize = 64 * 1024;
 
 const CT_WML: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
 
-/// Write a `.docx` package.
+/// Write a `.docx` package of whatever `doc` holds: a character XML cannot hold is left out. A file
+/// for a person is written by [`write_as`], which refuses one.
 pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
-    write_as(doc, Flavor::Document)
+    package(doc, Flavor::Document)
 }
 
-/// Write a package of the given flavour (`.docx`, `.docm`, `.dotx`, `.dotm`).
+/// Write a package of the given flavour (`.docx`, `.docm`, `.dotx`, `.dotm`), refused when it would
+/// lack a character of the document ([`crate::unwritable`]).
 pub fn write_as(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
+    refuse_unwritable(doc)?;
+    package(doc, flavor)
+}
+
+fn refuse_unwritable(doc: &Document) -> Result<(), DocxError> {
+    crate::unwritable(doc).map_or(Ok(()), |(c, near)| Err(DocxError::Unwritable { code: u32::from(c), near }))
+}
+
+fn package(doc: &Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let alone = Beside { macros: flavor.macros(), last_change: 0, last_drawing: 0, notes: [false; 2], threads: true, ids: true, styles: true };
-    let entries = |doc: &Document| written(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).map(|parts| parts.entries);
-    let mut parts = entries(doc)?;
+    let entries = |doc: &Document| parts_of(doc, flavor, alone, &Names::default(), &KeptStyles::of(doc)).entries;
+    let mut parts = entries(doc);
     // A bound control that shows something else than its data does would be shown with that.
     let left = crate::bound::settle(&parts, doc, None).left;
     if !left.is_empty() {
-        parts = entries(&crate::bound::unbound(doc, &left))?;
+        parts = entries(&crate::bound::unbound(doc, &left));
     }
     zip_entries(&parts)
 }
@@ -265,9 +276,7 @@ pub(crate) struct Written {
 /// The parts of a package of the given flavour, with the numbers `names` gives notes and comments and
 /// the styles that are written as a file had them.
 pub(crate) fn written(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, kept: &KeptStyles) -> Result<Written, DocxError> {
-    if let Some((c, near)) = crate::unwritable(doc) {
-        return Err(DocxError::Unwritable { code: u32::from(c), near });
-    }
+    refuse_unwritable(doc)?;
     Ok(parts_of(doc, flavor, beside, names, kept))
 }
 
@@ -640,6 +649,10 @@ fn write_package(doc: &Document, flavor: Flavor, beside: Beside, names: &Names, 
     let mut kept_root: Vec<(String, String)> = Vec::new();
     let mut kept_written = HashSet::new();
     for (source, kind, part) in embed::kept_roots(doc) {
+        // A signature is of the file as it was.
+        if kind.contains("digital-signature") {
+            continue;
+        }
         // A part that could not be read gives way to the one written now.
         let written = source != "/" && WRITTEN_RELS.iter().any(|t| rel_is(&kind, t)) && rels.has(&kind);
         if written || entries.iter().any(|(name, _)| name.eq_ignore_ascii_case(&part)) {

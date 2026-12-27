@@ -232,7 +232,7 @@ pub fn encode(name: &str, doc: &Document) -> Result<Vec<u8>> {
         "txt" | "text" => Ok(doc.plain_text(kition_doc_doc::StoryRef::Body).replace('\n', "\r\n").into_bytes()),
         other => match kition_doc_formats::export(other, doc) {
             Some(result) => result.map_err(kit_err),
-            None => kition_doc_docx::write(doc).map_err(kit_err),
+            None => kition_doc_docx::write_as(doc, kition_doc_docx::Flavor::Document).map_err(kit_err),
         },
     }
 }
