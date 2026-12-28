@@ -1,0 +1,33 @@
+format: 1
+id: regressions/issue-chart-trend-kinds
+feature: doc.drawing.objects
+intent: >-
+  A chart drew only its linear and power trendlines, and only its percentage error bars had a length: the shared drawing
+  knew the other kinds by the file's codes, not by the words a chart stores. A trendline with an end outside the plot was
+  not drawn at all. Every kind is drawn now, up to the plot's edge, and a percentage is a ratio in the chart and a percent
+  in the file, in every set of error bars.
+layer: gate
+source:
+  kind: probe
+  from: a review of the shared chart code
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      filter: every_kind_of_trendline_and_error_bars_is_drawn
+  - cargo-test:
+      package: kition-doc-docx
+      filter: a_percentage_of_error_bars_in_a_file_is_a_percent
+  - cargo-test:
+      package: kition-doc-docx
+      filter: a_trendline_that_leaves_the_plot_is_drawn_up_to_its_edge
+  - cargo-test:
+      package: kition-doc-engine
+      filter: error_bars_of_5_percent_are_drawn_alike_before_and_after_a_save
+expected:
+  - actual: exit
+    compare: exit
+    value: 0
+timeout_s: 600
+since: "2026-12-28"

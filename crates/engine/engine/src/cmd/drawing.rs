@@ -2476,6 +2476,35 @@ mod tests {
         assert_eq!(strokes(&s), before + 5);
     }
 
+    /// 5% is 0.05 to a command and in the model, and 5 in the file.
+    #[test]
+    fn error_bars_of_5_percent_are_drawn_alike_before_and_after_a_save() {
+        let mut s = session();
+        let chart = json!({ "kind": "column", "categories": ["A", "B"], "series": [{ "name": "S", "values": [40, 40] }] });
+        let id = s.run("drawing.insert", &json!({ "kind": "chart", "chart": chart })).unwrap()["id"].as_str().unwrap().to_string();
+        let drawn = |s: &Session| {
+            s.doc
+                .shapes()
+                .into_iter()
+                .find_map(|(_, o)| if let InlineObject::Graphic { graphic, .. } = o { Some(graphic.items.clone()) } else { None })
+                .unwrap()
+        };
+        let mut set = |kind: &str, value: f64| {
+            s.run("drawing.chart", &json!({ "ids": [&id], "seriesFormat": [{ "index": 0, "errorBars": { "kind": kind, "value": value } }] }))
+                .unwrap();
+            let mut back = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
+            let bars = obj(&mut back, &id).chart.unwrap().series[0].error_bars.clone().unwrap();
+            assert_eq!((bars.kind.as_str(), bars.value), (kind, Some(value)));
+            (drawn(&s), drawn(&back))
+        };
+        let (none, _) = set("percentage", 0.0);
+        let (five, reopened) = set("percentage", 0.05);
+        assert_ne!(five, none);
+        assert_eq!(five, reopened);
+        // Both values are 40, so 5% of each is 2.
+        assert_eq!(five, set("fixedValue", 2.0).0);
+    }
+
     #[test]
     fn an_edited_chart_from_a_file_keeps_what_the_description_leaves_out() {
         let mut s = session();

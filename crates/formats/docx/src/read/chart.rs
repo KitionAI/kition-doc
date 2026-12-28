@@ -519,9 +519,10 @@ impl Series {
             .children("c:errBars")
             .filter(|e| e.child("c:errDir").and_then(|d| d.attr("val")).is_none_or(|d| d == "y"))
             .filter(|e| e.child("c:errBarType").and_then(|d| d.attr("val")).is_none_or(|t| t == "both"))
-            .map(|e| kition_office_core::chart::ErrorBars {
-                kind: error_bars_word(e.child("c:errValType").and_then(|v| v.attr("val")).unwrap_or("fixedVal")),
-                value: num(e, "c:val"),
+            .map(|e| {
+                let kind = error_bars_word(e.child("c:errValType").and_then(|v| v.attr("val")).unwrap_or("fixedVal"));
+                let value = num(e, "c:val").map(|v| kition_office_core::chart::error_amount_from_ooxml(&kind, v));
+                kition_office_core::chart::ErrorBars { kind, value }
             })
             .filter(|e| e.check().is_ok())
             .collect();
@@ -1643,12 +1644,9 @@ fn trends(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
             } else {
                 s.values.iter().enumerate().filter_map(|(i, v)| Some((i as f64 + 1.0, (*v)?))).collect()
             };
-            let pts: Vec<Option<(f32, f32)>> = kition_office_core::chart::trend::polyline(t, &data, 48)
-                .into_iter()
-                .filter(|(_, y)| *y >= g.vs.lo && *y <= g.vs.hi)
-                .map(|(x, y)| Some(at(along(x), g.val(y))))
-                .collect();
-            stroke(out, runs(pts.into_iter()), colour, s.line_w.clamp(0.75, 2.25));
+            let line = kition_office_core::chart::trend::polyline(t, &data, 48);
+            let pts = within(&line, g.vs.lo, g.vs.hi).into_iter().map(|p| p.map(|(x, y)| at(along(x), g.val(y))));
+            stroke(out, runs(pts), colour, s.line_w.clamp(0.75, 2.25));
         }
         for e in &s.error_bars {
             const CAP: f32 = 3.0;
@@ -1669,6 +1667,26 @@ fn trends(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
             }
         }
     }
+}
+
+/// The parts of `line` (X, value) between the values `lo` and `hi`, cut where it crosses them: a
+/// `None` ends a part.
+fn within(line: &[(f64, f64)], lo: f64, hi: f64) -> Vec<Option<(f64, f64)>> {
+    let mut out: Vec<Option<(f64, f64)>> = Vec::new();
+    for pair in line.windows(2) {
+        let &[(x0, y0), (x1, y1)] = pair else { continue };
+        if y0.max(y1) < lo || y0.min(y1) > hi {
+            continue;
+        }
+        let point = |v: f64| if y0 == y1 { (x0, y0) } else { (x0 + (x1 - x0) * (v - y0) / (y1 - y0), v) };
+        let from = if (lo..=hi).contains(&y0) { (x0, y0) } else { point(y0.clamp(lo, hi)) };
+        let to = if (lo..=hi).contains(&y1) { (x1, y1) } else { point(y1.clamp(lo, hi)) };
+        if out.last() != Some(&Some(from)) {
+            out.extend([None, Some(from)]);
+        }
+        out.push(Some(to));
+    }
+    out
 }
 
 /// Whether a series has any point to draw.
@@ -2292,6 +2310,83 @@ mod tests {
             set("y", "plus", "fixedVal", "2"),
         ];
         assert_eq!(bars(&plot(&sets.concat())), 4);
+    }
+
+    /// A chart of one series of `vals`, drawn as columns with `more` (a trendline, error bars).
+    fn columns_with(vals: &[&str], more: &str) -> Vec<GraphicItem> {
+        let cats = ["A", "B", "C", "D"];
+        let s = ser(0, "S", Some("FF0000"), &cats[..vals.len()], vals).replacen("</c:ser>", &format!("{more}</c:ser>"), 1);
+        let plot = format!(
+            r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{s}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx>"#
+        );
+        chart_items(&space(&plot), None, &theme(), 300.0, 200.0)
+    }
+
+    /// The paths of `items` drawn with a pen of colour `c`.
+    fn pens(items: &[GraphicItem], c: Rgb) -> Vec<Vec<PathSeg>> {
+        items
+            .iter()
+            .filter_map(|it| match it {
+                GraphicItem::Path { segs, stroke, .. }
+                    if matches!(&stroke.fill, Some(kition_doc_doc::drawing::Fill::Solid(f)) if kition_doc_doc::drawing::rgb_of(f) == c) =>
+                {
+                    Some(segs.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn trendline_of(kind: &str) -> String {
+        let code = kition_office_core::chart::trendline_ooxml(kind).unwrap();
+        format!(r#"<c:trendline><c:trendlineType val="{code}"/></c:trendline>"#)
+    }
+
+    /// The error bars of `kind` on the values 40, 40, 60 and 90.
+    fn bars_of(kind: &str, amount: &str) -> Vec<Vec<PathSeg>> {
+        let code = kition_office_core::chart::error_bars_ooxml(kind).unwrap();
+        let bars = format!(r#"<c:errBars><c:errBarType val="both"/><c:errValType val="{code}"/><c:val val="{amount}"/></c:errBars>"#);
+        pens(&columns_with(&["40", "40", "60", "90"], &bars), Rgb(0x40, 0x40, 0x40))
+    }
+
+    /// The kinds a chart stores are the ones drawn: a kind the shared drawing did not know drew no
+    /// trendline, and error bars without a length.
+    #[test]
+    fn every_kind_of_trendline_and_error_bars_is_drawn() {
+        for kind in kition_office_core::chart::TRENDLINES {
+            let lines = pens(&columns_with(&["40", "40", "60", "90"], &trendline_of(kind)), Rgb(0xFF, 0, 0));
+            assert!(lines.len() == 1 && lines[0].len() > 1, "a trendline of kind {kind}: {lines:?}");
+        }
+        for kind in kition_office_core::chart::ERROR_BARS {
+            let bars = bars_of(kind, "5");
+            assert_eq!(bars.len(), 4, "error bars of kind {kind}");
+            for bar in bars {
+                let [PathSeg::Move(_, y0), PathSeg::Line(_, y1), ..] = bar[..] else { panic!("{bar:?}") };
+                assert!((y0 - y1).abs() > 0.1, "error bars of kind {kind} have no length: {bar:?}");
+            }
+        }
+    }
+
+    /// A file's 5 percent of the value 40 is 2.
+    #[test]
+    fn a_percentage_of_error_bars_in_a_file_is_a_percent() {
+        assert_eq!(bars_of("percentage", "5")[0], bars_of("fixedValue", "2")[0]);
+    }
+
+    /// A line under the axis at one end was not drawn at all; one leaving the plot and coming back
+    /// was joined across the gap.
+    #[test]
+    fn a_trendline_that_leaves_the_plot_is_drawn_up_to_its_edge() {
+        // The line fitted through these is under 0, the axis's least value, at the first column.
+        let lines = pens(&columns_with(&["0", "0", "0", "10"], &trendline_of("linear")), Rgb(0xFF, 0, 0));
+        assert!(lines.len() == 1 && lines[0].len() == 2, "{lines:?}");
+        assert_eq!(within(&[(1.0, -2.0), (4.0, 7.0)], 0.0, 10.0), [None, Some((1.0 + 3.0 * 2.0 / 9.0, 0.0)), Some((4.0, 7.0))]);
+        assert_eq!(within(&[(1.0, 7.0), (4.0, -2.0)], 0.0, 10.0), [None, Some((1.0, 7.0)), Some((1.0 + 3.0 * -7.0 / -9.0, 0.0))]);
+        let out_and_back = [(0.0, 5.0), (1.0, -5.0), (2.0, -5.0), (3.0, 5.0)];
+        assert_eq!(within(&out_and_back, 0.0, 10.0), [None, Some((0.0, 5.0)), Some((0.5, 0.0)), None, Some((2.5, 0.0)), Some((3.0, 5.0))]);
+        assert_eq!(within(&[(0.0, 5.0), (1.0, 5.0), (2.0, 6.0)], 0.0, 10.0), [None, Some((0.0, 5.0)), Some((1.0, 5.0)), Some((2.0, 6.0))]);
+        assert_eq!(within(&[(0.0, -5.0), (1.0, 15.0)], 0.0, 10.0), [None, Some((0.25, 0.0)), Some((0.75, 10.0))]);
+        assert!(within(&[(0.0, -1.0), (1.0, -2.0)], 0.0, 10.0).is_empty());
     }
 
     #[test]

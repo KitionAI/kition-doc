@@ -265,10 +265,11 @@ fn trendline(t: &El) -> Trendline {
 }
 
 fn error_bars(e: &El) -> ErrorBars {
+    let kind = kition_office_core::chart::error_bars_from_ooxml(val(e, "c:errValType").unwrap_or("fixedVal"))
+        .map_or_else(|| val(e, "c:errValType").unwrap_or_default().to_string(), str::to_string);
     ErrorBars {
-        kind: kition_office_core::chart::error_bars_from_ooxml(val(e, "c:errValType").unwrap_or("fixedVal"))
-            .map_or_else(|| val(e, "c:errValType").unwrap_or_default().to_string(), str::to_string),
-        value: num(e, "c:val"),
+        value: num(e, "c:val").map(|v| kition_office_core::chart::error_amount_from_ooxml(&kind, v)),
+        kind,
         bar_type: match val(e, "c:errBarType") {
             Some("plus") => BarType::Plus,
             Some("minus") => BarType::Minus,
