@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2026122821
+
 - A chart draws every kind of trendline (exponential, logarithmic, polynomial and moving average too) and error bars of a
   fixed value, a standard deviation or a standard error. A trendline that leaves the plot is drawn up to its edge.
 - A .docx with up to 20,000 shapes in one group opens with all of them. The limit was 1,000.
