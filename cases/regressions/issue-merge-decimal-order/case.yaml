@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-merge-decimal-order
+feature: doc.mailings.merge
+intent: >-
+  Merge rules distinguish neighboring large numbers and compare equal decimal values alike, even in exponent notation.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: documents the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: merge_decimal_order
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

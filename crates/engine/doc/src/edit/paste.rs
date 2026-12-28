@@ -301,11 +301,7 @@ impl Document {
         let (comments, back) = self.comment_ids(&f)?;
         f.comment_texts.retain(|id, _| comments.get(id) != Some(id) || !self.comments.contains_key(id));
         let mut ids = PasteIds::new(self, &f);
-        let blocks = self.import_blocks(f, &mut ids, &comments)?;
-        if !back.is_empty() {
-            self.remove_comment_markers(&back);
-        }
-        Ok(blocks)
+        self.import_blocks(f, &mut ids, &comments, &back)
     }
 
     /// Repeat whole blocks in place. Keep the first item and its outside links.
@@ -337,13 +333,14 @@ impl Document {
             for &id in f.comments.keys() {
                 map.insert(id, comments.take(None)?);
             }
-            let blocks = self.import_blocks(f.clone(), &mut ids, &map)?;
+            let blocks = self.import_blocks(f.clone(), &mut ids, &map, &BTreeSet::new())?;
             emit(i, blocks, std::mem::take(&mut ids.wrappers))?;
         }
         Ok(())
     }
 
-    fn import_blocks(&mut self, mut f: Fragment, ids: &mut PasteIds, comments: &BTreeMap<u32, u32>) -> Result<Vec<Block>> {
+    /// The comments of `back` leave the empty range they have here for the one that comes in.
+    fn import_blocks(&mut self, mut f: Fragment, ids: &mut PasteIds, comments: &BTreeMap<u32, u32>, back: &BTreeSet<u32>) -> Result<Vec<Block>> {
         ids.begin_copy();
         for (&id, part) in &f.parts {
             ids.parts.insert(id, (ids.part_ids.take(Some(id))?, part.kind));
@@ -380,6 +377,10 @@ impl Document {
         let wrappers = std::mem::take(&mut ids.wrappers);
         let extra = ids.extra_boxes(&originals)?;
         ids.wrappers = wrappers;
+        // Before the notes and boxes come in: theirs are the new ranges.
+        if !back.is_empty() {
+            self.remove_comment_markers(back);
+        }
         for (id, part) in f.parts {
             if let Some(&(new, _)) = ids.parts.get(&id) {
                 self.parts.insert(new, part);

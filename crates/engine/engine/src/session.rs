@@ -1608,17 +1608,23 @@ impl Session {
         match &result {
             Ok(_) => {
                 if mutates {
+                    // A removed text box must lose its ranges before comments follow their text.
+                    self.doc.prune_text_boxes();
                     // Formatting changed while tracking becomes a formatting revision.
                     if let Some((before, ..)) = &before_doc {
                         crate::cmd::fmt_revisions::record(self, id, before);
                         // Comments follow their text: one whose text went goes too (one undo step).
                         if self.depth == 1 && !is_comment_command(id) && family != "file" && !matches!(id, "edit.undo" | "edit.redo") {
+                            let comments = self.doc.comments.len();
                             crate::cmd::review::follow_comment_ranges(self, before);
+                            if self.doc.comments.len() < comments {
+                                // A deleted comment may itself have held a text box.
+                                self.doc.prune_text_boxes();
+                            }
                         }
                     }
                     self.touch();
                     self.doc.ensure_nonempty();
-                    self.doc.prune_text_boxes();
                     // A command that can make or copy shapes leaves each with an id of its own
                     // (KitDrawing DR2); typing and formatting cannot, so they skip the scan.
                     if self.depth == 1

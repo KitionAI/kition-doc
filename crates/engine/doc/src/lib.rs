@@ -1936,7 +1936,7 @@ impl Document {
     }
 
     /// Gives every drawing object and picture without an id, or with an id an earlier one (in
-    /// story order) already has, a new one above every id in use (Kit Harness Protocol `KitDrawing
+    /// story order) already has, a free id (Kit Harness Protocol `KitDrawing
     /// 1.0` DR2: copies get new ids; a file's `wp:docPr/@id` repeated is repaired the same way on
     /// every read). Equations, which OMML keeps no id for, are numbered by their place among the
     /// document's equations: the k-th is [`EQUATION_IDS`] + k (past any number a drawing has), so
@@ -1949,7 +1949,7 @@ impl Document {
         }
         let numbered: Vec<(Pos, u32, bool)> =
             self.numbered().into_iter().filter_map(|(p, o)| o.tool_uid().map(|u| (p, u, matches!(o, InlineObject::Equation { .. })))).collect();
-        // Groups' members keep their ids too: a new id is above theirs, and theirs are taken.
+        // Group members keep their ids too.
         let members: Vec<u32> = self
             .shapes()
             .into_iter()
@@ -1966,19 +1966,22 @@ impl Document {
             }
             _ => Vec::new(),
         });
-        let taken = drawn().map(|(_, u, _)| *u).chain(pictured).filter(|u| *u < EQUATION_IDS);
-        let mut next = taken.chain(members.iter().copied()).max().unwrap_or(0);
+        // Reserve even the ids that appear later, including drawings in the equation range.
+        let reserved: std::collections::HashSet<_> = numbered.iter().map(|(_, u, _)| *u).chain(pictured).chain(members.iter().copied()).collect();
+        let mut next = reserved.iter().copied().filter(|u| *u < EQUATION_IDS).max().unwrap_or(0);
         let mut seen: std::collections::HashSet<u32> = members.into_iter().collect();
+        let mut fresh = |seen: &mut std::collections::HashSet<u32>| loop {
+            next = next.checked_add(1).unwrap_or(1);
+            if !reserved.contains(&next) && seen.insert(next) {
+                break next;
+            }
+        };
         let mut wanted: Vec<(Pos, u32)> = Vec::new();
         for (pos, uid, _) in drawn() {
             if *uid != 0 && seen.insert(*uid) {
                 continue;
             }
-            next = next.saturating_add(1);
-            while !seen.insert(next) && next < u32::MAX {
-                next = next.saturating_add(1);
-            }
-            wanted.push((pos.clone(), next));
+            wanted.push((pos.clone(), fresh(&mut seen)));
         }
         // A picture in a group is numbered after them, so that what a file gives it takes no one's id.
         let mut pictures: Vec<(Pos, usize, u32)> = Vec::new();
@@ -1986,14 +1989,10 @@ impl Document {
             let InlineObject::Group { children, .. } = o else { continue };
             for (at, child) in children.iter().enumerate() {
                 let InlineObject::Image { uid, .. } = &child.obj else { continue };
-                if *uid != 0 && *uid < EQUATION_IDS && seen.insert(*uid) {
+                if *uid != 0 && seen.insert(*uid) {
                     continue;
                 }
-                next = next.saturating_add(1);
-                while !seen.insert(next) && next < u32::MAX {
-                    next = next.saturating_add(1);
-                }
-                pictures.push((pos.clone(), at, next));
+                pictures.push((pos.clone(), at, fresh(&mut seen)));
             }
         }
         let mut k = EQUATION_IDS;

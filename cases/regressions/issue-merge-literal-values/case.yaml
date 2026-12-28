@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-merge-literal-values
+feature: doc.mailings.merge
+intent: >-
+  Text entered as a comparison or result stays literal even when it looks like a field, including after saving and reopening.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: documents the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: merge_literal_values
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

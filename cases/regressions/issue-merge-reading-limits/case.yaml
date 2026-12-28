@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-merge-reading-limits
+feature: doc.mailings.merge
+intent: >-
+  Count the parts and bookmarks of the selected letters before replacing the template or saving a file.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: documents the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: merged_letters_fit_the_reader
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

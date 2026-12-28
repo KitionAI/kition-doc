@@ -33,10 +33,28 @@ pub use crypt::{DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, check_password, decrypt,
 pub use names::Names;
 pub use over::{Named, reread, write_over};
 pub use package::{KeptPart, PEOPLE_PART, kept_part_info};
-pub use read::{chart_edited, chart_part, chart_part_items, read, stored_chart};
+pub use read::{chart_edited, chart_part, chart_part_items, check_repeated_body, read, stored_chart};
 pub use sources::unknown_citation_style;
 pub use write::{reconcile_people, write, write_as};
 pub use xml::xml_char_ok;
+
+/// A field inside a nested field's code. Only the saved markup holds its
+/// instruction. The nested field itself holds its last result in that place.
+pub fn field_inside_nested_code(wrappers: &[kition_doc_doc::Wrapper], instr: &str) -> Option<String> {
+    let marks::FieldMark::Code(elements) = marks::field_mark(wrappers, instr)? else { return None };
+    let mut depth = 0usize;
+    let mut code = String::new();
+    for e in elements {
+        match (e.name.as_str(), e.attr("w:fldCharType")) {
+            ("w:fldChar", Some("begin")) => depth += 1,
+            ("w:fldChar", Some("separate" | "end")) if depth == 3 => return Some(code.trim().to_owned()),
+            ("w:fldChar", Some("end")) => depth = depth.saturating_sub(1),
+            ("w:instrText", _) if depth == 3 => code.push_str(&e.text()),
+            _ => {}
+        }
+    }
+    None
+}
 
 /// The PANOSE classification each font of `doc`'s kept font table declares
 /// (`Settings::font_panoses`): the table keeps them, so a stored document is given them back here.

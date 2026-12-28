@@ -9,6 +9,7 @@ mod drawing_color;
 pub(crate) mod embed;
 mod math;
 mod props;
+mod repeated;
 pub(crate) mod story;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -32,6 +33,7 @@ use crate::units::{flag, int, on_off, tw, u32_of};
 use crate::xml::El;
 use crate::{DocxError, Flavor};
 pub(crate) use props::PropCtx;
+pub use repeated::check_repeated_body;
 use story::StoryCtx;
 
 /// Most parts (headers, notes, comments, text boxes) we create from one file.

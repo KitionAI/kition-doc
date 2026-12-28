@@ -752,3 +752,38 @@ fn repeated_stories_leave_the_letter_in_place_if_the_merge_would_stop_early() {
     assert!(err.to_string().contains("200000"), "{err}");
     assert_eq!(s.doc, before);
 }
+
+#[test]
+fn refilling_keeps_only_the_remaining_box_thread() {
+    use kition_doc_doc::drawing::{DrawingKind, rect};
+    use kition_doc_doc::{Comment, Paragraph, PartKind, Pos, para_block};
+
+    for rows in [false, true] {
+        let content = format!("{}<w:p>{}</w:p>", p("fixed"), text_field("party", 7));
+        let mut s = session_of(&parties(100, &[content], rows));
+        let doc = &mut s.doc;
+        for (id, parent, words) in [(4, None, "question"), (5, Some(4), "answer")] {
+            let part = doc.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text(words, Default::default()))]);
+            doc.comments.insert(id, Comment { part, parent, author: "Ann".into(), ..Default::default() });
+        }
+        let mut text = Paragraph::with_text("box", Default::default());
+        text.insert_object(text.len(), InlineObject::CommentEnd { id: 4 }, &Default::default()).unwrap();
+        text.insert_object(0, InlineObject::CommentStart { id: 4 }, &Default::default()).unwrap();
+        let mut shape = InlineObject::new_shape(DrawingKind::TextBox, rect(), 90.0, 40.0);
+        if let InlineObject::Shape { story, .. } = &mut shape {
+            *story = Some(doc.add_part(PartKind::TextBox, vec![para_block(text)]));
+        }
+        let path = doc.para_paths(StoryRef::Body).into_iter().next().unwrap();
+        doc.insert_object(&Pos::new(StoryRef::Body, path, 0), shape, &Default::default()).unwrap();
+        run(&mut s, "form.fill", json!({"values":{"parties":[{"party":"Ada"},{"party":"Lin"}]}}));
+        assert_eq!(s.doc.comments.len(), 4);
+        run(&mut s, "form.fill", json!({"values":{"parties":[{"party":"Ada"}]}}));
+        assert_eq!(s.doc.comments.len(), 2);
+        assert_eq!(s.doc.comments[&5].parent, Some(4));
+        assert_eq!(s.doc.parts.values().filter(|part| part.kind == PartKind::TextBox).count(), 1);
+        let back = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+        assert_eq!(back.comments.len(), 2);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.comments.len(), 4);
+    }
+}

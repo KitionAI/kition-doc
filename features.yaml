@@ -810,7 +810,7 @@ features:
     commands: [form.listFields, form.fill, form.reset, form.addField, form.setProps, form.deleteField, form.removeField]
     paths: [crates/engine/engine/src/cmd/forms.rs, crates/engine/engine/src/session.rs, crates/engine/engine/tests/form_fields.rs, crates/engine/engine/tests/form_rows.rs, crates/formats/docx/src/control.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, bindings/wasm/src/commands.json]
     gap: "The editor has no panel to fill fields or make them yet (the commands only); a date shows its month and day names in English whatever the control's language; a field's placeholder is the kit's own text, not the building block the file names; a repeating section inside another section's item is copied with that item and not filled on its own, and a picture or document field inside an item is not filled; a document put in a control brings its body only (not its sections, headers, footers or footnotes), and a style whose id the document already has keeps the document's definition, as pasting does; a document field in a header or footer, or inside a paragraph, is not offered."
-    cases: [doc.forms.fields/fill-receipt, doc.forms.fields/restrict-to-fields, doc.forms.fields/rows-and-letterhead, doc.forms.fields/template-fields, regressions/issue-fill-nested-fields, regressions/issue-repeated-stories]
+    cases: [doc.forms.fields/fill-receipt, doc.forms.fields/restrict-to-fields, doc.forms.fields/rows-and-letterhead, doc.forms.fields/template-fields, regressions/issue-fill-nested-fields, regressions/issue-repeated-stories, regressions/issue-refill-box-comments]
     since: "2026-12-19"
   - id: doc.assets
     title: "Pictures and package parts kept verbatim are references to the host's assets (kition-asset:<sha256>): changes carry no bytes, the editor keeps the bytes in the host's store and hands the engine those it shows"
@@ -1140,7 +1140,7 @@ features:
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
     since: "2026-11-17"
-    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons]
+    cases: [regressions/issue-merge-empty-range, doc.mailings.merge/save-reopen, regressions/issue-envelope-address-indent, regressions/issue-merge-skip-rule, regressions/issue-merge-comparisons, regressions/issue-merge-reading-limits, regressions/issue-merge-nested-fields, regressions/issue-merge-literal-values, regressions/issue-merge-decimal-order]
   - id: doc.pictures.edit
     title: "Picture size, crop, alt text, effects, background removal, compression, styles and borders"
     dimension: [function, fidelity]
@@ -1172,7 +1172,7 @@ features:
     paths: [crates/engine/engine/src/cmd/drawing.rs, bindings/wasm/src/objects.rs, crates/engine/engine/src/cmd/ink.rs, bindings/wasm/src/files.rs, crates/formats/docx/src/read/chart.rs, crates/formats/docx/src/read/chart_paint.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. A line's arrowheads are read, set and saved, but not drawn. In a .docx a plain rectangle with text is opened again as a text box, and a pen's pressure is not kept.
-    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id]
+    cases: [regressions/issue-2, regressions/issue-written-run-fonts, regressions/issue-text-box-paragraph-spacing, regressions/issue-text-box-list-line-ends, regressions/issue-text-box-lists-and-arrows, doc.drawing.objects/save-reopen, regressions/issue-picture-drawn-at-a-place, regressions/issue-erase-ink-at-a-point, regressions/issue-effects-room, regressions/issue-shape-with-text-kind, regressions/issue-chart-fills-and-outlines, regressions/issue-chart-own-theme, regressions/issue-chart-empty-title, regressions/issue-newer-chart-kept, regressions/issue-grouped-picture-id, regressions/issue-group-reserves-ids]
     since: "2026-11-17"
   - id: doc.draw.ink-tools
     title: "Draw tab pens, highlighter and eraser"

@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-refill-box-comments
+feature: doc.forms.fields
+intent: >-
+  When a person removes a repeated item, its text box takes its comment and replies with it. Undo brings them back.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: documents the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: refilling_keeps_only_the_remaining_box_thread
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Mail merge compares large whole numbers and decimals without rounding them.
+- Text typed into a merge rule stays text, including braces and quotes.
+- Mail merge fills fields inside quoted conditions and results for each recipient and names any field it cannot use.
+- Mail merge stops, and says why, when the letters would be too large to open again (notes, comments, text boxes, bookmarks). The template stays.
+- Removing a repeated item also removes the comments and replies in its text boxes.
+- Grouping a picture with a shape keeps connectors attached to other shapes.
 - A .docx stays closed if a reading limit would cut off a field code, drawing, table, note, comment, header or footer. The message gives the limit.
 - If the merged letters would exceed the size limit, the original letter stays in place.
 - Repeated form items and merged letters each have their own notes, comments, pictures, text boxes and bookmarks.

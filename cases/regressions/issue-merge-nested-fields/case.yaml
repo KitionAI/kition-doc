@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-merge-nested-fields
+feature: doc.mailings.merge
+intent: >-
+  A field inside a quoted condition or result uses the current recipient. An unknown field stops the merge and leaves the letter intact.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: documents the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      lib: true
+      filter: merge_nested_fields
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

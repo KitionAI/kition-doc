@@ -35,6 +35,7 @@ const MAX_STORY_DEPTH: usize = 4;
 const MAX_INSTR: usize = 2 * 1024 * 1024;
 /// Longest custom note mark read from the run after its reference (ten characters are allowed).
 const MAX_CUSTOM_MARK: usize = 16;
+pub(super) const MAX_BOOKMARK_BYTES: usize = 256;
 
 /// Inherited run context (from `w:hyperlink`, `w:ins`, `w:del` and `w:sdt` wrappers).
 #[derive(Clone, Default)]
@@ -192,7 +193,15 @@ impl FieldState {
     fn code(&self) -> (String, Vec<Run>, Vec<CodeField>) {
         let code = self.instr.trim();
         let from = self.instr.len() - self.instr.trim_start().len();
-        let to = from + code.len();
+        let mut to = from + code.len();
+        // A rule can end with a field whose cached result is empty. Keep
+        // the space that separates it from the preceding argument.
+        if let Some(last) = self.code_fields.last()
+            && code.split_whitespace().next().is_some_and(|name| matches!(name.to_ascii_uppercase().as_str(), "IF" | "SKIPIF" | "NEXTIF"))
+        {
+            to = to.max(last.start + last.len);
+        }
+        let code = &self.instr[from..to];
         let code_fields = self
             .code_fields
             .iter()
@@ -472,7 +481,7 @@ impl Reader<'_> {
         match e.name.as_str() {
             "w:bookmarkStart" => {
                 let name = e.attr("w:name").unwrap_or("").to_string();
-                if name.is_empty() || name.len() > 256 {
+                if name.is_empty() || name.len() > MAX_BOOKMARK_BYTES {
                     return None;
                 }
                 self.bookmarks.insert(id, name.clone());
@@ -2240,7 +2249,7 @@ fn vml_spin(style: &str) -> kition_doc_geom::Spin {
 }
 
 /// What a graphic's items cost to keep and draw: one per item, plus one per path segment.
-fn graphic_work(items: &[GraphicItem]) -> usize {
+pub(super) fn graphic_work(items: &[GraphicItem]) -> usize {
     items.iter().map(|it| if let GraphicItem::Path { segs, .. } = it { segs.len() + 1 } else { 1 }).sum()
 }
 

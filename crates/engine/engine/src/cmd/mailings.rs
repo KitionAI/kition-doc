@@ -398,16 +398,77 @@ fn eval(s: &Session, instr: &str, row: usize) -> Option<String> {
     }
 }
 
+// A zero byte cannot occur in XML. Keep the nested codes apart from literal
+// text, including braces, and never parse a recipient's value as field code.
+#[derive(Default, Eq, Hash, PartialEq)]
+struct RuleText {
+    text: String,
+    fields: Vec<String>,
+}
+
+impl RuleText {
+    fn read(instr: &str, inside: &[kition_doc_doc::para::CodeField]) -> Option<Self> {
+        if instr.contains('\0') {
+            return None;
+        }
+        let mut code = Self::default();
+        let mut at = 0;
+        for f in inside {
+            code.text.push_str(instr.get(at..f.start)?);
+            code.text.push('\0');
+            code.fields.push(f.instr.trim().to_owned());
+            at = f.start.checked_add(f.len)?;
+        }
+        code.text.push_str(instr.get(at..)?);
+        Some(code)
+    }
+
+    fn argument(text: String, fields: &mut std::slice::Iter<'_, String>) -> Option<Self> {
+        let count = text.matches('\0').count();
+        let fields = fields.take(count).cloned().collect::<Vec<_>>();
+        (fields.len() == count).then_some(Self { text, fields })
+    }
+
+    fn value<'a>(&'a self, s: &Session, row: usize) -> std::borrow::Cow<'a, str> {
+        if self.fields.is_empty() {
+            return self.text.as_str().into();
+        }
+        let mut pieces = self.text.split('\0');
+        let mut out = pieces.next().unwrap_or_default().to_owned();
+        for (field, tail) in self.fields.iter().zip(pieces) {
+            // Every field was checked before selecting recipients.
+            out.push_str(&eval(s, field, row).unwrap_or_default());
+            out.push_str(tail);
+        }
+        out.into()
+    }
+}
+
+fn column(headers: &[String], name: &str) -> Option<usize> {
+    let mut columns = headers.iter().enumerate().filter(|(_, h)| h.eq_ignore_ascii_case(name));
+    let (index, _) = columns.next()?;
+    (columns.next().is_none() && !name.is_empty()).then_some(index)
+}
+
+fn can_evaluate(headers: &[String], field: &str) -> bool {
+    let (kind, args) = field.split_once(char::is_whitespace).unwrap_or((field, ""));
+    match kind.to_ascii_uppercase().as_str() {
+        "MERGEFIELD" => argument(args.trim_start()).is_some_and(|(name, tail)| column(headers, &name).is_some() && format_switch(tail)),
+        "MERGEREC" | "ADDRESSBLOCK" | "GREETINGLINE" => format_switch(args),
+        _ => false,
+    }
+}
+
 struct Operand {
     column: Option<usize>,
-    text: String,
+    literal: RuleText,
 }
 
 impl Operand {
-    fn value<'a>(&'a self, row: &'a [String]) -> &'a str {
+    fn value<'a>(&'a self, s: &'a Session, row: usize) -> std::borrow::Cow<'a, str> {
         match self.column {
-            Some(i) => row.get(i).map(String::as_str).unwrap_or_default(),
-            None => &self.text,
+            Some(i) => s.merge.rows[row].get(i).map(String::as_str).unwrap_or_default().into(),
+            None => self.literal.value(s, row),
         }
     }
 }
@@ -417,26 +478,23 @@ struct Condition {
     compare: fn(Ordering) -> bool,
     right: Operand,
     skip: bool,
-    yes: String,
-    no: String,
+    yes: RuleText,
+    no: RuleText,
 }
 
 fn format_switch(rest: &str) -> bool {
     rest.is_empty() || rest.trim().eq_ignore_ascii_case(r"\* MERGEFORMAT")
 }
 
-/// Read a literal or a merge field, including a field enclosed in quotes.
-fn operand<'a>(headers: &[String], input: &'a str) -> Option<(Operand, &'a str)> {
-    let inner = input.strip_prefix('"').unwrap_or(input);
-    let Some(field) = inner.strip_prefix('{') else {
+/// Only an unquoted brace starts a field written as code. Quoted text may
+/// contain real nested fields, which have their own positions in the file.
+fn operand<'a>(headers: &[String], input: &'a str, fields: &mut std::slice::Iter<'_, String>) -> Option<(Operand, &'a str)> {
+    let Some(field) = input.strip_prefix('{') else {
         if input.starts_with(['<', '>', '=']) {
             return None;
         }
         let (text, rest) = argument(input)?;
-        if text.contains(['{', '}']) {
-            return None;
-        }
-        return Some((Operand { column: None, text }, rest));
+        return Some((Operand { column: None, literal: RuleText::argument(text, fields)? }, rest));
     };
     let (kind, args) = field.trim_start().split_once(char::is_whitespace)?;
     if !kind.eq_ignore_ascii_case("MERGEFIELD") {
@@ -457,18 +515,14 @@ fn operand<'a>(headers: &[String], input: &'a str) -> Option<(Operand, &'a str)>
     if name.is_empty() || !format_switch(switch) {
         return None;
     }
-    let mut columns = headers.iter().enumerate().filter(|(_, h)| h.eq_ignore_ascii_case(&name));
-    let (index, _) = columns.next()?;
-    if columns.next().is_some() {
-        return None;
-    }
-    let tail = if input.starts_with('"') { tail.strip_prefix('"')? } else { tail };
-    Some((Operand { column: Some(index), text: name }, tail.trim_start()))
+    let index = column(headers, &name)?;
+    Some((Operand { column: Some(index), literal: RuleText::default() }, tail.trim_start()))
 }
 
-fn condition(headers: &[String], code: &str, is_if: bool) -> Option<Condition> {
-    let input = code.trim().split_once(char::is_whitespace)?.1.trim_start();
-    let (left, rest) = operand(headers, input)?;
+fn condition(headers: &[String], code: &RuleText, is_if: bool) -> Option<Condition> {
+    let mut fields = code.fields.iter();
+    let input = code.text.trim().split_once(char::is_whitespace)?.1.trim_start();
+    let (left, rest) = operand(headers, input, &mut fields)?;
     let (op, tail) = rest.split_once(char::is_whitespace)?;
     let compare: fn(Ordering) -> bool = match op {
         "=" => |o| o.is_eq(),
@@ -479,26 +533,54 @@ fn condition(headers: &[String], code: &str, is_if: bool) -> Option<Condition> {
         ">=" => |o| o.is_ge(),
         _ => return None,
     };
-    let (right, tail) = operand(headers, tail.trim_start())?;
-    if right.column.is_none() && matches!(op, "=" | "<>") && right.text.contains(['*', '?']) {
+    let input = tail.trim_start();
+    let (right, tail) = operand(headers, input, &mut fields)?;
+    // The command writes the column in braces and quotes the literal value.
+    let typed = left.column.is_some() && input.starts_with('"') && code.fields.is_empty();
+    if !typed && right.column.is_none() && matches!(op, "=" | "<>") && right.literal.text.contains(['*', '?']) {
         return None;
     }
     let (yes, tail) = if is_if { argument(tail)? } else { (String::new(), tail) };
     let (no, tail) = if is_if && !format_switch(tail) { argument(tail)? } else { (String::new(), tail) };
-    format_switch(tail).then_some(Condition { left, compare, right, skip: !is_if, yes, no })
+    let yes = RuleText::argument(yes, &mut fields)?;
+    let no = RuleText::argument(no, &mut fields)?;
+    (fields.len() == 0 && format_switch(tail)).then_some(Condition { left, compare, right, skip: !is_if, yes, no })
+}
+
+// Keep the decimal point's position and the significant digits. For equal
+// positions, comparing the digits in order also compares the magnitudes.
+fn decimal(text: &str) -> Option<(i8, i128, String)> {
+    let text = text.trim();
+    let sign = if text.starts_with('-') { -1 } else { 1 };
+    let text = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i128>().ok()?),
+        None => (text, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if (whole.is_empty() && fraction.is_empty()) || !whole.bytes().chain(fraction.bytes()).all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let digits = [whole, fraction].concat();
+    let significant = digits.trim_start_matches('0');
+    if significant.is_empty() {
+        return Some((0, 0, String::new()));
+    }
+    let position = exponent.checked_add(significant.len() as i128 - fraction.len() as i128)?;
+    Some((sign, position, significant.trim_end_matches('0').to_owned()))
+}
+
+fn compare_values(left: &str, right: &str) -> Ordering {
+    match (decimal(left), decimal(right)) {
+        (Some(a), Some(b)) if a.0 < 0 && b.0 < 0 => b.cmp(&a),
+        (Some(a), Some(b)) => a.cmp(&b),
+        _ => left.cmp(right),
+    }
 }
 
 impl Condition {
-    fn holds(&self, row: &[String]) -> bool {
-        let (left, right) = (self.left.value(row), self.right.value(row));
-        let order = match (left.trim().parse::<i128>(), right.trim().parse::<i128>()) {
-            (Ok(a), Ok(b)) => a.cmp(&b),
-            _ => match (left.trim().parse::<f64>(), right.trim().parse::<f64>()) {
-                (Ok(a), Ok(b)) if a.is_finite() && b.is_finite() => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
-                _ => left.cmp(right),
-            },
-        };
-        (self.compare)(order)
+    fn holds(&self, s: &Session, row: usize) -> bool {
+        (self.compare)(compare_values(&self.left.value(s, row), &self.right.value(s, row)))
     }
 }
 
@@ -514,7 +596,7 @@ fn whole_code(instr: &str, inside: &[kition_doc_doc::para::CodeField]) -> Option
 }
 
 /// Check every rule before filtering, even if an earlier rule skips the whole range.
-fn rules(s: &Session) -> Result<HashMap<String, Condition>, CmdError> {
+fn rules(s: &Session) -> Result<HashMap<RuleText, Condition>, CmdError> {
     let mut rules = HashMap::new();
     // Visit the same cells as merge_block, including tables inside tables.
     let mut blocks: Vec<_> = s.doc.body.iter().collect();
@@ -526,7 +608,7 @@ fn rules(s: &Session) -> Result<HashMap<String, Condition>, CmdError> {
             }
             Block::Para(p) => p,
         };
-        for o in &p.objects {
+        for (off, o) in p.object_offsets().into_iter().zip(&p.objects) {
             let (InlineObject::Field { instr, .. } | InlineObject::FieldStart { instr, .. }) = o else { continue };
             let name = instr.split_whitespace().next().unwrap_or_default().to_ascii_uppercase();
             if !matches!(name.as_str(), "IF" | "SKIPIF" | "NEXTIF") {
@@ -534,7 +616,15 @@ fn rules(s: &Session) -> Result<HashMap<String, Condition>, CmdError> {
             }
             let error = || CmdError::Failed(format!("cannot read the {name} condition. Check the field name, comparison and quotes."));
             let InlineObject::Field { code_fields, .. } = o else { return Err(error()) };
-            let code = whole_code(instr, code_fields).ok_or_else(error)?;
+            if let Some(inner) = kition_doc_docx::field_inside_nested_code(&p.props_of_char(off).sdt, instr) {
+                return Err(CmdError::Failed(format!("mail merge cannot use the nested field {inner} in the {name} rule")));
+            }
+            let code = RuleText::read(instr, code_fields).ok_or_else(error)?;
+            for field in &code.fields {
+                if !can_evaluate(&s.merge.headers, field) {
+                    return Err(CmdError::Failed(format!("mail merge cannot use the field {field} in the {name} rule")));
+                }
+            }
             let rule = condition(&s.merge.headers, &code, name == "IF").ok_or_else(error)?;
             if name == "NEXTIF" {
                 return Err(CmdError::Failed("mail merge cannot apply a NEXTIF rule".into()));
@@ -601,14 +691,16 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     let directory = s.merge.kind == "directory";
     let rules = rules(s)?;
     let skips: Vec<_> = rules.values().filter(|rule| rule.skip).collect();
-    let records: Vec<usize> = (from..to).filter(|&row| !skips.iter().any(|rule| rule.holds(&s.merge.rows[row]))).collect();
+    let records: Vec<usize> = (from..to).filter(|&row| !skips.iter().any(|rule| rule.holds(s, row))).collect();
     if records.is_empty() {
         return Err(CmdError::Failed("the document's SKIPIF rule leaves out every recipient of the range: nothing was merged".into()));
     }
-    let mut out = s.doc.clone();
-    if out.body.len().saturating_mul(records.len()) > 200_000 {
-        return Err(CmdError::Failed("the merged document would have more than 200000 blocks".into()));
+    const MAX_BLOCKS: usize = 200_000;
+    if s.doc.body.len().saturating_mul(records.len()) > MAX_BLOCKS {
+        return Err(CmdError::Failed(format!("the merged document would have more than {MAX_BLOCKS} blocks")));
     }
+    kition_doc_docx::check_repeated_body(&s.doc, records.len()).map_err(|e| CmdError::Failed(e.to_string()))?;
+    let mut out = s.doc.clone();
     let template = out.body.iter().map(|b| (**b).clone()).collect();
     let mut body = Vec::new();
     out.repeat_blocks(template, records.len(), &[], |i, blocks, _| {
@@ -631,8 +723,19 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     out.assign_object_ids();
     out.ensure_nonempty();
     let count = records.len();
-    if let Some(path) = p::str(v, "path") {
-        crate::io::save_path(std::path::Path::new(path), &out).map_err(CmdError::Failed)?;
+    // Only the final field values and markup give the exact package and XML sizes.
+    // Check in memory before replacing the letter or touching the destination.
+    let path = p::str(v, "path");
+    let package = path.filter(|name| crate::io::is_word_package(name.rsplit('.').next().unwrap_or_default()));
+    let bytes = crate::io::save_bytes(package.unwrap_or("letters.docx"), &out).map_err(CmdError::Failed)?;
+    kition_doc_docx::read(&bytes).map_err(|e| CmdError::Failed(e.to_string()))?;
+    if let Some(path) = path {
+        let file = std::path::Path::new(path);
+        if package.is_some() {
+            crate::io::write_path(file, &bytes).map_err(CmdError::Failed)?;
+        } else {
+            crate::io::save_path(file, &out).map_err(CmdError::Failed)?;
+        }
         return Ok(json!({"records": count, "path": path}));
     }
     s.set_document(out);
@@ -642,16 +745,19 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"records": count}))
 }
 
-fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<String, Condition>) {
+fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<RuleText, Condition>) {
     match b {
         Block::Para(p) => {
             let offs = p.object_offsets();
             for off in offs.into_iter().rev() {
                 let Some(InlineObject::Field { instr, code_fields, .. }) = p.object_at(off).cloned() else { continue };
-                let Some(code) = whole_code(&instr, &code_fields) else { continue };
-                let result = match rules.get(&code) {
-                    Some(rule) => Some(if rule.holds(&s.merge.rows[row]) { rule.yes.clone() } else { rule.no.clone() }),
-                    None => eval(s, &code, row),
+                let rule = RuleText::read(&instr, &code_fields).and_then(|code| rules.get(&code));
+                let result = match rule {
+                    Some(rule) => {
+                        let branch = if rule.holds(s, row) { &rule.yes } else { &rule.no };
+                        Some(branch.value(s, row).into_owned())
+                    }
+                    None => whole_code(&instr, &code_fields).and_then(|code| eval(s, &code, row)),
                 };
                 if let Some(val) = result {
                     let props = p.props_of_char(off).clone();
@@ -814,12 +920,201 @@ mod tests {
     }
 
     #[test]
+    fn merged_letters_fit_the_reader() {
+        use kition_doc_doc::drawing::{DrawingKind, rect};
+        use kition_doc_doc::para::NoteKind;
+        use kition_doc_doc::{Comment, PartKind};
+
+        let mut s = Session::new(Document::from_text("Letter"));
+        let at = Pos::body(0, 0);
+        let note = s.doc.add_part(PartKind::Footnote, vec![]);
+        s.doc.insert_object(&at, InlineObject::NoteRef { kind: NoteKind::Footnote, id: note, custom: String::new() }, &Default::default()).unwrap();
+        s.merge.headers = vec!["Name".into()];
+        s.merge.rows = vec![vec!["Ada".into()]; 50_001];
+        let refused = |s: &mut Session, params: Value, reason: &str| {
+            let before = s.doc.clone();
+            let err = s.run("mailMerge.finish", &params).unwrap_err();
+            assert!(err.to_string().contains(reason), "{err}");
+            assert_eq!(s.doc, before);
+        };
+        refused(&mut s, json!({}), "50000");
+
+        // Two boxes share one story in memory. Each is a separate part on reading.
+        let mut shape = InlineObject::new_shape(DrawingKind::TextBox, rect(), 80.0, 40.0);
+        if let InlineObject::Shape { story, .. } = &mut shape {
+            *story = Some(s.doc.add_part(PartKind::TextBox, vec![]));
+        }
+        for _ in 0..2 {
+            s.doc.insert_object(&at, shape.clone(), &Default::default()).unwrap();
+        }
+        for (id, parent) in [(4, None), (5, Some(4))] {
+            let part = s.doc.add_part(PartKind::Comment, vec![]);
+            s.doc.comments.insert(id, Comment { part, parent, ..Default::default() });
+        }
+        s.doc.insert_object(&at, InlineObject::CommentEnd { id: 4 }, &Default::default()).unwrap();
+        s.doc.insert_object(&at, InlineObject::CommentStart { id: 4 }, &Default::default()).unwrap();
+        s.doc.last_section.headers.default = Some(s.doc.add_part(PartKind::Header, vec![]));
+        // Five per recipient, plus one shared header.
+        refused(&mut s, json!({"to":10000,"path":"never-merged.docx"}), "50000");
+        assert_eq!(s.run("mailMerge.finish", &json!({"to":2})).unwrap()["records"], 2);
+        assert_eq!(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap().parts.len(), 11);
+
+        let mut s = Session::new(Document::from_text("Letter"));
+        s.run("mailMerge.recipients", &json!({"csv":"Name\nAda\nBo"})).unwrap();
+        let name = "b".repeat(257);
+        s.doc.insert_object(&at, InlineObject::BookmarkEnd { name: name.clone() }, &Default::default()).unwrap();
+        s.doc.insert_object(&at, InlineObject::BookmarkStart { name }, &Default::default()).unwrap();
+        refused(&mut s, json!({}), "bookmark");
+    }
+
+    #[test]
+    fn merge_nested_fields_use_each_recipient_or_stop_before_merging() {
+        use kition_doc_doc::para::CodeField;
+
+        let letter = |last: &str| {
+            let mut doc = Document::new();
+            let instr = r#"IF "saved" = "Y" "Hello old (#1)" "Guest old""#;
+            let code_fields = vec![
+                CodeField { start: instr.find("saved").unwrap(), len: 5, instr: "MERGEFIELD VIP".into() },
+                CodeField { start: instr.find("old").unwrap(), len: 3, instr: r#"MERGEFIELD "Full Name" \* MERGEFORMAT"#.into() },
+                CodeField { start: instr.find('1').unwrap(), len: 1, instr: "MERGEREC".into() },
+                CodeField { start: instr.rfind("old").unwrap(), len: 3, instr: last.into() },
+            ];
+            let o = InlineObject::Field { instr: instr.into(), result: "saved".into(), locked: false, code_runs: vec![], code_fields };
+            doc.insert_object(&Pos::body(0, 0), o, &Default::default()).unwrap();
+            let mut s = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&doc).unwrap()).unwrap());
+            s.run("mailMerge.start", &json!({"kind":"directory"})).unwrap();
+            s.run("mailMerge.recipients", &json!({"rows":[{"VIP":"Y","Full Name":"Ada"},{"VIP":"N","Full Name":"Bo \"B\""}]})).unwrap();
+            s
+        };
+        let mut s = letter(r#"MERGEFIELD "Full Name""#);
+        s.run("mailMerge.finish", &json!({})).unwrap();
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "Hello Ada (#1)\nGuest Bo \"B\"");
+        for bad in ["PAGE", "MERGEFIELD Missing", r"MERGEFIELD VIP \b prefix"] {
+            let mut s = letter(bad);
+            let before = s.doc.clone();
+            let err = s.run("mailMerge.finish", &json!({"to":1})).unwrap_err().to_string();
+            assert!(err.contains("IF") && err.contains(bad), "{err}");
+            assert_eq!(s.doc, before);
+        }
+    }
+
+    #[test]
+    fn merge_nested_fields_can_have_empty_results_in_the_file() {
+        use kition_doc_doc::para::CodeField;
+
+        let mut doc = Document::new();
+        let instr = r#"IF "yes" = "" "member" "#;
+        let code_fields = vec![
+            CodeField { start: instr.find("\"\"").unwrap() + 1, len: 0, instr: "MERGEFIELD Member".into() },
+            CodeField { start: instr.len(), len: 0, instr: "MERGEFIELD Name".into() },
+        ];
+        let o = InlineObject::Field { instr: instr.into(), result: "saved".into(), locked: false, code_runs: vec![], code_fields };
+        doc.insert_object(&Pos::body(0, 0), o, &Default::default()).unwrap();
+        let mut s = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&doc).unwrap()).unwrap());
+        s.run("mailMerge.start", &json!({"kind":"directory"})).unwrap();
+        s.run("mailMerge.recipients", &json!({"csv":"Member,Name\nyes,Ada\nno,Bo"})).unwrap();
+        s.run("mailMerge.finish", &json!({})).unwrap();
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "member\nBo");
+    }
+
+    #[test]
+    fn merge_nested_fields_do_not_take_a_column_name_from_a_cached_field() {
+        let mut doc = Document::new();
+        let instr = r#"IF "saved" = "Y" "yes" "no""#;
+        let code_fields = vec![kition_doc_doc::para::CodeField { start: 4, len: 5, instr: "MERGEFIELD VIP".into() }];
+        let o = InlineObject::Field { instr: instr.into(), result: "saved".into(), locked: false, code_runs: vec![], code_fields };
+        let markup = r#"<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+            <w:fldChar w:fldCharType="begin"/><w:instrText>IF "</w:instrText>
+            <w:fldChar w:fldCharType="begin"/><w:instrText>MERGEFIELD </w:instrText>
+            <w:fldChar w:fldCharType="begin"/><w:instrText>REF Column</w:instrText>
+            <w:fldChar w:fldCharType="separate"/><w:t>VIP</w:t><w:fldChar w:fldCharType="end"/>
+            <w:fldChar w:fldCharType="separate"/><w:t>saved</w:t><w:fldChar w:fldCharType="end"/>
+            <w:instrText>" = "Y" "yes" "no"</w:instrText></w:r>"#;
+        let props = CharProps { sdt: vec![kition_doc_doc::Wrapper::kept(1, markup)], ..Default::default() };
+        doc.insert_object(&Pos::body(0, 0), o, &props).unwrap();
+        let mut s = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&doc).unwrap()).unwrap());
+        s.run("mailMerge.recipients", &json!({"csv":"VIP\nY"})).unwrap();
+        let before = s.doc.clone();
+        let err = s.run("mailMerge.finish", &json!({})).unwrap_err().to_string();
+        assert!(err.contains("IF") && err.contains("REF Column"), "{err}");
+        assert_eq!(s.doc, before);
+    }
+
+    #[test]
+    fn merge_literal_values_do_not_select_another_column() {
+        for literal in ["{ MERGEFIELD Other }", r#"{ MERGEFIELD "Other" }"#, "a{b}*?", "{ PAGE }"] {
+            let mut s = Session::new(Document::new());
+            let rows = json!([{"Key":"abc","Other":"abc","Name":"Ada"},{"Key":literal,"Other":"abc","Name":"Bo"}]);
+            s.run("mailMerge.recipients", &json!({"rows":rows})).unwrap();
+            s.run("mailMerge.rules", &json!({"rule":"SKIPIF","field":"Key","value":literal})).unwrap();
+            s.run("mailMerge.insertField", &json!({"field":"Name"})).unwrap();
+            s.run("mailMerge.rules", &json!({"rule":"IF","field":"Key","value":literal,"then":"wrong","else":literal})).unwrap();
+            let mut opened = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
+            opened.merge = s.merge.clone();
+            for letter in [&mut s, &mut opened] {
+                assert_eq!(letter.run("mailMerge.finish", &json!({})).unwrap()["records"], 1);
+                assert_eq!(letter.doc.plain_text(StoryRef::Body), format!("Ada{literal}"));
+            }
+        }
+    }
+
+    #[test]
+    fn merge_literal_values_and_fields_with_the_same_spelling_stay_distinct() {
+        let mut doc = Document::new();
+        let instr = r#"IF "{ MERGEFIELD Key }" = "abc" "yes" "no""#;
+        let name = "{ MERGEFIELD Key }";
+        let field = kition_doc_doc::para::CodeField { start: instr.find(name).unwrap(), len: name.len(), instr: "MERGEFIELD Key".into() };
+        for code_fields in [vec![field], vec![]] {
+            let o = InlineObject::Field { instr: instr.into(), result: "saved".into(), locked: false, code_runs: vec![], code_fields };
+            doc.insert_object(&Pos::body(0, 0), o, &Default::default()).unwrap();
+        }
+        let mut s = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&doc).unwrap()).unwrap());
+        s.run("mailMerge.recipients", &json!({"csv":"Key\nabc"})).unwrap();
+        s.run("mailMerge.finish", &json!({})).unwrap();
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "noyes");
+    }
+
+    #[test]
+    fn merge_decimal_order_keeps_all_significant_digits() {
+        let mut s = Session::new(Document::new());
+        s.run("mailMerge.start", &json!({"kind":"directory"})).unwrap();
+        let scores = ["9007199254740993", "9007199254740992", "9007199254740992.01", "9.007199254740992e15", "9007199254740991.999"];
+        let rows = scores.map(|score| json!({"Score":score}));
+        s.run("mailMerge.recipients", &json!({"rows":rows})).unwrap();
+        s.run("mailMerge.rules", &json!({"rule":"SKIPIF","field":"Score","value":"9007199254740992.0"})).unwrap();
+        insert_field(&mut s, r#"IF { MERGEFIELD Score } > "9007199254740992.0" "above" "below""#, "").unwrap();
+        assert_eq!(s.run("mailMerge.finish", &json!({})).unwrap()["records"], 3);
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "above\nabove\nbelow");
+        for (a, b, order) in [
+            ("-9007199254740993", "-9007199254740992.0", Ordering::Less),
+            ("-000.000", "+0e9", Ordering::Equal),
+            (".00200", "2.0e-3", Ordering::Equal),
+            ("1e-500", "0", Ordering::Greater),
+            ("12345678901234567890123456789012345678901", "12345678901234567890123456789012345678900", Ordering::Greater),
+            ("10x", "2", Ordering::Less),
+        ] {
+            assert_eq!(compare_values(a, b), order, "{a} and {b}");
+        }
+    }
+
+    #[test]
     fn merge_conditions_use_the_operator_and_both_operands() {
         for (op, names) in [(">", "A\nB"), (">=", "A"), ("<", "B\nC"), ("<=", "C"), ("=", "A\nC"), ("<>", "B")] {
             let mut s = Session::new(Document::new());
             s.run("mailMerge.start", &json!({"kind": "directory"})).unwrap();
             s.run("mailMerge.recipients", &json!({"csv":"Name,Score\nA,2\nB,10.0\nC,11"})).unwrap();
             insert_field(&mut s, &format!(r#"SKIPIF "{{ MERGEFIELD Score }}" {op} "10""#), "").unwrap();
+            // The quoted comparison holds a field, even when its cached text looks like its code.
+            let p = s.doc.para_mut(StoryRef::Body, &kition_doc_doc::Path::top(0)).unwrap();
+            let InlineObject::Field { instr, code_fields, .. } = &mut p.objects[0] else { panic!() };
+            let cached = "{ MERGEFIELD Score }";
+            code_fields.push(kition_doc_doc::para::CodeField {
+                start: instr.find(cached).unwrap(),
+                len: cached.len(),
+                instr: "MERGEFIELD Score".into(),
+            });
+            p.touch();
             s.run("mailMerge.insertField", &json!({"field":"Name"})).unwrap();
             s.run("mailMerge.finish", &json!({})).unwrap();
             assert_eq!(s.doc.plain_text(StoryRef::Body).trim(), names, "{op}");

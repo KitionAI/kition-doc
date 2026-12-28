@@ -486,3 +486,31 @@ fn edits_of_local_fields_do_not_rescan_the_story() {
     }
     assert_eq!(fields::VISITS.get(), 100);
 }
+
+#[test]
+fn a_new_group_leaves_later_shapes_their_ids() {
+    use para::GroupChild;
+
+    for (picture, target) in [(999_999, 1_000_000), (u32::MAX - 1, u32::MAX)] {
+        let mut doc = Document::new();
+        let shape = |id| {
+            let mut obj = InlineObject::new_shape(drawing::DrawingKind::Shape, drawing::rect(), 10.0, 10.0);
+            obj.set_tool_uid(id);
+            obj
+        };
+        let mut pic = InlineObject::new_image("photo.png", 10.0, 10.0);
+        pic.set_tool_uid(picture);
+        let children = vec![GroupChild { x: 0.0, y: 0.0, obj: shape(1) }, GroupChild { x: 10.0, y: 0.0, obj: pic }];
+        let group = InlineObject::Group { w: 20.0, h: 10.0, float: Default::default(), ch_w: 20.0, ch_h: 10.0, children, uid: 0 };
+        let at = Pos::body(0, 0);
+        doc.insert_object(&at, shape(target), &Default::default()).unwrap();
+        doc.insert_object(&at, group, &Default::default()).unwrap();
+        assert!(doc.assign_object_ids());
+        let objects = doc.numbered();
+        assert_eq!(objects[1].1.tool_uid(), Some(target));
+        let InlineObject::Group { uid, children, .. } = objects[0].1 else { panic!() };
+        assert!(![0, 1, picture, target].contains(uid));
+        assert_eq!(children[1].obj.tool_uid(), Some(picture));
+        assert!(!doc.assign_object_ids());
+    }
+}
