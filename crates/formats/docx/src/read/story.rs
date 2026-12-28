@@ -1244,7 +1244,9 @@ impl Reader<'_> {
         if let Some(f) = obj.float_mut() {
             let (px, py) = f.spin_overhang(w, h);
             for (e, p) in f.effect.iter_mut().zip([px, py, px, py]) {
-                *e = (*e - p).clamp(0.0, 1584.0);
+                // Less than an EMU, the file's unit, is what rounding left of an overhang.
+                let room = *e - p;
+                *e = if room >= 1.0 / 12_700.0 { room.min(1584.0) } else { 0.0 };
             }
         }
         Some(obj)
@@ -1496,30 +1498,11 @@ impl Reader<'_> {
         let custom = sppr.and_then(|s| s.child("a:custGeom")).map(|cg| kition_office_core::custgeom::read_geom(cg, emu(w), emu(h), || cg.to_xml()));
         let custom = custom.filter(|g| matches!(g, Geom::Custom { paths, .. } if !paths.is_empty()));
         let preset = sppr.and_then(|s| s.child("a:prstGeom")).and_then(super::dml::preset);
-        // A text box: so marked, or a rectangle (or a preset Kition Doc has no gallery word for)
-        // holding text.
-        let gallery = matches!(
-            preset.as_ref().and_then(Geom::preset_name),
-            Some(
-                "roundRect"
-                    | "ellipse"
-                    | "triangle"
-                    | "rtTriangle"
-                    | "diamond"
-                    | "line"
-                    | "straightConnector1"
-                    | "rightArrow"
-                    | "leftArrow"
-                    | "upArrow"
-                    | "downArrow"
-                    | "star5"
-                    | "star4"
-                    | "star6"
-                    | "heart"
-            )
-        );
+        // A text box: so marked, or a rectangle holding text. A shape of any other outline is a
+        // shape, with or without text.
+        let outlined = preset.as_ref().and_then(Geom::preset_name).is_some_and(|name| name != "rect");
         let is_tb = wsp.child("wps:cNvSpPr").and_then(|c| c.attr("txBox")).is_some_and(|v| v == "1" || v == "true");
-        let kind = if custom.is_none() && (is_tb || (txbx.is_some() && !gallery)) { DrawingKind::TextBox } else { DrawingKind::Shape };
+        let kind = if custom.is_none() && (is_tb || (txbx.is_some() && !outlined)) { DrawingKind::TextBox } else { DrawingKind::Shape };
         let geometry = custom.or(preset).unwrap_or_else(kition_doc_doc::drawing::rect);
         // What the shape does not say itself comes from its style's theme references (`wps:style`):
         // a shape Word inserts gives its fill, outline and text colour only there.

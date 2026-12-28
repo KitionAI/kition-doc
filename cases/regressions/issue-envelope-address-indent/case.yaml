@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-envelope-address-indent
+feature: doc.mailings.merge
+intent: >-
+  The delivery address of a new envelope is indented by whole points, which the file holds as they
+  are. Opened again, the address stood a little to the side.
+layer: gate
+source:
+  kind: probe
+  from: tests that save and reopen what each command makes
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: objects_reopened, filter: an_envelopes_address_is_indented_as_the_file_holds_it }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-27"

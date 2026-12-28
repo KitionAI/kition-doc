@@ -265,7 +265,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .when(has_movable),
         CommandSpec::new("arrange.wrap", "Wrap Text", "Layout › Arrange", |s, v| {
             let wrap: Wrap = serde_json::from_value(v.get("wrap").cloned().unwrap_or(json!("square"))).map_err(|e| CmdError::Params(e.to_string()))?;
-            with_float(s, |f| f.wrap = wrap)
+            with_float(s, |f| f.set_wrap(wrap))
         })
         .params(r#"{"wrap": "inline|square|tight|through|topAndBottom|behindText|inFrontOfText"}"#)
         .when(has_movable),
@@ -279,7 +279,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let size = selected(s).map(|(_, o)| obj_size(&o)).unwrap_or((72.0, 72.0));
             with_float(s, |f| {
                 if f.wrap == Wrap::Inline {
-                    f.wrap = Wrap::Square;
+                    f.set_wrap(Wrap::Square);
                 }
                 f.h_rel = kition_doc_doc::para::Anchor::Margin;
                 f.v_rel = kition_doc_doc::para::Anchor::Margin;
@@ -299,8 +299,8 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"preset"?: "topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight", "x"?: pt, "y"?: pt}"#)
         .when(has_movable),
-        CommandSpec::new("arrange.bringForward", "Bring Forward", "Layout › Arrange", |s, _| with_float(s, |f| f.wrap = Wrap::InFrontOfText)).when(has_movable),
-        CommandSpec::new("arrange.sendBackward", "Send Backward", "Layout › Arrange", |s, _| with_float(s, |f| f.wrap = Wrap::BehindText)).when(has_movable),
+        CommandSpec::new("arrange.bringForward", "Bring Forward", "Layout › Arrange", |s, _| with_float(s, |f| f.set_wrap(Wrap::InFrontOfText))).when(has_movable),
+        CommandSpec::new("arrange.sendBackward", "Send Backward", "Layout › Arrange", |s, _| with_float(s, |f| f.set_wrap(Wrap::BehindText))).when(has_movable),
         CommandSpec::new("arrange.align", "Align", "Layout › Arrange", |s, v| {
             let h = p::str(v, "value").unwrap_or("center").to_string();
             if !["left", "center", "right"].contains(&h.as_str()) {
@@ -310,7 +310,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let w = selected(s).map(|(_, o)| obj_size(&o).0).unwrap_or(72.0);
             with_float(s, |f| {
                 if f.wrap == Wrap::Inline {
-                    f.wrap = Wrap::Square;
+                    f.set_wrap(Wrap::Square);
                 }
                 f.h_rel = kition_doc_doc::para::Anchor::Margin;
                 f.h_align = None;

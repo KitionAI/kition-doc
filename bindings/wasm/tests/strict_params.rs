@@ -113,3 +113,28 @@ fn a_table_styles_band_size_in_another_form_is_refused() {
     refused(&mut doc, "table.newStyle", json!({ "name": "Banded", "paragraph": { "spaceBefroe": 6 } }), &["`paragraph.spaceBefroe`"]);
     doc.execute("table.newStyle", json!({ "name": "Banded", "bandSize": 2 })).unwrap();
 }
+
+/// A command takes each parameter its answer to a wrong one names.
+#[test]
+fn a_new_chart_takes_its_labels_and_axes() {
+    let mut doc = document();
+    refused(&mut doc, "chart.insert", json!({ "xTitle": "Fish" }), &["`xTitle`", "axes"]);
+    let axes = json!([{ "id": 1, "title": "Fish" }, { "id": 2, "title": "Tonnes", "max": 40 }]);
+    let chart = json!({ "categories": ["Cod"], "series": [{ "name": "2030", "values": [12] }], "labels": { "value": true }, "axes": axes });
+    let id = doc.execute("chart.insert", chart).unwrap()["id"].clone();
+    let described = doc.execute("drawing.describe", json!({ "ids": [id] })).unwrap()["objects"][0]["chart"].clone();
+    assert_eq!(described["labels"]["value"], true, "{described}");
+    let titles: Vec<&Value> = described["axes"].as_array().unwrap().iter().map(|axis| &axis["title"]).collect();
+    assert!(titles.contains(&&json!("Fish")) && titles.contains(&&json!("Tonnes")), "{described}");
+}
+
+#[test]
+fn ink_is_erased_at_a_point() {
+    let mut doc = document();
+    let strokes = json!([{ "points": [[100, 300], [200, 300]] }, { "points": [[100, 400], [200, 400]] }]);
+    doc.execute("drawing.ink", json!({ "strokes": strokes })).unwrap();
+    let erased = doc.execute("drawing.erase", json!({ "x": 150, "y": 303, "radius": 5 })).unwrap();
+    assert_eq!(erased["erased"], 1, "{erased}");
+    let left = doc.execute("drawing.describe", json!({})).unwrap()["objects"].clone();
+    assert_eq!(left.as_array().unwrap().len(), 1, "{left}");
+}

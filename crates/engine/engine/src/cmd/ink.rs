@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"strokes": [{"tool"?: "pen"|"pencil"|"highlighter", "color"?, "width"?: pt, "points": [[x, y, pressure?], …]}], "placement"?: {"page": "page:<n>"}} (page points; members left out take the current pen)"#,
         ),
         CommandSpec::new("drawing.erase", "Erase Ink", "", erase)
-            .params(r#"{"path": [[x, y], …] | "x", "y", "radius"?: pt, "placement"?: {"page": "page:<n>"}} (deletes the strokes the path touches)"#),
+            .params(r#"{"path"?: [[x, y], …], "x"?: pt, "y"?: pt, "radius"?: pt, "placement"?: {"page": "page:<n>"}} (deletes the strokes the path, or the circle about a point, touches)"#),
     ]
 }
 

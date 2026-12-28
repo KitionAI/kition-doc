@@ -15,6 +15,14 @@
 - A new .docx keeps all the letters of a dropped word.
 - Updating fields keeps citations in a style the app cannot format until you choose another style.
 - A cross-reference with a long field in its code keeps the whole result across paragraphs.
+- `chart.insert` takes the labels and the axes of a chart, with their titles.
+- `drawing.insert` puts a picture at the place you give, with the text wrapped as you say.
+- `drawing.erase` erases ink at a point, `x` and `y`.
+- A shadow or a glow set with `drawing.format` takes its room around the shape at once.
+- A hexagon or another shape with text stays a shape when a .docx is opened again.
+- An equation in its linear format can be built up after a .docx is opened again.
+- A picture or shape set to float stays at its line when a .docx is opened again.
+- A turned shape and the address of an envelope stay exactly in place when a .docx is opened again.
 
 ## 0.2.2026122801
 

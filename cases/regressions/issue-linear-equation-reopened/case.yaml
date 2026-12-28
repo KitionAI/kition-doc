@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-linear-equation-reopened
+feature: doc.equations.edit
+intent: >-
+  An equation converted to its linear format is in that format when the file is opened again, so
+  it can be built up. It was read as a built-up equation of one run.
+layer: gate
+source:
+  kind: probe
+  from: tests that save and reopen what each command makes
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: objects_reopened, filter: an_equation_in_its_linear_format_is_opened_in_it }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-27"

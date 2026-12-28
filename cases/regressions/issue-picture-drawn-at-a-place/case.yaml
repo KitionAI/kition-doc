@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-picture-drawn-at-a-place
+feature: doc.drawing.objects
+intent: >-
+  drawing.insert puts a picture at the place its `frame` gives, with the text wrapped as its
+  `placement` says, and it is there when the file is opened again. It was refused.
+layer: gate
+source:
+  kind: probe
+  from: tests that save and reopen what each command makes
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: objects_reopened, filter: a_picture_is_drawn_at_a_place_of_the_page }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-27"

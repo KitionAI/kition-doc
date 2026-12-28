@@ -1,0 +1,41 @@
+format: 1
+id: doc.drawing.objects/save-reopen
+feature: doc.drawing.objects
+intent: >-
+  Shapes, text boxes, pictures, art text and charts drawn, moved, formatted, written in, stacked
+  and deleted by the drawing commands, connectors joined to shapes and joined anew, groups made
+  and taken apart, and ink drawn and erased hold after saving as .docx and opening it again. The
+  number of a picture in a group and a pen's pressure do not, and are not tested.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: drawn_objects_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: connected_shapes_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: drawing_groups_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: changed_charts_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: ink_drawn_and_erased_survives_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

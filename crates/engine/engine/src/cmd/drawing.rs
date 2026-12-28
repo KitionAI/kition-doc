@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"ids": [id], "order": "front"|"back"|"forward"|"backward"} (floating objects; an inline one has no place in the stack)"#),
         // Insert › Chart: `drawing.insert` of a chart of a type, with its data when given.
         CommandSpec::new("chart.insert", "Chart", "Insert › Illustrations", |s, v| insert(s, &chart_insert(v)?))
-            .params(r#"{"kind"?: "column"|"stackedColumn"|"percentColumn"|"bar"|"stackedBar"|"percentBar"|"line"|"lineMarkers"|"stackedLine"|"area"|"stackedArea"|"pie"|"doughnut"|"scatter"|"radar", "title"?: text|null, "categories"?, "series"?: [{name, values, color?}], "legend"?, "dataLabels"?, "gridlines"?, "xTitle"?, "yTitle"?, "width"?: pt, "height"?: pt} (in line at the caret, which stays after it; without data, two sample series over three categories)"#),
+            .params(r#"{"kind"?: "column"|"stackedColumn"|"percentColumn"|"bar"|"stackedBar"|"percentBar"|"line"|"lineMarkers"|"stackedLine"|"area"|"stackedArea"|"pie"|"doughnut"|"scatter"|"radar", "title"?: text|null, "categories"?, "series"?: [{name, values, color?}], "legend"?, "labels"?: {value?, position?, numberFormat?}, "axes"?: [{id (1 the category axis, 2 the value axis), title?, majorGridlines?, min?, max?, major?}], "width"?: pt, "height"?: pt} (in line at the caret, which stays after it; without data, two sample series over three categories)"#),
         CommandSpec::new("drawing.chart", "Change Chart", "", |s, v| apply(s, "drawing.chart", v)).params(
             r#"{"ids": [id], "kind"?, "title"?: text|null, "legend"?: "top"|"bottom"|"left"|"right"|"topRight"|null, "grouping"?, "labels"?: {value?, position?, numberFormat?}, "axes"?: [{id (1 the category axis, 2 the value axis, 4 the secondary value axis: there once a series is secondary, in this call too), title?, majorGridlines?, min?, max?, major?, numberFormat?, hidden?}], "categories"? (a scatter chart's X values, numbers as texts), "series"?: [{name, values, color?}], "seriesFormat"?: [{index, color?, lineWidth?, marker?, smooth?, kind?, secondary? (true: drawn against axis 4), trendline?: {kind: "linear"|"exponential"|"logarithmic"|"polynomial"|"power"|"movingAverage", order?, period?, forward?, backward?}|null, errorBars?: {kind: "fixedValue"|"percentage"|"standardDeviation"|"standardError", value?}|null}]}"#,
         ),
@@ -1096,6 +1096,7 @@ fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wr
     let given = |name: &str| frame.and_then(|f| f.get(name)).is_some_and(|x| !x.is_null());
     let width = given("width").then_some(o.frame.width as f32);
     let made = super::insert::picture_from(s, bytes, width, picture.description.as_deref().unwrap_or(""))?;
+    s.touch(); // lay out the picture just put in: its place is measured from there
     let uid = made.get("id").and_then(Value::as_str).and_then(kition_doc_doc::ids::parse_shape).unwrap_or(0);
     let pos = place_of(s, uid).ok_or_else(|| CmdError::Failed(format!("{CMD}: the new picture was not found")))?;
     let obj = s
@@ -1127,10 +1128,10 @@ fn insert_picture(s: &mut Session, o: &DrawingObject, v: &Value, wrap: Option<Wr
 }
 
 fn set_wrap(s: &mut Session, uid: u32, wrap: Wrap) -> Result<(), CmdError> {
-    let pos = s.doc.find_shape(uid).ok_or_else(|| fail("drawing.insert", DrawingError::not_found(&id_of(uid))))?;
+    let pos = place_of(s, uid).ok_or_else(|| fail("drawing.insert", DrawingError::not_found(&id_of(uid))))?;
     edit(s, &pos, |o| {
         if let Some(f) = o.float_mut() {
-            f.wrap = wrap;
+            f.set_wrap(wrap);
         }
     })
 }
@@ -1393,6 +1394,8 @@ fn write_back(s: &mut Session, cmd: &str, uid: u32, before: &DrawingObject, afte
                 fx.soft_edge = soft_edge;
                 fx.reflection = reflection;
                 *fx = kition_doc_doc::effects::sanitized(fx);
+                // The room the effects take around the shape, as Shape Effects gives them.
+                float.effect = kition_doc_doc::effects::extent(fx);
             }
             if let Some(line) = stroke.clone() {
                 st.fill = line.fill;

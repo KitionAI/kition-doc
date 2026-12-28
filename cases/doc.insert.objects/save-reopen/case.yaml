@@ -1,0 +1,45 @@
+format: 1
+id: doc.insert.objects/save-reopen
+feature: doc.insert.objects
+intent: >-
+  Pages, breaks, a cover, a drop cap, a rule, symbols, dates, a signature line, links, bookmarks,
+  cross-references, fields, pictures, shapes, text boxes, art text, a chart, equations, text from
+  another file, AutoText, an embedded table and a table put in by command hold after saving as
+  .docx and opening it again.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: inserted_pages_and_marks_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: links_bookmarks_and_fields_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: inserted_pictures_and_shapes_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: an_inserted_chart_survives_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: text_from_files_and_saved_parts_survives_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: typed_equations_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

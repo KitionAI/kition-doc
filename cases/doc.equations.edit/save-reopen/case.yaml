@@ -1,0 +1,41 @@
+format: 1
+id: doc.equations.edit/save-reopen
+feature: doc.equations.edit
+intent: >-
+  Equations typed and built up, changed by structure, symbol, LaTeX and deletion, with their
+  normal text, linear or built-up form, display, justification and number, hold after saving as
+  .docx and opening it again. An automatic number is saved as the number it shows. The input
+  format and Normal Text are the editor's own; the test runs them through what is typed.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: typed_equations_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: normal_text_in_an_equation_survives_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: an_equations_form_and_place_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: numbered_equations_survive_save_and_reopen
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: equations_in_linear_format_survive_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

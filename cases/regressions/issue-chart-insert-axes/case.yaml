@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-chart-insert-axes
+feature: doc.insert.objects
+intent: >-
+  chart.insert takes a chart's `labels` and `axes`, as drawing.insert and drawing.chart do. It
+  listed other names for them, which it then refused.
+layer: gate
+source:
+  kind: probe
+  from: tests that save and reopen what each command makes
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-kit, test: strict_params, filter: a_new_chart_takes_its_labels_and_axes }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-27"

@@ -523,7 +523,8 @@ fn envelopes(s: &mut Session, v: &Value) -> CmdResult {
     }
     for l in delivery.split('\n') {
         let mut p = Paragraph::with_text(l, CharProps::default()).styled("NoSpacing");
-        p.props.indent_left = Some(w * 0.42);
+        // Whole points, which a .docx (twentieths of a point) holds as they are.
+        p.props.indent_left = Some((w * 0.42).round());
         blocks.push(para_block(p));
     }
     d.body = blocks;

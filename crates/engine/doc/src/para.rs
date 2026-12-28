@@ -374,6 +374,14 @@ fn is_false(v: &bool) -> bool {
 }
 
 impl Float {
+    /// Set the wrapping. An object that starts to float is measured down the page from the line
+    /// it stands on, where it is shown: a column gives no vertical origin, and a file has none.
+    pub fn set_wrap(&mut self, wrap: Wrap) {
+        if self.wrap == Wrap::Inline && wrap != Wrap::Inline && self.v_rel == Anchor::Column {
+            self.v_rel = Anchor::Line;
+        }
+        self.wrap = wrap;
+    }
     /// The rotation and flips, the angle normalised to `0..360` (a NaN angle is no rotation).
     pub fn spin(&self) -> kition_doc_geom::Spin {
         kition_doc_geom::Spin::new(self.rot, self.flip_h, self.flip_v)

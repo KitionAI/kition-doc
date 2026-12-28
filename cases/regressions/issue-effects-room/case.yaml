@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-effects-room
+feature: doc.drawing.objects
+intent: >-
+  A shadow or a glow set with drawing.format takes its room around the shape at once, and the same
+  room when the file is opened again. It took none until then.
+layer: gate
+source:
+  kind: probe
+  from: tests that save and reopen what each command makes
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: objects_reopened, filter: effects_take_their_room_when_they_are_set }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-27"

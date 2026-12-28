@@ -1,0 +1,24 @@
+format: 1
+id: doc.draw.ink-tools/save-reopen
+feature: doc.draw.ink-tools
+intent: >-
+  Ink drawn with the pen, the pencil and the highlighter, each with the colour and width it was
+  picked up with, and what the eraser left hold after saving as .docx and opening it again. The
+  tool in use is the editor's own and is not saved, nor is the pressure of a pen.
+layer: gate
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/roundtrip.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: roundtrip
+      filter: ink_of_each_pen_survives_save_and_reopen
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

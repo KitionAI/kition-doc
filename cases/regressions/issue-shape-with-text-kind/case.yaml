@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-shape-with-text-kind
+feature: doc.drawing.objects
+intent: >-
+  A shape of any outline but a plain rectangle is still a shape when a file with text in it is
+  opened again. A hexagon with text became a text box.
+layer: gate
+source:
+  kind: probe
+  from: tests that save and reopen what each command makes
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-doc-engine, test: objects_reopened, filter: a_shape_with_text_is_opened_as_a_shape }
+expected:
+  - { actual: out:cargo-test, compare: exit, value: 0 }
+timeout_s: 300
+since: "2026-12-27"
