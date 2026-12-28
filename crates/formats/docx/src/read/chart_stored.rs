@@ -624,7 +624,7 @@ mod tests {
         assert_eq!(s.error_bars.as_ref().map(brief), Some(("fixedValue".into(), Some(1.0), BarType::Both)));
         assert_eq!(
             s.more_error_bars.iter().map(brief).collect::<Vec<_>>(),
-            [("percentage".into(), Some(5.0), BarType::Plus), ("standardDeviation".into(), Some(2.0), BarType::Both)]
+            [("percentage".into(), Some(0.05), BarType::Plus), ("standardDeviation".into(), Some(2.0), BarType::Both)]
         );
         assert_eq!(s.x_error_bars.as_ref().map(brief), Some(("standardError".into(), Some(1.0), BarType::Both)));
         assert_eq!(s.more_x_error_bars.iter().map(brief).collect::<Vec<_>>(), [("fixedValue".into(), Some(2.0), BarType::Minus)]);
