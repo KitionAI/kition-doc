@@ -64,6 +64,14 @@ pub(crate) fn read(doc: &mut Document) {
     }
 }
 
+/// Whether the file names a style whose results should stand until a style is chosen.
+pub fn unknown_citation_style(doc: &Document) -> bool {
+    doc.settings.citation_style.is_none()
+        && kept(doc).is_some_and(|(_, _, root)| {
+            ["StyleName", "SelectedStyle"].iter().any(|name| root.attr(name).is_some_and(|value| !value.trim().is_empty())) && style(&root).is_none()
+        })
+}
+
 /// The citation style a file names, by its name or else by its stylesheet; `None` for one Kition
 /// does not have, which stays in the file as it is until another is chosen.
 fn style(root: &El) -> Option<&'static str> {

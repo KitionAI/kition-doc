@@ -7,7 +7,7 @@ use kition_doc_doc::{Wrapper, WrapperKind};
 
 use crate::xml::{self, El, MAX_DEPTH, NAMESPACES, Node, OTHER_NAMESPACES};
 
-/// Longest markup kept in one wrapper: a citation manager's field data is the longest.
+/// Limit for markup kept with an object, apart from the code of a range field.
 const MAX_MARK_XML: usize = 1024 * 1024;
 
 /// The element holding the relationships a kept run's markup uses (`rel:Relationship`s, targets
@@ -16,6 +16,10 @@ pub(crate) const RELATIONSHIPS: &str = "rel:Relationships";
 
 /// `e` as standalone XML, declaring only the prefixes it uses. `None` when empty or too long.
 pub(crate) fn markup(e: &El) -> Option<String> {
+    markup_up_to(e, MAX_MARK_XML)
+}
+
+pub(crate) fn markup_up_to(e: &El, limit: usize) -> Option<String> {
     let body = e.to_xml();
     let rest = body.get(1 + e.name.len()..).filter(|_| !body.is_empty())?;
     let mut used = Vec::new();
@@ -25,7 +29,7 @@ pub(crate) fn markup(e: &El) -> Option<String> {
         out.push_str(&format!(" xmlns:{prefix}=\"{}\"", xml::esc(uri)));
     }
     out.push_str(rest);
-    (out.len() <= MAX_MARK_XML).then_some(out)
+    (out.len() <= limit).then_some(out)
 }
 
 fn prefixes(e: &El, out: &mut Vec<&'static str>, depth: usize) {

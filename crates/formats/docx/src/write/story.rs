@@ -136,13 +136,14 @@ impl Writer<'_> {
     }
 
     fn para(&mut self, w: &mut W, p: &Paragraph, rels: &mut PartRels, top: bool, depth: usize) {
-        // A drop cap is a separate framed paragraph holding the first character.
+        // Keep the original frame around a dropped word while it still starts the paragraph.
         if let Some(lines) = p.props.drop_cap.filter(|l| *l > 0)
             && let Some(first) = p.text.chars().next().filter(|c| !matches!(*c, kition_doc_doc::para::OBJ | '\t' | '\n' | '\u{c}' | '\u{e}'))
             && p.text.len() > first.len_utf8()
         {
             let mut head = p.clone();
-            let tail = head.split_off(first.len_utf8()).ok();
+            let word = p.dropped_word.as_deref().filter(|word| !word.is_empty() && p.text.starts_with(word) && word.len() < p.text.len());
+            let tail = head.split_off(word.map_or(first.len_utf8(), str::len)).ok();
             if let Some(mut tail) = tail {
                 head.props.drop_cap = Some(lines);
                 head.section = None;

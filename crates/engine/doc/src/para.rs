@@ -953,6 +953,9 @@ pub struct Paragraph {
     /// to be written back (consecutive blocks with the same wrapper are inside one).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wrap: Vec<crate::props::Wrapper>,
+    /// Original text of a multi-letter drop cap, for a fresh frame while that prefix is unchanged.
+    #[serde(skip)]
+    pub dropped_word: Option<Box<str>>,
     /// Change counter for caches (not part of equality).
     #[serde(skip, default = "next_rev")]
     pub rev: u64,
@@ -986,6 +989,7 @@ impl Paragraph {
             objects: Vec::new(),
             section: None,
             wrap: Vec::new(),
+            dropped_word: None,
             rev: next_rev(),
         }
     }
@@ -1627,6 +1631,7 @@ impl Paragraph {
             objects: tail_objs,
             section: self.section.take(),
             wrap: self.wrap.clone(),
+            dropped_word: if off == 0 { self.dropped_word.take() } else { None },
             rev: next_rev(),
         };
         if tail.text.is_empty() {

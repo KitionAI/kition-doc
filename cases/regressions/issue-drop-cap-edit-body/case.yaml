@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-drop-cap-edit-body
+feature: doc.file.docx
+intent: >-
+  Editing a word after a three-letter drop cap leaves the whole drop cap in its frame.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: unchanged_parts
+      filter: editing_after_a_dropped_word_keeps_the_word_in_its_frame
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

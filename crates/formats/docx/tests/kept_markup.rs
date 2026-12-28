@@ -734,3 +734,62 @@ fn a_field_that_shows_nothing_stays_at_the_end_of_a_code() {
         assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
     }
 }
+
+#[test]
+fn ref_keeps_fields_inside_one_paragraph() {
+    for inner in ["PAGE", "HYPERLINK place"] {
+        let body = format!(
+            r#"<w:p><w:fldSimple w:instr=" REF target "><w:r><w:t>before</w:t></w:r><w:fldSimple w:instr=" {inner} "><w:r><w:t>7</w:t></w:r></w:fldSimple><w:r><w:t>after</w:t></w:r></w:fldSimple></w:p>"#
+        );
+        let (doc, written) = round_trip(&package(&body, "", &[]));
+        let xml = part(&written, "word/document.xml").unwrap();
+        let mut rest = xml.as_str();
+        for next in ["REF target", "\"separate\"", ">before<", inner, "\"separate\"", ">7<", "\"end\"", ">after<", "\"end\""] {
+            rest = rest.split_once(next).unwrap_or_else(|| panic!("{next}: {xml}")).1;
+        }
+        assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+    }
+}
+
+#[test]
+fn page_and_note_references_keep_both_paragraphs() {
+    for name in ["PAGEREF", "noteref"] {
+        let body = format!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/><w:instrText> {name} two </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        );
+        let (doc, written) = round_trip(&package(&body, "", &[]));
+        let xml = part(&written, "word/document.xml").unwrap();
+        let at = |s: &str| xml.find(s).unwrap_or_else(|| panic!("{s}: {xml}"));
+        assert!([at(name), at("\"separate\""), at(">one<"), at("</w:p>"), at(">two<"), at("\"end\"")].is_sorted(), "{xml}");
+        assert_eq!(kition_doc_docx::read(&written).unwrap().body, doc.body);
+    }
+}
+
+#[test]
+fn a_new_file_keeps_the_whole_dropped_word() {
+    let body = r#"<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="3"/></w:pPr><w:r><w:t>THE</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve"> quick fox</w:t></w:r></w:p>"#;
+    let (_, written) = round_trip(&package(body, "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    let (frame, rest) = xml.split_once("</w:p>").unwrap();
+    assert!(frame.contains("w:framePr") && frame.contains(">THE<"), "{xml}");
+    assert!(rest.contains("> quick fox<"), "{xml}");
+}
+
+#[test]
+fn large_nested_code_stays_inside_a_reference_over_paragraphs() {
+    let code = format!("DOCPROPERTY {}", "x".repeat(1_100_000));
+    let body = format!(
+        r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/><w:instrText xml:space="preserve"> REF </w:instrText><w:fldChar w:fldCharType="begin"/><w:instrText>{code}</w:instrText><w:fldChar w:fldCharType="separate"/><w:t>place</w:t><w:fldChar w:fldCharType="end"/><w:fldChar w:fldCharType="separate"/><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+    );
+    let (_, written) = round_trip(&package(&body, "", &[]));
+    let xml = part(&written, "word/document.xml").unwrap();
+    let mut rest = xml.as_str();
+    for next in ["REF ", &code, "\"separate\"", ">place<", "\"end\"", "\"separate\"", ">one<", "</w:p>", ">two<", "\"end\""] {
+        rest = rest.split_once(next).expect("field and result in order").1;
+    }
+    let reopened = kition_doc_docx::read(&written).unwrap();
+    let ranges = reopened.field_ranges(kition_doc_doc::StoryRef::Body);
+    assert_eq!(ranges.len(), 1);
+    assert_eq!(ranges[0].instr, "REF place");
+    assert_eq!(ranges[0].end.path, kition_doc_doc::Path::top(1));
+}

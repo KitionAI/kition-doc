@@ -1180,3 +1180,15 @@ fn a_tab_of_the_page_stays_one_in_a_parted_paragraph() {
         assert_eq!(read(&mut open(&saved)), texts, "{at}: {main}");
     }
 }
+
+#[test]
+fn editing_after_a_dropped_word_keeps_the_word_in_its_frame() {
+    let file = small(&(dropped("drop", "THE", &words(" quick fox")) + &paragraph("", "End")), &[], &[]);
+    let mut doc = open(&file);
+    replace(&mut doc, "fox", "owl");
+    let saved = save(&doc);
+    let xml = text(&saved, TEXT);
+    let frame = xml.split_once("w:framePr").unwrap().1.split_once("</w:p>").unwrap().0;
+    assert!(frame.contains(">THE<"), "{xml}");
+    assert_eq!(read(&mut open(&saved)), ["THE quick owl", "End"]);
+}

@@ -7,6 +7,7 @@ use std::sync::Arc;
 const MISSING_NOTE: u32 = u32::MAX;
 
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
+use kition_doc_doc::fields::is_ref_instr;
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
@@ -231,10 +232,11 @@ fn is_range_instr(instr: &str) -> bool {
 
 /// Whether a field's result item cannot stand in a field's cached text: a picture, a drawing, an
 /// equation, a note's mark, text with a phonetic guide. Such a result is content of its own.
-fn needs_place(item: &Item, props: &CharProps) -> bool {
+fn needs_place(item: &Item, props: &CharProps, reference: bool) -> bool {
     match item {
         Item::Text(_) => marks::id_of(&props.sdt, WrapperKind::Ruby).is_some(),
-        Item::Obj(o) => !o.is_marker() && !matches!(**o, InlineObject::Field { .. }),
+        Item::Obj(o) if o.is_field_end() || matches!(**o, InlineObject::Field { .. }) => reference,
+        Item::Obj(o) => !o.is_marker(),
     }
 }
 
@@ -246,12 +248,6 @@ fn is_eq(instr: &str) -> bool {
 /// A `w:t` or `w:instrText` element named `name` with `text`.
 fn text_element(name: &str, text: &str) -> El {
     El { name: name.into(), attrs: vec![("xml:space".into(), "preserve".into())], kids: vec![crate::xml::Node::Text(text.into())] }
-}
-
-/// Whether `instr` is a cross-reference's, whose result is a copy of what its bookmark is around:
-/// several paragraphs, or a table, when the bookmark is.
-fn is_ref_instr(instr: &str) -> bool {
-    instr.split_whitespace().next().is_some_and(|k| k.eq_ignore_ascii_case("REF"))
 }
 
 /// The field that buffers content now: the innermost one that isn't a range field, unless it
@@ -370,6 +366,9 @@ impl Reader<'_> {
                     {
                         let (lines, space) = (first.props.drop_cap, first.props.drop_cap_space);
                         let mut props = p.props.clone();
+                        if first.text.chars().nth(1).is_some() && first.objects.is_empty() {
+                            first.dropped_word = Some(first.text.as_str().into());
+                        }
                         first.append(p);
                         props.drop_cap = lines;
                         props.drop_cap_space = space;
@@ -494,8 +493,12 @@ impl Reader<'_> {
             log::warn!("docx: a {} too large to keep", e.name);
             return None;
         };
+        Some(self.kept_mark(xml))
+    }
+
+    fn kept_mark(&mut self, xml: String) -> Wrapper {
         self.next_wrapper = self.next_wrapper.saturating_add(1);
-        Some(Wrapper::kept(self.next_wrapper, xml))
+        Wrapper::kept(self.next_wrapper, xml)
     }
 
     fn comment_id(&mut self, file_id: &str) -> Option<u32> {
@@ -1049,7 +1052,13 @@ impl Reader<'_> {
     fn field_props(&mut self, f: &FieldState) -> (CharProps, bool) {
         let mut props = f.props.clone();
         let Some(whole) = f.mark(true) else { return (props, true) };
-        let kept = self.mark(&whole).or_else(|| self.mark(&f.mark(false)?));
+        // A range has no other place for fields inside its code. Keep them with the
+        // opening marker, up to the size allowed for the part itself.
+        let kept = if f.range && !f.nested.is_empty() && is_ref_instr(&f.instr) {
+            marks::markup_up_to(&whole, crate::package::MAX_PART as usize).map(|xml| self.kept_mark(xml))
+        } else {
+            self.mark(&whole).or_else(|| self.mark(&f.mark(false)?))
+        };
         let is_kept = kept.is_some();
         props.sdt.extend(kept);
         (props, is_kept)
@@ -1075,7 +1084,8 @@ impl Reader<'_> {
         }
         // A result holding a picture or another object stays content of its own, between the
         // field's ends.
-        if !nested_in_instr && !is_eq(&f.instr) && f.buf.iter().any(|(item, props)| needs_place(item, props)) {
+        let reference = is_ref_instr(&f.instr);
+        if !nested_in_instr && !is_eq(&f.instr) && f.buf.iter().any(|(item, props)| needs_place(item, props, reference)) {
             f.range = true;
         }
         if f.range {

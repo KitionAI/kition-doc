@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-long-reference-code
+feature: doc.references.notes-toc
+intent: >-
+  A cross-reference with a long field in its code keeps that code and both paragraphs of its result after reopening.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: large_nested_code_stays_inside_a_reference_over_paragraphs
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

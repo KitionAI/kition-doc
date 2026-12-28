@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-drop-cap-new-file
+feature: doc.file.docx
+intent: >-
+  Writing a fresh file keeps all letters of an imported drop cap even when the next run has the same formatting.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: a_new_file_keeps_the_whole_dropped_word
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

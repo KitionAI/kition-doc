@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-ref-nested-result
+feature: doc.references.notes-toc
+intent: >-
+  A cross-reference keeps both a page field and a link inside its result when saved and reopened.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_markup
+      filter: ref_keeps_fields_inside_one_paragraph
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"
