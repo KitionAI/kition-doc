@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-large-drawing-group
+feature: doc.file.docx
+intent: >-
+  A detailed diagram with over two thousand shapes in one group opens, and saving
+  keeps every shape and its text.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: fixtures
+      filter: a_group_of_thousands_of_members_is_kept_whole
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-28"

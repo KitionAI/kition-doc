@@ -2459,16 +2459,34 @@ fn inline_drawing(content: &str) -> String {
 fn content_limit_on_group_members_and_subgroups() {
     let group = |members: &str| inline_drawing(&format!("<wpg:wgp>{members}<wpg:extLst/></wpg:wgp>"));
     let shape = "<wps:wsp><wps:spPr/></wps:wsp>";
-    let full = shape.repeat(1000);
+    let full = shape.repeat(20_000);
     let doc = read_body(&group(&full));
-    assert!(matches!(&paras(&doc)[0].objects[0], InlineObject::Group { children, .. } if children.len() == 1000));
-    expect_content_limit(&docx(&group(&format!("{full}{shape}")), &[], &[]), "group", 1000);
+    assert!(matches!(&paras(&doc)[0].objects[0], InlineObject::Group { children, .. } if children.len() == 20_000));
+    expect_content_limit(&docx(&group(&format!("{full}{shape}")), &[], &[]), "group", 20_000);
     let turned = format!(r#"<wpg:grpSp><wpg:grpSpPr><a:xfrm rot="5400000"/></wpg:grpSpPr>{shape}{shape}</wpg:grpSp>"#);
-    expect_content_limit(&docx(&group(&(shape.repeat(999) + &turned)), &[], &[]), "group", 1000);
+    expect_content_limit(&docx(&group(&(shape.repeat(19_999) + &turned)), &[], &[]), "group", 20_000);
     let nested = |n| group(&format!("{shape}{}{shape}{}", "<wpg:grpSp>".repeat(n), "</wpg:grpSp>".repeat(n)));
     let doc = read_body(&nested(8));
     assert!(matches!(&paras(&doc)[0].objects[0], InlineObject::Group { children, .. } if children.len() == 2));
     expect_content_limit(&docx(&nested(9), &[], &[]), "group", 8);
+}
+
+/// A detailed diagram: over two thousand members, most of them in subgroups.
+#[test]
+fn a_group_of_thousands_of_members_is_kept_whole() {
+    let shape = "<wps:wsp><wps:spPr/></wps:wsp>";
+    let part = format!("<wpg:grpSp>{}</wpg:grpSp>", shape.repeat(500));
+    let label = "<wps:wsp><wps:spPr/><wps:txbx><w:txbxContent><w:p><w:r><w:t>Label</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp>";
+    let body = inline_drawing(&format!("<wpg:wgp>{}{label}</wpg:wgp>", part.repeat(4)));
+    let members = |doc: &Document| match &paras(doc)[0].objects[0] {
+        InlineObject::Group { children, .. } => children.len(),
+        o => panic!("expected a group, got {o:?}"),
+    };
+    let doc = read_body(&body);
+    assert_eq!(members(&doc), 2001);
+    let saved = kition_doc_docx::write(&doc).unwrap();
+    assert!(package_part(&saved, "word/document.xml").unwrap().contains("Label"));
+    assert_eq!(members(&kition_doc_docx::read(&saved).unwrap()), 2001);
 }
 
 #[test]

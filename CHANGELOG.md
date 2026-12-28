@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A .docx with up to 20,000 shapes in one group opens with all of them. The limit was 1,000.
 - Mail merge compares large whole numbers and decimals without rounding them.
 - Text typed into a merge rule stays text, including braces and quotes.
 - Mail merge fills fields inside quoted conditions and results for each recipient and names any field it cannot use.

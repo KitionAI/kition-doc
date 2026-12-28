@@ -659,7 +659,7 @@ pub struct GroupChild {
 }
 
 /// Most members a group keeps (hostile files).
-pub const MAX_GROUP_CHILDREN: usize = 1000;
+pub const MAX_GROUP_CHILDREN: usize = 20_000;
 
 impl InlineObject {
     /// The object's `KitDrawing` id (0 until given) when it is a drawing object: a shape, text box,
