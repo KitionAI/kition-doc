@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A .docx stays closed if a reading limit would cut off a field code, drawing, table, note, comment, header or footer. The message gives the limit.
+- If the merged letters would exceed the size limit, the original letter stays in place.
+- Repeated form items and merged letters each have their own notes, comments, pictures, text boxes and bookmarks.
+- Mail merge compares numbers and keeps quotes in rules. It explains when it cannot read a condition.
 - A reference inside a pasted field follows its bookmark when the name changes.
 - Sections in an inserted file bring their headers and footers.
 - Lists and tracked changes keep their numbering and authors when pasted into another file.

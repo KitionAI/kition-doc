@@ -2418,3 +2418,112 @@ fn a_package_without_styles_takes_the_formats_paragraph_defaults() {
     assert_eq!(d.styles.default_para.line_spacing, Some(LineSpacing::Multiple(1.0)));
     assert_eq!(d.styles.default_para.space_after, Some(0.0));
 }
+
+fn expect_content_limit(file: &[u8], what: &str, limit: usize) {
+    match kition_doc_docx::read(file) {
+        Err(kition_doc_docx::DocxError::Limit(why)) => assert!(why.contains(what) && why.contains(&limit.to_string()), "{why}"),
+        Err(e) => panic!("expected a limit for {what}, got {e}"),
+        Ok(_) => panic!("read past the limit for {what}"),
+    }
+}
+
+#[test]
+fn content_limit_on_a_field_code_across_runs() {
+    let limit = 2 * 1024 * 1024;
+    let code = "x".repeat(limit);
+    let field = |end: &str| {
+        format!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/><w:instrText>{code}</w:instrText></w:r>
+            <w:r>{end}<w:fldChar w:fldCharType="separate"/><w:t>result</w:t><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        )
+    };
+    let doc = read_body(&field(""));
+    assert!(matches!(&paras(&doc)[0].objects[0], InlineObject::Field { instr, .. } if *instr == code));
+    expect_content_limit(&docx(&field("<w:instrText>end</w:instrText>"), &[], &[]), "field code", limit);
+    let simple = format!(r#"<w:p><w:fldSimple w:instr="{code}x"><w:r><w:t>result</w:t></w:r></w:fldSimple></w:p>"#);
+    expect_content_limit(&docx(&simple, &[], &[]), "field code", limit);
+    let nested = field(
+        r#"<w:fldChar w:fldCharType="begin"/><w:instrText>PAGE</w:instrText><w:fldChar w:fldCharType="separate"/><w:t>1</w:t><w:fldChar w:fldCharType="end"/>"#,
+    );
+    expect_content_limit(&docx(&nested, &[], &[]), "field code", limit);
+    let header = format!("<w:hdr {W_NS}>{}</w:hdr>", field("<w:delInstrText>more</w:delInstrText>"));
+    let body = r#"<w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>"#;
+    expect_content_limit(&docx(body, &[("h", "header", "header.xml")], &[("word/header.xml", &header)]), "field code", limit);
+}
+
+fn inline_drawing(content: &str) -> String {
+    format!("<w:p><w:r><w:drawing><wp:inline><a:graphic><a:graphicData>{content}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>")
+}
+
+#[test]
+fn content_limit_on_group_members_and_subgroups() {
+    let group = |members: &str| inline_drawing(&format!("<wpg:wgp>{members}<wpg:extLst/></wpg:wgp>"));
+    let shape = "<wps:wsp><wps:spPr/></wps:wsp>";
+    let full = shape.repeat(1000);
+    let doc = read_body(&group(&full));
+    assert!(matches!(&paras(&doc)[0].objects[0], InlineObject::Group { children, .. } if children.len() == 1000));
+    expect_content_limit(&docx(&group(&format!("{full}{shape}")), &[], &[]), "group", 1000);
+    let turned = format!(r#"<wpg:grpSp><wpg:grpSpPr><a:xfrm rot="5400000"/></wpg:grpSpPr>{shape}{shape}</wpg:grpSp>"#);
+    expect_content_limit(&docx(&group(&(shape.repeat(999) + &turned)), &[], &[]), "group", 1000);
+    let nested = |n| group(&format!("{shape}{}{shape}{}", "<wpg:grpSp>".repeat(n), "</wpg:grpSp>".repeat(n)));
+    let doc = read_body(&nested(8));
+    assert!(matches!(&paras(&doc)[0].objects[0], InlineObject::Group { children, .. } if children.len() == 2));
+    expect_content_limit(&docx(&nested(9), &[], &[]), "group", 8);
+}
+
+#[test]
+fn content_limit_on_nested_text_boxes() {
+    let boxes = |mut content: String| {
+        for _ in 0..4 {
+            content = inline_drawing(&format!("<wps:wsp><wps:txbx><w:txbxContent>{content}</w:txbxContent></wps:txbx></wps:wsp>"));
+        }
+        content
+    };
+    let text = "<w:p><w:r><w:t>inside</w:t></w:r></w:p>";
+    assert_eq!(read_body(&boxes(text.to_string())).parts.len(), 4);
+    let deeper = inline_drawing(&format!("<wps:wsp><wps:txbx><w:txbxContent>{text}</w:txbxContent></wps:txbx></wps:wsp>"));
+    expect_content_limit(&docx(&boxes(deeper), &[], &[]), "text box", 4);
+    let old = |words: &str| {
+        boxes(format!(
+            "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>{words}</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"
+        ))
+    };
+    let kept = kition_doc_docx::write(&read_body(&old("kept whole"))).unwrap();
+    assert!(package_part(&kept, "word/document.xml").unwrap().contains("kept whole"));
+    expect_content_limit(&docx(&old(&"x".repeat(1 << 20)), &[], &[]), "text box", 4);
+}
+
+#[test]
+fn content_limit_on_table_rows_cells_and_grid() {
+    let cell = "<w:tc><w:p/></w:tc>";
+    let row = format!("<w:tr>{cell}</w:tr>");
+    let grid = "<w:gridCol w:w=\"100\"/>";
+    let table = |grid: &str, rows: &str| format!("<w:tbl><w:tblGrid>{grid}</w:tblGrid>{rows}</w:tbl>");
+    let doc = read_body(&table(&grid.repeat(63), &format!("<w:tr>{}</w:tr>", cell.repeat(63))));
+    assert!(matches!(&*doc.body[0], Block::Table(t) if t.grid.len() == 63 && t.rows[0].cells.len() == 63));
+    expect_content_limit(&docx(&table(&grid.repeat(64), &row), &[], &[]), "columns", 63);
+    let extra = "<w:tc><w:p><w:r><w:t>last</w:t></w:r></w:p></w:tc>";
+    let wide = format!("<w:tr>{}{extra}</w:tr>", cell.repeat(63));
+    expect_content_limit(&docx(&table("", &wide), &[], &[]), "cells", 63);
+    let tall = format!("{}<w:tr>{extra}</w:tr>", row.repeat(32_767));
+    expect_content_limit(&docx(&table("", &tall), &[], &[]), "rows", 32_767);
+}
+
+#[test]
+fn content_limit_on_notes_comments_and_headers() {
+    let notes: String = (1..=50_000).map(|i| format!(r#"<w:footnote w:id="{i}"><w:p/></w:footnote>"#)).collect();
+    let foot = format!("<w:footnotes {W_NS}>{notes}</w:footnotes>");
+    let part = |name: &str, kind: &str, body: &str| {
+        let extra = format!(r#"<w:{name} {W_NS}><w:{kind} w:id="1"><w:p><w:r><w:t>last</w:t></w:r></w:p></w:{kind}></w:{name}>"#);
+        docx(body, &[("f", "footnotes", "foot.xml"), ("x", name, "extra.xml")], &[("word/foot.xml", &foot), ("word/extra.xml", &extra)])
+    };
+    let note = r#"<w:p><w:r><w:endnoteReference w:id="1"/></w:r></w:p>"#;
+    expect_content_limit(&part("endnotes", "endnote", note), "note", 50_000);
+    expect_content_limit(&part("comments", "comment", "<w:p/>"), "comment", 50_000);
+    let section = r#"<w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>"#;
+    let header = format!("<w:hdr {W_NS}><w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>");
+    let file = docx(section, &[("f", "footnotes", "foot.xml"), ("h", "header", "h.xml")], &[("word/foot.xml", &foot), ("word/h.xml", &header)]);
+    expect_content_limit(&file, "header", 50_000);
+    let comments = format!("<w:comments {W_NS}>{}<w:comment w:id=\"50001\"><w:p/></w:comment></w:comments>", notes.replace("footnote", "comment"));
+    expect_content_limit(&docx("<w:p/>", &[("c", "comments", "c.xml")], &[("word/c.xml", &comments)]), "comment", 50_000);
+}

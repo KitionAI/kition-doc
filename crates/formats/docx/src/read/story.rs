@@ -9,7 +9,7 @@ const MISSING_NOTE: u32 = u32::MAX;
 use kition_doc_doc::drawing::{DrawingKind, Fill, Geom, Line};
 use kition_doc_doc::fields::is_ref_instr;
 use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
-use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, NoteKind, RelSize, Wrap, WrapPolygon};
+use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, MAX_GROUP_CHILDREN, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
 use kition_doc_doc::table::{CELL_MARGINS, Cell, MAX_COLS, MAX_ROWS, Row, Table};
 use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, WrapperKind, para_block};
@@ -26,7 +26,9 @@ const MAX_TABLE_DEPTH: usize = 24;
 /// Deepest field nesting we track.
 const MAX_FIELD_DEPTH: usize = 32;
 /// Most text pieces and objects buffered for one field result.
-pub(super) const MAX_RESULT_ITEMS: usize = 100_000;
+const MAX_RESULT_ITEMS: usize = 100_000;
+/// Levels of subgroups inside a drawing group.
+const MAX_GROUP_DEPTH: usize = 8;
 /// Deepest text-box-in-text-box nesting.
 const MAX_STORY_DEPTH: usize = 4;
 /// Longest field code we keep (Zotero's citation codes embed item data as JSON).
@@ -859,9 +861,11 @@ impl Reader<'_> {
                 if let Some(f) = sc.fields.last_mut()
                     && f.phase == Phase::Instr
                     && !f.spilled
-                    && f.instr.len() < MAX_INSTR
                 {
-                    f.push_code(&k.text(), props);
+                    let text = k.text();
+                    if self.code_fits(f, &text) {
+                        f.push_code(&text, props);
+                    }
                 }
             }
             "w:tab" | "w:ptab" => self.emit_text(sc, pb, "\t", props),
@@ -994,6 +998,15 @@ impl Reader<'_> {
 
     // ---- fields ----
 
+    /// A code can span runs and include the results of other fields.
+    fn code_fits(&mut self, field: &FieldState, text: &str) -> bool {
+        if field.instr.len() + text.len() <= MAX_INSTR {
+            return true;
+        }
+        self.limit("a field code", MAX_INSTR, "bytes");
+        false
+    }
+
     /// A field starting with `start` (its `w:fldChar`, or a `w:fldSimple`).
     fn begin_field(&mut self, sc: &mut StoryCtx, props: CharProps, instr: String, start: &El) {
         if sc.fields.len() >= MAX_FIELD_DEPTH || sc.ignored_begins > 0 {
@@ -1019,7 +1032,9 @@ impl Reader<'_> {
                 .collect(),
         };
         let props = f.props.clone();
-        f.push_code(&instr, &props);
+        if self.code_fits(&f, &instr) {
+            f.push_code(&instr, &props);
+        }
         sc.fields.push(f);
     }
 
@@ -1114,7 +1129,9 @@ impl Reader<'_> {
             && !parent.spilled
             && parent.phase == Phase::Instr
         {
-            parent.push_nested(&f, instr, &result);
+            if self.code_fits(parent, &result) {
+                parent.push_nested(&f, instr, &result);
+            }
             return;
         }
         let obj = InlineObject::Field { instr, result, locked: f.locked, code_runs, code_fields };
@@ -1158,7 +1175,7 @@ impl Reader<'_> {
     fn buffer_result(&mut self, f: &mut FieldState, props: &CharProps, item: impl FnOnce() -> Item) {
         if f.phase == Phase::Result {
             if f.buf.len() >= MAX_RESULT_ITEMS {
-                self.field_result_too_long = true;
+                self.limit("a field result", MAX_RESULT_ITEMS, "items");
             } else {
                 f.buf.push((item(), props.clone()));
             }
@@ -1401,7 +1418,7 @@ impl Reader<'_> {
     ) {
         let (x0, y0, sx, sy) = t;
         for e in g.els() {
-            if out.len() >= kition_doc_doc::para::MAX_GROUP_CHILDREN {
+            if self.content_limit.is_some() {
                 return;
             }
             let e = match e.name.as_str() {
@@ -1421,8 +1438,9 @@ impl Reader<'_> {
             };
             let ((ox, oy), (ew, eh)) = (x.off, x.ext);
             if e.name == "wpg:grpSp" {
-                if depth >= 8 {
-                    continue;
+                if depth >= MAX_GROUP_DEPTH {
+                    self.limit("a drawing group", MAX_GROUP_DEPTH, "levels of subgroups");
+                    return;
                 }
                 // Its members' space maps onto its own box.
                 let (cox, coy) = x.ch_off.unwrap_or((0.0, 0.0));
@@ -1439,6 +1457,10 @@ impl Reader<'_> {
                 let mut inner = Vec::new();
                 self.group_members(sc, e, rels, nt, depth + 1, &mut inner);
                 let (gx, gy) = (x0 + (ox + ew / 2.0) * sx, y0 + (oy + eh / 2.0) * sy);
+                if out.len() + inner.len() > MAX_GROUP_CHILDREN {
+                    self.limit("a drawing group", MAX_GROUP_CHILDREN, "members");
+                    return;
+                }
                 for mut c in inner {
                     if let Some((w, h, _)) = c.obj.frame() {
                         let (cx, cy) = spin.apply(gx, gy, c.x + w / 2.0, c.y + h / 2.0);
@@ -1473,6 +1495,10 @@ impl Reader<'_> {
                 Some(obj)
             };
             if let Some(obj) = obj {
+                if out.len() >= MAX_GROUP_CHILDREN {
+                    self.limit("a drawing group", MAX_GROUP_CHILDREN, "members");
+                    return;
+                }
                 out.push(kition_doc_doc::para::GroupChild { x: fit(x0 + ox * sx, -max), y: fit(y0 + oy * sy, -max), obj });
             }
         }
@@ -1541,10 +1567,13 @@ impl Reader<'_> {
             sppr.and_then(|s| s.child("a:effectLst")).map(|l| kition_doc_doc::effects::sanitized(&super::dml::effects(l))).unwrap_or_default();
         let theme = &self.doc.theme_colors();
         let text_color = style.and_then(|s| s.child("a:fontRef")).and_then(|r| super::drawing_color::color(r, theme));
-        let story = match txbx {
-            Some(t) if sc.story_depth < MAX_STORY_DEPTH => Some(self.read_textbox_colored(sc, t, rels, text_color)),
-            _ => None,
-        };
+        let story = txbx.and_then(|t| {
+            if sc.story_depth >= MAX_STORY_DEPTH {
+                self.limit("the document", MAX_STORY_DEPTH, "levels of nested text boxes");
+                return None;
+            }
+            Some(self.read_textbox_colored(sc, t, rels, text_color))
+        });
         // A connector's ends: other drawings' ids (`wp:docPr@id`, the shapes' `uid`) and sites.
         let ends = wsp.child("wps:cNvCnPr");
         let end = |name: &str| {
@@ -1695,9 +1724,15 @@ impl Reader<'_> {
             }
             return Some(img);
         }
-        if let Some(t) = shape.find("w:txbxContent")
-            && sc.story_depth < MAX_STORY_DEPTH
-        {
+        if let Some(t) = shape.find("w:txbxContent") {
+            if sc.story_depth >= MAX_STORY_DEPTH {
+                // A legacy drawing can still travel with the file as a whole run.
+                let kept = self.keep_run(pict, rels);
+                if kept.is_none() {
+                    self.limit("the document", MAX_STORY_DEPTH, "levels of nested text boxes");
+                }
+                return kept;
+            }
             let story = Some(self.read_textbox(sc, t, rels));
             let (fill, stroke) = vml_look(shape);
             let mut o = InlineObject::new_shape(DrawingKind::TextBox, kition_doc_doc::drawing::rect(), w, h);
@@ -1784,18 +1819,22 @@ impl Reader<'_> {
             }
         }
         if let Some(g) = t.child("w:tblGrid") {
-            table.grid = g
-                .children("w:gridCol")
-                .take(MAX_COLS)
-                .map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT))
-                .collect();
+            if g.children("w:gridCol").nth(MAX_COLS).is_some() {
+                self.limit("a table grid", MAX_COLS, "columns");
+                return None;
+            }
+            table.grid = g.children("w:gridCol").map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT)).collect();
         }
         // A cell that sets only some of its margins has the table's on the other sides.
         let style = table.props.style.as_deref().and_then(|id| self.doc.styles.table_style(id));
         let margins = table.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(CELL_MARGINS);
         let mut rows = Vec::new();
         self.collect_rows(t, &mut Vec::new(), &mut rows, 0);
-        for (tr, wrap) in rows.into_iter().take(MAX_ROWS) {
+        if rows.len() > MAX_ROWS {
+            self.limit("a table", MAX_ROWS, "rows");
+            return None;
+        }
+        for (tr, wrap) in rows {
             let mut row = Row { props: tr.child("w:trPr").map(trpr).unwrap_or_default(), cells: Vec::new(), wrap };
             if let Some(ch) = tr.child("w:trPr").and_then(|p| p.child("w:trPrChange")) {
                 let old = ch.child("w:trPr").map(trpr).unwrap_or_default();
@@ -1810,7 +1849,11 @@ impl Reader<'_> {
             row.props.exceptions = tr.child("w:tblPrEx").map(El::to_xml).filter(|x| x.len() <= crate::write::MAX_KEPT_PROPS);
             let mut tcs = Vec::new();
             collect(tr, "w:tc", &mut tcs, 0);
-            for tc in tcs.into_iter().take(MAX_COLS) {
+            if tcs.len() > MAX_COLS {
+                self.limit("a table row", MAX_COLS, "cells");
+                return None;
+            }
+            for tc in tcs {
                 let (mut props, hcont) = tc
                     .child("w:tcPr")
                     .map(|p| tcpr(&self.pc, p, margins))

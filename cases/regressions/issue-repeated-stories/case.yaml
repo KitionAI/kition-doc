@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-repeated-stories
+feature: doc.forms.fields
+intent: >-
+  Each repeated row, passage and merged letter has its own notes, comments, drawings,
+  text boxes and bookmarks. A merge that cannot fit every letter stops before replacing the template.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: repeated_stories
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

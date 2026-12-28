@@ -1,6 +1,9 @@
 //! Mailings tab: mail merge (recipients from CSV/JSON, merge fields, preview, finish), envelopes
 //! and labels.
 
+use std::cmp::Ordering;
+use std::collections::HashMap;
+
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{Align, CharProps};
 use kition_doc_doc::section::SectionProps;
@@ -72,14 +75,15 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("mailMerge.rules", "Rules", "Mailings › Write & Insert Fields", |s, v| {
             let rule = p::str(v, "rule").unwrap_or("NEXT").to_ascii_uppercase();
             let instr = match rule.as_str() {
-                "IF" => format!(
-                    "IF {{ MERGEFIELD {} }} = \"{}\" \"{}\" \"{}\"",
-                    p::str(v, "field").unwrap_or("Field"),
-                    p::str(v, "value").unwrap_or(""),
-                    p::str(v, "then").unwrap_or(""),
-                    p::str(v, "else").unwrap_or("")
-                ),
-                "SKIPIF" => format!("SKIPIF {{ MERGEFIELD {} }} = \"{}\"", p::str(v, "field").unwrap_or("Field"), p::str(v, "value").unwrap_or("")),
+                "IF" | "SKIPIF" => {
+                    let field = quote(p::str(v, "field").unwrap_or("Field"));
+                    let arg = |key| quoted(p::str(v, key).unwrap_or(""));
+                    let mut code = format!("{rule} {{ MERGEFIELD {field} }} = {}", arg("value"));
+                    if rule == "IF" {
+                        code.push_str(&format!(" {} {}", arg("then"), arg("else")));
+                    }
+                    code
+                }
                 "MERGEREC" => "MERGEREC".into(),
                 _ => "NEXT".into(),
             };
@@ -137,8 +141,12 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 fn quote(f: &str) -> String {
-    if f.contains(' ') { format!("\"{f}\"") } else { f.to_string() }
+    if f.is_empty() || f.contains(char::is_whitespace) || f.contains(['"', '\\', '{', '}']) { quoted(f) } else { f.to_string() }
 }
 
 fn insert_field(s: &mut Session, instr: &str, placeholder: &str) -> CmdResult {
@@ -307,9 +315,31 @@ fn merge_fields(doc: &Document) -> Vec<String> {
 }
 
 fn mergefield_name(instr: &str) -> Option<String> {
-    let rest = instr.trim().strip_prefix("MERGEFIELD")?.trim();
-    let name = if let Some(r) = rest.strip_prefix('"') { r.split('"').next().unwrap_or("") } else { rest.split_whitespace().next().unwrap_or("") };
-    Some(name.to_string())
+    let (name, rest) = instr.trim().split_once(char::is_whitespace)?;
+    if !name.eq_ignore_ascii_case("MERGEFIELD") {
+        return None;
+    }
+    argument(rest.trim_start()).map(|(field, _)| field)
+}
+
+/// Read one field argument, leaving the next argument or switch untouched.
+fn argument(input: &str) -> Option<(String, &str)> {
+    let Some(text) = input.strip_prefix('"') else {
+        let end = input.find(char::is_whitespace).unwrap_or(input.len());
+        let token = &input[..end];
+        return (!token.is_empty() && !token.contains(['"', '\\', '{', '}'])).then(|| (token.to_string(), input[end..].trim_start()));
+    };
+    let mut chars = text.chars();
+    let mut value = String::new();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if chars.as_str().starts_with('"') => value.push(chars.next()?),
+            '"' => return Some((value, chars.as_str().trim_start())),
+            '\\' if chars.as_str().starts_with(['\\', '"']) => value.push(chars.next()?),
+            _ => value.push(c),
+        }
+    }
+    None
 }
 
 /// Which columns hold address parts.
@@ -362,45 +392,157 @@ fn eval(s: &Session, instr: &str, row: usize) -> Option<String> {
     match name.as_str() {
         "ADDRESSBLOCK" => Some(address_block(s, row)),
         "GREETINGLINE" => Some(greeting(s, row)),
-        "NEXT" | "MERGEREC" if name == "MERGEREC" => Some((row + 1).to_string()),
-        "NEXT" | "SKIPIF" => Some(String::new()),
-        "IF" => {
-            let (holds, quoted) = condition(s, t, row);
-            Some(quoted.get(if holds { 1 } else { 2 }).copied().unwrap_or("").to_string())
-        }
+        "MERGEREC" => Some((row + 1).to_string()),
+        "NEXT" => Some(String::new()),
         _ => None,
     }
 }
 
-/// Whether the comparison of the field code `instr` holds for a record: `IF { MERGEFIELD X } = "v" …`, or
-/// `<>`; with the quoted texts after the field, the one compared with first.
-fn condition<'a>(s: &Session, instr: &'a str, row: usize) -> (bool, Vec<&'a str>) {
-    let (field, rest) = instr.split_once("MERGEFIELD").and_then(|(_, r)| r.split_once('}')).unwrap_or(("", instr));
-    let quoted: Vec<&str> = rest.split('"').skip(1).step_by(2).collect();
-    // The field's name, without its switches (`\* MERGEFORMAT`).
-    let name = field.split('\\').next().unwrap_or("").trim().trim_matches('"');
-    let same = value(s, row, name) == quoted.first().copied().unwrap_or("");
-    (same != rest.trim_start().starts_with("<>"), quoted)
+struct Operand {
+    column: Option<usize>,
+    text: String,
+}
+
+impl Operand {
+    fn value<'a>(&'a self, row: &'a [String]) -> &'a str {
+        match self.column {
+            Some(i) => row.get(i).map(String::as_str).unwrap_or_default(),
+            None => &self.text,
+        }
+    }
+}
+
+struct Condition {
+    left: Operand,
+    compare: fn(Ordering) -> bool,
+    right: Operand,
+    skip: bool,
+    yes: String,
+    no: String,
+}
+
+fn format_switch(rest: &str) -> bool {
+    rest.is_empty() || rest.trim().eq_ignore_ascii_case(r"\* MERGEFORMAT")
+}
+
+/// Read a literal or a merge field, including a field enclosed in quotes.
+fn operand<'a>(headers: &[String], input: &'a str) -> Option<(Operand, &'a str)> {
+    let inner = input.strip_prefix('"').unwrap_or(input);
+    let Some(field) = inner.strip_prefix('{') else {
+        if input.starts_with(['<', '>', '=']) {
+            return None;
+        }
+        let (text, rest) = argument(input)?;
+        if text.contains(['{', '}']) {
+            return None;
+        }
+        return Some((Operand { column: None, text }, rest));
+    };
+    let (kind, args) = field.trim_start().split_once(char::is_whitespace)?;
+    if !kind.eq_ignore_ascii_case("MERGEFIELD") {
+        return None;
+    }
+    let args = args.trim_start();
+    let (name, tail) = if args.starts_with('"') {
+        argument(args)?
+    } else {
+        let end = args.find(['}', '\\'])?;
+        let name = args[..end].trim();
+        if name.contains(['{', '"']) {
+            return None;
+        }
+        (name.to_string(), args[end..].trim_start())
+    };
+    let (switch, tail) = tail.split_once('}')?;
+    if name.is_empty() || !format_switch(switch) {
+        return None;
+    }
+    let mut columns = headers.iter().enumerate().filter(|(_, h)| h.eq_ignore_ascii_case(&name));
+    let (index, _) = columns.next()?;
+    if columns.next().is_some() {
+        return None;
+    }
+    let tail = if input.starts_with('"') { tail.strip_prefix('"')? } else { tail };
+    Some((Operand { column: Some(index), text: name }, tail.trim_start()))
+}
+
+fn condition(headers: &[String], code: &str, is_if: bool) -> Option<Condition> {
+    let input = code.trim().split_once(char::is_whitespace)?.1.trim_start();
+    let (left, rest) = operand(headers, input)?;
+    let (op, tail) = rest.split_once(char::is_whitespace)?;
+    let compare: fn(Ordering) -> bool = match op {
+        "=" => |o| o.is_eq(),
+        "<>" => |o| !o.is_eq(),
+        "<" => |o| o.is_lt(),
+        "<=" => |o| o.is_le(),
+        ">" => |o| o.is_gt(),
+        ">=" => |o| o.is_ge(),
+        _ => return None,
+    };
+    let (right, tail) = operand(headers, tail.trim_start())?;
+    if right.column.is_none() && matches!(op, "=" | "<>") && right.text.contains(['*', '?']) {
+        return None;
+    }
+    let (yes, tail) = if is_if { argument(tail)? } else { (String::new(), tail) };
+    let (no, tail) = if is_if && !format_switch(tail) { argument(tail)? } else { (String::new(), tail) };
+    format_switch(tail).then_some(Condition { left, compare, right, skip: !is_if, yes, no })
+}
+
+impl Condition {
+    fn holds(&self, row: &[String]) -> bool {
+        let (left, right) = (self.left.value(row), self.right.value(row));
+        let order = match (left.trim().parse::<i128>(), right.trim().parse::<i128>()) {
+            (Ok(a), Ok(b)) => a.cmp(&b),
+            _ => match (left.trim().parse::<f64>(), right.trim().parse::<f64>()) {
+                (Ok(a), Ok(b)) if a.is_finite() && b.is_finite() => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
+                _ => left.cmp(right),
+            },
+        };
+        (self.compare)(order)
+    }
 }
 
 /// A field's code with the codes of the fields inside it, in braces, where it has their results.
-fn whole_code(instr: &str, inside: &[kition_doc_doc::para::CodeField]) -> String {
+fn whole_code(instr: &str, inside: &[kition_doc_doc::para::CodeField]) -> Option<String> {
     let (mut out, mut at) = (String::new(), 0);
     for f in inside {
-        out.push_str(instr.get(at..f.start).unwrap_or(""));
+        out.push_str(instr.get(at..f.start)?);
         out.push_str(&format!("{{ {} }}", f.instr.trim()));
         at = f.start.saturating_add(f.len);
     }
-    out + instr.get(at..).unwrap_or("")
+    Some(out + instr.get(at..)?)
 }
 
-/// Whether a `SKIPIF` rule of the document leaves out the record.
-fn skipped(s: &Session, row: usize) -> bool {
-    s.doc.para_paths(StoryRef::Body).iter().filter_map(|path| s.doc.para(StoryRef::Body, path)).flat_map(|p| &p.objects).any(|o| {
-        let InlineObject::Field { instr, code_fields, .. } = o else { return false };
-        let rule = instr.split_whitespace().next().is_some_and(|name| name.eq_ignore_ascii_case("SKIPIF"));
-        rule && condition(s, &whole_code(instr, code_fields), row).0
-    })
+/// Check every rule before filtering, even if an earlier rule skips the whole range.
+fn rules(s: &Session) -> Result<HashMap<String, Condition>, CmdError> {
+    let mut rules = HashMap::new();
+    // Visit the same cells as merge_block, including tables inside tables.
+    let mut blocks: Vec<_> = s.doc.body.iter().collect();
+    while let Some(block) = blocks.pop() {
+        let p = match &**block {
+            Block::Table(t) => {
+                blocks.extend(t.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks));
+                continue;
+            }
+            Block::Para(p) => p,
+        };
+        for o in &p.objects {
+            let (InlineObject::Field { instr, .. } | InlineObject::FieldStart { instr, .. }) = o else { continue };
+            let name = instr.split_whitespace().next().unwrap_or_default().to_ascii_uppercase();
+            if !matches!(name.as_str(), "IF" | "SKIPIF" | "NEXTIF") {
+                continue;
+            }
+            let error = || CmdError::Failed(format!("cannot read the {name} condition. Check the field name, comparison and quotes."));
+            let InlineObject::Field { code_fields, .. } = o else { return Err(error()) };
+            let code = whole_code(instr, code_fields).ok_or_else(error)?;
+            let rule = condition(&s.merge.headers, &code, name == "IF").ok_or_else(error)?;
+            if name == "NEXTIF" {
+                return Err(CmdError::Failed("mail merge cannot apply a NEXTIF rule".into()));
+            }
+            rules.insert(code, rule);
+        }
+    }
+    Ok(rules)
 }
 
 /// Update merge field results: record values when previewing, «Field» placeholders otherwise.
@@ -457,31 +599,36 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params(format!("`from`..`to` names no recipient: the list has {n} (counted from 1)")));
     }
     let directory = s.merge.kind == "directory";
-    let records: Vec<usize> = (from..to).filter(|&row| !skipped(s, row)).collect();
+    let rules = rules(s)?;
+    let skips: Vec<_> = rules.values().filter(|rule| rule.skip).collect();
+    let records: Vec<usize> = (from..to).filter(|&row| !skips.iter().any(|rule| rule.holds(&s.merge.rows[row]))).collect();
     if records.is_empty() {
         return Err(CmdError::Failed("the document's SKIPIF rule leaves out every recipient of the range: nothing was merged".into()));
     }
     let mut out = s.doc.clone();
-    out.body.clear();
-    for (i, &record) in records.iter().enumerate() {
-        for b in &s.doc.body {
-            let mut blk = (**b).clone();
-            merge_block(s, &mut blk, record);
-            out.body.push(std::sync::Arc::new(blk));
+    if out.body.len().saturating_mul(records.len()) > 200_000 {
+        return Err(CmdError::Failed("the merged document would have more than 200000 blocks".into()));
+    }
+    let template = out.body.iter().map(|b| (**b).clone()).collect();
+    let mut body = Vec::new();
+    out.repeat_blocks(template, records.len(), &[], |i, blocks, _| {
+        for mut blk in blocks {
+            merge_block(s, &mut blk, records[i], &rules);
+            body.push(std::sync::Arc::new(blk));
         }
         if i + 1 < records.len()
             && !directory
-            && let Some(last) = out.body.last_mut().map(std::sync::Arc::make_mut)
+            && let Some(last) = body.last_mut().map(std::sync::Arc::make_mut)
             && let Block::Para(p) = last
         {
             let end = p.len();
             let props = p.props_at(end).clone();
             let _ = p.insert_text(end, "\u{000C}", &props);
         }
-        if out.body.len() > 200_000 {
-            break;
-        }
-    }
+        Ok(())
+    })?;
+    out.body = body;
+    out.assign_object_ids();
     out.ensure_nonempty();
     let count = records.len();
     if let Some(path) = p::str(v, "path") {
@@ -495,13 +642,18 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"records": count}))
 }
 
-fn merge_block(s: &Session, b: &mut Block, row: usize) {
+fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<String, Condition>) {
     match b {
         Block::Para(p) => {
             let offs = p.object_offsets();
             for off in offs.into_iter().rev() {
                 let Some(InlineObject::Field { instr, code_fields, .. }) = p.object_at(off).cloned() else { continue };
-                if let Some(val) = eval(s, &whole_code(&instr, &code_fields), row) {
+                let Some(code) = whole_code(&instr, &code_fields) else { continue };
+                let result = match rules.get(&code) {
+                    Some(rule) => Some(if rule.holds(&s.merge.rows[row]) { rule.yes.clone() } else { rule.no.clone() }),
+                    None => eval(s, &code, row),
+                };
+                if let Some(val) = result {
                     let props = p.props_of_char(off).clone();
                     let _ = p.delete(off, off + kition_doc_doc::para::OBJ.len_utf8());
                     let _ = p.insert_text(off, &val, &props);
@@ -512,7 +664,7 @@ fn merge_block(s: &Session, b: &mut Block, row: usize) {
             for r in &mut t.rows {
                 for c in &mut r.cells {
                     for blk in &mut c.blocks {
-                        merge_block(s, std::sync::Arc::make_mut(blk), row);
+                        merge_block(s, std::sync::Arc::make_mut(blk), row, rules);
                     }
                 }
             }
@@ -659,6 +811,50 @@ mod tests {
         }
         assert!(!std::path::Path::new("never.docx").exists());
         assert_eq!(s.run("mailMerge.finish", &json!({"from": 2})).unwrap()["records"], 1);
+    }
+
+    #[test]
+    fn merge_conditions_use_the_operator_and_both_operands() {
+        for (op, names) in [(">", "A\nB"), (">=", "A"), ("<", "B\nC"), ("<=", "C"), ("=", "A\nC"), ("<>", "B")] {
+            let mut s = Session::new(Document::new());
+            s.run("mailMerge.start", &json!({"kind": "directory"})).unwrap();
+            s.run("mailMerge.recipients", &json!({"csv":"Name,Score\nA,2\nB,10.0\nC,11"})).unwrap();
+            insert_field(&mut s, &format!(r#"SKIPIF "{{ MERGEFIELD Score }}" {op} "10""#), "").unwrap();
+            s.run("mailMerge.insertField", &json!({"field":"Name"})).unwrap();
+            s.run("mailMerge.finish", &json!({})).unwrap();
+            assert_eq!(s.doc.plain_text(StoryRef::Body).trim(), names, "{op}");
+        }
+        let mut s = Session::new(Document::new());
+        s.run("mailMerge.recipients", &json!({"rows":[{"A = B":"A\"B"},{"A = B":"A"}]})).unwrap();
+        s.run("mailMerge.rules", &json!({"rule":"SKIPIF","field":"A = B","value":"A\"B"})).unwrap();
+        s.run("mailMerge.rules", &json!({"rule":"IF","field":"A = B","value":"A","then":"\"yes\"\\","else":"no"})).unwrap();
+        insert_field(&mut s, r#"IF "a = b" = "a = b" "!" "?""#, "").unwrap();
+        insert_field(&mut s, r#"IF { MERGEFIELD "A = B" } <> "A" "no" "ok""#, "").unwrap();
+        let mut opened = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap());
+        opened.merge = s.merge;
+        assert_eq!(opened.run("mailMerge.finish", &json!({})).unwrap()["records"], 1);
+        assert_eq!(opened.doc.plain_text(StoryRef::Body).trim(), "\"yes\"\\!ok");
+    }
+
+    #[test]
+    fn merge_conditions_refuse_unreadable_rules_before_selecting_records() {
+        for instr in [
+            r#"SKIPIF { MERGEFIELD Score } != "10""#,
+            r#"SKIPIF { MERGEFIELD Missing } = """#,
+            r#"SKIPIF { MERGEFIELD Score } = "10"#,
+            r#"SKIPIF { MERGEFIELD Score } = "10" extra"#,
+            "SKIPIF { MERGEFIELD Score } = { PAGE }",
+            "NEXTIF { MERGEFIELD Score } > 10",
+            "IF { MERGEFIELD Score } == 10 yes no",
+        ] {
+            let mut s = Session::new(Document::new());
+            s.run("mailMerge.recipients", &json!({"csv":"Score\n10\n11"})).unwrap();
+            insert_field(&mut s, instr, "").unwrap();
+            let before = s.doc.clone();
+            let err = s.run("mailMerge.finish", &json!({})).unwrap_err();
+            assert!(err.to_string().contains(instr.split_whitespace().next().unwrap()), "{err}");
+            assert_eq!(s.doc, before);
+        }
     }
 
     #[test]

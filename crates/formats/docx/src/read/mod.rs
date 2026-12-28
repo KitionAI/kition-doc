@@ -80,8 +80,8 @@ pub(crate) struct Reader<'p> {
     unread: Vec<(&'static str, String, DocxError)>,
     /// Whether the document has marks of a comment its comments part does not have.
     pub(crate) lost_comments: bool,
-    /// A field in any story needed more space than its result buffer allows.
-    field_result_too_long: bool,
+    /// The first limit that would leave content out of the document.
+    content_limit: Option<String>,
 }
 
 /// The package path that internal relationship `id` points at, if it has type `kind` (an `rt`
@@ -152,7 +152,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         links: Vec::new(),
         unread: Vec::new(),
         lost_comments: false,
-        field_result_too_long: false,
+        content_limit: None,
     };
     r.pc.major_font = r.doc.major_font().to_owned();
     r.pc.minor_font = r.doc.minor_font().to_owned();
@@ -186,6 +186,9 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
     let comments = part(rt::COMMENTS);
     if let Some(p) = &comments {
         r.read_part(rt::COMMENTS, p, Reader::read_comment_ids);
+        if let Some(why) = r.content_limit {
+            return Err(DocxError::Limit(why));
+        }
     }
     if let Some(p) = part(rt::FOOTNOTES) {
         r.read_part(rt::FOOTNOTES, &p, |r, p| r.read_notes(p, true));
@@ -239,8 +242,8 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         }
     }
 
-    if r.field_result_too_long {
-        return Err(DocxError::Limit(format!("a field result has more than {} items", story::MAX_RESULT_ITEMS)));
+    if let Some(why) = r.content_limit {
+        return Err(DocxError::Limit(why));
     }
 
     let core = root_rels.by_type(rt::CORE).map(|x| x.target.clone()).unwrap_or_else(|| "docProps/core.xml".into());
@@ -764,11 +767,23 @@ impl Reader<'_> {
         p
     }
 
+    fn limit(&mut self, what: &str, max: usize, unit: &str) {
+        self.content_limit.get_or_insert_with(|| format!("{what} has more than {max} {unit}"));
+    }
+
+    fn parts_full(&mut self, kind: &str) -> bool {
+        if self.doc.parts.len() < MAX_PARTS {
+            return false;
+        }
+        self.content_limit.get_or_insert_with(|| format!("cannot read another {kind}. The document already has {MAX_PARTS} parts"));
+        true
+    }
+
     pub fn load_header_footer(&mut self, path: &str, footer: bool) -> Option<u32> {
         if let Some(id) = self.hf_by_path.get(path) {
             return Some(*id);
         }
-        if self.doc.parts.len() >= MAX_PARTS {
+        if self.parts_full(if footer { "footer" } else { "header" }) {
             return None;
         }
         // Reserve the id first so a (malformed) self-reference can't recurse.
@@ -1225,7 +1240,7 @@ impl Reader<'_> {
                 }
                 continue;
             }
-            if self.doc.parts.len() >= MAX_PARTS {
+            if self.parts_full(if foot { "footnote" } else { "endnote" }) {
                 break;
             }
             // Reserve the id first: the note's own reference mark points at it.
@@ -1257,7 +1272,11 @@ impl Reader<'_> {
         let Some(root) = self.xml(path)? else { return Ok(()) };
         let mut next_id = 0u32;
         let mut taken: HashSet<u32> = HashSet::new();
-        for c in root.children("w:comment").take(MAX_PARTS) {
+        for (index, c) in root.children("w:comment").enumerate() {
+            if index == MAX_PARTS {
+                self.limit("the document", MAX_PARTS, "comments");
+                break;
+            }
             let file_id = c.attr("w:id").unwrap_or("").to_string();
             if self.comment_map.contains_key(&file_id) {
                 continue;
@@ -1284,13 +1303,13 @@ impl Reader<'_> {
         let mut entries: BTreeMap<u32, Comment> = BTreeMap::new();
         let mut read: HashSet<String> = HashSet::new();
         for c in root.children("w:comment") {
-            if self.doc.parts.len() >= MAX_PARTS {
-                break;
-            }
             let file_id = c.attr("w:id").unwrap_or("").to_string();
             let Some(id) = self.comment_map.get(&file_id).copied() else { continue };
             if !read.insert(file_id.clone()) {
                 continue;
+            }
+            if self.parts_full("comment") {
+                break;
             }
             let mut sc = StoryCtx::default();
             let mut blocks = Blocks::new();

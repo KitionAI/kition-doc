@@ -651,3 +651,104 @@ fn items_with_read_only_text_around_a_field_are_filled_again() {
     assert_eq!(r["entered"], json!(["parties"]), "{r}");
     assert_eq!(body_text(&mut s), "Between us and Lin\nEnd");
 }
+
+#[test]
+fn repeated_stories_belong_to_one_item_or_letter() {
+    use std::collections::HashSet;
+
+    use kition_doc_doc::drawing::{DrawingKind, rect};
+    use kition_doc_doc::para::NoteKind;
+    use kition_doc_doc::{CharProps, Comment, Paragraph, PartKind, Path, para_block};
+
+    for rows in [Some(true), Some(false), None] {
+        let content = format!("{}<w:p>{}</w:p>", p("fixed"), text_field("party", 7));
+        let mut s = match rows {
+            Some(table) => session_of(&parties(100, &[content], table)),
+            None => Session::new(Document::from_text("fixed")),
+        };
+        let doc = &mut s.doc;
+        let text = |words| vec![para_block(Paragraph::with_text(words, CharProps::default()))];
+        let part = doc.add_part(PartKind::Comment, text("question"));
+        doc.comments.insert(4, Comment { part, author: "Ann".into(), ..Default::default() });
+        let reply = doc.add_part(PartKind::Comment, text("answer"));
+        doc.comments.insert(5, Comment { part: reply, parent: Some(4), author: "Bo".into(), ..Default::default() });
+        let mut objects = vec![InlineObject::CommentEnd { id: 4 }, InlineObject::BookmarkStart { name: "Place".into() }];
+        for (kind, part) in [(NoteKind::Footnote, PartKind::Footnote), (NoteKind::Endnote, PartKind::Endnote)] {
+            let id = doc.add_part(part, text("note"));
+            objects.push(InlineObject::NoteRef { kind, id, custom: String::new() });
+        }
+        let mut shape = InlineObject::new_shape(DrawingKind::TextBox, rect(), 90.0, 40.0);
+        if let InlineObject::Shape { story, .. } = &mut shape {
+            *story = Some(doc.add_part(PartKind::TextBox, text("box")));
+        }
+        objects.push(shape);
+        objects.push(InlineObject::new_image(&doc.add_media(png(8, 8), "png"), 8.0, 8.0));
+        objects.push(InlineObject::BookmarkEnd { name: "Place".into() });
+        objects.push(InlineObject::Field { instr: "REF Place".into(), result: "link".into(), locked: false, code_runs: vec![], code_fields: vec![] });
+        let path = doc.para_paths(StoryRef::Body).into_iter().find(|path| doc.para(StoryRef::Body, path).unwrap().plain_text() == "fixed").unwrap();
+        let para = doc.para_mut(StoryRef::Body, &path).unwrap();
+        para.insert_object(0, InlineObject::CommentStart { id: 4 }, &CharProps::default()).unwrap();
+        for o in objects {
+            para.insert_object(para.len(), o, &CharProps::default()).unwrap();
+        }
+        doc.assign_object_ids();
+        let people = json!([{"party":"Ada"},{"party":"Grace"},{"party":"Lin"}]);
+        if rows.is_some() {
+            run(&mut s, "form.fill", json!({"values":{"parties":people}}));
+            let shown = body_text(&mut s);
+            assert!(shown.contains("Ada") && shown.contains("Grace") && shown.contains("Lin"), "{shown}");
+        } else {
+            run(&mut s, "mailMerge.recipients", json!({"rows":people}));
+            run(&mut s, "mailMerge.finish", json!({}));
+        }
+        let mut parts = HashSet::new();
+        let mut drawings = HashSet::new();
+        let mut names = HashSet::new();
+        let mut comments = HashSet::new();
+        for path in s.doc.para_paths(StoryRef::Body) {
+            let para = s.doc.para(StoryRef::Body, &path).unwrap();
+            for o in &para.objects {
+                match o {
+                    InlineObject::NoteRef { id, .. } | InlineObject::Shape { story: Some(id), .. } => assert!(parts.insert(*id)),
+                    InlineObject::CommentStart { id } => {
+                        assert!(comments.insert(*id));
+                        assert!(parts.insert(s.doc.comments[id].part));
+                        let reply = s.doc.comments.values().find(|c| c.parent == Some(*id)).unwrap();
+                        assert!(parts.insert(reply.part));
+                        assert!(para.objects.contains(&InlineObject::CommentEnd { id: *id }));
+                    }
+                    InlineObject::BookmarkStart { name } => {
+                        assert!(names.insert(name.clone()));
+                        assert!(para.objects.contains(&InlineObject::BookmarkEnd { name: name.clone() }));
+                        assert!(para.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if instr == &format!("REF {name}"))));
+                    }
+                    _ => {}
+                }
+                if let Some(uid) = o.tool_uid() {
+                    assert!(uid != 0 && drawings.insert(uid));
+                }
+            }
+        }
+        assert_eq!((parts.len(), drawings.len(), names.len(), comments.len()), (15, 6, 3, 3));
+        for id in parts {
+            let p = s.doc.para_mut(StoryRef::Part(id), &Path::top(0)).unwrap();
+            assert!(matches!(p.plain_text().as_str(), "note" | "box" | "question" | "answer"));
+            p.insert_text(0, &format!("edited {id} "), &CharProps::default()).unwrap();
+        }
+        let back = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+        assert_eq!(back.comments.len(), 6);
+        let edited: HashSet<_> = back.parts.keys().map(|&id| back.plain_text(StoryRef::Part(id))).filter(|t| t.contains("edited ")).collect();
+        assert_eq!(edited.len(), 15);
+    }
+}
+
+#[test]
+fn repeated_stories_leave_the_letter_in_place_if_the_merge_would_stop_early() {
+    let mut s = Session::new(Document::from_text("Hello\nOne\nTwo"));
+    s.merge.headers = vec!["Name".into()];
+    s.merge.rows = vec![vec!["Ada".into()]; 66_668];
+    let before = s.doc.clone();
+    let err = s.run("mailMerge.finish", &json!({})).unwrap_err();
+    assert!(err.to_string().contains("200000"), "{err}");
+    assert_eq!(s.doc, before);
+}

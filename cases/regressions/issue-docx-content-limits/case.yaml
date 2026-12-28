@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-docx-content-limits
+feature: doc.file.docx
+intent: >-
+  A file stays closed when a field code, group, text box, table or part would lose
+  content at a reading limit. The message names the limit.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: fixtures
+      filter: content_limit
+  - cargo-test:
+      package: kition-doc-docx
+      test: malformed
+      filter: field_result_limit_counts_text_and_objects
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

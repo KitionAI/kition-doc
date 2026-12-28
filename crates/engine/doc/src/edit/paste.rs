@@ -301,17 +301,55 @@ impl Document {
         let (comments, back) = self.comment_ids(&f)?;
         f.comment_texts.retain(|id, _| comments.get(id) != Some(id) || !self.comments.contains_key(id));
         let mut ids = PasteIds::new(self, &f);
-        ids.part_ids.used.extend(self.parts.keys().copied());
-        ids.part_ids.reserved.extend(f.parts.keys().copied().chain(f.comments.values().map(|c| c.part)));
+        let blocks = self.import_blocks(f, &mut ids, &comments)?;
+        if !back.is_empty() {
+            self.remove_comment_markers(&back);
+        }
+        Ok(blocks)
+    }
+
+    /// Repeat whole blocks in place. Keep the first item and its outside links.
+    /// Later items get the same independent stories as pasted text. Only the
+    /// wrappers around the whole section stay common to all its items.
+    pub fn repeat_blocks(
+        &mut self,
+        template: Vec<Block>,
+        count: usize,
+        outer: &[u32],
+        mut emit: impl FnMut(usize, Vec<Block>, HashMap<u32, u32>) -> Result<()>,
+    ) -> Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        if count == 1 {
+            return emit(0, template, HashMap::new());
+        }
+        let f = self.fragment_from_blocks(template.clone());
+        let mut ids = PasteIds::new(self, &f);
+        ids.outer_wrappers.extend(outer);
+        let mut comments = Ids::default();
+        if !f.comments.is_empty() {
+            comments.used.extend(self.comments.keys().copied());
+        }
+        emit(0, template, HashMap::new())?;
+        for i in 1..count {
+            let mut map = BTreeMap::new();
+            for &id in f.comments.keys() {
+                map.insert(id, comments.take(None)?);
+            }
+            let blocks = self.import_blocks(f.clone(), &mut ids, &map)?;
+            emit(i, blocks, std::mem::take(&mut ids.wrappers))?;
+        }
+        Ok(())
+    }
+
+    fn import_blocks(&mut self, mut f: Fragment, ids: &mut PasteIds, comments: &BTreeMap<u32, u32>) -> Result<Vec<Block>> {
+        ids.begin_copy();
         for (&id, part) in &f.parts {
             ids.parts.insert(id, (ids.part_ids.take(Some(id))?, part.kind));
         }
         let mut new_comments = Vec::new();
-        let mut durable = HashSet::new();
-        if !comments.is_empty() {
-            durable.extend(self.comments.values().filter_map(Comment::durable_key));
-        }
-        for (&id, &new) in &comments {
+        for (&id, &new) in comments {
             if let Some(c) = f.comments.get(&id)
                 && !self.comments.contains_key(&new)
             {
@@ -321,7 +359,7 @@ impl Document {
                 if id != new {
                     c.para_id.clear();
                 }
-                if c.durable_key().is_some_and(|key| !durable.insert(key)) {
+                if c.durable_key().is_some_and(|key| !ids.durable.insert(key)) {
                     c.durable_id.clear();
                 }
                 new_comments.push((id, new, c));
@@ -338,11 +376,10 @@ impl Document {
             }
         }
         let originals: BTreeMap<_, _> = f.parts.iter().filter(|(_, part)| part.kind == PartKind::TextBox).map(|(&id, p)| (id, p.clone())).collect();
-        ids.renew(&mut f, &comments)?;
+        ids.renew(&mut f, comments)?;
+        let wrappers = std::mem::take(&mut ids.wrappers);
         let extra = ids.extra_boxes(&originals)?;
-        if !back.is_empty() {
-            self.remove_comment_markers(&back);
-        }
+        ids.wrappers = wrappers;
         for (id, part) in f.parts {
             if let Some(&(new, _)) = ids.parts.get(&id) {
                 self.parts.insert(new, part);
@@ -420,6 +457,9 @@ impl crate::Numbering {
 #[derive(Default)]
 struct PasteIds {
     part_ids: Ids,
+    durable: HashSet<u32>,
+    outer_wrappers: HashSet<u32>,
+    suffixes: HashMap<String, usize>,
     boxes: HashSet<u32>,
     pending: Vec<(u32, u32)>,
     ancestors: Vec<u32>,
@@ -457,6 +497,11 @@ fn control_number(w: &Wrapper) -> Option<(std::ops::Range<usize>, i32)> {
 impl PasteIds {
     fn new(doc: &Document, f: &Fragment) -> Self {
         let mut ids = Self::default();
+        ids.part_ids.used.extend(doc.parts.keys().copied());
+        ids.part_ids.reserved.extend(f.parts.keys().copied().chain(f.comments.values().map(|c| c.part)));
+        if !f.comments.is_empty() {
+            ids.durable.extend(doc.comments.values().filter_map(Comment::durable_key));
+        }
         let here = doc.body.iter().chain(doc.parts.values().flat_map(|p| &p.blocks)).map(AsRef::as_ref);
         for (b, pasted) in blocks(here).map(|b| (b, false)).chain(f.all_blocks().map(|b| (b, true))) {
             let mut wrapper = |w: &Wrapper| {
@@ -499,8 +544,25 @@ impl PasteIds {
         ids
     }
 
+    /// Keep the numbers already taken, but start a fresh map for this copy.
+    fn begin_copy(&mut self) {
+        self.parts.clear();
+        self.boxes.clear();
+        self.ancestors.clear();
+        self.media.clear();
+        self.controls.clear();
+        self.wrappers.clear();
+        self.drawings.clear();
+        self.bookmarks.clear();
+        self.outer_bookmarks.clear();
+        self.outer_drawings.clear();
+    }
+
     fn wrappers(&mut self, wrappers: &mut [Wrapper]) -> Result<()> {
         for w in wrappers {
+            if self.outer_wrappers.contains(&w.id) {
+                continue;
+            }
             w.id = match self.wrappers.entry(w.id) {
                 Entry::Occupied(e) => *e.get(),
                 Entry::Vacant(e) => *e.insert(self.wrapper_ids.take(Some(w.id))?),
@@ -523,9 +585,9 @@ impl PasteIds {
             return;
         }
         let mut new = name.to_owned();
-        let mut n = 1;
+        let n = self.suffixes.entry(name.to_owned()).or_insert(1);
         while (new != name && self.reserved_names.contains(&new)) || !self.names.insert(new.clone()) {
-            n += 1;
+            *n += 1;
             let suffix = format!("_{n}");
             let end = name.floor_char_boundary(40 - suffix.len());
             new = format!("{}{suffix}", &name[..end]);

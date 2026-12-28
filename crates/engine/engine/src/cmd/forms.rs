@@ -975,53 +975,6 @@ fn left_out_of_nested(all: &[Control], written: impl Iterator<Item = (u32, bool)
     Ok(left_out)
 }
 
-/// Gives every wrapper in `ws` whose id is not in `keep` a fresh id, the same for the same id
-/// (`map`), from `next` on.
-fn reid(ws: &mut [Wrapper], keep: &[u32], map: &mut HashMap<u32, u32>, next: &mut u32) {
-    for w in ws.iter_mut().filter(|w| !keep.contains(&w.id)) {
-        w.id = *map.entry(w.id).or_insert_with(|| {
-            *next = next.saturating_add(1);
-            *next
-        });
-    }
-}
-
-/// [`reid`] over a block and everything in it; the copy's paragraph, row and table ids go (each
-/// gets its own when the document is next given ids).
-fn reid_block(b: &mut Block, keep: &[u32], map: &mut HashMap<u32, u32>, next: &mut u32, depth: usize) {
-    match b {
-        Block::Para(p) => {
-            reid(&mut p.wrap, keep, map, next);
-            for r in &mut p.runs {
-                reid(&mut r.props.sdt, keep, map, next);
-            }
-            reid(&mut p.mark.sdt, keep, map, next);
-            p.props.para_id = None;
-            p.touch();
-        }
-        Block::Table(t) => {
-            t.id = None;
-            reid(&mut t.wrap, keep, map, next);
-            for row in &mut t.rows {
-                reid_row(row, keep, map, next, depth + 1);
-            }
-        }
-    }
-}
-
-fn reid_row(row: &mut Row, keep: &[u32], map: &mut HashMap<u32, u32>, next: &mut u32, depth: usize) {
-    reid(&mut row.wrap, keep, map, next);
-    row.props.para_id = None;
-    if depth > 16 {
-        return;
-    }
-    for cell in &mut row.cells {
-        for b in &mut cell.blocks {
-            reid_block(Arc::make_mut(b), keep, map, next, depth + 1);
-        }
-    }
-}
-
 /// Makes repeating section `section`'s items anew: one copy of its first item for each list of
 /// changes, in place of all its items, then each copy's fields changed.
 fn fill_rows(doc: &mut Document, section: u32, items: &[Vec<Change>]) -> Result<(), CmdError> {
@@ -1030,7 +983,6 @@ fn fill_rows(doc: &mut Document, section: u32, items: &[Vec<Change>]) -> Result<
     let sec = all.iter().find(|c| c.id == section).cloned().ok_or_else(gone)?;
     let its = items_of(&all, &sec);
     let (Some(first), Some(last)) = (its.first(), its.last()) else { return Err(gone()) };
-    let mut next = last_wrapper_id(doc);
     let mut maps: Vec<HashMap<u32, u32>> = Vec::with_capacity(items.len());
     match (&first.place, &last.place) {
         (Place::Rows { story, table, first: a, count: n }, Place::Rows { first: b, count: m, .. }) => {
@@ -1039,15 +991,15 @@ fn fill_rows(doc: &mut Document, section: u32, items: &[Vec<Change>]) -> Result<
             // The wrappers around the item (the section and those around it) stay.
             let keep: Vec<u32> = template.first().map(|r| r.wrap.iter().take_while(|w| w.id != first.id).map(|w| w.id).collect()).unwrap_or_default();
             let mut rows = Vec::with_capacity(items.len() * template.len());
-            for _ in items {
-                let mut map = HashMap::new();
-                for r in &template {
-                    let mut r = r.clone();
-                    reid_row(&mut r, &keep, &mut map, &mut next, 0);
-                    rows.push(r);
-                }
+            let block = Block::Table(kition_doc_doc::Table { rows: template, ..Default::default() });
+            doc.repeat_blocks(vec![block], items.len(), &keep, |_, mut copy, map| {
+                let Some(Block::Table(t)) = copy.pop() else {
+                    return Err(kition_doc_doc::DocError::Invalid("The repeating item has no table.".into()));
+                };
+                rows.extend(t.rows);
                 maps.push(map);
-            }
+                Ok(())
+            })?;
             let end = b + m;
             let list = doc.container_mut(*story, table)?;
             let Some(Block::Table(t)) = list.get_mut(table.last()).map(Arc::make_mut) else { return Err(gone()) };
@@ -1066,15 +1018,11 @@ fn fill_rows(doc: &mut Document, section: u32, items: &[Vec<Change>]) -> Result<
             let keep: Vec<u32> =
                 template.first().map(|b| wrap(b).iter().take_while(|w| w.id != first.id).map(|w| w.id).collect()).unwrap_or_default();
             let mut blocks = Vec::with_capacity(items.len() * template.len());
-            for _ in items {
-                let mut map = HashMap::new();
-                for b in &template {
-                    let mut b = b.clone();
-                    reid_block(&mut b, &keep, &mut map, &mut next, 0);
-                    blocks.push(Arc::new(b));
-                }
+            doc.repeat_blocks(template, items.len(), &keep, |_, copy, map| {
+                blocks.extend(copy.into_iter().map(Arc::new));
                 maps.push(map);
-            }
+                Ok(())
+            })?;
             let end = q.last() + m;
             let list = doc.container_mut(*story, p)?;
             if p.last() > end || end > list.len() {
@@ -1084,12 +1032,13 @@ fn fill_rows(doc: &mut Document, section: u32, items: &[Vec<Change>]) -> Result<
         }
         _ => return Err(gone()),
     }
-    for (changes, map) in items.iter().zip(&maps) {
+    for (index, (changes, map)) in items.iter().zip(&maps).enumerate() {
         for change in changes {
-            let id = map.get(&change.id).copied().unwrap_or(change.id);
+            let id = if index == 0 { change.id } else { *map.get(&change.id).ok_or_else(gone)? };
             apply(doc, &Change { id, ..change.clone() })?;
         }
     }
+    doc.assign_object_ids();
     Ok(())
 }
 
