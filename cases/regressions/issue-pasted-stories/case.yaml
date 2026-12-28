@@ -2,8 +2,9 @@ format: 1
 id: regressions/issue-pasted-stories
 feature: doc.edit.clipboard
 intent: >-
-  A document put in a form and a passage pasted twice keep their own notes, comments,
-  text boxes and pictures. The original and each copy can be edited separately.
+  A cut or drag keeps links, controls and comments with the text. Copies in passages
+  and forms bring their own text boxes, pictures, notes and references. Inserted
+  sections keep their headers and footers. Lists and tracked changes travel between files.
 layer: gate
 dimension: data-safety
 source:
@@ -19,6 +20,12 @@ steps:
   - cargo-test:
       package: kition-doc-doc
       test: pasted_stories
+  - cargo-test:
+      package: kition-doc-engine
+      test: moved_stories
+  - cargo-test:
+      package: kition-doc-engine
+      test: imported_stories
 expected:
   - actual: out:cargo-test
     compare: exit

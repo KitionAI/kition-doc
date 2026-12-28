@@ -138,6 +138,7 @@ pub(crate) fn dispatch(s: &mut Session, id: &str, mutates: bool, run: fn(&mut Se
         "edit.cut" => {
             let r = copy(s, &segs)?;
             delete(s, &segs)?;
+            super::edit::finish_cut(s);
             Ok(r)
         }
         "text.delete" | "text.backspace" | "text.deleteWordBack" | "text.deleteWordForward" => {
@@ -181,7 +182,9 @@ fn copy(s: &mut Session, segs: &[(Pos, Pos)]) -> CmdResult {
         blocks.push(Block::Para(para));
     }
     s.clipboard_text = rows.join("\n");
-    s.clipboard = Some(std::sync::Arc::new(s.doc.fragment_from_blocks(blocks)));
+    let mut frag = s.doc.fragment_from_blocks(blocks);
+    super::paste::remember(s, &mut frag);
+    s.clipboard = Some(std::sync::Arc::new(frag));
     Ok(json!({"text": s.clipboard_text}))
 }
 

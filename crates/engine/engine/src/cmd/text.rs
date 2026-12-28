@@ -562,40 +562,28 @@ fn move_text(s: &mut Session, v: &Value) -> CmdResult {
         s.sel = Selection { anchor: to, focus: end };
         return sel_result(s);
     }
-    if to < a {
-        // Removing the text after the place leaves the place where it is.
-        s.sel = Selection { anchor: a, focus: b };
-        delete_selection(s)?;
-        let end = super::paste::insert_at(s, &to, fragment)?;
-        s.sel = Selection { anchor: to, focus: end };
-        return sel_result(s);
-    }
-    // After the selection: put the text there first, then remove it here, and follow the place
-    // over the removal (tracked, the removed text stays: nothing moves).
-    let end = super::paste::insert_at(s, &to, fragment)?;
-    s.sel = Selection { anchor: a.clone(), focus: b.clone() };
-    let tracked = s.doc.settings.track_changes;
+    // Delete first in both directions. Only ids that remain in use need to change.
+    // Measure the drop point from the end. Joining paragraphs, keeping range ends
+    // and tracking a deletion can each change how much actually goes.
+    let count = |s: &Session| s.doc.container(b.story, &b.path).map_or(0, Vec::len);
+    let before = count(s);
+    let suffix = s.doc.para_at(&to).map_or(0, |p| p.len().saturating_sub(to.off));
     delete_selection(s)?;
-    let (from, until) = if tracked { (to, end) } else { (after_removal(&a, &b, &to), after_removal(&a, &b, &end)) };
-    s.sel = Selection { anchor: s.doc.clamp(&from), focus: s.doc.clamp(&until) };
-    sel_result(s)
-}
-
-/// Where `p`, after `b`, is once `a`..`b` (in one container) is removed: in `b`'s paragraph it
-/// joins `a`'s; a later block of the container moves up by the blocks removed.
-fn after_removal(a: &Pos, b: &Pos, p: &Pos) -> Pos {
-    if p.path == b.path {
-        return Pos { story: a.story, path: a.path.clone(), off: a.off.saturating_add(p.off.saturating_sub(b.off)) };
-    }
+    s.doc.release_cut(&fragment);
+    let removed = before.saturating_sub(count(s));
+    let mut at = to;
     let depth = b.path.parent().len();
-    let removed = b.path.last().saturating_sub(a.path.last());
-    let mut path = p.path.clone();
-    if removed > 0
-        && p.path.0.get(..depth) == Some(b.path.parent())
-        && let Some(index) = path.0.get_mut(depth)
+    if at.path == b.path && at.off > b.off {
+        at.path = b.path.with_last(b.path.last().saturating_sub(removed));
+        at.off = s.doc.para_at(&at).map_or(0, |p| p.len().saturating_sub(suffix));
+    } else if removed > 0
+        && at.path.0.get(..depth) == Some(b.path.parent())
+        && let Some(index) = at.path.0.get_mut(depth)
         && (*index as usize) > b.path.last()
     {
         *index = index.saturating_sub(u32::try_from(removed).unwrap_or(u32::MAX));
     }
-    Pos { story: p.story, path, off: p.off }
+    let end = super::paste::insert_at(s, &at, fragment)?;
+    s.sel = Selection { anchor: at, focus: end };
+    sel_result(s)
 }

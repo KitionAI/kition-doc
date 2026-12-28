@@ -107,6 +107,7 @@ fn copy(s: &mut Session, _: &Value) -> CmdResult {
         // What the page does not show is not copied from it.
         f = f.without_deletions();
     }
+    super::paste::remember(s, &mut f);
     s.clipboard_text = f.plain_text();
     s.clip_history.push(&f, &s.clipboard_text);
     // The copy as HTML too, for the system clipboard (other applications keep its formatting);
@@ -137,7 +138,18 @@ pub(crate) fn copied_html(s: &Session, frag: &Fragment) -> String {
 fn cut(s: &mut Session, v: &Value) -> CmdResult {
     let r = copy(s, v)?;
     delete_selection(s)?;
+    finish_cut(s);
     Ok(r)
+}
+
+/// The clipboard has the passage. Release the stories and range ends it took with it.
+pub(super) fn finish_cut(s: &mut Session) {
+    let Some(f) = &s.clipboard else { return };
+    let caret = (!f.comments.is_empty() && s.sel.is_collapsed()).then(|| s.doc.pos_to_scalars(&s.sel.focus));
+    s.doc.release_cut(f);
+    if let Some(at) = caret {
+        s.sel = Selection::caret(s.doc.pos_from_scalars(at));
+    }
 }
 
 fn paste(s: &mut Session, v: &Value) -> CmdResult {

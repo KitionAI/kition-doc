@@ -5,11 +5,11 @@
 //! with a richer clipboard) may pass `html` or `rtf` too. Text that is itself RTF or HTML source
 //! can also be pasted as that format.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use kition_doc_doc::edit::Fragment;
-use kition_doc_doc::{Block, DocError, Document, Paragraph, PartKind, Pos};
+use kition_doc_doc::edit::{ClipboardSource, Fragment};
+use kition_doc_doc::{Block, DocError, Document, ParaProps, Paragraph, PartKind, Pos};
 use serde_json::{Value, json};
 
 use super::{delete_selection, sel_result};
@@ -150,7 +150,29 @@ fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// Replace the selection with `frag`, marking it as an insertion under Track Changes.
-pub fn insert(s: &mut Session, frag: Fragment) -> Result<(), CmdError> {
+pub fn insert(s: &mut Session, mut frag: Fragment) -> Result<(), CmdError> {
+    if let Some(src) = frag.source.take().filter(|src| src.document_id != s.document_id()) {
+        let lists = s.doc.numbering.import_lists(&src.numbering)?;
+        let mut revisions = BTreeMap::new();
+        for (&id, rev) in &src.revisions {
+            let new = u32::try_from(s.doc.revisions.len()).map_err(|_| CmdError::Failed("There is no room for another tracked change.".into()))?;
+            revisions.insert(id, new);
+            s.doc.revisions.push(rev.clone());
+        }
+        remap(
+            &mut frag,
+            |props| {
+                if props.numbering.is_none() {
+                    props.numbering = src.inherited.get(props.style.as_deref().unwrap_or("Normal")).copied();
+                }
+                map_list(props, &lists);
+            },
+            |id| {
+                *id = *revisions.get(id).ok_or_else(|| DocError::Invalid("The copied text is missing a tracked change.".into()))?;
+                Ok(())
+            },
+        )?;
+    }
     let at = delete_selection(s)?;
     let end = insert_at(s, &at, frag)?;
     s.sel = Selection::caret(end);
@@ -200,33 +222,83 @@ fn each_para(b: &mut Block, depth: usize, f: &mut dyn FnMut(&mut Paragraph)) {
     }
 }
 
-/// Import lists, styles and tracked changes. The fragment carries the stories and pictures.
-pub(crate) fn adopt(s: &mut Session, src: Document) -> Result<Fragment, CmdError> {
-    let full = || CmdError::Failed("There is no room for another list.".into());
-    let mut last_abs = s.doc.numbering.abstracts.iter().map(|a| a.id).max();
-    let mut abs_map = BTreeMap::new();
-    for a in &src.numbering.abstracts {
-        let id = last_abs.map_or(Some(0), |last| last.checked_add(1)).ok_or_else(full)?;
-        last_abs = Some(id);
-        abs_map.insert(a.id, id);
-        s.doc.numbering.abstracts.push(kition_doc_doc::numbering::AbstractNum { id, ..a.clone() });
-    }
-    let mut last_num = s.doc.numbering.nums.iter().map(|n| n.id).max().unwrap_or(0);
-    let mut num_map = BTreeMap::new();
-    for n in &src.numbering.nums {
-        let id = last_num.checked_add(1).ok_or_else(full)?;
-        last_num = id;
-        num_map.insert(n.id, id);
-        let abstract_id = abs_map.get(&n.abstract_id).copied().unwrap_or(n.abstract_id);
-        s.doc.numbering.nums.push(kition_doc_doc::numbering::Num { id, abstract_id, ..n.clone() });
-    }
-    let list = |props: &mut kition_doc_doc::ParaProps| {
-        if let Some(n) = props.numbering.as_mut()
-            && n.num != 0
-        {
-            n.num = num_map.get(&n.num).copied().unwrap_or(0);
+/// Keep the definitions this passage uses, including in its notes and comments.
+pub(super) fn remember(s: &Session, f: &mut Fragment) {
+    let mut src = ClipboardSource { document_id: s.document_id(), ..Default::default() };
+    let mut lists = BTreeSet::new();
+    let mut list = |props: &ParaProps| {
+        let mut number = props.numbering;
+        if number.is_none() && !s.doc.numbering.nums.is_empty() {
+            let style = props.style.as_deref().unwrap_or("Normal");
+            number = s.doc.styles.resolve_para(props).numbering;
+            if let Some(n) = number {
+                src.inherited.insert(style.to_owned(), n);
+            }
+        }
+        if let Some(n) = number {
+            lists.insert(n.num);
         }
     };
+    let mut revision = |id: u32| {
+        if let Some(rev) = s.doc.revisions.get(id as usize) {
+            src.revisions.entry(id).or_insert_with(|| rev.clone());
+        }
+    };
+    for b in f.all_blocks() {
+        match b {
+            Block::Para(p) => {
+                list(&p.props);
+                if let Some(change) = &p.props.fmt_change {
+                    list(&change.old);
+                    revision(change.rev);
+                }
+                if let Some(change) = &p.props.num_change {
+                    revision(change.rev);
+                }
+                if let Some(change) = p.section.as_ref().and_then(|s| s.fmt_change.as_ref()) {
+                    revision(change.rev);
+                }
+                for props in p.runs.iter().map(|r| &r.props).chain([&p.mark]) {
+                    for id in [props.ins, props.del, props.fmt_change.as_ref().map(|c| c.rev)].into_iter().flatten() {
+                        revision(id);
+                    }
+                }
+            }
+            Block::Table(t) => {
+                if let Some(change) = &t.props.fmt_change {
+                    revision(change.rev);
+                }
+                for row in &t.rows {
+                    if let Some(change) = &row.props.fmt_change {
+                        revision(change.rev);
+                    }
+                    for cell in &row.cells {
+                        if let Some(change) = &cell.props.fmt_change {
+                            revision(change.rev);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    src.numbering.nums.extend(s.doc.numbering.nums.iter().filter(|n| lists.contains(&n.id)).cloned());
+    let used: BTreeSet<_> = src.numbering.nums.iter().map(|n| n.abstract_id).collect();
+    src.numbering.abstracts.extend(s.doc.numbering.abstracts.iter().filter(|a| used.contains(&a.id)).cloned());
+    f.source = Some(Arc::new(src));
+}
+
+fn map_list(props: &mut ParaProps, lists: &BTreeMap<u32, u32>) {
+    if let Some(n) = props.numbering.as_mut()
+        && n.num != 0
+    {
+        n.num = lists.get(&n.num).copied().unwrap_or(0);
+    }
+}
+
+/// Import lists, styles and tracked changes. The fragment carries the stories and pictures.
+pub(crate) fn adopt(s: &mut Session, src: Document) -> Result<Fragment, CmdError> {
+    let lists = s.doc.numbering.import_lists(&src.numbering)?;
+    let list = |props: &mut ParaProps| map_list(props, &lists);
     for st in &src.styles.styles {
         if s.doc.styles.get(&st.id).is_none() {
             let mut st = st.clone();
@@ -249,10 +321,38 @@ pub(crate) fn adopt(s: &mut Session, src: Document) -> Result<Fragment, CmdError
             .ok_or_else(|| DocError::Invalid("There is no room for another tracked change.".into()))?;
         Ok(())
     };
+    for p in frag.all_blocks().filter_map(Block::as_para) {
+        for o in &p.objects {
+            let mut missing = None;
+            o.pictures(&mut |key| {
+                if !src.media.contains_key(key) {
+                    missing = Some(key);
+                }
+            });
+            if let Some(key) = missing {
+                return Err(DocError::Invalid(format!("The copied document is missing picture {key}.")).into());
+            }
+            for id in o.text_boxes() {
+                if src.parts.get(&id).is_none_or(|part| part.kind != PartKind::TextBox) {
+                    return Err(DocError::Invalid(format!("The copied document is missing text box {id}.")).into());
+                }
+            }
+        }
+    }
+    remap(&mut frag, list, revision)?;
+    s.doc.revisions.extend(src.revisions);
+    Ok(frag)
+}
+
+/// Both file insertion and the clipboard use the same references in every story.
+fn remap(frag: &mut Fragment, list: impl Fn(&mut ParaProps), revision: impl Fn(&mut u32) -> Result<(), DocError>) -> Result<(), DocError> {
     frag.visit_blocks(|b| {
         match b {
             Block::Para(p) => {
                 list(&mut p.props);
+                if let Some(change) = p.section.as_mut().and_then(|s| s.fmt_change.as_mut()) {
+                    revision(&mut change.rev)?;
+                }
                 if let Some(change) = &mut p.props.fmt_change {
                     revision(&mut change.rev)?;
                     list(&mut change.old);
@@ -266,22 +366,6 @@ pub(crate) fn adopt(s: &mut Session, src: Document) -> Result<Fragment, CmdError
                     }
                     if let Some(change) = &mut props.fmt_change {
                         revision(&mut change.rev)?;
-                    }
-                }
-                for o in &mut p.objects {
-                    let mut missing = None;
-                    o.pictures(&mut |key| {
-                        if !src.media.contains_key(key) {
-                            missing = Some(key);
-                        }
-                    });
-                    if let Some(key) = missing {
-                        return Err(DocError::Invalid(format!("The copied document is missing picture {key}.")));
-                    }
-                    for id in o.text_boxes() {
-                        if src.parts.get(&id).is_none_or(|part| part.kind != PartKind::TextBox) {
-                            return Err(DocError::Invalid(format!("The copied document is missing text box {id}.")));
-                        }
                     }
                 }
                 p.touch();
@@ -303,7 +387,5 @@ pub(crate) fn adopt(s: &mut Session, src: Document) -> Result<Fragment, CmdError
             }
         }
         Ok(())
-    })?;
-    s.doc.revisions.extend(src.revisions);
-    Ok(frag)
+    })
 }

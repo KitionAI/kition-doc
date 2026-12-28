@@ -1,11 +1,12 @@
-//! Copy the stories a passage shows. Give the copy its own ids before inserting it.
+//! Copy the stories a passage shows. Keep the ids that are free where it lands.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::Fragment;
 use crate::para::NoteKind;
-use crate::{Block, Comment, DocError, Document, InlineObject, Paragraph, Part, PartKind, Result, Wrapper, para_block};
+use crate::{Block, Comment, DocError, Document, InlineObject, Paragraph, Part, PartKind, Result, StoryRef, Wrapper, para_block};
 
 pub(super) fn blocks<'a>(roots: impl Iterator<Item = &'a Block>) -> impl Iterator<Item = &'a Block> {
     let mut work: Vec<_> = roots.collect();
@@ -43,6 +44,55 @@ impl Document {
     pub fn fragment_from_blocks(&self, body: Vec<Block>) -> Fragment {
         Fragment::collect(body, |id, _| self.parts.get(&id), &self.media, &self.comments, |_, c| self.parts.get(&c.part))
     }
+
+    /// After cutting a passage, drop just the stories that left with it.
+    /// Another reference, including a tracked deletion, keeps its story.
+    pub fn release_cut(&mut self, f: &Fragment) {
+        // A reference already marked deleted will not be pasted under tracking.
+        let visible;
+        let f = if self.settings.track_changes && !f.comments.is_empty() {
+            visible = self.fragment_from_blocks(super::drop_deleted(f.blocks.clone(), 0));
+            &visible
+        } else {
+            f
+        };
+        let leaves = |id: &u32| f.parts.get(id).is_some_and(|p| matches!(p.kind, PartKind::Footnote | PartKind::Endnote | PartKind::TextBox));
+        let mut moved = BTreeSet::new();
+        if f.parts.keys().any(leaves) {
+            let follow = |o: &InlineObject| match o {
+                InlineObject::NoteRef { id, .. } => vec![(*id, &[PartKind::Footnote, PartKind::Endnote][..])],
+                o => o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect(),
+            };
+            let roots: Vec<_> =
+                std::iter::once(StoryRef::Body).chain(self.parts.keys().filter(|id| !leaves(id)).map(|id| StoryRef::Part(*id))).collect();
+            let kept: HashSet<_> = self.reachable(roots.clone(), false, &follow).into_iter().collect();
+            self.parts.retain(|id, _| !leaves(id) || kept.contains(&StoryRef::Part(*id)));
+            if self.settings.track_changes && !f.comments.is_empty() {
+                // A deleted reference still needs its story. Move the range to
+                // the live copy only if no other live reference uses it.
+                let live: HashSet<_> = self.reachable(roots, true, &follow).into_iter().collect();
+                for (id, part) in &f.parts {
+                    if leaves(id) && self.parts.contains_key(id) && !live.contains(&StoryRef::Part(*id)) {
+                        moved.extend(comment_starts(part.blocks.iter().map(AsRef::as_ref)));
+                    }
+                }
+            }
+        }
+        // The ends that deletion kept at the cut travel with a whole range.
+        if !f.comments.is_empty() {
+            moved.extend(comment_starts(f.blocks.iter()));
+            if !moved.is_empty() {
+                self.remove_comment_markers(&moved);
+            }
+        }
+    }
+}
+
+fn comment_starts<'a>(roots: impl Iterator<Item = &'a Block>) -> impl Iterator<Item = u32> {
+    blocks(roots).filter_map(Block::as_para).flat_map(objects).filter_map(|o| match o {
+        InlineObject::CommentStart { id } => Some(*id),
+        _ => None,
+    })
 }
 
 impl Fragment {
@@ -62,24 +112,37 @@ impl Fragment {
         let mut marked = BTreeSet::new();
         while let Some(roots) = todo.pop() {
             let mut ends = BTreeMap::<u32, u8>::new();
-            for o in blocks(roots.into_iter()).filter_map(Block::as_para).flat_map(objects) {
-                match o {
-                    InlineObject::CommentStart { id } => *ends.entry(*id).or_default() |= 1,
-                    InlineObject::CommentEnd { id } => *ends.entry(*id).or_default() |= 2,
-                    InlineObject::BookmarkStart { name } => *bookmarks.entry(name.clone()).or_default() |= 1,
-                    InlineObject::BookmarkEnd { name } => *bookmarks.entry(name.clone()).or_default() |= 2,
-                    InlineObject::Image { .. } | InlineObject::Graphic { .. } => o.pictures(&mut |key| {
-                        if let Some(data) = media.get(key) {
-                            out.media.insert(key.to_owned(), data.clone());
+            let mut follow = |id, kind| {
+                if !out.parts.contains_key(&id)
+                    && let Some(part) = part(id, kind).filter(|p| p.kind == kind)
+                {
+                    out.parts.insert(id, part.clone());
+                    todo.push(part.blocks.iter().map(AsRef::as_ref).collect());
+                }
+            };
+            for p in blocks(roots.into_iter()).filter_map(Block::as_para) {
+                if let Some(section) = &p.section {
+                    for (set, kind) in [(section.headers, PartKind::Header), (section.footers, PartKind::Footer)] {
+                        for id in [set.default, set.first, set.even].into_iter().flatten() {
+                            follow(id, kind);
                         }
-                    }),
-                    _ => {
-                        if let Some((id, kind)) = story(o)
-                            && !out.parts.contains_key(&id)
-                            && let Some(part) = part(id, kind).filter(|p| p.kind == kind)
-                        {
-                            out.parts.insert(id, part.clone());
-                            todo.push(part.blocks.iter().map(AsRef::as_ref).collect());
+                    }
+                }
+                for o in objects(p) {
+                    match o {
+                        InlineObject::CommentStart { id } => *ends.entry(*id).or_default() |= 1,
+                        InlineObject::CommentEnd { id } => *ends.entry(*id).or_default() |= 2,
+                        InlineObject::BookmarkStart { name } => *bookmarks.entry(name.clone()).or_default() |= 1,
+                        InlineObject::BookmarkEnd { name } => *bookmarks.entry(name.clone()).or_default() |= 2,
+                        InlineObject::Image { .. } | InlineObject::Graphic { .. } => o.pictures(&mut |key| {
+                            if let Some(data) = media.get(key) {
+                                out.media.insert(key.to_owned(), data.clone());
+                            }
+                        }),
+                        _ => {
+                            if let Some((id, kind)) = story(o) {
+                                follow(id, kind);
+                            }
                         }
                     }
                 }
@@ -122,8 +185,16 @@ impl Fragment {
         // A range copied in part is no range. A reply goes with its whole thread.
         bookmarks.retain(|_, ends| *ends != 3);
         if !partial.is_empty() || !bookmarks.is_empty() || marked.iter().any(|id| !out.comments.contains_key(id)) {
-            let keep = out.comments.keys().filter(|id| !partial.contains(id)).map(|&id| (id, id)).collect();
-            let _ = out.visit_blocks(|b| {
+            let keep: BTreeMap<_, _> = out.comments.keys().filter(|id| !partial.contains(id)).map(|&id| (id, id)).collect();
+            // Leave untouched stories shared. A comment's text identifies the
+            // original thread even if a nearby range was copied only in part.
+            let needs_edit = |b: &Block| {
+                blocks(std::iter::once(b)).filter_map(Block::as_para).flat_map(objects).any(|o| match o {
+                    InlineObject::CommentStart { id } | InlineObject::CommentEnd { id } => !keep.contains_key(id),
+                    _ => o.bookmark().is_some_and(|name| bookmarks.contains_key(name)),
+                })
+            };
+            let _ = out.visit_selected(needs_edit, |b| {
                 if let Block::Para(p) = b {
                     markers(p, &keep, &bookmarks);
                 }
@@ -133,14 +204,25 @@ impl Fragment {
         out
     }
 
+    /// The blocks of the passage and all its stories, including cells.
+    pub fn all_blocks(&self) -> impl Iterator<Item = &Block> {
+        let parts = self.parts.values().chain(self.comment_texts.values());
+        blocks(self.blocks.iter().chain(parts.flat_map(|p| &p.blocks).map(AsRef::as_ref)))
+    }
+
     /// Visit all pasted blocks, including cells, notes, boxes and comment texts.
-    pub fn visit_blocks(&mut self, mut visit: impl FnMut(&mut Block) -> Result<()>) -> Result<()> {
+    pub fn visit_blocks(&mut self, visit: impl FnMut(&mut Block) -> Result<()>) -> Result<()> {
+        self.visit_selected(|_| true, visit)
+    }
+
+    fn visit_selected(&mut self, selected: impl Fn(&Block) -> bool, mut visit: impl FnMut(&mut Block) -> Result<()>) -> Result<()> {
         let parts = self.parts.values_mut().chain(self.comment_texts.values_mut());
-        let mut todo: Vec<_> = self.blocks.iter_mut().chain(parts.flat_map(|p| &mut p.blocks).map(Arc::make_mut)).collect();
+        let stories = parts.flat_map(|p| &mut p.blocks).filter(|b| selected(b)).map(Arc::make_mut);
+        let mut todo: Vec<_> = self.blocks.iter_mut().chain(stories).rev().collect();
         while let Some(b) = todo.pop() {
             visit(b)?;
             if let Block::Table(t) = b {
-                todo.extend(t.rows.iter_mut().flat_map(|r| &mut r.cells).flat_map(|c| &mut c.blocks).map(Arc::make_mut));
+                todo.extend(t.rows.iter_mut().flat_map(|r| &mut r.cells).flat_map(|c| &mut c.blocks).rev().map(Arc::make_mut));
             }
         }
         Ok(())
@@ -193,15 +275,14 @@ impl Document {
             .collect();
         let filled = self.comment_ranges_filled(&held);
         let back: BTreeSet<_> = held.difference(&filled).copied().collect();
-        let mut last = self.comments.keys().chain(f.comments.keys()).copied().max().unwrap_or(0);
+        let mut ids = Ids { used: self.comments.keys().copied().collect(), reserved: f.comments.keys().copied().collect(), last: 0 };
         for &id in f.comments.keys() {
             let mut root = id;
             while let Some(parent) = f.comments.get(&root).and_then(|c| c.parent).filter(|p| f.comments.contains_key(p)) {
                 root = parent;
             }
             let own = back.contains(&root) && self.comment_root(id) == root;
-            let copy = !own && (self.comments.contains_key(&root) || self.comments.contains_key(&id));
-            map.insert(id, if copy { next(&mut last)? } else { id });
+            map.insert(id, if own { id } else { ids.take(Some(id))? });
         }
         Ok((map, back))
     }
@@ -211,24 +292,36 @@ impl Document {
         let part = |id, kind| {
             if frag.parts.is_empty() && kind == PartKind::TextBox { self.parts.get(&id) } else { frag.parts.get(&id) }
         };
-        let mut f = Fragment::collect(frag.blocks.clone(), part, &frag.media, &frag.comments, |id, _| frag.comment_texts.get(&id));
+        let mut body = frag.blocks.clone();
+        // The final paragraph joins the destination and keeps its section break.
+        if let Some(Block::Para(p)) = body.last_mut() {
+            p.section = None;
+        }
+        let mut f = Fragment::collect(body, part, &frag.media, &frag.comments, |id, _| frag.comment_texts.get(&id));
         let (comments, back) = self.comment_ids(&f)?;
         f.comment_texts.retain(|id, _| comments.get(id) != Some(id) || !self.comments.contains_key(id));
-        let mut last = self.parts.keys().next_back().copied().unwrap_or(0);
-        let mut ids = PasteIds::new(self);
+        let mut ids = PasteIds::new(self, &f);
+        ids.part_ids.used.extend(self.parts.keys().copied());
+        ids.part_ids.reserved.extend(f.parts.keys().copied().chain(f.comments.values().map(|c| c.part)));
         for (&id, part) in &f.parts {
-            ids.parts.insert(id, (next(&mut last)?, part.kind));
+            ids.parts.insert(id, (ids.part_ids.take(Some(id))?, part.kind));
         }
         let mut new_comments = Vec::new();
+        let mut durable = HashSet::new();
+        if !comments.is_empty() {
+            durable.extend(self.comments.values().filter_map(Comment::durable_key));
+        }
         for (&id, &new) in &comments {
             if let Some(c) = f.comments.get(&id)
                 && !self.comments.contains_key(&new)
             {
                 let mut c = c.clone();
-                c.part = next(&mut last)?;
+                c.part = ids.part_ids.take(Some(c.part))?;
                 c.parent = c.parent.and_then(|p| comments.get(&p).copied());
                 if id != new {
                     c.para_id.clear();
+                }
+                if c.durable_key().is_some_and(|key| !durable.insert(key)) {
                     c.durable_id.clear();
                 }
                 new_comments.push((id, new, c));
@@ -244,7 +337,9 @@ impl Document {
                 ids.media.insert(key, new);
             }
         }
+        let originals: BTreeMap<_, _> = f.parts.iter().filter(|(_, part)| part.kind == PartKind::TextBox).map(|(&id, p)| (id, p.clone())).collect();
         ids.renew(&mut f, &comments)?;
+        let extra = ids.extra_boxes(&originals)?;
         if !back.is_empty() {
             self.remove_comment_markers(&back);
         }
@@ -253,6 +348,7 @@ impl Document {
                 self.parts.insert(new, part);
             }
         }
+        self.parts.extend(extra);
         for (id, new, c) in new_comments {
             let mut part = f.comment_texts.remove(&id).unwrap_or_default();
             part.kind = PartKind::Comment;
@@ -266,25 +362,87 @@ impl Document {
     }
 }
 
+/// Reserve incoming ids before resolving collisions, so a replacement cannot
+/// take an id belonging to a later object.
+#[derive(Default)]
+struct Ids<T = u32> {
+    used: HashSet<T>,
+    reserved: HashSet<T>,
+    last: u32,
+}
+
+impl<T: Copy + Eq + std::hash::Hash + TryFrom<u32>> Ids<T> {
+    fn take(&mut self, id: Option<T>) -> Result<T> {
+        if let Some(id) = id
+            && self.used.insert(id)
+        {
+            return Ok(id);
+        }
+        loop {
+            let n = T::try_from(next(&mut self.last)?).map_err(|_| DocError::Invalid("There is no room for another id.".into()))?;
+            if !self.reserved.contains(&n) && self.used.insert(n) {
+                return Ok(n);
+            }
+        }
+    }
+}
+
+impl crate::Numbering {
+    /// Bring in the pasted lists and return their numbers in this document.
+    pub fn import_lists(&mut self, src: &Self) -> Result<BTreeMap<u32, u32>> {
+        let mut defs = Ids::default();
+        defs.used.extend(self.abstracts.iter().map(|a| a.id));
+        defs.reserved.extend(src.abstracts.iter().map(|a| a.id));
+        let mut definitions = HashMap::new();
+        for a in &src.abstracts {
+            let id = defs.take(Some(a.id))?;
+            definitions.insert(a.id, id);
+            self.abstracts.push(crate::numbering::AbstractNum { id, ..a.clone() });
+        }
+        let mut numbers = Ids::default();
+        numbers.used.extend(self.nums.iter().map(|n| n.id));
+        numbers.reserved.extend(src.nums.iter().map(|n| n.id));
+        let mut lists = BTreeMap::new();
+        for n in &src.nums {
+            let id = numbers.take(Some(n.id))?;
+            let abstract_id = match definitions.entry(n.abstract_id) {
+                Entry::Occupied(e) => *e.get(),
+                // A list with only overrides must not pick up an unrelated definition.
+                Entry::Vacant(e) => *e.insert(defs.take(Some(n.abstract_id))?),
+            };
+            lists.insert(n.id, id);
+            self.nums.push(crate::numbering::Num { id, abstract_id, ..n.clone() });
+        }
+        Ok(lists)
+    }
+}
+
 #[derive(Default)]
 struct PasteIds {
+    part_ids: Ids,
+    boxes: HashSet<u32>,
+    pending: Vec<(u32, u32)>,
+    ancestors: Vec<u32>,
     parts: BTreeMap<u32, (u32, PartKind)>,
     media: BTreeMap<String, String>,
     paragraphs: HashSet<u32>,
     tables: HashSet<u32>,
     wrappers: HashMap<u32, u32>,
-    last_wrapper: u32,
-    control_numbers: HashSet<u32>,
-    controls: HashMap<u32, u32>,
-    last_control: u32,
+    wrapper_ids: Ids,
+    control_numbers: Ids<i32>,
+    controls: HashMap<u32, i32>,
     drawings: HashMap<u32, u32>,
-    last_drawing: u32,
+    drawing_ids: Ids,
     names: HashSet<String>,
+    reserved_names: HashSet<String>,
     bookmarks: HashMap<String, String>,
+    // A link in another copy of a box may point outside the box.
+    outer_bookmarks: HashMap<String, String>,
+    outer_drawings: HashMap<u32, u32>,
 }
 
 /// The file's control number in the wrapper's saved properties.
-fn control_number(w: &Wrapper) -> Option<std::ops::Range<usize>> {
+fn control_number(w: &Wrapper) -> Option<(std::ops::Range<usize>, i32)> {
     if !w.xml.starts_with("<w:sdt ") && !w.xml.starts_with("<w:sdt>") {
         return None;
     }
@@ -293,38 +451,48 @@ fn control_number(w: &Wrapper) -> Option<std::ops::Range<usize>> {
     let attr = "w:val=\"";
     let start = element + tag.find(attr)? + attr.len();
     let number = w.xml.get(start..)?.split('"').next()?;
-    number.parse::<i32>().ok()?;
-    Some(start..start + number.len())
+    Some((start..start + number.len(), number.parse().ok()?))
 }
 
 impl PasteIds {
-    fn new(doc: &Document) -> Self {
+    fn new(doc: &Document, f: &Fragment) -> Self {
         let mut ids = Self::default();
-        let roots = doc.body.iter().chain(doc.parts.values().flat_map(|p| &p.blocks));
-        for b in blocks(roots.map(AsRef::as_ref)) {
+        let here = doc.body.iter().chain(doc.parts.values().flat_map(|p| &p.blocks)).map(AsRef::as_ref);
+        for (b, pasted) in blocks(here).map(|b| (b, false)).chain(f.all_blocks().map(|b| (b, true))) {
             let mut wrapper = |w: &Wrapper| {
-                ids.last_wrapper = ids.last_wrapper.max(w.id);
-                if let Some(n) = control_number(w).and_then(|r| w.xml.get(r)?.parse::<u32>().ok()) {
-                    ids.control_numbers.insert(n);
+                let (wrappers, controls) = if pasted {
+                    (&mut ids.wrapper_ids.reserved, &mut ids.control_numbers.reserved)
+                } else {
+                    (&mut ids.wrapper_ids.used, &mut ids.control_numbers.used)
+                };
+                wrappers.insert(w.id);
+                if let Some((_, n)) = control_number(w) {
+                    controls.insert(n);
                 }
             };
             match b {
                 Block::Para(p) => {
-                    ids.paragraphs.extend(p.props.para_id);
-                    p.wrap.iter().chain(&p.mark.sdt).chain(p.runs.iter().flat_map(|r| &r.props.sdt)).for_each(&mut wrapper);
+                    if !pasted {
+                        ids.paragraphs.extend(p.props.para_id);
+                    }
+                    p.wrap.iter().chain(p.runs.iter().flat_map(|r| &r.props.sdt)).for_each(&mut wrapper);
                     for o in objects(p) {
                         if let Some(name) = o.bookmark() {
-                            ids.names.insert(name.to_owned());
+                            let names = if pasted { &mut ids.reserved_names } else { &mut ids.names };
+                            names.insert(name.to_owned());
                         }
                         if let Some(uid) = o.tool_uid().filter(|_| !matches!(o, InlineObject::Equation { .. })) {
-                            ids.last_drawing = ids.last_drawing.max(uid);
+                            let drawings = if pasted { &mut ids.drawing_ids.reserved } else { &mut ids.drawing_ids.used };
+                            drawings.insert(uid);
                         }
                     }
                 }
                 Block::Table(t) => {
-                    ids.tables.extend(t.id);
+                    if !pasted {
+                        ids.tables.extend(t.id);
+                        ids.paragraphs.extend(t.rows.iter().filter_map(|r| r.props.para_id));
+                    }
                     t.wrap.iter().chain(t.rows.iter().flat_map(|r| &r.wrap)).for_each(wrapper);
-                    ids.paragraphs.extend(t.rows.iter().filter_map(|r| r.props.para_id));
                 }
             }
         }
@@ -333,28 +501,18 @@ impl PasteIds {
 
     fn wrappers(&mut self, wrappers: &mut [Wrapper]) -> Result<()> {
         for w in wrappers {
-            if let Some(id) = self.wrappers.get(&w.id) {
-                w.id = *id;
-            } else {
-                let id = next(&mut self.last_wrapper)?;
-                self.wrappers.insert(w.id, id);
-                w.id = id;
-            }
-            if let Some(range) = control_number(w) {
-                let number = match self.controls.get(&w.id) {
-                    Some(&n) => n,
-                    None => {
-                        // What a cut took out keeps its number where it lands.
-                        let own = w.xml.get(range.clone()).and_then(|n| n.parse::<u32>().ok());
-                        let mut n = own.unwrap_or(0);
-                        while n == 0 || !self.control_numbers.insert(n) {
-                            n = next(&mut self.last_control)?;
-                        }
-                        self.controls.insert(w.id, n);
-                        n
-                    }
+            w.id = match self.wrappers.entry(w.id) {
+                Entry::Occupied(e) => *e.get(),
+                Entry::Vacant(e) => *e.insert(self.wrapper_ids.take(Some(w.id))?),
+            };
+            if let Some((range, old)) = control_number(w) {
+                let number = match self.controls.entry(w.id) {
+                    Entry::Occupied(e) => *e.get(),
+                    Entry::Vacant(e) => *e.insert(self.control_numbers.take(Some(old))?),
                 };
-                w.xml.replace_range(range, &number.to_string());
+                if number != old {
+                    w.xml.replace_range(range, &number.to_string());
+                }
             }
         }
         Ok(())
@@ -366,7 +524,7 @@ impl PasteIds {
         }
         let mut new = name.to_owned();
         let mut n = 1;
-        while !self.names.insert(new.clone()) {
+        while (new != name && self.reserved_names.contains(&new)) || !self.names.insert(new.clone()) {
             n += 1;
             let suffix = format!("_{n}");
             let end = name.floor_char_boundary(40 - suffix.len());
@@ -382,7 +540,17 @@ impl PasteIds {
                 InlineObject::NoteRef { id, .. } => {
                     *id = new.ok_or_else(|| DocError::Invalid(format!("The copied text is missing note {old}.")))?;
                 }
-                InlineObject::Shape { story, .. } => *story = new,
+                InlineObject::Shape { story, .. } => {
+                    *story = if self.ancestors.contains(&old) {
+                        None
+                    } else if new.is_some() && !self.boxes.insert(old) {
+                        let id = self.part_ids.take(None)?;
+                        self.pending.push((old, id));
+                        Some(id)
+                    } else {
+                        new
+                    };
+                }
                 _ => {}
             }
         }
@@ -391,7 +559,7 @@ impl PasteIds {
             InlineObject::Equation { uid, .. } => *uid = 0,
             _ => {
                 if let Some(old) = o.tool_uid() {
-                    let new = next(&mut self.last_drawing)?;
+                    let new = self.drawing_ids.take((old != 0).then_some(old))?;
                     if old != 0 {
                         self.drawings.insert(old, new);
                     }
@@ -423,13 +591,53 @@ impl PasteIds {
         Ok(())
     }
 
+    /// A shared text box needs another story for each additional shape.
+    /// Each copy has its own drawings, controls and bookmarks. A thread
+    /// stays on the first occurrence of its range.
+    fn extra_boxes(&mut self, originals: &BTreeMap<u32, Part>) -> Result<BTreeMap<u32, Part>> {
+        let mut extra = BTreeMap::new();
+        self.outer_bookmarks = std::mem::take(&mut self.bookmarks);
+        self.outer_drawings = std::mem::take(&mut self.drawings);
+        let mut todo: Vec<_> = self.pending.drain(..).map(|pair| (pair, Vec::new())).collect();
+        while let Some(((old, new), mut path)) = todo.pop() {
+            if extra.len() >= 4096 || path.len() >= crate::MAX_TEXT_BOX_DEPTH {
+                return Err(DocError::Invalid("There are too many nested copies of a text box.".into()));
+            }
+            let Some(part) = originals.get(&old) else { continue };
+            path.push(old);
+            self.ancestors = path;
+            self.wrappers.clear();
+            self.drawings.clear();
+            self.bookmarks.clear();
+            let mut copy = Fragment::default();
+            copy.parts.insert(new, part.clone());
+            self.renew(&mut copy, &BTreeMap::new())?;
+            extra.extend(copy.parts);
+            todo.extend(self.pending.drain(..).map(|pair| (pair, self.ancestors.clone())));
+        }
+        Ok(extra)
+    }
+
     fn renew(&mut self, f: &mut Fragment, comments: &BTreeMap<u32, u32>) -> Result<()> {
         f.visit_blocks(|b| {
             match b {
                 Block::Para(p) => {
                     markers(p, comments, &BTreeMap::new());
+                    if let Some(section) = &mut p.section {
+                        for (set, kind) in [(&mut section.headers, PartKind::Header), (&mut section.footers, PartKind::Footer)] {
+                            for id in set.default.iter_mut().chain(&mut set.first).chain(&mut set.even) {
+                                *id = self
+                                    .parts
+                                    .get(id)
+                                    .filter(|(_, k)| *k == kind)
+                                    .map(|&(new, _)| new)
+                                    .ok_or_else(|| DocError::Invalid("The copied section is missing a header or footer.".into()))?;
+                            }
+                        }
+                    }
                     p.props.para_id = p.props.para_id.filter(|id| self.paragraphs.insert(*id));
                     self.wrappers(&mut p.wrap)?;
+                    p.mark.sdt.retain(|w| w.element() != "w:sdt" && !w.is_template_field());
                     self.wrappers(&mut p.mark.sdt)?;
                     for r in &mut p.runs {
                         self.wrappers(&mut r.props.sdt)?;
@@ -451,11 +659,11 @@ impl PasteIds {
             Ok(())
         })?;
         // A link may precede the bookmark or drawing it points at.
-        if !self.bookmarks.is_empty() || !self.drawings.is_empty() {
+        if !self.bookmarks.is_empty() || !self.drawings.is_empty() || !self.outer_bookmarks.is_empty() || !self.outer_drawings.is_empty() {
             f.visit_blocks(|b| {
                 if let Block::Para(p) = b {
                     for props in p.runs.iter_mut().map(|r| &mut r.props).chain(std::iter::once(&mut p.mark)) {
-                        if let Some(name) = props.link.as_deref().and_then(|s| s.strip_prefix('#')).and_then(|name| self.bookmarks.get(name)) {
+                        if let Some(name) = props.link.as_deref().and_then(|s| s.strip_prefix('#')).and_then(|name| self.bookmark_name(name)) {
                             props.link = Some(format!("#{name}"));
                         }
                     }
@@ -474,9 +682,30 @@ impl PasteIds {
         Ok(())
     }
 
+    fn bookmark_name(&self, name: &str) -> Option<&String> {
+        self.bookmarks.get(name).or_else(|| self.outer_bookmarks.get(name))
+    }
+
+    fn target(&self, instr: &str) -> Option<(std::ops::Range<usize>, &str)> {
+        let range = bookmark_target(instr)?;
+        let name = instr.get(range.clone())?;
+        let new = self.bookmark_name(name).filter(|s| *s != name)?;
+        Some((range, new))
+    }
+
     /// Whether a field's code changed. A field with a separate copy of the code
     /// must keep the two together.
     fn references(&self, o: &mut InlineObject) -> Result<bool> {
+        let mut changed = false;
+        if let InlineObject::Field { code_fields, .. } = o {
+            // Only the nested instruction changes. Its result stays in the outer code.
+            for f in code_fields {
+                if let Some((range, new)) = self.target(&f.instr) {
+                    f.instr.replace_range(range, new);
+                    changed = true;
+                }
+            }
+        }
         match o {
             InlineObject::BookmarkStart { name } | InlineObject::BookmarkEnd { name } => {
                 if let Some(new) = self.bookmarks.get(name) {
@@ -484,9 +713,7 @@ impl PasteIds {
                 }
             }
             InlineObject::Field { instr, .. } | InlineObject::FieldStart { instr, .. } => {
-                let Some(range) = bookmark_target(instr) else { return Ok(false) };
-                let Some(name) = instr.get(range.clone()) else { return Ok(false) };
-                let Some(new) = self.bookmarks.get(name).filter(|s| *s != name) else { return Ok(false) };
+                let Some((range, new)) = self.target(instr) else { return Ok(changed) };
                 instr.replace_range(range.clone(), new);
                 if let InlineObject::Field { code_runs, code_fields, .. } = o {
                     for f in code_fields {
@@ -512,7 +739,7 @@ impl PasteIds {
             }
             InlineObject::Shape { connection: Some(c), .. } => {
                 for (id, _) in c.start.iter_mut().chain(&mut c.end) {
-                    if let Some(new) = self.drawings.get(id) {
+                    if let Some(new) = self.drawings.get(id).or_else(|| self.outer_drawings.get(id)) {
                         *id = *new;
                     }
                 }

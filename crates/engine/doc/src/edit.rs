@@ -17,12 +17,15 @@ mod paste;
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct Fragment {
     pub blocks: Vec<Block>,
-    /// Notes and text boxes the fragment refers to, by their source part id.
+    /// Stories the fragment refers to, by their source part id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<u32, Part>,
     /// Pictures shared with the source while this copy is on the clipboard.
     #[serde(skip)]
     pub media: BTreeMap<String, Arc<Vec<u8>>>,
+    /// Definitions used by a session clipboard after another file opens.
+    #[serde(skip)]
+    pub source: Option<Arc<ClipboardSource>>,
     /// The comment threads whose whole range it holds, by the source document's comment id: each
     /// thread's comments (its first and its replies), and their texts. Pasting gives a copy new
     /// comments; a cut's comments come back as they were ([`Document::insert_fragment`]).
@@ -30,6 +33,15 @@ pub struct Fragment {
     pub comments: BTreeMap<u32, crate::Comment>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub comment_texts: BTreeMap<u32, Part>,
+}
+
+/// Only the lists and revision records used by this copy. Shared with clipboard history.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClipboardSource {
+    pub document_id: u64,
+    pub numbering: crate::Numbering,
+    pub inherited: BTreeMap<String, crate::props::NumRef>,
+    pub revisions: BTreeMap<u32, crate::Revision>,
 }
 
 impl Fragment {
@@ -612,7 +624,7 @@ impl Document {
                         let from = if i == a.path.last() { a.off } else { 0 };
                         let _ = p.delete(to.min(p.len()), p.len());
                         let _ = p.delete(0, from.min(p.len()));
-                        if i == b.path.last() && to < self.para(a.story, &b.path).map(Paragraph::len).unwrap_or(0) {
+                        if i == b.path.last() {
                             p.section = None;
                         }
                         out.push(Block::Para(p));
@@ -641,22 +653,43 @@ impl Document {
         if frag.blocks.is_empty() {
             return Ok(pos.clone());
         }
-        if self.para_at(pos).is_none() {
-            return Err(DocError::BadPath(pos.path.to_string()));
+        let target = self.para_at(pos).ok_or_else(|| DocError::BadPath(pos.path.to_string()))?;
+        if !target.text.is_char_boundary(pos.off) {
+            return Err(DocError::BadOffset(pos.off));
+        }
+        // Only elements open on both sides of the caret surround the paste.
+        let mut around = Vec::new();
+        if pos.off > 0 && pos.off < target.len() {
+            let elements = |w: &&crate::Wrapper| w.kind() == crate::WrapperKind::Element;
+            let left = target.props_of_char(pos.off - 1).sdt.iter().filter(elements);
+            let right = target.props_of_char(pos.off).sdt.iter().filter(elements);
+            for (a, _) in left.zip(right).take_while(|(a, b)| a.id == b.id) {
+                around.push(a.clone());
+            }
+            if around.iter().any(|w| w.element() == "w:sdt" || w.is_template_field()) && !matches!(&frag.blocks[..], [Block::Para(_)]) {
+                return Err(DocError::Invalid("Paste one paragraph at a time inside an inline control.".into()));
+            }
         }
         let mut blocks = self.pasted_blocks(frag)?;
         // Single paragraph: inline insert keeping runs.
         if blocks.len() == 1
             && let Some(Block::Para(src)) = blocks.first()
         {
-            let src = src.clone();
+            let mut src = src.clone();
+            if !around.is_empty() {
+                for run in &mut src.runs {
+                    run.props.sdt.splice(..0, around.iter().cloned());
+                }
+            }
             let target = self.para_mut(pos.story, &pos.path)?;
             let tail = target.split_off(pos.off)?;
             let added = src.len();
-            let keep = target.props.clone();
+            let mut keep = target.props.clone();
             let sect = tail.section.clone();
-            let mut src = src;
             if target.is_empty() && tail.is_empty() {
+                if keep.formatting().is_empty() {
+                    keep.numbering = src.props.numbering;
+                }
                 target.wrap.append(&mut src.wrap);
             }
             src.section = None;
@@ -681,7 +714,6 @@ impl Document {
                     l.wrap.append(&mut p2.wrap);
                 }
                 let pprops = p2.props.clone();
-                p2.section = None;
                 l.append(p2);
                 // An unformatted paragraph takes the first pasted one's formatting; it keeps its
                 // own id, or, empty after Enter at its start, takes the pasted one's (a cut

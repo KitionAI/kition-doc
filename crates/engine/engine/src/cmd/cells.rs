@@ -183,6 +183,7 @@ pub(crate) fn dispatch(s: &mut Session, id: &str, mutates: bool, run: fn(&mut Se
             } else {
                 clear(s, &block)?;
             }
+            super::edit::finish_cut(s);
             Ok(answer)
         }
         "format.changeCase" | "format.clear" | "format.resetChar" => per_cell(s, run, v, &block),
@@ -359,7 +360,8 @@ fn copy(s: &mut Session, block: &CellBlock) -> CmdResult {
                 .join("\t")
         })
         .collect();
-    let frag = s.doc.fragment_from_blocks(vec![Block::Table(sub)]);
+    let mut frag = s.doc.fragment_from_blocks(vec![Block::Table(sub)]);
+    super::paste::remember(s, &mut frag);
     s.clipboard_text = rows.join("\n");
     s.clip_history.push(&frag, &s.clipboard_text);
     let html = super::edit::copied_html(s, &frag);

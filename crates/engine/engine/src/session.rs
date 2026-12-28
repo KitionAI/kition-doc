@@ -442,6 +442,7 @@ impl Session {
         fork.body_return = self.body_return.clone();
         fork.path = self.path.clone();
         fork.dirty = self.dirty;
+        fork.document_id = self.document_id;
         fork.clipboard = self.clipboard.clone();
         fork.clipboard_text = self.clipboard_text.clone();
         fork.clip_history = self.clip_history.clone();
@@ -1620,14 +1621,16 @@ impl Session {
                     self.doc.prune_text_boxes();
                     // A command that can make or copy shapes leaves each with an id of its own
                     // (KitDrawing DR2); typing and formatting cannot, so they skip the scan.
-                    if self.depth == 1 && (matches!(family, "insert" | "ink" | "drawing" | "file") || id.starts_with("edit.paste")) {
+                    if self.depth == 1
+                        && (matches!(family, "insert" | "ink" | "drawing" | "file") || id.starts_with("edit.paste") || id == "text.move")
+                    {
                         self.doc.assign_object_ids();
                     }
                     // Connectors follow what any other edit moved, in the same step (`drawing.*`
                     // commands reroute their own; undo and redo put back what was; typing, which
                     // runs per key, is left out of the document scan).
                     if self.depth == 1
-                        && !matches!(family, "drawing" | "text")
+                        && (!matches!(family, "drawing" | "text") || id == "text.move")
                         && !matches!(id, "edit.undo" | "edit.redo")
                         && self.doc.any_object(|o| matches!(o, kition_doc_doc::para::InlineObject::Shape { connection: Some(_), .. }))
                     {

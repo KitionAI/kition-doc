@@ -1108,13 +1108,14 @@ fn apply_document(s: &mut Session, change: &Change, bytes: &[u8]) -> Result<(), 
         Some(Block::Para(p)) => p.wrap.iter().take(p.wrap.iter().position(|w| w.id == id).map_or(p.wrap.len(), |i| i + 1)).cloned().collect(),
         _ => return Err(CmdError::Failed(format!("the content control {id} lost its paragraph"))),
     };
-    let src = crate::io::open_bytes("document.docx", bytes).map_err(|e| CmdError::Failed(format!("form.fill: the document does not open: {e}")))?;
-    let mut frag = super::paste::adopt(s, src)?;
-    for b in &mut frag.blocks {
-        if let Block::Para(p) = b {
+    let mut src =
+        crate::io::open_bytes("document.docx", bytes).map_err(|e| CmdError::Failed(format!("form.fill: the document does not open: {e}")))?;
+    for b in &mut src.body {
+        if let Block::Para(p) = Arc::make_mut(b) {
             p.section = None;
         }
     }
+    let frag = super::paste::adopt(s, src)?;
     let first_props = match frag.blocks.first() {
         Some(Block::Para(p)) => Some(p.props.clone()),
         _ => None,

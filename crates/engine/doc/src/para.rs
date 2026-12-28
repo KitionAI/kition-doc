@@ -1550,8 +1550,10 @@ impl Paragraph {
                     let (ins, del, fmt_change) = (self.mark.ins, self.mark.del, self.mark.fmt_change.take());
                     self.mark = CharProps { ins, del, fmt_change, ..words };
                 }
-                // A paragraph mark is no link (a save drops it).
+                // A link or inline control ends with its last character.
                 self.mark.link = None;
+                self.mark.sdt.retain(|w| w.element() != "w:sdt" && !w.is_template_field());
+                self.mark.control = None;
             }
         }
         let k0 = self.objects_before(a);

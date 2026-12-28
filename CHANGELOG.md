@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A reference inside a pasted field follows its bookmark when the name changes.
+- Sections in an inserted file bring their headers and footers.
+- Lists and tracked changes keep their numbering and authors when pasted into another file.
+- Formatted text pasted inside a form control stays inside it after saving.
+- Each pasted text box has its own text, even when two boxes showed the same text before.
+- Connectors and links follow shapes and bookmarks through a cut or drag. Form controls keep their numbers.
+- A comment and its replies move with the text, including text in a footnote.
 - A mail merge leaves out the recipients that a skip rule names. A rule from another program's file is followed too.
 - A picture in a group keeps its id when the .docx is opened again and is listed among the group's members.
 - Erasing ink answers ids in the form the other drawing commands take.

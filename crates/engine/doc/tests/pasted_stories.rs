@@ -152,3 +152,60 @@ fn pasting_before_the_original_keeps_its_picture_control_and_bookmark_distinct()
     assert_eq!(controls[0].link, Some(format!("#{name}")));
     assert_eq!(controls[1], &props);
 }
+
+#[test]
+fn two_boxes_showing_one_story_paste_as_independent_boxes() {
+    let mut src = Document::new();
+    let link = CharProps { link: Some("#Place".into()), ..Default::default() };
+    let inner = src.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text("Inside", link))]);
+    let mut p = Paragraph::new();
+    object(&mut p, text_box(inner));
+    let outer = src.add_part(PartKind::TextBox, vec![para_block(p)]);
+    for _ in 0..2 {
+        src.insert_object(&Pos::body(0, 0), text_box(outer), &CharProps::default()).unwrap();
+    }
+    let mut d = Document::new();
+    for doc in [&mut src, &mut d] {
+        let p = doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+        object(p, InlineObject::BookmarkStart { name: "Place".into() });
+        p.insert_text(p.len(), "Here", &CharProps::default()).unwrap();
+        object(p, InlineObject::BookmarkEnd { name: "Place".into() });
+    }
+    d.insert_fragment(&Pos::body(0, 0), &src.body_fragment()).unwrap();
+    let boxes = &d.para_at(&Pos::body(0, 0)).unwrap().objects;
+    let (a, b) = (boxes[0].text_box().unwrap(), boxes[1].text_box().unwrap());
+    assert_ne!(a, b);
+    assert!([a, b].contains(&outer));
+    let inside = |id| para(&d, id).objects[0].text_box().unwrap();
+    let (left, right) = (inside(a), inside(b));
+    assert_ne!(left, right);
+    let name = &d.bookmarks()[0].0;
+    assert_ne!(name, "Place");
+    for id in [left, right] {
+        assert_eq!(para(&d, id).props_of_char(0).link, Some(format!("#{name}")));
+    }
+    d.insert_text(&d.end_of(StoryRef::Part(left)), "!", &CharProps::default()).unwrap();
+    assert_eq!(para(&d, left).plain_text(), "Inside!");
+    assert_eq!(para(&d, right).plain_text(), "Inside");
+}
+
+#[test]
+fn a_collision_does_not_take_a_free_id_from_the_same_paste() {
+    let mut src = Document::new();
+    let mut p = Paragraph::new();
+    for id in [7, 8] {
+        let mut shape = InlineObject::new_shape(DrawingKind::Shape, rect(), 10.0, 10.0);
+        shape.set_tool_uid(id);
+        object(&mut p, shape);
+    }
+    src.body = vec![para_block(p)];
+    let mut d = Document::new();
+    let mut other = InlineObject::new_shape(DrawingKind::Shape, rect(), 20.0, 20.0);
+    other.set_tool_uid(7);
+    d.insert_object(&Pos::body(0, 0), other, &CharProps::default()).unwrap();
+    d.insert_fragment(&Pos::body(0, 0), &src.body_fragment()).unwrap();
+    let objects = &d.para_at(&Pos::body(0, 0)).unwrap().objects;
+    assert_eq!(objects[1].tool_uid(), Some(8));
+    assert_eq!(objects[2].tool_uid(), Some(7));
+    assert!(!matches!(objects[0].tool_uid(), None | Some(0 | 7 | 8)));
+}
