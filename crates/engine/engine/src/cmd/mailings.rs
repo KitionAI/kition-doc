@@ -297,12 +297,13 @@ fn step(s: &mut Session, d: i64) -> CmdResult {
     Ok(json!({"record": s.merge.record + 1, "of": n}))
 }
 
-/// Field names used by MERGEFIELD fields in the document.
+/// Field names used by MERGEFIELD fields in the document and its text boxes.
 fn merge_fields(doc: &Document) -> Vec<String> {
     let mut v = Vec::new();
-    for path in doc.para_paths(StoryRef::Body) {
-        if let Some(p) = doc.para(StoryRef::Body, &path) {
-            for o in &p.objects {
+    let boxes = text_boxes_in(doc, &doc.body).into_iter().map(StoryRef::Part);
+    for story in std::iter::once(StoryRef::Body).chain(boxes) {
+        for path in doc.para_paths(story) {
+            for o in doc.para(story, &path).into_iter().flat_map(|p| &p.objects) {
                 if let InlineObject::Field { instr, .. } = o
                     && let Some(name) = mergefield_name(instr)
                     && !v.contains(&name)
@@ -313,6 +314,11 @@ fn merge_fields(doc: &Document) -> Vec<String> {
         }
     }
     v
+}
+
+/// Whether the recipients have the column that field code `instr` names, when it names one.
+fn has_column(s: &Session, instr: &str) -> bool {
+    mergefield_name(instr).is_none_or(|name| s.merge.headers.iter().any(|h| h.eq_ignore_ascii_case(&name)))
 }
 
 fn mergefield_name(instr: &str) -> Option<String> {
@@ -710,7 +716,7 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     out.repeat_blocks(template, records.len(), &[], |i, blocks, _| {
         let start = body.len();
         for mut blk in blocks {
-            merge_block(s, &mut blk, records[i], &rules);
+            merge_block(s, &mut blk, records[i], &rules, false);
             body.push(Arc::new(blk));
         }
         if i + 1 < records.len()
@@ -728,7 +734,7 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     for (row, blocks) in letters {
         for id in body.get(blocks).map(|letter| text_boxes_in(&out, letter)).unwrap_or_default() {
             for blk in out.parts.get_mut(&id).into_iter().flat_map(|part| &mut part.blocks) {
-                merge_block(s, Arc::make_mut(blk), row, &rules);
+                merge_block(s, Arc::make_mut(blk), row, &rules, true);
             }
         }
     }
@@ -779,7 +785,9 @@ fn text_boxes_in(doc: &Document, blocks: &[Arc<Block>]) -> BTreeSet<u32> {
     found
 }
 
-fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<RuleText, Condition>) {
+/// Put the values of recipient `row` in the place of the fields. In a text box (`boxed`) a field whose
+/// column the recipients lack stays as it is.
+fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<RuleText, Condition>, boxed: bool) {
     match b {
         Block::Para(p) => {
             let offs = p.object_offsets();
@@ -791,7 +799,7 @@ fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<RuleText,
                         let branch = if rule.holds(s, row) { &rule.yes } else { &rule.no };
                         Some(branch.value(s, row).into_owned())
                     }
-                    None => whole_code(&instr, &code_fields).and_then(|code| eval(s, &code, row)),
+                    None => whole_code(&instr, &code_fields).filter(|code| !boxed || has_column(s, code)).and_then(|code| eval(s, &code, row)),
                 };
                 if let Some(val) = result {
                     let props = p.props_of_char(off).clone();
@@ -804,7 +812,7 @@ fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<RuleText,
             for r in &mut t.rows {
                 for c in &mut r.cells {
                     for blk in &mut c.blocks {
-                        merge_block(s, Arc::make_mut(blk), row, rules);
+                        merge_block(s, Arc::make_mut(blk), row, rules, boxed);
                     }
                 }
             }
@@ -1074,6 +1082,36 @@ mod tests {
         let before = s.doc.clone();
         assert!(s.run("mailMerge.finish", &json!({})).unwrap_err().to_string().contains("MERGEFIELD Missing"));
         assert_eq!(s.doc, before);
+    }
+
+    /// A field in a text box whose column the recipients lack is named by the check, and the merge
+    /// does not empty it.
+    #[test]
+    fn merge_nested_fields_in_text_boxes_keep_one_without_a_column() {
+        use kition_doc_doc::PartKind;
+        use kition_doc_doc::drawing::{DrawingKind, rect};
+
+        let mut doc = Document::new();
+        let mut p = Paragraph::new();
+        for name in ["Customer", "Name"] {
+            let instr = format!("MERGEFIELD {name}");
+            let field = InlineObject::Field { instr, result: format!("«{name}»"), locked: false, code_runs: vec![], code_fields: vec![] };
+            p.insert_object(0, field, &Default::default()).unwrap();
+        }
+        let id = doc.add_part(PartKind::TextBox, vec![para_block(p)]);
+        let mut object = InlineObject::new_shape(DrawingKind::TextBox, rect(), 90.0, 40.0);
+        if let InlineObject::Shape { story, .. } = &mut object {
+            *story = Some(id);
+        }
+        doc.insert_object(&Pos::body(0, 0), object, &Default::default()).unwrap();
+        let mut s = Session::new(doc);
+        s.run("mailMerge.start", &json!({"kind":"directory"})).unwrap();
+        s.run("mailMerge.recipients", &json!({"csv":"Name\nAda"})).unwrap();
+        let checked = s.run("mailMerge.checkErrors", &json!({})).unwrap();
+        assert_eq!((&checked["ok"], &checked["unknownFields"]), (&json!(false), &json!(["Customer"])));
+        s.run("mailMerge.finish", &json!({})).unwrap();
+        let id = *text_boxes_in(&s.doc, &s.doc.body).first().unwrap();
+        assert_eq!(s.doc.plain_text(StoryRef::Part(id)), "Ada«Customer»");
     }
 
     #[test]
