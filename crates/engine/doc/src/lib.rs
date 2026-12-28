@@ -1959,7 +1959,15 @@ impl Document {
             })
             .collect();
         let drawn = || numbered.iter().filter(|(_, _, eq)| !eq);
-        let mut next = drawn().map(|(_, u, _)| *u).filter(|u| *u < EQUATION_IDS).chain(members.iter().copied()).max().unwrap_or(0);
+        // A picture in a group keeps its id too, unless another object has it.
+        let pictured = self.shapes().into_iter().flat_map(|(_, o)| match o {
+            InlineObject::Group { children, .. } => {
+                children.iter().filter(|c| matches!(c.obj, InlineObject::Image { .. })).filter_map(|c| c.obj.tool_uid()).collect()
+            }
+            _ => Vec::new(),
+        });
+        let taken = drawn().map(|(_, u, _)| *u).chain(pictured).filter(|u| *u < EQUATION_IDS);
+        let mut next = taken.chain(members.iter().copied()).max().unwrap_or(0);
         let mut seen: std::collections::HashSet<u32> = members.into_iter().collect();
         let mut wanted: Vec<(Pos, u32)> = Vec::new();
         for (pos, uid, _) in drawn() {
