@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-replace-live-stories
+feature: doc.edit.find-replace
+intent: >-
+  Replace All leaves a text box shown only in a comment and a note with a deleted reference unchanged.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: replace_all
+      filter: replace_all_skips_comment_boxes_and_deleted_note_marks
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

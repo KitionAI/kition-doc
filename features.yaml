@@ -1,6 +1,6 @@
 format: 1
 kit: doc
-updated: "2026-12-26"
+updated: "2026-12-27"
 gate_budget_s: 600
 protected: []
 features:
@@ -700,7 +700,7 @@ features:
     priority: P0
     status: has
     requirements: [AX13]
-    cases: [doc.agent.act/bold-words, doc.agent.act/start-example, doc.agent.act/written-forms, regressions/issue-param-types, regressions/issue-kept-members-agent, regressions/issue-on-paragraphs-between, regressions/issue-insert-keeps-text, regressions/issue-insert-autocorrects-previous, regressions/issue-page-number-keeps-text, regressions/issue-citation-keeps-selection, regressions/issue-lists-set-not-toggled, regressions/issue-footer-selection-put-back, regressions/issue-page-setup-sections-between, regressions/issue-unknown-style-refused, regressions/issue-list-unknown-kind, regressions/issue-comment-anchor-is-a-place, regressions/issue-comment-anchor-given-back, regressions/issue-host-steps-refused, regressions/issue-failed-run-drops-undo, regressions/issue-positions-beside-comments, regressions/issue-chart-at-a-place, regressions/issue-files-by-workspace-path, doc.agent.act/fill-template-example, doc.agent.act/listed-members, doc.agent.act/table-in-on]
+    cases: [doc.agent.act/bold-words, doc.agent.act/start-example, doc.agent.act/written-forms, regressions/issue-param-types, regressions/issue-kept-members-agent, regressions/issue-on-paragraphs-between, regressions/issue-insert-keeps-text, regressions/issue-insert-autocorrects-previous, regressions/issue-page-number-keeps-text, regressions/issue-citation-keeps-selection, regressions/issue-lists-set-not-toggled, regressions/issue-footer-selection-put-back, regressions/issue-page-setup-sections-between, regressions/issue-unknown-style-refused, regressions/issue-list-unknown-kind, regressions/issue-comment-anchor-is-a-place, regressions/issue-comment-anchor-given-back, regressions/issue-host-steps-refused, regressions/issue-failed-run-drops-undo, regressions/issue-positions-beside-comments, regressions/issue-chart-at-a-place, regressions/issue-files-by-workspace-path, doc.agent.act/fill-template-example, doc.agent.act/listed-members, doc.agent.act/table-in-on, regressions/issue-paragraph-insert-help]
     since: "2026-11-17"
   - id: doc.agent.recover
     title: An agent fixes what the check reports
@@ -791,7 +791,7 @@ features:
     status: has
     paths: [crates/formats/docx/src/doc_id.rs, bindings/headless/src/lib.rs, crates/formats/docx/src/read/embed.rs, crates/formats/docx/src/write/embed.rs, crates/formats/docx/src/read/story.rs, crates/formats/docx/src/write/story.rs, crates/engine/doc/src/props.rs, crates/kdm/kdm-model/src/refs.rs, crates/formats/docx/src/control.rs, crates/formats/docx/src/doc_field.rs, crates/engine/engine/src/opened.rs, crates/formats/docx/src/over.rs, crates/formats/docx/src/names.rs, crates/formats/docx/src/grammar.rs, bindings/wasm/tests/unchanged_parts.rs]
     gap: Content controls are read into the model (name, label, kind, lock, placeholder, list items, date and date format, check box state) and written back, and are the document's form fields (doc.forms.fields); a wrapper is kept around the paragraphs, tables, table rows and runs it held, not around table cells; the parts headers and footers relate to without a writer of their own are not kept. Smart tags and text direction elements around runs, a paragraph's frame other than a drop cap's, mirrored indents and text direction, a table's right-to-left order, a section's printer settings, fields nested in a field's result, and drawings whose elements are of a namespace Kition Doc does not know are not kept yet; content of another file (`w:altChunk`) is kept but not shown. A chart's members that the drawing description does not name (an axis's format, a title's or legend's format, the chart and plot areas, data points and their formats, label formats, whether a stacked line or area is stacked to 100%, further trendlines and error bars) are read, stored, shown and kept in the file while the chart is not edited, but a change to one of them made in Kition is not written to the .docx, because the chart part is written by patching the part as read for the described members only; a writer of the whole chart part from the stored chart is planned after launch.
-    cases: [regressions/issue-space-mark-on-every-text, regressions/issue-indent-in-characters-comes-back, doc.file.docx/keeps-unknown-parts, doc.file.docx/unchanged-content, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved, doc.file.docx/template-fields, regressions/issue-drawing-outside-a-run, regressions/issue-docx-keeps-what-it-says, regressions/issue-docx-unreadable-part, regressions/issue-docx-damaged-part-opens, regressions/issue-bound-controls, regressions/issue-drop-cap-parted]
+    cases: [regressions/issue-space-mark-on-every-text, regressions/issue-indent-in-characters-comes-back, doc.file.docx/keeps-unknown-parts, doc.file.docx/unchanged-content, doc.file.docx/doc-id, doc.file.docx/new-document, doc.file.docx/content-controls, regressions/issue-missing-picture-saved, doc.file.docx/template-fields, regressions/issue-drawing-outside-a-run, regressions/issue-docx-keeps-what-it-says, regressions/issue-docx-unreadable-part, regressions/issue-docx-damaged-part-opens, regressions/issue-bound-controls, regressions/issue-drop-cap-parted, regressions/issue-drop-cap-edit-body, regressions/issue-drop-cap-new-file]
     since: "2026-12-03"
   - id: doc.forms.fields
     title: "A document's content controls are its form fields: form.listFields reads each by name with its kind, value kind and value; form.fill fills them by exact name in one undo step and answers the receipt (entered, unmatched, omitted, requiredEmpty, rejected with its reason); controls of one name are linked; a repeating section takes rows (one item per object: a goods list) and a building block control takes another .docx (letterhead insertion); form.reset, form.addField, form.setProps, form.deleteField and form.removeField; restricted to filling in forms, only the fields' content changes"
@@ -843,7 +843,7 @@ features:
     paths: [crates/engine/engine/src/cmd/text.rs, crates/engine/engine/src/cmd/file.rs, crates/engine/engine/src/tests_typing.rs, crates/engine/engine/src/cmd/column.rs]
     target: "Word"
     gap: "Save and reopen as .docx is proven by command for typing, tabs, line breaks, new paragraphs and page breaks. In the editor, typing, Enter, Backspace, Delete, Tab, lists and a page of text typed with real keys and saved are checked by web/tests/hand/first-ten-minutes.mjs (s03, s11, s12, s15, s17) and timed-task.mjs, which reads the saved file back. A person's Tab at a paragraph's start, Backspace after a table and Backspace after a picture follow the hand rules while the commands keep their own behaviour (docs/parity/hand-parity.md). Non-breaking spaces and hyphens, column breaks and file.setText are covered by engine tests only."
-    cases: [doc.text.typing/save-reopen, doc.text.typing/delete-paragraphs, regressions/issue-paragraph-delete-leftovers]
+    cases: [doc.text.typing/save-reopen, doc.text.typing/delete-paragraphs, regressions/issue-paragraph-delete-leftovers, regressions/issue-xml-text-input, regressions/issue-backspace-after-link]
     since: "2026-11-17"
   - id: doc.caret.navigation
     title: "Caret movement by character, word, line, paragraph, page and document"
@@ -886,7 +886,7 @@ features:
     paths: [crates/engine/engine/src/cmd/edit.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.edit.find-replace/save-reopen, regressions/issue-replace-says-saved, regressions/issue-replace-all-every-story, regressions/issue-whole-word-alternatives, regressions/issue-replace-all-breaks, regressions/issue-replace-all-side-effects, regressions/issue-whole-word-expression, regressions/issue-text-across-a-field-end]
+    cases: [doc.edit.find-replace/save-reopen, regressions/issue-replace-says-saved, regressions/issue-replace-all-every-story, regressions/issue-whole-word-alternatives, regressions/issue-replace-all-breaks, regressions/issue-replace-all-side-effects, regressions/issue-whole-word-expression, regressions/issue-text-across-a-field-end, regressions/issue-replace-live-stories]
     since: "2026-11-17"
   - id: doc.format.character
     title: "Character formatting: font, size, colour, highlight, effects, case, spacing, scale and position"
@@ -1064,7 +1064,7 @@ features:
     paths: [crates/engine/engine/src/cmd/review.rs, crates/engine/engine/src/cmd/fmt_revisions.rs, crates/engine/engine/src/cmd/tools.rs, bindings/wasm/src/files.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen. Columns inserted or deleted, single cells deleted and tables inserted while changes are tracked are made at once, not as tracked changes; accepting a selected block of rows acts on the first one only.
-    cases: [doc.review.track-changes/save-reopen, regressions/issue-tracked-rows, regressions/issue-reject-all-heading-levels, regressions/issue-reject-paragraph-break, regressions/issue-reject-break-before-text, regressions/issue-emptied-paragraph-keeps-its-mark, regressions/issue-comparison-keeps-the-document]
+    cases: [doc.review.track-changes/save-reopen, regressions/issue-tracked-rows, regressions/issue-reject-all-heading-levels, regressions/issue-reject-paragraph-break, regressions/issue-reject-break-before-text, regressions/issue-emptied-paragraph-keeps-its-mark, regressions/issue-comparison-keeps-the-document, regressions/issue-compare-paragraph-resources]
     since: "2026-11-17"
   - id: doc.review.proofing
     title: "Spelling and grammar, AutoCorrect, word count, thesaurus, language, restrict editing and Read Aloud"
@@ -1097,7 +1097,7 @@ features:
     paths: [crates/engine/engine/src/cmd/references.rs, crates/engine/engine/src/cmd/citations.rs, bindings/wasm/src/check.rs, crates/engine/engine/src/cmd/speech.rs, crates/engine/engine/src/cmd/table_formula.rs, crates/engine/engine/src/print.rs, crates/engine/layout/src/lib.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table]
+    cases: [regressions/issue-6, regressions/issue-printed-page-refs, regressions/issue-table-footnote, regressions/issue-localized-toc, doc.references.notes-toc/save-reopen, regressions/issue-note-keeps-selection, regressions/issue-ref-over-paragraphs, regressions/issue-ref-over-paragraphs-code, regressions/issue-ref-into-a-table, regressions/issue-ref-nested-result, regressions/issue-page-note-ref-paragraphs, regressions/issue-field-across-cells, regressions/issue-local-field-edits, regressions/issue-long-reference-code]
     since: "2026-11-17"
   - id: doc.references.citations-index
     title: "Citations, bibliography, tables of figures and authorities, and index"
@@ -1108,7 +1108,7 @@ features:
     paths: [crates/engine/engine/src/cmd/citations.rs]
     target: "Word"
     gap: Engine tests run these commands, but no case shows them working in the editor and surviving save and reopen.
-    cases: [doc.references.citations-index/save-reopen, regressions/issue-citations-of-other-programs, regressions/issue-citation-sources-in-docx, regressions/issue-citation-style-in-docx]
+    cases: [doc.references.citations-index/save-reopen, regressions/issue-citations-of-other-programs, regressions/issue-citation-sources-in-docx, regressions/issue-citation-style-in-docx, regressions/issue-keep-citation-style]
     since: "2026-11-17"
   - id: doc.mailings.merge
     title: "Mail merge, envelopes and labels"

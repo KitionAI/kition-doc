@@ -117,8 +117,17 @@ fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
             return Ok(r);
         }
         "formatted" => s.clipboard.as_deref().cloned().ok_or_else(|| CmdError::Failed("the clipboard is empty".into()))?,
-        "html" => adopt(s, kition_doc_formats::html::import(&src)),
-        _ => adopt(s, kition_doc_formats::rtf::import(src.as_bytes()).map_err(|e| CmdError::Failed(format!("bad RTF: {e}")))?),
+        _ => {
+            let imported = if fmt == "html" {
+                kition_doc_formats::html::import(&src)
+            } else {
+                kition_doc_formats::rtf::import(src.as_bytes()).map_err(|e| CmdError::Failed(format!("bad RTF: {e}")))?
+            };
+            if let Some((c, _)) = kition_doc_docx::unwritable(&imported) {
+                return Err(super::unwritable_character(c));
+            }
+            adopt(s, imported)
+        }
     };
     // Content that comes to nothing (a picture that is only an address) must not replace the
     // selection with nothing. Several empty paragraphs are blank lines someone copied.

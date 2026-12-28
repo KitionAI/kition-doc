@@ -446,3 +446,47 @@ fn a_long_document_is_compared_to_its_end() {
         assert_eq!(&paragraphs(&s), left, "{answer}");
     }
 }
+
+#[test]
+fn a_compared_paragraph_brings_its_picture_note_and_list() {
+    use kition_doc_engine::doc::{ListKind, PartKind, para::NoteKind, props::NumRef};
+    let picture = |red: u8| {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([red, 0, 0, 255])).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        bytes.into_inner()
+    };
+    let file = |text: &str, at: usize, note: &str, list: ListKind, tag: u8| {
+        let mut d = Document::from_text(text);
+        let key = d.add_media(picture(tag), "png");
+        let id = d.add_part(PartKind::Footnote, Document::from_text(note).body);
+        let num = d.numbering.add_list(list);
+        let p = d.para_mut(StoryRef::Body, &Path::top(at)).unwrap();
+        p.props.numbering = Some(NumRef { num, level: 0 });
+        p.insert_object(0, InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() }, &Default::default()).unwrap();
+        p.insert_object(0, InlineObject::new_image(&key, 10.0, 10.0), &Default::default()).unwrap();
+        d
+    };
+    let old = file("Start\nEnd", 0, "First", ListKind::Bullet, 1);
+    let new = file("Start\nAdded\nEnd", 1, "Second", ListKind::Numbered, 2);
+    let path = std::env::temp_dir().join(format!("kition-doc-compare-resources-{}.docx", std::process::id()));
+    kition_doc_engine::io::save_path(&path, &new).unwrap();
+    let mut s = Session::new(old);
+    run(&mut s, "file.compare", json!({ "path": path }));
+    std::fs::remove_file(path).unwrap();
+    let mut rejected = Session::new(s.doc.clone());
+    run(&mut rejected, "change.rejectAll", json!({}));
+    assert_eq!(rejected.doc.plain_text(StoryRef::Body), "Start\nEnd");
+    run(&mut s, "change.acceptAll", json!({}));
+    let bytes = kition_doc_engine::io::save_bytes("result.docx", &s.doc).unwrap();
+    let read = kition_doc_engine::io::open_bytes("result.docx", &bytes).unwrap();
+    for d in [&s.doc, &read] {
+        for (at, note, tag, bullet) in [(0, "First", 1, true), (1, "Second", 2, false)] {
+            let p = d.para(StoryRef::Body, &Path::top(at)).unwrap();
+            let [InlineObject::Image { media, .. }, InlineObject::NoteRef { id, .. }] = p.objects.as_slice() else { panic!("{:?}", p.objects) };
+            assert_eq!(d.media[media].as_slice(), picture(tag));
+            assert_eq!(d.plain_text(StoryRef::Part(*id)), note);
+            let num = p.props.numbering.unwrap().num;
+            assert_eq!(d.numbering.level(num, 0).unwrap().format == kition_doc_engine::doc::section::NumFormat::Bullet, bullet);
+        }
+    }
+}

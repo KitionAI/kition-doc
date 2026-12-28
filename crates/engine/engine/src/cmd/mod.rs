@@ -343,7 +343,22 @@ pub(crate) fn replace_text(s: &mut Session, text: &str) -> Result<(), CmdError> 
 /// How a paragraph separator in a text makes a paragraph.
 type Split = fn(&mut Session, &Pos) -> Result<Pos, CmdError>;
 
+/// Check plain text before replacing anything. Typing turns a vertical tab into a line break.
+fn check_text(text: &str, typing: bool) -> Result<(), CmdError> {
+    use kition_doc_doc::para::{COLUMN_BREAK, PAGE_BREAK};
+    let allowed = |c| kition_doc_docx::xml_char_ok(c) || matches!(c, PAGE_BREAK | COLUMN_BREAK) || (typing && c == '\u{b}');
+    if let Some(c) = text.chars().find(|&c| !allowed(c)) {
+        return Err(unwritable_character(c));
+    }
+    Ok(())
+}
+
+fn unwritable_character(c: char) -> CmdError {
+    CmdError::Params(format!("A .docx cannot hold U+{:04X}. Remove that character and try again.", u32::from(c)))
+}
+
 fn write_over(s: &mut Session, text: &str, split: Split) -> Result<(), CmdError> {
+    check_text(text, true)?;
     let (a, b) = s.sel.ordered();
     if a != b
         && a.path == b.path

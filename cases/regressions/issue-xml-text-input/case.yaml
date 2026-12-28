@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-xml-text-input
+feature: doc.text.typing
+intent: >-
+  Typing, pasting and replacing text refuse a character XML cannot hold before changing the selection.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: common_commands
+      filter: text_input_refuses_unwritable_characters_before_editing
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

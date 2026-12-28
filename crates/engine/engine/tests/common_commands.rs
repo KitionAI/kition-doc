@@ -275,3 +275,34 @@ fn a_thread_has_one_anchor_structure_and_moves() {
     assert_eq!(run(&mut s, "comment.list", json!({ "resolved": false })).as_array().map(Vec::len), Some(1));
     assert_eq!(run(&mut s, "comment.list", json!({ "author": "Ana" })).as_array().map(Vec::len), Some(1));
 }
+
+#[test]
+fn text_input_refuses_unwritable_characters_before_editing() {
+    for (command, params) in [
+        ("text.insert", json!({"text":"a\u{fffe}b"})),
+        ("edit.paste", json!({"text":"a\u{fffe}b"})),
+        ("edit.pasteText", json!({"text":"a\u{fffe}b"})),
+        ("edit.pasteSpecial", json!({"as":"text","text":"a\u{fffe}b"})),
+        ("edit.pasteSpecial", json!({"as":"html","html":"<p>a\u{fffe}b</p>"})),
+        ("table.insert", json!({"cells":[["a\u{fffe}b"]]})),
+        ("textBox.insert", json!({"text":"a\u{fffe}b"})),
+        ("footnote.insert", json!({"text":"a\u{fffe}b"})),
+        ("header.insert", json!({"text":"a\u{fffe}b"})),
+        ("paragraph.insert", json!({"after":0,"text":"a\u{fffe}b"})),
+        ("paragraph.text", json!({"index":0,"text":"a\u{fffe}b"})),
+        ("file.setText", json!({"text":"a\u{fffe}b"})),
+        ("file.compare", json!({"text":"a\u{fffe}b"})),
+        ("edit.replace", json!({"text":"old","replacement":"a\u{fffe}b","all":true})),
+    ] {
+        let mut s = Session::new(Document::from_text("old old"));
+        run(&mut s, "edit.selectAll", json!({}));
+        let before = (s.rev(), s.sel.clone());
+        let error = s.run(command, &params).unwrap_err().to_string();
+        assert!(error.contains("U+FFFE"), "{command}: {error}");
+        assert_eq!((s.rev(), s.sel.clone()), before, "{command}");
+        assert_eq!(s.doc.plain_text(StoryRef::Body), "old old");
+    }
+    let mut s = Session::new(Document::new());
+    run(&mut s, "text.insert", json!({"text":"a\tb\u{b}c\u{c}d\u{e}🌲"}));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "a\tb\nc\u{c}d\u{e}🌲");
+}

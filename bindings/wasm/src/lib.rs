@@ -1125,6 +1125,7 @@ impl KitDocument for DocDocument {
         let mut commands = self.commands();
         commands.retain(|command| crate::agent::allowed(&command.id) && !crate::files::AGENT_EXCLUDED.contains(&command.id.as_str()));
         comments::declare(&mut commands, true);
+        describe::paragraph_insert(&mut commands);
         commands
     }
 
@@ -1155,6 +1156,7 @@ impl KitDocument for DocDocument {
         // editor's commands are listed: Kition's tools keep them from agents, `agent.editorOnly`.)
         if files::served() {
             commands.retain(|command| !files::AGENT_EXCLUDED.contains(&command.id.as_str()));
+            describe::paragraph_insert(&mut commands);
         }
         kition_kit::files::declare(&mut commands, files::FILES);
         describe::describe(&mut commands);

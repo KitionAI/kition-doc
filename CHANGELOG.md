@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- A cross-reference keeps the fields inside its text when saved in a .docx.
+- Page and note references keep their full text across paragraph breaks in a .docx.
+- Typing, pasting or replacing text tells you which character cannot go in a .docx and leaves the text in place.
+- A paragraph added by Compare brings its picture, footnote and list from the other file.
+- Backspace at the end of a link keeps the rest of the link.
+- Editing part of a link or reference across table cells keeps the field around the rest.
+- Editing links in a long document takes less time.
+- The paragraph.insert tool shows how to choose the paragraph before or after the new one.
+- Replace All skips text boxes inside comments and notes whose marks were deleted with tracking on.
+- Editing the text after a dropped word keeps the whole word in its frame.
+- A new .docx keeps all the letters of a dropped word.
+- Updating fields keeps citations in a style the app cannot format until you choose another style.
+- A cross-reference with a long field in its code keeps the whole result across paragraphs.
+
 ## 0.2.2026122801
 
 - An agent is no longer offered the commands it could never run: the ones that open, save, compare, combine or insert a file by its path, `image.change`, and the recipients and the end of a mail merge. The first refusal says what it uses instead. `text.insertFromFile` first asked for a place in the text, and was then refused.

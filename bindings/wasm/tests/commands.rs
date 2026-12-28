@@ -119,3 +119,15 @@ fn parameter_keys_say_their_type() {
     let share = (total - untyped.len()) as f64 / total as f64;
     assert!(share >= 0.95, "{:.1}% of {total} parameter keys typed; untyped: {untyped:#?}", share * 100.0);
 }
+
+#[test]
+fn paragraph_insert_describes_the_body_paragraph_id() {
+    let command = basic().agent_commands().into_iter().find(|c| c.id == "paragraph.insert").unwrap();
+    assert!(command.description.contains("after") && command.description.contains("before") && command.description.contains("required"));
+    assert!(command.params.as_deref().is_some_and(|p| p.contains("para:1A2B3C4D") && !p.contains("index")));
+    let schema = command.schema.unwrap();
+    for key in ["after", "before"] {
+        let help = schema[key]["description"].as_str().unwrap();
+        assert!(help.contains("para:1A2B3C4D") && help.contains("content.paragraphs[].id"), "{help}");
+    }
+}

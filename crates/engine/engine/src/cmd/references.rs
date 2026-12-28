@@ -231,6 +231,7 @@ pub fn update_toc(s: &mut Session) -> Result<(), CmdError> {
 
 fn note(s: &mut Session, v: &Value, kind: NoteKind) -> CmdResult {
     let text = p::str(v, "text").unwrap_or("").to_string();
+    super::check_text(&text, false)?;
     let (pk, style, refstyle) = match kind {
         NoteKind::Footnote => (PartKind::Footnote, "FootnoteText", "FootnoteReference"),
         NoteKind::Endnote => (PartKind::Endnote, "EndnoteText", "EndnoteReference"),
@@ -280,6 +281,8 @@ fn note_refs(s: &Session) -> Vec<Pos> {
 fn caption(s: &mut Session, v: &Value) -> CmdResult {
     let label = p::str(v, "label").unwrap_or("Figure").to_string();
     let text = p::str(v, "text").unwrap_or("").to_string();
+    super::check_text(&label, false)?;
+    super::check_text(&text, false)?;
     // Number = existing captions with this label before the caret + 1.
     let caret = s.sel.focus.clone();
     let n = s

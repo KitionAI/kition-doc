@@ -34,6 +34,9 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"style": "apa|mla|chicago|ieee"}"#),
         CommandSpec::new("bibliography.insert", "Bibliography", "References › Citations & Bibliography", |s, v| {
+            if kition_doc_docx::unknown_citation_style(&s.doc) {
+                return Err(CmdError::Failed("Choose a citation style before inserting a bibliography.".into()));
+            }
             let title = p::str(v, "title").unwrap_or(if style(s) == "mla" { "Works Cited" } else { "References" }).to_string();
             generated_list(s, "BIBLIOGRAPHY", &title)?;
             sel_result(s)
@@ -311,6 +314,9 @@ fn citing(doc: &Document) -> Vec<(StoryRef, Path)> {
 
 /// Refresh CITATION results and generated lists; a locked field keeps the result it has.
 pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
+    if kition_doc_docx::unknown_citation_style(&s.doc) {
+        return rebuild_lists(s, false);
+    }
     let style = style(s).to_string();
     for (story, path) in citing(&s.doc) {
         let Some(p) = s.doc.para(story, &path) else { continue };
@@ -375,6 +381,10 @@ const ENTRY_STYLE: &str = "ListEntry";
 
 /// Rebuild every generated list.
 pub fn update_generated(s: &mut Session) -> Result<(), CmdError> {
+    rebuild_lists(s, !kition_doc_docx::unknown_citation_style(&s.doc))
+}
+
+fn rebuild_lists(s: &mut Session, bibliography: bool) -> Result<(), CmdError> {
     if s.doc.styles.get(ENTRY_STYLE).is_none() {
         s.doc.styles.upsert(kition_doc_doc::Style {
             id: ENTRY_STYLE.into(),
@@ -393,6 +403,10 @@ pub fn update_generated(s: &mut Session) -> Result<(), CmdError> {
             i += 1;
             continue;
         };
+        if !bibliography && kind.starts_with("BIBLIOGRAPHY") {
+            i += 1;
+            continue;
+        }
         // Remove old entries.
         while s.doc.body.get(i + 1).and_then(|b| b.as_para()).is_some_and(|p| p.props.style.as_deref() == Some(ENTRY_STYLE)) {
             s.doc.remove_block(StoryRef::Body, &Path::top(i + 1))?;

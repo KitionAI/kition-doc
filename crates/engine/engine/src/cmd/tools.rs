@@ -1,6 +1,7 @@
 //! Tools and the long tail: Repeat, AutoCorrect, Compare, accessibility checker,
 //! document inspector, restrict editing, versions, Quick Parts, and more.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kition_doc_doc::para::InlineObject;
@@ -551,6 +552,7 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
     // Plain text can only say what a field or equation showed. A revised document
     // can also say that its last field was replaced with literal text.
     let (mut revised, objects) = if let Some(t) = p::str(v, "text") {
+        super::check_text(t, false)?;
         (Document::from_text(t), false)
     } else if let Some(path) = p::str(v, "path") {
         let path = std::path::Path::new(path);
@@ -583,7 +585,20 @@ fn compare(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     stretch.end();
-    let Stretch { mut out, changes, tables, .. } = stretch;
+    let Stretch { mut out, changes, tables, added, .. } = stretch;
+    let mut resources = ComparedResources::default();
+    for at in added {
+        if let Some(block) = out.get_mut(at) {
+            resources.block(&mut s.doc, &revised, Arc::make_mut(block))?;
+        }
+    }
+    // A note can contain pictures, lists and a reference to its own number.
+    while let Some((id, mut part)) = resources.pending.pop() {
+        for block in &mut part.blocks {
+            resources.block(&mut s.doc, &revised, Arc::make_mut(block))?;
+        }
+        s.doc.parts.insert(id, part);
+    }
     // The last paragraph's end always stays: with paragraphs that came or went at the end of the
     // document, it is the break before each of them that did.
     let marks = |b: &Block| b.as_para().map(|p| (p.mark.ins, p.mark.del)).filter(|m| m.0 == Some(ins) || m.1 == Some(del));
@@ -620,6 +635,7 @@ struct Stretch {
     old: Vec<Arc<Block>>,
     new: Vec<Arc<Block>>,
     out: Blocks,
+    added: Vec<usize>,
     changes: usize,
     /// The tables that are others.
     tables: usize,
@@ -668,6 +684,7 @@ impl Stretch {
     /// A paragraph of the other document that this one has not.
     fn came(&mut self, mut block: Arc<Block>) {
         self.mark(&mut block, true);
+        self.added.push(self.out.len());
         self.out.push(block);
     }
 
@@ -681,6 +698,105 @@ impl Stretch {
             p.touch();
         }
         self.changes += 1;
+    }
+}
+
+/// Resources used by whole paragraphs from the revised file. Each source id gets one
+/// destination across the comparison, including inside notes and text boxes.
+#[derive(Default)]
+struct ComparedResources {
+    media: BTreeMap<String, String>,
+    lists: BTreeMap<u32, u32>,
+    parts: BTreeMap<u32, u32>,
+    pending: Vec<(u32, kition_doc_doc::Part)>,
+}
+
+impl ComparedResources {
+    fn block(&mut self, doc: &mut Document, src: &Document, block: &mut Block) -> Result<(), CmdError> {
+        match block {
+            Block::Table(t) => {
+                for child in t.rows.iter_mut().flat_map(|row| &mut row.cells).flat_map(|cell| &mut cell.blocks) {
+                    self.block(doc, src, Arc::make_mut(child))?;
+                }
+            }
+            Block::Para(p) => {
+                p.props.para_id = None;
+                if let Some(mut n) = src.styles.resolve_para(&p.props).numbering.filter(|n| n.num != 0) {
+                    if let Some(id) = self.lists.get(&n.num) {
+                        n.num = *id;
+                    } else {
+                        let missing = || CmdError::Failed(format!("Cannot copy list {} from the revised file.", n.num));
+                        let mut list = src.numbering.num(n.num).cloned().ok_or_else(missing)?;
+                        let mut def = src.numbering.abstract_of(n.num).cloned().ok_or_else(missing)?;
+                        def.id = doc.numbering.abstracts.iter().map(|a| a.id).max().unwrap_or(0).checked_add(1).ok_or_else(missing)?;
+                        list.abstract_id = def.id;
+                        list.id = doc.numbering.nums.iter().map(|a| a.id).max().unwrap_or(0).checked_add(1).ok_or_else(missing)?;
+                        self.lists.insert(n.num, list.id);
+                        n.num = list.id;
+                        doc.numbering.abstracts.push(def);
+                        doc.numbering.nums.push(list);
+                    }
+                    p.props.numbering = Some(n);
+                }
+                for object in &mut p.objects {
+                    self.object(doc, src, object)?;
+                }
+                p.touch();
+            }
+        }
+        Ok(())
+    }
+
+    fn object(&mut self, doc: &mut Document, src: &Document, object: &mut InlineObject) -> Result<(), CmdError> {
+        object.set_tool_uid(0);
+        match object {
+            InlineObject::Image { media, .. } => self.picture(doc, src, media)?,
+            InlineObject::Graphic { graphic, .. } => {
+                for item in &mut Arc::make_mut(graphic).items {
+                    if let kition_doc_doc::graphic::GraphicItem::Image { media, .. } = item {
+                        self.picture(doc, src, media)?;
+                    }
+                }
+            }
+            InlineObject::Group { children, .. } => {
+                for child in children {
+                    self.object(doc, src, &mut child.obj)?;
+                }
+            }
+            InlineObject::NoteRef { id, .. } | InlineObject::Shape { story: Some(id), .. } => {
+                if let Some(new) = self.parts.get(id) {
+                    *id = *new;
+                } else {
+                    let part = src.parts.get(id).ok_or_else(|| CmdError::Failed(format!("The revised file is missing part {id}.")))?;
+                    if doc.parts.last_key_value().is_some_and(|(&last, _)| last == u32::MAX) {
+                        return Err(CmdError::Failed("There is no room for another document part.".into()));
+                    }
+                    let new = doc.add_part(part.kind, Vec::new());
+                    self.parts.insert(*id, new);
+                    self.pending.push((new, part.clone()));
+                    *id = new;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn picture(&mut self, doc: &mut Document, src: &Document, key: &mut String) -> Result<(), CmdError> {
+        if let Some(new) = self.media.get(key) {
+            *key = new.clone();
+        } else {
+            let bytes = src
+                .media
+                .get(key)
+                .filter(|b| !b.is_empty())
+                .ok_or_else(|| CmdError::Failed(format!("The revised file is missing picture {key}.")))?;
+            let ext = key.rsplit_once('.').map_or("png", |(_, ext)| ext);
+            let new = doc.add_media(bytes.to_vec(), ext);
+            self.media.insert(key.clone(), new.clone());
+            *key = new;
+        }
+        Ok(())
     }
 }
 

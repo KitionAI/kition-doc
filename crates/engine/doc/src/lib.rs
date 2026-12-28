@@ -1165,7 +1165,7 @@ impl Document {
     /// The body, then the text boxes, footnotes and endnotes it shows (nested ones too), in
     /// document order. Headers, footers, comments and stories nothing points at aren't included.
     pub fn counted_stories(&self) -> Vec<StoryRef> {
-        self.reachable(vec![StoryRef::Body], &|o| match o {
+        self.reachable(vec![StoryRef::Body], false, &|o| match o {
             InlineObject::NoteRef { id, .. } => vec![(*id, &[PartKind::Footnote, PartKind::Endnote][..])],
             o => o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect(),
         })
@@ -1181,7 +1181,7 @@ impl Document {
         let roots = std::iter::once(StoryRef::Body)
             .chain(self.parts.iter().filter(|(_, p)| p.kind != PartKind::TextBox).map(|(id, _)| StoryRef::Part(*id)))
             .collect();
-        let live = self.reachable(roots, &|o| o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect());
+        let live = self.reachable(roots, false, &|o| o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect());
         let before = self.parts.len();
         self.parts.retain(|id, p| p.kind != PartKind::TextBox || live.contains(&StoryRef::Part(*id)));
         before - self.parts.len()
@@ -1198,7 +1198,7 @@ impl Document {
         let roots = std::iter::once(StoryRef::Body)
             .chain(self.parts.iter().filter(|(_, p)| !note(p.kind) && p.kind != PartKind::TextBox).map(|(id, _)| StoryRef::Part(*id)))
             .collect();
-        let live = self.reachable(roots, &|o| match o {
+        let live = self.reachable(roots, false, &|o| match o {
             InlineObject::NoteRef { id, .. } => vec![(*id, &[PartKind::Footnote, PartKind::Endnote][..])],
             o => o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect(),
         });
@@ -1219,11 +1219,11 @@ impl Document {
             .flat_map(|set| [set.default, set.first, set.even])
             .flatten()
             .collect();
-        self.stories_with(&named)
+        self.stories_with(&named, false)
     }
 
-    /// The stories a page can show: [`Document::shown_stories`] without the headers and footers
-    /// kept for a first page or for even pages where no page has them, the option for that being off.
+    /// Stories visible on the page. Exclude comments, unused headers and footers, and
+    /// notes and boxes reached only through deleted references.
     pub fn stories_on_pages(&self) -> Vec<StoryRef> {
         let mut used = std::collections::BTreeSet::new();
         // A section without one of its own shows the one of the section before it.
@@ -1238,25 +1238,25 @@ impl Document {
                 used.extend(set.even.filter(|_| self.settings.even_odd_headers));
             }
         }
-        self.stories_with(&used)
+        self.stories_with(&used, true)
     }
 
-    /// The body, the comments, the headers and footers of `named`, and the text boxes and notes
+    /// The body, optional comments, the named headers and footers, and the text boxes and notes
     /// these lead to.
-    fn stories_with(&self, named: &std::collections::BTreeSet<u32>) -> Vec<StoryRef> {
+    fn stories_with(&self, named: &std::collections::BTreeSet<u32>, live: bool) -> Vec<StoryRef> {
         let roots = std::iter::once(StoryRef::Body)
             .chain(
                 self.parts
                     .iter()
                     .filter(|(id, part)| match part.kind {
                         PartKind::Header | PartKind::Footer => named.contains(id),
-                        PartKind::Comment => true,
+                        PartKind::Comment => !live,
                         PartKind::TextBox | PartKind::Footnote | PartKind::Endnote => false,
                     })
                     .map(|(id, _)| StoryRef::Part(*id)),
             )
             .collect();
-        self.reachable(roots, &|o| match o {
+        self.reachable(roots, live, &|o| match o {
             InlineObject::NoteRef { id, .. } => vec![(*id, &[PartKind::Footnote, PartKind::Endnote][..])],
             o => o.text_boxes().into_iter().map(|id| (id, &[PartKind::TextBox][..])).collect(),
         })
@@ -1337,7 +1337,7 @@ impl Document {
 
     /// `roots`, then every story their objects lead to (`follow`: an object's story id and the
     /// part kinds that count), transitively, in the order found.
-    fn reachable(&self, roots: Vec<StoryRef>, follow: &dyn Fn(&InlineObject) -> Vec<(u32, &'static [PartKind])>) -> Vec<StoryRef> {
+    fn reachable(&self, roots: Vec<StoryRef>, live: bool, follow: &dyn Fn(&InlineObject) -> Vec<(u32, &'static [PartKind])>) -> Vec<StoryRef> {
         let mut out = roots;
         let mut seen: std::collections::BTreeSet<StoryRef> = out.iter().copied().collect();
         let mut i = 0;
@@ -1346,7 +1346,17 @@ impl Document {
             let mut found = Vec::new();
             for b in self.story(s).into_iter().flatten() {
                 edit::each_para(b, 0, &mut |p| {
-                    found.extend(p.objects.iter().flat_map(follow));
+                    if live && !p.objects.is_empty() && p.run_ranges().any(|(_, c)| c.del.is_some()) {
+                        let mut deleted = p.run_ranges().filter_map(|(r, c)| c.del.map(|_| r)).peekable();
+                        for (at, object) in p.object_offsets().into_iter().zip(&p.objects) {
+                            while deleted.next_if(|r| r.end <= at).is_some() {}
+                            if !deleted.peek().is_some_and(|r| r.contains(&at)) {
+                                found.extend(follow(object));
+                            }
+                        }
+                    } else {
+                        found.extend(p.objects.iter().flat_map(follow));
+                    }
                 });
             }
             for (id, kinds) in found {

@@ -101,3 +101,18 @@ fn a_style_reaches_the_notes_and_leaves_locked_fields() {
     run(&mut s, "citation.style", json!({ "style": "ieee" }));
     assert_eq!(entries(list(&s)), entries(made));
 }
+
+#[test]
+fn updating_fields_waits_for_a_known_citation_style() {
+    let mut s = Session::new(kition_doc_docx::read(&file()).unwrap());
+    run(&mut s, "citation.sources", json!({"add":{"tag":"Riv19","author":"Rivera, Alex","title":"Harbors","year":"2019"}}));
+    let mut doc = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+    let sources = doc.passthrough.values_mut().find(|part| part.windows(10).any(|w| w == b"<b:Sources")).unwrap();
+    let named = std::str::from_utf8(sources).unwrap().replacen("<b:Sources", r#"<b:Sources StyleName="House""#, 1);
+    *sources = std::sync::Arc::new(named.into_bytes());
+    let mut s = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&doc).unwrap()).unwrap());
+    run(&mut s, "field.updateAll", json!({}));
+    assert_eq!(citations(&s), ["(as it was)"; 3]);
+    run(&mut s, "citation.style", json!({"style":"chicago"}));
+    assert_eq!(citations(&s)[1], "(Rivera 2019)");
+}

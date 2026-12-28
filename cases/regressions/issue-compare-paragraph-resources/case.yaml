@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-compare-paragraph-resources
+feature: doc.review.track-changes
+intent: >-
+  A paragraph added by a comparison keeps its own picture, footnote and list even when the two files use the same numbers.
+layer: gate
+source:
+  kind: synthetic
+  from: "Kition Doc regression suite"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: nothing_lost
+      filter: a_compared_paragraph_brings_its_picture_note_and_list
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

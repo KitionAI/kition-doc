@@ -144,7 +144,10 @@ fn paste(s: &mut Session, v: &Value) -> CmdResult {
     // An explicit text param (from the system clipboard) wins unless it matches our own copy.
     let frag = match (p::str(v, "text"), &s.clipboard) {
         (Some(t), Some(f)) if f.plain_text() == t.replace("\r\n", "\n") => (**f).clone(),
-        (Some(t), _) => Fragment::from_text(&t.replace("\r\n", "\n")),
+        (Some(t), _) => {
+            super::check_text(t, false)?;
+            Fragment::from_text(&t.replace("\r\n", "\n"))
+        }
         (None, Some(f)) => (**f).clone(),
         (None, None) => return Err(CmdError::Failed("the clipboard is empty".into())),
     };
@@ -624,6 +627,7 @@ fn replace_every(s: &mut Session) -> CmdResult {
 fn replace_matches(s: &mut Session, results: Vec<(Pos, Pos)>, locked: usize, more: usize) -> CmdResult {
     let story = s.sel.focus.story;
     let with = s.find.replace.clone();
+    super::check_text(&with, true)?;
     let n = results.len();
     // Single Replace interprets paragraph and manual breaks as edits, not literal characters.
     let type_each = s.doc.settings.track_changes || with.contains(['\r', '\u{2029}', '\u{000B}']);

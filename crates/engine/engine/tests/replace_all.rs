@@ -305,3 +305,26 @@ fn a_break_makes_a_paragraph_in_every_story() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.doc.plain_text(StoryRef::Body), "In 2025 and 2025.\nLast", "one step");
 }
+
+#[test]
+fn replace_all_skips_comment_boxes_and_deleted_note_marks() {
+    use kition_doc_engine::doc::{CharProps, Revision, RevisionKind, drawing};
+    let (mut s, _, note) = report();
+    let comment = s.doc.comments.values().next().unwrap().part;
+    let box_id = s.doc.add_part(PartKind::TextBox, Document::from_text("Box 2025").body);
+    let mut shape = InlineObject::new_shape(drawing::DrawingKind::TextBox, drawing::rect(), 50.0, 20.0);
+    if let InlineObject::Shape { story, .. } = &mut shape {
+        *story = Some(box_id);
+    }
+    s.doc.para_mut(StoryRef::Part(comment), &Path::top(0)).unwrap().insert_object(0, shape, &CharProps::default()).unwrap();
+    s.doc.revisions.push(Revision { kind: RevisionKind::Delete, author: "Ada".into(), date: String::new() });
+    let p = s.doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
+    let off = p.object_offsets().into_iter().find(|&at| matches!(p.object_at(at), Some(InlineObject::NoteRef { .. }))).unwrap();
+    p.format(off, off + '\u{fffc}'.len_utf8(), &|c| c.del = Some(0)).unwrap();
+    s.sel = kition_doc_engine::Selection::caret(Pos::body(0, 0));
+    let answer = run(&mut s, "edit.replace", json!({ "text": "2025", "replacement": "2026", "all": true }));
+    assert_eq!(answer["replaced"], 3);
+    assert_eq!(s.doc.plain_text(note), "Since 2025");
+    assert_eq!(s.doc.plain_text(StoryRef::Part(box_id)), "Box 2025");
+    assert!(s.doc.shown_stories().contains(&note));
+}

@@ -198,7 +198,7 @@ fn table_cells(v: &Value) -> Result<Vec<Vec<String>>, CmdError> {
                     Some(text) if text.contains(['\n', '\r']) => Err(CmdError::Params(format!(
                         "table.insert: a cell's text holds a line break ({text:?}); give each cell one paragraph of text"
                     ))),
-                    Some(text) => Ok(text.to_owned()),
+                    Some(text) => super::check_text(text, false).map(|()| text.to_owned()),
                     None => Err(CmdError::Params(format!("table.insert: {form}; a cell is {text}"))),
                 })
                 .collect()
@@ -383,6 +383,7 @@ fn new_object_id(s: &mut Session, at: &Pos) -> Option<String> {
 
 fn text_box(s: &mut Session, v: &Value) -> CmdResult {
     let text = p::str(v, "text").unwrap_or("").to_string();
+    super::check_text(&text, false)?;
     let w = p::f32(v, "width").unwrap_or(144.0).clamp(18.0, 2000.0);
     let h = p::f32(v, "height").unwrap_or(72.0).clamp(18.0, 2000.0);
     let id = s.doc.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(&text, CharProps::default()))]);
@@ -415,6 +416,7 @@ fn link(s: &mut Session, v: &Value) -> CmdResult {
     let style = Some("Hyperlink".to_string());
     if s.sel.is_collapsed() {
         let text = p::str(v, "text").unwrap_or(&url).to_string();
+        super::check_text(&text, false)?;
         let mut props = s.typing_props();
         props.link = Some(url.clone());
         props.style = style;
@@ -476,6 +478,7 @@ fn header_footer(s: &mut Session, v: &Value, header: bool) -> CmdResult {
     let id = hf_part(s, header);
     let style = if header { "Header" } else { "Footer" };
     if let Some(text) = p::str(v, "text") {
+        super::check_text(text, false)?;
         let blocks = text.split('\n').map(|l| para_block(Paragraph::with_text(l, CharProps::default()).styled(style))).collect();
         s.doc.set_story(StoryRef::Part(id), blocks)?;
     } else if let Some(preset) = p::str(v, "preset") {

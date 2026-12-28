@@ -6032,15 +6032,15 @@
   "description": "Sets the left, right and first-line indents of the selected paragraphs in points (a negative first line is hanging)."
  },
  "paragraph.insert": {
-  "description": "Inserts a new paragraph with text after or before a body paragraph, keeping the neighbouring style; the text is written as given, and the neighbour's stays as it is (no AutoCorrect). Answers the new paragraph's id.",
+  "description": "Inserts a paragraph with the neighbouring style and the exact text given. A body paragraph id is required in after or before. Returns the new paragraph's id.",
   "params": {
    "after": {
     "type": "string",
-    "description": "the id of the body paragraph the new one follows, as doc_inspect lists it (p and eight hex digits)"
+    "description": "Insert after this body paragraph. Copy its id from content.paragraphs[].id in the inspection result, for example para:1A2B3C4D."
    },
    "before": {
     "type": "string",
-    "description": "the id of the body paragraph the new one precedes"
+    "description": "Insert before this body paragraph. Copy its id from content.paragraphs[].id in the inspection result, for example para:1A2B3C4D."
    },
    "text": {
     "type": "string",

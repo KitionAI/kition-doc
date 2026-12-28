@@ -293,23 +293,17 @@ fn root_reads(command: &str) -> &'static [&'static str] {
         | "table.draw"
         | "table.fromText"
         | "table.quick" => &["lastSection"],
-        "field.updateAll" => &["lastSection", "lists", "numbering", "settings.citationStyle", "sources", "styles"],
+        "field.updateAll" => &["lastSection", "lists", "numbering", "passthrough", "settings.citationStyle", "sources", "styles"],
         "toc.insert" | "toc.update" => &["lastSection", "lists", "numbering", "styles"],
         "image.insert" => &["lastSection", "media"],
         "footer.edit" | "header.edit" | "footer.insert" | "header.insert" | "pageNumber.insert" => &["lastSection", "parts"],
-        "bibliography.insert" | "citation.style" | "tableOfFigures.update" | "index.update" => {
-            &["lastSection", "settings.citationStyle", "sources", "styles"]
+        "citation.style" => &["lastSection", "settings.citationStyle", "sources", "styles"],
+        "bibliography.insert" | "tableOfFigures.insert" | "tableOfAuthorities.insert" | "index.insert" | "tableOfFigures.update" | "index.update" => {
+            &["lastSection", "passthrough", "settings.citationStyle", "sources", "styles"]
         }
-        "theme.styleSet"
-        | "theme.set"
-        | "theme.colors"
-        | "theme.fonts"
-        | "spreadsheet.insert"
-        | "table.insert"
-        | "index.insert"
-        | "tableOfAuthorities.insert"
-        | "tableOfFigures.insert"
-        | "table.autofit" => &["lastSection", "styles"],
+        "theme.styleSet" | "theme.set" | "theme.colors" | "theme.fonts" | "spreadsheet.insert" | "table.insert" | "table.autofit" => {
+            &["lastSection", "styles"]
+        }
         "paragraph.bullets"
         | "paragraph.defineBullet"
         | "paragraph.defineNumber"

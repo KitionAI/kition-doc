@@ -102,6 +102,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.layout", "Layout Summary", "Agents", layout_summary).pure(),
         CommandSpec::new("file.setText", "Replace Document Text", "Agents", |s, v| {
             let text = p::req_str(v, "text")?;
+            super::check_text(text, false)?;
             let d = Document::from_text(text);
             s.doc.body = d.body;
             s.sel = crate::Selection::caret(s.doc.start_of(StoryRef::Body));
@@ -109,7 +110,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"text": string}"#),
         CommandSpec::new("paragraph.insert", "Insert Paragraph", "Agents", para_insert)
-            .params(r#"{"after"?: n, "before"?: n, "text": string}  (n: a paragraph's index, as file.inspect lists it)"#),
+            .params(r#"{"after"?: n, "before"?: n, "text": string}  (n is the paragraph's position in the body, counting from zero and including tables)"#),
         CommandSpec::new("paragraph.text", "Set Paragraph Text", "Agents", para_text)
             .params(r#"{"index": n, "text": string}  (the paragraph's text replaced, its style kept)"#),
         CommandSpec::new("paragraph.delete", "Delete Paragraph", "Agents", para_delete),
@@ -135,6 +136,7 @@ fn index_param(v: &Value, key: &str) -> Option<usize> {
 /// (Enter in an empty list item only ends the list). Nothing is corrected as when typing.
 fn para_insert(s: &mut Session, v: &Value) -> CmdResult {
     let text = p::req_str(v, "text")?.to_owned();
+    super::check_text(&text, true)?;
     if let Some(after) = index_param(v, "after") {
         let len = para_len(s, after)?;
         s.run("caret.set", &json!({"pos": {"block": after, "off": len}}))?;
@@ -158,7 +160,7 @@ fn para_insert(s: &mut Session, v: &Value) -> CmdResult {
         }
         s.run("caret.set", &json!({"pos": {"block": before, "off": 0}}))?;
     } else {
-        return Err(CmdError::Params("give `after` or `before` (a paragraph index)".into()));
+        return Err(CmdError::Params("Give after or before. Tools take a body paragraph id from content.paragraphs[].id. The editor takes its zero-based position in the body.".into()));
     }
     if !text.is_empty() {
         s.run("text.insert", &json!({"text": text, "raw": true}))?;
@@ -170,6 +172,7 @@ fn para_insert(s: &mut Session, v: &Value) -> CmdResult {
 fn para_text(s: &mut Session, v: &Value) -> CmdResult {
     let index = index_param(v, "index").ok_or_else(|| CmdError::Params("`index` is a paragraph index".into()))?;
     let text = p::req_str(v, "text")?.to_owned();
+    super::check_text(&text, true)?;
     let len = para_len(s, index)?;
     if len > 0 {
         s.run("select.range", &json!({"anchor": {"block": index, "off": 0}, "focus": {"block": index, "off": len}}))?;

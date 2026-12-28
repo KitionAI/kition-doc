@@ -59,3 +59,12 @@ pub fn describe(commands: &mut [KitCommand]) {
         }
     }
 }
+
+/// The tool names a paragraph by id. The editor uses its position in the body.
+pub fn paragraph_insert(commands: &mut [KitCommand]) {
+    if let Some(insert) = commands.iter_mut().find(|c| c.id == "paragraph.insert") {
+        insert.params = Some(
+            r#"{"after"?: string, "before"?: string, "text": string} (give a body paragraph id such as para:1A2B3C4D in after or before)"#.into(),
+        );
+    }
+}
