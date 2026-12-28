@@ -1,0 +1,35 @@
+format: 1
+id: doc.view.navigation-pane/headings
+feature: doc.view.navigation-pane
+intent: >-
+  The engine lists the body's headings in order, with their level, text and list number, and which
+  one the caret is under; the pane nests them by level and stands a closed heading for those in it.
+  Opening Find does not open the pane.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: bindings/wasm/tests/headings.rs
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: headings
+      filter: the_headings_come_in_order_with_the_one_the_caret_is_under
+  - cargo-test:
+      package: kition-doc-kit
+      test: headings
+      filter: a_numbered_heading_has_its_number
+  - cargo-test:
+      package: kition-doc-kit
+      test: headings
+      filter: finding_text_does_not_open_the_navigation_pane
+  - exec:
+      cmd: [node, --test, web/src/headings.test.mjs]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

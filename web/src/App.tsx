@@ -42,6 +42,7 @@ import { copyWithout, matchesLeft, openedElsewhere, openedWithout, wordWithout }
 import { SCOPE_FORMATS, exportPath, scopeBaseName, scopeParams } from './exportFile'
 import { sharedPresence, textPosition } from './presenceMarks'
 import { Collaboration } from './Collaboration'
+import { NavigationPane } from './NavigationPane'
 import { agentLeaseScope, useDocLeases } from './leases'
 import { DocQueriesProvider, useEngineReads, useReads } from './queries'
 import { useTypingBursts } from './typing'
@@ -54,6 +55,7 @@ import { createToolsStore, EngineToolsHost, toolsProxy, ToolCanvas } from './too
 import { pageInView, pagePanBounds } from './pageView'
 import { focusText, keyboardLost, takeKeyboardOnOpen, textInput, useKeyboardFallback } from './focus'
 import { keyMatches, pressKey, type KeyContext } from './keys'
+import { pastedSince } from './pasteEvents'
 import { clipOf, copySelection, pasteClip, pasteCommand, pastedClip, pasteFromClipboard, type ClipboardEditor } from './clipboard'
 import { PasteOptions, type PasteChoice } from './PasteOptions'
 import { FloatingBar, useFloatingBar } from './FloatingBar'
@@ -207,6 +209,9 @@ async function selectWordAtCaret(editor: { run: (id: string, params?: Record<str
     return false
   }
 }
+
+/** The room kept over a heading the navigation pane shows, in CSS pixels. */
+const HEADING_ROOM = 24
 
 /** A commenter's session (read-only content, comments allowed; Kit UI protocol `document.comments`). */
 function commenting(host: HostConnection) {
@@ -515,6 +520,20 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
     at: readOnly ? null : state?.inputAt,
   })
 
+  // A heading chosen in the navigation pane: the caret goes to its start, and the view after it,
+  // the heading near the top. The view moves once the caret's new place is known.
+  const [headingShown, setHeadingShown] = useState(0)
+  const showHeading = (block: number) => {
+    void editor.run('caret.set', { pos: { story: 'body', path: [block], off: 0 } }).then((answer) => {
+      if (answer !== null) setHeadingShown((shown) => shown + 1)
+    })
+  }
+  useEffect(() => {
+    const view = canvas.current?.view()
+    if (headingShown && view && state?.caret) canvas.current?.panTo(view.x, state.caret.top - HEADING_ROOM / view.zoom)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each heading chosen
+  }, [headingShown])
+
   // The zoom (zoom.ts, ZoomControl.tsx): the status bar, View › Zoom, and the frame's Fit.
   const zoomActions: ZoomActions = {
     zoom,
@@ -552,7 +571,10 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
       if (!command || (event.metaKey && event.ctrlKey) || event.shiftKey || event.altKey || !(event.code === 'KeyV' || event.key.toLowerCase() === 'v') || !inText(event.target) || event.isComposing) return
       event.stopPropagation()
       window.clearTimeout(unpasted)
-      unpasted = window.setTimeout(() => void pasteFromClipboard(latestClip.current, 'keep'), 100)
+      const pressed = performance.now()
+      unpasted = window.setTimeout(() => {
+        if (!pastedSince(pressed)) void pasteFromClipboard(latestClip.current, 'keep')
+      }, 100)
     }
     const onPaste = (event: ClipboardEvent) => {
       if (!inText(event.target) || !event.clipboardData) return
@@ -1121,6 +1143,7 @@ export function App({ host, phrase, assets }: { host: HostConnection; phrase: Ph
         exportOptions={exportOptions}
         commentOptions={commentOptions}
         findOptions={findOptions}
+        sidebar={<NavigationPane doc={doc} revision={change.revision} caret={state?.caret} onShow={showHeading} />}
         status={
           state ? (
             <>

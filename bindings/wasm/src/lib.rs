@@ -270,6 +270,12 @@ impl DocDocument {
         if errors.is_empty() { Ok(()) } else { Err(kition_kit::schema::refusal(&errors)) }
     }
 
+    /// The body's headings and the one the caret is under
+    /// ([`kition_doc_engine::cmd::references::outline`]), for the editor's navigation pane.
+    pub fn headings(&self) -> Value {
+        kition_doc_engine::cmd::references::outline(&self.session.borrow())
+    }
+
     fn from_session(session: Session) -> Self {
         words::install();
         Self {
@@ -1867,6 +1873,11 @@ pub mod web {
         #[wasm_bindgen(js_name = unreadParts)]
         pub fn unread_parts(&self) -> String {
             serde_json::to_string(&self.0.unread_parts()).unwrap_or_default()
+        }
+
+        /// The document's headings and the one the caret is under, as JSON (the navigation pane).
+        pub fn headings(&self) -> String {
+            self.0.headings().to_string()
         }
 
         /// Every asset the document names, as JSON `[{"ref", "mime"}]`: the editor keeps each in

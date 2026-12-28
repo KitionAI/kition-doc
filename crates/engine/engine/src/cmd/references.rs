@@ -109,6 +109,24 @@ fn headings(s: &Session, levels: u8) -> Vec<Heading> {
     v
 }
 
+/// The body's headings in document order, for a navigation pane: each one's block, its level from 1,
+/// its text and the number its list gives it (`headings`); and which of them the caret is under, the
+/// last at or before it (none before the first heading or outside the body).
+pub fn outline(s: &Session) -> Value {
+    let headings = headings(s, 9);
+    let focus = &s.sel.focus;
+    let under = (focus.story == StoryRef::Body).then(|| headings.iter().rposition(|heading| heading.path <= focus.path)).flatten();
+    json!({
+        "headings": headings.iter().map(|heading| json!({
+            "block": heading.path.last(),
+            "level": heading.level + 1,
+            "text": heading.text,
+            "number": heading.number,
+        })).collect::<Vec<_>>(),
+        "current": under,
+    })
+}
+
 /// The TOC block range in the body: the paragraph holding the TOC field and the TOC entries after it.
 fn toc_range(s: &Session) -> Option<(usize, usize)> {
     let start = s.doc.body.iter().position(|b| {

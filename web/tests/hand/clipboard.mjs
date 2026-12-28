@@ -202,6 +202,39 @@ const list = [
     assert((await e.paragraph(2)).paragraph.text.startsWith('From the button. '), 'Home › Paste pastes the system clipboard')
     await undoTo(e, start)
   }],
+  ['paste-a-host-holds-back', async (e) => {
+    if (e.which !== 'chromium') return
+    // A host takes the paste, reads the pictures of the copied text from the system clipboard, and
+    // gives the editor the paste with them, later than the editor waits for a paste by itself.
+    const start = await body(e)
+    const count = (await e.paragraphs()).length
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC'
+    await e.frame().evaluate((png) => {
+      const hold = (event) => {
+        window.removeEventListener('paste', hold, true)
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        const { target } = event
+        setTimeout(() => {
+          const data = new DataTransfer()
+          data.setData('text/plain', 'Seen here')
+          data.setData('text/html', `<p>Seen here<img width="20" height="20" src="data:image/png;base64,${png}"></p>`)
+          target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+        }, 400)
+      }
+      window.addEventListener('paste', hold, true)
+    }, png)
+    await caretAt(e, 2, 0)
+    await outside(e, 'Seen here')
+    await e.page.keyboard.press('ControlOrMeta+v')
+    await e.until(async () => (await body(e)).includes('Seen here'))
+    await e.wait(600)
+    assert.equal((await body(e)).split('Seen here').length - 1, 1, 'pasted once')
+    let pictures = 0
+    for (let index = 2; index < 3 + (await e.paragraphs()).length - count; index += 1) pictures += (await e.paragraph(index)).paragraph.objects?.length ?? 0
+    assert.equal(pictures, 1, 'with its picture')
+    await undoTo(e, start)
+  }],
 ]
 
 await segments('clipboard', list, (which) => open({ which }))

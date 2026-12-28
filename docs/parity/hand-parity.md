@@ -84,7 +84,8 @@ Formatting pastes as Keep Text Only (Word keeps bold, italic and underline).
 | Zoom | Ctrl / Cmd+wheel and − / + by 10 points; presets and a field on the percentage; Cmd+0, Cmd+= and Cmd+- are formatting keys | done | `zoom.mjs` |
 | Context tabs | A table's tabs show without switching; a picture's tab switches and back | done | `table-select.mjs`, `picture.mjs` |
 | Status bar | Page, words (selected / total), zoom | line and column not done | — |
-| Ruler, navigation pane | Character ruler, outline pane | not done (their buttons are off the ribbon) | — |
+| Navigation pane | The headings on the left; a press goes to one | View › Navigation Pane: the headings by level, the one the caret is under selected; closed until asked for; headings are not dragged to move their text | `web/tests/hand/navigation.mjs` |
+| Ruler | Character ruler | not done (its button is off the ribbon) | — |
 
 The whole first ten minutes of someone used to WPS or Word (30 things) is
 `web/tests/hand/first-ten-minutes.mjs`, and the counted task (an empty document to a saved page

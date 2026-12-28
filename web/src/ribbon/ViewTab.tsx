@@ -1,4 +1,4 @@
-import { BookOpenIcon as BookOpen, FileTextIcon as FileText, GlobeIcon as Globe, ListTreeIcon as ListTree, MaximizeIcon as Maximize, ScanSearchIcon as ScanSearch, StretchHorizontalIcon as StretchHorizontal, FileIcon as File, NotebookTextIcon as NotebookText } from '@kition/tessera/icons/react'
+import { BookOpenIcon as BookOpen, FileTextIcon as FileText, GlobeIcon as Globe, ListTreeIcon as ListTree, MaximizeIcon as Maximize, ScanSearchIcon as ScanSearch, StretchHorizontalIcon as StretchHorizontal, FileIcon as File, NotebookTextIcon as NotebookText, PanelLeftIcon as PanelLeft } from '@kition/tessera/icons/react'
 import { CommandButton, RibbonButton, RibbonGroup, RibbonStack, useKitEditor } from '@kition/sdk/editor'
 import type { ViewState } from '../doc'
 import { useDocQueries } from '../queries'
@@ -17,9 +17,9 @@ export type ZoomActions = {
 
 /**
  * View › Zoom zooms the page view as the status bar's zoom does: 100%, the current page whole, its
- * width. Show's Ruler, Gridlines and Navigation Pane are not here: the editor draws no ruler,
- * gridlines or navigation pane (no button that shows nothing); the commands stay for agents and the
- * command search.
+ * width. Show has the Navigation Pane (`NavigationPane.tsx`); its Ruler and Gridlines are not here:
+ * the editor draws no ruler or gridlines (no button that shows nothing); the commands stay for agents
+ * and the command search.
  */
 export function ViewTab({ zoom }: { zoom: ZoomActions }) {
   const { phrase: p, t } = useKitEditor()
@@ -34,6 +34,9 @@ export function ViewTab({ zoom }: { zoom: ZoomActions }) {
           <CommandButton command="view.outline" icon={ListTree} pressed={view.mode === 'outline'} label={p('Outline')} />
           <CommandButton command="view.draft" icon={NotebookText} pressed={view.mode === 'draft'} label={p('Draft')} />
         </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label={p('Show')} icon={PanelLeft}>
+        <CommandButton command="view.navigationPane" icon={PanelLeft} size="large" pressed={view.navPane} label={p('Navigation Pane')} />
       </RibbonGroup>
       <RibbonGroup label={p('Immersive')} icon={Maximize}>
         <CommandButton command="view.focus" icon={Maximize} size="large" pressed={view.focusMode} label={p('Focus')} />

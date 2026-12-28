@@ -414,7 +414,6 @@ fn found(s: &Session, selected: bool) -> Value {
 fn find(s: &mut Session, v: &Value) -> CmdResult {
     if p::str(v, "text").is_none() {
         read_opts(s, v);
-        s.view.nav_pane = true;
         s.ui_requests.push(json!({"open": "find"}));
         return Ok(json!({"count": s.find.results.len()}));
     }

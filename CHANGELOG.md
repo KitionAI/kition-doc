@@ -38,6 +38,8 @@
 - A new document is on A4 paper, with a Chinese font for its Chinese text.
 - The comments panel opens with a document that has open comments.
 - A document opens at 100%.
+- A paste the app completes with its pictures goes in once.
+- View › Navigation Pane lists the headings of the document. A press on one goes to it.
 
 ## 0.2.2026122801
 
