@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
-import type { KitEngine } from '@kition/sdk/editor'
+import type { KitEngine } from '@kition/base/editor'
 import type { FormatState, FormatStateAnswer, StyleEntry, ViewState } from './doc'
 import type { SharedCaret } from './presenceMarks'
 

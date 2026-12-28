@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { useKitEditor, type KitEngine } from '@kition/sdk/editor'
+import { useKitEditor, type KitEngine } from '@kition/base/editor'
 import type { FontEntry } from './doc'
 
 const lists = new WeakMap<KitEngine, { version: string | number; fonts: Promise<FontEntry[]> }>()

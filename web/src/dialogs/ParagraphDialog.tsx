@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Select, TextInput, useKitEditor } from '@kition/sdk/editor'
+import { Select, TextInput, useKitEditor } from '@kition/base/editor'
 import type { FormatStateAnswer } from '../doc'
 import { DialogShell, Row, numberOf, shown } from './Shell'
 

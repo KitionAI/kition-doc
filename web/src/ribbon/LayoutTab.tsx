@@ -1,5 +1,5 @@
 import { BringToFrontIcon, Columns2Icon as Columns2, FileDigitIcon as FileDigit, RulerIcon as Ruler, RectangleHorizontalIcon as RectangleHorizontal, ScalingIcon as Scaling, SeparatorHorizontalIcon as SeparatorHorizontal, TextWrapIcon as WrapText } from '@kition/tessera/icons/react'
-import { CommandButton, CommandGroupButtons, CommandItem, CommandTab, RibbonGroup, RibbonMenu, RibbonStack, commandIcon, commandsOfGroup, useKitEditor } from '@kition/sdk/editor'
+import { CommandButton, CommandGroupButtons, CommandItem, CommandTab, RibbonGroup, RibbonMenu, RibbonStack, commandIcon, commandsOfGroup, useKitEditor } from '@kition/base/editor'
 import { Labelled } from './Labelled'
 
 const MARGINS: Array<[string, string]> = [

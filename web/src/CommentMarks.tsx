@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { CommentMarker, CommentThread, useFrameComments, useKitEditor, type KitCanvasView, type RasterRect } from '@kition/sdk/editor'
-import type { KitCommentAnchor } from '@kition/sdk/protocol'
+import { CommentMarker, CommentThread, useFrameComments, useKitEditor, type KitCanvasView, type RasterRect } from '@kition/base/editor'
+import type { KitCommentAnchor } from '@kition/base/protocol'
 import { hostMarks, locatedList, type HostMark, type LocatedAnchor } from './hostAnchors'
 import { focusText } from './focus'
 import { opensWithComments } from './openComments'

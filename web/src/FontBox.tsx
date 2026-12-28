@@ -1,4 +1,4 @@
-import { useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { useKitEditor, useReadOnly } from '@kition/base/editor'
 import { ComboInput, type ComboInputOption } from '@kition/tessera/ui'
 import type { FontEntry, FormatState } from './doc'
 import { useFontList } from './fontList'

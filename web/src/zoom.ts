@@ -5,7 +5,7 @@
  * stays within 10%–500%. The zoom is the view's (a person's setting, never a change of the
  * document). The percentage is CSS pixels per point: the page opens at 100% (`pageView.ts`).
  */
-import type { KitCanvasHandle, RasterRect } from '@kition/sdk/editor'
+import type { KitCanvasHandle, RasterRect } from '@kition/base/editor'
 
 export const MIN_ZOOM = 0.1
 export const MAX_ZOOM = 5

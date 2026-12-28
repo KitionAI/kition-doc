@@ -36,7 +36,7 @@
 //!
 //! Reading places each anchor back into its paragraph: at its range while the text there still
 //! reads its quote (of a range across paragraphs, the part in the first), the end of a range
-//! across paragraphs at `end` in its last paragraph, else at the occurrence of the quote nearest it (as `@kition/sdk/kdm`'s
+//! across paragraphs at `end` in its last paragraph, else at the occurrence of the quote nearest it (as `@kition/base/kdm`'s
 //! `relocateAnchorRange`), else nowhere (the comment stays, with no range). A write rewrites an
 //! anchor only when the view's range is not where the stored anchor places it, so typing around a
 //! comment does not rewrite it.
@@ -472,7 +472,7 @@ fn anchor_of(
 
 /// Where `range` is in `text` now: itself while the text there still reads `quote`, else the
 /// occurrence of `quote` nearest its start, else `None`. Without a quote, the range as it is if
-/// it still fits. Kition platform rule M23; `@kition/sdk/kdm`'s `relocateAnchorRange`.
+/// it still fits. Kition platform rule M23; `@kition/base/kdm`'s `relocateAnchorRange`.
 pub(crate) fn relocate(start: usize, end: usize, quote: Option<&str>, text: &[char]) -> Option<(usize, usize)> {
     let quote: Vec<char> = quote.unwrap_or("").chars().collect();
     if quote.is_empty() {

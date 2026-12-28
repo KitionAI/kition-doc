@@ -11,7 +11,7 @@
  * away; the keyboard goes back to the text, unless a choice opened a dialog.
  */
 import { useEffect } from 'react'
-import { CommandItem, ContextMenu, MenuItem, MenuSeparator, SubMenu, clipboardItems, useFrameComments, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/sdk/editor'
+import { CommandItem, ContextMenu, MenuItem, MenuSeparator, SubMenu, clipboardItems, useFrameComments, useKitEditor, useReadOnly, type ContextMenuPoint } from '@kition/base/editor'
 import type { ClipboardAction } from './ribbon/HomeTab'
 import { focusText, keyboardLost } from './focus'
 

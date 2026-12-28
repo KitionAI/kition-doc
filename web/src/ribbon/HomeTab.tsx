@@ -11,7 +11,7 @@ import {
   RibbonRow,
   RibbonStack,
   useKitEditor,
-} from '@kition/sdk/editor'
+} from '@kition/base/editor'
 import { useContext, useMemo } from 'react'
 import { Gallery, RibbonPresentationContext, useDropPanelClose } from '@kition/tessera/ui'
 import { type FormatState, type StyleEntry, type ViewState } from '../doc'

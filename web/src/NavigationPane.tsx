@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Panel, TreeView } from '@kition/tessera/ui'
-import { IconButton, useKitEditor, type KitEngine } from '@kition/sdk/editor'
+import { IconButton, useKitEditor, type KitEngine } from '@kition/base/editor'
 import { XIcon } from '@kition/tessera/icons/react'
 import { focusText } from './focus'
 import { NO_HEADINGS, headingRows, shownRow, type Headings } from './headings'

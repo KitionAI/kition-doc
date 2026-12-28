@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from 'react'
 import { ChevronDownIcon as ChevronDown, ClipboardPasteIcon as ClipboardPaste } from '@kition/tessera/icons/react'
-import { Button, MenuButton, MenuItem, useKitEditor, type KitCanvasView } from '@kition/sdk/editor'
+import { Button, MenuButton, MenuItem, useKitEditor, type KitCanvasView } from '@kition/base/editor'
 import type { PastedInfo } from './doc'
 import type { RepasteMode } from './clipboard'
 import { focusText, giveBackToText } from './focus'

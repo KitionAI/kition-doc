@@ -14,8 +14,8 @@
  * (`tests/comments-by-hand.mjs`); `people` offers the services `people.mention` (the people below whose names hold
  * what is typed) and `people.notify` (each call recorded in `mock.notified`).
  */
-import { mountKit, type KitConnection } from '@kition/sdk/host'
-import type { KitCommentAnchor, KitShownThread, StoredKdmState } from '@kition/sdk/protocol'
+import { mountKit, type KitConnection } from '@kition/base/host'
+import type { KitCommentAnchor, KitShownThread, StoredKdmState } from '@kition/base/protocol'
 
 declare global {
   interface Window {

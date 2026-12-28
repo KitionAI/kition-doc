@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CollaborationOverlay, useHistoryAuthors, useKitEditor, useLeases, usePresence, type CollaborationLocate, type KitCanvasView, type KitEngine, type KitPresence, type RasterRect } from '@kition/sdk/editor'
+import { CollaborationOverlay, useHistoryAuthors, useKitEditor, useLeases, usePresence, type CollaborationLocate, type KitCanvasView, type KitEngine, type KitPresence, type RasterRect } from '@kition/base/editor'
 import type { PlacedCaret } from './presenceMarks'
 
 type Target = Parameters<CollaborationLocate>[0]

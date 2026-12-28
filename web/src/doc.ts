@@ -1,4 +1,4 @@
-import type { KitEngineInfo, RasterRect } from '@kition/sdk/editor'
+import type { KitEngineInfo, RasterRect } from '@kition/base/editor'
 import type { CaretRect } from './followCaret'
 
 /** What the editor reads from the engine's `inspect()`. */

@@ -7,7 +7,7 @@
  * other text pastes as text, HTML as HTML, a picture as a picture. An agent never sees this
  * clipboard (the engine's paste gate); this is the person's paste.
  */
-import { base64, toast } from '@kition/sdk/editor'
+import { base64, toast } from '@kition/base/editor'
 import { leavesPictures } from './pastedPictures'
 
 export type Clip = { text: string; html: string; image: Blob | null }

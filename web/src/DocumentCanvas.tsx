@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
-import { KitDocumentCanvas, useKitEditor, useReadOnly, type KitCanvasView, type RasterRect, type RasterView } from '@kition/sdk/editor'
+import { KitDocumentCanvas, useKitEditor, useReadOnly, type KitCanvasView, type RasterRect, type RasterView } from '@kition/base/editor'
 import { Scrollbar } from '@kition/tessera/ui'
 import { initialPageView } from './pageView'
 import { useDocWheel } from './useDocWheel'

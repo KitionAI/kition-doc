@@ -28,7 +28,7 @@ import {
   type ZoomControlOptions,
   isOpenableUrl,
   toast,
-} from '@kition/sdk/editor'
+} from '@kition/base/editor'
 import manifest from '../../kit.json'
 import { DocFrame, PaletteAction, RegexOption } from './DocFrame'
 import { engineManifest } from './engine'

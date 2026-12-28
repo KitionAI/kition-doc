@@ -16,7 +16,7 @@
  * (keys.ts) and keyboard safety net (focus.ts) leave them alone.
  */
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
-import type { KitCanvasHandle } from '@kition/sdk/editor'
+import type { KitCanvasHandle } from '@kition/base/editor'
 import type { CaretRect } from './followCaret'
 
 /** The longest composition sent to the engine, in characters (the engine shows no more). */

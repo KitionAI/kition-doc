@@ -1,5 +1,5 @@
 import { AudioLinesIcon, FileDiffIcon as FileDiff, GaugeIcon, PlayIcon, SkipBackIcon, SkipForwardIcon, SquareIcon } from '@kition/tessera/icons/react'
-import { CommandButton, CommandItem, CommandTab, MenuSeparator, RibbonGroup, RibbonMenu, useEngineQuery, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { CommandButton, CommandItem, CommandTab, MenuSeparator, RibbonGroup, RibbonMenu, useEngineQuery, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { Labelled } from './Labelled'
 
 /**

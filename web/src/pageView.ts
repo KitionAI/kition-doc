@@ -1,4 +1,4 @@
-import type { RasterRect, RasterView } from '@kition/sdk/editor'
+import type { RasterRect, RasterView } from '@kition/base/editor'
 
 const PAGE_GAP = 20
 

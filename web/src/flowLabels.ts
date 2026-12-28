@@ -1,5 +1,5 @@
-import type { OverlayDrawer } from '@kition/sdk/editor'
-import { overlayCss } from '@kition/sdk/editor'
+import type { OverlayDrawer } from '@kition/base/editor'
+import { overlayCss } from '@kition/base/editor'
 
 /**
  * The labels of the header and footer areas while one of them is edited: the engine draws a dashed

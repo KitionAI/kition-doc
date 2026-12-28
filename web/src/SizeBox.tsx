@@ -1,4 +1,4 @@
-import { toast, useKitEditor, useReadOnly } from '@kition/sdk/editor'
+import { toast, useKitEditor, useReadOnly } from '@kition/base/editor'
 import { ComboInput, type ComboInputOption } from '@kition/tessera/ui'
 import { SIZES } from './doc'
 import { CHINESE_SIZES, sizeLabel, sizeOf } from './fontSizes'

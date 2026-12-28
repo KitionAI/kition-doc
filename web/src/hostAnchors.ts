@@ -1,5 +1,5 @@
-import type { KitCommentAnchor, KitShownThread } from '@kition/sdk/protocol'
-import type { RasterRect } from '@kition/sdk/editor'
+import type { KitCommentAnchor, KitShownThread } from '@kition/base/protocol'
+import type { RasterRect } from '@kition/base/editor'
 
 /**
  * Comment anchors on the pages (KitCommon CM-C3, CM-C8): the selection as an anchor (the engine's

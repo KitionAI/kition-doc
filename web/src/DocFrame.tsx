@@ -1,5 +1,5 @@
 import { useImperativeHandle, type Ref } from 'react'
-import { Checkbox, EditorFrame, useFrameFind, useFramePalette, useKitEditor, type EditorFrameProps } from '@kition/sdk/editor'
+import { Checkbox, EditorFrame, useFrameFind, useFramePalette, useKitEditor, type EditorFrameProps } from '@kition/base/editor'
 
 /** The editor frame; its comments panel reads and writes the document's own threads (D2). */
 export function DocFrame(props: EditorFrameProps) {

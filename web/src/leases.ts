@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
-import { colourOf, kitLeases, withObjectLease, type HostConnection, type KitEngine, type KitSession, type Strings } from '@kition/sdk/editor'
-import { KitRpcError } from '@kition/sdk/protocol'
+import { colourOf, kitLeases, withObjectLease, type HostConnection, type KitEngine, type KitSession, type Strings } from '@kition/base/editor'
+import { KitRpcError } from '@kition/base/protocol'
 import type { DocInfo } from './doc'
 import { agentCommandScopes, leaseDispatch, type LeaseKit } from './leaseDispatch'
 

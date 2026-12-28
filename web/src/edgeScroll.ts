@@ -13,7 +13,7 @@
  * view follows the caret only once the press is let go (followCaret.ts): during the drag the
  * view is this timer's.
  */
-import type { KitPointer, KitTool } from '@kition/sdk/editor'
+import type { KitPointer, KitTool } from '@kition/base/editor'
 
 type Context = Parameters<KitTool['begin']>[1]
 type Gesture = NonNullable<ReturnType<KitTool['begin']>>

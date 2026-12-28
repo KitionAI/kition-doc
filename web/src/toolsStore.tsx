@@ -8,7 +8,7 @@
  * (`toolsProxy`), whose members are the latest answer's when they are read.
  */
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentProps } from 'react'
-import { useEngineTools, type KitTools, type RasterRect } from '@kition/sdk/editor'
+import { useEngineTools, type KitTools, type RasterRect } from '@kition/base/editor'
 import { ViewerCanvas } from './ViewerCanvas'
 import { DocumentCanvas } from './DocumentCanvas'
 import { edgeScrolling } from './edgeScroll'

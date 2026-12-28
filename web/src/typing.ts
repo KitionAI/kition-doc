@@ -13,7 +13,7 @@
  * key, a press, an input method, a paste) closes the gathering, so the keys after it are typed after it.
  */
 import { useEffect, useMemo, useRef } from 'react'
-import type { KitEngine, KitTools } from '@kition/sdk/editor'
+import type { KitEngine, KitTools } from '@kition/base/editor'
 
 /** What the gathering needs of the editor's session. */
 export type TypingSession = {

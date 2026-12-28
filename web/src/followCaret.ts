@@ -8,7 +8,7 @@
  * (the edge scroll is the drag's).
  */
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
-import type { KitCanvasHandle } from '@kition/sdk/editor'
+import type { KitCanvasHandle } from '@kition/base/editor'
 
 /** Where the caret is on the canvas, in points (`inspect().caret`). */
 export type CaretRect = { page: number; x: number; top: number; height: number }

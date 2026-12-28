@@ -1,5 +1,5 @@
 import { type MutableRefObject } from 'react'
-import { PICTURE_TYPES, base64, useHostPick, useKitEditor } from '@kition/sdk/editor'
+import { PICTURE_TYPES, base64, useHostPick, useKitEditor } from '@kition/base/editor'
 import { FontDialog } from './FontDialog'
 import { LinkDialog } from './LinkDialog'
 import { ParagraphDialog } from './ParagraphDialog'

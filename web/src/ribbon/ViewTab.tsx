@@ -1,5 +1,5 @@
 import { BookOpenIcon as BookOpen, FileTextIcon as FileText, GlobeIcon as Globe, ListTreeIcon as ListTree, MaximizeIcon as Maximize, ScanSearchIcon as ScanSearch, StretchHorizontalIcon as StretchHorizontal, FileIcon as File, NotebookTextIcon as NotebookText, PanelLeftIcon as PanelLeft } from '@kition/tessera/icons/react'
-import { CommandButton, RibbonButton, RibbonGroup, RibbonStack, useKitEditor } from '@kition/sdk/editor'
+import { CommandButton, RibbonButton, RibbonGroup, RibbonStack, useKitEditor } from '@kition/base/editor'
 import type { ViewState } from '../doc'
 import { useDocQueries } from '../queries'
 

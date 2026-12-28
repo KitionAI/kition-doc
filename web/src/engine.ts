@@ -1,4 +1,4 @@
-import type { HostConnection, KitModuleManifest } from '@kition/sdk/editor'
+import type { HostConnection, KitModuleManifest } from '@kition/base/editor'
 import { canvasColor } from './backdrop'
 import { onMac } from './keys'
 import kit from '../../kit.json'

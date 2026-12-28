@@ -1,4 +1,4 @@
-import { Button, useKitEditor } from '@kition/sdk/editor'
+import { Button, useKitEditor } from '@kition/base/editor'
 import { Panel } from '@kition/tessera/ui'
 import { useDocQueries } from './queries'
 

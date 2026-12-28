@@ -41,7 +41,7 @@ import {
   UnfoldVerticalIcon as UnfoldVertical,
   type IconComponent,
 } from '@kition/tessera/icons/react'
-import { Button, IconButton, MenuButton, MenuItem, useFrameComments, useKitEditor, type KitCanvasHandle, type KitCanvasView } from '@kition/sdk/editor'
+import { Button, IconButton, MenuButton, MenuItem, useFrameComments, useKitEditor, type KitCanvasHandle, type KitCanvasView } from '@kition/base/editor'
 import type { DocInfo, FormatState } from './doc'
 import { useDocQueries } from './queries'
 import { FontBox } from './FontBox'

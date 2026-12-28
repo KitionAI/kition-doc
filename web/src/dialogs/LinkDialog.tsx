@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { TextInput, useKitEditor } from '@kition/sdk/editor'
+import { TextInput, useKitEditor } from '@kition/base/editor'
 import { DialogShell, Row } from './Shell'
 
 /**

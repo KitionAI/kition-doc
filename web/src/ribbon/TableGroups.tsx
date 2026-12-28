@@ -1,5 +1,5 @@
 import { TextAlignCenterIcon as AlignCenter, Grid2x2Icon as Grid2x2, PaintBucketIcon as PaintBucket } from '@kition/tessera/icons/react'
-import { CommandItem, RibbonGroup, RibbonMenu, useKitEditor } from '@kition/sdk/editor'
+import { CommandItem, RibbonGroup, RibbonMenu, useKitEditor } from '@kition/base/editor'
 import { ColorChoices } from '../ColorMenus'
 
 /**

@@ -7,10 +7,10 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   resolve: {
-    // @kition/sdk may be linked from kition-sdk (KITION_LINK=1); one React for the page.
+    // @kition/base may be linked from kition-sdk (KITION_LINK=1); one React for the page.
     dedupe: ['react', 'react-dom'],
   },
-  optimizeDeps: { exclude: ['@kition/sdk'] },
+  optimizeDeps: { exclude: ['@kition/base'] },
   worker: { format: 'es' },
   server: {
     port: 5181,

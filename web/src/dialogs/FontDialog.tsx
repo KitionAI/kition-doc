@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Checkbox, Select, TextInput, toast, useKitEditor } from '@kition/sdk/editor'
+import { Checkbox, Select, TextInput, toast, useKitEditor } from '@kition/base/editor'
 import { ColorMenu, ComboInput, MenuButton, SwatchButton } from '@kition/tessera/ui'
 import { hex, rgbColor } from '../ColorMenus'
 import { SIZES, type FormatState, type FormatStateAnswer } from '../doc'

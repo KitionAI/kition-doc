@@ -9,7 +9,7 @@
  * text. While the box is open the selection stays as it was, shown on the pages.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Button, TextInput, Textarea, toast, useFrameComments, useKitEditor, type CommentAnchor, type KitCanvasView } from '@kition/sdk/editor'
+import { Button, TextInput, Textarea, toast, useFrameComments, useKitEditor, type CommentAnchor, type KitCanvasView } from '@kition/base/editor'
 import { focusText } from './focus'
 
 /** What a suggestion is made on: the selection's anchor and the start of its line, in canvas points. */

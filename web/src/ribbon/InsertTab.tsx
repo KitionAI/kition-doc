@@ -17,7 +17,7 @@ import {
   toast,
   useHostPick,
   useKitEditor,
-} from '@kition/sdk/editor'
+} from '@kition/base/editor'
 import { PicturesUnavailable, keepPicture } from '../assets'
 import { Gallery } from '@kition/tessera/ui'
 

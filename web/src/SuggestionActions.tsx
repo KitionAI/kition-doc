@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Button, type CommentThreadData } from '@kition/tessera/ui'
-import { useFrameComments, type Strings } from '@kition/sdk/editor'
+import { useFrameComments, type Strings } from '@kition/base/editor'
 import { suggestionsOf, type Suggestion } from './suggestions'
 
 export const NO_SUGGESTIONS: ReadonlyMap<string, Suggestion> = new Map()

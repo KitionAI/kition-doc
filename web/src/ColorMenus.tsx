@@ -7,7 +7,7 @@
  * `w:highlight` and No Color; a highlight is one of those, so there is no typed colour. Each choice
  * is one command; no swatch is marked.
  */
-import { toast, useKitEditor } from '@kition/sdk/editor'
+import { toast, useKitEditor } from '@kition/base/editor'
 import { ColorMenu } from '@kition/tessera/ui'
 import type { StoredColor } from './doc'
 

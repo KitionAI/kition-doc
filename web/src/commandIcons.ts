@@ -5,7 +5,7 @@
  * menu's Options submenu is keyed by its menu path, which holds its label in the person's language
  * (`registerFileMenuIcons`, once the phrases are loaded).
  */
-import { registerCommandIcons, type Phrases } from '@kition/sdk/editor'
+import { registerCommandIcons, type Phrases } from '@kition/base/editor'
 import { FileOutputIcon, FileTextIcon, SettingsIcon, ALargeSmallIcon, ArrowLeftRightIcon, BookmarkIcon, CaseLowerIcon, CaseUpperIcon, ContactIcon, EraserIcon, EyeOffIcon, GaugeIcon, HighlighterIcon, LibraryIcon, LinkIcon, ListChecksIcon, MailIcon, MoveIcon, PackageIcon, PuzzleIcon, QuoteIcon, RepeatIcon, RotateCwIcon, StampIcon, StarIcon, StrikethroughIcon, TypeIcon, UnderlineIcon, WandSparklesIcon } from '@kition/tessera/icons/react'
 
 registerCommandIcons({

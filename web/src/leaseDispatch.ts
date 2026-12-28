@@ -1,4 +1,4 @@
-import type { HostConnection, KitEngine, KitLease, KitLeases, KitSession, LeaseOptions, LeaseOutcome, Strings } from '@kition/sdk/editor'
+import type { HostConnection, KitEngine, KitLease, KitLeases, KitSession, LeaseOptions, LeaseOutcome, Strings } from '@kition/base/editor'
 import type { DocInfo } from './doc'
 
 type Session = KitSession<DocInfo>

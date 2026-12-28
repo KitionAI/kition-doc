@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
-import { drawEngineOverlays, useKitEditor, type EngineToolResponse, type KitPointer, type KitTool, type RasterRect } from '@kition/sdk/editor'
+import { drawEngineOverlays, useKitEditor, type EngineToolResponse, type KitPointer, type KitTool, type RasterRect } from '@kition/base/editor'
 import { DocumentCanvas } from './DocumentCanvas'
 import { edgeScrolling } from './edgeScroll'
 

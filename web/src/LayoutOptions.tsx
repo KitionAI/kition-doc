@@ -7,7 +7,7 @@
  */
 import { useEffect } from 'react'
 import { RotateCwIcon as RotateCw, TextWrapIcon as WrapText } from '@kition/tessera/icons/react'
-import { CommandButton, CommandItem, ContextMenu, IconButton, MenuItem, MenuSeparator, RibbonGroup, RibbonMenu, useKitEditor, type ContextMenuPoint, type KitCanvasView } from '@kition/sdk/editor'
+import { CommandButton, CommandItem, ContextMenu, IconButton, MenuItem, MenuSeparator, RibbonGroup, RibbonMenu, useKitEditor, type ContextMenuPoint, type KitCanvasView } from '@kition/base/editor'
 import type { PictureBox } from './doc'
 import { focusText, keyboardLost } from './focus'
 

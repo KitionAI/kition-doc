@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Checkbox, Select, TextInput, useKitEditor } from '@kition/sdk/editor'
+import { Checkbox, Select, TextInput, useKitEditor } from '@kition/base/editor'
 import { DialogShell, Row, numberOf, shown } from './Shell'
 
 /**

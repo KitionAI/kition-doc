@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
-import { connectHost, createKitStrings, loadPhrases, toast } from '@kition/sdk/editor'
-import '@kition/sdk/editor/styles.css'
+import { connectHost, createKitStrings, loadPhrases, toast } from '@kition/base/editor'
+import '@kition/base/editor/styles.css'
 import './app.css'
 import { App } from './App'
 import { PICTURES_WAIT_MS, Saves, answersAfter, ownFile, type PageAssets } from './assets'

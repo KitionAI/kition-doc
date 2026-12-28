@@ -5,7 +5,7 @@
  * scrolls as the canvas does.
  */
 import { useEffect, type RefObject } from 'react'
-import type { KitCanvasHandle } from '@kition/sdk/editor'
+import type { KitCanvasHandle } from '@kition/base/editor'
 import { notchZoom, pinchZoom, wheelNotches, zoomAround } from './zoom'
 
 export function useDocWheel(region: RefObject<HTMLElement | null>, canvas: RefObject<KitCanvasHandle | null>) {

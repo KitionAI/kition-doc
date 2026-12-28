@@ -1,6 +1,6 @@
 // KitCommon 1.0's shared editor test on the Doc kit's sample, through the development host:
 // node tests/common.mjs [chromium|webkit]. kition-sdk's `checkCommonEditor`
-// (`@kition/sdk/dev-host/common-smoke`) checks what the editor frame draws for every kit: the status
+// (`@kition/base/dev-host/common-smoke`) checks what the editor frame draws for every kit: the status
 // bar, the export button and the export dialog with the manifest's formats and Cancel before
 // Export, the File menu's rows in their order, the comments button and panel, the find bar, the
 // command palette and the zoom control. Keys this kit's commands hold (Mod+Shift+E Track Changes,
@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
-import { checkCommonEditor } from '@kition/sdk/dev-host/common-smoke'
+import { checkCommonEditor } from '@kition/base/dev-host/common-smoke'
 
 const manifest = JSON.parse(readFileSync(new URL('../../kit.json', import.meta.url), 'utf8'))
 const which = process.argv[2] === 'webkit' ? 'webkit' : 'chromium'
