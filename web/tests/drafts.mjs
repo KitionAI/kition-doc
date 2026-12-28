@@ -37,7 +37,7 @@ const holds = async (text, draft = false) => (await body(draft)).some((line) => 
 /** The person clicks into the page's first lines and types `text` at the end of that paragraph. */
 const typeByHand = async (text) => {
   const region = await kit.getByTestId('doc-canvas-region').boundingBox()
-  await page.mouse.click(region.x + 340, region.y + 300)
+  await page.mouse.click(region.x + 435, region.y + 230)
   await page.keyboard.press('End')
   await page.keyboard.type(text)
   await until(() => holds(text), `the person's "${text}" shows`)

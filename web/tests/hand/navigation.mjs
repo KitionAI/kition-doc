@@ -43,7 +43,7 @@ const list = [
     const gamma = paragraphs.indexOf('Gamma')
     assert(await e.until(async () => (await caretBlock(e)) === gamma), 'a press puts the caret at its heading')
     await e.wait(400)
-    const place = await e.textPoint(gamma, 1)
+    const place = await e.textPoint(gamma, 0)
     const surface = await e.surface()
     assert(place && place.y > surface.y && place.y < surface.y + surface.height / 3, `the heading is near the top (${place?.y} in ${surface.y}+${surface.height})`)
     assert.equal(await e.zoom(), zoom, 'at the same zoom')
