@@ -2,9 +2,9 @@ import type { RasterRect, RasterView } from '@kition/sdk/editor'
 
 const PAGE_GAP = 20
 
-/** Document coordinates are points: 96 CSS pixels per inch is 4/3 pixels per point. */
+/** A document opens at 100% (a CSS pixel per point), or smaller where its page is wider than the window. */
 export function initialPageView(page: RasterRect, width: number): RasterView {
-  const zoom = Math.min(96 / 72, Math.max(0.01, (width - 64) / (page.x1 - page.x0 + 48)))
+  const zoom = Math.min(1, Math.max(0.01, (width - 64) / (page.x1 - page.x0 + 48)))
   return { zoom, x: (page.x0 + page.x1) / 2 - width / (2 * zoom), y: page.y0 - PAGE_GAP / zoom }
 }
 

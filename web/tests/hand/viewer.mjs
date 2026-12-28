@@ -272,7 +272,7 @@ await segments('viewer', [
       run('select.text', { text: 'bravo' })
       run('comment.add', { body: 'A note for the reader' })
     })
-    await e.kit.getByTestId('doc-comments').click()
+    // The panel opens with a document that has comments.
     const panel = e.kit.getByTestId('doc-comments-panel')
     assert.ok(await e.until(async () => (await panel.textContent()).includes('A note for the reader')))
     assert.equal(await e.kit.getByTestId('doc-comments-panel-new').count(), 0)

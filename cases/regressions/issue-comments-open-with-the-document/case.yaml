@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-comments-open-with-the-document
+feature: doc.review.comments
+intent: >-
+  A document that has an open comment thread opens with the comments panel beside it, for an
+  editor and for a commenter; without comments, with resolved ones only, or in a window with no
+  room beside the page the panel stays closed.
+layer: gate
+source:
+  kind: issue
+  from: The comments of a document did not show until the panel was opened (2026-12-27)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, --test, web/src/openComments.test.mjs]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-panel.mjs, chromium]
+  - exec:
+      cmd: [pnpm, --dir, web, exec, node, tests/comment-suggestions.mjs, chromium]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-27"

@@ -36,8 +36,8 @@ const view = async () => {
   const { pages } = await page.evaluate(async () => window.devHost.connection().ai.inspect().then((i) => i.details ?? i))
   const first = pages[0].area
   // The editor opens as src/pageView.ts places it: the first page's width plus margins, at most
-  // 96 CSS pixels per inch (4/3 px per point), centred, its top 20 px below the canvas top.
-  const zoom = Math.min(96 / 72, Math.max(0.01, (surface.width - 64) / (first.width + 48)))
+  // 100% (1 px per point), centred, its top 20 px below the canvas top.
+  const zoom = Math.min(1, Math.max(0.01, (surface.width - 64) / (first.width + 48)))
   const vx = first.x + first.width / 2 - surface.width / (2 * zoom)
   const vy = first.y - 20 / zoom
   return (pageIndex, x, y) => {

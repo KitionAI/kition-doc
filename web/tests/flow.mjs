@@ -49,7 +49,7 @@ try {
   step('Chinese tab names from the upstream catalog', (await kit.getByTestId('ribbon-tab-home').textContent()) === '开始')
   step('status shows pages and words', /第 1 页/.test(await kit.getByTestId('doc-status').textContent()))
   const zoom = Number((await kit.getByTestId('kit-zoom').inputValue())?.replace('%', ''))
-  step('opens at page width', zoom > 100, `${zoom}%`)
+  step('opens at 100%', zoom === 100, `${zoom}%`)
   step('no header tab in the body', (await kit.getByTestId('ribbon-tab-headerFooter').count()) === 0)
 
   // Click into the first paragraph and type Chinese through an input method.

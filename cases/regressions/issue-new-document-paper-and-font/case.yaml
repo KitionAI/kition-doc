@@ -1,0 +1,33 @@
+format: 1
+id: regressions/issue-new-document-paper-and-font
+feature: doc.editor.new-document
+intent: >-
+  A document a person starts is on A4 paper with a font and a language for its Chinese text (宋体,
+  新細明體 for a person whose language is Traditional Chinese; none for Japanese and Korean), has
+  nothing to save, and keeps both through a save as .kdoc and .docx. The document an agent or a
+  script makes stays US Letter.
+layer: gate
+source:
+  kind: issue
+  from: A new document was US Letter and its Chinese text had no font (2026-12-27)
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-kit
+      test: blank_document
+      filter: a_persons_new_document_is_a4_with_a_chinese_font
+  - cargo-test:
+      package: kition-doc-kit
+      test: blank_document
+      filter: a_persons_new_document_keeps_its_paper_and_font_in_its_file
+  - cargo-test:
+      package: kition-doc-kit
+      test: blank_document
+      filter: the_document_agents_make_stays_letter
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

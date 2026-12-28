@@ -35,6 +35,9 @@
 - The Font box shows the Chinese font at a Chinese heading that has a bookmark.
 - The edges of table cells without a border show as light dashed lines while you edit. They are not printed.
 - Notices such as Saved appear above the status bar and no longer cover the ribbon.
+- A new document is on A4 paper, with a Chinese font for its Chinese text.
+- The comments panel opens with a document that has open comments.
+- A document opens at 100%.
 
 ## 0.2.2026122801
 

@@ -3,6 +3,7 @@ import { CommentMarker, CommentThread, useFrameComments, useKitEditor, type KitC
 import type { KitCommentAnchor } from '@kition/sdk/protocol'
 import { hostMarks, locatedList, type HostMark, type LocatedAnchor } from './hostAnchors'
 import { focusText } from './focus'
+import { opensWithComments } from './openComments'
 
 /**
  * Where comment threads are on the pages (KitCommon CM-C8). The editor frame lists the document's
@@ -39,6 +40,19 @@ export function CommentPlacesOf({ query, revision, onPlaces, onThreads, onCompos
   onComposing: (composing: boolean) => void
 }) {
   const comments = useFrameComments()
+  // A document with comments opens with the panel beside it; from then on the panel is the
+  // person's: comments added later, or the file read again, do not open it.
+  const { session } = useKitEditor()
+  const loaded = session.doc != null
+  const setShown = comments?.setShown
+  const asked = useRef(false)
+  useEffect(() => {
+    if (!loaded || !setShown || asked.current) return
+    asked.current = true
+    void query<unknown>('comment.list', {}).then((answer) => {
+      if (opensWithComments(answer, window.innerWidth)) setShown(true)
+    })
+  }, [loaded, query, setShown])
   const composing = comments?.panelProps.newThread != null
   const latestComposing = useRef(onComposing)
   latestComposing.current = onComposing

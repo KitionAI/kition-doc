@@ -3,7 +3,7 @@
  * the pointer; a trackpad pinch stays continuous. The status bar's − and + go 10 points at a time
  * to a multiple of 10 (113% → 120% → 130%: Tessera's ZoomControl with `step="tens"`). Every way
  * stays within 10%–500%. The zoom is the view's (a person's setting, never a change of the
- * document). The percentage is CSS pixels per point: the page opens at 133% (`pageView.ts`).
+ * document). The percentage is CSS pixels per point: the page opens at 100% (`pageView.ts`).
  */
 import type { KitCanvasHandle, RasterRect } from '@kition/sdk/editor'
 

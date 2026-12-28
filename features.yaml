@@ -337,6 +337,15 @@ features:
     gap: "Export, print and previews never take the host's canvas color by design. The rulers and the navigation pane are not checked in the dark scheme yet."
     cases: [regressions/issue-dark-backdrop]
     since: "2026-11-19"
+  - id: doc.editor.new-document
+    title: "A document a person starts: A4 paper, and Chinese text in a Chinese font (宋体, or 新細明體 for Traditional Chinese)"
+    dimension: [function, conversion]
+    priority: P1
+    status: has
+    paths: [bindings/wasm/src/blank.rs, bindings/wasm/src/lib.rs, bindings/wasm/tests/blank_document.rs]
+    gap: "Agents and scripts still start from US Letter without a Chinese font. The Latin text of a new document stays in Aptos at 12 pt. Japanese and Korean text has no font of its own in a new document."
+    cases: [regressions/issue-new-document-paper-and-font]
+    since: "2026-12-27"
   - id: doc.editor.page-view
     title: Document pages open at a readable scale with corner guides at their body margins
     dimension: [function, fidelity, data-safety]
@@ -353,7 +362,7 @@ features:
     commands: [paragraph.addSpaceBefore, format.subscript, format.superscript, edit.find, edit.goto, view.marks, link.insert, edit.selectAll, edit.redo]
     paths: [web/src/focus.ts, web/src/keys.ts, web/src/zoom.ts, web/src/useDocWheel.ts, web/src/App.tsx, web/src/DocumentCanvas.tsx, web/src/ribbon/HomeTab.tsx, web/src/ribbon/InsertTab.tsx, web/src/ribbon/LayoutTab.tsx, web/src/ribbon/ViewTab.tsx, web/src/strings.ts, web/tests/hand/harness.mjs, web/tests/hand/focus.mjs, web/tests/hand/zoom.mjs, web/tests/hand/keys.mjs, web/tests/hand/menus.mjs]
     target: "WPS Office"
-    gap: "Checked in the development host only: whether Kition Desktop gives the editor the keyboard as a file opens is the host's part. The percentage counts CSS pixels per point, so the page opens at 133% (a CSS pixel per point is 100%); showing the opening size as 100% waits for a maintainer (the page-view tests assert 133%). The caret's line, not only its page, is kept in view by `doc.editor.caret-in-view`. Go To opens the generic parameters (a page, a bookmark, a paragraph): it has no window of its own. A real mouse notch's delta and a trackpad pinch are checked with synthetic wheel events only."
+    gap: "Checked in the development host only: whether Kition Desktop gives the editor the keyboard as a file opens is the host's part. The percentage counts CSS pixels per point, and the page opens at 100% (a CSS pixel per point). The caret's line, not only its page, is kept in view by `doc.editor.caret-in-view`. Go To opens the generic parameters (a page, a bookmark, a paragraph): it has no window of its own. A real mouse notch's delta and a trackpad pinch are checked with synthetic wheel events only."
     cases: [regressions/issue-first-key, regressions/issue-focus-after-find, regressions/issue-ribbon-menus, regressions/issue-page-change-keeps-zoom, regressions/issue-cmd-0, regressions/issue-wheel-zoom-step, regressions/issue-select-all-keeps-view, regressions/issue-find-keys, regressions/issue-find-as-you-type, doc.editor.keyboard-and-zoom/status-bar-zoom, doc.editor.keyboard-and-zoom/agent-push-keeps-view, doc.editor.keyboard-and-zoom/editor-keys, doc.editor.keyboard-and-zoom/styles-panel-closes]
     since: "2026-11-28"
   - id: doc.editor.system-clipboard
@@ -1016,7 +1025,7 @@ features:
     target: "Word"
     gap: "Behaviour the OOXML specification leaves open (what copying, cutting and deleting commented text does to a comment) follows the specification; the comment author's principal id is not kept in a .docx, so after reopening a file a comment is its author's by display name."
     since: "2026-11-17"
-    cases: [regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting, regressions/issue-deleted-comment-text, regressions/issue-copied-comments, regressions/issue-comment-across-paragraphs, doc.review.comments/scale-2000-threads, doc.review.comments/editor-roundtrip, regressions/issue-comment-edit-by-author, doc.review.comments/sample-matrix, regressions/issue-people-without-comments, regressions/issue-people-presence-provider, regressions/issue-comments-at-scale, regressions/issue-undo-reads-whole-view, doc.review.comments/panel-search-filter-sort, doc.review.comments/by-hand, regressions/issue-selection-after-new-comment, regressions/issue-commenter-reopen, doc.review.comments/agent]
+    cases: [regressions/issue-comments-open-with-the-document, regressions/issue-comment-by-caret, regressions/issue-note-comment-anchors, regressions/issue-comment-rights, regressions/issue-new-comment-parts, regressions/issue-reply-ranges, regressions/issue-comment-edit-formatting, regressions/issue-deleted-comment-text, regressions/issue-copied-comments, regressions/issue-comment-across-paragraphs, doc.review.comments/scale-2000-threads, doc.review.comments/editor-roundtrip, regressions/issue-comment-edit-by-author, doc.review.comments/sample-matrix, regressions/issue-people-without-comments, regressions/issue-people-presence-provider, regressions/issue-comments-at-scale, regressions/issue-undo-reads-whole-view, doc.review.comments/panel-search-filter-sort, doc.review.comments/by-hand, regressions/issue-selection-after-new-comment, regressions/issue-commenter-reopen, doc.review.comments/agent]
   - id: doc.review.comment-mentions
     title: "Comments mention people: @Name in the text, the people and their places kept with the comment"
     dimension: [function, conversion, collab]

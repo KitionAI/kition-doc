@@ -29,9 +29,8 @@ Mac; where neither says, Kition Doc keeps its own behaviour.
 5. **Find stays a bar under the ribbon**, not WPS's small window: it does not cover the text
    either. Its behaviour is WPS's (Ctrl+H for Replace, Enter for the next match, the match scrolled
    into view and selected, Escape leaving it selected and the keyboard in the text).
-6. **The zoom's 100 % is a point drawn as 4/3 CSS pixels** (Word's 100 %), which is the size a
-   document opens at; WPS's 100 % is smaller. The status bar still shows that size as 133 % until a
-   maintainer approves changing the page-view case that asserts it.
+6. **The zoom's 100 % is a point drawn as one CSS pixel**, which is the size a document opens at,
+   as in WPS; Word's 100 % is 4/3 CSS pixels per point.
 7. **Cmd+wheel zooms**, by WPS's step (10 points a notch, as Ctrl+wheel). WPS scrolls with it.
 8. **The selection is the theme's colour**, not WPS's grey; a selected picture has no tint.
 

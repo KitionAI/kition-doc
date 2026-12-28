@@ -38,8 +38,8 @@ only depend on crates in lower layers.
 4. **Draw:** `kition-doc-kit` paints pages through `render` (CPU raster, pixel-aligned) for
    Kition's in-page editor; PDF export walks the same display list through `pdf`. Two caches,
    both in `bindings/wasm`: at 1 : 1 (a 100 % zoom on a 1x screen) whole pages are kept per
-   revision (`lib.rs`, up to 24 pages); at any other zoom (the editor opens at 133 %, and
-   every zoom on a 2x screen is not 1 : 1) pages are drawn and kept in bands 128 screen pixels
+   revision (`lib.rs`, up to 24 pages); at any other zoom (every
+   zoom on a 2x screen is one) pages are drawn and kept in bands 128 screen pixels
    high on the canvas's pixel grid until the document or the zoom changes (`bands.rs`), so a
    scroll draws only the bands it uncovers and typing only those its changed lines reach
    (`damage.rs`).

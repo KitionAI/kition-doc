@@ -1,10 +1,20 @@
 // The page the status bar names (pageView.ts).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pageInView } from './pageView.ts'
+import { initialPageView, pageInView } from './pageView.ts'
 
 const pages = [0, 1, 2, 3].map((index) => ({ x0: 0, y0: index * 820, x1: 600, y1: index * 820 + 800 }))
 const caret = { page: 0, x: 72, top: 100, height: 14 }
+
+test('a document opens at 100%, its page centred, or smaller in a narrow window', () => {
+  const page = { x0: 24, y0: 24, x1: 636, y1: 816 }
+  const wide = initialPageView(page, 2048)
+  assert.equal(wide.zoom, 1)
+  assert.equal(wide.x + 2048 / 2, 330)
+  assert.equal(wide.y, 4)
+  assert.equal(initialPageView(page, 724).zoom, 1)
+  assert(Math.abs(initialPageView(page, 394).zoom - 0.5) < 1e-9)
+})
 
 test('the caret names the page while it is in view', () => {
   assert.equal(pageInView(pages, caret, 0, { y: -20, height: 1000, zoom: 1 }), 0)

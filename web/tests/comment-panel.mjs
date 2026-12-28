@@ -136,6 +136,7 @@ try {
 
   // Mia's thread, mentioning Ann: `@An` offers the host's Ann Lee.
   await selectAsPerson('charged particles')
+  step('opened without comments, the panel stays closed, also when comments come in', (await panel().count()) === 0)
   await showPanel()
   await kit.getByTestId('doc-comments-panel-new').click()
   const composer = 'doc-comments-panel-composer'
@@ -234,7 +235,7 @@ try {
   const mentionsAfter = (await comments()).flatMap((each) => each.comments.map((comment) => [comment.body, comment.mentions ?? []]))
   const byName = mentionsBefore.map(([body, mentions]) => [body, mentions.map((mention) => ({ ...mention, person: mention.name }))])
   step('opened again, comment.list gives the same mentions by name', JSON.stringify(mentionsAfter) === JSON.stringify(byName), `${JSON.stringify(byName)} / ${JSON.stringify(mentionsAfter)}`)
-  await showPanel()
+  step('a document with comments opens with the panel', await until(async () => (await panel().count()) === 1))
   step('and the panel marks them', await until(async () => (await marked(thread('Please check'), 'Ann Lee').count()) === 1 && (await marked(thread('Please check'), 'Cy Wu').count()) === 1 && (await marked(thread('can you bring one'), 'Mia Park').count()) === 1))
   step('no page errors', errors.length === 0, errors.join(' | '))
 } catch (error) {

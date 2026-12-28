@@ -15,6 +15,7 @@ pub mod acts;
 pub mod agent;
 mod aim;
 mod bands;
+mod blank;
 mod check;
 pub mod collab;
 mod comments;
@@ -801,14 +802,10 @@ impl KitDocument for DocDocument {
         }
     }
 
-    /// A new, empty document (Letter, as Kition Doc's default).
+    /// A new, empty document (Letter, as Kition Doc's default). A person's New document is
+    /// [`DocDocument::create_blank`].
     fn create(name: &str, _width: u32, _height: u32) -> Result<Self, String> {
-        let mut session = files::session(kition_doc_engine::doc::Document::new());
-        session.dirty = false;
-        if is_kdoc(name) {
-            session.path = Some(name.into());
-        }
-        Ok(Self::from_session(session).named(name))
+        Ok(Self::new_document(name, kition_doc_engine::doc::Document::new()))
     }
 
     fn width(&self) -> u32 {
@@ -1690,6 +1687,23 @@ pub mod web {
     /// An origin in the KDM's commit form, the JSON array `[kind, principal, label]`.
     fn origin_of(origin: &str) -> Result<kition_doc_engine::Origin, JsError> {
         kition_doc_engine::Origin::decode(origin).ok_or_else(|| error(format!("origin is not [kind, principal, label]: {origin}")))
+    }
+
+    /// The person's language, as the page or the worker the engine runs in tells it.
+    fn language() -> String {
+        let read = |target: &JsValue, key: &str| js_sys::Reflect::get(target, &JsValue::from_str(key)).ok();
+        read(&js_sys::global(), "navigator")
+            .and_then(|navigator| read(&navigator, "language"))
+            .and_then(|language| language.as_string())
+            .unwrap_or_default()
+    }
+
+    /// The blank document a person starts (a host's New document), as a `DocDocument`
+    /// (`DocDocument::create_blank`). `DocDocument.create` makes the one for agents and scripts.
+    /// Takes `create`'s arguments.
+    #[wasm_bindgen(js_name = createBlankDocument, wasm_bindgen = kition_kit::wasm_bindgen)]
+    pub fn create_blank_document(name: &str, _width: u32, _height: u32) -> WebDocument {
+        WebDocument(crate::DocDocument::create_blank(name, &language()))
     }
 
     #[wasm_bindgen(js_class = "DocDocument", wasm_bindgen = kition_kit::wasm_bindgen)]

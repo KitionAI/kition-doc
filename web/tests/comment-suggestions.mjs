@@ -159,7 +159,7 @@ try {
   await page.goto(`${origin}/tests/host/comments.html?as=commenter`)
   await open()
   step('opened again, the suggestions and their outcomes are there', JSON.stringify((await comments()).map((t) => t.comments?.[0]?.suggest?.outcome ?? 'open')) === JSON.stringify(['accepted', 'rejected', 'open']), JSON.stringify(await comments()))
-  await showPanel()
+  step('the panel opens with the document', await until(async () => (await panel().count()) === 1))
   step('a commenter sees the open suggestion', await until(async () => (await part(OPEN, 'doc-suggestion-change').locator('ins').textContent({ timeout: 1000 })) === 'A red headlamp'))
   step('but gets no Accept or Reject', (await part(OPEN, 'doc-suggestion-accept').count()) === 0 && (await part(OPEN, 'doc-suggestion-reject').count()) === 0)
   step('the accepted one still says so', (await part(ACCEPT, 'doc-suggestion-outcome').textContent()) === 'Accepted')
