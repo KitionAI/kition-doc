@@ -15,7 +15,7 @@ use crate::package::rt;
 use crate::units::{emu, n, twips};
 use crate::xml::W;
 
-const MAX_DEPTH: usize = 24;
+const MAX_DEPTH: usize = kition_doc_doc::MAX_TABLE_DEPTH;
 
 enum Piece<'a> {
     Text(String),

@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-merge-nested-fields
 feature: doc.mailings.merge
 intent: >-
-  A field inside a quoted condition or result uses the current recipient. An unknown field stops the merge and leaves the letter intact.
+  A field inside a quoted condition or result uses the current recipient, in a text box too. An unknown field stops the merge and leaves the letter intact.
 layer: gate
 dimension: data-safety
 source:

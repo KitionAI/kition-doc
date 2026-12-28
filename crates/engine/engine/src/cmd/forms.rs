@@ -285,7 +285,7 @@ pub(crate) fn controls_in(doc: &Document, story: StoryRef) -> Vec<Control> {
 }
 
 fn walk(blocks: &Blocks, story: StoryRef, prefix: &mut Vec<u32>, out: &mut Vec<Control>, depth: usize) {
-    if depth > 16 {
+    if depth > kition_doc_doc::MAX_TABLE_DEPTH {
         return;
     }
     // The block controls the previous block was in: a control goes on while blocks side by side
@@ -1379,7 +1379,7 @@ fn holds(block: &Block, id: u32) -> bool {
 fn each_holder(doc: &mut Document, id: u32, f: &mut dyn FnMut(&mut Block)) {
     fn walk(blocks: &mut Blocks, id: u32, f: &mut dyn FnMut(&mut Block), depth: usize) {
         for b in blocks.iter_mut() {
-            if depth > 16 || !holds(b, id) {
+            if depth > kition_doc_doc::MAX_TABLE_DEPTH || !holds(b, id) {
                 continue;
             }
             let block = Arc::make_mut(b);
@@ -1618,7 +1618,7 @@ pub(super) fn last_wrapper_id(doc: &Document) -> u32 {
                     for w in t.wrap.iter().chain(t.rows.iter().flat_map(|r| &r.wrap)) {
                         *top = (*top).max(w.id);
                     }
-                    if depth < 16 {
+                    if depth < kition_doc_doc::MAX_TABLE_DEPTH {
                         for cell in t.rows.iter().flat_map(|r| &r.cells) {
                             walk(&cell.blocks, top, depth + 1);
                         }

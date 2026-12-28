@@ -2,7 +2,8 @@ format: 1
 id: regressions/issue-group-reserves-ids
 feature: doc.drawing.objects
 intent: >-
-  Grouping a picture and a shape leaves other shapes with their own ids so connectors still reach them.
+  Grouping a picture and a shape leaves other shapes with their own ids so connectors still reach them, also shapes deep
+  in nested tables.
 layer: gate
 dimension: data-safety
 source:

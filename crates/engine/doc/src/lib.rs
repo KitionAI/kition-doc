@@ -91,6 +91,10 @@ impl Block {
 
 pub type Blocks = Vec<Arc<Block>>;
 
+/// Tables inside tables go this many levels deep: a deeper one in a file is read as its text, and
+/// what goes through a document's tables goes as deep.
+pub const MAX_TABLE_DEPTH: usize = 24;
+
 /// Text boxes inside text boxes count (and show) this many levels deep.
 pub const MAX_TEXT_BOX_DEPTH: usize = 4;
 
@@ -1438,7 +1442,7 @@ fn is_counted_ideograph(c: char) -> bool {
 }
 
 fn walk(bl: &Blocks, prefix: &mut Vec<u32>, out: &mut Vec<Path>, depth: usize) {
-    if depth > 16 {
+    if depth > MAX_TABLE_DEPTH {
         return;
     }
     for (i, b) in bl.iter().enumerate() {
@@ -1478,7 +1482,7 @@ pub(crate) fn paths_of_blocks(bl: &Blocks, first: usize, last: usize) -> Vec<Pat
 }
 
 fn text_of(bl: &Blocks, out: &mut String, depth: usize) {
-    if depth > 16 {
+    if depth > MAX_TABLE_DEPTH {
         return;
     }
     for b in bl {
@@ -1557,7 +1561,7 @@ impl Document {
         fn needs(blocks: &[Arc<Block>], depth: usize, seen: &mut HashSet<u32>) -> bool {
             blocks.iter().any(|b| match &**b {
                 Block::Para(_) => false,
-                Block::Table(t) if depth < 16 => {
+                Block::Table(t) if depth < MAX_TABLE_DEPTH => {
                     t.id.is_none_or(|v| !seen.insert(v)) || t.rows.iter().any(|r| r.cells.iter().any(|c| needs(&c.blocks, depth + 1, seen)))
                 }
                 Block::Table(_) => false,
@@ -1566,7 +1570,7 @@ impl Document {
         fn fix(blocks: &mut Blocks, depth: usize, seen: &mut HashSet<u32>) -> bool {
             let mut changed = false;
             for b in blocks.iter_mut() {
-                if !matches!(&**b, Block::Table(_)) || depth >= 16 {
+                if !matches!(&**b, Block::Table(_)) || depth >= MAX_TABLE_DEPTH {
                     continue;
                 }
                 let mut probe = seen.clone();
@@ -1618,7 +1622,7 @@ impl Document {
                         }
                         _ => *missing += 1,
                     },
-                    Block::Table(t) if depth < 16 => {
+                    Block::Table(t) if depth < MAX_TABLE_DEPTH => {
                         for r in &t.rows {
                             match valid(r.props.para_id) {
                                 Some(v) if used.insert(v) => {
@@ -1661,7 +1665,7 @@ impl Document {
             fn blocks_need(blocks: &Blocks, depth: usize, seen: &mut HashSet<u32>) -> bool {
                 blocks.iter().any(|b| match &**b {
                     Block::Para(p) => valid(p.props.para_id).is_none_or(|v| !seen.insert(v)),
-                    Block::Table(t) if depth < 16 => table_needs(t, depth, seen),
+                    Block::Table(t) if depth < MAX_TABLE_DEPTH => table_needs(t, depth, seen),
                     Block::Table(_) => false,
                 })
             }
@@ -1676,7 +1680,7 @@ impl Document {
                     .iter()
                     .map(|b| match &**b {
                         Block::Para(_) => 1,
-                        Block::Table(t) if depth < 16 => table_items(t, depth),
+                        Block::Table(t) if depth < MAX_TABLE_DEPTH => table_items(t, depth),
                         Block::Table(_) => 0,
                     })
                     .sum()
@@ -1701,7 +1705,7 @@ impl Document {
                             seen.insert(v);
                         }
                     }
-                    Block::Table(t) if depth < 16 => {
+                    Block::Table(t) if depth < MAX_TABLE_DEPTH => {
                         // Copy the table only when one of its rows or paragraphs needs an id.
                         let mut probe = seen.clone();
                         if !table_needs(t, depth, &mut probe) {
@@ -1908,7 +1912,7 @@ impl Document {
     /// without listing every paragraph's path.
     pub fn any_object(&self, f: impl Fn(&InlineObject) -> bool) -> bool {
         fn any(blocks: &Blocks, f: &dyn Fn(&InlineObject) -> bool, depth: usize) -> bool {
-            depth <= 16
+            depth <= MAX_TABLE_DEPTH
                 && blocks.iter().any(|b| match &**b {
                     Block::Para(p) => p.objects.iter().any(f),
                     Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).any(|c| any(&c.blocks, f, depth + 1)),

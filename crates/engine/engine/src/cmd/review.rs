@@ -409,7 +409,7 @@ fn seen_in<'a>(blocks: impl Iterator<Item = &'a kition_doc_doc::Block>, out: &mu
     fn block(b: &kition_doc_doc::Block, out: &mut std::collections::HashMap<u32, Seen>, depth: usize) {
         match b {
             kition_doc_doc::Block::Para(p) => para(p, out),
-            kition_doc_doc::Block::Table(t) if depth < 16 => {
+            kition_doc_doc::Block::Table(t) if depth < kition_doc_doc::MAX_TABLE_DEPTH => {
                 for cell in t.rows.iter().flat_map(|r| r.cells.iter()) {
                     for b in &cell.blocks {
                         block(b, out, depth + 1);

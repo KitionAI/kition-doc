@@ -40,7 +40,7 @@ const DATASTORE: [&str; 2] =
 const SIGNED: &str = "http://www.w3.org/2000/09/xmldsig#";
 const INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 /// Deepest nesting of tables followed.
-const MAX_DEPTH: usize = 16;
+const MAX_DEPTH: usize = kition_doc_doc::MAX_TABLE_DEPTH;
 /// Between the paragraphs of a control.
 const PARAGRAPH: char = '\u{2029}';
 

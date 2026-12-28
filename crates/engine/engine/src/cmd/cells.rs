@@ -120,7 +120,7 @@ fn first_para(mut prefix: Vec<u32>, blocks: &Blocks, depth: usize) -> Option<Pat
     prefix.push(0);
     match &**block {
         Block::Para(_) => Some(Path(prefix)),
-        Block::Table(t) if depth < 16 => {
+        Block::Table(t) if depth < kition_doc_doc::MAX_TABLE_DEPTH => {
             prefix.extend([0, 0]);
             first_para(prefix, &t.rows.first()?.cells.first()?.blocks, depth + 1)
         }
@@ -133,7 +133,7 @@ fn last_para(mut prefix: Vec<u32>, blocks: &Blocks, depth: usize) -> Option<(Pat
     prefix.push(u32::try_from(i).ok()?);
     match &**blocks.get(i)? {
         Block::Para(p) => Some((Path(prefix), p.len())),
-        Block::Table(t) if depth < 16 => {
+        Block::Table(t) if depth < kition_doc_doc::MAX_TABLE_DEPTH => {
             let r = t.rows.len().checked_sub(1)?;
             let row = t.rows.get(r)?;
             let c = row.cells.len().checked_sub(1)?;

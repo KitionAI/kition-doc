@@ -487,6 +487,36 @@ fn edits_of_local_fields_do_not_rescan_the_story() {
     assert_eq!(fields::VISITS.get(), 100);
 }
 
+/// So does one in the deepest table a file can hold.
+#[test]
+fn a_new_group_leaves_later_shapes_their_ids_in_nested_tables() {
+    use para::GroupChild;
+
+    let shape = |id| {
+        let mut obj = InlineObject::new_shape(drawing::DrawingKind::Shape, drawing::rect(), 10.0, 10.0);
+        obj.set_tool_uid(id);
+        obj
+    };
+    let mut inner = Paragraph::new();
+    inner.insert_object(0, shape(3), &Default::default()).unwrap();
+    let mut blocks = vec![para_block(inner)];
+    for _ in 0..MAX_TABLE_DEPTH {
+        let mut table = Table::new(1, 1, 100.0);
+        table.rows[0].cells[0].blocks = blocks;
+        blocks = vec![Arc::new(Block::Table(table))];
+    }
+    let mut doc = Document::new();
+    let children = [1_000_001, 1].map(|id| GroupChild { x: 0.0, y: 0.0, obj: shape(id) }).to_vec();
+    let group = InlineObject::Group { w: 20.0, h: 10.0, float: Default::default(), ch_w: 20.0, ch_h: 10.0, children, uid: 0 };
+    doc.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
+    doc.insert_object(&Pos::body(0, 0), shape(2), &Default::default()).unwrap();
+    doc.body.extend(blocks);
+    assert!(doc.assign_object_ids());
+    let ids: Vec<_> = doc.numbered().iter().map(|(_, object)| object.tool_uid().unwrap()).collect();
+    assert_eq!((ids[0], ids[2]), (2, 3));
+    assert!(![1, 2, 3, 1_000_001].contains(&ids[1]), "{ids:?}");
+}
+
 #[test]
 fn a_new_group_leaves_later_shapes_their_ids() {
     use para::GroupChild;

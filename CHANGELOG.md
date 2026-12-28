@@ -5,6 +5,9 @@
 - Mail merge compares large whole numbers and decimals without rounding them.
 - Text typed into a merge rule stays text, including braces and quotes.
 - Mail merge fills fields inside quoted conditions and results for each recipient and names any field it cannot use.
+- Mail merge fills the fields in text boxes too.
+- Table rows and cells inside many content controls or custom XML elements stay in a .docx.
+- Comments, shapes and styles are found in tables nested up to 24 deep, as far as a .docx is read.
 - Mail merge stops, and says why, when the letters would be too large to open again (notes, comments, text boxes, bookmarks). The template stays.
 - Removing a repeated item also removes the comments and replies in its text boxes.
 - Grouping a picture with a shape keeps connectors attached to other shapes.

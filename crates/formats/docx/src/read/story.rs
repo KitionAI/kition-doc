@@ -12,7 +12,7 @@ use kition_doc_doc::graphic::{Embedded, Graphic, GraphicItem, GraphicKind};
 use kition_doc_doc::para::{Anchor, CodeField, Float, FloatAlign, MAX_GROUP_CHILDREN, NoteKind, RelSize, Wrap, WrapPolygon};
 use kition_doc_doc::props::{CharProps, ControlMarks, NumChange, PropChange, Rgb, Wrapper};
 use kition_doc_doc::table::{CELL_MARGINS, Cell, MAX_COLS, MAX_ROWS, Row, Table};
-use kition_doc_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, WrapperKind, para_block};
+use kition_doc_doc::{Block, Blocks, InlineObject, MAX_TABLE_DEPTH, Paragraph, PartKind, RevisionKind, Run, WrapperKind, para_block};
 
 use super::Reader;
 use super::props::{sectpr, tcpr, trpr};
@@ -21,8 +21,6 @@ use crate::package::{Rels, rt};
 use crate::units::{int, measure};
 use crate::xml::El;
 
-/// Deepest table nesting we build (deeper tables become plain paragraphs).
-const MAX_TABLE_DEPTH: usize = 24;
 /// Deepest field nesting we track.
 const MAX_FIELD_DEPTH: usize = 32;
 /// Most text pieces and objects buffered for one field result.
@@ -1838,7 +1836,7 @@ impl Reader<'_> {
         let style = table.props.style.as_deref().and_then(|id| self.doc.styles.table_style(id));
         let margins = table.props.cell_insets.or(style.and_then(|s| s.parts.cell_insets)).unwrap_or(CELL_MARGINS);
         let mut rows = Vec::new();
-        self.collect_rows(t, &mut Vec::new(), &mut rows, 0);
+        self.collect_rows(t, &mut Vec::new(), &mut rows);
         if rows.len() > MAX_ROWS {
             self.limit("a table", MAX_ROWS, "rows");
             return None;
@@ -1857,7 +1855,7 @@ impl Reader<'_> {
             row.props.para_id = tr.attr("w14:paraId").and_then(super::para_id);
             row.props.exceptions = tr.child("w:tblPrEx").map(El::to_xml).filter(|x| x.len() <= crate::write::MAX_KEPT_PROPS);
             let mut tcs = Vec::new();
-            collect(tr, "w:tc", &mut tcs, 0);
+            collect(tr, "w:tc", &mut tcs);
             if tcs.len() > MAX_COLS {
                 self.limit("a table row", MAX_COLS, "cells");
                 return None;
@@ -1917,10 +1915,7 @@ impl Reader<'_> {
 
     /// Gathers the rows (`w:tr`) of a table, each with the content controls and custom XML
     /// elements it is in (outermost first): a repeating section around rows and its items.
-    fn collect_rows<'a>(&mut self, e: &'a El, open: &mut Vec<Wrapper>, out: &mut Vec<(&'a El, Vec<Wrapper>)>, depth: usize) {
-        if depth > 8 {
-            return;
-        }
+    fn collect_rows<'a>(&mut self, e: &'a El, open: &mut Vec<Wrapper>, out: &mut Vec<(&'a El, Vec<Wrapper>)>) {
         for k in e.els() {
             match k.name.as_str() {
                 "w:tr" => out.push((k, open.clone())),
@@ -1930,7 +1925,7 @@ impl Reader<'_> {
                     let w = self.wrapper(k);
                     let pushed = w.is_some();
                     open.extend(w);
-                    self.collect_rows(content, open, out, depth + 1);
+                    self.collect_rows(content, open, out);
                     if pushed {
                         open.pop();
                     }
@@ -1941,20 +1936,18 @@ impl Reader<'_> {
     }
 }
 
-/// Gather `name` children, looking through `w:sdt`/`w:customXml` wrappers.
-fn collect<'a>(e: &'a El, name: &str, out: &mut Vec<&'a El>, depth: usize) {
-    if depth > 8 {
-        return;
-    }
+/// Gather `name` children, looking through `w:sdt`/`w:customXml` wrappers (the XML itself nests no
+/// deeper than [`crate::xml::MAX_DEPTH`]).
+fn collect<'a>(e: &'a El, name: &str, out: &mut Vec<&'a El>) {
     for k in e.els() {
         if k.name == name {
             out.push(k);
         } else if k.name == "w:sdt" {
             if let Some(c) = k.child("w:sdtContent") {
-                collect(c, name, out, depth + 1);
+                collect(c, name, out);
             }
         } else if k.name == "w:customXml" {
-            collect(k, name, out, depth + 1);
+            collect(k, name, out);
         }
     }
 }

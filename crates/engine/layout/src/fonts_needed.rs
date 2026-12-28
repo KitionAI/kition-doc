@@ -12,7 +12,7 @@ use crate::para::{self, CellText, ParaEnv};
 use crate::{FieldCtx, LayoutOptions, table};
 
 /// Tables in tables beyond this deep are left to the layout.
-const MAX_DEPTH: usize = 16;
+const MAX_DEPTH: usize = kition_doc_doc::MAX_TABLE_DEPTH;
 
 /// Asks for the font files `doc`'s text needs that are not here. What only a layout finds out (the
 /// font of an equation field, a line's number) it asks for itself.

@@ -30,7 +30,7 @@ fn records(id: &str) -> bool {
 }
 
 /// Tables nested deeper than this aren't compared (hostile documents).
-const MAX_DEPTH: usize = 16;
+const MAX_DEPTH: usize = kition_doc_doc::MAX_TABLE_DEPTH;
 
 struct Recorder<'a> {
     author: String,

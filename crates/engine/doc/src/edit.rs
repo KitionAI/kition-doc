@@ -84,7 +84,7 @@ fn drop_deleted(blocks: Vec<Block>, depth: usize) -> Vec<Block> {
                 }
                 joins = broken;
             }
-            Block::Table(mut t) if depth < 16 => {
+            Block::Table(mut t) if depth < crate::MAX_TABLE_DEPTH => {
                 joins = false;
                 t.rows.retain(|r| r.tracked().is_none_or(|w| w.kind() != crate::WrapperKind::Deleted));
                 for row in &mut t.rows {
@@ -112,7 +112,7 @@ impl Document {
             for b in blocks {
                 match &**b {
                     Block::Para(p) => out.extend(p.props.para_id),
-                    Block::Table(t) if depth < 16 => {
+                    Block::Table(t) if depth < crate::MAX_TABLE_DEPTH => {
                         for row in &t.rows {
                             out.extend(row.props.para_id);
                             for cell in &row.cells {
@@ -155,7 +155,7 @@ fn uses_style(b: &Block, id: &str, depth: usize) -> bool {
     let is = |s: &Option<String>| s.as_deref() == Some(id);
     match b {
         Block::Para(p) => is(&p.props.style) || is(&p.mark.style) || p.runs.iter().any(|r| is(&r.props.style)),
-        Block::Table(t) if depth < 16 => {
+        Block::Table(t) if depth < crate::MAX_TABLE_DEPTH => {
             t.rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.blocks.iter()).any(|cb| uses_style(cb, id, depth + 1))
         }
         Block::Table(_) => false,
@@ -188,7 +188,7 @@ fn restyle_block(b: &mut Block, from: &str, to: &Option<String>, depth: usize) -
         }
         Block::Table(t) => {
             let mut n = 0;
-            if depth < 16 {
+            if depth < crate::MAX_TABLE_DEPTH {
                 for cell in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
                     for cb in &mut cell.blocks {
                         if uses_style(cb, from, depth + 1) {

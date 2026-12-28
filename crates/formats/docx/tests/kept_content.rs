@@ -461,3 +461,21 @@ fn embedded_fonts_stay_in_the_file() {
     // Its fonts are not read as the ones a document names without them.
     assert!(doc.settings.font_charsets.is_none());
 }
+
+/// A row and a cell stay however many elements the file has around them.
+#[test]
+fn a_row_and_a_cell_inside_many_elements_stay() {
+    let within = |inner: &str, n: usize| {
+        let open = r#"<w:customXml w:uri="urn:example:rows" w:element="part">"#.repeat(n);
+        format!("{open}{inner}{}", "</w:customXml>".repeat(n))
+    };
+    let cell = |text: &str| format!("<w:tc><w:p>{}</w:p></w:tc>", run(&format!("<w:t>{text}</w:t>")));
+    let rows =
+        format!("<w:tr>{}{}</w:tr>{}", cell("one"), within(&cell("two"), 20), within(&format!("<w:tr>{}{}</w:tr>", cell("three"), cell("four")), 20));
+    let (doc, xml) = body(&format!(r#"<w:tbl><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>{rows}</w:tbl><w:p/>"#));
+    let Block::Table(table) = &*doc.body[0] else { panic!("no table") };
+    assert_eq!(table.rows.iter().map(|row| row.cells.len()).collect::<Vec<_>>(), [2, 2]);
+    for text in ["one", "two", "three", "four"] {
+        has(&xml, text);
+    }
+}

@@ -2,7 +2,8 @@
 //! and labels.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use kition_doc_doc::para::InlineObject;
 use kition_doc_doc::props::{Align, CharProps};
@@ -598,8 +599,10 @@ fn whole_code(instr: &str, inside: &[kition_doc_doc::para::CodeField]) -> Option
 /// Check every rule before filtering, even if an earlier rule skips the whole range.
 fn rules(s: &Session) -> Result<HashMap<RuleText, Condition>, CmdError> {
     let mut rules = HashMap::new();
-    // Visit the same cells as merge_block, including tables inside tables.
-    let mut blocks: Vec<_> = s.doc.body.iter().collect();
+    // Visit the same cells as merge_block, including tables inside tables, and text boxes.
+    let boxes = text_boxes_in(&s.doc, &s.doc.body);
+    let boxes = boxes.iter().filter_map(|id| s.doc.parts.get(id)).flat_map(|part| &part.blocks);
+    let mut blocks: Vec<_> = s.doc.body.iter().chain(boxes).collect();
     while let Some(block) = blocks.pop() {
         let p = match &**block {
             Block::Table(t) => {
@@ -703,22 +706,32 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     let mut out = s.doc.clone();
     let template = out.body.iter().map(|b| (**b).clone()).collect();
     let mut body = Vec::new();
+    let mut letters = Vec::new();
     out.repeat_blocks(template, records.len(), &[], |i, blocks, _| {
+        let start = body.len();
         for mut blk in blocks {
             merge_block(s, &mut blk, records[i], &rules);
-            body.push(std::sync::Arc::new(blk));
+            body.push(Arc::new(blk));
         }
         if i + 1 < records.len()
             && !directory
-            && let Some(last) = body.last_mut().map(std::sync::Arc::make_mut)
+            && let Some(last) = body.last_mut().map(Arc::make_mut)
             && let Block::Para(p) = last
         {
             let end = p.len();
             let props = p.props_at(end).clone();
             let _ = p.insert_text(end, "\u{000C}", &props);
         }
+        letters.push((records[i], start..body.len()));
         Ok(())
     })?;
+    for (row, blocks) in letters {
+        for id in body.get(blocks).map(|letter| text_boxes_in(&out, letter)).unwrap_or_default() {
+            for blk in out.parts.get_mut(&id).into_iter().flat_map(|part| &mut part.blocks) {
+                merge_block(s, Arc::make_mut(blk), row, &rules);
+            }
+        }
+    }
     out.body = body;
     out.assign_object_ids();
     out.ensure_nonempty();
@@ -743,6 +756,27 @@ fn finish(s: &mut Session, v: &Value) -> CmdResult {
     s.dirty = true;
     s.merge.preview = false;
     Ok(json!({"records": count}))
+}
+
+/// The stories of the text boxes in `blocks`, those inside other boxes too.
+fn text_boxes_in(doc: &Document, blocks: &[Arc<Block>]) -> BTreeSet<u32> {
+    let mut found = BTreeSet::new();
+    let mut open: Vec<_> = blocks.iter().collect();
+    while let Some(block) = open.pop() {
+        match &**block {
+            Block::Table(t) => open.extend(t.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks)),
+            Block::Para(p) => {
+                for id in p.objects.iter().flat_map(InlineObject::text_boxes) {
+                    if let Some(part) = doc.parts.get(&id)
+                        && found.insert(id)
+                    {
+                        open.extend(&part.blocks);
+                    }
+                }
+            }
+        }
+    }
+    found
 }
 
 fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<RuleText, Condition>) {
@@ -770,7 +804,7 @@ fn merge_block(s: &Session, b: &mut Block, row: usize, rules: &HashMap<RuleText,
             for r in &mut t.rows {
                 for c in &mut r.cells {
                     for blk in &mut c.blocks {
-                        merge_block(s, std::sync::Arc::make_mut(blk), row, rules);
+                        merge_block(s, Arc::make_mut(blk), row, rules);
                     }
                 }
             }
@@ -861,7 +895,7 @@ fn labels(s: &mut Session, v: &Value) -> CmdResult {
                 .collect();
         }
     }
-    d.body = vec![std::sync::Arc::new(Block::Table(t)), para_block(Paragraph::new())];
+    d.body = vec![Arc::new(Block::Table(t)), para_block(Paragraph::new())];
     s.set_document(d);
     s.path = None;
     let _ = Pos::body(0, 0);
@@ -997,6 +1031,49 @@ mod tests {
             assert!(err.contains("IF") && err.contains(bad), "{err}");
             assert_eq!(s.doc, before);
         }
+    }
+
+    /// The fields and rules in a letter's text box, also one inside another box, are each recipient's own.
+    #[test]
+    fn merge_nested_fields_in_text_boxes_use_each_recipient() {
+        use kition_doc_doc::PartKind;
+        use kition_doc_doc::drawing::{DrawingKind, rect};
+        use kition_doc_doc::para::CodeField;
+
+        let letter = |inner: &str| {
+            let mut doc = Document::new();
+            let instr = r#"IF "saved" = "Y" "Hello old" "Guest""#;
+            let code_fields = vec![
+                CodeField { start: instr.find("saved").unwrap(), len: 5, instr: "MERGEFIELD VIP".into() },
+                CodeField { start: instr.find("old").unwrap(), len: 3, instr: inner.into() },
+            ];
+            let mut object = InlineObject::Field { instr: instr.into(), result: "saved".into(), locked: false, code_runs: vec![], code_fields };
+            for _ in 0..2 {
+                let mut p = Paragraph::new();
+                p.insert_object(0, object, &Default::default()).unwrap();
+                let id = doc.add_part(PartKind::TextBox, vec![para_block(p)]);
+                object = InlineObject::new_shape(DrawingKind::TextBox, rect(), 90.0, 40.0);
+                if let InlineObject::Shape { story, .. } = &mut object {
+                    *story = Some(id);
+                }
+            }
+            doc.insert_object(&Pos::body(0, 0), object, &Default::default()).unwrap();
+            let mut s = Session::new(kition_doc_docx::read(&kition_doc_docx::write(&doc).unwrap()).unwrap());
+            s.run("mailMerge.start", &json!({"kind":"directory"})).unwrap();
+            s.run("mailMerge.recipients", &json!({"csv":"VIP,Name\nY,Ada\nN,Bo\nY,Cy"})).unwrap();
+            s
+        };
+        for (to, names) in [(3, &["Hello Ada", "Guest", "Hello Cy"][..]), (1, &["Hello Ada"][..])] {
+            let mut s = letter("MERGEFIELD Name");
+            s.run("mailMerge.finish", &json!({ "to": to })).unwrap();
+            let said: Vec<_> = s.doc.body.iter().flat_map(|block| text_boxes_in(&s.doc, std::slice::from_ref(block))).collect();
+            let said: Vec<_> = said.iter().map(|id| s.doc.plain_text(StoryRef::Part(*id))).filter(|text| text.len() > 3).collect();
+            assert_eq!(said, names);
+        }
+        let mut s = letter("MERGEFIELD Missing");
+        let before = s.doc.clone();
+        assert!(s.run("mailMerge.finish", &json!({})).unwrap_err().to_string().contains("MERGEFIELD Missing"));
+        assert_eq!(s.doc, before);
     }
 
     #[test]

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-row-in-many-elements
+feature: doc.file.docx
+intent: >-
+  A table row or cell inside more than eight content controls or custom XML elements was left out when a
+  .docx was read, and was gone after saving. It stays now.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: a document the test makes
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-docx
+      test: kept_content
+      filter: a_row_and_a_cell_inside_many_elements_stay
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"
