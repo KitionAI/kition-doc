@@ -69,6 +69,23 @@ fn missing_or_wrong_main_part() {
 }
 
 #[test]
+fn field_result_limit_counts_text_and_objects() {
+    let tabs = "<w:tab/>".repeat(99_999);
+    let file = |extra: &str| {
+        let xml = format!(
+            r#"<w:document {W_NS}><w:body><w:p><w:fldSimple w:instr="DOCPROPERTY Title">
+            <w:r>{tabs}<w:t>end</w:t>{extra}</w:r></w:fldSimple></w:p></w:body></w:document>"#
+        );
+        doc_zip(xml.as_bytes())
+    };
+    let doc = read(&file("")).unwrap();
+    assert_eq!(doc.plain_text(kition_doc_doc::StoryRef::Body), format!("{}end", "\t".repeat(99_999)));
+    for extra in ["<w:t>more</w:t>", "<w:pgNum/>"] {
+        assert!(matches!(read(&file(extra)), Err(DocxError::Limit(why)) if why.contains("field result") && why.contains("100000")));
+    }
+}
+
+#[test]
 fn deep_nesting_is_rejected() {
     let mut x = format!("<w:document {W_NS}><w:body>");
     for _ in 0..5_000 {

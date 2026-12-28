@@ -11,14 +11,18 @@ use crate::para::InlineObject;
 use crate::props::{CharProps, ParaProps};
 use crate::{Block, Blocks, DocError, Document, Paragraph, Part, PartKind, Path, Pos, Result, para_block};
 
+mod paste;
+
 /// A copied piece of a document: blocks, where the first and last paragraphs may be partial.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct Fragment {
     pub blocks: Vec<Block>,
-    /// Copies of the text box stories its shapes show, by the source document's part id. Pasting
-    /// gives each box a new story made from these.
+    /// Notes and text boxes the fragment refers to, by their source part id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<u32, Part>,
+    /// Pictures shared with the source while this copy is on the clipboard.
+    #[serde(skip)]
+    pub media: BTreeMap<String, Arc<Vec<u8>>>,
     /// The comment threads whose whole range it holds, by the source document's comment id: each
     /// thread's comments (its first and its replies), and their texts. Pasting gives a copy new
     /// comments; a cut's comments come back as they were ([`Document::insert_fragment`]).
@@ -26,46 +30,6 @@ pub struct Fragment {
     pub comments: BTreeMap<u32, crate::Comment>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub comment_texts: BTreeMap<u32, Part>,
-}
-
-/// Calls `f` on every comment range marker in `blocks` (tables descended).
-fn each_marker(blocks: &[Block], f: &mut dyn FnMut(u32, bool)) {
-    for b in blocks {
-        each_para(b, 0, &mut |p| {
-            for o in &p.objects {
-                match o {
-                    InlineObject::CommentStart { id } => f(*id, true),
-                    InlineObject::CommentEnd { id } => f(*id, false),
-                    _ => {}
-                }
-            }
-        });
-    }
-}
-
-/// `blocks` with each comment marker's id as `map` maps it, and the markers of comments `map`
-/// leaves out taken out.
-fn remap_markers(blocks: &mut [Block], map: &BTreeMap<u32, u32>) {
-    for b in blocks.iter_mut() {
-        each_para_mut(b, 0, &mut |p| {
-            if !p.objects.iter().any(InlineObject::is_comment_marker) {
-                return;
-            }
-            let mut drop = Vec::new();
-            for (off, o) in p.object_offsets().into_iter().zip(p.objects.iter_mut()) {
-                if let InlineObject::CommentStart { id } | InlineObject::CommentEnd { id } = o {
-                    match map.get(id) {
-                        Some(new) => *id = *new,
-                        None => drop.push(off),
-                    }
-                }
-            }
-            for off in drop.into_iter().rev() {
-                let _ = p.delete(off, off + crate::para::OBJ.len_utf8());
-            }
-            p.touch();
-        });
-    }
 }
 
 impl Fragment {
@@ -129,30 +93,6 @@ fn drop_deleted(blocks: Vec<Block>, depth: usize) -> Vec<Block> {
     out
 }
 
-/// Drops every paragraph and row id of `block` that `in_use` holds.
-fn clear_ids_in_use(block: &mut Block, in_use: &std::collections::HashSet<u32>, depth: usize) {
-    match block {
-        Block::Para(p) => {
-            if p.props.para_id.is_some_and(|v| in_use.contains(&v)) {
-                p.props.para_id = None;
-            }
-        }
-        Block::Table(t) if depth < 16 => {
-            for row in &mut t.rows {
-                if row.props.para_id.is_some_and(|v| in_use.contains(&v)) {
-                    row.props.para_id = None;
-                }
-                for cell in &mut row.cells {
-                    for b in &mut cell.blocks {
-                        clear_ids_in_use(Arc::make_mut(b), in_use, depth + 1);
-                    }
-                }
-            }
-        }
-        Block::Table(_) => {}
-    }
-}
-
 impl Document {
     /// Every paragraph and table row id (`w14:paraId`) the document holds, in every story.
     pub fn para_ids_in_use(&self) -> std::collections::HashSet<u32> {
@@ -185,42 +125,20 @@ fn order(a: &Pos, b: &Pos) -> (Pos, Pos) {
     if a <= b { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) }
 }
 
-/// Nesting limit when following text boxes inside text boxes.
+/// Upper bound on the number of copies of a box that contains itself.
+#[cfg(test)]
 const MAX_BOX_DEPTH: usize = 8;
-/// Most text box stories one paste may create (hostile documents can fan out).
-const MAX_PASTED_BOXES: usize = 4096;
 
-/// Call `f` on every paragraph of a block (tables descended, depth-limited).
-pub(crate) fn each_para<'a>(b: &'a Block, depth: usize, f: &mut dyn FnMut(&'a Paragraph)) {
+/// Every paragraph in a block, including nested cells.
+pub(crate) fn each_para<'a>(b: &'a Block, f: &mut dyn FnMut(&'a Paragraph)) {
     match b {
         Block::Para(p) => f(p),
-        Block::Table(t) if depth < 16 => {
-            for cell in t.rows.iter().flat_map(|r| r.cells.iter()) {
-                for cb in &cell.blocks {
-                    each_para(cb, depth + 1, f);
-                }
-            }
-        }
-        Block::Table(_) => {}
-    }
-}
-
-fn each_para_mut(b: &mut Block, depth: usize, f: &mut dyn FnMut(&mut Paragraph)) {
-    match b {
-        Block::Para(p) => f(p),
-        Block::Table(t) if depth < 16 => {
-            for cell in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
-                for cb in &mut cell.blocks {
-                    each_para_mut(Arc::make_mut(cb), depth + 1, f);
-                }
-            }
-        }
-        Block::Table(_) => {}
+        Block::Table(_) => paste::blocks(std::iter::once(b)).filter_map(Block::as_para).for_each(f),
     }
 }
 
 /// Whether a paragraph anywhere in `b` (also inside tables) uses paragraph or character style
-/// `id` (depth-limited like `each_para`). Table styles are the engine's `table.deleteStyle`'s job.
+/// `id`. Table styles are the engine's `table.deleteStyle`'s job.
 fn uses_style(b: &Block, id: &str, depth: usize) -> bool {
     let is = |s: &Option<String>| s.as_deref() == Some(id);
     match b {
@@ -270,11 +188,6 @@ fn restyle_block(b: &mut Block, from: &str, to: &Option<String>, depth: usize) -
             n
         }
     }
-}
-
-/// Text box story ids of a paragraph's shapes.
-fn box_ids(p: &Paragraph) -> impl Iterator<Item = u32> + '_ {
-    p.objects.iter().flat_map(InlineObject::text_boxes)
 }
 
 impl Document {
@@ -582,19 +495,12 @@ impl Document {
             a.off = self.para_at(&a).and_then(|p| p.with_comment_ends(Some(a.off), None).0).unwrap_or(a.off);
             b.off = self.para_at(&b).and_then(|p| p.with_comment_ends(None, Some(b.off)).1).unwrap_or(b.off);
         }
-        let mut blocks = self.copy_blocks(&a, &b);
-        let parts = self.text_box_parts(&blocks);
-        let (comments, comment_texts) = self.fragment_comments(&mut blocks);
-        Fragment { blocks, parts, comments, comment_texts }
+        self.fragment_from_blocks(self.copy_blocks(&a, &b))
     }
 
-    /// The whole body as a fragment (with its text boxes and comment threads), to insert into
-    /// another document.
+    /// The body and the stories it shows, to insert into another document.
     pub fn body_fragment(&self) -> Fragment {
-        let mut blocks: Vec<Block> = self.body.iter().map(|b| (**b).clone()).collect();
-        let parts = self.text_box_parts(&blocks);
-        let (comments, comment_texts) = self.fragment_comments(&mut blocks);
-        Fragment { blocks, parts, comments, comment_texts }
+        self.fragment_from_blocks(self.body.iter().map(|b| (**b).clone()).collect())
     }
 
     /// Takes every comment out of the document: its range markers in every story, its text and
@@ -623,45 +529,6 @@ impl Document {
             }
         }
         at
-    }
-
-    /// The comment threads whose whole range `blocks` (copied from this document) holds, with
-    /// their texts; the markers of every other comment are taken out of `blocks` (a range copied
-    /// in part is no range).
-    fn fragment_comments(&self, blocks: &mut [Block]) -> (BTreeMap<u32, crate::Comment>, BTreeMap<u32, Part>) {
-        let mut ends: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
-        each_marker(blocks, &mut |id, start| {
-            let e = ends.entry(id).or_default();
-            if start {
-                e.0 = true;
-            } else {
-                e.1 = true;
-            }
-        });
-        if ends.is_empty() {
-            return Default::default();
-        }
-        let roots: std::collections::BTreeSet<u32> = ends
-            .iter()
-            .filter(|(id, e)| e.0 && e.1 && self.comment_root(**id) == **id && self.comments.contains_key(id))
-            .map(|(id, _)| *id)
-            .collect();
-        let mut comments = BTreeMap::new();
-        let mut texts = BTreeMap::new();
-        for (id, c) in &self.comments {
-            if roots.contains(&self.comment_root(*id)) {
-                comments.insert(*id, c.clone());
-                if let Some(part) = self.parts.get(&c.part) {
-                    texts.insert(*id, part.clone());
-                }
-            }
-        }
-        // A reply's own range goes with its thread; any other marker is left out.
-        let keep: BTreeMap<u32, u32> = ends.keys().filter(|id| comments.contains_key(id) && ends[id].0 && ends[id].1).map(|id| (*id, *id)).collect();
-        if keep.len() != ends.len() {
-            remap_markers(blocks, &keep);
-        }
-        (comments, texts)
     }
 
     /// Where each comment's markers are in the content, for comments `ids`: whether it has a
@@ -728,117 +595,6 @@ impl Document {
         }
     }
 
-    /// The comment threads of fragment `frag` made this document's, with `blocks`' markers
-    /// renamed to them: a thread whose comment still has its range here is copied (new comments,
-    /// with no file ids, so a save gives them their own); a thread whose range is gone (cut, or
-    /// moved) comes back as it was, under its own ids where they are free.
-    fn adopt_comments(&mut self, blocks: &mut [Block], frag: &Fragment) {
-        let mut marked = std::collections::BTreeSet::new();
-        each_marker(blocks, &mut |id, _| {
-            marked.insert(id);
-        });
-        if marked.is_empty() {
-            return;
-        }
-        let roots: std::collections::BTreeSet<u32> = frag
-            .comments
-            .iter()
-            .filter(|(id, c)| marked.contains(id) && c.parent.is_none_or(|p| !frag.comments.contains_key(&p)))
-            .map(|(id, _)| *id)
-            .collect();
-        let held: std::collections::BTreeSet<u32> = roots.iter().copied().filter(|r| self.comments.contains_key(r)).collect();
-        let filled = self.comment_ranges_filled(&held);
-        let root_in_frag = |id: u32| {
-            let mut at = id;
-            for _ in 0..64 {
-                match frag.comments.get(&at).and_then(|c| c.parent) {
-                    Some(p) if p != at && frag.comments.contains_key(&p) => at = p,
-                    _ => break,
-                }
-            }
-            at
-        };
-        let mut map: BTreeMap<u32, u32> = BTreeMap::new();
-        let mut next = self.comments.keys().next_back().map_or(0, |k| k + 1).max(frag.comments.keys().next_back().map_or(0, |k| k + 1));
-        // A thread back where it was cut from (or moved here in one step): its markers left
-        // behind, side by side, give way to the ones pasted.
-        let back: std::collections::BTreeSet<u32> = held.difference(&filled).copied().collect();
-        if !back.is_empty() {
-            self.remove_comment_markers(&back);
-        }
-        // Whether comment `id` of the fragment is this document's own, still here.
-        let own = |doc: &Document, id: u32, root: u32| back.contains(&root) && doc.comments.contains_key(&id) && doc.comment_root(id) == root;
-        for id in frag.comments.keys() {
-            let root = root_in_frag(*id);
-            if !roots.contains(&root) {
-                continue;
-            }
-            let copy = filled.contains(&root);
-            let new = if !copy && (!self.comments.contains_key(id) || own(self, *id, root)) {
-                *id
-            } else {
-                let n = next;
-                next += 1;
-                n
-            };
-            map.insert(*id, new);
-        }
-        for (id, new) in &map {
-            let Some(c) = frag.comments.get(id) else { continue };
-            if *new == *id && own(self, *id, root_in_frag(*id)) {
-                // Its own comment, still here: it stays as it is.
-                continue;
-            }
-            let copy = *new != *id;
-            // Its text, its own paragraphs (a copy's never share the source's, nor their ids).
-            let in_use = if copy { self.para_ids_in_use() } else { Default::default() };
-            let blocks: Blocks = frag
-                .comment_texts
-                .get(id)
-                .map(|p| {
-                    p.blocks
-                        .iter()
-                        .map(|b| {
-                            let mut b = (**b).clone();
-                            clear_ids_in_use(&mut b, &in_use, 0);
-                            Arc::new(b)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let part = self.add_part(PartKind::Comment, if blocks.is_empty() { vec![para_block(Paragraph::new())] } else { blocks });
-            let mut comment = c.clone();
-            comment.part = part;
-            comment.parent = c.parent.and_then(|p| map.get(&p).copied());
-            if copy {
-                comment.para_id.clear();
-                comment.durable_id.clear();
-            }
-            self.comments.insert(*new, comment);
-        }
-        remap_markers(blocks, &map);
-    }
-
-    /// Copies of the text box stories shapes in `blocks` show, nested boxes included.
-    fn text_box_parts(&self, blocks: &[Block]) -> BTreeMap<u32, Part> {
-        let mut out = BTreeMap::new();
-        let mut todo = Vec::new();
-        for b in blocks {
-            each_para(b, 0, &mut |p| todo.extend(box_ids(p)));
-        }
-        while let Some(id) = todo.pop() {
-            if out.contains_key(&id) {
-                continue;
-            }
-            let Some(part) = self.parts.get(&id).filter(|p| p.kind == PartKind::TextBox) else { continue };
-            for b in &part.blocks {
-                each_para(b, 0, &mut |p| todo.extend(box_ids(p)));
-            }
-            out.insert(id, part.clone());
-        }
-        out
-    }
-
     fn copy_blocks(&self, a: &Pos, b: &Pos) -> Vec<Block> {
         let (a, b) = order(a, b);
         let mut out = Vec::new();
@@ -880,67 +636,15 @@ impl Document {
         out
     }
 
-    /// Give every text box in `blocks` a new story of its own, copied from `parts` (or, for a
-    /// fragment without them, from this document's text box of that id). A box whose story can't
-    /// be found keeps no story rather than showing an unrelated one.
-    fn adopt_text_boxes(&mut self, blocks: &mut [Block], parts: &BTreeMap<u32, Part>, depth: usize, budget: &mut usize) {
-        let mut any = false;
-        for b in blocks.iter() {
-            each_para(b, 0, &mut |p| any |= box_ids(p).next().is_some());
-        }
-        if !any {
-            return;
-        }
-        for b in blocks.iter_mut() {
-            each_para_mut(b, 0, &mut |p| {
-                let mut changed = false;
-                for o in p.objects.iter_mut() {
-                    for story in o.text_box_slots() {
-                        if let Some(old) = *story {
-                            *story = self.adopt_text_box(old, parts, depth, budget);
-                            changed = true;
-                        }
-                    }
-                }
-                if changed {
-                    p.touch();
-                }
-            });
-        }
-    }
-
-    /// A new text box story copied from `old`; its own boxes get new stories too.
-    fn adopt_text_box(&mut self, old: u32, parts: &BTreeMap<u32, Part>, depth: usize, budget: &mut usize) -> Option<u32> {
-        if depth >= MAX_BOX_DEPTH || *budget == 0 {
-            return None;
-        }
-        let src = parts.get(&old).or_else(|| self.parts.get(&old).filter(|p| p.kind == PartKind::TextBox))?;
-        let mut blocks: Vec<Block> = src.blocks.iter().map(|b| (**b).clone()).collect();
-        *budget -= 1;
-        self.adopt_text_boxes(&mut blocks, parts, depth + 1, budget);
-        Some(self.add_part(PartKind::TextBox, blocks.into_iter().map(Arc::new).collect()))
-    }
-
     /// Insert a fragment at `pos`; returns the position after the pasted content.
     pub fn insert_fragment(&mut self, pos: &Pos, frag: &Fragment) -> Result<Pos> {
-        let mut blocks = frag.blocks.clone();
-        if blocks.is_empty() {
+        if frag.blocks.is_empty() {
             return Ok(pos.clone());
         }
         if self.para_at(pos).is_none() {
             return Err(DocError::BadPath(pos.path.to_string()));
         }
-        // A copy of a paragraph or row still in the document is another paragraph: it gets a new
-        // id, never the source's. What a cut took out keeps its id where it lands.
-        let in_use = self.para_ids_in_use();
-        for block in &mut blocks {
-            clear_ids_in_use(block, &in_use, 0);
-        }
-        // Pasted text boxes get stories of their own (never shared with the copy's source).
-        let mut budget = MAX_PASTED_BOXES;
-        self.adopt_text_boxes(&mut blocks, &frag.parts, 0, &mut budget);
-        // Pasted comments: a copy's are new comments, a cut's come back.
-        self.adopt_comments(&mut blocks, frag);
+        let mut blocks = self.pasted_blocks(frag)?;
         // Single paragraph: inline insert keeping runs.
         if blocks.len() == 1
             && let Some(Block::Para(src)) = blocks.first()
@@ -952,6 +656,9 @@ impl Document {
             let keep = target.props.clone();
             let sect = tail.section.clone();
             let mut src = src;
+            if target.is_empty() && tail.is_empty() {
+                target.wrap.append(&mut src.wrap);
+            }
             src.section = None;
             target.append(src);
             target.append(tail);
@@ -970,6 +677,9 @@ impl Document {
                 let l = self.para_mut(pos.story, &left)?;
                 let keep = l.props.clone();
                 let mut p2 = p;
+                if l.is_empty() {
+                    l.wrap.append(&mut p2.wrap);
+                }
                 let pprops = p2.props.clone();
                 p2.section = None;
                 l.append(p2);

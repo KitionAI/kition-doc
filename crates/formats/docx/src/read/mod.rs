@@ -80,6 +80,8 @@ pub(crate) struct Reader<'p> {
     unread: Vec<(&'static str, String, DocxError)>,
     /// Whether the document has marks of a comment its comments part does not have.
     pub(crate) lost_comments: bool,
+    /// A field in any story needed more space than its result buffer allows.
+    field_result_too_long: bool,
 }
 
 /// The package path that internal relationship `id` points at, if it has type `kind` (an `rt`
@@ -150,6 +152,7 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
         links: Vec::new(),
         unread: Vec::new(),
         lost_comments: false,
+        field_result_too_long: false,
     };
     r.pc.major_font = r.doc.major_font().to_owned();
     r.pc.minor_font = r.doc.minor_font().to_owned();
@@ -234,6 +237,10 @@ pub(crate) fn read_named(bytes: &[u8]) -> Result<(Document, Vec<String>, Names),
                 r.doc.passthrough.insert(SECTION_KEPT.into(), Arc::new(kept.into_bytes()));
             }
         }
+    }
+
+    if r.field_result_too_long {
+        return Err(DocxError::Limit(format!("a field result has more than {} items", story::MAX_RESULT_ITEMS)));
     }
 
     let core = root_rels.by_type(rt::CORE).map(|x| x.target.clone()).unwrap_or_else(|| "docProps/core.xml".into());

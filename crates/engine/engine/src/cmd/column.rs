@@ -163,14 +163,11 @@ pub(crate) fn dispatch(s: &mut Session, id: &str, mutates: bool, run: fn(&mut Se
 /// Copy: one paragraph per block row (formatting kept); the plain text joins rows with newlines.
 fn copy(s: &mut Session, segs: &[(Pos, Pos)]) -> CmdResult {
     let mut blocks = Vec::new();
-    let mut parts = std::collections::BTreeMap::new();
     let mut rows = Vec::new();
     for (a, b) in segs {
         let (a, b) = (s.doc.clamp(a), s.doc.clamp(b));
         let frag = if a.path == b.path && a.story == b.story && a != b { s.doc.copy_range(&a, &b) } else { Fragment::default() };
         let frag = if s.hides_deletions() { frag.without_deletions() } else { frag };
-        // Text boxes in a row keep their stories (keyed by this document's part ids).
-        parts.extend(frag.parts);
         let mut para = frag
             .blocks
             .into_iter()
@@ -184,7 +181,7 @@ fn copy(s: &mut Session, segs: &[(Pos, Pos)]) -> CmdResult {
         blocks.push(Block::Para(para));
     }
     s.clipboard_text = rows.join("\n");
-    s.clipboard = Some(std::sync::Arc::new(Fragment { blocks, parts, ..Default::default() }));
+    s.clipboard = Some(std::sync::Arc::new(s.doc.fragment_from_blocks(blocks)));
     Ok(json!({"text": s.clipboard_text}))
 }
 

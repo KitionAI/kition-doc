@@ -359,7 +359,7 @@ fn copy(s: &mut Session, block: &CellBlock) -> CmdResult {
                 .join("\t")
         })
         .collect();
-    let frag = Fragment { blocks: vec![Block::Table(sub)], ..Default::default() };
+    let frag = s.doc.fragment_from_blocks(vec![Block::Table(sub)]);
     s.clipboard_text = rows.join("\n");
     s.clip_history.push(&frag, &s.clipboard_text);
     let html = super::edit::copied_html(s, &frag);

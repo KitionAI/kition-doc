@@ -344,6 +344,77 @@ fn paragraphs(doc: &Document) -> Vec<(String, Option<String>, bool)> {
 }
 
 #[test]
+fn a_document_in_a_control_brings_its_nested_stories() {
+    use kition_doc_doc::drawing::{DrawingKind, rect};
+    use kition_doc_doc::para::NoteKind;
+    use kition_doc_doc::{CharProps, Paragraph, PartKind, Path, Pos, para_block};
+
+    fn note(doc: &mut Document, at: Pos, words: &str) {
+        let id = doc.add_part(PartKind::Footnote, vec![]);
+        let mark = InlineObject::NoteRef { kind: NoteKind::Footnote, id, custom: String::new() };
+        let mut p = Paragraph::with_text(words, CharProps::default());
+        p.insert_object(0, mark.clone(), &CharProps::default()).unwrap();
+        doc.set_story(StoryRef::Part(id), vec![para_block(p)]).unwrap();
+        doc.insert_object(&at, mark, &CharProps::default()).unwrap();
+    }
+
+    let mut src = Document::from_text("From file");
+    note(&mut src, Pos::body(0, 9), "Imported note");
+    src.para_mut(StoryRef::Body, &Path::top(0)).unwrap().wrap.push(kition_doc_doc::Wrapper {
+        id: 1,
+        xml: format!(r#"<w:sdt xmlns:w="{W}"><w:sdtPr><w:id w:val="400"/></w:sdtPr></w:sdt>"#),
+        content_control: Some(Box::new(kition_doc_doc::ContentControl { name: Some("inside".into()), ..Default::default() })),
+    });
+    let image = png(8, 8);
+    let key = src.add_media(image.clone(), "png");
+    let mut inside = Paragraph::with_text("Inside", CharProps::default());
+    inside.insert_object(0, InlineObject::new_image(&key, 8.0, 8.0), &CharProps::default()).unwrap();
+    for _ in 0..2 {
+        let id = src.add_part(PartKind::TextBox, vec![para_block(inside)]);
+        let mut shape = InlineObject::new_shape(DrawingKind::TextBox, rect(), 90.0, 40.0);
+        if let InlineObject::Shape { story, .. } = &mut shape {
+            *story = Some(id);
+        }
+        inside = Paragraph::new();
+        inside.insert_object(0, shape, &CharProps::default()).unwrap();
+    }
+    src.body.push(para_block(inside));
+    let mut dst = kition_doc_docx::read(&official()).unwrap();
+    note(&mut dst, Pos::body(1, 0), "Original note");
+    let old = dst.add_media(png(4, 4), "png");
+    dst.insert_object(&Pos::body(2, 0), InlineObject::new_image(&old, 4.0, 4.0), &CharProps::default()).unwrap();
+    let mut s = Session::new(dst);
+    let reference = with_asset(&mut s, &kition_doc_docx::write(&src).unwrap(), DOCX);
+    run(&mut s, "form.fill", json!({ "values": { "letterhead": reference } }));
+    let reopened = kition_doc_docx::read(&kition_doc_docx::write(&s.doc).unwrap()).unwrap();
+    for doc in [&s.doc, &reopened] {
+        let wraps = &doc.para(StoryRef::Body, &Path::top(0)).unwrap().wrap;
+        assert_eq!(wraps.len(), 2);
+        assert_ne!(wraps[0].id, wraps[1].id);
+        assert!(wraps[0].xml.contains(r#"<w:id w:val="400""#));
+        assert!(!wraps[1].xml.contains(r#"<w:id w:val="400""#));
+        let objects = |i| &doc.para(StoryRef::Body, &Path::top(i)).unwrap().objects;
+        let mut ids = Vec::new();
+        for (i, words) in [(0, "Imported note"), (2, "Original note")] {
+            let InlineObject::NoteRef { id, .. } = objects(i)[0] else { panic!() };
+            let p = doc.para(StoryRef::Part(id), &Path::top(0)).unwrap();
+            assert_eq!(p.plain_text(), words);
+            assert_eq!(p.objects[0], objects(i)[0]);
+            ids.push(id);
+        }
+        assert_ne!(ids[0], ids[1]);
+        let mut o = &objects(1)[0];
+        for _ in 0..2 {
+            o = &doc.para(StoryRef::Part(o.text_box().unwrap()), &Path::top(0)).unwrap().objects[0];
+        }
+        let InlineObject::Image { media, .. } = o else { panic!() };
+        assert_eq!(doc.media[media].as_slice(), image);
+        let InlineObject::Image { media, .. } = &objects(3)[0] else { panic!() };
+        assert_eq!(doc.media[media].as_slice(), png(4, 4));
+    }
+}
+
+#[test]
 fn a_document_goes_in_a_control_with_its_style_and_picture() {
     let picture = png(60, 30);
     let mut s = Session::new(kition_doc_docx::read(&official()).unwrap());

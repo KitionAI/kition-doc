@@ -25,6 +25,8 @@ use crate::xml::El;
 const MAX_TABLE_DEPTH: usize = 24;
 /// Deepest field nesting we track.
 const MAX_FIELD_DEPTH: usize = 32;
+/// Most text pieces and objects buffered for one field result.
+pub(super) const MAX_RESULT_ITEMS: usize = 100_000;
 /// Deepest text-box-in-text-box nesting.
 const MAX_STORY_DEPTH: usize = 4;
 /// Longest field code we keep (Zotero's citation codes embed item data as JSON).
@@ -1153,24 +1155,26 @@ impl Reader<'_> {
         }
     }
 
+    fn buffer_result(&mut self, f: &mut FieldState, props: &CharProps, item: impl FnOnce() -> Item) {
+        if f.phase == Phase::Result {
+            if f.buf.len() >= MAX_RESULT_ITEMS {
+                self.field_result_too_long = true;
+            } else {
+                f.buf.push((item(), props.clone()));
+            }
+        }
+    }
+
     fn emit_text(&mut self, sc: &mut StoryCtx, pb: &mut PB, s: &str, props: &CharProps) {
         match sink(sc) {
-            Some(f) => {
-                if f.phase == Phase::Result && f.buf.len() < 100_000 {
-                    f.buf.push((Item::Text(s.to_string()), props.clone()));
-                }
-            }
+            Some(f) => self.buffer_result(f, props, || Item::Text(s.to_string())),
             _ => pb.push_text(s, props),
         }
     }
 
     fn emit_obj(&mut self, sc: &mut StoryCtx, pb: &mut PB, o: InlineObject, props: &CharProps) {
         match sink(sc) {
-            Some(f) => {
-                if f.phase == Phase::Result && f.buf.len() < 100_000 {
-                    f.buf.push((Item::Obj(Box::new(o)), props.clone()));
-                }
-            }
+            Some(f) => self.buffer_result(f, props, || Item::Obj(Box::new(o))),
             _ => pb.push_obj(o, props),
         }
     }

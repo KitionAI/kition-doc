@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pasted text and documents put in forms keep their own notes, text boxes, pictures and comments.
+- If a field result in a .docx is too large to read in full, the file stays closed and the message gives the limit.
 - A cross-reference keeps the fields inside its text when saved in a .docx.
 - Page and note references keep their full text across paragraph breaks in a .docx.
 - Typing, pasting or replacing text tells you which character cannot go in a .docx and leaves the text in place.

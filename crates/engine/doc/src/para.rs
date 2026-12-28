@@ -748,7 +748,7 @@ impl InlineObject {
     pub fn text_boxes(&self) -> Vec<u32> {
         match self {
             InlineObject::Shape { story: Some(id), .. } => vec![*id],
-            InlineObject::Group { children, .. } => children.iter().filter_map(|c| c.obj.text_box()).collect(),
+            InlineObject::Group { children, .. } => children.iter().flat_map(|c| c.obj.text_boxes()).collect(),
             _ => Vec::new(),
         }
     }

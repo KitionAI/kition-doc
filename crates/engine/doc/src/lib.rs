@@ -1273,7 +1273,7 @@ impl Document {
     pub fn shown_media(&self) -> std::collections::BTreeSet<&str> {
         let mut out = std::collections::BTreeSet::new();
         for block in self.shown_stories().into_iter().flat_map(|story| self.story(story).into_iter().flatten()) {
-            edit::each_para(block, 0, &mut |p| {
+            edit::each_para(block, &mut |p| {
                 for object in &p.objects {
                     object.pictures(&mut |key| {
                         out.insert(key);
@@ -1322,7 +1322,7 @@ impl Document {
 
     fn walk_objects(&self, blocks: &Blocks, budget: &mut BoxBudget, f: &mut dyn FnMut(&Paragraph, usize) -> bool) {
         for b in blocks {
-            edit::each_para(b, 0, &mut |p| {
+            edit::each_para(b, &mut |p| {
                 for (k, o) in p.objects.iter().enumerate() {
                     if !f(p, k) {
                         continue;
@@ -1350,7 +1350,7 @@ impl Document {
             i += 1;
             let mut found = Vec::new();
             for b in self.story(s).into_iter().flatten() {
-                edit::each_para(b, 0, &mut |p| {
+                edit::each_para(b, &mut |p| {
                     if live && !p.objects.is_empty() && p.run_ranges().any(|(_, c)| c.del.is_some()) {
                         let mut deleted = p.run_ranges().filter_map(|(r, c)| c.del.map(|_| r)).peekable();
                         for (at, object) in p.object_offsets().into_iter().zip(&p.objects) {

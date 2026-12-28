@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kition_doc_doc::edit::Fragment;
-use kition_doc_doc::{Block, Document, Paragraph, Pos};
+use kition_doc_doc::{Block, DocError, Document, Paragraph, PartKind, Pos};
 use serde_json::{Value, json};
 
 use super::{delete_selection, sel_result};
@@ -126,7 +126,7 @@ fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
             if let Some((c, _)) = kition_doc_docx::unwritable(&imported) {
                 return Err(super::unwritable_character(c));
             }
-            adopt(s, imported)
+            adopt(s, imported)?
         }
     };
     // Content that comes to nothing (a picture that is only an address) must not replace the
@@ -200,54 +200,110 @@ fn each_para(b: &mut Block, depth: usize, f: &mut dyn FnMut(&mut Paragraph)) {
     }
 }
 
-/// Turn an imported document into a fragment of the session's document: bring over the media,
-/// lists and styles it refers to (renumbered so they can't collide with ours).
-pub(crate) fn adopt(s: &mut Session, src: Document) -> Fragment {
-    let mut media = BTreeMap::new();
-    for (key, data) in &src.media {
-        let ext = key.rsplit_once('.').map(|(_, e)| e).unwrap_or("png");
-        media.insert(key.clone(), s.doc.add_media(data.to_vec(), ext));
-    }
-    let next_abs = s.doc.numbering.abstracts.iter().map(|a| a.id.saturating_add(1)).max().unwrap_or(0);
+/// Import lists, styles and tracked changes. The fragment carries the stories and pictures.
+pub(crate) fn adopt(s: &mut Session, src: Document) -> Result<Fragment, CmdError> {
+    let full = || CmdError::Failed("There is no room for another list.".into());
+    let mut last_abs = s.doc.numbering.abstracts.iter().map(|a| a.id).max();
     let mut abs_map = BTreeMap::new();
-    for (i, a) in src.numbering.abstracts.iter().enumerate() {
-        let id = next_abs.saturating_add(i as u32);
+    for a in &src.numbering.abstracts {
+        let id = last_abs.map_or(Some(0), |last| last.checked_add(1)).ok_or_else(full)?;
+        last_abs = Some(id);
         abs_map.insert(a.id, id);
         s.doc.numbering.abstracts.push(kition_doc_doc::numbering::AbstractNum { id, ..a.clone() });
     }
-    let next_num = s.doc.numbering.nums.iter().map(|n| n.id.saturating_add(1)).max().unwrap_or(1).max(1);
+    let mut last_num = s.doc.numbering.nums.iter().map(|n| n.id).max().unwrap_or(0);
     let mut num_map = BTreeMap::new();
-    for (i, n) in src.numbering.nums.iter().enumerate() {
-        let id = next_num.saturating_add(i as u32);
+    for n in &src.numbering.nums {
+        let id = last_num.checked_add(1).ok_or_else(full)?;
+        last_num = id;
         num_map.insert(n.id, id);
         let abstract_id = abs_map.get(&n.abstract_id).copied().unwrap_or(n.abstract_id);
         s.doc.numbering.nums.push(kition_doc_doc::numbering::Num { id, abstract_id, ..n.clone() });
     }
+    let list = |props: &mut kition_doc_doc::ParaProps| {
+        if let Some(n) = props.numbering.as_mut()
+            && n.num != 0
+        {
+            n.num = num_map.get(&n.num).copied().unwrap_or(0);
+        }
+    };
     for st in &src.styles.styles {
         if s.doc.styles.get(&st.id).is_none() {
-            s.doc.styles.upsert(st.clone());
+            let mut st = st.clone();
+            list(&mut st.para);
+            s.doc.styles.upsert(st);
         }
     }
-    let mut blocks: Vec<Block> = src.body.iter().map(|b| (**b).clone()).collect();
-    for b in &mut blocks {
-        each_para(b, 0, &mut |p| {
-            if let Some(n) = p.props.numbering.as_mut()
-                && n.num != 0
-            {
-                n.num = num_map.get(&n.num).copied().unwrap_or(0);
+    let mut frag = src.body_fragment();
+    for c in frag.comments.values_mut() {
+        c.para_id.clear();
+        c.durable_id.clear();
+    }
+    let revision = |id: &mut u32| -> Result<(), DocError> {
+        *id = s
+            .doc
+            .revisions
+            .len()
+            .checked_add(*id as usize)
+            .and_then(|n| n.try_into().ok())
+            .ok_or_else(|| DocError::Invalid("There is no room for another tracked change.".into()))?;
+        Ok(())
+    };
+    frag.visit_blocks(|b| {
+        match b {
+            Block::Para(p) => {
+                list(&mut p.props);
+                if let Some(change) = &mut p.props.fmt_change {
+                    revision(&mut change.rev)?;
+                    list(&mut change.old);
+                }
+                if let Some(change) = &mut p.props.num_change {
+                    revision(&mut change.rev)?;
+                }
+                for props in p.runs.iter_mut().map(|r| &mut r.props).chain(std::iter::once(&mut p.mark)) {
+                    for id in props.ins.iter_mut().chain(&mut props.del) {
+                        revision(id)?;
+                    }
+                    if let Some(change) = &mut props.fmt_change {
+                        revision(&mut change.rev)?;
+                    }
+                }
+                for o in &mut p.objects {
+                    let mut missing = None;
+                    o.pictures(&mut |key| {
+                        if !src.media.contains_key(key) {
+                            missing = Some(key);
+                        }
+                    });
+                    if let Some(key) = missing {
+                        return Err(DocError::Invalid(format!("The copied document is missing picture {key}.")));
+                    }
+                    for id in o.text_boxes() {
+                        if src.parts.get(&id).is_none_or(|part| part.kind != PartKind::TextBox) {
+                            return Err(DocError::Invalid(format!("The copied document is missing text box {id}.")));
+                        }
+                    }
+                }
+                p.touch();
             }
-            for o in &mut p.objects {
-                if let kition_doc_doc::InlineObject::Image { media: key, .. } = o
-                    && let Some(k) = media.get(key.as_str())
-                {
-                    *key = k.clone();
+            Block::Table(t) => {
+                if let Some(change) = &mut t.props.fmt_change {
+                    revision(&mut change.rev)?;
+                }
+                for row in &mut t.rows {
+                    if let Some(change) = &mut row.props.fmt_change {
+                        revision(&mut change.rev)?;
+                    }
+                    for cell in &mut row.cells {
+                        if let Some(change) = &mut cell.props.fmt_change {
+                            revision(&mut change.rev)?;
+                        }
+                    }
                 }
             }
-        });
-    }
-    // Text box stories the imported shapes show; pasting gives each a new story of its own.
-    let parts = src.parts.iter().filter(|(_, p)| p.kind == kition_doc_doc::PartKind::TextBox).map(|(id, p)| (*id, p.clone())).collect();
-    // The pasted document's comments come with it (new comments here).
-    let comment_texts = src.comments.iter().filter_map(|(id, c)| src.parts.get(&c.part).map(|p| (*id, p.clone()))).collect();
-    Fragment { blocks, parts, comments: src.comments.into_iter().collect(), comment_texts }
+        }
+        Ok(())
+    })?;
+    s.doc.revisions.extend(src.revisions);
+    Ok(frag)
 }

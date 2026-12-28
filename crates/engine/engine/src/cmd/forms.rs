@@ -1109,14 +1109,11 @@ fn apply_document(s: &mut Session, change: &Change, bytes: &[u8]) -> Result<(), 
         _ => return Err(CmdError::Failed(format!("the content control {id} lost its paragraph"))),
     };
     let src = crate::io::open_bytes("document.docx", bytes).map_err(|e| CmdError::Failed(format!("form.fill: the document does not open: {e}")))?;
-    let mut frag = super::paste::adopt(s, src);
-    let mut next = last_wrapper_id(&s.doc);
-    let mut map = HashMap::new();
+    let mut frag = super::paste::adopt(s, src)?;
     for b in &mut frag.blocks {
         if let Block::Para(p) = b {
             p.section = None;
         }
-        reid_block(b, &[], &mut map, &mut next, 0);
     }
     let first_props = match frag.blocks.first() {
         Some(Block::Para(p)) => Some(p.props.clone()),

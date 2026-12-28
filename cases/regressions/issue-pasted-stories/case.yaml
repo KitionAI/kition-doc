@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-pasted-stories
+feature: doc.edit.clipboard
+intent: >-
+  A document put in a form and a passage pasted twice keep their own notes, comments,
+  text boxes and pictures. The original and each copy can be edited separately.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: documents the tests make
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-doc-engine
+      test: form_rows
+      filter: a_document_in_a_control_brings_its_nested_stories
+  - cargo-test:
+      package: kition-doc-doc
+      test: pasted_stories
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"
